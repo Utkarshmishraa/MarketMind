@@ -9,10 +9,10 @@ function fakeChart({ refuse = false, shift = 0 } = {}) {
     window: null, sets: 0,
     element: { addEventListener: (t, f) => { handlers[t] = f; }, removeEventListener: t => { delete handlers[t]; } },
     timeScale: () => ({
-      subscribeVisibleTimeRangeChange: f => subs.add(f),
-      unsubscribeVisibleTimeRangeChange: f => subs.delete(f),
+      subscribeVisibleLogicalRangeChange: f => subs.add(f),
+      unsubscribeVisibleLogicalRangeChange: f => subs.delete(f),
       // the library echoes the window back, sometimes adjusted by a bar (shift)
-      setVisibleRange: r => { if (refuse) throw new Error('outside the data'); chart.sets += 1; chart.window = r; subs.forEach(f => f({ from: r.from + shift, to: r.to + shift })); },
+      setVisibleLogicalRange: r => { if (refuse) throw new Error('outside the data'); chart.sets += 1; chart.window = r; subs.forEach(f => f({ from: r.from + shift, to: r.to + shift })); },
     }),
     fit: r => { chart.window = r; subs.forEach(f => f(r)); },                      // a programmatic fit on load
     user: r => { handlers.wheel?.(); chart.window = r; subs.forEach(f => f(r)); },   // the trader scrolls / zooms

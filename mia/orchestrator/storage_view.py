@@ -1,0 +1,336 @@
+"""T-1516 (owner 23 Oct 2026: "we are not getting any details on how data storage is working, how many days of data is
+being stored, all those details are missing on System"): GET /api/operations/storage, the read model of System > Storage.
+
+Where the facts come from (read-only, nothing here writes):
+  * the host watchdog (deploy/docker/watchdog.py storage_step) runs mia/data_backup/storage_survey.py in a throwaway
+    container with every data volume mounted READ-ONLY (sizes, first / last day held, retention values), adds the last
+    after-close copy, hourly safety copy, nightly snapshot and external-drive copy, the backup drive's free space and one
+    size sample per day, and writes local-data/docker/watchdog/storage.json; that folder is mounted read-only into this
+    service at MARKETMIND_STATE_DIR (the same mount as the watchdog status card);
+  * mia/config/storage_stores.json `thresholds`: when a backup is old and how many days of disk headroom are low.
+
+This module turns them into rows with growth per day (last 7 days), days of disk headroom at that growth and one
+urgency per row, ``act`` (act now: a failed or old backup, low disk headroom), ``check`` (a store that could not be
+measured or holds more days than its rule, a store whose recorded clean-up failed, never ran or is older than a day
+and a half (T-1551), a stale survey, the external drive waiting) or ``ok``, most urgent first.
+Ages are computed at serve time, so an old copy turns ``act`` without a new survey. The file read and the build run in
+a worker thread; the answer is cached for ``ttl`` seconds and concurrent requests share one build. A part that cannot
+be read is that part's row with a reason, never a failed page.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import APIRouter
+
+SCHEMA = "mm.storage_view.v1"
+IST = timezone(timedelta(hours=5, minutes=30))
+CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"
+LEVELS = ("act", "check", "ok")
+GIB = 2 ** 30
+DEFAULT_THRESHOLDS = {"headroom_act_days": 14, "headroom_check_days": 60, "after_close_old_hours": 30,
+                      "nightly_old_hours": 30, "safety_old_hours": 2, "safety_window_ist": ["10:00", "16:00"],
+                      "survey_old_hours": 26}
+BACKUP_KINDS = (
+    ("after_close", "After-close copy", "after_close_old_hours",
+     "every volume copied and verified to the backup drive after the close (16:10 and 20:30 IST)"),
+    ("nightly", "Nightly snapshot", "nightly_old_hours",
+     "a consistent snapshot of all data with a restore drill (04:30 IST)"),
+    ("safety", "Hourly safety copy", "safety_old_hours",
+     "an hourly copy of every database inside Docker during the session (09:00-16:00 IST, trading days)"),
+    ("external", "External drive copy", None, "the nightly archive copied to the external drive"),
+)
+
+
+def _parse(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _hours(now: datetime, at: datetime | None) -> float | None:
+    return None if at is None else max(0.0, (now - at).total_seconds() / 3600)
+
+
+def _ist_text(at: datetime | None) -> str | None:
+    return None if at is None else at.astimezone(IST).strftime("%d %b %H:%M")
+
+
+def _size(n: float | int | None) -> str:
+    if n is None:
+        return "unknown"
+    n = float(n)
+    for unit, step in (("GB", GIB), ("MB", 2 ** 20), ("KB", 2 ** 10)):
+        if abs(n) >= step:
+            return f"{n / step:.1f} {unit}"
+    return f"{int(n)} B"
+
+
+def thresholds(catalogue: Path = CATALOGUE) -> dict:
+    try:
+        body = json.loads(catalogue.read_text(encoding="utf-8"))
+        return {**DEFAULT_THRESHOLDS, **(body.get("thresholds") or {})}
+    except (OSError, ValueError):
+        return dict(DEFAULT_THRESHOLDS)
+
+
+def store_growth(store_id: str, history: list[dict], recent: dict | None, today: str) -> tuple[float | None, str]:
+    """Bytes per day over the last 7 days: the daily size samples when two days apart exist, else the dated files of
+    the last 7 complete days, else unknown (never a guess)."""
+    since = (date.fromisoformat(today) - timedelta(days=7)).isoformat()
+    pts = [(h["day"], h["stores"][store_id]) for h in history
+           if h.get("day", "") >= since and isinstance((h.get("stores") or {}).get(store_id), int)]
+    if len(pts) >= 2:
+        (d0, b0), (d1, b1) = pts[0], pts[-1]
+        days = (date.fromisoformat(d1) - date.fromisoformat(d0)).days
+        if days >= 1:
+            return (b1 - b0) / days, f"measured: {_size(b1 - b0)} in {days} day{'s' if days != 1 else ''}"
+    window = [b for d, b in (recent or {}).items() if since <= d < today]
+    if window:
+        return sum(window) / 7, "estimated from the dated files of the last 7 days"
+    return None, "needs two days of measurements"
+
+
+def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
+    """T-1551: the store's last clean-up in words, and the reason it needs a check (never run, failed, or older than
+    its expected hours), from the survey's ``cleanup`` record. (None, None) for a store that declares none."""
+    if not isinstance(raw, dict):
+        return None, None
+    at = _parse(raw.get("at"))
+    when = _ist_text(at)
+    state = raw.get("state")
+    out = {"at": raw.get("at"), "state": state, "by": raw.get("by"), "removed": raw.get("removed"),
+           "compacted_late": raw.get("compacted_late"), "failed": raw.get("failed") or [],
+           "kept_uncompacted": raw.get("kept_uncompacted") or []}
+    if state == "none" or at is None:
+        if state == "unreadable":
+            return {**out, "text": f"record unreadable ({raw.get('error') or 'no reason'})"}, "its clean-up record could not be read"
+        return {**out, "text": "never recorded"}, "no clean-up has been recorded"
+    text = f"{when}: {raw.get('removed') or 0} day(s) removed"
+    if raw.get("compacted_late"):
+        text += f", {raw['compacted_late']} late day(s) turned into bars first"
+    if state == "failed":
+        days = ", ".join(f.get("day", "?") for f in out["failed"]) or "some days"
+        return {**out, "text": f"{text}; failed for {days}"}, f"the last clean-up ({when}) failed for {days}"
+    limit = raw.get("expected_hours")
+    age = _hours(now, at)
+    if isinstance(limit, (int, float)) and age is not None and age > limit:
+        return {**out, "text": text}, f"the last clean-up was {age:.0f} h ago ({when}); it runs once a day"
+    return {**out, "text": text}, None
+
+
+def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dict:
+    ret = raw.get("retention") or {}
+    cleanup, cleanup_why = _cleanup(raw.get("cleanup"), now)
+    row = {"id": raw.get("id"), "name": raw.get("name") or raw.get("id"), "holds": raw.get("holds", ""),
+           "where": raw.get("volumes") or [], "paths": raw.get("paths") or [], "state": raw.get("state"),
+           "bytes": raw.get("bytes"), "files": raw.get("files"), "first_day": raw.get("first_day"),
+           "last_day": raw.get("last_day"), "span_days": raw.get("span_days"),
+           "days_with_data": raw.get("days_with_data"), "dates_from": raw.get("dates_from"),
+           "retention": ret.get("text") or "no rule recorded", "retention_setting": ret.get("setting"),
+           "kept_forever": bool(ret.get("forever")),
+           "kept_days": ret.get("value") if isinstance(ret.get("value"), int) and not isinstance(ret.get("value"), bool)
+           and ret.get("value", 0) > 0 and not ret.get("forever") else None,
+           "last_cleanup": cleanup}
+    growth, basis = store_growth(row["id"], history, raw.get("recent_bytes_by_day"), today) \
+        if raw.get("state") == "ok" else (None, "unknown: the store was not read")
+    row["growth_bytes_per_day"], row["growth_basis"] = (round(growth) if growth is not None else None), basis
+    if raw.get("state") == "missing":
+        return {**row, "level": "check", "why": f"not found: {raw.get('reason') or 'nothing on disk'}"}
+    if raw.get("state") != "ok":
+        return {**row, "level": "check", "why": f"could not be read: {raw.get('reason') or 'no reason given'}"}
+    keep = ret.get("value")
+    if isinstance(keep, int) and not isinstance(keep, bool) and keep > 0 and not ret.get("forever") \
+            and isinstance(row["span_days"], int) and row["span_days"] > keep + 1:
+        return {**row, "level": "check",
+                "why": f"holds {row['span_days']} days but its rule keeps {keep}: the clean-up may not be running"
+                + (f"; {cleanup_why}" if cleanup_why else "")}
+    if cleanup_why:
+        return {**row, "level": "check", "why": cleanup_why}
+    return {**row, "level": "ok", "why": raw.get("reason")}
+
+
+def _in_window(now: datetime, window: list[str], trading_day: Callable[[date], bool | None]) -> bool:
+    local = now.astimezone(IST)
+    start, end = (datetime.strptime(x, "%H:%M").time() for x in window)
+    if not start <= local.time() <= end:
+        return False
+    return trading_day(local.date()) is not False
+
+
+def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dict | None, now: datetime,
+                th: dict, trading_day: Callable[[date], bool | None]) -> dict:
+    raw = raw or {}
+    at, ok_at = _parse(raw.get("at")), _parse(raw.get("last_ok_at"))
+    row = {"id": kind, "name": name, "what": what, "state": raw.get("state") or "none", "at": raw.get("at"),
+           "last_ok_at": raw.get("last_ok_at"), "detail": raw.get("detail") or "", "limit_hours": th.get(limit_key) if limit_key else None}
+    when = _ist_text(at)
+    if kind == "external":
+        if row["state"] == "ok":
+            return {**row, "level": "ok", "word": "Copied", "why": f"last copy {when}"}
+        return {**row, "level": "check", "word": "Waiting" if row["state"] == "waiting" else "Never",
+                "why": row["detail"] or "no external-drive copy recorded"}
+    if row["state"] == "failed":
+        good = f"; last good {_ist_text(ok_at)}" if ok_at else "; no good copy recorded"
+        return {**row, "level": "act", "word": "Failed", "why": f"the last run at {when} failed{good}"}
+    if row["state"] == "none":
+        if kind == "safety" and not _in_window(now, th["safety_window_ist"], trading_day):
+            return {**row, "level": "ok", "word": "Not run yet", "why": "runs only during the session"}
+        return {**row, "level": "act" if kind != "safety" else "check", "word": "Never", "why": "no run recorded"}
+    age = _hours(now, ok_at or at)
+    limit = float(th[limit_key])
+    if kind == "safety" and not _in_window(now, th["safety_window_ist"], trading_day):
+        return {**row, "level": "ok", "word": "Done", "why": f"last copy {_ist_text(ok_at or at)}; runs only during the session"}
+    if age is not None and age > limit:
+        return {**row, "level": "act", "word": "Old",
+                "why": f"the last good copy is {age:.0f} h old ({_ist_text(ok_at or at)}); expected within {limit:g} h"}
+    return {**row, "level": "ok", "word": "Done", "why": f"last good copy {_ist_text(ok_at or at)}"}
+
+
+def _disk_row(did: str, name: str, disk: dict | None, growth: float | None, basis: str, th: dict,
+              warn_gb: float | None) -> dict:
+    if not disk or not isinstance(disk.get("free_bytes"), (int, float)):
+        return {"id": did, "name": name, "level": "check", "free_bytes": None, "total_bytes": None, "headroom_days": None,
+                "growth_bytes_per_day": growth, "basis": basis, "why": "free space unknown"}
+    free = disk["free_bytes"]
+    days = None if not growth or growth <= 0 else round(free / growth, 1)
+    row = {"id": did, "name": name, "free_bytes": free, "total_bytes": disk.get("total_bytes"),
+           "growth_bytes_per_day": None if growth is None else round(growth), "headroom_days": days, "basis": basis}
+    if warn_gb is not None and free < warn_gb * GIB:
+        return {**row, "level": "act", "why": f"only {_size(free)} free (the disk guard warns below {warn_gb:g} GB)"}
+    if days is not None and days < th["headroom_act_days"]:
+        return {**row, "level": "act", "why": f"full in about {days:.0f} days at the current growth"}
+    if days is not None and days < th["headroom_check_days"]:
+        return {**row, "level": "check", "why": f"full in about {days:.0f} days at the current growth"}
+    if days is None:
+        return {**row, "level": "ok", "why": f"{_size(free)} free; growth {'unknown yet' if growth is None else 'none'}"}
+    return {**row, "level": "ok", "why": f"{_size(free)} free, about {days:.0f} days at the current growth"}
+
+
+def _by_level(rows: list[dict]) -> list[dict]:
+    return sorted(rows, key=lambda r: LEVELS.index(r.get("level", "check")))   # stable: catalogue order within a level
+
+
+def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
+               trading_day: Callable[[date], bool | None] = lambda _d: None, body_error: str | None = None) -> dict:
+    """The page body from the host's storage.json (``body``; None when it is missing or unreadable: ``body_error``)."""
+    th = {**DEFAULT_THRESHOLDS, **(th or {})}
+    body = body or {}
+    survey = body.get("survey") or {}
+    measured = _parse(survey.get("measured_at"))
+    today = now.astimezone(IST).date().isoformat()
+    history = [h for h in body.get("history") or [] if isinstance(h, dict)]
+    stores = [_store_row(s, history, today, now) for s in survey.get("stores") or [] if isinstance(s, dict)]
+    problems = []
+    if not body:
+        problems.append({"level": "check", "text": f"the storage survey file is not there: {body_error or 'not written yet'}"})
+    elif not survey:
+        problems.append({"level": "check", "text": f"no storage survey yet{': ' + body['survey_error'] if body.get('survey_error') else ''}"})
+    else:
+        age = _hours(now, measured)
+        if age is not None and age > th["survey_old_hours"]:
+            problems.append({"level": "check", "text": f"the sizes were measured {age:.0f} h ago ({_ist_text(measured)})"})
+        if body.get("survey_error"):
+            problems.append({"level": "check", "text": f"the last survey failed: {body['survey_error']}"})
+    backups = body.get("backups") or {}
+    backup_rows = [_backup_row(k, n, lim, what, backups.get(k), now, th, trading_day) for k, n, lim, what in BACKUP_KINDS]
+    if not backups:   # nothing read: unknown, not "never ran"
+        backup_rows = [{**r, "level": "check", "word": "Unknown", "why": "the backup results were not read"} for r in backup_rows]
+    policy = body.get("policy") or {}
+    growths = [s["growth_bytes_per_day"] for s in stores if s.get("growth_bytes_per_day") is not None]
+    docker_growth = sum(max(0, g) for g in growths) if growths else None
+    copies = int(policy.get("after_close_keep_days") or 0) + int(policy.get("snapshot_keep") or 0)
+    warn_gb = policy.get("disk_warn_gb")
+    grown = f"{len(growths)} of {len(stores)} stores have a measured growth so far" if stores else "no store measured"
+    disks = [
+        _disk_row("docker", "Docker data disk", survey.get("disk"), docker_growth,
+                  f"the growth of the stores below (the data volumes live on this disk); {grown}", th, warn_gb),
+        _disk_row("backup", "Backup drive", body.get("backup_disk"),
+                  None if docker_growth is None or not copies else docker_growth * copies,
+                  f"{copies} copies on this drive ({policy.get('after_close_keep_days', '?')} after-close days and "
+                  f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb),
+    ]
+    all_rows = backup_rows + disks + stores + problems
+    level = next((lv for lv in LEVELS if any(r.get("level") == lv for r in all_rows)), "ok")
+    act = [r for r in backup_rows + disks + stores if r.get("level") == "act"]
+    headline = ("Act now: " + "; ".join(f"{r['name']}: {r['why']}" for r in act)) if act else \
+        ("Check: " + "; ".join([p["text"] for p in problems] + [f"{r['name']}: {r['why']}" for r in backup_rows + disks + stores
+                                                                if r.get("level") == "check"])) if level == "check" else \
+        "All copies are current and the disks have room."
+    total = sum(s["bytes"] for s in stores if isinstance(s.get("bytes"), int))
+    return {"schema": SCHEMA, "computed_at": now.astimezone(timezone.utc).isoformat(), "level": level, "headline": headline,
+            "measured_at": survey.get("measured_at"), "written_at": body.get("written_at"),
+            "backups": _by_level(backup_rows), "disks": _by_level(disks), "stores": _by_level(stores),
+            "problems": problems, "volumes": survey.get("volumes") or {}, "total_bytes": total if stores else None,
+            "read_only": True}
+
+
+class StorageView:
+    """Cached, single-flight, off-loop build of the view."""
+
+    def __init__(self, path: Path, *, ttl: float = 60.0, th: dict | None = None,
+                 trading_day: Callable[[date], bool | None] = lambda _d: None,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 monotonic: Callable[[], float] = time.monotonic):
+        self.path, self.ttl, self.th, self.trading_day = path, ttl, th, trading_day
+        self._now, self._monotonic = now, monotonic
+        self._lock = asyncio.Lock()
+        self._cached: tuple[float, dict] | None = None
+        self.builds = 0
+
+    def _build(self) -> dict:
+        self.builds += 1
+        body, error = None, None
+        try:
+            body = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            error = "the watchdog has not written it on this machine"
+        except (OSError, ValueError) as exc:
+            error = f"unreadable ({type(exc).__name__})"
+        return build_view(body if isinstance(body, dict) else None, self._now(), th=self.th or thresholds(),
+                          trading_day=self.trading_day, body_error=error)
+
+    async def get(self) -> dict:
+        cached = self._cached
+        if cached and self._monotonic() - cached[0] < self.ttl:
+            return {**cached[1], "cache_age_seconds": round(self._monotonic() - cached[0], 1)}
+        async with self._lock:
+            cached = self._cached
+            if cached and self._monotonic() - cached[0] < self.ttl:
+                return {**cached[1], "cache_age_seconds": round(self._monotonic() - cached[0], 1)}
+            view = await asyncio.to_thread(self._build)
+            self._cached = (self._monotonic(), view)
+            return {**view, "cache_age_seconds": 0.0}
+
+
+def _session_check() -> Callable[[date], bool | None]:
+    try:
+        import market_schedule  # noqa: PLC0415 - shared calendar; unreadable = unknown (the window alone decides)
+        schedule = market_schedule.load()
+        return schedule.may_be_session
+    except Exception:  # noqa: BLE001
+        return lambda _d: None
+
+
+def build_router(view: StorageView | None = None) -> APIRouter:
+    router = APIRouter()
+    state_dir = Path(os.getenv("MARKETMIND_STATE_DIR", "/var/lib/marketmind"))
+    storage = view or StorageView(state_dir / "storage.json", trading_day=_session_check())
+
+    @router.get("/api/operations/storage")
+    async def get_storage() -> dict[str, Any]:
+        """T-1516: what each data store holds, how many days, size, growth, retention, the copies and disk headroom."""
+        return await storage.get()
+
+    router.storage_view = storage
+    return router

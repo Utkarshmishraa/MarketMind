@@ -1,0 +1,425 @@
+"""T-1516 (owner 23 Oct 2026: "we are not getting any details on how data storage is working, how many days of data is
+being stored"): the read-only storage survey behind System > Storage. Standard library only (PyYAML is used when the
+image has it, only to read a retention value).
+
+Two halves, one module:
+
+* ``survey`` runs INSIDE a throwaway container that mounts every data volume READ-ONLY under ``--root`` (the host
+  watchdog starts it: deploy/docker/watchdog.py ``storage_step``). For each store of mia/config/storage_stores.json it
+  measures the size and file count, the first and last day held (from file names, the first/last bytes of JSON files,
+  file times, or MIN/MAX of one column through a read-only SQLite connection), the bytes per dated day of the last
+  week, and resolves the retention rule's value from mia/config. Each store fails on its own with a reason; a store with
+  nothing on disk is reported ``missing``. It never writes: databases are opened ``mode=ro`` (connect_db() would set WAL,
+  which is a write; same rule as data_backup.snapshot).
+
+      python -m data_backup.storage_survey --root /v --catalogue /opt/mia/config/storage_stores.json \\
+          --config-dir /opt/mia/config
+
+* ``backups`` / ``host_body`` run on the HOST (the watchdog loads this file by path): the last after-close copy,
+  hourly safety copy, nightly snapshot and external-drive copy from local-data/volume-backup/copies.jsonl and
+  local-data/snapshots/nightly.jsonl, the host disk, and one size sample per IST day (the growth history). The result is
+  local-data/docker/watchdog/storage.json, which the decisions service reads read-only (GET /api/operations/storage).
+
+Paths in the output are volume keys and paths inside a volume, never a host path. Secret file names are skipped.
+"""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+SCHEMA = "mm.storage_survey.v1"
+IST = timezone(timedelta(hours=5, minutes=30))
+BUSY_MS = 5_000
+SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
+                   "service-token", ".kite-env-*", ".kite-session-*")
+NAME_DATE = re.compile(r"(?<!\d)(20\d{2})-?(0[1-9]|1[0-2])-?(0[1-9]|[12]\d|3[01])(?!\d)")
+TEXT_DATE = re.compile(r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])")
+STAMP_DATE = re.compile(r"(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?=[T ]\d)")   # a candle / row time stamp
+CONTENT_SUFFIXES = (".json", ".jsonl", ".ndjson", ".csv")
+HEAD_BYTES, TAIL_BYTES = 700, 400
+RECENT_DAYS = 8                       # bytes per dated day kept for the growth estimate (a week plus today)
+HISTORY_KEEP = 14                     # daily size samples kept in storage.json
+DATES_FROM = {"sqlite": "the database's own dates", "names": "the dates in the file names",
+              "content": "the first and last candle in each file", "mtime": "when the files were last written",
+              "none": "not dated"}
+
+
+def is_secret(name: str) -> bool:
+    return any(fnmatch.fnmatch(name, p) for p in SECRET_PATTERNS)
+
+
+def _day(y: str, m: str, d: str) -> str | None:
+    try:
+        return date(int(y), int(m), int(d)).isoformat()
+    except ValueError:
+        return None
+
+
+def name_day(rel: str) -> str | None:
+    """The first valid calendar date written in a path ('2026-10-23', '20261023', 'date=2026-10-23')."""
+    for m in NAME_DATE.finditer(rel):
+        day = _day(*m.groups())
+        if day:
+            return day
+    return None
+
+
+def _text_days(text: str, pattern: re.Pattern = TEXT_DATE) -> list[str]:
+    return [d for d in (_day(*m.groups()) for m in pattern.finditer(text)) if d]
+
+
+def _stamp_days(text: str) -> list[str]:
+    """Dates of time stamps first (a candle's '2026-10-23T09:15'); a bare date (an expiry in the file's header or
+    footer) only when the text has no time stamp."""
+    return _text_days(text, STAMP_DATE) or _text_days(text)
+
+
+def value_day(value) -> str | None:
+    """A database value as an IST calendar day: ISO text with or without a zone, a bare day, or epoch s / ms."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        seconds = value / 1000 if value > 1e11 else value
+        try:
+            return datetime.fromtimestamp(seconds, timezone.utc).astimezone(IST).date().isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
+    text = str(value).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return text if _day(*text.split("-")) else None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        days = _text_days(text)
+        return days[0] if days else None
+    if parsed.tzinfo is None:
+        return parsed.date().isoformat()
+    return parsed.astimezone(IST).date().isoformat()
+
+
+def _mtime_day(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).astimezone(IST).date().isoformat()
+
+
+def walk_volume(root: Path) -> list[tuple[str, int, float]]:
+    """(relative posix path, bytes, mtime) of every file below root; secrets are left out, symlinks not followed."""
+    out = []
+    for dirpath, _dirs, names in os.walk(root):
+        for name in names:
+            if is_secret(name):
+                continue
+            full = os.path.join(dirpath, name)
+            try:
+                st = os.lstat(full)
+            except OSError:
+                continue
+            out.append((Path(full).relative_to(root).as_posix(), st.st_size, st.st_mtime))
+    return out
+
+
+def matches(rel: str, patterns) -> bool:
+    return any(fnmatch.fnmatchcase(rel, p) for p in patterns or ())
+
+
+def _content_days(path: Path) -> tuple[str | None, str | None]:
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(HEAD_BYTES)
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - TAIL_BYTES))
+            tail = fh.read(TAIL_BYTES)
+    except OSError:
+        return None, None
+    first = _stamp_days(head.decode("utf-8", "replace"))
+    last = _stamp_days(tail.decode("utf-8", "replace"))
+    return (min(first) if first else None), (max(last) if last else (max(first) if first else None))
+
+
+def _sqlite_range(path: Path, table: str, column: str) -> tuple[str | None, str | None]:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column):
+        raise ValueError("table and column must be plain names")
+    uri = f"file:{path.as_posix()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=BUSY_MS / 1000)
+        try:
+            low, high = conn.execute(f'SELECT MIN("{column}"), MAX("{column}") FROM "{table}"').fetchone()
+        finally:
+            conn.close()
+    except sqlite3.OperationalError:
+        # a read-only mount without the -shm side file cannot be opened in WAL mode: read the file as it is
+        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro&immutable=1", uri=True, timeout=BUSY_MS / 1000)
+        try:
+            low, high = conn.execute(f'SELECT MIN("{column}"), MAX("{column}") FROM "{table}"').fetchone()
+        finally:
+            conn.close()
+    return value_day(low), value_day(high)
+
+
+def _dig(data, dotted: str):
+    node = data
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise KeyError(dotted)
+        node = node[part]
+    return node
+
+
+def retention(spec: dict, config_dir: Path | None) -> dict:
+    """{text, setting, value, forever}: the rule in words and the setting that sets it."""
+    spec = spec or {}
+    if spec.get("kept") == "forever":
+        return {"text": f"kept forever: {spec.get('why', 'nothing deletes it')}", "setting": None, "value": None, "forever": True}
+    if spec.get("config"):
+        setting = f"{spec['config']} {spec['key']}"
+        try:
+            import yaml  # noqa: PLC0415 - optional: the images have it; the host half never calls this
+            data = yaml.safe_load((Path(config_dir or ".") / spec["config"]).read_text(encoding="utf-8"))
+            value = _dig(data, spec["key"])
+        except Exception as exc:  # noqa: BLE001 - an unreadable value is shown, never guessed
+            return {"text": f"set by {setting} (value not read: {type(exc).__name__})", "setting": setting,
+                    "value": None, "forever": False}
+        return {"text": str(spec.get("rule", "{value}")).format(value=value), "setting": setting, "value": value,
+                "forever": False}
+    if spec.get("env"):
+        default = spec.get("default")
+        setting = f"{spec['env']} (container setting, code default {default})"
+        if default == 0 and spec.get("zero"):
+            return {"text": f"{spec['zero']} (code default; {spec['env']} sets a limit)", "setting": setting,
+                    "value": default, "forever": True}
+        return {"text": str(spec.get("rule", "{value}")).format(value=default) + " (code default)", "setting": setting,
+                "value": default, "forever": False}
+    return {"text": "no rule recorded", "setting": None, "value": None, "forever": False}
+
+
+def _volumes(spec) -> list[str]:
+    return list(spec) if isinstance(spec, list) else [spec]
+
+
+def last_cleanup(spec: dict | None, root: Path, vols: list[str]) -> dict | None:
+    """T-1551: the store's clean-up record (a small JSON file its owner writes after every run, e.g. the live-signals
+    engine's spool/cleanup.json), read-only. None when the store declares no record; state 'none' when it is not there."""
+    if not spec or not spec.get("file"):
+        return None
+    base = {"expected_hours": spec.get("expected_hours"), "by": spec.get("by")}
+    path = next((root / v / spec["file"] for v in vols if (root / v / spec["file"]).is_file()), None)
+    if path is None:
+        return {**base, "state": "none", "at": None}
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {**base, "state": "unreadable", "at": None, "error": type(exc).__name__}
+    if not isinstance(body, dict):
+        return {**base, "state": "unreadable", "at": None, "error": "not an object"}
+    failed = body.get("failed") if isinstance(body.get("failed"), list) else []
+    return {**base, "state": "ok" if body.get("ok") is True else "failed", "at": body.get("at"),
+            "removed": len(body.get("removed") or []), "compacted_late": len(body.get("compacted_late") or []),
+            "kept_uncompacted": list(body.get("kept_uncompacted") or [])[:20],
+            "failed": [{"day": str(f.get("day")), "error": str(f.get("error"))[:160]} for f in failed[:10] if isinstance(f, dict)]}
+
+
+def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir: Path | None, today: str) -> dict:
+    vols = _volumes(store.get("volume"))
+    out = {"id": store["id"], "name": store.get("name", store["id"]), "holds": store.get("holds", ""), "volumes": vols,
+           "paths": store.get("paths", []), "dates_from": DATES_FROM.get((store.get("dates") or {}).get("kind", "none"))}
+    try:
+        out["retention"] = retention(store.get("retention"), config_dir)
+    except Exception as exc:  # noqa: BLE001
+        out["retention"] = {"text": f"rule unreadable ({type(exc).__name__})", "setting": None, "value": None, "forever": False}
+    if store.get("cleanup"):
+        try:
+            out["cleanup"] = last_cleanup(store.get("cleanup"), root, vols)
+        except Exception as exc:  # noqa: BLE001 - the record's failure is shown, never the store's
+            out["cleanup"] = {"state": "unreadable", "at": None, "error": type(exc).__name__}
+    try:
+        missing = [v for v in vols if listing.get(v) is None]
+        if len(missing) == len(vols):
+            return {**out, "state": "missing", "reason": f"volume {', '.join(missing)} is not mounted or does not exist"}
+        files = []
+        for v in vols:
+            for rel, size, mtime in listing.get(v) or []:
+                if matches(rel, store.get("paths")) and not matches(rel, store.get("exclude")):
+                    files.append((v, rel, size, mtime))
+        if not files:
+            return {**out, "state": "missing", "bytes": 0, "files": 0,
+                    "reason": f"nothing found at {', '.join(store.get('paths', []))} in {', '.join(vols)}"}
+        dates = store.get("dates") or {"kind": "none"}
+        kind = dates.get("kind", "none")
+        first = last = None
+        dated: dict[str, int] = {}
+        days_with_data = None
+        if kind == "sqlite":
+            db = next((root / v / dates["file"] for v in vols if (root / v / dates["file"]).is_file()), None)
+            if db is None:
+                raise FileNotFoundError(f"{dates['file']} is not in {', '.join(vols)}")
+            first, last = _sqlite_range(db, dates["table"], dates["column"])
+        elif kind == "names":
+            for _v, rel, size, _m in files:
+                d = name_day(rel)
+                if d:
+                    dated[d] = dated.get(d, 0) + size
+            if dated:
+                first, last, days_with_data = min(dated), max(dated), len(dated)
+        elif kind == "content":
+            lows, highs = [], []
+            for v, rel, _s, _m in files:
+                if rel.lower().endswith(CONTENT_SUFFIXES):
+                    lo, hi = _content_days(root / v / rel)
+                    lows += [lo] if lo else []
+                    highs += [hi] if hi else []
+            first, last = (min(lows) if lows else None), (max(highs) if highs else None)
+        elif kind == "mtime":
+            days = [_mtime_day(m) for *_x, m in files]
+            first, last = min(days), max(days)
+        # nothing can be held from the future: a later date is a contract's expiry or a schedule, not data
+        first = first if first and first <= today else None
+        last = min(last, today) if last else None
+        span = None
+        if first and last:
+            span = (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
+        recent_from = (date.fromisoformat(today) - timedelta(days=RECENT_DAYS - 1)).isoformat()
+        return {**out, "state": "ok", "bytes": sum(f[2] for f in files), "files": len(files),
+                "first_day": first, "last_day": last, "span_days": span, "days_with_data": days_with_data,
+                "recent_bytes_by_day": {d: b for d, b in sorted(dated.items()) if d >= recent_from},
+                "reason": None if first else "no date could be read from this store"}
+    except Exception as exc:  # noqa: BLE001 - one store's failure is that store's row, never the whole survey
+        return {**out, "state": "failed", "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
+def survey(root: Path, catalogue: dict, config_dir: Path | None = None, now: datetime | None = None) -> dict:
+    """Measure every store of the catalogue below ``root`` (one folder per volume key). Read-only."""
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(IST).date().isoformat()
+    keys = sorted({v for s in catalogue.get("stores", []) for v in _volumes(s.get("volume"))})
+    listing: dict[str, list | None] = {}
+    volumes = {}
+    for key in keys:
+        path = root / key
+        if not path.is_dir():
+            listing[key] = None
+            volumes[key] = {"state": "missing"}
+            continue
+        rows = walk_volume(path)
+        listing[key] = rows
+        volumes[key] = {"state": "ok", "bytes": sum(r[1] for r in rows), "files": len(rows)}
+    disk = None
+    for key in keys:
+        if listing.get(key) is not None:
+            usage = shutil.disk_usage(root / key)
+            disk = {"total_bytes": usage.total, "free_bytes": usage.free, "measured_on": key}
+            break
+    stores = [measure_store(s, root, listing, config_dir, today) for s in catalogue.get("stores", [])]
+    return {"schema": SCHEMA, "measured_at": now.astimezone(timezone.utc).isoformat(), "day": today,
+            "stores": stores, "volumes": volumes, "disk": disk}
+
+
+# ── host half: backup results, host disk, growth history ─────────────────────────────────────────────────────────────
+
+def _jsonl(path: Path, limit: int = 2000) -> list[dict]:
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            out.append(row)
+    return out
+
+
+_HOST_PATH = re.compile(r"[A-Za-z]:\\[^\s:]*|/(?:mnt|home|opt|var|run)/[^\s:]*")
+
+
+def _words(text, limit: int = 240) -> str:
+    """A result line without host paths (the drive's folder is named in words), one line, bounded."""
+    clean = _HOST_PATH.sub("the backup folder", " ".join(str(text or "").split()))
+    return clean[:limit]
+
+
+def _last(rows: list[dict], pick) -> tuple[dict | None, dict | None]:
+    picked = [r for r in rows if pick(r)]
+    last = picked[-1] if picked else None
+    last_ok = next((r for r in reversed(picked) if r.get("ok") is True), None)
+    return last, last_ok
+
+
+def _kind_row(last: dict | None, last_ok: dict | None, **extra) -> dict:
+    if not last:
+        return {"state": "none", "at": None, "ok": None, "last_ok_at": None, "detail": "no run recorded", **extra}
+    return {"state": "ok" if last.get("ok") is True else "failed", "at": last.get("at"), "ok": last.get("ok") is True,
+            "seconds": last.get("seconds"), "last_ok_at": (last_ok or {}).get("at"),
+            "detail": _words(last.get("detail")), **extra}
+
+
+def backups(copies: Path, nightly: Path) -> dict:
+    """The newest result of each copy kind (and the newest good one), from the two result files."""
+    rows = _jsonl(copies)
+    after, after_ok = _last(rows, lambda r: r.get("mode") == "after-close")
+    safety, safety_ok = _last(rows, lambda r: r.get("mode") == "safety")
+    snaps = _jsonl(nightly)
+    snap, snap_ok = _last(snaps, lambda r: "ok" in r and r.get("event") is None)
+    mirror = next((r for r in reversed(snaps) if r.get("event") == "mirror"), None)
+    return {
+        "after_close": _kind_row(after, after_ok, day=(after or {}).get("day"), files=(after or {}).get("files")),
+        "safety": _kind_row(safety, safety_ok, databases=(safety or {}).get("databases")),
+        "nightly": _kind_row(snap, snap_ok, snapshot=(snap or {}).get("snapshot")),
+        "external": ({"state": "none", "at": None, "detail": "no external-drive copy recorded"} if not mirror else
+                     {"state": "waiting" if "not connected" in str(mirror.get("detail", "")) or mirror.get("exit") not in (0, None)
+                      else "ok", "at": mirror.get("at"), "detail": _words(mirror.get("detail"))}),
+    }
+
+
+def merge_history(history: list[dict], survey_body: dict | None, keep: int = HISTORY_KEEP) -> list[dict]:
+    """One size sample per IST day: the day's newest survey replaces that day's earlier sample."""
+    rows = [h for h in history or [] if isinstance(h, dict) and h.get("day")]
+    if survey_body and survey_body.get("day"):
+        sample = {"day": survey_body["day"], "at": survey_body.get("measured_at"),
+                  "stores": {s["id"]: s["bytes"] for s in survey_body.get("stores", [])
+                             if s.get("state") == "ok" and isinstance(s.get("bytes"), int)}}
+        rows = [h for h in rows if h["day"] != sample["day"]] + [sample]
+    return sorted(rows, key=lambda h: h["day"])[-keep:]
+
+
+def host_body(previous: dict | None, survey_body: dict | None, survey_error: str | None, backup_rows: dict,
+              host_disk: dict | None, policy: dict, now: datetime) -> dict:
+    """storage.json: the newest survey (kept from ``previous`` when this run took none), its error if the last attempt
+    failed, the backups, the host (backup) disk, the copy policy and the daily size history."""
+    prev = previous or {}
+    body_survey = survey_body or prev.get("survey")
+    return {"schema": "mm.storage_host.v1", "written_at": now.astimezone(timezone.utc).isoformat(),
+            "survey": body_survey,
+            # a run that took no survey keeps the last attempt's error; a good survey clears it
+            "survey_error": None if survey_body else (survey_error if survey_error is not None else prev.get("survey_error")),
+            "survey_attempt_at": now.astimezone(timezone.utc).isoformat() if (survey_body or survey_error) else prev.get("survey_attempt_at"),
+            "backups": backup_rows, "backup_disk": host_disk, "policy": policy,
+            "history": merge_history(prev.get("history") or [], survey_body)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--root", required=True, type=Path)
+    ap.add_argument("--catalogue", required=True, type=Path)
+    ap.add_argument("--config-dir", type=Path, default=None)
+    args = ap.parse_args(argv)
+    try:
+        catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"schema": SCHEMA, "error": f"catalogue unreadable: {type(exc).__name__}"}))
+        return 2
+    print(json.dumps(survey(args.root, catalogue, args.config_dir or args.catalogue.parent)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

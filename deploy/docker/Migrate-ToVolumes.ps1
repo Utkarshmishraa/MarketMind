@@ -34,7 +34,7 @@ param(
     [string[]]$Only = @(),
     [string]$Ref = 'HEAD',
     [string]$Image = 'marketmind/decisions:prod',
-    [string]$Project = 'marketmind-prod',
+    [string]$Project = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$Now = '',
     [string]$CalendarFile = '',
     [string]$DataRoot = '',
@@ -49,13 +49,15 @@ if (-not $DataRoot) { $DataRoot = Join-Path $repoRoot 'local-data\docker' }
 
 # ── 1. the change freeze (the one hold rule, with the freeze window) ──
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-$hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start '08:15' -End '15:45'
+$hold = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile   # T-1521: the window from deploy\ops.conf
 if ($hold.Held -and -not $DryRun) {
-    Write-Host "T-946: refused at $($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar)): the migration stops the stack; run it after 15:45 IST." -ForegroundColor Red
+    Write-Host "T-946: refused at $($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar)): the migration stops the stack; run it after $($hold.End) IST." -ForegroundColor Red
     exit 3
 }
 
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+. (Join-Path $PSScriptRoot 'Environments.ps1')
+if (-not $Project) { $Project = (Get-MmEnvironment prod).name }
 $volumes = @(Get-MmDataVolumes -Prefix $Project | Where-Object { $_.Copy })
 $Only = @($Only | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # -File passes "a,b" as one string
 if ($Only.Count -gt 0) {

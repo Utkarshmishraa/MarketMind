@@ -20,9 +20,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter
 
+IST = ZoneInfo("Asia/Kolkata")
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
 EVENTS_JOB = "market_events.cli"   # module of the job that downloads the event sources and the ban list
@@ -250,6 +252,21 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
             "warning_count": sum(a["severity"] == WARNING for a in alerts),
             "collector_incidents": incidents or [], "backtest_results": backtest_results,
             "backtest_version": backtest_version, "read_only": True}
+
+
+def scheduler_jobs(now: datetime) -> dict:
+    """T-1436: what the System > Health jobs card needs from the deployed batch config and state file, read-only (the
+    state file is never moved): the job rows (as the Batch page), the scheduler's weekday day hold (loop
+    day_hold_start_ist, first batch slot), whether ``now`` is a trading day, and the advisory jobs. Raises when the
+    config or calendar cannot be read (the card then says so)."""
+    from batch_scheduler.jobs import ExchangeCalendar, load_loop_schedule, load_settings
+    from batch_scheduler.runner import StateStore, advisory_jobs
+    settings = load_settings()
+    loop = load_loop_schedule()
+    return {"rows": _jobs(settings, StateStore(settings.state_file).load(quarantine=False)), "now": now,
+            "hold": (loop.day_hold_start, loop.batch_slots[0]) if loop.batch_slots else None,
+            "trading_day": ExchangeCalendar(settings.calendar_file).is_trading_day(now.astimezone(IST).date()),
+            "advisory": advisory_jobs()}
 
 
 def ban_list_loaded(ban_store, day: date) -> bool:

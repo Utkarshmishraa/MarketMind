@@ -49,6 +49,9 @@ fetch:
   # Underlying intervals: how far back (calendar days) and Kite's per-request day limit for each interval.
   # T-225 (R-071): 10 years of 5-minute, ~10.4 years of daily, 2 years of 1-minute (D7 recommendation). Kite limits:
   # minute 60 days, 3/5/10minute 100 days, day 2000 days per request (docs/designs/T-225-backtest-gate.md 1.3).
+  # UNVALIDATED (T-1548, 24 Oct 2026): those limits are not in the Kite docs (https://kite.trade/docs/connect/v3/historical/
+  # states no cap, retrieved 2026-10-24); they come from API error text reported by users. The shared cap lives in
+  # config/kite_limits.yaml history_max_days; every chunk_days here must stay at or below it (test_t1548_kite_history_cap).
   intervals:
     day: {days: 3800, chunk_days: 1900}
     5minute: {days: 3650, chunk_days: 95}
@@ -135,8 +138,17 @@ engine:
     universe: total_market               # total_market (fetch.total_market_catalogue) or fo
     min_daily_sessions: 60               # fewer cached daily bars -> symbol skipped
     notional_rupees: 100000              # quantity = floor(notional / entry), at least 1 (UNCALIBRATED sizing)
-    horizon_sessions: null               # null = validation.yaml labelling.horizon_sessions (one source of truth)
-    short_intraday_only: true            # cash shorts cannot be carried overnight: SELL trades exit at the close
+    # Labelling horizon (T-1581): each idea's own holding period, the live time limit (ideas.yaml equity.flash /
+    # equity.short_term max_sessions; an intraday cash short closes its entry session), via
+    # orchestrator.ideas.lifecycle.time_limit_sessions. Never validation.yaml labelling.horizon_sessions (options).
+    # T-1582: sessions before the first NIFTY Total Market snapshot use the point-in-time liquidity universe built by
+    # `python -m replay_lab.tools.cm_bhavcopy` from NSE CM bhavcopy files in <data root>/<bhavcopy_dir> (house rule
+    # ideas.yaml universe.min_price / min_avg_turnover_cr as of each open; trades say universe_basis). Members without
+    # replay bars count NOT_EVALUATED (NO_REPLAY_BARS). No file built = those sessions stay NO_POINT_IN_TIME_UNIVERSE.
+    point_in_time_universe:
+      file: catalogue/cm_liquidity_universe.json.gz
+      bhavcopy_dir: cm_bhavcopy
+      series: [EQ]                       # NSE series counted (EQ = rolling settlement equity)
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per

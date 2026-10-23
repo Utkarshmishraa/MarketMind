@@ -2,9 +2,8 @@ import {defineConfig, devices} from '@playwright/test';
 import {BASE_URL} from './tests/e2e/support/env';
 
 // T-618: one base URL for every spec. The release gate and `scripts/precheck.sh client` serve the production build
-// (`next start` on a free port, dead backend ports) and set PLAYWRIGHT_BASE_URL; without it a local dev server on :3000
-// is started (or reused). Specs use relative page.goto paths. Run the gate's exact step with `bash scripts/client-e2e.sh`.
-const external = Boolean(process.env.PLAYWRIGHT_BASE_URL);
+// (`next start` on a free port, dead backend ports) and set PLAYWRIGHT_BASE_URL (tests/e2e/support/env.ts refuses to run
+// without it; T-1575 retired the third "dev server on :3000"). Run the gate's exact step with `bash scripts/client-e2e.sh`.
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -37,13 +36,6 @@ export default defineConfig({
     trace: 'retain-on-failure',
     timezoneId: 'Asia/Kolkata',   // the market's clock, whatever the machine's zone
     contextOptions: {reducedMotion: 'reduce'},
-  },
-  webServer: external ? undefined : {
-    command: 'npm run dev',
-    cwd: __dirname,
-    url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120000,
   },
   projects: [
     {

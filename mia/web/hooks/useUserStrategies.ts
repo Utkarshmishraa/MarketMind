@@ -5,7 +5,8 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson, POLL_DEFAULTS} from './query-core';
+import {getJson} from '@/lib/get-json';
+import {POLL_DEFAULTS} from './query-core';
 
 export const USER_STRATEGIES_PATH = '/api/orchestrator/strategy-lab/user-strategies';
 export const USER_STRATEGY_KEYS = {

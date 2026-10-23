@@ -13,3 +13,15 @@ tags:
   chase_pct: 5.0                   # owner's fill this far (% of MIA's entry) past the entry = CHASED_FILL
   exit_late_minutes: 10            # exit seen this long after its bar = EXIT_DETECTED_LATE
   exit_spread_pct_max: 5.0         # recorded bid/ask spread (% of mid) at the exit above this = EXIT_ILLIQUID
+
+# T-1588 held-idea paper track (orchestrator/held_track.py): every HELD_BACKTEST idea is scored on paper per family x
+# market type. Promotion is MANUAL: these bars only decide whether a held family of one market type is put to the owner
+# (ticket + gate + deploy); nothing is released automatically and no verdict changes. Proposal of the quant review of
+# 24 Oct 2026 ("Minimum evidence before any held family moves"), accepted as T-1588; process bars, not market rules,
+# changed only by the owner. Also required (not numbers): positive expectancy with the slippage multiplied by
+# backtest.yaml gate_cache.cost_stress_multiplier, and the same sign as the 10-year modelled cell of that regime.
+# Not part of the tag version (only `tags` is hashed).
+held_track:
+  promotion:
+    min_regime_sessions: 30   # forward sessions of that market type in the held track (about 3-4 months of trend days)
+    min_session_t: 2.0        # session-clustered t of mean net R per lot: one pre-registered test per family x market type

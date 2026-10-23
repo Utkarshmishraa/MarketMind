@@ -197,9 +197,14 @@ test('wiring: index.html loads desk-poll.js before the pollers; the consumers su
     const src = fs.readFileSync(path.join(dashboard, name), 'utf8');
     assert.match(src, /DESK_POLL\.subscribe\(/, name);
     assert.doesNotMatch(src, /whileHidden/, name);       // these pause while the tab is hidden
+    // T-586 follow-up: no second poll loop or GET of its own (in the web shell's frame every read is the browser's one)
+    assert.doesNotMatch(src, /setInterval\((refresh|loadMode|loadHistory|loadCap)|fetch\([^)]*cache: 'no-store'/, name);
   }
-  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
-  assert.match(routes, /'desk-poll\.js'/);
+  for (const name of ['desk-review.js', 'desk-v2.js']) {   // T-1607: release readiness is desk-review.js releaseView on the shared poller
+    assert.doesNotMatch(fs.readFileSync(path.join(dashboard, name), 'utf8'), /await fetch\([^)]*(\/release|\/inbox\/)/, name);
+  }
+  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/front-door-routes.json'), 'utf8');
+  assert.match(routes, /"desk-poll\.js"/);
   const src = fs.readFileSync(path.join(dashboard, 'desk-poll.js'), 'utf8');
   assert.doesNotMatch(src, /method:\s*['"](POST|PUT|DELETE)|place_order|modify_order|cancel_order|innerHTML|localStorage/);
 });

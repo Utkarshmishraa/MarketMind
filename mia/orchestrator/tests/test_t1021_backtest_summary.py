@@ -106,3 +106,17 @@ def test_t1063_after_a_version_change_the_last_results_show_labelled_as_an_older
     out = bs.build_summary(lambda: (Reader(), "new"))
     assert out["state"] == "OLDER_VERSION" and out["shown_version"] == "old" and len(out["families"]) == 1
     assert "older version" in out["older_note"]
+
+
+def test_t1535_family_likely_range_combines_the_cell_intervals_and_stays_unknown_when_a_cell_has_none():
+    one = dict(cell("UNIVERSE", "staged", "CE", 40, -390.0, 0.4), ci_low=-520.0, ci_high=-260.0)
+    [row] = bs.summarize([one], [])
+    assert row["expectancy_ci"] == [-520.0, -260.0]   # one cell: its own interval, exactly
+    a = dict(cell("UNIVERSE", "staged", "PE", 300, -100.0, 0.5), ci_low=-200.0, ci_high=0.0)            # half-width 100
+    b = dict(cell("UNIVERSE", "staged", "PE", 100, 200.0, 0.6, regime="RANGE"), ci_low=0.0, ci_high=400.0)  # half-width 200
+    [row] = bs.summarize([a, b], [])
+    half = ((0.75 * 100) ** 2 + (0.25 * 200) ** 2) ** 0.5
+    assert row["expectancy_rs"] == -25.0 and row["expectancy_ci"] == [round(-25 - half, 2), round(-25 + half, 2)]
+    c = cell("UNIVERSE", "staged", "PE", 3, 50.0, 0.3, regime="QUIET")   # under the bootstrap's min_trades: no interval
+    [row] = bs.summarize([a, b, c], [])
+    assert row["expectancy_rs"] is not None and row["expectancy_ci"] is None

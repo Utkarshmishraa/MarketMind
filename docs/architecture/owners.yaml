@@ -56,6 +56,8 @@ shared:   # importable by every service; a shared module imports no service pack
   - {path: mia/index_constituents.py, package: index_constituents, reason: "one dated, sourced NIFTY 50 list (T-377)"}
   - {path: mia/file_integrity.py, package: file_integrity, reason: "streaming file verification helpers"}
   - {path: mia/signal_mode.py, package: signal_mode, reason: "machine-local signal engine mode override"}
+  - {path: mia/config_cache.py, package: config_cache, reason: "one parsed copy per config file content, read every call (T-1515)"}
+  - {path: mia/stream_quote.py, package: stream_quote, reason: "the one live / quiet freshness rule of an engine stream price, shared by market-data and decisions (T-1148)"}
 
 families:   # function-name patterns (names are snake_cased first: sessionVwap -> session_vwap); T-1180
   indicator: '^(session_|wilder_|cont_)?(ema|atr|rsi|vwap|wilder|rma)(_(series|bands|ref|core|nb|wilder|line|value|win))*$'
@@ -112,18 +114,15 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: mia/orchestrator/strategy_register.py, store: engine.sqlite3, reason: "strategy register reads the engine's signal store (in progress 22 Oct)", ticket: T-1251}
-          - {path: scripts/session_bundle.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: kite_market_rest
     domain: "Kite market REST (quote, instruments, history)"
     owner: {service: market-data, label: "market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`)", modules: [mia/insight_data/kite.py, mia/kite_limiter.py]}
     store: "instrument master, snapshots.db"
-    db_files: [instrument_master.sqlite3]
+    db_files: [instrument_master.sqlite3, history_days.sqlite3]
     writers: [mia/insight_data/]
     readers: "decisions, server charts, live-signals warm-up, jobs"
-    gap: "server probe goes direct (P3); history uncached: T-1173"
+    gap: "server probe goes direct (P3); history held by day piece (T-1520); direct callers: owners.yaml kite_gateway"
     checks:
       - {fact: kite, allowed: [mia/insight_data/kite.py]}
       - {fact: sqlite_store}
@@ -211,12 +210,6 @@ domains:
           - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_bundle.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: orchestrator-evidence.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/settings_overview.py, store: orchestrator.sqlite3, reason: "settings CLI locates the decisions store for the overview", ticket: T-1251}
 
   - id: alerts
@@ -244,8 +237,6 @@ domains:
           - {path: mia/replay_lab/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-1251}
           - {path: scripts/repair_carried_legs.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: desk_trade_link
     domain: "Desk-to-trade association"
@@ -359,7 +350,6 @@ domains:
           - {path: mia/trade_tracker/order_history.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/personal_trades.py, reason: *WORKER, ticket: T-1162}
           - {path: scripts/collaboration.py, reason: *WAIT, ticket: T-1162}
-          - {path: scripts/session_bundle.py, reason: *WAIT, ticket: T-1162}
 
   - id: logs
     domain: "Logs"
@@ -434,6 +424,15 @@ domains:
     gap: "-"
     checks: []
 
+  - id: service_restart
+    table: false
+    domain: "Owner restart requests from System > Health (T-1519): decisions records ONE request file; only the host watchdog runs the allow-listed `docker restart`"
+    owner: {service: decisions, modules: [mia/orchestrator/service_restart.py]}
+    store: "data root restart-requests/pending.json (decisions writes) -> watchdog/restarts.json + incidents.jsonl (host watchdog writes, read-only in decisions)"
+    writers: [mia/orchestrator/service_restart.py, deploy/docker/watchdog.py]
+    readers: "web System > Health (hooks/useServiceRestart.ts)"
+    checks: []
+
   - id: http_routes
     table: false
     domain: "HTTP routes: a route prefix is served by its owning service only (services.*.routes)"
@@ -447,10 +446,12 @@ domains:
   - id: monitor_poll
     table: false
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
-    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-v2.js]}
+    # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list both Desks read: desk-v2.js
+    # and the React Desk under mia/web/components/desk); desk-v2.js polls it from there
+    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]}
     checks:
       - fact: monitor_url
-        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-v2.js]
+        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]
         exceptions:
           - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
           - {path: mia/orchestrator/dashboard/desk-live-prices.js, reason: "third copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
@@ -500,12 +501,14 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/backtest/data.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/engine.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/backtest/engine.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/cm_bhavcopy.py, imports: orchestrator, reason: *JO, ticket: T-1582}
     - {path: mia/replay_lab/backtest/gate_store.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/incremental.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/stale_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/sandbox/ports.py, imports: orchestrator, reason: "Test a day: the replay bars / quotes ports implement orchestrator.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
+    - {path: mia/replay_lab/sandbox/ports.py, imports: signal_engine, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (signal_engine.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: mia/replay_lab/sandbox/run_day.py, imports: orchestrator, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
     - {path: mia/replay_lab/sandbox/report.py, imports: orchestrator, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
     - {path: mia/replay_lab/selection/dataset.py, imports: orchestrator, reason: *JO, ticket: T-1250}
@@ -547,3 +550,25 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}
     - {path: scripts/t1023_calibration_study.py, imports: orchestrator, reason: *OP, ticket: T-1250}
+
+# T-1520 (owner 23 Oct 2026, 23:30: "optimise our data layer so it keeps fetching and data is passed to other services, no
+# direct Kite call"): ONE data-layer gateway owns every Kite call. A "Kite caller" is a Python file that imports
+# kiteconnect / builds KiteConnect or KiteTicker / names an api.kite.trade URL (the index's kite fact), loads the Kite
+# client (insight_data.kite) or the shared Kite budget (kite_limiter, i.e. takes a Kite slot), or names the Kite REST base
+# variable (KITE_API_BASE_URL) or the Kite MCP host / tool (mcp.kite.trade, get_historical_data).
+# Guard: tests/ops/architecture/test_kite_gateway.py. Only `owner` paths may be Kite callers; every other caller is a
+# named exception below with its reason, the read that replaces it and its ticket. SHRINK-ONLY: a new caller fails, an
+# exception that no longer calls Kite fails (delete it). The migration order is docs/architecture/market-data-owner.md.
+kite_gateway:
+  owner: [mia/insight_data/, mia/kite_limiter.py]
+  exceptions:
+    - {path: mia/orchestrator/operations.py, ticket: T-1520, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "read the usage from market-data /health (kite_calls_by_family + limiter usage)"}
+    - {path: mia/server/src/controllers/broker_controller.py, ticket: T-1520, reason: "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data diagnostics route that probes through the gateway queues"}
+    - {path: mia/server/src/services/broker_config_service.py, ticket: T-1520, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
+    - {path: mia/server/src/services/candle_sync.py, ticket: T-1520, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read", replacement: "market-data history only (day pieces); delete the MCP branch"}
+    - {path: mia/server/src/services/mcp_sse_client.py, ticket: T-1520, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
+    - {path: mia/server/src/services/holdings_sync_service.py, ticket: T-1520, reason: "holdings: Kite MCP fallback (the REST read now goes through broker_positions' shared reader)", replacement: "market-data account snapshot GET (holdings), refreshed by the gateway"}
+    - {path: mia/server/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Desk read them. LAST to move: positions and orders drive the stop alerts"}
+    - {path: mia/server/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
+    - {path: mia/server/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
+    - {path: mia/signal_engine/collector.py, ticket: T-1520, reason: "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream", replacement: "the gateway holds the stream and publishes ticks / bars (the engine leases tokens from it); see the stage-3 design"}

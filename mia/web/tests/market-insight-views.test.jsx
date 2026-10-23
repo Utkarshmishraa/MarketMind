@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import { SOURCE_PANELS } from '../components/market-insight/source-panels.js';
 import AtmSignalsTable, { filterMatrix } from '../components/market-insight/AtmSignalsTable.jsx';
 import { OiSymbolBlock, sessionPoints, timelineSeries, visibleStrikes } from '../components/market-insight/OiAnalyticsTab.jsx';
@@ -36,10 +36,10 @@ describe('ATM ± 2 signals', () => {
     const t = R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />);
     // T-898: was 'BUY CE 25000', 'T1: ₹150.6 | SL: ₹90.4', 'SELL CE 25050', 'Credit: ₹98.2 | Tgt: ₹29.5' (advice verbs, targets, stops)
     for (const part of ['8.10 Cr', '(+4.00 L CE : +9.00 L PE change)', 'Corridor PCR · ATM ±2 strikes', '1.13', 'OTT BULLISH', 'ADX 23.4',
-      'PCR by window', 'ATM ±5 strikes: 0.94 / 1.01', 'CE long build-up pattern', 'pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up',
-      'CE short build-up pattern', 'pattern: call-side confluence 66 (UNCALIBRATED) · 25050 CE short build-up', 'Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)',
-      'band MEDIUM (UNCALIBRATED)', 'Rule match (unvalidated)', 'Unclassified', 'Long buildup', 'Left out: 24900', 'Score (UNCALIBRATED)', '-10.5 pts from spot',
-      'ΔOI since 09:15 today', 'score 65 / 55, band 85 / 70) are UNCALIBRATED']) expect(t).toContain(part);
+      'PCR by window', 'ATM ±5 strikes: 0.94 / 1.01', 'CE long build-up pattern', 'pattern: call-side confluence 72 (not yet tested on past data) · 25000 CE long build-up',
+      'CE short build-up pattern', 'pattern: call-side confluence 66 (not yet tested on past data) · 25050 CE short build-up', 'Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)',
+      'band MEDIUM (not yet tested on past data)', 'Rule match (unvalidated)', 'Unclassified', 'Long buildup', 'Left out: 24900', 'Score (not yet tested on past data)', '-10.5 pts from spot',
+      'ΔOI since 09:15 today', 'score 65 / 55, band 85 / 70) are not yet tested on past data']) expect(t).toContain(part);
     expect(t).not.toMatch(/\b(BUY|SELL)\b (CE|PE)|T1:|SL:|Credit:|Tgt:/);
     expect(filterMatrix(F.ATM.data[0].strikes_matrix, 'BUYER').map(r => r.strike)).toEqual([25000]);
     expect(filterMatrix(F.ATM.data[0].strikes_matrix, 'SELLER').map(r => r.strike)).toEqual([25050]);
@@ -77,7 +77,7 @@ describe('signal radar', () => {
   it('shows the agreement index, never a certainty, and no strategy card (T-898)', () => {
     const t = R(<SignalBlock symbol="NIFTY" sig={F.DECISION} spot={25010.5} loading={false} {...base} />);
     for (const part of ['Agreement index: 25 / 100', 'NOT a probability', 'Positioning (35%)', '58 / 100', 'Straddle decay (20%)', 'STATE: WATCH',
-      'Rule readings (UNCALIBRATED): mixed or low agreement', 'Direction cut-offs ≥ 60 / ≤ 40: UNCALIBRATED', 'not scored',
+      'Rule readings (not yet tested on past data): mixed or low agreement', 'Direction cut-offs ≥ 60 / ≤ 40: not yet tested on past data', 'not scored',
       'No strategy suggestion, target, stop or probability is shown here (T-898).', 'Decision support only']) expect(t).toContain(part);
     expect(t).not.toMatch(/CERTAINTY:|certainty\s*\d|\d\s*%\s*certain|conviction/i);   // the service note may say "NOT a ... certainty"
     // T-898: was the iron condor, 'Model POP (risk-neutral): 61.4%', 'Exit at 50% of the credit decayed' and the buyer card
@@ -181,6 +181,12 @@ describe('index and option charts', () => {
       'OTT line: not available', 'Option ADX', 'Not available: MIA', 'Contract NIFTY26O1325000CE']) expect(t).toContain(part);
     expect(ottFor(F.ATM, 'NIFTY', 25000, 'PE').opt_above_ott).toBe(false);
     expect(optionCandles(F.CANDLES)).toHaveLength(2);
+    // T-1510: the option is never shown alone: its index sits on top in the one paired chart
+    const html = renderToStaticMarkup(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
+      active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />);
+    expect(html).toMatch(/data-testid="paired-chart"[^>]*data-mode="pair"/);
+    expect(html).toMatch(/data-testid="paired-chart-underlying"[^>]*data-symbol="NIFTY"/);
+    expect(html).toMatch(/data-testid="paired-chart-contract"[^>]*data-symbol="NIFTY26O1325000CE"/);
   });
 });
 

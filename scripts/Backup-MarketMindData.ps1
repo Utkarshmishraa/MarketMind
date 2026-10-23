@@ -9,7 +9,7 @@
   source; the folder gets a COMPLETE marker only when all files match (FAILED otherwise, kept for inspection).
 
   SQLite databases must not be copied while they are being written, so running MarketMind containers are stopped
-  for the copy and started again afterwards. That is refused on weekdays between 08:15 and 15:45 IST.
+  for the copy and started again afterwards. That is refused in the change freeze (deploy\ops.conf FREEZE_START-FREEZE_END IST on a trading day, T-1521).
 
   The Kite API key/secret and session files are left out unless -IncludeSecrets is given: after a restore, enter
   them again in Settings. The disposable client build cache is never copied.
@@ -26,7 +26,7 @@ param(
     [Parameter(ParameterSetName = 'Backup')][switch]$IncludeSecrets,
     # For a second internal disk folder or tests; a backup on the source drive does not survive that drive failing.
     [Parameter(ParameterSetName = 'Backup')][switch]$AllowSameDrive,
-    [Parameter(ParameterSetName = 'Backup')][string]$ProjectName = 'marketmind-prod',
+    [Parameter(ParameterSetName = 'Backup')][string]$ProjectName = '',   # T-1575: default = production's name (deploy/docker/environments.json)
     [Parameter(ParameterSetName = 'Backup')][switch]$Yes,
     [Parameter(ParameterSetName = 'Verify', Mandatory = $true)][string]$Verify
 )
@@ -79,11 +79,8 @@ function Test-Backup([string]$backupDir) {
     return $problems
 }
 
-function Test-MarketHours {
-    $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-    return ($ist.DayOfWeek -notin 'Saturday', 'Sunday') -and
-        ($ist.TimeOfDay -ge [TimeSpan]'08:15') -and ($ist.TimeOfDay -lt [TimeSpan]'15:45')
-}
+# T-1521: the one change-freeze hold (deploy\ops.conf window, holiday-aware), not a weekday-only copy of the window
+. (Join-Path $PSScriptRoot '..\deploy\docker\MarketHoursHold.ps1')
 
 function Get-RunningContainers([string]$project) {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return @() }
@@ -131,9 +128,11 @@ if ($drive.Free -lt $needed) {
     Fail ("Not enough space on {0}: {1:N1} GB free, {2:N1} GB needed." -f $drive.Name, ($drive.Free / 1GB), ($needed / 1GB))
 }
 
+if (-not $ProjectName) { . (Join-Path $PSScriptRoot '..\deploy\docker\Environments.ps1'); $ProjectName = (Get-MmEnvironment prod).name }
 $running = @(Get-RunningContainers $ProjectName)
 if ($running.Count) {
-    if (Test-MarketHours) { Fail 'MarketMind is running during market hours (08:15-15:45 IST). Back up after the close.' }
+    $freeze = Get-ChangeFreezeHold
+    if ($freeze.Held) { Fail "MarketMind is running during market hours ($($freeze.Start)-$($freeze.End) IST on trading day $($freeze.Day)). Back up after the close." }
     Write-Host "  MarketMind is running ($($running.Count) containers). It will be stopped for the copy and started again." -ForegroundColor Yellow
     if (-not $Yes -and (Read-Host '  Continue? (y/N)') -notmatch '^[yY]') { Fail 'Cancelled.' }
 }

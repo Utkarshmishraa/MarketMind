@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
-import {BASE_URL} from './support/env';
+import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
 // T-608 + current follow-up: one Insight layout, full OI strike-table visibility, and the OI visual uses its panel height.
@@ -13,16 +13,11 @@ test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 async function mockInsight(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
-  await page.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    const base = new URL(BASE_URL);
-    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
-    if (route.request().method() !== 'GET') return route.abort();
-    return route.fulfill(json({detail: 'T-608 fixture: endpoint not mocked'}, 503));
-  });
+  // the shell's reads (Market & status panel, Alert box) and the index prices of "<index> today" come from the shell
+  // fixtures, so the page and its baselines show fixture data, not "not readable yet"; anything unmocked answers 503
+  await mockShell(page, {indices: F.INDICES});
   await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
   await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
@@ -159,7 +154,20 @@ for (const [width, height] of SIZES) {
 
     // 4. Every question card on the one screen, and q1's detail drawer: no element scrolls sideways, the page stays one
     // screen, the document is not wider.
-    for (const q of QUESTIONS.filter(x => x !== 'q1')) await expect(page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`)).toBeVisible();
+    // card fit (23 Oct): a card shows its answer's facts; the whole view is the card's drawer (replaces: the full view visible in the card)
+    for (const q of QUESTIONS.filter(x => x !== 'q1')) {
+      await expect(page.locator(`[data-card="${CARD[q]}"] [data-question-compact="${q}"]`), `${q} facts in its card`).toBeVisible();
+      await expect(page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`), `${q} full view is not in the card`).toHaveCount(0);
+    }
+    for (const q of QUESTIONS.filter(x => x !== 'q1')) {
+      await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
+      await expect(page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`), `${q} full view in its drawer`).toBeVisible();
+      await page.waitForTimeout(300);
+      const d = await sideways(page);
+      expect(d.out, `${q} drawer: elements scrolling sideways`).toEqual([]);
+      expect(d.docWide, `${q} drawer: document wider than the viewport`).toBe(false);
+      await page.keyboard.press('Escape');
+    }
     let s = await sideways(page);
     expect(s.out, 'cards: elements scrolling sideways').toEqual([]);
     expect(s.docWide, 'cards: document wider than the viewport').toBe(false);

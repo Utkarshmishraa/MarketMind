@@ -259,6 +259,83 @@ def test_symbol_without_options_and_invalid_symbol_answer_available_false():
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY&side=XX").status_code == 422
 
 
+def served_insight(requests, served=("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTY")):
+    """T-1566: Insight as it answers live: the served list route, and a 400 "Unknown symbol" chain for a stock."""
+    base = insight(requests)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/market/option-chain-symbols":
+            requests.append(str(request.url))
+            return httpx.Response(200, json={"symbols": list(served)}) if served else httpx.Response(404)
+        per_symbol = path.startswith(("/api/market/option-chain/", "/api/oi/analytics/", "/api/confluence/"))
+        if per_symbol and path.rsplit("/", 1)[1] not in (served or ()):   # T-1573: all three refuse the same symbols
+            requests.append(str(request.url))
+            sym = path.rsplit("/", 1)[1]
+            return httpx.Response(400, json={"detail": f"Unknown symbol {sym}", "status": "INVALID"})
+        return base(request)
+    return handler
+
+
+def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_unchanged(monkeypatch):
+    import asyncio
+
+    from orchestrator import chain_symbols
+    old_requests, new_requests = [], []
+    old_svc = service(served_insight(old_requests))
+    with monkeypatch.context() as m:                                    # the old code: the chain is always asked
+        m.setattr(chain_symbols, "may_ask", lambda *a: True)
+        old = client(old_svc).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
+    assert sum("/option-chain/RELIANCE" in u for u in old_requests) == 1 and old["reason"] == "NO_OPTION_DATA"
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
+    svc = service(served_insight(new_requests))
+    asyncio.run(chain_symbols.refresh("http://127.0.0.1:8004", svc._client))
+    c = client(svc)
+    for _ in range(20):
+        svc._cache.clear()                                               # every load past cache_seconds
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == old
+    assert [u for u in new_requests if "/option-chain/" in u] == []
+    svc._cache.clear()
+    assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: unchanged
+    assert sum("/option-chain/NIFTY" in u for u in new_requests) == 1
+
+
+def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_the_same_answer(monkeypatch):
+    """23 Oct: ~1,500 analytics + confluence 400s a session for stocks market-data does not serve (T-1566 had stopped
+    only the chain read). The served list now gates every per-symbol read; the answer is unchanged."""
+    import asyncio
+
+    from orchestrator import chain_symbols
+    old_requests, new_requests = [], []
+    with monkeypatch.context() as m:                                    # the old behaviour: every read is asked
+        m.setattr(chain_symbols, "may_ask", lambda *a: True)
+        old = client(service(served_insight(old_requests))).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
+    assert any("/oi/analytics/RELIANCE" in u for u in old_requests) and any("/confluence/RELIANCE" in u for u in old_requests)
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
+    svc = service(served_insight(new_requests))
+    asyncio.run(chain_symbols.refresh("http://127.0.0.1:8004", svc._client))
+    c = client(svc)
+    for _ in range(5):
+        svc._cache.clear()
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == old
+    assert [u for u in new_requests if "RELIANCE" in u] == []
+    svc._cache.clear()
+    assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: still asked
+    assert any("/oi/analytics/NIFTY" in u for u in new_requests) and any("/confluence/NIFTY" in u for u in new_requests)
+
+
+def test_t1573_while_the_served_list_is_unknown_an_analytics_refusal_is_asked_once_a_day():
+    """market-data without the list route (or not read yet): the first load asks, the 400s are remembered for the IST day."""
+    requests: list[str] = []
+    svc = service(served_insight(requests, served=()))                # the list route answers 404: unknown
+    c = client(svc)
+    for _ in range(3):
+        svc._cache.clear()
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json()["reason"] == "NO_OPTION_DATA"
+    assert sum("/oi/analytics/RELIANCE" in u for u in requests) == 1
+    assert sum("/confluence/RELIANCE" in u for u in requests) == 1
+
+
 def test_insight_down_never_raises():
     def down(request):
         raise httpx.ConnectError("refused")

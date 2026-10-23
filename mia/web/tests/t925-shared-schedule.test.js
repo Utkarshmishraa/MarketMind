@@ -28,7 +28,8 @@ describe('Insight shared schedule contract', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-08T10:05:00+05:30'));
     try {
-      const session = vi.fn(async () => ({schedule: {eras: [{id: 'NSE-CAS-2026-08', valid_from: '2026-08-03', valid_to: null,
+      // T-1561: the era in force on this date since T-1543 (session_schedule.yaml), as the shared fixture names it
+      const session = vi.fn(async () => ({schedule: {eras: [{id: 'NSE-CAS-2026-09', valid_from: '2026-09-07', valid_to: null,
         segments: {INDEX: {frozen: ['15:15', '15:35']}, FO: {continuous: ['09:15', '15:40']}}, index_option_expiry_instant: '15:30'}]}}));
       const inputs = {
         'market_context.yaml': 'stale_after_seconds: 180\nlive_sources: [KITE_LIVE]\nwalls:\n  near_wall_pct: 0.3\nbuildup:\n  atm_strikes_each_side: 2',

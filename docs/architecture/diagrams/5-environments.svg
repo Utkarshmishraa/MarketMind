@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 238" role="img" aria-label="Two environments: the live app logs in to Kite; the local copy runs the same images on replay data and cannot." font-family="system-ui, sans-serif" class="mm-diagram">
+<title>Two environments: the live app logs in to Kite; the local copy runs the same images on replay data and cannot.</title>
+<defs><marker id="arch-envs-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="mm-box mm-box-accent" x="10" y="10" width="280" height="150" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-title" x="20" y="30" text-anchor="start" font-size="14" font-weight="600" fill="currentColor">live app (prod)</text>
+<text class="mm-t mm-strong" x="20" y="52" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">http://127.0.0.1:4000</text>
+<text class="mm-t mm-small" x="20" y="70" text-anchor="start" font-size="12" fill="currentColor">project marketmind-prod, images :prod</text>
+<text class="mm-t mm-small" x="20" y="88" text-anchor="start" font-size="12" fill="currentColor">market data: kite</text>
+<text class="mm-t mm-small" x="20" y="106" text-anchor="start" font-size="12" fill="currentColor">host folder: local-data/docker</text>
+<line class="mm-edge mm-edge-crit" x1="150.0" y1="160" x2="150.0" y2="196" stroke="currentColor" marker-end="url(#arch-envs-arrow)"/>
+<text class="mm-t mm-small mm-muted" x="156.0" y="182" text-anchor="start" font-size="12" fill="currentColor">Kite login</text>
+<rect class="mm-box" x="300" y="10" width="280" height="150" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-title" x="310" y="30" text-anchor="start" font-size="14" font-weight="600" fill="currentColor">local copy (dev)</text>
+<text class="mm-t mm-strong" x="310" y="52" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">http://localhost:3000</text>
+<text class="mm-t mm-small" x="310" y="70" text-anchor="start" font-size="12" fill="currentColor">project marketmind-dev, images :dev</text>
+<text class="mm-t mm-small" x="310" y="88" text-anchor="start" font-size="12" fill="currentColor">market data: replay</text>
+<text class="mm-t mm-small" x="310" y="106" text-anchor="start" font-size="12" fill="currentColor">host folder: local-data/docker-dev</text>
+<line class="mm-edge mm-edge-crit" x1="440.0" y1="160" x2="440.0" y2="190" stroke="currentColor" stroke-dasharray="3 3"/>
+<text class="mm-t mm-small mm-crit-text" x="432.0" y="182" text-anchor="end" font-size="12" fill="currentColor">Kite login refused (role dev)</text>
+<rect class="mm-box mm-box-crit" x="10" y="198" width="580" height="30" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-small" x="300" y="218" text-anchor="middle" font-size="12" fill="currentColor">Kite: one session per API key, so only the live app may log in</text>
+</svg>

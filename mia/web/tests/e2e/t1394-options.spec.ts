@@ -23,7 +23,7 @@ async function mockOptions(page: Page, onRequest?: (r: Request) => void) {
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(new URL(r.request().url()).pathname.endsWith('/BANKNIFTY') ? BANK_OI : F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
   await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/market/option-chain*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
 }
 
@@ -47,7 +47,12 @@ for (const [w, h, bp] of SIZES) {
     await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('25000strike');
     await expect(page.locator('[data-kpi="puts"] .ui-kpi-value')).toHaveText('24900');
     await expect(page.locator('[data-kpi="pcr"] .ui-kpi-change')).toHaveText('more puts');
-    for (const age of await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden]) .ui-kpi-age').allTextContents()) expect(age).toMatch(/\d+ (s|min)|close/);
+    // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed show a coarse chip
+    for (const k of await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden])').evaluateAll(els => els.map(e => ({id: e.getAttribute('data-kpi'),
+      age: e.querySelector('.ui-kpi-age')!.textContent, state: e.getAttribute('data-age'), title: e.getAttribute('title') || ''})))) {
+      if (k.state === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
+      else expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
+    }
     await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
     const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     expect(cards.length).toBeLessThanOrEqual(LAYOUT.maxCards);
@@ -90,7 +95,14 @@ test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten cha
   await expect(tools.getByRole('group', {name: 'Context index'})).toBeVisible();
   await expect(tools.locator('[data-drawer-launcher]')).toHaveCount(10);
   await expect(page.getByTestId('mi-ladder')).toBeAttached();
-  for (const q of ['q2', 'q3', 'q5', 'ref']) await expect(page.locator(`[data-question="${q}"]`).first(), q).toBeAttached();
+  // card fit (23 Oct): each question's card shows its facts; its whole view is the card's drawer (title click)
+  const CARD: Record<string, string> = {q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
+  for (const q of ['q2', 'q3', 'q5', 'ref']) {
+    await expect(page.locator(`[data-card="${CARD[q]}"] [data-question-compact="${q}"]`), `${q} facts in the card`).toBeAttached();
+    await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
+    await expect(page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`), `${q} view in the drawer`).toBeAttached();
+    await page.keyboard.press('Escape');
+  }
   await page.locator('[data-card="means"] .ui-card-title').click();   // OI concentration (q1) is the drawer of "What this means"
   await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeAttached();
   await page.keyboard.press('Escape');
@@ -110,8 +122,12 @@ test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', a
     new PerformanceObserver(list => {
       for (const e of list.getEntries() as unknown as {value: number; hadRecentInput: boolean; sources?: {node?: Element}[]}[]) {
         if (e.hadRecentInput) continue;
+        // this page's own content only: the Market & status panel's index prices are the shell's (a changed price is a
+        // different width in the same cell) and have their own owner and budget
+        const own = (e.sources || []).some(x => { const n = x.node as Node | undefined; const el = n && n.nodeType === 3 ? n.parentElement : (n as Element | undefined); return Boolean(el?.closest('[data-ui-page]')); });
+        if (!own) continue;
         w.__cls += e.value;
-        w.__shifts.push(`${e.value.toFixed(4)}: ${(e.sources || []).map(x => x.node ? `${x.node.nodeName}.${(x.node as HTMLElement).className || ''}` : '?').join(', ')}`);
+        w.__shifts.push(`${e.value.toFixed(4)}: ${(e.sources || []).map(x => x.node ? `${x.node.nodeName}.${(x.node as HTMLElement).className || ''}[${(x.node.parentElement?.closest('[data-card],[data-kpi]') as HTMLElement | null)?.dataset.card || (x.node.parentElement?.closest('[data-kpi]') as HTMLElement | null)?.dataset.kpi || x.node.parentElement?.className || ''}:${(x.node.textContent || '').slice(0, 14)}]` : '?').join(', ')}`);
       }
     }).observe({type: 'layout-shift', buffered: true});
   });
@@ -121,4 +137,38 @@ test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', a
   for (let i = 0; i < 3; i++) await page.clock.runFor(15_000);
   const {cls, shifts} = await page.evaluate(() => { const w = window as unknown as {__cls: number; __shifts: string[]}; return {cls: w.__cls, shifts: w.__shifts}; });
   expect(cls, `layout shifts: ${shifts.join(' | ')}`).toBeLessThanOrEqual(0.001);
+});
+
+// Gate aaab946c (CLS 0.0011): the Near-the-money card drew a one-line "loading" body, then its four rows; the grid measured
+// a different fit for the two (CardGrid's tight padding), so its footer moved 4 px when the ATM ±2 read landed after the
+// first paint (in the gate in the same frame as the shell's first index prices). Deterministic here: the ATM ±2 answer is
+// held until the card is painted loading. Fails on the old body (footer 553 -> 557 px, a layout shift inside the card).
+test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 read lands after the first paint', async ({page}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {__atmShifts: string[]};
+    w.__atmShifts = [];
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries() as unknown as {value: number; sources?: {node?: Node; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly}[]}[]) {
+        for (const x of e.sources || []) {
+          const el = x.node && x.node.nodeType === 3 ? x.node.parentElement : (x.node as Element | undefined);
+          if (el?.closest('[data-card="atm"]')) w.__atmShifts.push(`${el.nodeName}.${el.className}: y ${x.previousRect.y} -> ${x.currentRect.y}, h ${x.previousRect.height} -> ${x.currentRect.height}`);
+        }
+      }
+    }).observe({type: 'layout-shift', buffered: true});
+  });
+  await page.clock.install({time: new Date(F.NOW)});
+  await mockOptions(page);
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  await page.route('**/api/market-insight/signals/atm-signals*', async r => { await held; await r.fulfill(json(F.ATM)); });
+  await openOptions(page);
+  const card = page.locator('[data-card="atm"]');
+  await expect(card.getByText(/Loading the ATM ±2 rows/)).toBeVisible();
+  const foot = await card.locator('.ui-card-foot').boundingBox();
+  release();
+  await expect(card.getByTestId('near-money')).toBeVisible();
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await card.locator('.ui-card-foot').boundingBox(), 'the footer keeps its place').toEqual(foot);
+  const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
+  expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });

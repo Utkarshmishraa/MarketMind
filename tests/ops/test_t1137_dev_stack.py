@@ -1,34 +1,39 @@
 """T-1137 (owner 20 Oct 2026: "localhost for you and production docker build for me to debug ... one login can logout
 another"): Run-Docker -Stack dev is a second stack that can never touch production or its Kite session."""
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
 COMPOSE = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
+ENVS = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]   # T-1575
 
 
 def test_dev_stack_has_its_own_project_data_images_port_and_role():
-    # owner 20 Oct: the two stacks are prod and dev (production was 'marketmind-local')
-    assert "$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }" in RUN
-    assert "--project-name marketmind-local --file compose.yaml --profile ai down" in RUN   # one-time switchover (T-1172: + AI)
-    assert "'--project-name', $Project" in RUN and "'--project-name', 'marketmind-local'" not in RUN
-    assert "'local-data\docker-dev'" in RUN
-    dev = RUN[RUN.index("$env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'"):]
-    dev = dev[:dev.index("} else {")]
+    # T-1575: the identity of both stacks comes from deploy/docker/environments.json (one list), never a literal here
+    assert "$StackEnv = Get-MmEnvironment $Stack" in RUN and "$Project = $StackEnv.name" in RUN
+    assert "'--project-name', $Project" in RUN and "marketmind-local" not in RUN   # the 20 Oct switchover code is gone
+    for want in ("$env:MARKETMIND_NAME_PREFIX = $StackEnv.name", "$env:MARKETMIND_IMAGE_TAG = $StackEnv.image_tag",
+                 "$env:MARKETMIND_WEB_PORT = [string]$StackEnv.port", "$env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source",
+                 "if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }", "$StackEnv.data_dir"):
+        assert want in RUN, want
     # role dev: the server refuses Kite login, keys and token exchange (T-490); own image tag, own port, replay data
-    for want in ("MARKETMIND_ROLE = 'dev'", "MARKETMIND_IMAGE_TAG = 'dev'", "MARKETMIND_WEB_PORT = '3400'",
-                 "MARKETMIND_MARKET_SOURCE = 'replay'"):
-        assert want in dev
-    assert "$DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')" in RUN
-    assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000" in COMPOSE
+    assert ENVS["dev"] == {**ENVS["dev"], "name": "marketmind-dev", "image_tag": "dev", "port": 3000, "kite_login": False,
+                           "market_source": "replay", "data_dir": "local-data/docker-dev"}
+    assert ENVS["prod"]["data_dir"] != ENVS["dev"]["data_dir"] and ENVS["prod"]["image_tag"] != ENVS["dev"]["image_tag"]
+    assert "$DevServices = Get-MmServices -Kind dev" in RUN   # T-1495: services.json; no jobs, no ai in dev
+    assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
+    assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000" in COMPOSE
 
 
 def test_production_keeps_the_capture_hold_and_dev_never_finds_production_containers():
-    assert "-not $AllowInSession -and $Stack -eq 'prod'" in RUN
+    # T-1487: the hold is computed for every production up/build/down; -AllowInSession now needs a reason inside it
+    assert "if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {" in RUN
     assert '"label=com.docker.compose.project=$Project"' in RUN and '"$($env:MARKETMIND_NAME_PREFIX)-web"' in RUN
     # T-972: containers say what they do; the prefix keeps the two stacks' names apart
-    assert "MARKETMIND_NAME_PREFIX = 'marketmind-dev'" in RUN and "MARKETMIND_NAME_PREFIX = 'marketmind-prod'" in RUN
-    for purpose in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"):
+    assert ENVS["prod"]["name"] != ENVS["dev"]["name"]
+    for purpose in (s["name"] for s in SERVICES):
         assert f"container_name: ${{MARKETMIND_NAME_PREFIX:-marketmind-prod}}-{purpose}" in COMPOSE
 
 

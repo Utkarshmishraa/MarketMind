@@ -53,7 +53,7 @@ describe('Backtest', () => {
     const v = byId(familyKpis({families: body, paper: {status: 'OK', min_n: 30, cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}}));
     expect(v.families.value).toBe('3');
     expect(v.made).toMatchObject({value: '1', state: 'ok'});
-    expect(v.lost).toMatchObject({value: '1', state: 'crit'});
+    expect(v.lost).toMatchObject({value: '1', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
     expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
@@ -75,7 +75,7 @@ describe('Backtest', () => {
   });
   it('one card per family and side: rupees after costs first, "Lost money in testing" (never "Unproven"), untested stays untested', () => {
     const {cards} = familyCards(body, () => '22 Oct');
-    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'crit'], ['fam-B-PE', '+₹140', 'ok'], ['fam-C-CE', 'Not tested', 'info']]);
+    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'loss'], ['fam-B-PE', '+₹140', 'gain'], ['fam-C-CE', 'Not tested', 'none']]);
     expect(resultWord(-1)).toBe('Lost money in testing');
     expect(shortDay('2026-10-21')).toBe('21 Oct');
   });
@@ -126,5 +126,24 @@ describe('Charts', () => {
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
+  });
+});
+
+// T-1435: the Feed KPI carries every failed source by name (reason, when), not only a count.
+describe('News failed sources (T-1435)', () => {
+  const at = new Date(NOW - 60_000).toISOString();
+  const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
+  it('names each source, reads other key names, and falls back to the feed read time', () => {
+    const feed = byId(newsKpis([body], {tab: 'india', now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'Partial', change: '4 sources failed'});
+    expect(feed.failures).toEqual([
+      {source: 'Reuters RSS', error: 'timeout', at},
+      {source: 'ET RSS', error: 'HTTP 503', at},
+      {source: 'News source', error: 'plain', at},
+      {source: 'News source', error: 'Request failed', at}]);
+  });
+  it('no failures: an empty list and "all sources read"', () => {
+    const feed = byId(newsKpis([{fetchedAt: at, ingestion: {sourceCount: 4}, items: []}], {tab: 'india', now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'OK', failures: []});
   });
 });

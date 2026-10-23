@@ -6,10 +6,13 @@ session's closed bars so far; stable IDs make repeated passes idempotent.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import csv
 import io
 import json
 import logging
+import re
+import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, fields
@@ -21,7 +24,7 @@ import httpx
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
-from orchestrator.ideas.barcache import BarCache
+from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.index_targets import index_targets
@@ -29,6 +32,9 @@ from orchestrator.ideas.lifecycle import Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY, render_index_levels
 from orchestrator.ideas.params import load_params
+from orchestrator.ideas.picks import OPEN_STATUSES
+from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
+from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
 from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
                                        silence_duplicate_options)
 from orchestrator.ideas.scan import rank_universe
@@ -63,6 +69,10 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
                            # are saved as soon as simulated
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
+# T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
+# pass reports its own history calls (the engine reader's counters are process-wide)
+_PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
+BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
 
 
 class LimiterDeadline(Exception):
@@ -163,6 +173,11 @@ class PassTuning:
     quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
     stop_watch: bool = True           # T-939: one batch quote of the ACTIVE staged contracts per fast pass puts an
                                       # underlying whose fresh quote is at / through its stop first in the armed lane
+    # P4 (23 Oct 13:27-14:06 incident): health only, never a trading value. The ideas worker reports DEGRADED after
+    # this many fast passes in a row ended in an exception, or when no fast pass completed for stall_s in session.
+    # UNCALIBRATED (settings_registry ops.ideas_fast_pass_degraded_after / ops.ideas_fast_pass_stall_seconds).
+    degraded_after: int = 3
+    stall_s: float = 180.0
 
     @classmethod
     def from_env(cls, environ=None) -> "PassTuning":
@@ -185,11 +200,14 @@ class PassTuning:
                    hot_atr=number("IDEAS_HOT_ATR", cls.hot_atr, 0.1),
                    cold_refresh_s=number("IDEAS_COLD_REFRESH_SECONDS", cls.cold_refresh_s, 60),
                    quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"},
-                   stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"})
+                   stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"},
+                   degraded_after=int(number("IDEAS_FAST_PASS_DEGRADED_AFTER", cls.degraded_after, 1)),
+                   stall_s=number("IDEAS_FAST_PASS_STALL_SECONDS", cls.stall_s, 60))
 
 
 # T-939: what one live option quote says about an ACTIVE staged idea's stop (work order only, never an exit by itself)
 STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "STALE", "UNAVAILABLE"
+STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
 _LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
 
 
@@ -386,7 +404,7 @@ def to_bars(candles) -> list[Bar]:
 
 class IdeasService:
     def __init__(self, settings, manager, watch_market, store: IdeaStore, session_engine=None,
-                 ban_list=None) -> None:
+                 ban_list=None, bar_cache_path=None) -> None:
         from orchestrator.session import MarketSessionEngine
         self.settings, self.manager, self.watch_market, self.store = settings, manager, watch_market, store
         self.sessions = session_engine or MarketSessionEngine()
@@ -399,8 +417,18 @@ class IdeasService:
         self.limiter = RateLimiter(rps)
         self.quote_limiter = RateLimiter(1.0)    # Kite quote endpoint: separate budget from history
         self.tuning = PassTuning.from_env()
-        self.cache = BarCache()
+        # T-1429: the day's closed bars on disk, so a restart starts warm (None = memory only: tests, replay)
+        self.bar_store = BarCacheStore(bar_cache_path) if bar_cache_path is not None else None
+        self.cache = BarCache(record=self.bar_store is not None)
+        self._bars_restored: date | None = None
+        self._restore_lock = asyncio.Lock()
+        self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
         self.engine_bars = bar_source.default_engine()   # T-1176: engine 1m bars first, insight_data history second
+        # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
+        # default kite_history = the behaviour before stage 3) and the leases that record their stream
+        self.option_bars = bar_source.KITE_HISTORY
+        self._option_tokens: set[int] = set()
+        self.stream_leases = StreamLeases()
         self.cache_day: date | None = None
         self.save_lock = asyncio.Lock()          # policy + save of one pass at a time (fetches overlap freely)
         self.lock = asyncio.Lock()
@@ -419,10 +447,31 @@ class IdeasService:
         self.last_late: list[dict] = []          # T-1249: entries the last save labelled LATE
         self.state = {"state": "IDLE", "phase": None, "done": 0, "total": 0, "error": None,
                       "started_at": None, "finished_at": None, "last_intraday_pass": None,
-                      "timeliness": {"target_seconds": self.tuning.latency_target_s, "events": 0}}
+                      "timeliness": {"target_seconds": self.tuning.latency_target_s, "events": 0},
+                      "card_errors": {}, "card_errors_total": 0, "fast_pass_failures": 0}
+        # P3: (symbol, stage, error class) already logged today, so a card failing every pass is logged once
+        self._card_error_logged: set[tuple[str, str, str]] = set()
+        self._card_error_day: date | None = None
+        # P4: fast-pass health (worker loop): failures in a row and the time the last pass completed
+        self._fast_failures = 0
+        self._last_fast_done: datetime | None = None
+        self._watch_since: datetime | None = None
 
     def params(self) -> dict:
-        return load_params()
+        """config/ideas.yaml (load_params). T-1568: called on the event loop by every pass and signal; the YAML
+        (22 KB, ~8 ms) is parsed only when the file's bytes change (an edit applies on the next call, no restart)
+        and each caller gets its own deep copy."""
+        import copy
+        from orchestrator.ideas import params as params_module
+        try:
+            raw = params_module.DEFAULT_PATH.read_bytes()
+        except OSError:
+            return load_params()   # the same error / answer as before
+        memo = getattr(self, "_params_memo", None)
+        if memo is None or memo[0] != raw or memo[1] is not load_params:
+            memo = (raw, load_params, load_params())
+            self._params_memo = memo
+        return copy.deepcopy(memo[2])
 
     def last_completed_session(self, now: datetime | None = None) -> date:
         now_ist = (now or clk.now()).astimezone(IST)
@@ -455,13 +504,26 @@ class IdeasService:
         return members
 
     async def catalogue(self) -> tuple[dict[str, int], dict[str, list[Contract]]]:
+        """Tokens and option contracts of the Kite catalogue. T-1568 (23 Oct: 'ideas/service.py:471 catalogue' blocked
+        the decisions loop for 3.2 s): this was rebuilt from all ~90k catalogue rows on the event loop for every signal
+        and every pass, although WatchMarket keeps the same row list for an hour. It is now built once per row list,
+        in a worker thread, and reused while WatchMarket returns that same list."""
         rows = await self.watch_market.catalogue()
+        memo = getattr(self, "_catalogue_memo", None)
+        if memo is not None and memo[0] is rows:
+            return memo[1]
+        built = await asyncio.to_thread(self._build_catalogue, rows)
+        self._catalogue_memo = (rows, built)
+        return built
+
+    def _build_catalogue(self, rows: list[dict]) -> tuple[dict[str, int], dict[str, list[Contract]]]:
         tokens = {r["symbol"]: r["instrument_token"] for r in rows if r["exchange"] == "NSE" and r["segment"] == "NSE"}
         self.token_names = {r["instrument_token"]: r["symbol"] for r in rows}   # E-008: warnings name the symbol
         # T-876: each stock's own price tick from the same Kite catalogue (no extra request); unknown = 0.05 fallback
         set_instrument_ticks({r["symbol"]: r.get("tick_size") for r in rows
                               if r["exchange"] == "NSE" and r["segment"] == "NSE" and r.get("tick_size")})
         contracts: dict[str, list[Contract]] = defaultdict(list)
+        self._option_tokens = {r["instrument_token"] for r in rows if r["exchange"] in OPTION_EXCHANGES}   # T-1552
         for r in rows:
             if r["exchange"] in OPTION_EXCHANGES:   # T-1256: the contract keeps its master exchange (NFO / BFO)
                 contracts[r["underlying"]].append(Contract(r["symbol"], r["instrument_token"], r["underlying"],
@@ -526,11 +588,15 @@ class IdeasService:
 
         async def history(token_: int, interval_: str, start_: datetime, end_: datetime):
             await self.limiter.wait(urgent, deadline)
+            self.history_calls[_PASS_LANE.get()] += 1
             return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
                                                from_dt=start_, to_dt=end_, strict=True)
 
+        # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
+        option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
+                  if token in getattr(self, "_option_tokens", ()) else {})
         candles = await bar_source.read_candles(token, interval, start, end, history=history,
-                                                engine=self.engine_bars, client=self.manager.client)
+                                                engine=self.engine_bars, client=self.manager.client, **option)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
@@ -700,6 +766,58 @@ class IdeasService:
             self._started_at = clk.monotonic()
             self.cache_day = today
 
+    async def _day_ready(self, today: date) -> None:
+        """``_reset_day`` and, once per trading day, the T-1429 warm start: the bars this day's earlier process merged
+        are put back into the cache before any pass asks Kite for anything, so a restart asks only for the bars closed
+        since (the same incremental reads a warm process makes). Off in a sandbox run (bars port) and without a store.
+        A file that cannot be read starts cold, exactly as before."""
+        self._reset_day(today)
+        if self.bar_store is None or ports.bars() is not None or self._bars_restored == today:
+            return
+        async with self._restore_lock:
+            if self._bars_restored == today:
+                return
+            began = clk.monotonic()
+            try:
+                series = await asyncio.to_thread(self.bar_store.load, today)
+            except Exception as exc:   # noqa: BLE001 - a broken file means a cold start, never a failed pass
+                _log.warning("idea_bar_cache_restore_failed error=%s", type(exc).__name__)
+                series = {}
+            count, bars = self.cache.install(series) if self.cache_day == today else (0, 0)
+            self._bars_restored = today
+            self.state["bar_cache"] = {"restored_series": count, "restored_bars": bars,
+                                       "restore_seconds": round(clk.monotonic() - began, 2), "written_bars": 0,
+                                       "write_failures": 0}
+            if count:
+                _log.info("idea_bar_cache_restored series=%d bars=%d seconds=%.2f", count, bars,
+                          clk.monotonic() - began)
+
+    async def _persist_bars(self, today: date) -> None:
+        """T-1429: write this pass's merges to the day's store (in a worker thread). A failed write is put back in
+        front of the queue and retried with the next pass, so the file never skips a merge.
+        Code review 23 Oct #5: the fast and slow passes both write; one asyncio lock spans take + write + requeue, so
+        batches reach the file in the order they were taken (a later reset can never be overwritten by older bars, and a
+        failed batch is back in front before the next one is taken)."""
+        if self.bar_store is None or ports.bars() is not None or self.cache_day != today:
+            return
+        loop = asyncio.get_running_loop()
+        held = getattr(self, "_bar_write_lock", None)
+        if held is None or held[0] is not loop:   # one lock per event loop (tests run several loops)
+            held = self._bar_write_lock = (loop, asyncio.Lock())
+        async with held[1]:
+            ops = self.cache.take_pending()
+            if not ops:
+                return
+            view = self.state.setdefault("bar_cache", {"written_bars": 0, "write_failures": 0})
+            try:
+                written = await asyncio.to_thread(self.bar_store.write, today, ops)
+                view["written_bars"] = view.get("written_bars", 0) + written
+            except Exception as exc:   # noqa: BLE001 - persistence never fails a pass
+                if self.cache_day == today:
+                    self.cache.requeue(ops)
+                view["write_failures"] = view.get("write_failures", 0) + 1
+                _log.warning("idea_bar_cache_write_failed error=%s pending_ops=%d", type(exc).__name__, len(ops))
+
     def _live(self, now: datetime) -> bool:
         return self.sessions.current_session(now).value in LIVE_SESSIONS
 
@@ -769,7 +887,10 @@ class IdeasService:
             # already replaced one and withdrew it again on every disagreement.
             if any(i.get("status") == WITHDRAWN for i in stored):
                 fresh_staged = await asyncio.to_thread(self.store.resolve_successors, fresh_staged)
-                fresh = fresh_slow + fresh_staged
+            # T-1491: events stored before the bar-time key keep their stored ids, so the budget, the silencing and
+            # the backtest gate below see them as stored (save_ideas does the same; this keeps their ids in step)
+            fresh_staged = await asyncio.to_thread(self.store.adopt_stored, fresh_staged)
+            fresh = fresh_slow + fresh_staged
             # T-1352: an idea the store attached to another idea's contract is never created; it takes no budget slot
             # and no part in the duplicate rule. It is still handed to save_ideas, which records its new events on the
             # attachment (and never creates it).
@@ -932,14 +1053,17 @@ class IdeasService:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
+        _PASS_LANE.set("slow")
+        today = now.astimezone(IST).date()
+        await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the budget starts
+        history_before = self.history_calls["slow"]
         began = clk.monotonic()
         deadline = began + self.tuning.slow_budget_s
         # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
         equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
         params = self.params()
+        self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
-        today = now.astimezone(IST).date()
-        self._reset_day(today)
         start = datetime.combine(today - timedelta(days=21), datetime.strptime("09:15", "%H:%M").time(), IST)
         five_start = self._five_start(today)
         active_ideas = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
@@ -1000,16 +1124,18 @@ class IdeasService:
         lane = self._option_lane_summary(candidates, done, saved, clk.monotonic() - option_began)
         # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
+        await self._persist_bars(today)
+        history = self.history_calls["slow"] - history_before
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
             last_slow_pass_seconds=round(clk.monotonic() - began, 1),
             slow_symbols=len(watch) + len(background) + len(candidates),
             slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered),
-            slow_option_lane=lane)
+            slow_option_lane=lane, slow_history_calls=history)
         _log.info("idea_slow_pass seconds=%.1f equity_urgent=%d equity_quiet=%d option_candidates=%d option_reached=%d"
-                  " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s",
+                  " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s history_calls=%d",
                   clk.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
-                  lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"])
+                  lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"], history)
         return created
 
     async def _option_candidates(self, today: date, tokens: dict[str, int], contracts: dict[str, list[Contract]],
@@ -1071,8 +1197,15 @@ class IdeasService:
             return 0, done, saved
 
         def fetch(chunk: list[int]):
-            return asyncio.ensure_future(self._prefetch([(tokens[candidates[i][0]], "5m", five_start) for i in chunk],
-                                                        now, False, deadline))
+            # T-1429: the chunk's held contracts (ACTIVE intraday ideas) are topped up together with its underlyings,
+            # so their limiter waits overlap (the same requests; _simulate_option_symbol then finds them current)
+            # instead of queueing one symbol after another behind the staged lane's urgent hold. The first
+            # len(chunk) answers are the underlyings' (who counts as reached is unchanged).
+            held = [(token, "5m", five_start) for i in chunk for token in sorted(
+                set((held_contracts or {}).get(candidates[i][0], ()))
+                & {c.instrument_token for c in contracts[candidates[i][0]]})]
+            return asyncio.ensure_future(self._prefetch(
+                [(tokens[candidates[i][0]], "5m", five_start) for i in chunk] + held, now, False, deadline))
         pending = fetch(chunks[0])
         try:
             for index, chunk in enumerate(chunks):
@@ -1120,7 +1253,9 @@ class IdeasService:
             await self._prefetch([(token, "5m", five_start) for token in topped], now, False, deadline)
         five = self.cache.bars(tokens[symbol], "5m", five_start)
         sessions = sorted({b.session for b in five})[-5:]
+        today = now.astimezone(IST).date()
         ideas: list[Idea] = []
+        topped_up: set[int] = set()
         for _ in range(3):
             notes = []
             option_bars = {}
@@ -1131,10 +1266,18 @@ class IdeasService:
             ideas = simulate_options(symbol, daily, five, sessions, contracts[symbol], option_bars, params, notes)
             missing = {by_symbol[n.detail].instrument_token for n in notes
                        if n.code == "OPTION_HISTORY_MISSING" and n.detail in by_symbol} - set(option_bars)
-            if not missing:
+            # T-1429: a contract cached by an earlier pass (an older session's signal chose it) whose premium is now
+            # behind TODAY's signal (STALE_OPTION_PREMIUM) gets its bars closed since then, once per call. Only a cold
+            # cache after a restart used to refresh it, so with the warm start such an entry would wait all day. An
+            # older session's stale premium is final data (its bars cannot change) and is never asked again.
+            behind = {by_symbol[n.detail].instrument_token for n in notes
+                      if n.code == "STALE_OPTION_PREMIUM" and n.session == today and n.detail in by_symbol} - topped_up
+            if not missing and not behind:
                 break
-            await self._prefetch([(token, "5m", five_start) for token in sorted(missing)], now, False, deadline)
-            if not any(self.cache.bars(token, "5m", five_start) for token in missing):
+            topped_up |= behind
+            await self._prefetch([(token, "5m", five_start) for token in sorted(missing | behind)], now, False,
+                                 deadline)
+            if not behind and not any(self.cache.bars(token, "5m", five_start) for token in missing):
                 break   # nothing came back (failed or deadline): do not loop on the same gap
         return ideas
 
@@ -1201,10 +1344,15 @@ class IdeasService:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
+        _PASS_LANE.set("fast")
+        today = now.astimezone(IST).date()
+        await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the pass clock starts
+        history_before = self.history_calls["fast"]
         began = clk.monotonic()
         params = self.params()
+        self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
-        self._reset_day(now.astimezone(IST).date())
+        await self._renew_stream_leases(today, params)            # T-1552 / T-1553: before the pass reads them
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         created = 0
 
@@ -1212,13 +1360,37 @@ class IdeasService:
             nonlocal created
             created += await self._commit([], fresh, at, params, sectors, None)
 
+        self.state["card_errors"] = {}   # P3: this pass's card failures only
         await self.staged_pass(now, tokens, contracts, scan, commit=commit, clock=None if frozen else self.clock)
+        await self._persist_bars(today)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
+            fast_history_calls=self.history_calls["fast"] - history_before,
             last_fast_pass_seconds=round(clk.monotonic() - began, 1), requests_granted=self.limiter.granted,
             cache=self.cache.stats(),
-            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None)   # T-1176
+            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None,   # T-1176
+            option_bars_source=self.option_bars, stream_leases=dict(self.stream_leases.counters))   # T-1552
         return created
+
+    async def _renew_stream_leases(self, today: date, params: dict) -> None:
+        """T-1552 / T-1553: lease the option contracts of open positions and active / waiting option ideas into the
+        engine's stream (bars + tick tape). Not in a sandbox run (its bars are recorded), not with the engine's bars
+        switched off (ORCHESTRATOR_ENGINE_BARS=false: an engine incident, unit tests); never fails the pass."""
+        if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
+                or self.manager.client is None):
+            return
+        try:
+            # T-1148: every open status (picks.OPEN_STATUSES), so a carried idea past its first target stays leased
+            active = [row for status in OPEN_STATUSES
+                      for row in await asyncio.to_thread(self.store.ideas, status, 5000, None, False, 0, "none")]
+            waiting = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
+            links = await asyncio.to_thread(self.store.links, ("ENTERED",))
+        except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
+            _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
+            return
+        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES)
+        if targets["D"] or targets["C"]:
+            await self.stream_leases.renew(self.manager.client, targets)
 
     def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple] | None:
         """(side, trigger, ATR, family) of the equity setups the previous session defined for ``symbol`` (the same
@@ -1373,14 +1545,47 @@ class IdeasService:
                                   "crossed_at": self._stop_crossed.get(item["idea_id"])})
         stale_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_STALE))
         unavailable_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_UNAVAILABLE))
-        degraded = (stale_ids, unavailable_ids)
-        if any(degraded) and degraded != getattr(self, "_stop_watch_degraded", None):   # once per change, not per pass
-            _log.warning("idea_stop_watch_degraded active=%d stale=%d unavailable=%d stale_ids=%s unavailable_ids=%s",
-                         len(active), len(stale_ids), len(unavailable_ids), ",".join(stale_ids) or "-",
-                         ",".join(unavailable_ids) or "-")
-        self._stop_watch_degraded = degraded
+        self._report_stop_watch(view, stale_ids, unavailable_ids, now)
         return frozenset(i.get("symbol") for i in active
                          if i["idea_id"] in self._stop_crossed and i.get("family") in STAGED_FAMILIES)
+
+    def _report_stop_watch(self, view: dict, stale_ids: tuple, unavailable_ids: tuple, now: datetime) -> None:
+        """T-1464 (live 23 Oct 14:08-15:14 IST: 'Idea stop watch degraded' 29 times in 66 min). The old line fired on
+        every change of the STALE / UNAVAILABLE id set, and that set changes on nearly every pass: an ACTIVE stock
+        option's Kite quote timestamp moves only when the exchange sends a new packet (desk quote tape, 23 Oct
+        14:20-15:15: Kite REST quotes arrived p50 28 s / p90 52 s old, a contract's next new timestamp p90 95 s
+        later), so ideas cross the 60 s limit and back all day. That is real (fail closed, kept in
+        ``state.timeliness.stop_watch``), but one incident, not 29 warnings. Now: ONE warning when the watch becomes
+        degraded (counts, the ids, the commonest reasons and what still decides exits), one more only when quotes go
+        missing (UNAVAILABLE appears) inside it, an info summary at most every STOP_WATCH_REPORT_S while it lasts, and
+        an info line with its length when every watched idea is fresh again."""
+        incident = getattr(self, "_stop_watch_incident", None)
+        if not stale_ids and not unavailable_ids:
+            if incident is not None:
+                _log.info("idea_stop_watch_recovered passes=%d over_s=%.0f", incident["passes"],
+                          (now - incident["since"]).total_seconds())
+                self._stop_watch_incident = None
+            return
+        reasons: dict[str, int] = defaultdict(int)
+        for row in view["ideas"]:
+            if row["state"] in (STOP_STALE, STOP_UNAVAILABLE):
+                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))] += 1
+        top = "; ".join(f"{n} x {r}" for r, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:3])
+        line = (f"active={view['active']} stale={len(stale_ids)} unavailable={len(unavailable_ids)} "
+                f"limit_s={view['max_age_s']:.0f} reasons={top} stale_ids={','.join(stale_ids) or '-'} "
+                f"unavailable_ids={','.join(unavailable_ids) or '-'}")
+        if incident is None or (unavailable_ids and not incident["unavailable"]):
+            _log.warning("idea_stop_watch_degraded %s (stops of these ideas are still decided by the closed 1-minute "
+                         "bar rule; repeats are summarised every %.0f s until it recovers)", line, STOP_WATCH_REPORT_S)
+            self._stop_watch_incident = {"since": incident["since"] if incident else now, "passes": 1,
+                                         "reported": now, "unavailable": bool(unavailable_ids)}
+            return
+        incident["passes"] += 1
+        incident["unavailable"] = bool(unavailable_ids)
+        if (now - incident["reported"]).total_seconds() >= STOP_WATCH_REPORT_S:
+            _log.info("idea_stop_watch_still_degraded passes=%d over_s=%.0f %s", incident["passes"],
+                      (now - incident["since"]).total_seconds(), line)
+            incident["reported"] = now
 
     def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
                     distance: dict[str, float | None], screened: bool,
@@ -1448,6 +1653,8 @@ class IdeasService:
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
         ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
+        # T-1430: stored staged ideas re-derive with the APPROACHING notice they were stored with
+        approached = await asyncio.to_thread(self.store.staged_approaching, today.isoformat())
         # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are. A stock is left out when banned
         # or when today's list is not loaded (ban status unknown: fail closed, ideas/ban_gate.py).
         # Alert-flow audit 9 Oct: the ban gate blocks NEW entries only. A stock with an ACTIVE staged idea of today is
@@ -1512,38 +1719,49 @@ class IdeasService:
                     if prev is None or not bars:
                         continue
                     self._staged_seen[symbol] = clk.monotonic()
-                    profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
-                    picks = []
                     if symbol == "NIFTY 50":   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
-                        await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
-                    for side in ("CE", "PE"):
-                        # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
-                        setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
-                        spot = setup.spot_at_watch if setup else signal[1] if signal else None
-                        if spot is None:
-                            continue
-                        pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
-                                                      params["staged"], symbol in index_syms)
-                        if pick:
-                            picks.append(pick)
+                        try:   # P3: a failing plan card is that card's failure, never the whole pass's
+                            await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
+                        except Exception as exc:   # noqa: BLE001 - isolated, counted and logged once
+                            self._card_failed(symbol, "index_plan", exc, today)
+                    try:
+                        profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
+                        picks = []
+                        for side in ("CE", "PE"):
+                            # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
+                            setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
+                            spot = setup.spot_at_watch if setup else signal[1] if signal else None
+                            if spot is None:
+                                continue
+                            pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
+                                                          params["staged"], symbol in index_syms)
+                            if pick:
+                                picks.append(pick)
+                    except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
+                        self._card_failed(symbol, "stage", exc, today)
+                        continue
                     plans.append((symbol, root, prev, bars, picks, profile))
                 await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
                                       for p in ps], at, urgent, lane_deadline)
-                fresh: list[Idea] = []
-                gone: list[str] = []
+                derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
                 for symbol, root, prev, bars, _, profile in plans:
-                    derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
-                                              lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                              params["staged"], now=at, volume_profile=profile)
-                    if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
-                        derived = [i for i in derived if i.idea_id in stored_today]
-                    fresh += derived
+                    try:
+                        derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
+                                                  lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
+                                                  params["staged"], now=at, volume_profile=profile,
+                                                  stored_approaching=approached)
+                        if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
+                            derived = [i for i in derived if i.idea_id in stored_today]
+                        vanished = self._vanished_triggers(symbol, root, prev, bars, params["staged"], at,
+                                                           ideas_today, profile)
+                    except Exception as exc:   # noqa: BLE001 - P3: nothing of this symbol is saved or withdrawn
+                        self._card_failed(symbol, "derive", exc, today)
+                        continue
+                    derived_by[symbol] = (derived, vanished)
                     counts["processed"] += 1
-                    gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today,
-                                                    profile)
-                await self._withdraw(gone, at)
-                if save_each_chunk and commit is not None and fresh:
-                    await commit(fresh, at)
+                fresh = await self._isolated(derived_by, 1, "withdraw", lambda gone: self._withdraw(gone, at), today)
+                if save_each_chunk and commit is not None:
+                    await self._isolated(derived_by, 0, "commit", lambda ideas: commit(ideas, at), today)
                 else:
                     lane_ideas += fresh
             return lane_ideas
@@ -1561,6 +1779,54 @@ class IdeasService:
             fast_hot=len(lane_armed) + len(lane_screen), fast_screened=screened, fast_armed=len(lane_armed),
             armed_lane_seconds=round(armed_seconds, 1))
         return [] if commit is not None else armed_ideas + screen_ideas
+
+    def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:
+        """P3 (23 Oct 13:27-14:06: one NIFTY INDEX_PLAN ValueError aborted every fast pass for 39 minutes): one card's
+        exception is recorded in ``state.card_errors`` (this pass) and counted; it is logged once per symbol, stage and
+        error class per day. The card does nothing this pass (nothing saved, withdrawn or approvable: fail closed)."""
+        if self._card_error_day != today:
+            self._card_error_day, self._card_error_logged = today, set()
+        reason = f"{stage}: {type(exc).__name__}: {exc}"[:300]
+        errors = self.state.setdefault("card_errors", {})
+        errors[symbol] = f"{errors[symbol]}; {reason}"[:600] if symbol in errors else reason
+        self.state["card_errors_total"] = self.state.get("card_errors_total", 0) + 1
+        key = (symbol, stage, type(exc).__name__)
+        if key not in self._card_error_logged:
+            self._card_error_logged.add(key)
+            _log.warning("idea_card_failed symbol=%s stage=%s error=%s", symbol, stage, reason, exc_info=exc)
+
+    async def _isolated(self, derived_by: dict[str, tuple[list[Idea], list[str]]], index: int, stage: str,
+                        save, today: date) -> list[Idea]:
+        """P3: save element ``index`` (0 = ideas, 1 = withdrawn ids) of every symbol in one call; when that call
+        raises, again symbol by symbol, so only the failing symbol's card is dropped (stable ids: a repeat is a
+        no-op). A dropped symbol is removed from ``derived_by``. Returns the ideas of the symbols left.
+        Code review 23 Oct #4: a failure that is not about one card is the PASS's failure and is re-raised, so P4's
+        fast-pass health counts it (DEGRADED) instead of a healthy-looking pass that saved nothing: an sqlite3
+        OperationalError (locked, disk I/O, schema; no per-symbol retry, which would only cost N more transactions),
+        or every per-symbol retry of two or more symbols failing. One card's IntegrityError stays that card's."""
+        items = [x for parts in derived_by.values() for x in parts[index]]
+        if items:
+            try:
+                await save(items)
+            except sqlite3.OperationalError:   # locked, disk I/O, schema: the store, not one card
+                raise
+            except Exception as batch_exc:   # noqa: BLE001 - find the failing symbol(s) below
+                tried, failed = 0, []
+                for symbol in list(derived_by):
+                    part = derived_by[symbol][index]
+                    if not part:
+                        continue
+                    tried += 1
+                    try:
+                        await save(part)
+                    except Exception as exc:   # noqa: BLE001 - this card does nothing this pass
+                        failed.append((symbol, exc))
+                if tried >= 2 and len(failed) == tried:
+                    raise batch_exc
+                for symbol, exc in failed:
+                    self._card_failed(symbol, stage, exc, today)
+                    derived_by.pop(symbol)
+        return [i for ideas, _ in derived_by.values() for i in ideas]
 
     async def _withdraw(self, gone: list[str], now: datetime) -> None:
         if not gone:
@@ -1649,6 +1915,7 @@ class IdeasService:
                 beat()
 
         slow = asyncio.create_task(self._slow_loop())
+        self._watch_since = self.clock()   # P4: the stall clock starts with the worker
         try:
             while True:
                 beat()
@@ -1661,7 +1928,7 @@ class IdeasService:
                         await self.scan()
                         beat()
                     started = self.clock()
-                    await self.fast_pass()
+                    await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None
                 except Exception as exc:
@@ -1674,6 +1941,37 @@ class IdeasService:
                 await wait((due - self.clock()).total_seconds())
         finally:
             slow.cancel()
+
+    async def _run_fast(self) -> int:
+        """One fast pass with its P4 health bookkeeping: an exception counts one failure in a row (and is re-raised to
+        the worker loop as before); a pass that returns resets the count and is the last completed pass."""
+        try:
+            created = await self.fast_pass()
+        except Exception:
+            self._fast_failures += 1
+            self.state["fast_pass_failures"] = self._fast_failures
+            raise
+        self._fast_failures = 0
+        self.state["fast_pass_failures"] = 0
+        self._last_fast_done = self.clock()
+        return created
+
+    def fast_pass_degraded(self, now: datetime | None = None) -> dict | None:
+        """P4: None when the fast pass is healthy, else why it is DEGRADED (the supervisor's ``ideas_fast_pass``
+        check, read by /health/ready, /api/system/status and the watchdog): ``degraded_after`` failed passes in a
+        row, or in session no pass completed for ``stall_s`` (counted from the last completed pass, or from the
+        worker start when none has completed yet). Health only; nothing here changes an idea or a gate."""
+        now = now or self.clock()
+        if self._fast_failures >= self.tuning.degraded_after:
+            return {"reason": f"{self._fast_failures} fast passes in a row failed",
+                    "consecutive_failures": self._fast_failures, "error": self.state.get("error")}
+        since = self._last_fast_done or self._watch_since
+        if since is not None and self._live(now):
+            idle = (now - since).total_seconds()
+            if idle > self.tuning.stall_s:
+                return {"reason": f"no fast pass completed for {round(idle)} s in session",
+                        "seconds_since_pass": round(idle, 1), "error": self.state.get("error")}
+        return None
 
     async def _slow_loop(self) -> None:
         minutes = max(1, round(self.tuning.slow_interval_s / 60))

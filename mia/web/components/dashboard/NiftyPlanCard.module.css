@@ -1,0 +1,14 @@
+/* T-1448: the day's NIFTY plan card (bias block and Level parts come from MorningBrief.module.css) */
+.card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.plan { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: 12px; color: var(--mu, var(--muted)); }
+.status { color: var(--tx, var(--text)); font-weight: 600; }
+.status[data-closed] { color: var(--mu, var(--muted)); }
+.text { margin: 4px 0 2px; font-family: var(--font-mono, ui-monospace), monospace; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.path { display: block; padding-left: 8px; color: var(--mu, var(--muted)); font-size: 12px; overflow-wrap: anywhere; }
+.stale { color: var(--act); font-weight: 600; }   /* token defined for both themes in globals.css */
+.note { color: var(--dim, var(--muted)); font-size: 12px; }
+.h3 { margin: 6px 0 2px; font-size: 13px; }
+.history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.history li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; }
+.history strong { font-family: var(--font-mono, ui-monospace), monospace; overflow-wrap: anywhere; }

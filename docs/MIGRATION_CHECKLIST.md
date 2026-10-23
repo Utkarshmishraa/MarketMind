@@ -43,14 +43,10 @@ Facts moved from Claude's local auto-memory into these docs:
 - **Clone:** `git clone https://github.com/Utkarshmishraa/MarketMind.git`, then
   `git checkout product-review-2026-10`, then `git config core.hooksPath .githooks`.
 - **Git identity:** `git config user.name` and `user.email` (the user's own).
-- **Run `Launch-MarketMind.cmd` once.** It installs:
-  - WSL Ubuntu-22.04 with systemd
-  - Node 20 and the Python venvs
-  - the systemd units and desktop icons
-  - Ollama models sized to the GPU
-
-  It needs one administrator prompt.
-- **WSL networking:** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev
+- **Install the runtime:** Docker Desktop (WSL2 backend), then follow `docs/DOCKER-LOCAL.md` and the deploy commands in
+  `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`). WSL Ubuntu-22.04 is only needed for the release gate
+  (`mia/scripts/bootstrap-wsl.sh`). Pull the Ollama models the machine can hold.
+- **WSL networking (gate only):** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev
   machine. Tailscale Serve exposes the private app entry point; the retired LAN gateway is not installed.
 - **Claude Code:** sign in. Project instructions load from `CLAUDE.md`.
 - **Codex:** sign in separately if it is used.
@@ -90,4 +86,4 @@ The gate's environment-dependent suites fail, without saying why, when these are
 - Python 3.11 + the AIAD test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default):
   `apt-get install -y python3.11 python3.11-venv && python3.11 -m venv /opt/marketmind/aiad/.venv &&
   /opt/marketmind/aiad/.venv/bin/pip install fastapi httpx pydantic psutil typer uvicorn pytest`
-- Run the gate with a full PATH that includes `/usr/sbin` (the session report uses `runuser`).
+- Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).

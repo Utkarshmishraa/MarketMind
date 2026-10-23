@@ -16,6 +16,14 @@ from src.services import ai_gateway, market_feed, news_reader
 FIXTURE = Path(__file__).resolve().parents[3] / "aiad" / "tests" / "fixtures" / "news" / "page_v1.json"
 
 
+@pytest.fixture(autouse=True)
+def _aiad_not_marked_down():
+    """T-1515: each case starts with AIAD not remembered as down (news_reader skips it for a minute after a miss)."""
+    news_reader._DOWN.clear()
+    yield
+    news_reader._DOWN.clear()
+
+
 class FakeResponse:
     def __init__(self, status_code: int, body: dict):
         self.status_code, self._body = status_code, body

@@ -6,7 +6,8 @@
 // India VIX (last, change %, direction cue, age) from the shell's ONE /api/market/indices poll. The clock is in the
 // header, not repeated here. "?" opens the full words of each part (mode, Kite, Kite stream, data source, system health).
 import Link from 'next/link';
-import {useEffect, useRef, useState} from 'react';
+import {useRef, useState} from 'react';
+import {useDismiss} from '../ui/Popover';
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import {systemHealthLine, systemPillText} from './system-health';
@@ -21,12 +22,8 @@ export default function MarketPanel({status, now, risk, learn = false}) {
   const ref = useRef(null);
   const sys = systemHealthLine(status, now);
   const details = open || learn;
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  const whyButton = useRef(null), whyPanel = useRef(null);
+  useDismiss(open, () => setOpen(false), [whyButton, whyPanel], whyButton);   // the shared popover behaviour
   const ctx = status?.context || null;
   return (
     // one warning line at most (Kite logged out explains stale prices too); the rows tighten to make room, so the panel
@@ -37,14 +34,16 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         <span className="ui-chip" data-tone={v.session.tone} data-chip="phase" data-phase={v.session.id} title={v.session.title}>{v.session.text}</span>
         {/* the platform health, always visible (the old footer's System pill, owner 23 Oct: no feature removed); opens System */}
         <Link href="/system" prefetch={false} className={`ui-chip ${styles.sys}`} data-chip="system" data-tone={HEALTH_TONE[sys.tone] || 'info'}
-          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>{systemPillText(sys.short)}</Link>
+          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>
+          {/* T-1616: a new mark is a new text node (key), so "…" -> "OK" re-centred in the fixed pill is not a layout shift */}
+          <span key={systemPillText(sys.short)}>{systemPillText(sys.short)}</span></Link>
       </div>
       <div className={styles.mktStatus} data-testid="market-status">
         {/* fixed slots, so a word that changes length (Kite …, Kite OK; Data 2 s, Data 12 s) never moves its neighbours */}
         <span className={styles.slotMode} data-chip="mode" title={v.status.mode.full}>{v.status.mode.text}</span>
         <span className={`${styles.slotKite} ui-tone`} data-chip="kite" data-tone={v.status.kite.tone} title={v.status.kite.full}>{v.status.kite.text}</span>
         <span className={`${styles.slotData} ui-tone`} data-chip="data" data-tone={v.status.data.tone} title={v.status.data.full}>{v.status.data.text}</span>
-        <button type="button" className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
+        <button type="button" ref={whyButton} className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
           aria-label="What these mean (mode, Kite, data, stream, system)" onClick={() => setOpen((x) => !x)}>?</button>
       </div>
       <Link href="/personal-trades" prefetch={false} className={styles.mktRisk} data-testid="market-open-risk" data-state={v.risk.state}
@@ -55,10 +54,10 @@ export default function MarketPanel({status, now, risk, learn = false}) {
           {v.indices.rows.map((r) => (
             <tr key={r.name} data-index={r.name} data-age-state={r.ageState} title={r.title || undefined}>
               <th scope="row">{r.name}</th>
-              {/* a new price cues up / down for 400 ms (the Dashboard tiles' tick, T-584) */}
-              <LiveValue as="td" className={styles.num} value={r.lastValue}>{r.last}</LiveValue>
-              <td className={`${styles.num} ui-tone`} data-tone={r.tone}>{r.change}</td>
-              <td className={styles.age} data-age-tone={r.ageTone} title={r.ageTitle || undefined}>{r.age}</td>
+              {/* a new price cues up / down for 400 ms (the Dashboard tiles' tick, T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}
+              <LiveValue as="td" className={styles.num} value={r.lastValue}><span className={styles.cell}>{r.last}</span></LiveValue>
+              <td className={`${styles.num} ui-tone`} data-tone={r.tone}><span className={styles.cell}>{r.change}</span></td>
+              <td className={styles.age} data-age-tone={r.ageTone} title={r.ageTitle || undefined}><span className={styles.cell}>{r.age}</span></td>
             </tr>
           ))}
         </tbody>
@@ -68,7 +67,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         title="Kite logged out: prices stop updating. Log in on System › Kite (the live PC only).">
         Log in to Kite: <Link href="/system?view=settings" prefetch={false}>System › Kite</Link></p> : null}
       {details ? (
-        <div id="market-why" className={styles.mktWhy} role="note" data-testid="market-why">
+        <div id="market-why" ref={whyPanel} className={styles.mktWhy} role="note" data-testid="market-why">
           <p><b>Mode.</b> {v.status.mode.full}. {WHY.mode}</p>
           <p><b>Kite.</b> {v.status.kite.full}. {learn ? `${WHY.kite} ${quoteWhy(ctx?.staleSeconds ?? null)}` : ''}</p>
           <p data-chip="ws"><b>Kite stream.</b> {v.status.ws.title}</p>

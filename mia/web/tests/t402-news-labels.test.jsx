@@ -3,8 +3,8 @@ import {
   feedResponseText,
   indiaImpactLabel,
   newsAttribution,
+  newsOutlet,
   reportedOutletsText,
-  tickerMatchText,
 } from '../lib/market-display';
 
 describe('news labels preserve the limits of the evidence', () => {
@@ -27,7 +27,8 @@ describe('news labels preserve the limits of the evidence', () => {
       .toBe('Reported by 3 outlets (not fact verification)');
   });
 
-  it('marks inferred ticker tags as name matches', () => {
-    expect(tickerMatchText('RELIANCE')).toBe('RELIANCE · name match');
+  it('gives the outlet alone for the story row (T-1485: no "via Google India Feed 123" on the row)', () => {
+    expect(newsOutlet({ source: 'Google India Feed 123 | BusinessLine' })).toBe('BusinessLine');
+    expect(newsOutlet({})).toBe('Publisher unavailable');
   });
 });

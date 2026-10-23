@@ -13,6 +13,9 @@ is kept unchanged as evidence until the owner verifies the move; nothing here wr
 from __future__ import annotations
 
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 from src.services import ai_gateway, market_feed
@@ -84,14 +87,37 @@ def to_legacy_page(body: dict) -> dict:
     }
 
 
+# T-1515 (owner 23 Oct 2026: every page too slow; /news took 3.9-4.0 s on every read): with the AIAD container
+# stopped, its compose name ("ai") no longer resolves, and that DNS lookup takes ~4 s inside the server container on
+# every call. httpx's timeout does not bound name resolution, so (1) the call runs in a worker and the caller waits at
+# most _timeout(); (2) after a call that did not answer, AIAD is not asked again for AIAD_RETRY_SECONDS: the stored
+# headlines are served at once, labelled STALE with the same reason. One retry per window finds AIAD back.
+AIAD_RETRY_SECONDS = 60.0
+_DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
+_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
+
+
+def _aiad_get(params: dict):
+    future = _POOL.submit(ai_gateway.request, "GET", "/v1/news", params=params, timeout=_timeout())
+    try:
+        return future.result(timeout=_timeout() + 0.5)
+    except FutureTimeout as exc:
+        raise TimeoutError("AIAD news read exceeded its deadline") from exc
+
+
 def _from_aiad(params: dict) -> tuple[dict | None, str]:
     """AIAD's page in the legacy shape, or (None, why it could not be used)."""
     if not ai_gateway.configured():
         return None, "AIAD is not configured on this machine (no client token)"
+    if _DOWN and time.monotonic() < _DOWN["until"]:
+        return None, _DOWN["why"]
     try:
-        response = ai_gateway.request("GET", "/v1/news", params=params, timeout=_timeout())
+        response = _aiad_get(params)
     except Exception as exc:  # noqa: BLE001 - AIAD off / unreachable / timed out: fall back, never fail the page
-        return None, f"AIAD did not answer ({type(exc).__name__})"
+        why = f"AIAD did not answer ({type(exc).__name__})"
+        _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
+        return None, why
+    _DOWN.clear()
     if response.status_code != 200:
         return None, f"AIAD refused the news read (HTTP {response.status_code})"
     try:

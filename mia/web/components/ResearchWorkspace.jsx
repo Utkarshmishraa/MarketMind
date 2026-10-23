@@ -76,7 +76,7 @@ export default function ResearchWorkspace() {
               </div>
               <details className={styles.details}>
                 <summary>Run configuration</summary>
-                <p className={styles.hint}>The strategy label names the saved run. The existing engine uses daily candles; configuration accepts horizon_days and signal_params.</p>
+                <p className={styles.hint}>The strategy label names the saved run. The existing engine uses daily candles; the run settings take a holding period in days and the signal settings.</p>
                 <label>Configuration (JSON)<textarea rows={3} value={configText} spellCheck={false} onChange={event => setConfigText(event.target.value)} /></label>
               </details>
               <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button></div>

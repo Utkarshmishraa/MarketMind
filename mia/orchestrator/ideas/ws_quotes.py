@@ -15,12 +15,14 @@ import contextvars
 import logging
 import os
 
-from orchestrator.ideas.liquidity import IncidentLog
+import stream_quote
+from market_observability.incidents import IncidentLog
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 MAX_TOKENS = 200          # the engine's /ticks/latest limit per request
 SOURCE = "KITE_WS_LIVE"
-_INCIDENTS = IncidentLog(_log, "idea_ws_quote_failed")   # T-1290: one WARN per outage, not one per read
+_INCIDENTS = IncidentLog(_log, "idea_ws_quote_failed", monotonic=lambda: clk.monotonic())   # T-1290: one WARN per outage, not one per read
 # T-1290: why THIS task's last fetch got no answer from the engine (None = it answered, or nothing was asked), so the
 # caller can tell an engine read failure (timeout, refused) from "no fresh complete book yet" without a new return shape.
 LAST_FAILURE: contextvars.ContextVar[str | None] = contextvars.ContextVar("idea_ws_quote_failure", default=None)
@@ -71,8 +73,30 @@ def to_quote(tradingsymbol: str, contract: dict, tick: dict, max_age: float) -> 
                     **({"lastTradeTime": tick["last_trade_ts"]} if tick.get("last_trade_ts") else {})}}
 
 
-async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float = 1.5) -> dict[str, dict]:
-    """{tradingsymbol: quote} for the contracts the WebSocket can answer now. Never raises; {} on any trouble."""
+def quiet_quote(tradingsymbol: str, contract: dict, tick: dict, now) -> dict | None:
+    """T-1148 (pure): a QUIET contract (stream_quote: connected, held, no packet since) as an Insight option quote with
+    the last price and the book as last sent, its own exchange ``timestamp`` and the ``stream`` block ("last trade
+    HH:MM"). A DISPLAY answer only: liquidity never stores it in the gate cache (approving needs a LIVE book or a fresh
+    REST read). Fields the packet lacks are left out, never invented."""
+    if not isinstance(tick, dict) or _num(tick.get("ltp")) is None or not tick.get("exchange_ts"):
+        return None
+    leg = {"tradingsymbol": tradingsymbol, "lastPrice": _num(tick.get("ltp"))}
+    for src, key in (("bid", "bidprice"), ("ask", "askPrice"), ("volume", "totalTradedVolume"), ("oi", "openInterest")):
+        if (v := _num(tick.get(src))) is not None:
+            leg[key] = v
+    if tick.get("last_trade_ts"):
+        leg["lastTradeTime"] = tick["last_trade_ts"]
+    return {"tradingsymbol": tradingsymbol, "source": SOURCE, "timestamp": tick["exchange_ts"],
+            "lot_size": contract.get("lot_size"), "strike": contract.get("strike"),
+            "option_type": contract.get("option_type"), "leg": leg,
+            "stream": stream_quote.block(stream_quote.QUIET, tick, now)}
+
+
+async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float = 1.5,
+                quiet: bool = False) -> dict[str, dict]:
+    """{tradingsymbol: quote} for the contracts the WebSocket can answer now. Never raises; {} on any trouble.
+    T-1148 ``quiet`` (display reads only): a contract the stream holds with no packet since (stream_quote QUIET) is
+    answered too, by quiet_quote (its ``stream`` block says so); without it only a fresh complete book answers."""
     by_token: dict[int, str] = {}
     for symbol, contract in contracts.items():
         if isinstance(contract, dict) and (tok := _token(contract)) is not None and len(by_token) < MAX_TOKENS:
@@ -96,8 +120,11 @@ async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float 
         return {}
     _INCIDENTS.recovered("")
     ticks = body.get("ticks") if isinstance(body, dict) and isinstance(body.get("ticks"), dict) else {}
-    out, max_age = {}, _max_age()
+    out, max_age, now = {}, _max_age(), clk.now()
     for tok, symbol in by_token.items():
         if (quote := to_quote(symbol, contracts[symbol], ticks.get(str(tok)), max_age)) is not None:
+            out[symbol] = quote
+        elif quiet and stream_quote.state(body, tok, now, max_age)[0] == stream_quote.QUIET \
+                and (quote := quiet_quote(symbol, contracts[symbol], ticks.get(str(tok)), now)) is not None:
             out[symbol] = quote
     return out

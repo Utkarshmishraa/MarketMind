@@ -16,10 +16,10 @@ Layers (never mixed):
   blocks. This is real data end to end.
 
 Every trade is labelled by ``replay_lab.outcomes.label_option_trade`` (T1 or stop first, ambiguous bars as stops,
-horizon from validation.yaml) with costs from config/costs.yaml, for ``engine.lots`` lots. Every trade also
+horizon from validation.yaml for the option layers; the EQUITY layer uses each idea's own holding period, T-1581) with costs from config/costs.yaml, for ``engine.lots`` lots. Every trade also
 carries its regime cell (T-225): NIFTY daily trend and India VIX state as of the previous close plus the idea's
 alignment with the symbol's own daily trend (``replay_lab.selection.regime``, the same functions the live gate
-uses), and ``horizon_end`` / ``horizon_complete`` so statistics can be computed strictly as of a decision date.
+uses), and ``horizon_end`` / ``horizon_complete`` / ``horizon_sessions`` so statistics can be computed strictly as of a decision date.
 """
 from __future__ import annotations
 
@@ -38,15 +38,17 @@ import market_rates
 import market_schedule
 from insight_data.options import atm_strike
 from orchestrator.ideas.equity import DailyContext, daily_contexts
-from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
+from orchestrator.ideas.lifecycle import time_limit_sessions
+from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels,
+                                        same_day_exit_due)
 from orchestrator.ideas.params import load_params
 from market_contracts.indicators import ema
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.simulate import simulate_equity
+from orchestrator.ideas.simulate import fo_close_at, simulate_equity
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
-from replay_lab.backtest.data import Cache, nse_symbol, total_market_symbols
+from replay_lab.backtest.data import Cache, liquidity_universe, nse_symbol, total_market_symbols
 from replay_lab.outcomes import label_option_trade, load_costs
 from replay_lab.splits import load_validation
 
@@ -224,8 +226,10 @@ def premium_bars(underlying: list[Bar], contract: Contract, vol: float, rate: fl
 # ── labelling ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _horizon_fields(window: list[date], horizon: int) -> dict:
+    """``horizon_sessions`` (T-1581): the trade's own labelling horizon, entry session = 1; the stats and certification
+    split keep at least this many sessions between development and holdout (``replay_lab.splits.widen_embargo``)."""
     return {"horizon_end": window[-1].isoformat() if window else None,
-            "horizon_complete": len(window) >= max(1, horizon)}
+            "horizon_complete": len(window) >= max(1, horizon), "horizon_sessions": max(1, int(horizon))}
 
 
 def _trade(layer: str, interval: str, symbol: str, family: str, side: str, session: date, entry_at: datetime,
@@ -249,6 +253,17 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
             "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
             "first_touch_at": label.get("first_touch_at"), **extra}
+
+
+def expiry_week_cut(bars: list[Bar], contract: Contract, session: date, minutes: int) -> tuple[list[Bar], dict]:
+    """T-1610: the live intraday option lane's expiry rule (simulate_options, options.same_day_exit_due) in the backtest.
+    In the expiry week (E-4 on) an intraday option idea is not carried: its labelled bars stop at the entry session's
+    F&O close and its horizon is that one session. Otherwise the bars and horizon are unchanged ({} = keep the caller's horizon)."""
+    if not same_day_exit_due(session, contract.expiry):
+        return bars, {}
+    close = fo_close_at(session)
+    step = timedelta(minutes=minutes)
+    return [b for b in bars if b.session == session and b.ts + step <= close], _horizon_fields([session], 1)
 
 
 def horizon_sessions(sessions: list[date], session: date, count: int) -> list[date]:
@@ -280,10 +295,24 @@ class Context:
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
 
 
+def staged_params_for_bars(staged: dict, minutes: int) -> dict:
+    """T-1007: the staged parameters for bars of ``minutes`` minutes. ``entry_rule: last_5m_high`` builds its reference
+    from five consecutive 1-minute bars (``staged._five_minute_highs``); coarse bars presented as one "last minute"
+    each (``as_last_minute``) never form such a bucket, so the watch-then-pullback entry (every index idea, and every
+    stock idea that is not an immediate volume-surge entry) could never fire in a coarse-bar backtest. On 5-minute bars
+    each bar IS a completed 5-minute bucket, so the reference is the last bar's high (``recent_minutes_high`` over one
+    bar): the same price the live rule takes. For other bar sizes the same rule is the nearest available (the last
+    completed bar's high), labelled by the caller's data_basis."""
+    if minutes <= 1 or staged.get("entry_rule") != "last_5m_high":
+        return staged
+    return {**staged, "entry_rule": "recent_minutes_high", "recent_minutes": 1}
+
+
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
-                  option_bars: Callable[[Contract], list[Bar]], profile=None) -> list:
+                  option_bars: Callable[[Contract], list[Bar]], profile=None, minutes: int = 1) -> list:
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
-    return simulate_staged(symbol, prev, bars, contracts, option_bars, ctx.staged, volume_profile=profile)
+    return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
+                           volume_profile=profile)
 
 
 def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict):
@@ -342,12 +371,18 @@ def _record_rejection(rows: list[dict] | None, layer: str, interval: str, symbol
 NO_POINT_IN_TIME_CATALOGUE = "NO_POINT_IN_TIME_CATALOGUE"
 NOT_LISTED_AT_SESSION = "NOT_LISTED_AT_SESSION"
 NO_POINT_IN_TIME_UNIVERSE = "NO_POINT_IN_TIME_UNIVERSE"
+CONTRACT_NOT_CAPTURED = "CONTRACT_NOT_CAPTURED"
+NO_REPLAY_BARS = "NO_REPLAY_BARS"
 NOT_EVALUATED_REASONS = {
     NO_POINT_IN_TIME_CATALOGUE: "no NFO catalogue snapshot existed by the session open (snapshots start later); "
                                 "a later catalogue is never used, so the session is not evaluated",
     NOT_LISTED_AT_SESSION: "the underlying is not in the NFO catalogue snapshot in force at the session open",
-    NO_POINT_IN_TIME_UNIVERSE: "no NIFTY Total Market snapshot existed by the session open; a later universe is "
-                               "never used, so the session is not evaluated",
+    NO_POINT_IN_TIME_UNIVERSE: "no NIFTY Total Market snapshot and no CM bhavcopy liquidity universe existed for the "
+                               "session open; a later universe is never used, so the session is not evaluated",
+    CONTRACT_NOT_CAPTURED: "the family's strike rule picked a contract (strike or expiry) whose bars were never "
+                           "captured; another strike is never substituted, so the session is not evaluated",
+    NO_REPLAY_BARS: "in the point-in-time liquidity universe that session, but no replay bars are cached for the stock "
+                    "(delisted or never fetched); counted so the universe is not survivors only",
 }
 
 
@@ -486,14 +521,15 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             return memo[contract.tradingsymbol]
 
         extra = {"iv": round(vol, 4), "iv_source": "REALISED_PROXY", "regime": regime(session),
-                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid",
+                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
+                              + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
                  "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
                  **_horizon_fields(window, ctx.horizon)}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
-            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile):
+            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile, minutes):
                 hit = _activated(idea)
                 if hit is None:
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
@@ -541,14 +577,78 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                   {**candidate, "entry": entry_premium, "contract": _contract_inputs(contract)},
                                   "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
-            labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
+            labelled, cut = expiry_week_cut(premium_bars(horizon_bars, contract, vol, ctx.rate, minutes), contract,
+                                            session, minutes)   # T-1610: same-day exit from E-4, as live
             trade = _trade(MODELLED, interval, underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, labelled, minutes, ctx.costs,
-                           ctx.labelling, ctx.lots, extra)
+                           ctx.labelling, ctx.lots, {**extra, **cut})
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else market_schedule.fetch_end(window[-1]).astimezone(IST))   # T-492: day's trading end
+                          else market_schedule.fetch_end(session if cut else window[-1]).astimezone(IST))   # T-492
     return trades
+
+
+# ── T-1583: point-in-time option catalogue from the captured contracts ───────────────────────────────────────────
+
+UNCAPTURED = "~UNCAPTURED"
+CATALOGUE_SNAPSHOT, CATALOGUE_TRADED = "NFO_CATALOGUE_SNAPSHOT", "TRADED_CONTRACTS"
+CHAIN_SPAN = 0.25   # placeholder strikes cover +-25 % of the previous close: wider than any strike rule reaches
+
+
+def traded_catalogue(captured: list[Contract], first_bar: Callable[[Contract], "Bar | None"],
+                     session: date) -> list[Contract]:
+    """The captured contracts evidenced as listed at ``session``'s open: a contract that traded was listed, and stays
+    listed until its expiry. The evidence must be known at the open: a bar on an earlier session, or a bar in the
+    opening minute itself (a strike first seen later that day may have been added intraday, so it waits a session)."""
+    open_at = market_schedule.fetch_start(session).astimezone(IST)
+    out = []
+    for contract in captured:
+        if contract.expiry < session:
+            continue
+        first = first_bar(contract)
+        if first is not None and (first.session < session or (first.session == session and first.ts <= open_at)):
+            out.append(contract)
+    return out
+
+
+def captured_step(captured: list[Contract]) -> float | None:
+    """The strike interval the captured strikes show (the smallest gap between strikes of one expiry and side)."""
+    chains: dict[tuple, set[float]] = {}
+    for c in captured:
+        chains.setdefault((c.expiry, c.option_type), set()).add(float(c.strike))
+    gaps = []
+    for strikes in chains.values():
+        ordered = sorted(strikes)
+        gaps += [round(b - a, 4) for a, b in zip(ordered, ordered[1:])]
+    return min((g for g in gaps if g > 0), default=None)
+
+
+def complete_chain(listed: list[Contract], step: float | None, underlying: str, session: date, spot: float,
+                   model: dict) -> list[Contract]:
+    """``listed`` plus an UNCAPTURED placeholder for every strike and expiry the exchange would also have listed (the
+    strike grid at ``step``, the expiry calendar up to the farthest listed expiry), so the family's own strike rule
+    chooses on the full chain. A pick that lands on a placeholder is NOT_EVALUATED: the nearest captured strike or a
+    later captured expiry is never used in its place."""
+    if not listed:
+        return []
+    farthest = max(c.expiry for c in listed)
+    expiries = {c.expiry for c in listed} | {e for e in modelled_expiries(underlying, session, model) if e <= farthest}
+    have = {(c.expiry, float(c.strike), c.option_type) for c in listed}
+    strikes = {float(c.strike) for c in listed}
+    if step:
+        anchor = float(listed[0].strike)
+        lo, hi = min(min(strikes), spot * (1 - CHAIN_SPAN)), max(max(strikes), spot * (1 + CHAIN_SPAN))
+        first, last = math.ceil((lo - anchor) / step - 1e-9), math.floor((hi - anchor) / step + 1e-9)
+        strikes |= {round(anchor + i * step, 2) for i in range(first, last + 1) if anchor + i * step > 0}
+    lot = listed[0].lot_size
+    out = list(listed)
+    for expiry in sorted(expiries):
+        for strike in sorted(strikes):
+            for side in ("CE", "PE"):
+                if (expiry, strike, side) not in have:
+                    name = f"{underlying}{expiry:%y%b%d}{strike:g}{side}".upper()
+                    out.append(Contract(f"{name}{UNCAPTURED}", 0, underlying, expiry, strike, side, lot))
+    return out
 
 
 def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], str | None],
@@ -556,8 +656,11 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                        not_evaluated: dict | None = None) -> list[dict]:
     """REAL_OPTION layer: the engines on real 1-minute premiums of live (catalogued) contracts.
 
-    Point in time: a session is replayed only on the catalogue snapshot in force at its open. A session with none
-    is NOT_EVALUATED (recorded in ``not_evaluated`` with its reason) and skipped; a later catalogue is never used."""
+    Point in time: a session is replayed only on the catalogue snapshot in force at its open. Before the first
+    snapshot (T-1583) the catalogue is the captured contracts evidenced as listed at that open (``traded_catalogue``)
+    completed with UNCAPTURED placeholders (``complete_chain``); a session whose rule picks a placeholder is
+    NOT_EVALUATED (CONTRACT_NOT_CAPTURED). A session with neither is NOT_EVALUATED (recorded in ``not_evaluated`` with
+    its reason) and skipped; a later catalogue is never used."""
     cache = ctx.cache
     symbol = nse_symbol(underlying, ctx.config)
     minutes_bars = cache.bars("minute", symbol)
@@ -570,8 +673,14 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     sessions_bars = by_session(minutes_bars)
     sessions = sorted(sessions_bars)
     loaded: dict[str, list[Bar]] = {}
+    current: dict = {"session": None}
+    uncaptured: set[date] = set()
 
     def option_bars(contract: Contract) -> list[Bar]:
+        if contract.tradingsymbol.endswith(UNCAPTURED):   # the rule picked a contract that was never captured
+            if current["session"] is not None:
+                uncaptured.add(current["session"])
+            return []
         if contract.tradingsymbol not in loaded:
             loaded[contract.tradingsymbol] = cache.option_minutes(contract.tradingsymbol)
         return loaded[contract.tradingsymbol]
@@ -585,16 +694,34 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             files[tradingsymbol] = _has_file(cache, tradingsymbol)
         return files[tradingsymbol]
 
+    captured_of = getattr(cache, "captured_contracts", None)
+    captured = [c for c in (captured_of() if captured_of else {}).get(underlying, []) if has_file(c.tradingsymbol)]
+    step = captured_step(captured)
+    basis: dict[date, str] = {}
+
+    def first_bar(contract: Contract) -> Bar | None:
+        bars = option_bars(contract)
+        return bars[0] if bars else None
+
     for session in sessions:
         cutoff = datetime.combine(session, SESSION_OPEN, IST)
         snapshot = cache.contracts(as_of=cutoff)
         catalogue = snapshot.get(underlying, [])
+        basis[session] = CATALOGUE_SNAPSHOT
+        if not snapshot and captured:   # T-1583: no snapshot yet: the contracts evidenced as listed at this open
+            listed = traded_catalogue(captured, first_bar, session)
+            k = bisect_left(daily_sessions, session)
+            spot = daily[k - 1].close if k else (sum(c.strike for c in listed) / len(listed) if listed else 0.0)
+            catalogue = complete_chain(listed, step, underlying, session, spot, getattr(ctx, "model", None) or {})
+            basis[session] = CATALOGUE_TRADED
         if not catalogue:
             _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session,
                                   NOT_LISTED_AT_SESSION if snapshot else NO_POINT_IN_TIME_CATALOGUE)
             continue
         contracts_by_session[session] = catalogue
         for contract in catalogue:  # only contracts listed at that session's open can enter the replay
+            if contract.tradingsymbol.endswith(UNCAPTURED):
+                continue
             bars = option_bars(contract) if contract.tradingsymbol in loaded or has_file(contract.tradingsymbol) else []
             if bars:
                 first_option = min(first_option or bars[0].session, bars[0].session)
@@ -613,8 +740,9 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         bars = sessions_bars[session]
         window = horizon_sessions(sessions, session, ctx.horizon)
         last_day = window[-1]
+        current["session"] = session   # a placeholder asked for from here on makes this session CONTRACT_NOT_CAPTURED
         base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars",
-                **_horizon_fields(window, ctx.horizon)}
+                "catalogue_basis": basis[session], **_horizon_fields(window, ctx.horizon)}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
             for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile):
@@ -629,6 +757,11 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                     continue
                 at, plan = hit
                 contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
+                if contract.tradingsymbol.endswith(UNCAPTURED):
+                    uncaptured.add(session)
+                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
+                                      CONTRACT_NOT_CAPTURED, NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
+                    continue
                 premium = [b for b in option_bars(contract) if session <= b.session <= last_day]
                 trades.append(_trade(REAL_OPTION, "minute", underlying, idea.family, contract.option_type, session,
                                      at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
@@ -658,6 +791,12 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                 _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
                                   "NO_CONTRACT", "contract selection returned no contract", at)
                 continue
+            if contract.tradingsymbol.endswith(UNCAPTURED):   # T-1583: never another strike in its place
+                uncaptured.add(session)
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                                  {**candidate, "contract": _contract_inputs(contract)}, CONTRACT_NOT_CAPTURED,
+                                  NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
+                continue
             series = [b for b in option_bars(contract) if session <= b.session <= last_day]
             known = [b for b in series if b.ts + timedelta(minutes=1) <= at]
             if not known or at - (known[-1].ts + timedelta(minutes=1)) > timedelta(minutes=15):
@@ -674,12 +813,17 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                   {**candidate, "entry": known[-1].close, "contract": _contract_inputs(contract)},
                                   "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
+            series, cut = expiry_week_cut(series, contract, session, 1)   # T-1610: same-day exit from E-4, as live
             trade = _trade(REAL_OPTION, "minute", underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, series, 1, ctx.costs,
-                           ctx.labelling, ctx.lots, {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1)})
+                           ctx.labelling, ctx.lots,
+                           {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1), **cut})
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else market_schedule.fetch_end(last_day).astimezone(IST))     # T-492: day's trading end
+                          else market_schedule.fetch_end(session if cut else last_day).astimezone(IST))   # T-492
+    current["session"] = None
+    for session in sorted(uncaptured):
+        _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, CONTRACT_NOT_CAPTURED)
     return trades
 
 
@@ -753,14 +897,43 @@ def label_equity(side: str, entry: float, stop: float, target: float, quantity: 
             "slippage_rupees": cost["slippage"]}
 
 
+def _has_daily(cache: Cache, symbol: str) -> bool:
+    return any(p.is_file() for p in cache._paths("day", symbol))
+
+
 def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[str]:
+    """Stocks the EQUITY layer replays: every NIFTY Total Market snapshot's members plus (T-1582) every member of the
+    point-in-time liquidity universe that has cached daily bars."""
     if symbols:
         return list(symbols)
     if ctx.equity.get("universe", "total_market") == "total_market":
         names = total_market_symbols(ctx.cache.root, ctx.config, all_snapshots=True)
+        liquid = liquidity_universe(ctx.cache.root, ctx.config)
+        if liquid is not None:
+            have = set(names)
+            names = names + sorted(s for s in liquid.runs if s not in have and _has_daily(ctx.cache, s))
         if names:
             return names
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
+
+
+def record_unreplayed_members(ctx: "Context", stocks: list[str], sink: dict) -> None:
+    """T-1582 survivorship: a liquidity-universe member on a session that used that universe (no Total Market
+    snapshot by its open) but that the replay has no stock for is NOT_EVALUATED (NO_REPLAY_BARS), never dropped."""
+    liquid = liquidity_universe(ctx.cache.root, ctx.config)
+    if liquid is None:
+        return
+    replayed = set(stocks)
+    used = [k for k, day in enumerate(liquid.days)
+            if liquid.defined(day) and not _universe_members(ctx, datetime.combine(day, SESSION_OPEN, IST))]
+    used_set = set(used)
+    for symbol, spans in liquid.runs.items():
+        if symbol in replayed:
+            continue
+        for a, b in spans:
+            for k in range(a, b + 1):
+                if k in used_set:
+                    _record_not_evaluated(sink, EQUITY, symbol, liquid.days[k], NO_REPLAY_BARS)
 
 
 def idea_span(idea) -> tuple[str, str | None]:
@@ -809,17 +982,25 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     since = resume({"series": bars, "daily": daily, "sessions": sessions}) if resume is not None else None
     run_sessions = sessions if since is None else [s for s in sessions if s >= since]
     eligible_sessions = None
+    universe_basis: dict[date, str] = {}
     if eq.get("universe", "total_market") == "total_market":
         eligible_sessions = set()
+        liquid = liquidity_universe(ctx.cache.root, ctx.config) if getattr(ctx.cache, "root", None) else None
         for session in run_sessions:
             cutoff = datetime.combine(session, SESSION_OPEN, IST)
             members = _universe_members(ctx, cutoff)
-            if not members:   # never a later universe: the session is NOT_EVALUATED, recorded, not eligible
-                _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
+            if members:
+                universe_basis[session] = "NIFTY_TOTAL_MARKET_SNAPSHOT"
+                if symbol in members:
+                    eligible_sessions.add(session)
                 continue
-            if symbol in members:
-                eligible_sessions.add(session)
-    horizon = int(eq.get("horizon_sessions") or ctx.horizon)
+            if liquid is not None and liquid.defined(session):   # T-1582: the house liquidity rule as of that open
+                universe_basis[session] = "CM_BHAVCOPY_LIQUIDITY"
+                if liquid.member(symbol, session):
+                    eligible_sessions.add(session)
+                continue
+            # never a later universe: the session is NOT_EVALUATED, recorded, not eligible
+            _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
     # T-871: the backtest keeps measuring bearish (SELL) setups as RESEARCH; the live Equity section is BUY only
@@ -845,7 +1026,9 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                               "NO_SESSION_BARS", "equity idea session has no replay bars")
             continue
         session = idea.opened_session
-        span = 1 if idea.side == "SELL" and eq.get("short_intraday_only", True) else horizon
+        # T-1581: the idea's own holding period (Flash 10, Short Term 63, an intraday cash short 1 session), the same
+        # limit the live lifecycle closes it at; never the option labelling horizon
+        span = time_limit_sessions(idea.horizon, ctx.params)
         window = horizon_sessions(sessions, session, span)
         horizon_bars = [b for s in window for b in grouped[s]]
         quantity = max(1, int(notional // idea.entry)) if idea.entry > 0 else 1
@@ -864,7 +1047,7 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                        "first_touch_at": label.get("first_touch_at"), "cost_basis": label["cost_basis"],
                        "horizon": idea.horizon, "regime": regime(session),
                        "data_basis": f"stock {source} bars resampled to {minutes}-minute, cash P&L",
-                       **_horizon_fields(window, span)})
+                       "universe_basis": universe_basis.get(session), **_horizon_fields(window, span)})
     return trades
 
 
@@ -1058,7 +1241,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     trades: list[dict] = []
     gaps: dict = {}
     counts = {"units": len(tasks), "workers": workers, "incremental": bool(store), "full_requested": bool(full),
-              "subunits": {}, "sessions": 0, "computed_sessions": 0}
+              "subunits": {}, "sessions": 0, "computed_sessions": 0, "checkpoint_units": 0}
+    # T-1549: a restarted run (same code, settings, tasks and input files) merges the units it already finished
+    checkpoint = inc.RunCheckpoint.for_run(root, config, store["key"], tasks, full) if store else None
     n_fo = sum(1 for t in tasks if t[0] == "FO")
 
     def merge(i: int, result: dict) -> None:
@@ -1070,6 +1255,7 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             else:
                 rejected_candidates.extend(json.loads(line) for line in result["rejected"])
         aggregate_not_evaluated(result["gaps"], gaps)
+        counts["checkpoint_units"] += bool(result.get("from_checkpoint"))
         for part in result["parts"]:
             key = f"{part['mode']}:{part['reason']}"
             counts["subunits"][key] = counts["subunits"].get(key, 0) + 1
@@ -1083,7 +1269,11 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             if found or j % 50 == 0 or j == len(stocks):
                 progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
 
-    inc.compute_units(config, root, tasks, workers, store, full, merge)
+    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint)
+    if checkpoint is not None:
+        checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
+    if stocks and not symbols:
+        record_unreplayed_members(ctx, stocks, gaps)   # T-1582: liquidity members without replay bars are counted
     import market_schedule
     market_schedule.pin()
     try:

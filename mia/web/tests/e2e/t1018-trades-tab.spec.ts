@@ -24,7 +24,8 @@ const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'SENSEX2610871500PE', display_name: 'SENSEX 8th w OCT 71500 PE (fixture, long contract name)', underlying: 'SENSEX', option_type: 'PE',
   kind: 'OPTION', exchange: 'BFO', product: 'NRML', side: 'BUY', quantity: 40, lots: 2, lot_size: 20, max_quantity: 40, avg_price: 150.4,
   ltp: 152.6, pnl: 88, unrealised: 88, gross_since_entry: 88, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null,
-  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK_LAST', price_at: at('11:41:50'),
+  // Closed-market fix: a fresh stream tick (only that is "stream live"; the stream's last trade now reads "no trade since")
+  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK', price_at: at('11:41:50'),
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
@@ -129,7 +130,9 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     expect(after!.width).toBeCloseTo(before!.width, 0);
     expect(after!.height).toBeCloseTo(before!.height, 0);
     expect(after!.x).toBeCloseTo(before!.x, 0);
-    expect(await pageBox()).toEqual(stripBefore);
+    // on a phone the content scrolls to reach the view buttons, so only the place across and the size must stay
+    const stripAfter = await pageBox();
+    expect(width < 780 ? {...stripAfter, y: 0} : stripAfter).toEqual(width < 780 ? {...stripBefore, y: 0} : stripBefore);
     await expect(views.getByRole('button', {name: 'Selected trade', exact: true})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await views.getByRole('button', {name: 'Selected trade', exact: true}).click();

@@ -52,10 +52,20 @@ export function storyKey(item) {
   try { const url = new URL(item.url); url.hash = ''; return url.href; } catch { return item.id || item.title; }
 }
 
-export function newsAttribution(item) {
+function newsParts(item) {
   const parts = String(item?.source || '').split(/\s*\|\s*/).filter(Boolean);
   const feed = String(item?.feed || parts[0] || '').trim();
   const publisher = String(item?.publisher || (parts.length > 1 ? parts.at(-1) : parts[0]) || '').trim();
+  return {feed, publisher};
+}
+
+/** T-1485: the outlet alone (the publisher), for the one-line story row; the feed that carried it is in the drawer. */
+export function newsOutlet(item) {
+  return newsParts(item).publisher || 'Publisher unavailable';
+}
+
+export function newsAttribution(item) {
+  const {feed, publisher} = newsParts(item);
   if (!publisher) return 'Publisher unavailable';
   return feed && feed.toLowerCase() !== publisher.toLowerCase() ? `${publisher} · via ${feed}` : publisher;
 }
@@ -76,10 +86,6 @@ export function reportedOutletsText(item) {
 export function indiaImpactLabel(context) {
   const channel = String(context?.channel || 'unspecified channel').trim();
   return `MarketMind keyword rule · possible channel: ${channel} · not proven cause.`;
-}
-
-export function tickerMatchText(ticker) {
-  return `${String(ticker || '').trim()} · name match`;
 }
 
 export function mergeStories(previous, incoming) {

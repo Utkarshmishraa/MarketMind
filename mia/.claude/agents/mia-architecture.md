@@ -20,8 +20,7 @@ Before touching any cross-service code, load and apply the constraints below.
 | Server API | 8000 | Claude |
 | Orchestrator | 8001 | Claude |
 | Trade Tracker | 8002 | Claude |
-| web client (Next.js) | 3000 | Codex |
-| Project Insight | 4173 | Never modify |
+| web client (Next.js) | 4000 live / 3000 local (container 3000, the only published port) | Codex |
 
 ## Hard rules (never deviate)
 1. **No order execution** — never call `place_order`, `modify_order`, or `cancel_order` on any broker

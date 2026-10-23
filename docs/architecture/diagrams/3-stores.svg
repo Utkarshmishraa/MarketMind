@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1117" role="img" aria-label="Stores: which service writes each Docker volume, what it holds and how long it is kept." font-family="system-ui, sans-serif" class="mm-diagram">
+<title>Stores: which service writes each Docker volume, what it holds and how long it is kept.</title>
+<defs><marker id="arch-stores-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="mm-box" x="10" y="10" width="580" height="167" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="27" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">orchestrator-state</text>
+<text class="mm-t mm-small mm-muted" x="582" y="27" text-anchor="end" font-size="12" fill="currentColor">writes: decisions, jobs</text>
+<line class="mm-rule" x1="18" y1="36" x2="582" y2="36" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="52" text-anchor="start" font-size="12" fill="currentColor">Decisions, ideas and alerts</text>
+<text class="mm-t mm-small mm-muted" x="582" y="52" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="69" text-anchor="start" font-size="12" fill="currentColor">Decision evidence</text>
+<text class="mm-t mm-small mm-muted" x="582" y="69" text-anchor="end" font-size="12" fill="currentColor">30 days (logging.yaml)</text>
+<text class="mm-t mm-small" x="18" y="86" text-anchor="start" font-size="12" fill="currentColor">Operations log</text>
+<text class="mm-t mm-small mm-muted" x="582" y="86" text-anchor="end" font-size="12" fill="currentColor">14 days (logging.yaml)</text>
+<text class="mm-t mm-small" x="18" y="103" text-anchor="start" font-size="12" fill="currentColor">Paper results</text>
+<text class="mm-t mm-small mm-muted" x="582" y="103" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="120" text-anchor="start" font-size="12" fill="currentColor">Nightly job history</text>
+<text class="mm-t mm-small mm-muted" x="582" y="120" text-anchor="end" font-size="12" fill="currentColor">120 days (batches.yaml)</text>
+<text class="mm-t mm-small" x="18" y="137" text-anchor="start" font-size="12" fill="currentColor">Market events</text>
+<text class="mm-t mm-small mm-muted" x="582" y="137" text-anchor="end" font-size="12" fill="currentColor">400 days (market_events.yaml)</text>
+<text class="mm-t mm-small" x="18" y="154" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
+<text class="mm-t mm-small mm-muted" x="582" y="154" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<rect class="mm-box" x="10" y="185" width="580" height="82" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="202" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">tracker-state</text>
+<text class="mm-t mm-small mm-muted" x="582" y="202" text-anchor="end" font-size="12" fill="currentColor">writes: trades  ·  reads only: jobs</text>
+<line class="mm-rule" x1="18" y1="211" x2="582" y2="211" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="227" text-anchor="start" font-size="12" fill="currentColor">Your trades</text>
+<text class="mm-t mm-small mm-muted" x="582" y="227" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="244" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
+<text class="mm-t mm-small mm-muted" x="582" y="244" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<rect class="mm-box" x="10" y="275" width="580" height="99" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="292" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">insight-data-state</text>
+<text class="mm-t mm-small mm-muted" x="582" y="292" text-anchor="end" font-size="12" fill="currentColor">writes: market-data, jobs  ·  reads only: live-signals</text>
+<line class="mm-rule" x1="18" y1="301" x2="582" y2="301" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="317" text-anchor="start" font-size="12" fill="currentColor">Option chain snapshots</text>
+<text class="mm-t mm-small mm-muted" x="582" y="317" text-anchor="end" font-size="12" fill="currentColor">kept forever (env INSIGHT_SNAPSHOT_DAYS, default 0)</text>
+<text class="mm-t mm-small" x="18" y="334" text-anchor="start" font-size="12" fill="currentColor">Instrument lists</text>
+<text class="mm-t mm-small mm-muted" x="582" y="334" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="351" text-anchor="start" font-size="12" fill="currentColor">Market-data history cache</text>
+<text class="mm-t mm-small mm-muted" x="582" y="351" text-anchor="end" font-size="12" fill="currentColor">256 MB (env INSIGHT_HISTORY_DAYS_MAX_MB)</text>
+<rect class="mm-box" x="10" y="382" width="580" height="235" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="399" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">replay-data</text>
+<text class="mm-t mm-small mm-muted" x="582" y="399" text-anchor="end" font-size="12" fill="currentColor">writes: server, decisions, market-data, live-signals, jobs</text>
+<line class="mm-rule" x1="18" y1="408" x2="582" y2="408" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="424" text-anchor="start" font-size="12" fill="currentColor">Quote tapes (live sessions)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="424" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="441" text-anchor="start" font-size="12" fill="currentColor">Live ticks</text>
+<text class="mm-t mm-small mm-muted" x="582" y="441" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="458" text-anchor="start" font-size="12" fill="currentColor">Live 1-minute bars</text>
+<text class="mm-t mm-small mm-muted" x="582" y="458" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="475" text-anchor="start" font-size="12" fill="currentColor">Tick spool</text>
+<text class="mm-t mm-small mm-muted" x="582" y="475" text-anchor="end" font-size="12" fill="currentColor">3 days (signal_engine.yaml)</text>
+<text class="mm-t mm-small" x="18" y="492" text-anchor="start" font-size="12" fill="currentColor">Live signals</text>
+<text class="mm-t mm-small mm-muted" x="582" y="492" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="509" text-anchor="start" font-size="12" fill="currentColor">Minute history</text>
+<text class="mm-t mm-small mm-muted" x="582" y="509" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="526" text-anchor="start" font-size="12" fill="currentColor">Option minute bars</text>
+<text class="mm-t mm-small mm-muted" x="582" y="526" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="543" text-anchor="start" font-size="12" fill="currentColor">Stock candle history</text>
+<text class="mm-t mm-small mm-muted" x="582" y="543" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="560" text-anchor="start" font-size="12" fill="currentColor">Backtest cache</text>
+<text class="mm-t mm-small mm-muted" x="582" y="560" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="577" text-anchor="start" font-size="12" fill="currentColor">Day checks and reports</text>
+<text class="mm-t mm-small mm-muted" x="582" y="577" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="594" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
+<text class="mm-t mm-small mm-muted" x="582" y="594" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<rect class="mm-box" x="10" y="625" width="580" height="99" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="642" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">server-state</text>
+<text class="mm-t mm-small mm-muted" x="582" y="642" text-anchor="end" font-size="12" fill="currentColor">writes: server</text>
+<line class="mm-rule" x1="18" y1="651" x2="582" y2="651" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="667" text-anchor="start" font-size="12" fill="currentColor">Server news and broker fills</text>
+<text class="mm-t mm-small mm-muted" x="582" y="667" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="684" text-anchor="start" font-size="12" fill="currentColor">Session exports</text>
+<text class="mm-t mm-small mm-muted" x="582" y="684" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="701" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
+<text class="mm-t mm-small mm-muted" x="582" y="701" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<rect class="mm-box" x="10" y="732" width="580" height="65" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="749" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">server-candles</text>
+<text class="mm-t mm-small mm-muted" x="582" y="749" text-anchor="end" font-size="12" fill="currentColor">writes: server</text>
+<line class="mm-rule" x1="18" y1="758" x2="582" y2="758" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="774" text-anchor="start" font-size="12" fill="currentColor">Chart candle cache</text>
+<text class="mm-t mm-small mm-muted" x="582" y="774" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<rect class="mm-box mm-box-soft" x="10" y="805" width="580" height="82" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="822" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">kite-limiter</text>
+<text class="mm-t mm-small mm-muted" x="582" y="822" text-anchor="end" font-size="12" fill="currentColor">writes: server, decisions, market-data, live-signals, jobs</text>
+<line class="mm-rule" x1="18" y1="831" x2="582" y2="831" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="847" text-anchor="start" font-size="12" fill="currentColor">shared Kite rate-limiter state, written on every Kite call by</text>
+<text class="mm-t mm-small mm-muted" x="582" y="847" text-anchor="end" font-size="12" fill="currentColor"></text>
+<text class="mm-t mm-small" x="18" y="864" text-anchor="start" font-size="12" fill="currentColor">five services</text>
+<text class="mm-t mm-small mm-muted" x="582" y="864" text-anchor="end" font-size="12" fill="currentColor"></text>
+<rect class="mm-box" x="10" y="895" width="580" height="99" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="912" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">aiad-state</text>
+<text class="mm-t mm-small mm-muted" x="582" y="912" text-anchor="end" font-size="12" fill="currentColor">writes: ai</text>
+<line class="mm-rule" x1="18" y1="921" x2="582" y2="921" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="937" text-anchor="start" font-size="12" fill="currentColor">News (AI service)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="937" text-anchor="end" font-size="12" fill="currentColor">30 days (env AIAD_NEWS_RETENTION_DAYS)</text>
+<text class="mm-t mm-small" x="18" y="954" text-anchor="start" font-size="12" fill="currentColor">AI knowledge</text>
+<text class="mm-t mm-small mm-muted" x="582" y="954" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small" x="18" y="971" text-anchor="start" font-size="12" fill="currentColor">AI requests</text>
+<text class="mm-t mm-small mm-muted" x="582" y="971" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<rect class="mm-box mm-box-soft" x="10" y="1002" width="580" height="65" rx="6" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-strong" x="18" y="1019" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">client-cache</text>
+<text class="mm-t mm-small mm-muted" x="582" y="1019" text-anchor="end" font-size="12" fill="currentColor">writes: web</text>
+<line class="mm-rule" x1="18" y1="1028" x2="582" y2="1028" stroke="currentColor" stroke-opacity="0.25"/>
+<text class="mm-t mm-small" x="18" y="1044" text-anchor="start" font-size="12" fill="currentColor">the web app&#x27;s Next.js cache: disposable, rebuilt on demand</text>
+<text class="mm-t mm-small mm-muted" x="582" y="1044" text-anchor="end" font-size="12" fill="currentColor">not copied (cache)</text>
+<text class="mm-t mm-small mm-muted" x="10" y="1085" text-anchor="start" font-size="12" fill="currentColor">Copies: hourly safety copy 09:00-16:00 (keep 3); after-close copy at 16:10, 20:30 (keep 5</text>
+<text class="mm-t mm-small mm-muted" x="10" y="1101" text-anchor="start" font-size="12" fill="currentColor">days).</text>
+</svg>

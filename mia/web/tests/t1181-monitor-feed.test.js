@@ -41,8 +41,7 @@ describe('one /monitor reader per tab', () => {
   it('the Dashboard reads the full monitor through its own query key; the shell owns acknowledgements', () => {
     expect(Object.values(POLL_PATHS).some((p) => /\/monitor|\/alerts\/acks/.test(p))).toBe(false);
     const hook = read('../components/dashboard/useDashboard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    expect(hook).toMatch(/key: \['orchestrator', DASHBOARD_MONITOR_PATH\]/);   // the shared live-query key is the endpoint path
-    expect(hook).toMatch(/DASHBOARD_MONITOR_PATH/);
+    expect(hook).toMatch(/useDataset\('monitorDashboard'\)/);   // the shared dataset (hooks/query-core DATASETS, its URL in alerts-global/model.js)
     // T-1402: the Dashboard shows no Needs-you counts (the Alert box has them), so it reads no acknowledgement state at all
     expect(hook).not.toMatch(/useMonitorFeed|useAcks/);
   });
@@ -62,7 +61,6 @@ describe('one /monitor reader per tab', () => {
   it('only the shell hook fetches the monitor path', () => {
     const shell = read('../components/alerts-global/useGlobalAlerts.js');
     expect(shell).toMatch(/publishMonitor\(/);
-    expect(shell).toMatch(/MONITOR_PATH/);
-    expect(shell).toMatch(/readAlertsView/);
+    expect(shell).toMatch(/readDataset\('monitorAlerts'\)/);
   });
 });

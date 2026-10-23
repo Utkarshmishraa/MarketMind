@@ -7,6 +7,7 @@ Fakes only: no engine, no Insight, never Kite.
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -185,14 +186,16 @@ def test_ideas_history_reads_engine_bars_first_then_falls_back_to_insight(monkey
     client = FakeEngineClient(FakeResponse(200, engine_body(one_min(ist(9, 15), 16), ist(9, 15), ist(9, 31))))
     fake = SimpleNamespace(manager=SimpleNamespace(zerodha_credentials=lambda: ("k", "t"), client=client),
                            settings=SimpleNamespace(zerodha_api_base_url="https://kite.invalid"), limiter=Limiter(),
-                           engine_bars=EngineBars(base="http://engine.test"))
+                           engine_bars=EngineBars(base="http://engine.test"), history_calls=defaultdict(int))
     now = ist(9, 31).astimezone(UTC) + timedelta(seconds=5)
     bars = run(service_module.IdeasService._history(fake, 256265, "5m", ist(9, 15).astimezone(UTC), now))
     assert len(bars) == 3 and kite.await_count == 0 and waits == []     # engine answered: no limiter slot, no Kite
+    assert sum(fake.history_calls.values()) == 0                         # T-1429: only a history read is counted
 
     fake.manager.client = FakeEngineClient(FakeResponse(404, {"error": "UNKNOWN_TOKEN"}))
     bars = run(service_module.IdeasService._history(fake, 99, "5m", ist(9, 15).astimezone(UTC), now))
     assert len(bars) == 5 and kite.await_count == 1 and waits == [True]
+    assert sum(fake.history_calls.values()) == 1
     assert kite.await_args.kwargs["strict"] is True and kite.await_args.kwargs["instrument_token"] == 99
 
 

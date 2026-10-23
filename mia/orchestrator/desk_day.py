@@ -36,6 +36,7 @@ import yaml
 from fastapi import APIRouter
 
 import market_schedule
+from config_cache import load_yaml
 
 from orchestrator.ideas.series import IST
 
@@ -51,7 +52,7 @@ DECISION = "user decision 8 Oct 2026 (market expert panel Q4; DECISION-LEDGER NO
 
 
 def _yaml(path: Path) -> dict:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = load_yaml(path) or {}   # T-1515: parsed once per file content
     if not isinstance(data, dict):
         raise ValueError(f"{path.name} is not a mapping")
     return data

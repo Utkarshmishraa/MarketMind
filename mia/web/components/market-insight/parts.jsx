@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 import s from './InsightScreen.module.css';
 import { GLOSSARY, TOUR } from './teach';
 import { DRAWERS, freshChip } from './model';
+import { plainNode } from '@/components/ui/plain-node';
+import Popover from '@/components/ui/Popover';
 
 export function Pill({ tone, children, title }) {
   return <span className={s.pill} data-tone={tone} title={title}>{children}</span>;
@@ -20,31 +22,15 @@ export function Tag({ kind = 'MODEL', title }) {
 }
 
 /**
- * T-895: the explanation behind a short label. A native disclosure (no state): closed it takes 24 px; open, its text floats
- * over the content beside it. Esc and a click outside close it (InsightScreen). The text stays in the page for readers.
+ * T-895: the explanation behind a short label, on the shared popover (components/ui/Popover): closed it takes 24 px; open,
+ * its text floats above the cards beside it, inside the viewport. Esc and a click outside close it; focus returns to the ⓘ.
  */
 export function Info({ label, children, align = 'left' }) {
-  function keepPopupOnScreen(event) {
-    const details = event.currentTarget;
-    if (!details.open) return;
-    const popup = details.querySelector(`.${s.infoPop}`);
-    if (!popup) return;
-    const anchor = details.getBoundingClientRect();
-    const width = Math.min(320, window.innerWidth * 0.8);
-    const roomRight = Math.max(0, window.innerWidth - anchor.left - 12);
-    const roomLeft = Math.max(0, anchor.right - 12);
-    let side = align;
-    if (side === 'left' && roomRight < width && roomLeft > roomRight) side = 'right';
-    if (side === 'right' && roomLeft < width && roomRight > roomLeft) side = 'left';
-    const room = side === 'right' ? roomLeft : roomRight;
-    details.dataset.align = side;
-    popup.style.setProperty('--info-pop-width', `${Math.min(width, room)}px`);
-  }
   return (
-    <details className={s.info} data-info data-align={align} onToggle={keepPopupOnScreen}>
-      <summary aria-label={`About: ${label}`} title={typeof children === 'string' ? children : label}>ⓘ</summary>
-      <div className={s.infoPop} role="note">{children}</div>
-    </details>
+    <Popover wrapClassName={s.info} wrapProps={{ 'data-info': true }} triggerClassName={`${s.infoBtn} ui-plain`} panelClassName={s.infoPop}
+      label={`About: ${label}`} title={typeof children === 'string' ? children : label} trigger="ⓘ" align={align === 'right' ? 'end' : 'start'} keepMounted>
+      {plainNode(children)}
+    </Popover>
   );
 }
 

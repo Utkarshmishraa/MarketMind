@@ -94,7 +94,10 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
                 tradingsymbol=payload.get("tradingsymbol") or _contract(payload).get("tradingsymbol"),
                 test=bool(item.get("test")),
                 detail={"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
-                        "underlying": detail.get("underlying")} if invalidated else {})
+                        "underlying": detail.get("underlying")} if invalidated
+                # T-1115: a trailed stop hit on a personal trade names the trail (initial stop, stop hit, each move)
+                else {"trail": detail["trail"]} if kind == "TRAILING_STOP_HIT" and isinstance(detail.get("trail"), dict)
+                else {})
 
 
 def _is_long(row: dict) -> bool:
@@ -105,6 +108,23 @@ def _is_long(row: dict) -> bool:
     return stop < avg if stop is not None and avg is not None else True
 
 
+STOP_HIT_TYPES = ("STOP_HIT", "TRAILING_STOP_HIT")
+
+
+def levels_reached(row: dict) -> tuple[bool, int]:
+    """T-1248 (RECURRING, live 22-23 Oct): (stop already hit, targets already hit) for one Desk row, from the position's
+    own Tracker events (``alerts``: STOP_HIT / TARGET_<n>_HIT, each emitted at most once per leg and level). The Tracker
+    stops checking targets once the stop is hit (trade_tracker/personal_trades._check); the Desk check follows it."""
+    stop_hit, targets_hit = False, 0
+    for event in row.get("alerts") or []:
+        kind = str((event or {}).get("type") or "").upper() if isinstance(event, dict) else ""
+        if kind in STOP_HIT_TYPES:
+            stop_hit = True
+        elif kind.startswith("TARGET_") and kind.endswith("_HIT") and kind[7:-4].isdigit():
+            targets_hit = max(targets_hit, int(kind[7:-4]))
+    return stop_hit, targets_hit
+
+
 def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset()) -> list[Fact]:
     """The Desk checks that hold now, one fact per (kind, position). Same rules as alerts-fx.js classify (derived part):
     a stale quote is never used for approach logic; STOP_APPROACHING when the share of the entry-to-stop distance left
@@ -112,7 +132,12 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
     T-1248 hysteresis: ``open_ids`` = the alert ids of the Desk checks open now. An open approaching check keeps
     holding until the share left is above its fraction + ``clear_margin`` (alerts.yaml approach_hysteresis), and an
     open stop check also holds at or through the stop (STOP_HIT, its own producer, supersedes it), so a price sitting
-    on the line raises it once instead of firing and clearing on every poll."""
+    on the line raises it once instead of firing and clearing on every poll.
+    T-1248 root cause (RECURRING, 22-23 Oct alert_events + quote tape): the check judged the raw level list, so after
+    the position's own STOP_HIT / TARGET_<n>_HIT a price coming back near that level raised a NEW "approaching" alert
+    for a level already reached, and the next tick through it cleared it (3 of the 4 sub-minute flaps). Only levels
+    still ahead in the plan are approached: no STOP_APPROACHING / TARGET_APPROACHING after the stop is hit, and the
+    next target is the first one not yet hit (``levels_reached``)."""
     ap, out = cfg["approach"], []
     margin = float(ap.get("clear_margin") or 0.0)
     session = now.astimezone(IST).date().isoformat()
@@ -136,6 +161,9 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
         ltp, avg = _num(r.get("ltp")), _num(r.get("avg_price"))
         if ltp is None or avg is None:
             continue
+        stop_hit, targets_hit = levels_reached(r)
+        if stop_hit:   # the plan ended at the stop: STOP_HIT (critical, its own producer) is the alert
+            continue
         sgn = 1 if _is_long(r) else -1
         stop = _num(r.get("current_stop") if r.get("current_stop") is not None else r.get("stop"))
         if stop is not None:
@@ -146,7 +174,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
                 out.append(Fact(kind="STOP_APPROACHING", severity="action", producer_ref="", data_as_of=as_of,
                                 data_source="quote", detail={"stop": stop, "ltp": ltp}, **base))
         targets = sorted((t for t in (_num(x) for x in (r.get("targets") or [])) if t is not None), key=lambda t: sgn * t)
-        nxt = next(((i, t) for i, t in enumerate(targets) if sgn * (t - ltp) > 0), None)
+        nxt = next(((i, t) for i, t in enumerate(targets) if i >= targets_hit and sgn * (t - ltp) > 0), None)
         if nxt is not None:
             idx, target = nxt
             gap, denom = sgn * (target - ltp), max(abs(target - avg), ltp * ap["min_denominator_pct"])

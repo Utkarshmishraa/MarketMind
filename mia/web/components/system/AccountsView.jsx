@@ -1521,38 +1521,17 @@ required
       Portfolio Analysis
     </div>
 
-    <div className="panel-sub">
-      MarketMind automatically
-      includes mutual fund
-      holdings in portfolio
-      analysis. Place a file
-      at{' '}
-      <code
-        style={codeStyle}
-      >
-        data/zerodha/mutual_funds_snapshot.json
-      </code>{' '}
-      with structure{' '}
-      <code
-        style={codeStyle}
-      >
-        {'{"mutual_funds": [{symbol, fundName, units, navPrice, currentValue, pnl, category}]}'}
-      </code>
-      , or embed a{' '}
-      <code
-        style={codeStyle}
-      >
-        mutual_funds
-      </code>{' '}
-      key in your{' '}
-      <code
-        style={codeStyle}
-      >
-        holdings_snapshot.json
-      </code>
-      . Both Zerodha and Groww
-      fund snapshots are
-      supported.
+    {/* T-1473: the file name and format are setup details for the tooltip, not trader text */}
+    <div className="panel-sub" title={'File: data/zerodha/mutual_funds_snapshot.json with {"mutual_funds": [{symbol, fundName, units, navPrice, currentValue, pnl, category}]}, or a mutual_funds key in holdings_snapshot.json'}>
+      MarketMind includes mutual fund
+      holdings in portfolio analysis
+      when a mutual-fund snapshot file
+      is in the Zerodha data folder, or
+      the funds are added to your
+      holdings snapshot (file name and
+      format in the tooltip). Both
+      Zerodha and Groww fund snapshots
+      are supported.
     </div>
   </section>
 

@@ -1,32 +1,50 @@
 #!/usr/bin/env bash
-# T-642: the release gate on bounded parallel workers. Same suites, same "[PASS] name — summary" / "[FAIL] name" /
-# "[SKIP] name — reason" lines, same final "RELEASE GATE PASSED/FAILED for <sha>" line and the same exit codes
-# (0 pass, 1 a suite failed, 2 unknown commit or archive failure) as the serial scripts/release-gate.sh.
+# T-642: the release gate on bounded parallel workers. Each suite prints "[PASS] name — summary" / "[FAIL] name" /
+# "[SKIP] name — reason", then the final "RELEASE GATE PASSED/FAILED for <sha>" line; exit 0 pass, 1 a suite failed,
+# 2 unknown commit, archive failure or a bad argument.
 #
-#   wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate-parallel.sh [commit]   (default HEAD)
+#   bash scripts/run-gate.sh [commit]          the full gate: the one way to run it (docs/COMMANDS.md)
+#   bash scripts/release-gate.sh --area client|python|ops [commit]
+#        T-1531: only the jobs of one area of the job table below (area_of; scripts/precheck.sh is this call). A subset
+#        run ends "GATE AREA <area> PASSED/FAILED", never "RELEASE GATE PASSED", and is never a release gate. No --area,
+#        or --area all, is the full gate. The area comes from the command line only, never from the environment, so the
+#        pre-push hook's `release-gate.sh <sha>` is always the full gate.
 #
-# env: GATE_JOBS (worker capacity, default 3/4 of the CPUs, half on a trading weekday 08:15-15:45 IST, capped by free memory
+# env: GATE_JOBS (worker capacity, default 3/4 of the CPUs, half inside the change freeze, capped by free memory
 #      at GATE_SLOT_MB per slot; a next build, the client e2e and the mutation floor take 2-4 each),
-#      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
-#      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER),
+#      GATE_KEEP=1 (keep the temp tree and per-suite logs), MIA_PY, AIAD_PY,
+#      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER,
 #      GATE_ALLOW_NO_DOCKER=1 (T-979: an unreachable Docker is a SKIP, not a failure), GATE_DOCKER_PARALLEL (images
 #      built at once), GATE_DOCKER_KEEP_IMAGES=1 (keep the throwaway gate-tagged images).
 #
-# How it differs from the serial gate (and why the verdicts stay the same):
+# How the parallel run keeps the verdicts of one serial run:
 #  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
-#    and the client e2e. The serial gate ran the Python suites before node_modules or .next existed;
-#    tree-walking tests (test_t360, test_t400, ADR-8 imports) would otherwise walk a .next that a build is rewriting.
+#    and the client e2e, so tree-walking tests (test_t360, test_t400, ADR-8 imports) never walk a .next that a build is
+#    rewriting.
 #  * Logs, screenshots and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
 #  * Wall-clock-sensitive test files (TIMING below: they assert "took < 1 s" and failed under parallel load, e.g.
-#    test_t413_kite_limiter_shared) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
+#    test_t530_loop_stall) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
 #    process per file (they leak state into each other without the rest of the suite), in a
 #    serial low-contention phase; the suite's one verdict line covers both runs, so the set of tests is unchanged.
 #  * Order inside a dependency chain is kept: the next build -> client e2e (T-1225: the AIAD web app is retired).
-#  * Results print as suites finish; the failed-suite list in the final line keeps the serial gate's order.
+#  * Results print as suites finish; the failed-suite list in the final line follows FAIL_ORDER.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# T-1531: --area picks the jobs of one area (area_of below); no --area and `--area all` are the full gate
+GATE_AREA=all
+if [ "${1:-}" = --area ]; then GATE_AREA="${2:-}"; shift; [ "$#" -gt 0 ] && shift; fi
+case "$GATE_AREA" in
+  all|client|python|ops) ;;
+  *) echo "release-gate.sh: --area must be client, python, ops or all (got '$GATE_AREA')"; exit 2 ;;
+esac
 COMMIT="${1:-HEAD}"
+# T-1521: the change freeze is refused HERE, at the top, so every way into the full gate passes the one guard: run-gate.sh,
+# the pre-push hook, the collaboration release (collaboration.py / collaboration-wsl-check.sh) and a direct call. The
+# python and ops areas stay allowed in the session (precheck.sh, T-1494); GATE_IN_SESSION=1 + a reason overrides, logged.
+if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
+  python3 "$REPO/scripts/market_hours_guard.py" "release gate$([ "$GATE_AREA" = all ] || echo " --area $GATE_AREA")" || exit 2
+fi
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
 # (mia/signal_engine/tests/conftest.py); provision with mia/scripts/install-signal-engine-optional.sh.
@@ -34,20 +52,13 @@ export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 # T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
-# (6 on 8 CPUs, 12 on 16), half on a trading weekday 08:15-15:45 IST so the live Docker stack keeps CPU headroom (the
+# (6 on 8 CPUs, 12 on 16), half inside the change freeze so the live Docker stack keeps CPU headroom (the
 # hotfix lane is the only gate that runs inside the freeze).
 _cpus="$(nproc 2>/dev/null || echo 8)"
-_now="$(TZ=Asia/Kolkata date +%u%H%M)"
-GATE_MARKET_HOURS=0   # T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds)
-[ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ] && GATE_MARKET_HOURS=1
-# T-1132 (20 Oct, NSE holiday: the gate halved its slots and took 6m44s): a listed exchange holiday is not market hours.
-# Fail safe: an unreadable calendar or one for another year keeps the weekday rule.
-if [ "$GATE_MARKET_HOURS" = 1 ] && python3 - "$REPO/mia/config/market_calendar.json" "$(TZ=Asia/Kolkata date +%F)" <<'PY' 2>/dev/null
-import json, sys
-cal = json.load(open(sys.argv[1]))
-sys.exit(0 if str(cal.get("year")) == sys.argv[2][:4] and sys.argv[2] in cal.get("holidays", []) else 1)
-PY
-then GATE_MARKET_HOURS=0; fi
+# T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds). T-1521: it is the one
+# freeze rule (scripts/market_hours_guard.py: the deploy/ops.conf window, holiday-aware), not a copy of the window here.
+GATE_MARKET_HOURS=0
+python3 "$REPO/scripts/market_hours_guard.py" --held && GATE_MARKET_HOURS=1
 if [ -z "${GATE_JOBS:-}" ]; then
   if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
@@ -67,7 +78,17 @@ _shards=$(( GATE_JOBS * 2 / 3 )); [ "$_shards" -lt 4 ] && _shards=4; [ "$_shards
 GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-$_shards}"
 GATE_SHARDS_PY="$REPO/scripts/gate_shards.py"; GATE_SHARD_SEED="$REPO/scripts/gate-shard-weights.json"
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
-ROOT="$(mktemp -d /tmp/release-gate.XXXXXX)"
+# T-1561 (23 Oct, gate d37fdbf2 said PASSED in 2m40s with three [FAIL] suites): its work dir /tmp/release-gate.* was
+# deleted at ~93 s (a `rm -rf /tmp/release-gate.*` cleanup, or another run-gate.sh removing "the newest" such dir), so
+# every later result file was missing and the verdict skipped them. The work dir now lives in its own folder that
+# no /tmp glob matches, holds this gate's pid (scripts/run-gate.sh --cleanup never removes a dir whose gate is alive),
+# and its path is written to GATE_ROOT_FILE when set, so run-gate.sh copies and frees this run's dir, not a neighbour's.
+GATE_RUNS="${GATE_RUNS:-/var/tmp/marketmind-gate-runs}"
+mkdir -p "$GATE_RUNS" || { echo "cannot create $GATE_RUNS"; exit 2; }
+ROOT="$(mktemp -d "$GATE_RUNS/run.XXXXXX")" || { echo "cannot create a work dir in $GATE_RUNS"; exit 2; }
+echo "$$" >"$ROOT/gate.pid"
+[ -n "${GATE_ROOT_FILE:-}" ] && echo "$ROOT" >"$GATE_ROOT_FILE"
+unset GATE_ROOT_FILE   # the suites never see it: a test that runs a gate script cannot overwrite this run's path
 WORK="$ROOT/src"; WEB="$ROOT/web"; LOGS="$ROOT/logs"; RES="$ROOT/res"; TMPS="$ROOT/tmp"
 mkdir -p "$WORK" "$WEB" "$LOGS" "$RES" "$TMPS"
 
@@ -83,14 +104,13 @@ tar -x -C "$WORK" -f "$ROOT/commit.tar" & _x1=$!
 tar -x -C "$WEB" -f "$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
 wait "$_x1" || { echo "git archive failed"; exit 2; }
 rm -f "$ROOT/commit.tar"
-echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS)"
+echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS$([ "$GATE_AREA" = all ] || echo ", area $GATE_AREA only"))"
 echo "Sizing: $_cpus CPUs, ${_mem_mb:-$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)} MB free memory, load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null); orchestrator shards $GATE_ORCH_SHARDS"
 T_START=$(date +%s)
 shopt -s nullglob
 
 # Test files that assert on wall-clock time (repo-relative). Kept out of the parallel phase, run serially at the end.
 TIMING=(
-  mia/orchestrator/tests/test_t413_kite_limiter_shared.py
   mia/orchestrator/tests/test_shutdown.py
   mia/orchestrator/tests/test_t262_monitor_load.py
   mia/orchestrator/tests/test_t374_reliability.py
@@ -106,7 +126,7 @@ TIMING=(
 )
 
 # ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
-# FAILED_FILE is set per job; a failed suite name is appended there (the serial gate's `failed+=(name)`).
+# FAILED_FILE is set per job; a failed suite name is appended there.
 fail() { echo "$1" >>"$FAILED_FILE"; }
 summary() { grep -E '[0-9]+ passed|Tests +[0-9]' "$1" | tail -1 | sed 's/\[[0-9;]*m//g'; }
 logname() { echo "$LOGS/${1////-}.log"; }
@@ -115,7 +135,7 @@ verdict() {   # name, exit code, log
   elif [ "$2" = 5 ]; then echo "[SKIP] $1 — no tests collected"
   else echo "[FAIL] $1"; tail -25 "$3"; fail "$1"; fi
 }
-run() {   # name, directory, command...   (identical to the serial gate's run)
+run() {   # name, directory, command...
   local name="$1" dir="$2"; shift 2
   local log; log="$(logname "$name")"
   (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$@") >"$log" 2>&1
@@ -235,12 +255,31 @@ shard_agg() {    # id name n split(0|1): the suite's one result, as run (split=0
 # weight fits in GATE_JOBS. A job's stdout (its verdict lines) is printed when it finishes.
 ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=() SPLITCMD=() SHARDED=() JNICE=()
 declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS")
+# T-1531: the area of every job: the one table `--area` (scripts/precheck.sh client|python|ops) selects from, so a
+# precheck runs exactly the gate's suites of that area. client = the browser and JavaScript suites, python = the pytest
+# suites of mia/ and aiad/, ops = tests/ops, the shell tests and the deploy images. A job with no area here stops the
+# gate (exit 2): it can never drop silently out of a precheck.
+area_of() {
+  case "$1" in
+    clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
+    orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad|adr8|mutation) echo python ;;
+    ops|dockerimg|winps|test-signal-engine-installer) echo ops ;;
+    *) echo none ;;
+  esac
+}
+area_on() {   # id -> 0 when the job belongs to the selected area
+  local a; a="$(area_of "$1")"
+  if [ "$a" = none ]; then echo "release-gate.sh: job '$1' has no area in area_of: add it there"; exit 2; fi
+  [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = "$a" ]
+}
 job() {
-  local id="$1"; ORDER+=("$id"); JW[$id]="$2"; JD[$id]="$3"; JL[$id]="$4"; shift 4
+  local id="$1"; area_on "$id" || return 0
+  ORDER+=("$id"); JW[$id]="$2"; JD[$id]="$3"; JL[$id]="$4"; shift 4
   JC[$id]="$(printf '%q ' "$@")"; JS[$id]=pending
 }
 pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite, split when it holds TIMING files)
   local id="$1" label="$2" dir="$3" target="$4" np="$5"; shift 5
+  area_on "$id" || return 0
   local prefix=("${@:1:$np}"); shift "$np"
   local args=("$@") tf=() ign=() f
   while IFS= read -r f; do [ -n "$f" ] && tf+=("$f") && ign+=("--ignore=$f"); done < <(timing_files "$dir" "$target")
@@ -276,7 +315,7 @@ link_modules() {   # per-entry links: tools write caches (node_modules/.vite) in
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
   mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
-client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
+client_e2e() {   # scripts/client-e2e.sh (client e2e + visual regression) and its verdict lines
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
     CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
@@ -321,6 +360,11 @@ for d in trade_tracker/tests market_observability/tests signal_engine/tests stra
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
 [ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+# T-1492: the fixture day 09:15-13:00 in the run_day sandbox, a restart, 13:00-15:30 with the candidate over the same
+# store: every pass completes with no store / inbox ValueError and no history conflict (the 23 Oct 13:27 failure)
+pysuite restart "restart mid-session over a recorded store" "$WORK/mia" replay_lab/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
+# T-1531: the rest of replay_lab/tests (backtest, sandbox, archive and study tests) was run by no gate suite
+pysuite replay "replay_lab" "$WORK/mia" replay_lab/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=replay_lab/tests/test_restart_midday.py
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
 pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
 pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" -q -p no:cacheprovider -k "imports"
@@ -348,7 +392,7 @@ mutation_floor() {
 [ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || job mutation 2 "" "mutation floor (INFO)" mutation_floor
 
 # --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
-# UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into the serial gate's single line.
+# UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into one "browser panels (e2e)" line.
 # 16 Oct: desk-v2-ui runs ~300 s alone, so the old 300 s cap could kill a passing run under the gate's load, and the
 # retry overwrote the first attempt's log; the first attempt's log and exit code (124 = timeout) are now kept and named.
 PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/web/node_modules/@playwright/test}"
@@ -367,9 +411,11 @@ ui_one() {   # script name, path
   else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; echo bad >"$RES/ui-$n.status"; fi
 }
 ui_aggregate() {   # script count
-  local bad=0 s
-  for s in "$RES"/ui-*.status; do [ "$(cat "$s")" = ok ] || bad=1; done
-  if [ "$bad" = 0 ]; then echo "[PASS] browser panels (e2e) — $1 scripts"; else fail "browser-panels-e2e"; fi
+  # T-1561: every registered script must have left an "ok" status; a missing one (none at all included) is a failure
+  local ok=0 s
+  for s in "$RES"/ui-*.status; do [ "$(cat "$s" 2>/dev/null)" = ok ] && ok=$((ok + 1)); done
+  if [ "$1" -gt 0 ] && [ "$ok" = "$1" ]; then echo "[PASS] browser panels (e2e) — $1 scripts"
+  else echo "[FAIL] browser panels (e2e) — $ok of $1 scripts passed"; fail "browser-panels-e2e"; fi
 }
 ui_deps=""
 if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
@@ -494,27 +540,64 @@ smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing 
 if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
   job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
 else job smoke 0 "" "browser smoke" smoke_missing; fi
+# T-1531: the node tests beside the browser scripts (tests/e2e/*.test.cjs: the post-deploy smoke's 5xx and speed-budget
+# checks with a fake app on a local port, the browser-smoke policy); Playwright from the client's node_modules
+e2e_node=("$WORK"/tests/e2e/*.test.cjs)
+[ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # O-07: shell tests on temp trees (no root, no network, no machine changes).
-for t in test-session-export test-session-report test-signal-engine-installer; do
+for t in test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
+# T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
+# ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
+# scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
+# provider-qualified and the scripts they start with -File refuse it ("The given path's format is not supported").
+win_script_tests() {
+  local ps="${GATE_POWERSHELL:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}" log="$LOGS/windows-script-tests.log"
+  local f n=0 bad=0 want wtmp wdir=""
+  if [ ! -x "$ps" ] || ! command -v wslpath >/dev/null 2>&1; then
+    echo "[FAIL] Windows script tests — powershell.exe or wslpath not reachable ($ps): the gate needs WSL interop"; fail "windows-script-tests"; return 0
+  fi
+  wtmp="$("$ps" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' </dev/null 2>/dev/null | tr -d '\r')"
+  [ -n "$wtmp" ] && wdir="$(mktemp -d "$(wslpath -u "$wtmp")/mm-gate-ps.XXXXXX" 2>/dev/null)"
+  # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from
+  if [ -z "$wdir" ] || ! tar -C "$WORK" -cf - deploy scripts mia/config | tar -x -C "$wdir" \
+     || ! { git -C "$wdir" init -q && git -C "$wdir" add -A \
+            && git -C "$wdir" -c user.name=gate -c user.email=gate@localhost commit -qm "gate copy of $sha"; } >/dev/null 2>&1; then
+    echo "[FAIL] Windows script tests — could not extract the commit to a Windows temp folder (${wtmp:-no TEMP})"; fail "windows-script-tests"
+    [ -n "$wdir" ] && rm -rf "$wdir"; return 0
+  fi
+  : >"$log"
+  for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do
+    n=$((n + 1)); echo "== $(basename "$f")" >>"$log"
+    timeout 300 "$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$f")" </dev/null >>"$log" 2>&1 \
+      || { bad=$((bad + 1)); echo "  $(basename "$f") failed" ; }
+  done
+  rm -rf "$wdir"
+  want=$(ls "$WORK"/deploy/docker/tests/Test-*.ps1 2>/dev/null | wc -l)
+  if [ "$n" = 0 ] || [ "$n" != "$want" ]; then
+    echo "[FAIL] Windows script tests — ran $n of the commit's $want deploy/docker/tests/Test-*.ps1"; fail "windows-script-tests"
+  elif [ "$bad" = 0 ]; then echo "[PASS] Windows script tests — $n scripts passed"
+  else echo "[FAIL] Windows script tests — $bad of $n scripts failed"; tail -25 "$log"; fail "windows-script-tests"; fi
+}
+job winps 1 "" "Windows script tests (deploy/docker/tests)" win_script_tests
 # vitest is shorter than the build: they fill the slots after the long suites.
 if [ "$WEB_ON" = 1 ]; then
   job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
 
-# The serial gate's order of the failed-suite list (the final line names failures in this order).
+# The order of the failed-suite list in the final line (jobs not listed here follow in start order).
 FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
-            smoke uiagg test-session-export test-session-report test-signal-engine-installer)
+            smoke uiagg test-signal-engine-installer)
 
 # T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
 # (T-883: now three parts of ~75-110 s),
 # the next build then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
 FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui)
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch mutation aiad ui-desk-reramp-ui)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.
@@ -567,20 +650,38 @@ mapfile -t ORDER < <(_k=0; for id in "${ORDER[@]}"; do _k=$((_k + 1)); printf '%
 
 # ---------------------------------------------------------------- scheduler
 used=0; running=0
+# T-1561: a job's result is read into memory the moment it finishes (RDONE: it ran to its end and left its marker;
+# RFAIL: the suite names it failed; RVERD: it printed a [PASS]/[FAIL]/[SKIP] line; RFAILLINE: it printed a [FAIL] line).
+# The verdict uses only these, so a result file that vanishes, or never appears, is a failure, never a silent pass.
+declare -A RDONE=() RFAIL=() RVERD=() RFAILLINE=()
 start_job() {
   local id="$1"
   mkdir -p "$TMPS/$id"; : >"$RES/$id.failed"
   ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM
     [ -n "${JNICE[$id]:-}" ] && renice -n "${JNICE[$id]}" -p "$BASHPID" >/dev/null 2>&1
     eval "${JC[$id]}"
-    times >"$RES/$id.times" ) >"$RES/$id.out" 2>&1 &   # T-1406: the job's CPU seconds (its children's user + sys)
+    times >"$RES/$id.times"   # T-1406: the job's CPU seconds (its children's user + sys)
+    echo ok >"$RES/$id.done" ) >"$RES/$id.out" 2>&1 &
   PIDJ[$!]="$id"; JS[$id]=running; JT0[$id]=$(date +%s); used=$((used + ${JW[$id]})); running=$((running + 1))
 }
 deps_done() { local d; for d in ${JD[$1]}; do [ "${JS[$d]:-done}" = done ] || return 1; done; return 0; }
+read_result() {   # id suffix ("" for the job, 2 for its timing-sensitive phase): its marker, output and failed names
+  local id="$1" x="$2" out n
+  if [ "$(cat "$RES/$id.done$x" 2>/dev/null)" = ok ] && out="$(cat "$RES/$id.out$x" 2>/dev/null)" && [ -r "$RES/$id.failed$x" ]; then
+    RDONE[$id${x:+#$x}]=1
+    [ -n "$out" ] && printf '%s\n' "$out"
+    grep -qE '^\[(PASS|FAIL|SKIP)\]' <<<"$out" && RVERD[$id]=1
+    grep -q '^\[FAIL\]' <<<"$out" && RFAILLINE[$id]=1
+    while IFS= read -r n; do [ -n "$n" ] && RFAIL[$id]="${RFAIL[$id]:-}$n"$'\n'; done <"$RES/$id.failed$x"
+  else
+    echo "[FAIL] ${JL[$id]:-$id} — no result (marker, output or failed list missing or unreadable in $RES)"
+    RFAIL[$id]="${RFAIL[$id]:-}${id}-no-result"$'\n'
+  fi
+}
 finish_job() {
   local id="$1"
   JS[$id]=done; JT1[$id]=$(date +%s); used=$((used - ${JW[$id]})); running=$((running - 1))
-  cat "$RES/$id.out"
+  read_result "$id" ""
 }
 cpu_of() {   # id -> CPU seconds of the job's processes (from `times`), or -
   awk 'NR == 2 { n = 0; for (i = 1; i <= 2; i++) { split($i, a, /[ms]/); n += a[1] * 60 + a[2] } printf "%d", n; f = 1 }
@@ -650,7 +751,9 @@ timing_lane() {   # ids...: each suite's timing files, one suite after the other
   local id t0
   for id in "$@"; do
     t0=$(date +%s)
-    ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}" ) >"$RES/$id.out2" 2>&1
+    : >"$RES/$id.failed2"
+    ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed2"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}"
+      echo ok >"$RES/$id.done2" ) >"$RES/$id.out2" 2>&1
     echo $(( $(date +%s) - t0 )) >"$RES/$id.tt"
   done
 }
@@ -665,7 +768,7 @@ else
   timing_lane "${_rest[@]}"
   wait "$_lane"
 fi
-for id in "${_tids[@]}"; do TT[$id]="$(cat "$RES/$id.tt" 2>/dev/null || echo 0)"; cat "$RES/$id.out2" 2>/dev/null; done
+for id in "${_tids[@]}"; do TT[$id]="$(cat "$RES/$id.tt" 2>/dev/null || echo 0)"; read_result "$id" 2; done
 T_END=$(date +%s)
 
 # ---------------------------------------------------------------- wall times, verdict
@@ -702,23 +805,43 @@ done
 echo "Critical path: $crit -> timing-sensitive phase $((T_PAR - T_START))-$((T_END - T_START)) s"
 echo "Total wall time: $(( (T_END - T_START) / 60 ))m $(( (T_END - T_START) % 60 ))s (parallel phase $((T_PAR - T_START)) s, timing-sensitive phase $((T_END - T_PAR)) s, GATE_JOBS=$GATE_JOBS, orchestrator shards $GATE_ORCH_SHARDS)"
 
-failed=()
-for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
-  [ -f "$RES/$id.failed" ] || continue
-  while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <"$RES/$id.failed"
-  rm -f "$RES/$id.failed"
+# ---------------------------------------------------------------- verdict
+# T-1561: the gate fails CLOSED. Every registered job must have reported (its marker, output and failed list read when it
+# finished; a split suite's timing-sensitive phase too); every suite (not its shards, plan, single desk scripts or the
+# informational mutation floor) must have printed a [PASS]/[FAIL]/[SKIP] line; any [FAIL] line fails the gate even
+# when no suite name was recorded for it; and the work dir must still exist.
+failed=(); declare -A _fseen=(); _reported=0; _suites=0
+for id in "${ORDER[@]}"; do
+  [ -n "${RDONE[$id]:-}" ] && _reported=$((_reported + 1))
+  [ -z "${RDONE[$id]:-}" ] && [ -z "${RFAIL[$id]:-}" ] && RFAIL[$id]="$id-no-result"$'\n'   # never finished (cannot happen; fail closed)
+  if [ -n "${SPLIT[$id]:-}" ] && [ -z "${RDONE[$id#2]:-}" ]; then
+    case "${RFAIL[$id]:-}" in *"$id-no-result"*) ;; *) RFAIL[$id]="${RFAIL[$id]:-}$id-timing-phase-no-result"$'\n' ;; esac
+  fi
+  if [ -n "${RFAILLINE[$id]:-}" ] && [ -z "${RFAIL[$id]:-}" ]; then RFAIL[$id]="$id-fail-line"$'\n'; fi
+  case "$id" in *-plan|ui-*|mutation) continue ;; esac
+  [[ "$id" =~ ^(.+)-s[0-9]+$ ]] && [ -n "${SHARDED[${BASH_REMATCH[1]}]:-}" ] && continue
+  _suites=$((_suites + 1))
+  if [ -z "${RVERD[$id]:-}" ]; then
+    echo "[FAIL] ${JL[$id]} — printed no [PASS]/[FAIL]/[SKIP] line"; RFAIL[$id]="${RFAIL[$id]:-}$id-no-verdict"$'\n'
+  fi
 done
-# WEEKEND PROFILE (user, 9 Oct 2026, same as scripts/release-gate.sh 935f021): until Mon 12 Oct 00:00 IST the slow/flaky UI
-# suites are ADVISORY (they still run and print). Expires by itself; GATE_FULL=1 forces the full gate.
-if [ "${GATE_FULL:-0}" != 1 ] && [ "$(TZ=Asia/Kolkata date +%Y%m%d%H%M)" -lt 202610120000 ]; then
-  advisory=(); kept=()
-  for f in "${failed[@]}"; do
-    case "$f" in client-e2e|client-e2e-runner|visual-regression|browser-panels-e2e|aiad) advisory+=("$f") ;; *) kept+=("$f") ;; esac
-  done
-  [ "${#advisory[@]}" -gt 0 ] && echo "[WEEKEND-ADVISORY] not blocking until Mon 12 Oct 00:00 IST: ${advisory[*]} (deep check Sunday with GATE_FULL=1)"
-  failed=("${kept[@]}")
+for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
+  [ -n "${_fseen[$id]:-}" ] && continue; _fseen[$id]=1
+  while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <<<"${RFAIL[$id]:-}"
+done
+if [ ! -d "$RES" ]; then echo "[FAIL] gate work dir $ROOT vanished during the run"; failed+=("work-dir-vanished"); fi
+echo "Jobs reported: $_reported of ${#ORDER[@]} registered ($_suites suites)"
+# T-1531: a run that registered no suite at all is a failure too (an area whose jobs all went missing)
+if [ "$_suites" = 0 ]; then echo "[FAIL] no suite was registered"; failed+=("no-suites"); fi
+if [ "${GATE_AREA:-all}" != all ]; then   # a subset is never a release gate: its own final line, same fail-closed rules
+  if [ "${#failed[@]}" -eq 0 ] && [ "$_reported" = "${#ORDER[@]}" ]; then
+    echo "GATE AREA $GATE_AREA PASSED for $sha ($_suites suites of the $GATE_AREA area only; not a release gate)"
+    exit 0
+  fi
+  echo "GATE AREA $GATE_AREA FAILED for $sha: ${failed[*]}"
+  exit 1
 fi
-if [ "${#failed[@]}" -eq 0 ]; then
+if [ "${#failed[@]}" -eq 0 ] && [ "$_reported" = "${#ORDER[@]}" ]; then
   echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
   exit 0
 fi

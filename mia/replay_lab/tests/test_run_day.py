@@ -51,9 +51,24 @@ def write_json(path: Path, payload: dict) -> None:
 
 @pytest.fixture
 def day(tmp_path):
+    return make_day(tmp_path)
+
+
+def make_day(tmp_path: Path, minutes: list[tuple[float, float, float, float, int]] | None = None,
+             ban_list_loaded: bool = False, extra_contracts: tuple[tuple[int, str], ...] = ()) -> SimpleNamespace:
+    """The fixture day. ``minutes``: the day's NIFTY 50 1-minute (open, high, low, close, volume) from 09:15
+    (default: 120 minutes rising 3 points a minute from 22,420). ``ban_list_loaded``: the day's F&O ban list (no
+    bans) was loaded the evening before (without it every pass walks the previous days' lists). ``extra_contracts``:
+    (strike, CE|PE) NIFTY 27 Oct options in the day's option master besides the 22600 CE / PE."""
     db = tmp_path / "source" / "orchestrator.sqlite3"
     store = IdeaStore(db, "LIVE")
     store.initialize()
+    if ban_list_loaded:
+        from orchestrator.ban_list import BanListStore
+        BanListStore(db).initialize()
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO fno_ban_list_loads (as_of_date, source, symbols, loaded_at)"
+                         " VALUES (?, 'NSE', 0, '2026-10-21T14:00:00+00:00')", (SESSION.isoformat(),))
     bars = []
     for i, d in enumerate(sessions_before(SESSION, 30)):
         base = 22000 + 10 * i
@@ -97,16 +112,18 @@ def day(tmp_path):
         for m in range(0, 60):
             t = ist("09:15", prev) + timedelta(minutes=m)
             candles.append([t.strftime("%Y-%m-%dT%H:%M:%S+0530"), price, price + 2, price - 2, price, 1000])
-    for m in range(0, 120):
+    if minutes is None:
+        minutes = [(price + 3 * m, price + 3 * m + 4, price + 3 * m - 3, price + 3 * m + 2, 5000 + m)
+                   for m in range(0, 120)]
+    for m, (o, h, low, c, v) in enumerate(minutes):
         t = ist("09:15") + timedelta(minutes=m)
-        p = price + 3 * m
-        candles.append([t.strftime("%Y-%m-%dT%H:%M:%S+0530"), p, p + 4, p - 3, p + 2, 5000 + m])
+        candles.append([t.strftime("%Y-%m-%dT%H:%M:%S+0530"), o, h, low, c, v])
     write_json(data / "minute_history" / "minute" / "NIFTY_50.json",
                {"symbol": "NIFTY 50", "kind": "INDEX", "instrument_token": NIFTY_TOKEN, "interval": "minute",
                 "candles": candles})
     rows = [{"tradingsymbol": f"NIFTY26OCT{k}{s}", "instrument_token": 9000 + i, "name": "NIFTY",
              "expiry": "2026-10-27", "strike": float(k), "option_type": s, "lot_size": 65}
-            for i, (k, s) in enumerate([(22600, "CE"), (22600, "PE")])]
+            for i, (k, s) in enumerate([(22600, "CE"), (22600, "PE"), *extra_contracts])]
     write_json(data / "catalogue" / "snapshots" / "nfo_options_20261021T103025.000000Z.json",
                {"fetched_at": "2026-10-21T10:30:25+00:00", "rows": rows[:1]})
     write_json(data / "catalogue" / "snapshots" / "nfo_options_20261022T103028.000000Z.json",

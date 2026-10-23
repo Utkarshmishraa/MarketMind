@@ -43,13 +43,17 @@ const screenText = (page: Page) => page.getByTestId('market-insight-screen').inn
 // the detail of "What this means" (its drawer). `ask` returns the question's view where it lives now.
 const CARD: Record<string, string> = {q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
 const ask = async (page: Page, q: string) => {
+  await page.keyboard.press('Escape');   // a drawer left open closes (it would cover the card titles)
   if (q === 'q1') {
     await page.locator('[data-card="means"] .ui-card-title').click();
     const drawer = page.locator('.ui-drawer[data-open="true"]');
     await expect(drawer.locator('[data-question="q1"]')).toBeVisible();
     return drawer.locator('[data-question="q1"]');
   }
-  const view = page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`);
+  // card fit (23 Oct): a card shows the answer's facts; the whole view is the card's drawer (opened from the card title)
+  await page.keyboard.press('Escape');
+  await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
+  const view = page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`);
   await expect(view).toBeVisible();
   return view;
 };
@@ -91,24 +95,26 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 
     // M25b + M25a / M27 / M4: the rule readings (T-895: in Reference) read patterns, and the cut-offs sit beside UNCALIBRATED
     const q4 = await ask(page, 'ref');
-    await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(UNCALIBRATED\) · 25000 CE long build-up/);
+    await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(not yet tested on past data\) · 25000 CE long build-up/);
     const cut = q4.getByTestId('mi-rule-cutoffs');
     await expect(cut).toBeVisible();
-    await cut.locator('summary').click();   // the cut-offs open from their chip (T-895)
-    for (const part of ['Cut-offs UNCALIBRATED', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
+    await cut.locator('[data-info] > button').click();   // the cut-offs open from their ⓘ (T-895; the shared popover since 23 Oct)
+    for (const part of ['Cut-offs not yet tested on past data', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
       await expect(cut).toContainText(part);
     }
-    await expect(q4.getByText('MEDIUM · UNCALIBRATED')).toBeVisible();
-    await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not measured');   // T-895: a small chip, never a large verdict
+    await expect(q4.getByText('MEDIUM · not yet tested on past data')).toBeVisible();
+    await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not yet tested on past data');   // T-895: a small chip, never a large verdict
     await expect(cut).toContainText('Direction ≥ 60 / ≤ 40');
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');   // the first Esc closes the ⓘ only (shared popover, 23 Oct) ...
+    await expect(cut.locator('[data-popover-panel]:not([hidden])')).toHaveCount(0);
+    await page.keyboard.press('Escape');   // ... the second closes the Reference drawer it sits in
 
     // the full matrix drawer: patterns, never BUY / SELL; the corridor PCR words carry UNCALIBRATED
     await page.locator('[data-card="atm"] [data-drawer-launcher="matrix"] button').click();   // the card's footer launcher
     const matrix = page.locator('[data-drawer="matrix"]');
     await expect(matrix).toBeVisible();
     await expect(matrix.getByText('CE long build-up pattern').first()).toBeVisible();
-    await expect(matrix).toContainText('Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)');
+    await expect(matrix).toContainText('Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
     expect(await matrix.innerText()).not.toMatch(ADVICE);
     expect(await matrix.innerText()).not.toMatch(/T1:|SL:|Credit:|Tgt:/);
     await page.keyboard.press('Escape');

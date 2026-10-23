@@ -68,16 +68,14 @@ test('alerts-fx flashes reach desk v2 rows: held positions (data-pos) and the ap
 });
 
 test('two flags never cut the row status chip (BLOCKED / HELD / DECIDE stays visible)', () => {
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  const start = v2.indexOf('const chips = [...(row.flags');
-  const block = v2.slice(start, v2.indexOf('const chipSig', start));
-  // run the exact chip code on a row with two flags and a BLOCKED chip
-  const run = new Function('row', 'CHIP_TONE', `${block}; return chips;`);
-  const tone = f => (f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
-  const chips = run({flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}}, tone);
+  // T-1574: the list card's chips are desk-model.js rowView (both Desks draw them)
+  const run = row => M.rowView({kind: 'pick', name: 'SIM', ...row}).chips;
+  const chips = run({flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}});
   assert.equal(chips.length, 2);
-  assert.deepEqual(chips.map(c => c[0]), ['CHASE', 'BLOCKED']);
-  assert.deepEqual(run({flags: [], chip: {text: 'HELD', tone: 'act'}, snoozed: true}, tone).map(c => c[0]), ['HELD', 'SNOOZED']);   // unchanged when it fits
+  assert.deepEqual(chips.map(c => c.text), ['CHASE', 'BLOCKED']);
+  assert.deepEqual(run({flags: [], chip: {text: 'HELD', tone: 'act'}, snoozed: true}).map(c => c.text), ['HELD', 'SNOOZED']);   // unchanged when it fits
+  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
+  assert.match(v2, /M\.rowView\(row, plainGlossary\(\), ui\.selected === row\.key\)/);
 });
 
 test('contract refusals are named on the desk silenced line', () => {

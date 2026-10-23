@@ -7,7 +7,7 @@ from pathlib import Path
 
 ORCH = Path(__file__).resolve().parents[1]
 DASHBOARD = ORCH / "dashboard"
-CLIENT_LIB = ORCH.parent / "web" / "lib" / "orchestrator-routes.cjs"
+CLIENT_LIB = ORCH.parent / "web" / "lib" / "front-door-routes.json"   # T-1575: the one route table
 
 
 def test_files_are_loaded_served_and_phone_proxied():
@@ -18,7 +18,7 @@ def test_files_are_loaded_served_and_phone_proxied():
     allow = api.split("async def operational_script", 1)[1].split("raise HTTPException", 1)[0]
     assert "'coach'" in allow and '"/coach.css"' in api and '"/coach-content.json"' in api   # coach.js is in the script allow-list
     lib = CLIENT_LIB.read_text(encoding="utf-8")
-    for name in ("'coach.js'", "'coach.css'", "'coach-content.json'"):
+    for name in ('"coach.js"', '"coach.css"', '"coach-content.json"'):
         assert name in lib
 
 

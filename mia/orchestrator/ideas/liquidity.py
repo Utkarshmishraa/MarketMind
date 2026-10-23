@@ -30,6 +30,7 @@ as a labelled fallback.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 import os
@@ -39,10 +40,14 @@ from datetime import date, datetime
 
 from orchestrator.ideas import ports
 from orchestrator.numeric import finite_number as _num
-from quote_tape import DESK_TAPE_FILE, QuoteTape
-from orchestrator import clock as clk
+from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
+from orchestrator import chain_symbols, clock as clk
+from market_observability.incidents import IncidentLog
+from orchestrator.inbox import HELD_BACKTEST
+from orchestrator.supervisor import report_process
+from orchestrator.loopback_url import caller_headers
 
-_TAPE = QuoteTape.from_env("ORCH_QUOTE_TAPE_DIR", DESK_TAPE_FILE)   # T-827: off unless the variable is set
+_TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = {}
@@ -51,6 +56,9 @@ _QSTATE: dict = {"flight": None, "backoff_until": 0.0, "backoff_reason": None, "
 MAX_BATCH = 100                  # contracts per Insight option-quotes request (one request per read cycle)
 # T-526: the answers of THIS read's prefetch, so a card annotated after the TTL expired (a slow read) still sees them
 _READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("idea_quote_read", default=None)
+# T-1501 / T-1148: True inside a /monitor (Desk) build (monitor.build_monitor, never the worker pass or an approval):
+# its card quote read takes the engine stream and the cache only and never waits for Insight's REST batch
+_BUILD_READ: contextvars.ContextVar[bool] = contextvars.ContextVar("idea_quote_build_read", default=False)
 _LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"}   # KITE_WS_LIVE: the engine's WebSocket (T-808)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 # T-1289 (live 22 Oct: WIPRO26NOV192.5CE, listed by Kite, was dropped from every read and never quoted): a Kite
@@ -70,32 +78,9 @@ def _ttl() -> float:
     return _env_float("IDEAS_QUOTE_TTL_SECONDS", 10.0)
 
 
-class IncidentLog:
-    """T-1290 (live 22 Oct: 'Idea ws quote failed: ReadTimeout' 5 times in 10 min, one WARN per read): ONE warning per
-    incident per key, the repeats of that incident only counted (debug), and one info line with the count when the
-    key answers again."""
-
-    def __init__(self, logger: logging.Logger, event: str):
-        self.logger, self.event, self.open = logger, event, {}
-
-    def failed(self, key: str, error: str) -> None:
-        state = self.open.get(key)
-        if state is None:
-            self.open[key] = {"since": clk.monotonic(), "count": 1}
-            self.logger.warning("%s %serror=%s (repeats are counted until it recovers)", self.event,
-                                f"symbol={key} " if key else "", error)
-            return
-        state["count"] += 1
-        self.logger.debug("%s %serror=%s repeat=%d", self.event, f"symbol={key} " if key else "", error, state["count"])
-
-    def recovered(self, key: str) -> None:
-        state = self.open.pop(key, None)
-        if state is not None:
-            self.logger.info("%s_recovered %sfailures=%d over_s=%.0f", self.event, f"symbol={key} " if key else "",
-                             state["count"], clk.monotonic() - state["since"])
-
-
-_CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed")
+# T-1290 / T-1467: one WARN per incident (market_observability.incidents, shared with the Tracker and Insight data);
+# the engine clock decides its age, so a sandbox replay reads its own time
+_CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed", monotonic=lambda: clk.monotonic())
 
 
 def _base() -> str:
@@ -103,22 +88,33 @@ def _base() -> str:
     return require_loopback(os.getenv("INSIGHT_DATA_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
 
 
+# T-1557 (23 Oct: ~3,560 of this module's Kite quote reads reached market-data untagged, caller "unknown"): every
+# market-data request of this module (option-quotes batch, option chain, /health) names its caller, so the System
+# "Kite API use" table counts them exactly. Header and tag rule: insight_data.kite CALLER_HEADER / caller_tag (T-1313).
+CALLER_HEADERS = caller_headers("orchestrator-liquidity")
+
+
 def _client(timeout: float):
-    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop)."""
+    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop).
+    T-1557: tagged with this module's caller (CALLER_HEADERS)."""
     from orchestrator.loopback_url import service_client
-    return service_client(timeout)
+    return service_client(timeout, headers=CALLER_HEADERS)
 
 
-async def _get_json(factory, timeout: float, url: str, lenient: bool = False) -> tuple[int, object]:
+async def _get_json(factory, timeout: float, url: str, lenient: bool = False,
+                    error_detail: bool = False) -> tuple[int, object]:
     """T-1349: one GET with a TOTAL deadline (loopback_url.within), returning (status, body). Default: the body is read
     only on a 200 and an unreadable 200 body raises (the caller's failure path, as before); ``lenient``: the body of
-    any status is read and a non-JSON body is None (the batch's rule, as before)."""
+    any status is read and a non-JSON body is None (the batch's rule, as before). ``error_detail`` (T-1566): the body
+    of a non-200 answer is its ``detail`` text (None when unreadable), so the chain read can tell an "Unknown symbol"."""
     from orchestrator.loopback_url import within
 
     async def call() -> tuple[int, object]:
         async with factory(timeout) as client:
             response = await client.get(url)
             if not lenient:
+                if error_detail and response.status_code != 200:
+                    return response.status_code, chain_symbols.detail_of(response)
                 return response.status_code, response.json() if response.status_code == 200 else None
             try:
                 return response.status_code, response.json()
@@ -156,15 +152,21 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
     """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
     trouble (also cached for the TTL, so a recovered Insight is seen within one TTL). T-1389: with a quotes port
     installed (a sandbox run) there is no chain (none is recorded): None, and option_quote reads the contract's own
-    recorded quote instead."""
+    recorded quote instead. T-1566: an underlying market-data builds no chain for (a stock) is never asked: that
+    request was always a 400 "Unknown symbol", so the answer (None) is the same without it (orchestrator.chain_symbols)."""
     if ports.quotes() is not None:
         return None
-    key = f"{_base()}|{symbol}|{expiry or ''}"
+    base, factory = _base(), client_factory or _client
+    if not chain_symbols.may_ask(symbol, base, factory):
+        return None
+    key = f"{base}|{symbol}|{expiry or ''}"
 
     async def load() -> dict | None:
-        url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+        url = f"{base}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
         try:
-            status, body = await _get_json(client_factory or _client, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url)
+            status, body = await _get_json(factory, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url,
+                                           error_detail=True)
+            chain_symbols.note_answer(symbol, base, status, body)
             chain = body if status == 200 else None
         except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
             _CHAIN_INCIDENTS.failed(symbol, type(exc).__name__)   # T-1290: one WARN per incident, not one per TTL
@@ -187,9 +189,47 @@ def _quote_key(tradingsymbol: str) -> str:
     return f"{_base()}|quote|{tradingsymbol}"
 
 
-def _fresh_quote(tradingsymbol: str):
+def _cached(tradingsymbol: str) -> tuple[tuple | None, float | None]:
+    """T-1501: THE cache read of one contract's last answer, for every reader: ((quote, reason), age in seconds since this
+    process stored it), or (None, None). Freshness is the caller's window (_ttl, _ttl_stale)."""
     hit = CACHE.get(_quote_key(tradingsymbol))
-    return hit[1] if hit and clk.monotonic() - hit[0] < _ttl() else None
+    if not hit or not isinstance(hit[1], tuple) or len(hit[1]) != 2:
+        return None, None
+    return hit[1], clk.monotonic() - hit[0]
+
+
+def _fresh_quote(tradingsymbol: str):
+    answer, age = _cached(tradingsymbol)
+    return answer if answer is not None and age < _ttl() else None
+
+
+def stream_quiet(quote) -> bool:
+    """T-1148: a display answer of a contract the stream holds with no update since (stream_quote QUIET)."""
+    return isinstance(quote, dict) and isinstance(quote.get("stream"), dict) and quote["stream"].get("state") == "QUIET"
+
+
+async def _stream_answers(symbols: list[str], contracts: dict[str, dict], ws_factory=None,
+                          timeout: float | None = None, quiet: bool = False) -> tuple[dict[str, dict], str | None]:
+    """T-1501: THE engine-stream read of every quote path (waiting and no-wait): the contracts the signal engine's
+    WebSocket answers with a fresh complete book (ws_quotes, tier C lease), each stored in the cache as a live answer.
+    T-1148 ``quiet`` (display reads only): also the contracts the stream holds with no update since (QUIET, labelled
+    "last trade HH:MM"); those are NEVER stored in the cache, so no gate, card verdict or approval reads them.
+    Returns ({tradingsymbol: quote}, why the engine read failed or None). Never raises."""
+    if not symbols or not contracts:
+        return {}, None
+    from orchestrator.ideas import ws_quotes
+    ws_quotes.LAST_FAILURE.set(None)
+    wanted = {s: contracts[s] for s in symbols if s in contracts}
+    # the waiting read keeps ws_quotes' own deadline; the no-wait read passes its shorter one
+    extra = {"quiet": True} if quiet else {}   # the waiting read's call is exactly as before
+    streamed = await (ws_quotes.fetch(wanted, ws_factory, **extra) if timeout is None
+                      else ws_quotes.fetch(wanted, ws_factory, timeout=timeout, **extra))
+    failed = ws_quotes.LAST_FAILURE.get()
+    now = clk.monotonic()
+    for s, quote in streamed.items():
+        if not stream_quiet(quote):
+            _store(s, now, (quote, None))
+    return streamed, failed
 
 
 def _store(tradingsymbol: str, now: float, answer: tuple[dict | None, str | None]) -> None:
@@ -286,19 +326,12 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     port = ports.quotes()
     if port is not None:
         return await _from_port(port, symbols, contracts)
-    if not wait:
-        return await read_without_waiting(symbols, contracts, client_factory, ws_factory)
-    got: dict = {}
-    ws_failed = None
-    if symbols and contracts:
-        from orchestrator.ideas import ws_quotes
-        ws_quotes.LAST_FAILURE.set(None)
-        streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory)
-        ws_failed = ws_quotes.LAST_FAILURE.get()
-        now = clk.monotonic()
-        for s, quote in streamed.items():
-            got[s] = (quote, None)
-            _store(s, now, got[s])
+    if not wait:   # display reads (exit values, display quotes): a QUIET stream contract is answered, no REST (T-1148)
+        return await read_without_waiting(symbols, contracts, client_factory, ws_factory, display=True)
+    if _BUILD_READ.get():   # T-1501 / T-1148: a Desk build, see build_read
+        return await read_without_waiting(symbols, contracts, client_factory, ws_factory, tape=True)
+    streamed, ws_failed = await _stream_answers(symbols, contracts, ws_factory)
+    got = {s: (quote, None) for s, quote in streamed.items()}
     rest = [s for s in symbols if s not in got]
     snapshot = {**got, **(await _prefetch(rest, client_factory) if rest else {})}
     if ws_failed:
@@ -343,39 +376,66 @@ def _with_read(quote: dict, read: str, age: float) -> dict:
     return {**quote, "cache_read": {"read": read, "cache_age_s": round(max(0.0, age), 1)}}
 
 
+@contextlib.contextmanager
+def build_read():
+    """T-1501 + T-1148 (23 Oct session: 755 slow Desk builds, median 1.46 s; in 522 of them the card quote stage sat
+    at exactly the router's GET_QUOTE_WAIT_S cap of 0.8 s, waiting for Insight's REST batch while the quote class
+    queued at 0.62/s and /option-quotes took 1.5 s on average). Inside this block (one /monitor build's card
+    annotation, monitor.build_monitor) the waiting read answers like read_without_waiting: the engine WebSocket's
+    fresh complete books first, then this process's cache; only the contracts the stream did not answer go to Insight,
+    as ONE background batch (the shared single flight, TTL and backoff) that fills the cache for the next build and is
+    taped like the waiting read. The build never awaits it.
+
+    Labels are unchanged because the cards still read through fetch_contract_quote: a fresh cached answer, else the
+    contract's last live quote within IDEAS_QUOTE_MAX_AGE_SECONDS marked LAST_LIVE (not fresh: NOT_FRESH_READS), else
+    NO_QUOTE with its reason (fail closed). That is exactly what a card got before once the 0.8 s cap ran out. The
+    approval path (use_cache=False) and the worker pass never enter this block, so they still wait for a fresh quote."""
+    token = _BUILD_READ.set(True)
+    try:
+        yield
+    finally:
+        _BUILD_READ.reset(token)
+
+
 async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], client_factory=None,
-                               ws_factory=None) -> dict:
+                               ws_factory=None, tape: bool = False, display: bool = False) -> dict:
     """T-1267 (21 Oct session: the /monitor GET waited up to Insight's 2 s OPTION_QUOTE_WAIT on every rebuild with an
     open option leg, build p50 2.56 s). Answers at once: (1) the engine WebSocket's fresh complete books (a loopback
     in-memory read, WS_NOWAIT_TIMEOUT), (2) the TTL cache, (3) an expired cached quote up to _ttl_stale() s old, marked
     STALE_CACHE with its cache age. Every symbol not fresh in the cache starts ONE background Insight batch (the shared
     single flight, backoff respected) that fills the cache for the next read and the worker pass; nothing waits for it.
     A symbol with nothing cached is (None, reason). Each quote carries ``cache_read`` (how and how old); its own
-    exchange ``timestamp`` is unchanged, so exit_value still judges fresh vs stale from it. Never raises."""
+    exchange ``timestamp`` is unchanged, so exit_value still judges fresh vs stale from it. Never raises.
+
+    T-1148 ``display`` (prefetch wait=False: exit values and display quotes, never a card verdict): a contract the
+    stream holds with no update since (QUIET) is answered from the stream, read STREAM_QUIET, and is NOT sent to
+    Insight's REST batch (owner 24 Oct: quotes come from the stream first). A fresh cached REST answer still wins."""
+    streamed, _failed = await _stream_answers(symbols, contracts, ws_factory, WS_NOWAIT_TIMEOUT, quiet=display)
     got: dict[str, tuple[dict | None, str | None]] = {}
-    if symbols and contracts:
-        from orchestrator.ideas import ws_quotes
-        streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory,
-                                         timeout=WS_NOWAIT_TIMEOUT)
-        now = clk.monotonic()
-        for s, quote in streamed.items():
-            _store(s, now, (quote, None))
-            got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
-    now, misses = clk.monotonic(), []
+    quiet: dict[str, dict] = {}
+    for s, quote in streamed.items():
+        if stream_quiet(quote):
+            quiet[s] = quote
+            continue
+        got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
+        if tape:   # T-1501: a Desk build tapes what its cards use, as the waiting read did (T-827)
+            _TAPE.record(quote)
+    misses = []
     for s in symbols:
         if s in got:
             continue
-        hit = CACHE.get(_quote_key(s))
-        age = now - hit[0] if hit else None
-        answer = hit[1] if hit and isinstance(hit[1], tuple) and len(hit[1]) == 2 else None
+        answer, age = _cached(s)
         if answer is not None and age < _ttl():
             got[s] = (_with_read(answer[0], "CACHE", age), None) if isinstance(answer[0], dict) else answer
+            continue
+        if s in quiet:
+            got[s] = (_with_read(quiet[s], "STREAM_QUIET", 0.0), None)
             continue
         misses.append(s)
         if answer is not None and isinstance(answer[0], dict) and age < _ttl_stale():
             got[s] = (_with_read(answer[0], "STALE_CACHE", age), None)
     if misses:
-        _refresh_in_background(misses, client_factory)
+        _refresh_in_background(misses, client_factory, tape=tape)
         left = (_QSTATE.get("backoff_until") or 0.0) - clk.monotonic()
         why = (f"Insight option-quotes paused for {left:.0f}s after a failed read ({_QSTATE.get('backoff_reason')})"
                if left > 0 else "the live quote is being fetched in the background (shown on the next refresh)")
@@ -384,16 +444,25 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
     return got
 
 
-def _refresh_in_background(symbols: list[str], client_factory) -> None:
+def _refresh_in_background(symbols: list[str], client_factory, tape: bool = False) -> None:
     """T-1267: start ONE Insight batch for these symbols unless a flight is already running on this loop or the backoff
-    holds (the same single flight _prefetch shares, so a waiting reader joins it instead of sending another)."""
+    holds (the same single flight _prefetch shares, so a waiting reader joins it instead of sending another).
+    ``tape`` (T-1501, a Desk build's card read): the batch's quotes are taped when it lands, as the waiting read did."""
     if clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
         return
     loop = asyncio.get_running_loop()
     flight = _QSTATE.get("flight")
     if flight is not None and not flight.done() and flight.get_loop() is loop:
         return
-    task = _QSTATE["flight"] = loop.create_task(_load_batch(symbols[:MAX_BATCH], client_factory))
+
+    async def load() -> dict:
+        answers = await _load_batch(symbols[:MAX_BATCH], client_factory)
+        if tape:
+            for quote, _reason in answers.values():
+                if quote:
+                    _TAPE.record(quote)
+        return answers
+    task = _QSTATE["flight"] = loop.create_task(load())
     task.add_done_callback(lambda t: t.cancelled() or t.exception())   # _load_batch never raises; never unretrieved
 
 
@@ -421,15 +490,29 @@ async def _prefetch(symbols: list[str], client_factory) -> dict:
     return got
 
 
+# T-1002 (live check failed 22 Oct 06:12-06:45 IST: 'idea_quote_batch_failed ... error HTTP' 32 times in a row while
+# Kite was logged out, and no worker_failing incident): the option-quotes batch is a loop of its own (every waiting
+# read, Desk build and background refresh sends it, at most one per backoff), so each batch outcome is reported to the
+# Orchestrator's supervisor under this name. WORKER_INCIDENT_AFTER failures in a row (or WORKER_INCIDENT_AFTER_SECONDS
+# of failing) record one worker_failing incident (System / Operations), the first 200 answer records worker_recovered.
+QUOTE_LOOP = "ideas_quote_batch"
+
+
+class QuoteBatchFailed(RuntimeError):
+    """An option-quotes answer that is not a readable 200 (its HTTP status and detail are the message)."""
+
+
 async def _load_batch(symbols: list[str], client_factory) -> dict:
     """The one HTTP request; stores every answer in the TTL cache (quotes, invalid and Kite-missing contracts alike)
     and returns them ({} after a failure; pending contracts are not answers)."""
     timeout = min(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), 3.0)
 
-    def fail(reason: str) -> None:
+    def fail(reason: str, error: BaseException) -> None:
         backoff = _env_float("IDEAS_QUOTE_BACKOFF_SECONDS", 30.0)
         _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = clk.monotonic() + backoff, reason
-        _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff)
+        _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff,
+                     extra={"error_class": type(error).__name__})
+        report_process(QUOTE_LOOP, error)   # T-1002: a failure streak raises ONE supervisor incident
     try:
         # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
         # "Kite returned no quote", blocking the whole Desk.
@@ -437,13 +520,15 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
         status, body = await _get_json(client_factory or _client, timeout,
                                        f"{_base()}/api/market/option-quotes?ts={ts}", lenient=True)
     except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
-        fail(f"Insight not reachable ({type(exc).__name__})")
+        fail(f"Insight not reachable ({type(exc).__name__})", exc)
         return {}
     if status != 200 or not isinstance(body, dict):
         detail = body.get("detail") if isinstance(body, dict) else None
-        fail(f"HTTP {status}" + (f" ({detail})" if detail else ""))
+        reason = f"HTTP {status}" + (f" ({detail})" if detail else "")
+        fail(reason, QuoteBatchFailed(reason))
         return {}
     _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = 0.0, None
+    report_process(QUOTE_LOOP)   # T-1002: the first good batch clears the incident (worker_recovered)
     quotes = body.get("quotes") if isinstance(body.get("quotes"), dict) else {}
     invalid = {i.get("tradingsymbol"): i.get("reason") for i in body.get("invalid") or [] if isinstance(i, dict)}
     pending = {s for s in body.get("pending") or [] if isinstance(s, str)}
@@ -719,7 +804,31 @@ def thin_only(item: dict | None) -> bool:
     return all(str(r).startswith(("Liquidity THIN:", "Risk gate BLOCK:")) for r in approval.get("override") or [])
 
 
-NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE"})   # T-1335: a copy of an older answer, never a fresh read
+# T-1335: a copy of an older answer, never a fresh read. T-1148: STREAM_QUIET (the stream's last book of a contract with
+# no update since) is a display answer only: never a fresh read for the liquidity watch, a card verdict or approval.
+NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE", "STREAM_QUIET"})
+
+
+def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) -> tuple[str | None, float | None,
+                                                                                         datetime | None]:
+    """T-1501 (owner 24 Oct: one price rule, no copies): THE live-quote freshness rule of every reader of a batched
+    option quote (read_state for the liquidity watch, exit_value for an open leg, display_quote for a watch row): a live
+    feed, a valid exchange timestamp and an age (seconds from that timestamp, never below 0) within
+    IDEAS_QUOTE_MAX_AGE_SECONDS. Returns (why it is not fresh or None, age, exchange time). Pure. How the quote was
+    read (cache_read: a STALE_CACHE / LAST_LIVE copy) is each reader's own label on top of this answer.
+    T-1148 (display rule, owner 24 Oct): a QUIET stream answer (connected, held, no update since: stream_quote) is NOT
+    stale whatever its age: nothing traded and the book did not change, so its last price stands, labelled "last trade
+    HH:MM". read_state still refuses it (STREAM_QUIET is a NOT_FRESH_READS read), so no gate or approval uses it."""
+    stamp = _stamp(quote.get("timestamp"))
+    age = round(max(0.0, (now - stamp).total_seconds()), 1) if stamp is not None else None
+    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    if quote.get("source") not in _LIVE:
+        return f"not a live feed (source {quote.get('source')})", age, stamp
+    if age is None:
+        return "the quote has no valid timestamp", None, None
+    if age > limit and not stream_quiet(quote):
+        return f"the quote is {age:.0f}s old (limit {limit:.0f}s)", age, stamp
+    return None, age, stamp
 
 
 def read_state(answer, now: datetime, max_age_s: float | None = None) -> tuple[bool, str | None, float | None]:
@@ -729,16 +838,10 @@ def read_state(answer, now: datetime, max_age_s: float | None = None) -> tuple[b
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no live quote was read for it")
     if not isinstance(quote, dict):
         return False, why or "no live quote", None
-    stamp = _stamp(quote.get("timestamp"))
-    age = round(max(0.0, (now - stamp).total_seconds()), 1) if stamp is not None else None
-    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    stale, age, _at = quote_freshness(quote, now, max_age_s)
+    if stale:
+        return False, stale, age
     read = (quote.get("cache_read") or {}).get("read") if isinstance(quote.get("cache_read"), dict) else None
-    if quote.get("source") not in _LIVE:
-        return False, f"not a live feed (source {quote.get('source')})", age
-    if age is None:
-        return False, "the quote has no valid timestamp", None
-    if age > limit:
-        return False, f"the quote is {age:.0f}s old (limit {limit:.0f}s)", age
     if read in NOT_FRESH_READS:
         return False, f"{read} copy of an earlier read (a fresh read is being fetched)", age
     return True, None, age
@@ -760,24 +863,22 @@ def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = 
     out = {"basis": "LTP", "price": ltp, "ltp": ltp, "side": "ask" if short else "bid", "as_of": None, "age_s": None,
            "source": None, "quote_ltp": None, "reason": None, "value": None, "vs_ltp": None}
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no live quote was read for it")
-    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
     leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else None
     best = _num(leg.get(side_key)) if leg else None
+    stale = quote_freshness(quote, now, max_age_s)[0] if leg is not None else None
     stamp = _stamp(quote.get("timestamp")) if isinstance(quote, dict) else None
     if leg is None:
         out["reason"] = f"best {out['side']} unavailable: {why or 'no live quote'}"
-    elif quote.get("source") not in _LIVE:
-        out["reason"] = f"best {out['side']} unavailable: not a live feed (source {quote.get('source')})"
-    elif stamp is None:
-        out["reason"] = f"best {out['side']} unavailable: the quote has no valid timestamp"
-    elif (now - stamp).total_seconds() > limit:
-        out["reason"] = f"best {out['side']} unavailable: the quote is {(now - stamp).total_seconds():.0f}s old (limit {limit:.0f}s)"
+    elif stale:
+        out["reason"] = f"best {out['side']} unavailable: {stale}"
     elif best is None or best <= 0:
         out["reason"] = f"no best {out['side']} in the live quote (nobody is {'selling' if short else 'buying'} now)"
     else:
         out.update(basis=basis, price=best, quote_ltp=_num(leg.get("lastPrice")))
     if stamp is not None:
         out.update(as_of=stamp.isoformat(), age_s=round((now - stamp).total_seconds(), 1), source=quote.get("source"))
+    if stream_quiet(quote):   # T-1148: the stream's last book, no update since: its time is the last update's
+        out["label"] = quote["stream"].get("label")
     if out["price"] is not None and qty is not None:
         out["value"] = round(out["price"] * abs(qty), 2)
     if out["price"] is not None and ltp:
@@ -791,6 +892,9 @@ def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = 
 # 16 / bid 15.5 KITE_LIVE). Rows the desk shows but the gate never judges (an APPROACHING notice: risk.yaml
 # not_approvable_events; a WATCHLIST row: a watch on /monitor) get the premium for DISPLAY only.
 DISPLAY_QUOTE_EVENTS = frozenset({"APPROACHING", "WATCHLIST"})
+# T-1437: a card the backtest gate held (status HELD_BACKTEST, event NEW_IDEA / ACTIVATED / IDEA) is shown on the desk
+# but never reaches the gate's quote read either, so it said "no live quote". It gets the same display-only premium.
+DISPLAY_QUOTE_STATUSES = frozenset({HELD_BACKTEST})
 
 
 def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict:
@@ -805,23 +909,27 @@ def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict
     if leg is None:
         out["reason"] = why or "no live quote"
         return out
-    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
     read = quote.get("cache_read") if isinstance(quote.get("cache_read"), dict) else {}
     bid, ask, ltp = (_num(leg.get(k)) for k in ("bidprice", "askPrice", "lastPrice"))
     out.update(bid=bid if bid and bid > 0 else None, ask=ask if ask and ask > 0 else None,
                ltp=ltp if ltp and ltp > 0 else None, source=quote.get("source"), read=read.get("read"),
                cache_age_s=read.get("cache_age_s"))
-    stamp = _stamp(quote.get("timestamp"))
+    stale, age, stamp = quote_freshness(quote, now, max_age_s)
     if stamp is not None:
-        out.update(as_of=stamp.isoformat(), age_s=round(max(0.0, (now - stamp).total_seconds()), 1))
+        out.update(as_of=stamp.isoformat(), age_s=age)
     if out["bid"] is None and out["ask"] is None and out["ltp"] is None:
         out["reason"] = "the quote has no bid, ask or last price"
-    elif quote.get("source") not in _LIVE:
-        out.update(state="STALE", reason=f"not a live feed (source {quote.get('source')})")
-    elif stamp is None:
-        out.update(state="STALE", reason="the quote has no valid timestamp")
-    elif out["age_s"] > limit:
-        out.update(state="STALE", reason=f"the quote is {out['age_s']:.0f}s old (limit {limit:.0f}s)")
+    elif stale:
+        out.update(state="STALE", reason=stale)
+    elif stream_quiet(quote):
+        # T-1148 (owner 24 Oct; T-1327 rule): connected, held, no trade or book update since: the last price stands,
+        # labelled "last trade HH:MM", never STALE. as_of = when the stream vouched for it (this read), so a reader's age
+        # rule does not call it stale; the last update / trade times are carried as they are.
+        block = quote["stream"]
+        checked = _stamp(block.get("checked_at")) or now
+        out.update(state="LAST_TRADE", as_of=checked.isoformat(), age_s=round(max(0.0, (now - checked).total_seconds()), 1),
+                   last_trade_at=block.get("last_trade_at"), last_update_at=block.get("last_update_at"),
+                   label=block.get("label"), reason=block.get("label"))
     elif out["read"] == "STALE_CACHE":
         out.update(state="STALE", reason=f"cached copy {out['cache_age_s']}s old (a fresh read is being fetched)")
     else:
@@ -829,33 +937,175 @@ def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict
     return out
 
 
-def _display_contract(item: dict) -> dict | None:
+def _display_contract(item: dict, closed: bool = False) -> dict | None:
+    """The contract of an option row that gets a display quote. In session: APPROACHING / WATCHLIST / HELD_BACKTEST rows
+    without a gate quote. Closed-market fix, 23 Oct night (``closed``): while the market is closed, EVERY option idea row of the build."""
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     option = item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION"
     contract = pay.get("contract")
-    if (not option or pay.get("event_type") not in DISPLAY_QUOTE_EVENTS or isinstance(item.get("liquidity"), dict)
-            or not isinstance(contract, dict) or not isinstance(contract.get("tradingsymbol"), str)):
+    shown = closed or ((pay.get("event_type") in DISPLAY_QUOTE_EVENTS or item.get("status") in DISPLAY_QUOTE_STATUSES)
+                       and not isinstance(item.get("liquidity"), dict))
+    if not option or not shown or not isinstance(contract, dict) or not isinstance(contract.get("tradingsymbol"), str):
         return None
     return contract
 
 
+# Closed-market fix, 23 Oct night (live 23 Oct night: after the close every idea card said "NOW UNKNOWN · distance to entry unknown (no live
+# price)" and HELD Evidence "Premium now: no live quote", although each contract had traded that day). Root cause: the
+# display quote had no closed-market state: the no-wait read answers only inside the gate's 60 s quote budget, so after
+# the close every card fell to UNAVAILABLE (and a card with a gate quote got no display quote at all). Outside the F&O
+# continuous session (market_schedule, the answer the monitor and the Tracker use) every option idea card now gets state
+# MARKET_CLOSED with the contract's LAST stored premium and its own time: the newest live quote this process kept (in
+# memory), else the newest line of the recorded quote tape (MIA_QUOTE_TAPE_DIR: desk_quotes.ndjson and Insight's
+# option_quotes.ndjson in the latest session folders). Nothing is fetched (no Kite, no Insight) while closed. Display
+# only, never a gate input.
+MARKET_CLOSED = "MARKET_CLOSED"
+TAPE_LOOKBACK_SESSIONS = 3          # session folders searched for a contract's last premium (newest first)
+_TAPE_READERS: dict[str, tuple[tuple[str, ...], TapeReplay]] = {}   # session folder -> (its tape files, index reader)
+_SESSION_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def market_closed(now: datetime) -> bool:
+    """True only when the F&O continuous session is KNOWN not to be running at ``now``: a weekend / holiday, or a
+    trading day before its open or after its close (market_schedule). An unverified day is not closed (unknown)."""
+    try:
+        import market_schedule
+        sched = market_schedule.load()
+        state = sched.status(now.astimezone(market_schedule.IST).date()).state
+        if state in ("HOLIDAY", "WEEKEND"):
+            return True
+        return state == "OPEN" and not sched.in_continuous(now, "FO")
+    except Exception:  # noqa: BLE001 - unknown is never read as closed: the in-session rules then apply
+        return False
+
+
+def _tape_reader(folder) -> TapeReplay | None:
+    files = tuple(str(folder / name) for name in TAPE_FILES if (folder / name).is_file())
+    if not files:
+        return None
+    hit = _TAPE_READERS.get(str(folder))
+    try:
+        if hit is not None and hit[0] == files:
+            return hit[1].refresh()   # only the bytes appended since the last read
+        reader = TapeReplay(list(files))
+    except OSError:
+        _TAPE_READERS.pop(str(folder), None)
+        return None
+    _TAPE_READERS[str(folder)] = (files, reader)
+    return reader
+
+
+def _tape_quotes(symbols: list[str], now: datetime) -> dict[str, dict]:
+    """The newest taped body per symbol at or before ``now`` in the latest TAPE_LOOKBACK_SESSIONS session folders
+    (blocking file reads: run in a thread). One index reader per folder (T-1194: index only), dropped once older."""
+    root = _TAPE.root
+    if root is None or not symbols:
+        return {}
+    try:
+        today = now.astimezone(clk.IST).date().isoformat()
+        folders = sorted((p for p in root.iterdir() if p.is_dir() and _SESSION_DIR.match(p.name) and p.name <= today),
+                         key=lambda p: p.name, reverse=True)[:TAPE_LOOKBACK_SESSIONS]
+    except OSError:
+        return {}
+    for key in set(_TAPE_READERS) - {str(f) for f in folders}:
+        _TAPE_READERS.pop(key, None)
+    out: dict[str, dict] = {}
+    for folder in folders:
+        left = [s for s in symbols if s not in out]
+        reader = _tape_reader(folder) if left else None
+        for s in left if reader is not None else []:
+            body = reader.quote_at(s, now, relabel=False)
+            if isinstance(body, dict):
+                out[s] = body
+    return out
+
+
+def _newer(a: dict | None, b: dict | None) -> dict | None:
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return a if isinstance(a, dict) else b if isinstance(b, dict) else None
+    sa, sb = _stamp(a.get("timestamp")), _stamp(b.get("timestamp"))
+    return b if sa is None or (sb is not None and sb > sa) else a
+
+
+async def last_stored_quotes(symbols: list[str], now: datetime) -> dict[str, dict]:
+    """Closed-market fix: the last stored quote body per contract with no network call: the newest of the live quote this process
+    kept and the taped one. Never raises."""
+    try:
+        taped = await asyncio.to_thread(_tape_quotes, symbols, now)
+    except Exception:  # noqa: BLE001 - display only: the card then says no last premium is stored
+        _log.warning("idea_closed_quote_tape_read_failed", exc_info=True)
+        taped = {}
+    out = {}
+    for s in symbols:
+        entry = CACHE.get(_live_key(s))
+        best = _newer(entry[1] if entry and isinstance(entry[1], dict) else None, taped.get(s))
+        if best is not None:
+            out[s] = best
+    return out
+
+
+def _entry_of(item: dict) -> float | None:
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    if str(pay.get("event_type") or "").upper() == "APPROACHING":   # no premium entry yet (staged.py stores 0.0)
+        return None
+    entry = _num(pay.get("price"))
+    return entry if entry is not None and entry > 0 else None
+
+
+def closed_display_quote(quote: dict | None, now: datetime, entry: float | None = None) -> dict:
+    """Closed-market fix, 23 Oct night (pure): the display block of an option card while the market is closed: state MARKET_CLOSED, the last
+    premium (the stored quote's last traded price) with its own time, and the distance to the entry from it. No stored
+    quote: MARKET_CLOSED with no price and the reason. Never a verdict."""
+    out = {"display_only": True, "state": MARKET_CLOSED, "bid": None, "ask": None, "ltp": None, "as_of": None,
+           "age_s": None, "source": None, "read": None, "cache_age_s": None, "last_premium": None,
+           "last_premium_at": None, "vs_entry_pct": None,
+           "reason": "market closed: no stored quote for this contract (nothing is fetched while closed)"}
+    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else None
+    if leg is None:
+        return out
+    bid, ask, ltp = (_num(leg.get(k)) for k in ("bidprice", "askPrice", "lastPrice"))
+    taped = isinstance(quote.get("replay"), dict)
+    stamp = _stamp(quote.get("timestamp")) or (_stamp(quote["replay"].get("recorded_at")) if taped else None)
+    out.update(bid=bid if bid and bid > 0 else None, ask=ask if ask and ask > 0 else None,
+               ltp=ltp if ltp and ltp > 0 else None, source=quote.get("source"), read="TAPE" if taped else "LAST_LIVE")
+    if stamp is not None:
+        out.update(as_of=stamp.isoformat(), age_s=round(max(0.0, (now - stamp).total_seconds()), 1))
+    if out["ltp"] is None:
+        out["reason"] = "market closed: the last stored quote has no last traded price"
+        return out
+    when = stamp.astimezone(clk.IST).strftime("%d %b %H:%M IST") if stamp else "an unknown time"
+    out.update(last_premium=out["ltp"], last_premium_at=out["as_of"], reason=f"market closed: last premium of {when}")
+    if entry is not None:
+        out["vs_entry_pct"] = round((out["ltp"] - entry) / entry * 100, 2)
+    return out
+
+
 async def attach_display_quotes(items: list[dict], statuses, now: datetime | None = None) -> int:
-    """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST option row in ``statuses`` that has
-    no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes wait=False: WebSocket, the TTL cache,
-    a labelled stale cache copy; misses start the one shared background batch). Never waits for Kite and never touches
+    """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST (T-1437: or HELD_BACKTEST) option
+    row in ``statuses`` that has no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes
+    wait=False: WebSocket, the TTL cache, a labelled stale cache copy; misses start the one shared background batch).
+    Closed-market fix: while the market is closed (market_closed) EVERY option idea row in ``statuses`` gets closed_display_quote
+    from the last stored quote instead, and nothing is fetched. Never waits for Kite and never touches
     item["liquidity"], blocked_by, hard_to_exit or any field a gate, approval, alert or journal reads. Returns the number
     of rows annotated. Never raises."""
+    at = now or clk.now()
+    closed = market_closed(at)
     wanted = [(item, c) for item in items or [] if item.get("status") in statuses
-              for c in [_display_contract(item)] if c is not None]
+              for c in [_display_contract(item, closed)] if c is not None]
     if not wanted:
         return 0
+    if closed:
+        stored = await last_stored_quotes(list(dict.fromkeys(c["tradingsymbol"].upper() for _, c in wanted)), at)
+        for item, contract in wanted:
+            item["quote_display"] = closed_display_quote(stored.get(contract["tradingsymbol"].upper()), at,
+                                                         _entry_of(item))
+        return len(wanted)
     try:
         answers = await prefetch_contract_quotes([c for _, c in wanted], wait=False)
     except Exception:   # noqa: BLE001 - display only: the card then says no quote, with this reason
         _log.warning("idea_display_quote_read_failed", exc_info=True)
         answers = None
     answers = answers if isinstance(answers, dict) else {}
-    at = now or clk.now()
     for item, contract in wanted:
         answer = answers.get(contract["tradingsymbol"].upper())
         item["quote_display"] = display_quote(answer if answer is not None else

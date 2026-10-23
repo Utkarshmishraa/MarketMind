@@ -38,21 +38,20 @@ _UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer"})
 def web_desk_url(request: Request) -> str:
     """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
     x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
-    (the web app's origin; default the same host on the live web port 3300)."""
+    (the web app's origin; default the same host on MARKETMIND_WEB_PORT, which compose sets from the stack's published
+    port in deploy/docker/environments.json, T-1603)."""
     if request.headers.get("x-forwarded-host"):
         return "/orchestrator"
     base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
     if not base:
         host = request.url.hostname or "127.0.0.1"
-        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:3300"
+        port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
+        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
     return f"{base}/orchestrator"
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
-_DOCUMENTATION = {
-    "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
-}
 
 
 import logging as _logging
@@ -305,6 +304,8 @@ def create_app(
             # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
             sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
                      max_silence=900)
+            # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
+            sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
             sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
                      required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
             from orchestrator.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
@@ -354,12 +355,6 @@ def create_app(
     @app.exception_handler(ProviderError)
     async def provider_failure(_, exc: ProviderError):
         return JSONResponse(status_code=503, content={"detail": str(exc), "status": exc.status.value})
-    from fastapi.middleware.cors import CORSMiddleware
-    app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
-        allow_methods=['GET', 'POST'],
-        # The server's tracedFetch adds correlation headers; without them preflights fail with HTTP 400.
-        allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action',
-                       'Last-Event-ID'])   # T-586: EventSource resume from :3000
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
@@ -381,8 +376,10 @@ def create_app(
 
     # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
     # evidence images bypass it: compression would buffer the event stream.
-    from orchestrator.http_perf import ChartCache, SelectiveGZip
+    from orchestrator.http_perf import ChartCache, SelectiveGZip, sqlite_version
     app.add_middleware(SelectiveGZip, minimum_size=1024)
+    # T-1564: the live store's write version for the list reads' 304 (every announced change + any commit to the file)
+    app.state.read_version = lambda: (decision_events.seq, sqlite_version(config.database_path))
 
     # T-442: a GET / HEAD never writes. While one is answered the kept contract check (contract_validity memory) is
     # only read; the background lapse sweep and the write paths keep it current. Pure ASGI, so the flag reaches the
@@ -481,7 +478,13 @@ def create_app(
     ban_list_store.initialize()
     from orchestrator.ideas.service import IdeasService
     from orchestrator.ideas.router import build_router as build_ideas_router
-    ideas_service = IdeasService(config, manager, watch_market, idea_store, ban_list=ban_list_store)
+    # T-1429: the day's closed bars persist next to the decisions database, so a restart starts warm
+    # (IDEAS_BAR_CACHE_PERSIST=false keeps the cache in memory only, as before)
+    from orchestrator.ideas.service import BAR_CACHE_FILE
+    persist_bars = os.getenv("IDEAS_BAR_CACHE_PERSIST", "true").strip().lower() not in ("0", "false", "no", "off")
+    ideas_service = IdeasService(config, manager, watch_market, idea_store, ban_list=ban_list_store,
+                                 bar_cache_path=Path(config.database_path).with_name(BAR_CACHE_FILE)
+                                 if persist_bars else None)
     app.state.ideas_service = ideas_service
     # T-250 ADR-1: one single-flight cycle runner shared by the server-side scheduler and POST /refresh.
     from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
@@ -501,6 +504,7 @@ def create_app(
     from orchestrator.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from orchestrator.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
     from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
@@ -512,6 +516,7 @@ def create_app(
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from orchestrator.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
+    from orchestrator.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())
@@ -568,6 +573,8 @@ def create_app(
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from orchestrator.batch_health import build_router as build_batch_health_router
     app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
+    from orchestrator.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
+    app.include_router(build_storage_router())
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide
@@ -682,7 +689,7 @@ def create_app(
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
         if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'context-panel', 'alert-acks', 'alerts-fx', 'coach',
-                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view'} and name not in _UI_SCRIPTS:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view
+                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view', 'desk-quick-view'} and name not in _UI_SCRIPTS:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
@@ -838,13 +845,6 @@ def create_app(
             media_type="text/javascript",
         )
 
-    @app.get("/documentation/{document_id}", include_in_schema=False)
-    async def documentation(document_id: str) -> FileResponse:
-        document = _DOCUMENTATION.get(document_id)
-        if document is None:
-            raise HTTPException(status_code=404, detail="Documentation not found")
-        return FileResponse(document, media_type="text/markdown")
-
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 
     @app.get("/health/live")
@@ -871,6 +871,7 @@ def create_app(
                 "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
                 "failing_workers": [w["name"] for w in detail["failing"]],
                 "failing": detail["failing"], "required_workers": detail["required"],
+                "degraded": detail["degraded"], "degraded_detail": detail["degraded_detail"],   # P4: not a gate
                 "workers_without_heartbeat": detail["without_heartbeat"],
                 "database_readable": db_ok, "database_error": db_error,
                 "scheduler_gap_faults": decision_scheduler.gap_faults,
@@ -878,7 +879,7 @@ def create_app(
                 "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
-    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (Docker :3300), which
+    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
     # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
     @app.get("/api/orchestrator/health")
     @app.get("/health")
@@ -1007,7 +1008,8 @@ def create_app(
         return {
             "ready": ready,
             "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error,
-                             "scheduler_gap_faults": decision_scheduler.gap_faults},   # T-260: counted, not a gate
+                             "scheduler_gap_faults": decision_scheduler.gap_faults,   # T-260: counted, not a gate
+                             "degraded": [d["name"] for d in supervisor.degraded()]},   # P4: not a gate
             "workers": supervisor.states(),
             "scheduler": decision_scheduler.status(),
             # T-360: today's exchange session schedule (UNVERIFIED -> no new alerts; reasons and sources shown).
@@ -1074,6 +1076,7 @@ def create_app(
                 row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
             else:
                 row["interpretation"] = "Provider failing during market hours: check the last error"
+        from orchestrator import loop_watchdog
         return {
             "service": "market-orchestrator",
             "status": "ready",
@@ -1083,6 +1086,7 @@ def create_app(
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
             "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
     @app.get("/api/orchestrator/contract-facts")

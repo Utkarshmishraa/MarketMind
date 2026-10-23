@@ -6,6 +6,12 @@ Totals come from the UNIVERSE cells of the live config version: every modelled t
 (family, side, regime, layer) cell there, so adding the cells up counts each trade once. Expectancy (net rupees per
 trade after modelled costs, the gate's own unit) and T1 rate are trade-weighted averages of the cells. Certification is the first holdout verdict per family and side (the holdout is used once). Anything
 unreadable is stated as UNAVAILABLE, never as zero.
+
+T-1535: each row also carries `expectancy_ci`, the likely range of that average. Each cell's interval is the gate's
+session-clustered bootstrap (backtest.yaml gate_cache.bootstrap, two-sided at its ci_level). The cells hold disjoint
+trades, so the trade-weighted average's half-width is sqrt(sum (w_i * h_i)^2) with w_i = n_i / N and h_i the cell's
+half-width (normal approximation; the level is the cells' own, so it cancels). One cell is passed through exactly. A
+cell without an interval (under the bootstrap's min_trades) leaves the family range unknown (None), never guessed.
 """
 from __future__ import annotations
 
@@ -24,6 +30,21 @@ def _num(value: Any) -> float | None:
         return None if value is None else float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _family_ci(group: list[dict], mean: float | None) -> list[float] | None:
+    """The likely range of a family's trade-weighted expectancy from its cells' bootstrap intervals (see module doc)."""
+    used = [c for c in group if int(c.get("n") or 0) and _num(c.get("expectancy")) is not None]
+    if mean is None or not used:
+        return None
+    lows, highs = [_num(c.get("ci_low")) for c in used], [_num(c.get("ci_high")) for c in used]
+    if any(v is None for v in lows + highs):
+        return None
+    if len(used) == 1:
+        return [round(lows[0], 2), round(highs[0], 2)]
+    total = sum(int(c["n"]) for c in used)
+    half = sum((int(c["n"]) / total * (hi - lo) / 2) ** 2 for c, lo, hi in zip(used, lows, highs)) ** 0.5
+    return [round(mean - half, 2), round(mean + half, 2)]
 
 
 def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
@@ -47,9 +68,10 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
         froms = [c["from_session"] for c in group if c.get("from_session")]
         tos = [c["to_session"] for c in group if c.get("to_session")]
         cert = verdicts.get((family, side))
+        expectancy = round(sum(k * v for k, v in exp_w) / sum(k for k, _ in exp_w), 4) if exp_w else None
         rows.append({
             "family": family, "side": side, "trades": n, "cells": len(group),
-            "expectancy_rs": round(sum(k * v for k, v in exp_w) / sum(k for k, _ in exp_w), 4) if exp_w else None,
+            "expectancy_rs": expectancy, "expectancy_ci": _family_ci(group, expectancy),
             "t1_rate": round(sum(k * v for k, v in t1_w) / sum(k for k, _ in t1_w), 4) if t1_w else None,
             "from_session": min(froms) if froms else None, "to_session": max(tos) if tos else None,
             "certification": (cert or {}).get("verdict") or "NOT_CERTIFIED",
@@ -106,7 +128,8 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             "run": {k: (run or {}).get(k) for k in ("run_id", "started_at", "finished_at", "trials", "cells", "status")},
             "families": families, "freshness": freshness,
             "basis": "Modelled trades on the development sessions (the gate's basis), expectancy in net rupees per trade after modelled costs; "
-                     "certification = first holdout verdict. Replay data, not live results."}
+                     "certification = first holdout verdict; the likely range combines the gate's per-cell bootstrap intervals "
+                     "(unknown when a cell has too few trades for one). Replay data, not live results."}
 
 
 def _open_store() -> tuple[Any, str]:

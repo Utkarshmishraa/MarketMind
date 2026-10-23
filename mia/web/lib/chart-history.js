@@ -31,6 +31,10 @@ export const allowedTimeframes = range => RANGE_TIMEFRAMES[range] || RANGE_TIMEF
 export const isValidCombo = (range, timeframe) => allowedTimeframes(range).includes(timeframe);
 // Keep the user's timeframe when the new range allows it, otherwise the range's default.
 export const timeframeForRange = (range, current) => (isValidCombo(range, current) ? current : DEFAULT_TIMEFRAME[range] || '5minute');
+// T-1510: the timeframe is the one switch on the toolbar: keep the range when it offers that timeframe, else the
+// shortest range that does (1D candles -> 5D, 1W -> 3M).
+export const rangeForTimeframe = (timeframe, current) => (isValidCombo(current, timeframe) ? current
+  : RANGES.map(r => r.id).find(id => isValidCombo(id, timeframe)) || current);
 // The server speaks Kite intervals; a week is aggregated from day candles here.
 export const serverInterval = timeframe => (timeframe === 'week' ? 'day' : timeframe);
 
@@ -105,6 +109,10 @@ export function ideaLevelsFor(symbol, ideas) {
     if (kind === 'opt' && !premium) {
       const inv = num(idea.underlying_invalidation);
       if (inv !== null) add(out, 'idea', `inv${idea.id}`, `INVALIDATION ${price(inv)}`, inv, { styleKey: 'SL_IDEA', lineStyle: 2 });
+      // T-1510: the underlying price when the option idea triggered (the server's underlying_at_entry, ideas/router.py)
+      const opened = Array.isArray(idea.events) && idea.events[0]?.detail ? idea.events[0].detail : {};
+      const at = num(idea.evidence?.underlying_price ?? idea.underlying_price ?? opened.evidence?.underlying_price);
+      if (at !== null) add(out, 'idea', `trg${idea.id}`, `TRIGGER ${price(at)} (underlying at entry)`, at, { styleKey: 'ENTRY', lineStyle: 2 });
       continue;
     }
     const tag = idea.side ? `${String(idea.side).toUpperCase()} ` : '';

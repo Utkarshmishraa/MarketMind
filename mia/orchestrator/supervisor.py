@@ -9,8 +9,11 @@ Before this, the Orchestrator's lifespan created tasks and never looked at them 
   * the state of each worker (running / restarting / failed / stale / stopped, last error, restarts, last
     heartbeat) is available to `/health` through `states()` / `ready()`.
 
-The class has no Orchestrator imports so other modules (for example `mia/signal_engine`) can reuse it:
-`Supervisor(record=callable_or_None)`; `record(event_name: str, data: dict)` receives incidents.
+The class imports only `orchestrator.clock` (standard library only) so other services (the batch scheduler, the
+tracker) can reuse it: `Supervisor(record=callable_or_None)`; `record(event_name: str, data: dict)` receives incidents.
+
+T-1619: every time read (heartbeats, back-off waits, streak timers, incident stamps) goes through `orchestrator.clock`,
+the engine clock seam: live that is the real clock; a sandbox or a test installs a ManualClock.
 
 Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
@@ -25,17 +28,27 @@ WORKER_INCIDENT_AFTER_SECONDS (300) with at least two failures, `worker_failing`
 the first good pass afterwards records `worker_recovered` (the Batch / Operations page then drops the incident).
 A single failed pass raises nothing. `supervisor_started` is recorded at the first spawn so the page can drop an
 incident left open by an earlier process (its streak state did not survive the restart).
+
+T-1002 (live check failed 22 Oct: 32 failed idea quote batches in a row, no incident): a shared module that is not
+itself a spawned worker (the liquidity quote batch, `orchestrator/ideas/liquidity.py`, called from many readers) reports
+through `report_process(name, error)`: the process's supervisor (the one that announced itself last, cleared again by
+its `stop()`); nothing happens when none is running (a script, a unit test).
+
+P4 (23 Oct 13:27-14:06: the ideas worker beat on while every fast pass failed): a loop can register a DEGRADED check
+(`add_degraded_check(name, fn)`, fn() -> None when fine, else a dict with `reason`). Degraded is not dead: readiness
+stays as it was (liveness), and `degraded()` / `readiness()["degraded"]` name the checks that say so. A check that
+raises counts as degraded (fail closed).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
-import time
 import traceback
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
+
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -98,16 +111,14 @@ class Worker:
 
 
 def _iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return clk.now().isoformat()
 
 
 class Supervisor:
     def __init__(self, record: Callable[[str, dict], None] | None = None, config: SupervisorConfig | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None,
-                 clock: Callable[[], float] | None = None):
+                 sleep: Callable[[float], Awaitable[None]] | None = None):
         self.record, self.config = record, config or SupervisorConfig.from_env()
-        self._sleep = sleep or asyncio.sleep
-        self._clock = clock or time.monotonic
+        self._sleep = sleep or clk.sleep   # the restart back-off wait
         self.workers: dict[str, Worker] = {}
         self._stopping = False
         self._announced = False
@@ -115,6 +126,23 @@ class Supervisor:
         # runs for hours while every pass fails is not "healed" by merely staying alive.
         self.streaks: dict[str, Streak] = {}
         self._crash_streaks: dict[str, Streak] = {}
+        self.degraded_checks: dict[str, Callable[[], dict | None]] = {}   # P4
+
+    def add_degraded_check(self, name: str, check: Callable[[], dict | None]) -> None:
+        """P4: ``check()`` returns None when ``name`` is fine, else a dict with at least ``reason``."""
+        self.degraded_checks[name] = check
+
+    def degraded(self) -> list[dict[str, Any]]:
+        """P4: [{"name", "reason", ...}] for every registered check that reports DEGRADED (never raises)."""
+        out = []
+        for name, check in sorted(self.degraded_checks.items()):
+            try:
+                detail = check()
+            except Exception as exc:   # noqa: BLE001 - a broken check is not "fine": fail closed
+                detail = {"reason": f"degraded check failed: {type(exc).__name__}"}
+            if detail:
+                out.append({"name": name, **{k: v for k, v in dict(detail).items() if k != "name"}})
+        return out
 
     # -- registration -----------------------------------------------------------------------------------------
     def spawn(self, name: str, factory: Callable[[], Awaitable[Any]], *, required: bool = True,
@@ -124,7 +152,7 @@ class Supervisor:
         self._stopping = False   # a spawn after stop() starts a new lifecycle (an app served twice, tests)
         self.announce()
         worker = Worker(name, factory, required, max_silence, restart_on_exit)
-        worker.last_beat = time.monotonic()
+        worker.last_beat = clk.monotonic()
         self.workers[name] = worker
         worker.task = asyncio.get_running_loop().create_task(self._run(worker), name=f"worker:{name}")
         return worker.task
@@ -132,18 +160,24 @@ class Supervisor:
     def announce(self) -> None:
         """T-1002: record `supervisor_started` once per supervisor (at the first spawn, or by a loop that only uses
         `report`): an incident left open by the previous process of this service is no longer current."""
+        self.install()
         if not self._announced:
             self._announced = True
             self._record("supervisor_started", {"level": "INFO", "started_at": _iso()})
+
+    def install(self) -> None:
+        """T-1002: make this the process's supervisor for `report_process` (a shared module's loop)."""
+        global _PROCESS
+        _PROCESS = self
 
     def beat(self, name: str) -> None:
         """Heartbeat from inside a worker that declared `max_silence`."""
         worker = self.workers.get(name)
         if worker:
-            worker.last_beat = time.monotonic()
+            worker.last_beat = clk.monotonic()
             crash = self._crash_streaks.get(name)
             if crash and crash.failures and worker.state == RUNNING and worker.started_at is not None \
-                    and time.monotonic() - worker.started_at >= self.config.healthy_after:
+                    and clk.monotonic() - worker.started_at >= self.config.healthy_after:
                 self._ok(name, crash)   # T-1002: a crashing worker that now stays up has recovered
 
     # -- T-1002: failure streaks -> one incident ---------------------------------------------------------------
@@ -165,7 +199,7 @@ class Supervisor:
         return lambda error=None: self.report(name, error)
 
     def _fail(self, name: str, streak: Streak, error: BaseException, *, source: str = "pass") -> None:
-        now = self._clock()
+        now = clk.monotonic()
         streak.failures += 1
         if streak.first_at is None:
             streak.first_at, streak.first_at_iso = now, _iso()
@@ -188,7 +222,7 @@ class Supervisor:
             _log.warning("worker_recovered", extra={"worker": name, "failures": streak.failures})
             self._record("worker_recovered", {"level": "INFO", "severity": "CLEARED", "worker": name,
                                               "failures": streak.failures, "failing_since": streak.first_at_iso,
-                                              "failing_for_seconds": round(self._clock() - (streak.first_at or 0), 1),
+                                              "failing_for_seconds": round(clk.monotonic() - (streak.first_at or 0), 1),
                                               "last_error_class": streak.error_class})
         streak.failures, streak.first_at, streak.first_at_iso, streak.raised = 0, None, None, False
         streak.error_class = streak.error = None
@@ -216,13 +250,13 @@ class Supervisor:
             self.beat(name)
 
     async def _nap_sleep(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
+        await clk.sleep(seconds)
 
     # -- the wrapper ------------------------------------------------------------------------------------------
     async def _run(self, worker: Worker) -> None:
         backoff = self.config.backoff_initial
         while not self._stopping:
-            worker.state, worker.started_at = RUNNING, time.monotonic()
+            worker.state, worker.started_at = RUNNING, clk.monotonic()
             worker.last_beat = worker.started_at
             error: BaseException | None = None
             try:
@@ -241,7 +275,7 @@ class Supervisor:
             if self._stopping:
                 worker.state = STOPPED
                 return
-            ran_for = time.monotonic() - (worker.started_at or 0)
+            ran_for = clk.monotonic() - (worker.started_at or 0)
             crash = self._crash_streaks.setdefault(worker.name, Streak())
             if ran_for >= self.config.healthy_after:
                 worker.consecutive_failures, backoff = 0, self.config.backoff_initial
@@ -279,7 +313,7 @@ class Supervisor:
 
     # -- readout ----------------------------------------------------------------------------------------------
     def states(self) -> dict[str, dict[str, Any]]:
-        now = time.monotonic()
+        now = clk.monotonic()
         out: dict[str, dict[str, Any]] = {}
         for name, w in self.workers.items():
             state = w.state
@@ -302,7 +336,9 @@ class Supervisor:
         failing = [{"name": n, "state": s["state"], "seconds_since_heartbeat": s["seconds_since_heartbeat"],
                     "max_silence": s["max_silence"], "restarts": s["restarts"], "last_error": s["last_error"]}
                    for n, s in states.items() if s["required"] and s["state"] in (FAILED, STALE)]
+        degraded = self.degraded()
         return {"ready": not failing, "failing": failing,
+                "degraded": [d["name"] for d in degraded], "degraded_detail": degraded,   # P4: never gates ready
                 "required": sorted(n for n, s in states.items() if s["required"]),
                 "without_heartbeat": sorted(n for n, s in states.items() if s["required"] and not s["max_silence"])}
 
@@ -313,5 +349,19 @@ class Supervisor:
 
     async def stop(self, timeout: float = 2.0) -> set:
         from orchestrator.shutdown import stop_tasks
+        global _PROCESS
         self._stopping = True
+        if _PROCESS is self:
+            _PROCESS = None
         return await stop_tasks([w.task for w in self.workers.values() if w.task], timeout=timeout)
+
+
+_PROCESS: Supervisor | None = None   # T-1002: the running service's supervisor (install / announce; stop clears it)
+
+
+def report_process(name: str, error: BaseException | None = None) -> None:
+    """T-1002: `Supervisor.report` on the process's supervisor, for a shared module's loop; a no-op when none runs.
+    Never raises."""
+    supervisor = _PROCESS
+    if supervisor is not None:
+        supervisor.report(name, error)

@@ -346,7 +346,7 @@ def _modelled(underlying: str, interval: str) -> dict:
 
 def _equity(symbol: str) -> dict:
     from replay_lab.backtest import engine
-    from replay_lab.backtest.data import snapshot_entries
+    from replay_lab.backtest.data import liquidity_universe, snapshot_entries
     ctx, regime, config = _W["ctx"], _W["regime"], _W["config"]
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
     interval = f"{int(ctx.equity.get('bar_minutes', 15))}minute"
@@ -369,8 +369,11 @@ def _equity(symbol: str) -> dict:
     def compute(rejected, gaps, marks, spans, resume):
         return engine.equity_trades(ctx, symbol, regime, rejected, gaps, resume=resume, marks=marks, spans=spans)
 
+    liquid = liquidity_universe(ctx.cache.root, config)   # T-1582: a rebuilt liquidity universe recomputes
+    liquidity = liquid.signature if liquid is not None else None
     return _incremental(_W["store"], _W["full"], engine.EQUITY, interval, symbol, compute,
-                        lambda before: {"universe": universe(before), "bench": _bench_digest(before)})
+                        lambda before: {"universe": universe(before), "liquidity": liquidity,
+                                        "bench": _bench_digest(before)})
 
 
 def _real_option(underlying: str) -> dict:
@@ -415,15 +418,160 @@ def _pool_context():
     return multiprocessing.get_context("forkserver" if "forkserver" in methods else "spawn")
 
 
+# ── run checkpoint (T-1549) ───────────────────────────────────────────────────────────────────────────────────
+
+# T-1549 (23 Oct: three jobs restarts in one evening each restarted `stale_check --rebuild` at symbol 1, ~70 min for
+# 219 symbols): the store above keeps each sub-unit's trades, but a restarted run still re-read every symbol's history,
+# recomputed every REAL_OPTION unit (always full) and the sessions after each resume point, about a third of a full
+# build. A run now also keeps every finished unit's whole result in a checkpoint keyed by the run key below; a restart
+# with the same key merges those results unchanged and computes only the units it has not finished. The key covers
+# the store key (gate_config_version = code + settings), the exact task list (symbols, intervals, layers, order), the
+# full flag and a fingerprint of every input file (path, size, mtime) under the folders the replay reads, so any new
+# code, setting or data (a fetch, a backfill) starts a fresh checkpoint. Deleted when the run's units are all merged.
+CHECKPOINT_DIR = "run-checkpoint"
+KINDS = ("day", "5minute", "minute", "options_minute")
+
+
+def input_dirs(root: Path, config: dict) -> list[Path]:
+    """Every folder under the data root the replay reads its inputs from: the backtest's own candle cache (each kind),
+    the existing replay caches named in data.existing, the catalogue folder, and the folders of the universe and
+    sector catalogues."""
+    root = Path(root)
+    data, fetch = config.get("data") or {}, config.get("fetch") or {}
+    own = root / data.get("cache_dir", "backtest")
+    dirs = {own / kind for kind in KINDS} | {root / "catalogue"}
+    for patterns in (data.get("existing") or {}).values():
+        for pattern in patterns or []:
+            first = Path(str(pattern)).parts[0]
+            if "{" not in first:
+                dirs.add(root / first)
+    gate = ((config.get("gate_cache") or {}).get("peer") or {})
+    for rel in (fetch.get("total_market_catalogue"), gate.get("sector_catalogue")):
+        if rel:
+            dirs.add((root / rel).parent)
+    return sorted(dirs)
+
+
+def data_fingerprint(root: Path, config: dict) -> str:
+    """sha256 of (relative path, size, mtime_ns) of every file under ``input_dirs`` (a missing folder counts too)."""
+    root = Path(root)
+    digest = sha256(b"marketmind-backtest-inputs-v1\n")
+    for folder in input_dirs(root, config):
+        digest.update(f"D {folder.relative_to(root).as_posix() if folder.is_relative_to(root) else folder}\n".encode())
+        entries = []
+        for dirpath, dirnames, filenames in os.walk(folder):
+            dirnames.sort()
+            for name in filenames:
+                path = Path(dirpath) / name
+                try:
+                    st = path.stat()
+                except OSError:
+                    continue
+                entries.append(f"{path.relative_to(root).as_posix()}\t{st.st_size}\t{st.st_mtime_ns}\n")
+        for line in sorted(entries):
+            digest.update(line.encode())
+    return digest.hexdigest()
+
+
+class RunCheckpoint:
+    """Finished unit results of one run key: ``<incremental_dir>/run-checkpoint/<key>/<index>.json.gz``, each written
+    atomically by the parent as the result arrives. A record whose task differs, or that cannot be read, is computed
+    again (never an error). Checkpoints of any other key are deleted when a run starts (one run at a time per data
+    root: cli.single_run_lock)."""
+
+    def __init__(self, directory: Path, key: str) -> None:
+        self.base = Path(directory) / CHECKPOINT_DIR
+        self.key = key
+        self.directory = self.base / key
+
+    @classmethod
+    def for_run(cls, root: Path, config: dict, store_key: dict, tasks: list[tuple], full: bool) -> "RunCheckpoint":
+        payload = {"store": store_key.get("key"), "tasks": [list(t) for t in tasks], "full": bool(full),
+                   "inputs": data_fingerprint(root, config)}
+        key = sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:20]
+        return cls(store_dir(root, config), key)
+
+    def path(self, index: int) -> Path:
+        return self.directory / f"{index:05d}.json.gz"
+
+    def prune_others(self) -> None:
+        import shutil
+        if self.base.is_dir():
+            for child in self.base.iterdir():
+                if child.name != self.key:
+                    shutil.rmtree(child, ignore_errors=True)
+
+    def load(self, index: int, task: tuple) -> dict | None:
+        path = self.path(index)
+        if not path.is_file():
+            return None
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as handle:
+                record = json.load(handle)
+        except (OSError, ValueError, EOFError):
+            return None
+        result = record.get("result") if isinstance(record, dict) else None
+        if record.get("key") != self.key or record.get("task") != json.loads(json.dumps(list(task))) \
+                or not isinstance(result, dict):
+            return None
+        return {**result, "task": task}
+
+    def save(self, index: int, result: dict) -> None:
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.path(index)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=1) as handle:
+            json.dump({"key": self.key, "task": list(result["task"]),
+                       "result": {k: v for k, v in result.items() if k != "task"}}, handle,
+                      separators=(",", ":"), default=str)
+        os.replace(tmp, path)
+
+    def clear(self) -> None:
+        import shutil
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+
 def compute_units(config: dict, root: Path, tasks: list[tuple], workers: int, store: dict | None, full: bool,
-                  on_result: Callable[[int, dict], None]) -> None:
-    """Compute ``tasks`` and hand each result to ``on_result`` strictly in task order (deterministic merge)."""
+                  on_result: Callable[[int, dict], None], checkpoint: RunCheckpoint | None = None) -> None:
+    """Compute ``tasks`` and hand each result to ``on_result`` strictly in task order (deterministic merge). With a
+    ``checkpoint`` (T-1549), units it holds are merged from it unchanged and every newly computed unit is saved to it."""
+    done: dict[int, dict] = {}
+    if checkpoint is not None:
+        checkpoint.prune_others()
+        for i, task in enumerate(tasks):
+            hit = checkpoint.load(i, task)
+            if hit is not None:
+                done[i] = {**hit, "from_checkpoint": True}
+    todo = [i for i in range(len(tasks)) if i not in done]
+
+    def emit_until(limit: int, state: list[int]) -> None:
+        while state[0] < limit:
+            on_result(state[0], done.pop(state[0]))
+            state[0] += 1
+
+    state = [0]
+
+    def computed(i: int, result: dict) -> None:
+        emit_until(i, state)
+        if checkpoint is not None:
+            checkpoint.save(i, result)
+        on_result(i, result)
+        state[0] = i + 1
+
+    if todo:
+        _compute(config, root, [(i, tasks[i]) for i in todo], workers, store, full, computed)
+    emit_until(len(tasks), state)
+
+
+def _compute(config: dict, root: Path, indexed: list[tuple[int, tuple]], workers: int, store: dict | None, full: bool,
+             on_result: Callable[[int, dict], None]) -> None:
     par = config.get("parallel") or {}
+    tasks = [task for _, task in indexed]
     if workers <= 1 or len(tasks) <= 1:
         import market_schedule
         init_worker(config, str(root), store, full)
         try:
-            for i, task in enumerate(tasks):
+            for (i, _), task in zip(indexed, tasks):
                 on_result(i, run_unit(task))
         finally:
             market_schedule.unpin()
@@ -437,5 +585,5 @@ def compute_units(config: dict, root: Path, tasks: list[tuple], workers: int, st
             pass
     with mp.Pool(workers, initializer=init_worker, initargs=(config, str(root), store, full),
                  maxtasksperchild=int(par.get("max_tasks_per_worker", 200))) as pool:
-        for i, result in enumerate(pool.imap(run_unit, tasks, chunksize=1)):
+        for (i, _), result in zip(indexed, pool.imap(run_unit, tasks, chunksize=1)):
             on_result(i, result)

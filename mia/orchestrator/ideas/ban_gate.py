@@ -22,6 +22,10 @@ Market rule (primary sources, re-read 17 Oct 2026, T-877; review: docs/reviews/2
   3.3.2.1.2.3: "normal trading in the scrip shall be resumed after the open outstanding position comes down to 80% or
   below of the market wide position limit"; 1.3.2.1 / 2.3.2.1: "There are no market wide position limits specified
   for index futures / index option contracts".
+- T-1548 (24 Oct 2026): no SEBI master circular newer than 30 Dec 2024 was found; NSE/CMTR/76170 (3 Sep 2026,
+  https://nsearchives.nseindia.com/content/circulars/CMTR76170.pdf) still applies the 30 Dec 2024 master circular, and
+  CIR/2025/79 restates only the 95 % entry test on a FutEq basis (5.2.6), not the 80 % exit. Nothing here depends on
+  either: the ban comes from NSE's published list.
 MarketMind never computes MWPL or OI: it reads NSE's published list (fo_secban.csv) for the trade date, so the 2025
 method change needs no code change here. Blocking every NEW stock-derivative setup on a listed name matches 5.3.2
 for a flat trader (any new position adds FutEq OI); offsetting trades on a position already held are not modelled.
@@ -30,7 +34,9 @@ Market rules come from primary sources, not from this comment (D-004): re-check 
 """
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Callable
 
 # D-35 (user 9 Oct 2026 ~09:20, supersedes the ~01:05 "use the previous day's list" choice; re-review C-02): NSE
@@ -65,11 +71,32 @@ def index_underlyings() -> frozenset[str]:
 _CALENDAR_CACHE: dict = {}
 
 
+def _file_key(path: Path) -> tuple:
+    try:
+        st = path.stat()
+        return str(path), st.st_mtime_ns, st.st_size
+    except OSError:
+        return str(path), None, None
+
+
+def _calendar_file() -> Path:
+    """The calendar path from config/batches.yaml, parsed again only when that file changes (path + mtime + size).
+    T-1515 / T-1509: the walk below asks for up to 31 days per pass, and a full batches.yaml parse per day was 76 ms,
+    ~75 % of a fast ideas pass when the day's ban list was not loaded. An unreadable config raises (not cached), so
+    the caller still answers None (fail closed)."""
+    from batch_scheduler.jobs import CONFIG_PATH, load_settings
+    key = _file_key(Path(os.getenv("BATCH_SCHEDULER_CONFIG") or CONFIG_PATH))
+    if _CALENDAR_CACHE.get("config_key") != key:
+        calendar_file = load_settings().calendar_file
+        _CALENDAR_CACHE.update(config_key=key, calendar_file=calendar_file)
+    return _CALENDAR_CACHE["calendar_file"]
+
+
 def _exchange_calendar():
     """batch_scheduler's ExchangeCalendar, re-read when config/market_calendar.json changes (path + mtime), so the
     previous-trading-day walk does not reload the file for every day it looks at."""
-    from batch_scheduler.jobs import ExchangeCalendar, load_settings
-    path = load_settings().calendar_file
+    from batch_scheduler.jobs import ExchangeCalendar
+    path = _calendar_file()
     try:
         key = (str(path), path.stat().st_mtime_ns)
     except OSError:

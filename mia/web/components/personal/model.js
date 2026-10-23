@@ -9,6 +9,7 @@ import {
   DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
+import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
 
 const num = v => (isNum(v) ? Number(v) : null);
@@ -206,7 +207,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
 export function physicalSettlementNote(p = {}, config = {}) {
   const indices = config?.facts?.indices;
   if (!['CE', 'PE'].includes(String(p.option_type || '').toUpperCase())) return null;
-  if (!Array.isArray(indices)) return `${UNAVAILABLE}: the index list (risk.yaml idea_gate.ban_exempt_underlyings) is not readable, so physical settlement cannot be ruled out`;
+  if (!Array.isArray(indices)) return `${UNAVAILABLE}: the index list (risk settings: indices exempt from the ban) is not readable, so physical settlement cannot be ruled out`;
   if (indices.includes(String(p.underlying || '').toUpperCase())) return null;
   return 'Stock option: physically settled if held in the money at expiry (R-16)';
 }
@@ -242,11 +243,11 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   const todayNet = aggregatePnlContract(closedToday, 'net_today');
   const noClosedToday = closedToday.length === 0;
   out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null
-    ? (noClosedToday ? 'No trades closed today' : `net ${UNAVAILABLE}: ${todayNet.reason}`) : todayNet.basis || 'Tracker net_today contract'};
+    ? (noClosedToday ? 'No trades closed today' : `net ${UNAVAILABLE}: ${plainText(todayNet.reason)}`) : plainText(todayNet.basis) || 'Tracker net_today contract'};
   out.gross = {value: todayGross.value, sub: todayGross.value == null
-    ? (noClosedToday ? '' : `${UNAVAILABLE}: ${todayGross.reason}`) : todayGross.basis || 'Tracker pnl_today contract'};
+    ? (noClosedToday ? '' : `${UNAVAILABLE}: ${plainText(todayGross.reason)}`) : plainText(todayGross.basis) || 'Tracker pnl_today contract'};
   out.charges = {value: todayCharges.value,
-    sub: todayCharges.value == null ? (noClosedToday ? '' : `${UNAVAILABLE}: ${todayCharges.reason}`) : todayCharges.basis || 'Tracker charges_today contract'};
+    sub: todayCharges.value == null ? (noClosedToday ? '' : `${UNAVAILABLE}: ${plainText(todayCharges.reason)}`) : plainText(todayCharges.basis) || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
@@ -531,7 +532,7 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   if (t.carried || t.entry_at_basis === 'CARRIED_FROM_EARLIER_SESSION') {
     checks.push({id: 'window', label: 'Entry inside the entry window', status: 'N/A', detail: 'carried from an earlier session'});
   } else if (!f.marketOpen || !f.lastEntry) {   // T-874: no opening no-trade window (minutes 0 when unset)
-    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'risk.yaml market_open_ist / last_new_entry_time_ist not readable'});
+    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'the entry window (market open and last new entry time in the risk settings) is not readable'});
   } else {
     const [h, m] = f.marketOpen.split(':').map(Number);
     const startMin = h * 60 + m + (isNum(f.openingMinutes) ? Number(f.openingMinutes) : 0);
@@ -552,7 +553,7 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   } else checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: hasEventType(t, 'STOP_HIT') ? 'stop reached; exit not past it' : 'stop not reached'});
   // 5 exit before the plan time
   const exitDay = istDay(t.exit_at), entryDay = istDay(t.entry_at);
-  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: UNAVAILABLE, detail: 'early_exit.yaml time_stop.last_exit_ist not readable'});
+  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: UNAVAILABLE, detail: 'the plan exit time (exit-time settings) is not readable'});
   else if (exitDay && entryDay && exitDay !== entryDay) checks.push({id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'N/A', detail: `held overnight (${t.product || 'product unknown'}; D-001: shown, not judged)`});
   else {
     const at = istHM(t.exit_at);
@@ -767,6 +768,9 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   const r0 = v => Math.round(v).toLocaleString('en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
     text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
+    // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;
+    // both totals are in its tooltip and the breakdown it opens
+    short: ok ? 'Reconcile: match' : `Reconcile: Δ ₹${r0(Math.abs(diff))}`,
     title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MIA adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
 }
 

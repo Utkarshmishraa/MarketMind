@@ -21,7 +21,7 @@ function walk(dir) {
 
 describe('T-1200: the retired product name is gone from the web app', () => {
   it('no source, test, style or config file in mia/web names it', () => {
-    const files = [...['app', 'components', 'hooks', 'lib', 'scripts', 'tests'].flatMap((dir) => walk(path.join(ROOT, dir))),
+    const files = [...['app', 'components', 'hooks', 'lib', 'tests'].flatMap((dir) => walk(path.join(ROOT, dir))),
       ...['package.json', 'next.config.js', 'middleware.js', 'playwright.config.ts', 'playwright.verification.config.ts',
         'vitest.config.js', 'jsconfig.json', 'tsconfig.json'].map((name) => path.join(ROOT, name)).filter((file) => fs.existsSync(file))];
     expect(files.length).toBeGreaterThan(200);

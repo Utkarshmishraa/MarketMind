@@ -7,7 +7,7 @@
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {PageLayout, Chip, useDrawer, AgeChip, useNow as useUiNow} from '@/components/ui';
+import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow} from '@/components/ui';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
@@ -18,7 +18,7 @@ import {
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
-import {useMonitor, useNow, usePremarketPlan} from './useDashboard';
+import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
 import {
   BreadthBody, GlossaryBody, HeatBody, HeatControls, IndexToday, LevelsBody, MoversBody, NewsBody, PreOpenBody, SectorBars, sectorLabel, ToApproveBody,
@@ -27,6 +27,7 @@ import PnlContractFigures from '../personal/PnlContractFigures';
 import ResearchDrawer from './ResearchDrawer';
 import MorningBrief from './MorningBrief';
 import EveningRecap from './EveningRecap';
+import NiftyPlanCard from './NiftyPlanCard';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -143,7 +144,7 @@ function MyDayDetail({yourDay}) {
 
 /** An age chip for a card footer (the shared clock and age rules of the template). */
 function CardAge({asOf, staleAfterS, closed}) {
-  const now = useUiNow();
+  const now = useAgeNow();
   if (now === null) return null;
   return <AgeChip age={ageOf({asOf, now, staleAfterS, closed})} />;
 }
@@ -162,10 +163,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
   const heatAge = view.dashboardAsOf ? {asOf: view.dashboardAsOf, staleAfterS: stale, closed: closed || Boolean(view.frozen)} : {};
   // T-584: until the shell's first index answer arrives the index cards say they are reading, never "not in the feed"
   const reading = <p className="ui-state" role="status" aria-label="Loading indices">Reading the index feed…</p>;
+  // h 2: an index day card's range, spark and selector need two rows; declaring them keeps the reading skeleton at its
+  // final size (it was one row, then the measured need grew it to two: a 141 -> 290 px jump at 1366, t552 T-584)
   const indexCard = (id, row, title) => {
-    if (!row && view.indexLoading) return {id, title, body: reading};
+    if (!row && view.indexLoading) return {id, title, h: 2, body: reading};
     const can = Boolean(row?.provider) && view.selectable.has(row.provider);
-    return {id, title, ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
+    return {id, title, h: 2, ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
       body: <IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={can} selected={can && row.provider === ui.selected} onSelect={set.selected} />,
       detail: <><IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={false} /><p className="ui-state">The price itself is in the Market panel on the right.</p></>};
   };
@@ -176,6 +179,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
         source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />});
   } else if (view.showPre) {
     cards.push({id: 'pre', title: phase.id === 'OPENING' ? 'The open' : 'Before you trade', body: <PreOpenBody phaseId={phase.id} gaps={view.gaps} />});
+  }
+  // T-1448: the day's NIFTY plan in every phase (the brief leaves at the open, the 09:30 plan row lapses at 15:40). Its
+  // own UNAVAILABLE states come from the service; a failed plan read is already the Levels to watch card's state line.
+  if (view.plan?.session_plan) {
+    cards.push({id: 'niftyplan', title: 'NIFTY plan · today', body: <NiftyPlanCard sessionPlan={view.plan.session_plan} />,
+      detail: <NiftyPlanCard sessionPlan={view.plan.session_plan} full />});
   }
   if (view.plan?.evening_recap?.visible) cards.push({id: 'recap', title: 'Evening recap', w: 2, body: <EveningRecap plan={view.plan} />});
   cards.push(
@@ -244,7 +253,7 @@ export default function Dashboard({config}) {
 }
 
 function DashboardLive({config}) {
-  const now = useNow(1000);
+  const now = useNow() ?? Date.now();
   const [selected, setSelected] = useState('NSE:NIFTY 50');
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from .bars import ONE_MIN, minute_floor, session_window, to_ist
+from .bars import ONE_MIN, SEGMENT, minute_floor, session_window, to_ist
 
 UTC = timezone.utc
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)       # "nothing is known final" (bar_source needs a timestamp, never null)
@@ -61,11 +61,15 @@ def parse_since(value: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def find_runtime(engine, token: int):
-    """The symbol runtime whose bar series is built from ``token`` (FUT volume and watch tokens are not bar series)."""
+def find_runtime(engine, token: int, leased: bool = False):
+    """The symbol runtime whose bar series is built from ``token`` (FUT volume and watch tokens are not bar series).
+    T-1552: a leased option contract (``leases.ContractRuntime``) is found only when the reader asks for it
+    (``leased``): decisions read contract bars from the stream only behind ideas.option_bars_source = stream."""
     for rt in engine.runtimes.values():
         if rt.token == token:
             return rt
+    if leased:
+        return (getattr(engine, "contracts", None) or {}).get(int(token))
     return None
 
 
@@ -98,10 +102,14 @@ def complete_through(engine, rt, series: list, now: datetime) -> datetime:
         return min(forming)
     through = last or EPOCH
     from .service import closer_active      # late import: service imports this module
-    if _socket_ticking(engine) and not _gap_open(engine, rt) and closer_active(now, engine.calendar):
+    # T-1317: "a minute without ticks has no bar" holds only for a symbol that is itself still ticking; NIFTY 50 stopped
+    # at 05:51Z (evicted) while the socket ticked for others and /bars claimed complete_through up to now.
+    own_live = getattr(engine.collector, "symbol_live", None)
+    if (_socket_ticking(engine) and (own_live is None or own_live(rt.symbol))
+            and not _gap_open(engine, rt) and closer_active(now, engine.calendar)):
         local = to_ist(now)
         idle = minute_floor(local - timedelta(seconds=engine.cfg.sessions.close_grace_seconds + IDLE_FINAL_MARGIN_S))
-        window = session_window(local.date())
+        window = session_window(local.date(), getattr(rt, "segment", SEGMENT))
         if window is not None:
             idle = min(idle, local.replace(hour=window[1].hour, minute=window[1].minute, second=0, microsecond=0))
         through = max(through, idle)
@@ -112,6 +120,9 @@ def covers_from(engine, rt, series: list) -> datetime | None:
     if not series or not rt.warm or _gap_open(engine, rt):
         return None
     covers = to_ist(series[0].ts_open)
+    known = getattr(rt, "known_from", None)     # T-1552: a back-filled contract is complete from its back-fill start
+    if known is not None:
+        covers = min(covers, to_ist(known))
     first_of: dict = {}
     for b in series:
         first_of.setdefault(to_ist(b.ts_open).date(), to_ist(b.ts_open))
@@ -139,7 +150,7 @@ def bars_view(engine, rt, since: datetime | None, now: datetime) -> dict:
     if truncated:
         rows = rows[-BARS_READ_MAX:]
         covers = max(covers, to_ist(rows[0].ts_open)) if covers is not None else None
-    return {"token": int(rt.token), "tf": "1m", "symbol": rt.symbol,
+    return {"token": int(rt.token), "tf": "1m", "symbol": rt.symbol, "kind": getattr(rt, "kind", None),
             "covers_from": _iso(covers) if covers is not None else None,
             "complete_through": _iso(through), "gap_open": _gap_open(engine, rt), "truncated": truncated,
             "bars": [{"ts_open": _iso(b.ts_open), "o": float(b.o), "h": float(b.h), "l": float(b.l), "c": float(b.c),

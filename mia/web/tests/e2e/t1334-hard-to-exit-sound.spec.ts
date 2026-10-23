@@ -3,6 +3,10 @@
 // server lists it in queue.hard_to_exit, and even a payload that still carried it in queue.items stays silent. A BLOCK
 // card of any kind never chimes; an ordinary new idea chimes once. SIMULATED /monitor payloads, fixed clock; WebAudio is
 // a counter (no sound is played). Old shell (T-1334 13:45): the thin-only card chimed.
+// T-1607: time passes on ONE test clock (page.clock.install + runFor: the wall clock, the timers and performance.now move
+// together, as in the field). The shell decides a poll is due on the wall clock and the data hub ages its kept answers on
+// the monotonic clock (39fbeaa7); stepping only the wall clock (setFixedTime) left the hub's answer 1.5 s old, so the due
+// poll was served from it and no new read reached the backend.
 import { expect, test } from './support/test';
 
 const NOW = Date.parse('2026-10-16T05:25:00Z'); // Fri 16 Oct 2026 10:55 IST
@@ -39,21 +43,21 @@ test('a hard-to-exit card never chimes; a blocked card never chimes; an ordinary
   await page.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
   await page.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));
   await page.route('**/api/news**', (route) => route.fulfill(json({ items: [], total: 0, page: { nextOffset: 0, hasMore: false } })));
-  await page.clock.setFixedTime(new Date(NOW));
+  await page.clock.install({ time: new Date(NOW) });
   await page.goto('/ai/news');
   await page.locator('body').click({ position: { x: 4, y: 4 } });   // the browser's audio gesture
-  await expect.poll(() => polls, { timeout: 15000 }).toBeGreaterThanOrEqual(1);   // the priming payload (never chimes)
-  const nextPoll = async (body: Record<string, unknown>, at: number) => {
+  await expect.poll(async () => { await page.clock.runFor(500); return polls; }, { timeout: 15000 }).toBeGreaterThanOrEqual(1);   // the priming payload (never chimes)
+  const nextPoll = async (body: Record<string, unknown>) => {
     const before = polls;
     monitor = body;
-    await page.clock.setFixedTime(new Date(at));   // the shell polls every 15 s on its own clock
-    await expect.poll(() => polls, { timeout: 15000 }).toBeGreaterThan(before);
-    await page.waitForTimeout(1500);   // the payload is ingested on the same tick as the read
+    await page.clock.runFor(16000);   // the shell polls every 15 s
+    await expect.poll(async () => { await page.clock.runFor(100); return polls; }, { timeout: 15000 }).toBeGreaterThan(before);
+    await page.clock.runFor(1500);   // the payload is ingested on the tick of the read
   };
-  await nextPoll({ alerts: [], active: [], queue: { items: [refused] } }, NOW + 16000);
+  await nextPoll({ alerts: [], active: [], queue: { items: [refused] } });
   expect(await page.evaluate(() => (window as any).__osc), 'a blocked card without entry_alert must not chime').toBe(0);
-  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin], hard_to_exit: [thin] } }, NOW + 32000);
+  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin], hard_to_exit: [thin] } });
   expect(await page.evaluate(() => (window as any).__osc), 'the hard-to-exit card is skipped: no chime').toBe(0);
-  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin, card('OK1334')], hard_to_exit: [thin] } }, NOW + 48000);
-  await expect.poll(() => page.evaluate(() => (window as any).__osc), { timeout: 5000 }).toBe(2);   // the new idea: one chime = two notes
+  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin, card('OK1334')], hard_to_exit: [thin] } });
+  await expect.poll(async () => { await page.clock.runFor(100); return page.evaluate(() => (window as any).__osc); }, { timeout: 5000 }).toBe(2);   // the new idea: one chime = two notes
 });

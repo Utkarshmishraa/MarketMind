@@ -58,8 +58,8 @@ def opening_phase_minutes(path: Path | None = None) -> int | None:
     """risk.yaml session_rules.opening_phase_minutes (CONVENTION, T-928) as a whole number in 0..60; None when the file,
     the key or the value is missing or invalid (the caller fails closed)."""
     try:
-        import yaml
-        cfg = yaml.safe_load(Path(path or _RISK_CONFIG).read_text(encoding="utf-8")) or {}
+        from config_cache import load_yaml   # T-1515: parsed once per file content
+        cfg = load_yaml(path or _RISK_CONFIG) or {}
         value = (cfg.get("session_rules") or {}).get(OPENING_PHASE_KEY)
     except Exception:  # noqa: BLE001 - OSError, yaml.YAMLError, a non-mapping file: "unknown", never a default
         return None
@@ -102,7 +102,10 @@ class MarketSessionEngine:
             self.calendar = {}
         # T-360: session timings from the shared effective-dated schedule (the same file every service reads).
         # T-956: the trading-day / holiday answer is market_schedule's too (no calendar rule of this engine's own).
-        self.schedule = market_schedule.load(schedule_path, calendar_path=path)
+        # T-1568: the default calendar is passed as None, so this and every plain market_schedule.load() share one
+        # cache entry (an explicit path was another key: the two evicted each other and the schedule YAML was parsed
+        # again on the event loop at every engine construction, 'session.py:107 __init__' in the 23 Oct stalls).
+        self.schedule = market_schedule.load(schedule_path, calendar_path=calendar_path)
         # T-928: the OPENING phase length (CONVENTION) from risk.yaml; None makes every session UNKNOWN (fail closed).
         self.opening_minutes = opening_phase_minutes(risk_config_path)
 

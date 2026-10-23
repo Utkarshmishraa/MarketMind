@@ -32,10 +32,12 @@ for (const [w, h, bp] of SIZES) {
     await expect(page.locator('.ui-kpis')).toHaveAttribute('data-kpi-visible', String(layout.kpis));
     // every visible KPI has a value and an age (or the reason in words)
     const kpis = await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden])').evaluateAll(els => els.map(e => ({
-      id: e.getAttribute('data-kpi'), value: e.querySelector('.ui-kpi-value')!.textContent, age: e.querySelector('.ui-kpi-age')!.textContent, state: e.getAttribute('data-age')})));
+      id: e.getAttribute('data-kpi'), value: e.querySelector('.ui-kpi-value')!.textContent, age: e.querySelector('.ui-kpi-age')!.textContent, state: e.getAttribute('data-age'), title: e.getAttribute('title') || ''})));
     for (const k of kpis) {
       expect(k.value, `${k.id} value`).not.toBe('');
-      expect(k.age, `${k.id} age`).toMatch(/\d+ (s|min)|close/);
+      // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed show a coarse chip
+      if (k.state === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
+      else expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
     }
     expect(kpis.find(k => k.id === 'net')!.value).toBe('−₹6,939');
     expect(kpis.find(k => k.id === 'wonlost')!.value).toBe('1 / 1trades');
@@ -135,12 +137,15 @@ test('T-1402 every Trades feature of the old page is reachable (inventory TRD-xx
   await expect(page.locator('[data-card="plan"]')).toContainText('Broker GTT');
   await expect(page.locator('[data-card="targets"]').getByTestId('price-ladder')).toBeVisible();
   await page.locator('[data-card="basis"] .ui-card-title').click();
+  // T-1433: the contract figures sit behind "More" (the card's short sentences come first)
+  await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pnl-contract')).toBeHidden();
+  await page.locator('.ui-drawer[data-open="true"] summary', {hasText: 'More'}).click();
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pnl-contract')).toBeVisible();
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pt-glossary')).toBeVisible();
   await page.keyboard.press('Escape');
-  // closed today in the list, with its outcome card
+  // closed today in the list, with its outcome (T-1472: part of the "Result and outcome" card beside Targets & stop)
   await page.getByTestId('lane-closed-today').getByTestId('trade-row').first().click();
-  await expect(page.locator('[data-card="outcome"]')).toBeVisible();
+  await expect(page.locator('[data-card="now"]').getByTestId('rule-tally')).toBeVisible();
   // the header tabs: Today · History · Holdings
   const tabs = page.getByTestId('shell-header').getByTestId('page-tabs');
   await expect(tabs.getByRole('link')).toHaveText(['Today', 'History', 'Holdings']);
@@ -164,7 +169,7 @@ test('T-1402 Trades › History: range, earlier trades, Performance and Journal 
   await page.getByTestId('history-views').getByRole('button', {name: 'Journal and import'}).click();
   await expect(page.getByTestId('history-journal')).toContainText(/tradebook/i);
   await page.locator('.ui-list').getByTestId('trade-row').last().click();
-  await expect(page.locator('[data-card="outcome"]')).toBeVisible();
+  await expect(page.locator('[data-card="now"]').getByTestId('rule-tally')).toBeVisible();   // T-1472: the outcome is in the result card
 });
 
 test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, imported) and one card per Kite holding; controls kept', async ({page}) => {
@@ -186,7 +191,10 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   await expect(imported.getByRole('button', {name: /Upload CSV/})).toHaveCount(1);
   await expect(imported.getByRole('button', {name: /Add Stock/})).toHaveCount(1);
   await expect(imported.getByTestId('portfolio-empty-import')).toBeVisible();
-  await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings');
+  // T-1576: with nothing imported, Imported list / Insights / summary take one row each, so at 1366 (12 cells) every card
+  // has its own slot: Insights is a card (it was listed in a "More" card) and nothing is hidden behind More
+  await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings in the Imported list');
+  await expect(page.locator('[data-card="more"]')).toHaveCount(0);
   await expect(page.locator('[data-card="summary"]')).toBeVisible();
   // PORT-02 the P&L contract block left Holdings (one place: Trades "How the money is counted")
   await expect(page.getByTestId('portfolio-pnl-contract')).toHaveCount(0);
@@ -195,6 +203,7 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   expect(se, 'the page never scrolls').toBe(false);
   await page.screenshot({path: 'test-results/t1394/holdings-1366.png'});
   await page.setViewportSize({width: 1920, height: 1080});
+  await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings');
   await page.screenshot({path: 'test-results/t1394/holdings-1920.png'});
 });
 

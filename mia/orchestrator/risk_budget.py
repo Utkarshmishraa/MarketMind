@@ -21,10 +21,13 @@ from typing import Any
 
 import yaml
 
+from config_cache import load_yaml
+
 import option_charges
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
 COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
+INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments.yaml"
 # T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
 LABEL = "SIZING FACTS - account facts from your Kite margins and the contract; information only, not an approved limit"
 DECIDES = "nothing: personal limits are advisory (D-006); this block is information only"
@@ -36,7 +39,7 @@ def _num(v: Any) -> float | None:
 
 def _load(path: Path) -> dict:
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}   # T-1515: parsed once per file content
         return data if isinstance(data, dict) else {}
     except (OSError, yaml.YAMLError):
         return {}
@@ -49,6 +52,62 @@ def load_config(path: Path | None = None) -> dict:
 
 def load_costs() -> dict:
     return _load(COSTS_PATH)
+
+
+_FREEZE_CACHE: dict = {}
+FREEZE_SOURCE = "NSE/FAOP/76693 (index limits from 5 Oct 2026); NSE/FAOP/73928 ch. 1.9 (larger orders are rejected)"
+STOCK_FREEZE_RULE = ("the lesser of 1 % of the MWPL or about Rs 2.5 crore of value (NSE/FAOP/73928 ch. 1.9); it "
+                     "needs the day's MWPL, so it is not computed here")
+
+
+def load_freeze_limits(path: Path | None = None) -> dict:
+    """T-1544: instruments.yaml freeze_quantity.index_units ({underlying: units}); {} when unreadable. Cached per file
+    modification time (one parse per file change, not per card)."""
+    p = Path(path or INSTRUMENTS_PATH)
+    try:
+        stamp = p.stat().st_mtime_ns
+    except OSError:
+        return {}
+    hit = _FREEZE_CACHE.get(str(p))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    block = _load(p).get("freeze_quantity")
+    units = (block or {}).get("index_units") if isinstance(block, dict) else None
+    limits = {str(k).upper(): int(v) for k, v in (units or {}).items()
+              if isinstance(v, int) and not isinstance(v, bool) and v > 0}
+    _FREEZE_CACHE[str(p)] = (stamp, limits)
+    return limits
+
+
+def freeze_quantity_fact(underlying: str | None, lot_size: int | None, cash_lots: int | None,
+                         limits: dict | None = None) -> dict:
+    """T-1544: the exchange quantity freeze limit as a FACT next to the lots the cash covers. Decision support only:
+    it never gates, sizes or splits anything (an index order above the limit is rejected by the exchange)."""
+    limits = load_freeze_limits() if limits is None else limits
+    name = str(underlying or "").upper() or None
+    limit = limits.get(name) if name else None
+    lot = lot_size if isinstance(lot_size, int) and not isinstance(lot_size, bool) and lot_size > 0 else None
+    lots = cash_lots if isinstance(cash_lots, int) and not isinstance(cash_lots, bool) and cash_lots >= 0 else None
+    out = {"underlying": name, "limit_units": limit, "cash_covered_units": None, "above_limit": None,
+           "text": None, "source": FREEZE_SOURCE, "enforced": False}
+    if limit is None:
+        out["text"] = (f"Exchange freeze limit for {name or 'this underlying'}: not configured (stock F&O: "
+                       f"{STOCK_FREEZE_RULE}).")
+        return out
+    if lot is None or lots is None:
+        out["text"] = (f"Exchange freeze limit for {name}: {limit:,} units per order; the units the cash covers are "
+                       "unknown.")
+        return out
+    units = lots * lot
+    out["cash_covered_units"] = units
+    out["above_limit"] = units > limit
+    if units > limit:
+        out["text"] = (f"The {lots} lots the cash covers ({units:,} units) are above the exchange freeze limit of "
+                       f"{limit:,} units for {name}: the exchange rejects a single order above it.")
+    else:
+        out["text"] = (f"The {lots} lots the cash covers ({units:,} units) are within the exchange freeze limit of "
+                       f"{limit:,} units for {name}.")
+    return out
 
 
 REMOVED_REASON = ("removed (T-882): no personal rule; no SEBI / NSE / broker source sets a risk percent, daily budget "
@@ -387,8 +446,118 @@ def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
     return best if best else (None, None)
 
 
+def _inr(v: float) -> str:
+    """Rupees with Indian digit grouping: 83990.4 -> '₹83,990'; under ₹100 keeps paise (charges per share)."""
+    if abs(v) < 100:
+        return f"₹{v:,.2f}"
+    n = f"{abs(v):.0f}"
+    head, parts = n[:-3], [n[-3:]]
+    while len(head) > 2:
+        head, parts = head[:-2], [head[-2:], *parts]
+    return ("-" if v < 0 else "") + "₹" + ",".join([head, *parts] if head else parts)
+
+
+SHORT_MARGIN_UNKNOWN = ("a short needs SPAN + exposure margin; Kite's order-margin calculation is outside the "
+                        "read-only allowlist")
+
+
+def entry_facts(out: dict, budget: dict, *, kind: str, side: str, entry: float | None, stop: float | None,
+                lot: int | None, costs: dict | None = None, equity_charges: Any = None) -> dict:
+    """T-1120 (owner 23 Oct 23:10): the account FACTS of one entry card for sizing, never a recommendation (D-006, T-882):
+    what one lot (option) or one share (stock) costs, its loss at the stop, the Kite cash and how many lots / shares it
+    covers, the modelled charges and the worst case. Every missing fact is in ``unknown`` with its reason; ``text`` is
+    the one plain line the Desk shows. Nothing here suggests a size or gates anything.
+    ``equity_charges`` is the backtest's cash-equity formula (replay_lab.backtest.engine.equity_costs), passed in by the
+    caller that may import replay_lab (ideas/router.py), so a stock card uses the one equity charges formula."""
+    option = kind == "OPTION"
+    unit = "lot" if option else "share"
+    buy = side == "BUY"
+    unknown: dict[str, str] = {}
+    levels_ok = all(_num(v) is not None for v in (entry, stop, lot)) and lot and lot > 0 and entry > 0
+    cash = _num(budget.get("live_cash"))
+    if cash is None:
+        unknown["kite_cash"] = (budget.get("unavailable") or {}).get("live_cash") or "Kite live cash not read"
+    facts: dict[str, Any] = {"unit": unit, "lot_size": int(lot) if levels_ok else None, "entry": _num(entry),
+                             "one_lot_cost": None, "loss_at_stop_per_lot": None, "kite_cash": cash,
+                             "kite_cash_as_of": (budget.get("capital") or {}).get("live_cash_as_of"),
+                             "lots_cash_covers": None, "charges_per_lot": None, "worst_case_per_lot": None,
+                             "charges_basis": None, "information_only": True, "decides": DECIDES,
+                             "unknown": unknown}
+    if not levels_ok:
+        why = ("lot size missing from the contract" if option and _num(lot) is None
+               else "entry or stop missing from the card")
+        for k in ("one_lot_cost", "loss_at_stop_per_lot", "charges_per_lot", "worst_case_per_lot", "lots_cash_covers"):
+            unknown.setdefault(k, why)
+    else:
+        facts["one_lot_cost"] = _num(out.get("one_lot_notional")) or round(entry * lot, 2)
+        facts["loss_at_stop_per_lot"] = _num(out.get("loss_per_lot_at_stop")) or round(abs(entry - stop) * lot, 2)
+        if option:
+            facts["charges_per_lot"] = _num(out.get("costs_per_lot"))
+            facts["charges_basis"] = "round trip, entry to stop (config/costs.yaml)"
+            if facts["charges_per_lot"] is None:
+                unknown["charges_per_lot"] = (out.get("unavailable") or {}).get("costs") or "charges unknown"
+            if buy:
+                facts["worst_case_per_lot"] = _num(out.get("worst_case_per_lot"))
+                if facts["worst_case_per_lot"] is None:
+                    unknown["worst_case_per_lot"] = "buy charges unknown (config/costs.yaml)"
+            else:
+                unknown["worst_case_per_lot"] = "a short option has no premium ceiling"
+        else:
+            # a stock card: one share, charges on the intraday (MIS) basis of config/costs.yaml (equity_intraday)
+            block = (costs if costs is not None else load_costs()).get("equity_intraday")
+            if equity_charges is None:
+                unknown["charges_per_lot"] = "equity charges unknown (no cash-equity charges formula given)"
+            elif not isinstance(block, dict):
+                unknown["charges_per_lot"] = "equity charges unknown (config/costs.yaml has no equity_intraday block)"
+            else:
+                try:
+                    facts["charges_per_lot"] = equity_charges(entry, stop, 1, side, block)["statutory_and_broker"]
+                    facts["charges_basis"] = "round trip, entry to stop, intraday (MIS) basis (config/costs.yaml)"
+                    if buy:
+                        facts["worst_case_per_lot"] = round(
+                            entry + equity_charges(entry, 0.0, 1, "BUY", block)["statutory_and_broker"], 2)
+                except Exception as exc:  # noqa: BLE001 - an unknown charge is shown as unknown, never 0
+                    unknown["charges_per_lot"] = f"equity charges unknown ({type(exc).__name__})"
+            if not buy:
+                unknown["worst_case_per_lot"] = "a short stock has no price ceiling"
+            elif facts["worst_case_per_lot"] is None:
+                unknown.setdefault("worst_case_per_lot", "buy charges unknown (config/costs.yaml)")
+        if not buy:
+            unknown["lots_cash_covers"] = SHORT_MARGIN_UNKNOWN
+        elif cash is None:
+            unknown["lots_cash_covers"] = unknown["kite_cash"]
+        elif facts["worst_case_per_lot"] is None:
+            unknown["lots_cash_covers"] = "the cash needed per " + unit + " is unknown (buy charges)"
+        else:
+            facts["lots_cash_covers"] = int(cash // facts["worst_case_per_lot"])
+    plural = unit + "s"
+    if option:
+        cost_txt = (f"1 lot costs {_inr(facts['one_lot_cost'])} (premium {_inr(entry)} × lot size {int(lot)})"
+                    if facts["one_lot_cost"] is not None else f"1 lot costs unknown: {unknown['one_lot_cost']}")
+    else:
+        cost_txt = (f"1 share costs {_inr(facts['one_lot_cost'])}" if facts["one_lot_cost"] is not None
+                    else f"1 share costs unknown: {unknown['one_lot_cost']}")
+
+    def part(label: str, key: str, fmt) -> str:
+        return f"{label} {fmt(facts[key])}" if facts[key] is not None else f"{label} unknown: {unknown.get(key, 'not computed')}"
+
+    cover = (f"your Kite cash {_inr(cash)} covers {facts['lots_cash_covers']} {plural if facts['lots_cash_covers'] != 1 else unit}"
+             + ("" if option else " at full price")
+             if cash is not None and facts["lots_cash_covers"] is not None
+             else f"your Kite cash {_inr(cash)} covers unknown: {unknown.get('lots_cash_covers', 'not computed')}"
+             if cash is not None else f"your Kite cash unknown: {unknown['kite_cash']}")
+    facts["text"] = " · ".join([
+        cost_txt,
+        part("loss at stop", "loss_at_stop_per_lot", lambda v: f"{_inr(v)} per {unit}"),
+        cover,
+        part(f"charges per {unit}", "charges_per_lot", _inr),
+        part(f"worst case per {unit}", "worst_case_per_lot", _inr)])
+    return facts
+
+
 def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, daily: dict | None = None,
-                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None) -> dict:
+                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None,
+                equity_charges: Any = None) -> dict:
     """Additive, information-only `sizing` block for a pending entry card. Never raises: unknown inputs give
     UNAVAILABLE plus a reason. Option cards size in lots of the contract; equity cards in shares (lot size 1).
     T-927: ``costs`` (load_costs(), read once by a list annotation) saves the per-card costs.yaml parse."""
@@ -397,10 +566,11 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
     lot = _num(contract.get("lot_size")) if kind == "OPTION" else 1.0
     targets = [t for t in (subject.get("targets") or []) if _num(t) is not None]
     t_rate, n = _backtest_rate(backtest)
+    side = str(subject.get("side") or "BUY").upper()
     try:
         out = idea_sizing(budget, cfg, entry=_num(subject.get("entry")), stop=_num(subject.get("stop")),
                           lot_size=int(lot) if lot else None, kind=kind,
-                          side=str(subject.get("side") or "BUY").upper(), t1_rate=t_rate, n=n,
+                          side=side, t1_rate=t_rate, n=n,
                           targets=targets, daily=daily, rr_basis=rr_basis, spread=spread, costs=costs,
                           exchange=contract.get("exchange") if kind == "OPTION" else None,
                           symbol=(contract.get("tradingsymbol") or contract.get("underlying")) if kind == "OPTION"
@@ -410,9 +580,23 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
     except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox
         return {"label": LABEL, "enforced": False, "fit": "UNAVAILABLE", "lots_that_fit": None,
                 "notes": [f"sizing not computed ({type(exc).__name__})"], "information_only": True, "decides": DECIDES}
+    if kind == "OPTION":
+        # T-1544: the exchange freeze limit as a fact beside the lots the cash covers (never a gate)
+        fact = freeze_quantity_fact(contract.get("underlying") or contract.get("name"),
+                                    int(lot) if lot else None, out.get("lots_that_fit_by_cash"))
+        out["freeze_quantity"] = fact
+        if fact["above_limit"]:
+            out.setdefault("notes", []).append(fact["text"])
     if out.get("fit") == "UNAVAILABLE":
         out["reason"] = out.get("text") or (out["notes"][0] if out.get("notes") else "sizing not computed")
     out["unit"] = "lots" if kind == "OPTION" else "shares"
+    try:   # T-1120: the one plain facts line (never a size; information only)
+        out["entry_facts"] = entry_facts(out, budget, kind=kind, side=side, entry=_num(subject.get("entry")),
+                                         stop=_num(subject.get("stop")), lot=int(lot) if lot else None, costs=costs,
+                                         equity_charges=equity_charges)
+    except Exception as exc:  # noqa: BLE001 - a display block must never break the inbox
+        out["entry_facts"] = {"text": f"sizing facts unknown: not computed ({type(exc).__name__})",
+                              "unknown": {"facts": type(exc).__name__}, "information_only": True}
     out["information_only"] = True
     out["decides"] = DECIDES
     return out

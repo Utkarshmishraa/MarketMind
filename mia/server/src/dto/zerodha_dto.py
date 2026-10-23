@@ -56,7 +56,7 @@ class HoldingDTO(BaseModel):
     avgPrice: float
     ltp: float
     pnl: float
-    dayChangePct: float
+    dayChangePct: float | None = None   # T-1438: None = the broker sent no day change (never 0)
     sector: str
     exchange: str = ""
     instrumentToken: int | None = None
@@ -71,7 +71,7 @@ class MutualFundDTO(BaseModel):
     navPrice: float
     currentValue: float
     pnl: float
-    dayChangePct: float
+    dayChangePct: float | None = None   # review 23 Oct: None = no day change sent (never 0)
     category: str = "Unknown"   # Equity / Debt / Hybrid / etc.
     broker: str = "zerodha"
 

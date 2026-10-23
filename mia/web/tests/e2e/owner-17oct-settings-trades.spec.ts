@@ -125,9 +125,10 @@ test('Trades on a Saturday says market closed, never STALE', async ({page}) => {
   const sync = page.getByTestId('pt-status').getByText(/fills synced/);
   await expect(sync).toHaveText('market closed · fills synced 11:08', {timeout: 30_000});
   await expect(sync).toHaveAttribute('title', /Weekend: no NSE session today; next session Mon, 19 Oct/);
-  // T-1394 port: the open P&L tile is the KPI "Open now"; on a closed day its age says "close", never STALE
+  // T-1394 port: the open P&L tile is the KPI "Open now"; on a closed day its age says when it closed, never STALE
+  // (T-1445 wording: "Closed · HH:MM", the stamp of the last fills sync)
   await expect(page.locator('[data-kpi="open"]')).not.toContainText('STALE');
-  await expect(page.locator('[data-kpi="open"] .ui-kpi-age')).toHaveText('close');
+  await expect(page.locator('[data-kpi="open"] .ui-kpi-age')).toHaveText('Closed · 11:08');
   const t = await page.getByTestId('pt-page').innerText();
   expect(t).not.toMatch(/STALE|last 15:30/);
 });

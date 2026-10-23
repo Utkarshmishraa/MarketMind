@@ -17,6 +17,8 @@ from pathlib import Path
 
 import yaml
 
+from config_cache import load_yaml
+
 from orchestrator.numeric import finite_number as _num
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "guardrails.yaml"
@@ -32,7 +34,7 @@ FACT_KEYS = ("trades_today", "wins", "losses", "losses_in_a_row", "realised_net"
 def load(path: Path | None = None) -> dict:
     """guardrails.yaml; {"enabled": False, "error": ...} when unreadable (advisory: off is the safe reading)."""
     try:
-        data = yaml.safe_load(Path(path or CONFIG).read_text(encoding="utf-8")) or {}
+        data = load_yaml(path or CONFIG) or {}   # T-1515: parsed once per file content
         return data if isinstance(data, dict) else {"enabled": False, "error": "guardrails.yaml is not a mapping"}
     except (OSError, yaml.YAMLError) as exc:
         return {"enabled": False, "error": f"guardrails.yaml unreadable ({type(exc).__name__})"}

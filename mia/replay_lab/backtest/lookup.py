@@ -16,7 +16,7 @@ from typing import Any
 from replay_lab.backtest import MODELLED, REAL_OPTION, UNAVAILABLE, data_root, load_config
 
 LAYER_ORDER = (f"{REAL_OPTION}|minute", f"{MODELLED}|5minute", f"{MODELLED}|minute")
-FIELDS = ("n", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade_rupees", "worst_day_rupees",
+FIELDS = ("n", "still_open", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade_rupees", "worst_day_rupees",
           "max_drawdown_rupees", "avg_time_to_t1_minutes", "from", "to", "sessions", "baseline")
 EXPLAIN = {REAL_OPTION: "Real Kite option candles of live contracts (expired contracts have no Kite history, so "
                         "this covers only recent months).",

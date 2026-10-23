@@ -186,6 +186,8 @@
   const CSS = `
 .dai { flex: none; border-bottom: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); padding: 6px 12px; font-size: 13px; color: var(--dv-tx, #cdd5df); }
 .dai-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.dai-p { margin: 2px 0 4px; line-height: 18px; } .dai-h { font-weight: 600; } .dai-list { margin: 0 0 4px; padding-left: 18px; line-height: 18px; }
+.dai-text strong { font-weight: 600; color: var(--dv-tx, #e6edf3); }
 .dai-top b { font-size: 12px; font-weight: 600; letter-spacing: .05em; color: var(--dv-dim, #8f99a8); text-transform: uppercase; }
 .dai-top .dai-sp { flex: 1; }
 /* rehearsal 9 Oct: about 8 lines of the answer show (was 118 px, about 3 lines); still a FIXED height, so no layout shift */
@@ -207,21 +209,24 @@
 .dai-out, .dai-ask { max-width: 78ch; }
 .dai-out { font-size: 13.5px; line-height: 20px; }`;
 
+  // The AI routes' reader (both Desks): a non-2xx answer is {available: false, reason}; a hung request ends after TIMEOUT_MS
+  async function aiFetchJson(url, init) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
+    try {
+      const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, ...(init || {}), ...(ctl ? {signal: ctl.signal} : {})});
+      let body = null; try { body = await r.json(); } catch { /* not JSON */ }
+      if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
+      return body;
+    } catch (e) {
+      throw new Error(e && e.name === 'AbortError' ? 'AIAD took too long; try again' : 'Orchestrator not reachable');
+    } finally { if (t) clearTimeout(t); }
+  }
+
   function boot(win) {
     const doc = win.document;
     if (!doc || win.MIA_DESK_AI) return;
-    const fetchJson = async (url, init) => {
-      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-      const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
-      try {
-        const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, ...(init || {}), ...(ctl ? {signal: ctl.signal} : {})});
-        let body = null; try { body = await r.json(); } catch { /* not JSON */ }
-        if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
-        return body;
-      } catch (e) {
-        throw new Error(e && e.name === 'AbortError' ? 'AIAD took too long; try again' : 'Orchestrator not reachable');
-      } finally { if (t) clearTimeout(t); }
-    };
+    const fetchJson = aiFetchJson;
     // a sound-critical MOMENT: the urgent banner is flashing (a fresh CRITICAL event, alerts-fx.js) or the entry alarm is
     // ringing (trade-alarm.js). A held, already-seen CRITICAL line does not stop the assistant for the rest of the day.
     const isCritical = () => Boolean(doc.querySelector('#fx-banner.fx-flash:not([hidden]), .alarm-active'));
@@ -261,6 +266,18 @@
     const extras = [];           // ask / debrief answers for the open subject: {q, res}
     let extrasKey = null;
 
+    // T-1512: the model's text as simple, safe markdown (paragraphs, bold, lists) through the shared parser
+    // (/ui-core/fact-format.js markdownBlocks, as MIA_FACTS). Every piece is a text node: no HTML from the model is
+    // rendered. Without the parser the text stays one plain line with the markdown markers removed.
+    function aiText(text) {
+      const X = win.MIA_FACTS;
+      if (!X || typeof X.markdownBlocks !== 'function') return [doc.createTextNode(String(text).replace(/\*\*|__|^#+\s*/gm, ''))];
+      const parts = ps => ps.map(x => (x.bold ? el('strong', null, x.text) : doc.createTextNode(x.text)));
+      return X.markdownBlocks(text).map(bk => {
+        if (bk.type === 'ul' || bk.type === 'ol') { const list = el(bk.type, 'dai-list'); bk.items.forEach(it => { const li = el('li'); li.append(...parts(it)); list.appendChild(li); }); return list; }
+        const n = el('p', bk.type === 'h' ? 'dai-p dai-h' : 'dai-p'); n.append(...parts(bk.parts)); return n;
+      });
+    }
     function block(res, label) {
       const b = el('div', 'dai-block');
       if (label) b.appendChild(el('div', 'dai-q', label));
@@ -268,9 +285,9 @@
       if (res.status === 'loading') { b.appendChild(el('span', 'dai-note', 'Asking the AI assistant…')); return b; }
       if (res.status === 'unavailable') { b.appendChild(el('span', 'dai-unavail', `AI assistant unavailable: ${res.reason}`)); return b; }
       if (res.status === 'withheld') { b.appendChild(el('span', 'dai-unavail', res.reason)); return b; }
-      const p = el('div'); p.append(chip(), doc.createTextNode(res.text)); b.appendChild(p);
+      const p = el('div', 'dai-text'); p.append(chip(), ...aiText(res.text)); b.appendChild(p);
       // user 8 Oct: the model name is not printed (the chip says AI); where it ran stays visible, the full label is the tooltip
-      const where = String(res.provider || 'AIAD').replace(/^.*?via/i, 'via');
+      const where = String(res.provider || 'AIAD').replace(/^.*?\bvia\b/i, 'via');
       const meta = [`AI-written ${where}`]; if (res.dataQuality) meta.push(`data quality (computed): ${res.dataQuality}`);
       const m = el('div', 'dai-note', meta.join(' · ')); m.title = String(res.provider || ''); b.appendChild(m);
       return b;
@@ -360,5 +377,5 @@
     wait();
   }
 
-  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, boot, API, WITHHELD_VALIDATION};
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, aiFetchJson, boot, API, WITHHELD_VALIDATION};
 });

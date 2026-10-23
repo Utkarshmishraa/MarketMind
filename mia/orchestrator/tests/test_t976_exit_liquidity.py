@@ -95,7 +95,7 @@ def test_held_off_chain_contract_uses_cached_catalogue_token_for_websocket_quote
     contract = {"tradingsymbol": held["tradingsymbol"], **monitor._position_quote_contract(held, catalogue)}
     captured = []
 
-    async def fixture_fetch(contracts, client_factory=None, ws_factory=None):
+    async def fixture_fetch(contracts, client_factory=None, ws_factory=None, **_kw):   # T-1148: quiet=True on display
         captured.append(contracts)
         return {held["tradingsymbol"]: {"tradingsymbol": held["tradingsymbol"], "source": "KITE_WS_LIVE",
                                         "timestamp": "2026-10-19T05:00:00+00:00", "leg": {

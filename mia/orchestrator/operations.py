@@ -293,9 +293,12 @@ class Operations:
                                     args).fetchall()
             return [json.loads(row['payload']) for row in rows]
 
-    def summary(self):
+    def summary(self, flush: bool = True):
         # T-250 V7: no payload is decoded in Python; SQL filters and extracts only service/duration/status, and the
         # result is cached for OPERATIONS_SUMMARY_CACHE_SECONDS (default 10) so several open dashboards share one query.
+        # T-1466: flush=False (the system-status 5xx source) skips the queued-telemetry WRITE before the read: that write
+        # waits on the writer's lock and the SQLite write lock, which is what can outlast a 2 s status budget under
+        # market-hour load (the read itself takes ~15 ms on a full hour); its hour window misses at most one flush.
         try:
             ttl = float(os.getenv('OPERATIONS_SUMMARY_CACHE_SECONDS', '') or 10)
         except ValueError:
@@ -303,7 +306,8 @@ class Operations:
         cached = getattr(self, '_summary_cache', None)
         if cached and time.monotonic() - cached[0] < ttl:
             return cached[1]
-        self.writer.flush()
+        if flush:
+            self.writer.flush()
         with self.store.connect() as conn:
             rows = conn.execute("SELECT service, json_extract(payload,'$.data.duration_ms') AS duration_ms,"
                 " json_extract(payload,'$.data.status') AS status FROM operational_events"

@@ -166,23 +166,10 @@ def test_retention_archives_then_prunes_old_evidence_and_keeps_it_immutable(tmp_
     assert again['evidence']['pruned_rows'] == 0 and again['evidence']['archived_rows'] == 0
 
 
-def _verified_bundle(root, day):
-    """T-489: raw events are pruned only after the session bundles holding them verify; a minimal verifying one."""
-    import hashlib
-    folder = arch.bundle_folder(root, day)
-    folder.mkdir(parents=True)
-    (folder / 'ops_events.jsonl.gz').write_bytes(b'x')
-    (folder / 'manifest.json').write_text(json.dumps({
-        'operations_events': {'status': 'ok'},
-        'files': [{'path': 'ops_events.jsonl.gz', 'sha256': hashlib.sha256(b'x').hexdigest(), 'bytes': 1}]}))
-
-
 def test_retention_prunes_old_telemetry_in_the_observability_file(tmp_path):
     repo = Repository(tmp_path / 'orchestrator.sqlite3')
     ops = Operations(repo, {})
     old_at = datetime.now(timezone.utc) - timedelta(days=20)
-    for d in (old_at.date(), old_at.date() + timedelta(days=1)):
-        _verified_bundle(tmp_path / 'archive', d.isoformat())
     old = old_at.isoformat()
     for i in range(3):
         ops.accept(_event(i, ts=old))
@@ -347,19 +334,3 @@ def test_operations_http_readers_see_batched_rows_at_once(tmp_path):
         assert client.post('/api/operations/events', json=[_event(i) for i in range(5)]).json()['accepted'] == 5
         assert len(client.get('/api/operations/events').json()['items']) == 5
         assert client.get('/api/operations/summary').json()['request_metrics']['CLIENT']['sample_size'] == 5
-
-
-def test_scripts_find_the_side_files(tmp_path):
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
-    import session_transfer as st
-    trading = tmp_path / 'orchestrator.sqlite3'
-    trading.write_bytes(b'')
-    cfg = {'databases': {'orchestrator.sqlite3': trading}}
-    assert st.ops_db(cfg) == trading                      # before the first T-567 start
-    side = tmp_path / 'orchestrator-observability.sqlite3'
-    side.write_bytes(b'')
-    assert st.ops_db(cfg) == side
-    assert st.side_db(trading, 'evidence') == side_stores.side_path(trading, 'evidence')
-    assert set(st.SLIM_DATABASES) >= {'orchestrator-observability.sqlite3', 'orchestrator-evidence.sqlite3'}

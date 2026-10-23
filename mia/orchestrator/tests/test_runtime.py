@@ -502,25 +502,17 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(fyers["configured"], 1)
             self.assertEqual(fyers["status"], DataStatus.MISSING.value)
 
-    def test_cors_preflight_accepts_server_correlation_headers(self) -> None:
+    def test_no_origin_is_granted_cross_origin_reads(self) -> None:
+        # T-1599: browsers reach decisions only through the web app (same origin), so no CORS grant exists for anyone
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(make_settings(Path(directory) / "cors.sqlite3", insight=False))
             with TestClient(app) as client:
-                response = client.options(
-                    "/api/orchestrator/batch/daily",
-                    headers={
-                        "Origin": "http://localhost:3000",
-                        "Access-Control-Request-Method": "GET",
-                        "Access-Control-Request-Headers": "x-request-id,x-correlation-id,x-client-page,x-client-action",
-                    },
-                )
-                rejected = client.options(
-                    "/api/orchestrator/batch/daily",
-                    headers={"Origin": "http://evil.test", "Access-Control-Request-Method": "GET"},
-                )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["access-control-allow-origin"], "http://localhost:3000")
-        self.assertEqual(rejected.status_code, 400)
+                for origin in ("http://localhost:3000", "http://127.0.0.1:3000", "http://evil.test"):
+                    preflight = client.options(
+                        "/api/orchestrator/batch/daily",
+                        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+                    )
+                    self.assertNotIn("access-control-allow-origin", preflight.headers, origin)
 
     def test_orchestrator_options_reads_kite_chain_from_insight_data(self) -> None:
         requested = []
@@ -566,8 +558,7 @@ class ApiTests(unittest.TestCase):
                 dashboard_route = client.get("/dashboard")
                 dashboard_css = client.get("/dashboard.css")
                 dashboard_js = client.get("/dashboard.js")
-                documentation = client.get("/documentation/readme")
-                unknown_documentation = client.get("/documentation/unknown")
+                documentation = client.get("/documentation/readme")   # T-1575: no caller; removed with the web rewrite
                 status = client.get("/api/orchestrator/status")
                 decision = client.get("/api/orchestrator/decision")
                 history = client.get("/api/orchestrator/history")
@@ -583,9 +574,7 @@ class ApiTests(unittest.TestCase):
             self.assertIn("--bg:", dashboard_css.text)
             self.assertEqual(dashboard_js.status_code, 200)
             self.assertIn("REFRESH_INTERVAL", dashboard_js.text)
-            self.assertEqual(documentation.status_code, 200)
-            self.assertIn("Market", documentation.text)
-            self.assertEqual(unknown_documentation.status_code, 404)
+            self.assertEqual(documentation.status_code, 404)
             self.assertEqual(status.status_code, 200)
             self.assertEqual(decision.json()["decision"], "NO_TRADE")
             self.assertEqual(len(history.json()["items"]), 1)

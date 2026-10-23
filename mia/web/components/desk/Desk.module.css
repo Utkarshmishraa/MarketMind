@@ -1,0 +1,104 @@
+/* T-1574: the React Desk's own styles on the app tokens (app/ui-tokens.css); the page zones, cards, chips, buttons and fact
+   rows are the shared ui-core classes. Sizes come from tokens (--row-card, --f12 ...), never per-page literals. */
+.switchbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); font-size: var(--f12); color: var(--muted); }
+.lists { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; padding-right: 2px; }
+.lane { display: flex; flex-direction: column; gap: 4px; }
+.lanehead { display: flex; align-items: baseline; gap: var(--space); width: 100%; background: none; border: 0; padding: 2px 0; color: var(--text);
+  font: inherit; font-size: var(--f12); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; cursor: default; }
+button.lanehead { cursor: pointer; }
+.lanehead .count { color: var(--muted); font-weight: 400; }
+.lanesum, .laneempty, .lanebelow { margin: 0; font-size: var(--f12); color: var(--muted); }
+.laneempty[data-tone="bad"] { color: var(--crit); }
+.row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "g name metric" "g sub sub" "g lvl lvl" "g chips chips";
+  gap: 1px 6px; width: 100%; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
+.row[aria-selected="true"] { border-color: var(--focus); background: var(--panel2); }
+.row[data-dim="true"] { opacity: .65; }
+.row[data-pastsl="true"] { border-left: 3px solid var(--crit); }
+.row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.glyph { grid-area: g; width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; background: transparent; }
+.glyph[data-tier="critical"] { background: var(--crit); }
+.glyph[data-tier="action"] { background: var(--act); }
+.glyph[data-tier="info"] { background: var(--info); }
+.glyph[data-tier="acked"] { border: 1px solid var(--muted); }
+.rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: anywhere; }
+.rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
+.rsub { grid-area: sub; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--muted); }
+.rdist[data-tone="crit"] { color: var(--crit); }
+.rdist[data-tone="near"] { color: var(--act); }
+.rlvl { grid-area: lvl; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
+.rchips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dots { display: inline-flex; gap: 2px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot[data-tone="ok"], .dot[data-tone="up"] { background: var(--ok); }
+.dot[data-tone="act"] { background: var(--act); }
+.dot[data-tone="crit"], .dot[data-tone="down"] { background: var(--crit); }
+.more { align-self: flex-start; }
+
+.case { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; margin-bottom: var(--gap); background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); font-size: var(--f12); }
+.case[data-gone="true"] { opacity: .7; }
+.l1, .l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.l1 h2 { margin: 0; font-size: var(--f16); font-weight: 600; color: var(--text); }
+.side { font-weight: 600; }
+.side[data-side="BUY"], .side[data-side="CE"] { color: var(--up); }
+.side[data-side="SELL"], .side[data-side="PE"] { color: var(--down); }
+.levels { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
+.lvl { display: inline-flex; align-items: baseline; gap: 4px; }
+.lvlk { color: var(--muted); }
+.lvlv { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.lvls { color: var(--muted); }
+.note { margin: 0; color: var(--act); }
+.advisory { color: var(--muted); }
+.why { margin: 0; color: var(--muted); }
+.decision { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.pri { border-color: var(--focus); color: var(--text); }
+.neg { border-color: var(--crit); }
+.state { color: var(--muted); }
+.reason { display: flex; gap: 6px; width: 100%; }
+.reason input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; }
+.empty { margin: var(--gap); color: var(--muted); }
+
+.plainlist, .moneylist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.plainq { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 0 6px; align-items: baseline; }
+.plainq .dot { margin-top: 3px; }
+.plainqq { color: var(--muted); }
+.plaina { grid-column: 2; color: var(--text); }
+.money { display: flex; justify-content: space-between; gap: 8px; }
+.money[data-tone="crit"] .moneyv { color: var(--crit); }
+.money[data-tone="act"] .moneyv { color: var(--act); }
+.money[data-tone="up"] .moneyv, .money[data-tone="ok"] .moneyv { color: var(--ok); }
+.moneyk { color: var(--muted); }
+.moneyv { font-variant-numeric: tabular-nums; text-align: right; }
+.moneysub { color: var(--muted); }
+.label { margin: 4px 0 0; color: var(--muted); font-size: var(--f12); }
+.facts h4 { margin: 6px 0 2px; font-size: var(--f12); color: var(--muted); font-weight: 600; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.events li { display: grid; grid-template-columns: 3.2em 10px minmax(0, 1fr); gap: 6px; align-items: baseline; }
+.tm { color: var(--muted); font-variant-numeric: tabular-nums; }
+.scorerow { display: grid; grid-template-columns: minmax(0, 1fr) 80px auto; gap: 6px; align-items: center; }
+.scorebar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
+.scorebar i { display: block; height: 100%; background: var(--info); }
+.ai { white-space: pre-wrap; overflow-wrap: anywhere; }
+.aiask { display: flex; gap: 6px; margin-top: 6px; }
+.aiask input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; }
+.drawlist { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.notice { margin: 4px 0; }
+.review { display: flex; flex-direction: column; gap: var(--gap); }
+.review section h3 { margin: 0 0 4px; font-size: var(--f14); }
+/* T-1607: keys 1-7 flash a step card; the help sheet; the first-run tour (non-modal, never over the case header) */
+.root :global(article.ui-card[data-flash="true"]) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.root :global([data-tour-target="true"]) { outline: 2px dashed var(--focus); outline-offset: 2px; }
+.help h3 { margin: var(--space) 0 4px; font-size: var(--f12); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.keys, .gloss { display: grid; gap: 2px; margin: 0; font-size: var(--f12); }
+.keys > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: var(--space); }
+.keys dd, .gloss dd { margin: 0; }
+.gloss dt { font-weight: 600; margin-top: 4px; }
+.tour { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: min(360px, calc(100vw - 32px)); padding: 10px 12px; background: var(--panel2);
+  color: var(--text); border: 1px solid var(--focus); border-radius: var(--radius); font-size: var(--f12); box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
+.tour p { margin: 6px 0; }
+.touracts { display: flex; gap: var(--space); }
+/* T-937 / T-1607: the phone boot hold: the Desk is laid out hidden under its mask until every load-time source answered */
+.root { position: relative; }
+.root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }

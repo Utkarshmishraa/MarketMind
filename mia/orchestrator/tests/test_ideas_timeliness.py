@@ -11,6 +11,7 @@ from datetime import timedelta, timezone
 
 import pytest
 
+from orchestrator import clock as clk
 from orchestrator.ideas.service import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
@@ -63,17 +64,29 @@ def test_the_next_pass_asks_only_for_bars_after_the_last_cached_one(tmp_path, mo
     assert later and all(r[2] >= at_ist(SESSION, "10:58") for r in later)   # not from 09:15 again
 
 
+class SteppingClock(clk.ManualClock):
+    """T-1541: a fixed clock that moves only by the waits the code under test asks for (a limiter sleep advances it by
+    exactly that much), so grant spacing is decided by the limiter alone and never by gate load."""
+
+    async def sleep(self, seconds: float) -> None:
+        self.advance(max(0.0, seconds))
+        await asyncio.sleep(0)
+
+
 def test_the_limiter_stays_authoritative_under_concurrency(tmp_path, monkeypatch):
     service, kite, _ = build_service(tmp_path, symbols=60, watch=10, scale=100.0, monkeypatch=monkeypatch)
     tuned(service, concurrency=6, quote_screen=False)
     grants = record_grants(service.limiter)
-    asyncio.run(service.fast_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
+    pass_at = at_ist(SESSION, "11:00").astimezone(UTC)
+    with clk.use(SteppingClock(pass_at)):
+        asyncio.run(service.fast_pass(pass_at))
     assert kite.count > 20 and kite.peak_in_flight > 1          # round trips really overlap
     assert kite.peak_in_flight <= 6                              # bounded
     assert len(grants) >= kite.count                             # every Kite request went through the limiter
     # T-994: spacing is measured where the limiter grants, not where the fake Kite stamps the request: under gate
     # load one granted task can resume late, shrinking the stamp gap to the next (0.4475 / 0.4307 seen) although the
-    # limiter released them a full interval apart
+    # limiter released them a full interval apart. T-1541: the grants are read on the injected clock (above), not the
+    # wall clock, so a paused process can no longer move them.
     gaps = [(b - a) * kite.scale for a, b in zip(grants, grants[1:])]
     assert min(gaps) >= 0.5 - 1e-6                               # never faster than 2 requests / second
 
@@ -94,11 +107,11 @@ def record_grants(limiter):
 
 def test_grant_spacing_holds_even_when_a_granted_request_resumes_late():
     # the old measure (stamp gaps at Kite) failed this although the limiter was right
-    import time
     from orchestrator.ideas.service import RateLimiter
     limiter = RateLimiter(200.0)                                 # 5 ms interval
     grants = record_grants(limiter)
     kite_stamps = []
+    clock = SteppingClock(at_ist(SESSION, "11:00"))
 
     async def run():
         second_sent = asyncio.Event()
@@ -107,11 +120,12 @@ def test_grant_spacing_holds_even_when_a_granted_request_resumes_late():
             await limiter.wait()
             if i == 0:
                 await second_sent.wait()                         # the first granted task resumes late: after the next
-            kite_stamps.append(time.monotonic())
+            kite_stamps.append(clock.monotonic())
             if i == 1:
                 second_sent.set()
         await asyncio.gather(*(request(i) for i in range(4)))
-    asyncio.run(run())
+    with clk.use(clock):
+        asyncio.run(run())
     stamps = sorted(kite_stamps)
     assert min(b - a for a, b in zip(stamps, stamps[1:])) < 0.005 / 2   # a stamp gap shrinks...
     assert min(b - a for a, b in zip(grants, grants[1:])) >= 0.005 - 1e-6   # ...the grants never do

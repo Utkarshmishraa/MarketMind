@@ -129,6 +129,27 @@ def embargoed_split(sessions: Sequence[Any], holdout_fraction: float | None = No
     return result
 
 
+def horizon_embargo(rows: Iterable[dict], validation: dict | None = None) -> int:
+    """T-1581: the gap a set of labelled trades needs: at least the configured gap (:func:`embargo_sessions`) and at
+    least the longest labelling horizon among ``rows`` (``horizon_sessions``, entry session = 1). A positional stock
+    idea held 10 sessions must not be scored in development on bars that are holdout (Lopez de Prado 2018, ch. 7)."""
+    base = embargo_sessions(validation)
+    return max([base] + [int(r.get("horizon_sessions") or 0) for r in rows])
+
+
+def widen_embargo(split_result: dict[str, Any], embargo: int) -> dict[str, Any]:
+    """T-1581: the global calendar split (one for every layer, F9-3) with a gap of at least ``embargo`` sessions before
+    the holdout. Development never changes, so no layer's development becomes another layer's holdout; the first
+    holdout sessions move into the gap instead (they stay unscored). A split whose gap is already that long is
+    returned unchanged."""
+    embargo = max(0, int(embargo))
+    gap, hold = list(split_result.get("embargo") or []), list(split_result.get("holdout") or [])
+    if embargo <= int(split_result.get("embargo_sessions") or 0) or not hold:
+        return split_result
+    move = max(0, embargo - len(gap))
+    return {**split_result, "embargo": gap + hold[:move], "holdout": hold[move:], "embargo_sessions": embargo}
+
+
 def walk_forward(sessions: Sequence[Any], min_train: int, step: int = 1,
                  holdout_fraction: float | None = None, exclude_holdout: bool = True,
                  calibration: Iterable[Any] | None = None, embargo: int | None = None) -> list[tuple[list, list]]:

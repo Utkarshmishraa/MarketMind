@@ -121,6 +121,22 @@ def test_a_pinned_token_missing_from_the_socket_is_a_warning(tmp_path, caplog):
     assert len(lines) == 1 and lines[0].log_fields == {"missing": 1, "tokens": [NIFTY]}
 
 
+def test_review_watch_view_reports_which_tokens_the_socket_still_holds(tmp_path):
+    """Review 23 Oct: the Tracker keeps an old tick as "no trade since" only for a token the socket confirms it holds."""
+    class Holey(WatchTicker):
+        def subscribed(self):
+            return {11, 22, 77}
+
+    c, _, _ = make(tmp_path, port=Holey())
+    c._state = "connected"
+    assert c.watch_view([11, NIFTY])["subscribed"] == [11]               # NIFTY's subscription is gone
+    c._state = "reconnecting"
+    assert c.watch_view([11])["subscribed"] is None                      # not connected: cannot say
+    plain, _, _ = make(tmp_path / "b", port=WatchTicker())
+    plain._state = "connected"
+    assert plain.watch_view([11])["subscribed"] is None                  # port cannot report its subscriptions
+
+
 def test_ticks_endpoints_accept_the_chart_tier():
     from signal_engine.service import create_app
 

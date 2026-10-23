@@ -26,7 +26,8 @@ TOKEN_VALUE = "SECRET-ACCESS-TOKEN-123"
 
 
 def make_cfg(**ws):
-    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_tries=50, watch_max=1000)
+    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_tries=50, watch_max=1000,
+             symbol_live_after_s=180.0)
     w.update(ws)
     return SimpleNamespace(ws=SimpleNamespace(**w))
 
@@ -38,6 +39,7 @@ def make(tmp_path, port=None, cfg=None, universe=None, **kw):
     port = port or FakeTicker()
     kw.setdefault("credentials", lambda: ("key", TOKEN_VALUE))
     kw.setdefault("in_session", lambda now: True)
+    kw.setdefault("tape_open", lambda epoch: True)        # T-1606: tests run on any day; the gate has its own tests
     kw.setdefault("poll_s", 0.01)
     kw.setdefault("session_retry_s", 0.1)
     kw.setdefault("backoff_max_s", 0.2)

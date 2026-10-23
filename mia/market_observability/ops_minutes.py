@@ -14,7 +14,7 @@ from a partial day.
 
 minute_stats() answers any range from both sides (folded minutes + the raw rows still present), so a total does not
 change when a day is pruned. Percentiles cannot be rebuilt from these sums; they stay a raw-window (last 14 days)
-figure and in the verified daily ops-events archive files. Pure standard library (also used by scripts/mm_logs.py).
+figure and in the verified daily ops-events archive files. Pure standard library.
 """
 from __future__ import annotations
 

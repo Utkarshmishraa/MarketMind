@@ -68,9 +68,9 @@ def test_units_to_lots_conversion_lot_65():
 
 
 def test_100_lots_in_units_passes_the_100_lot_minimum_and_50_lots_fails():
-    ok = _lots_blocks(6500, 32500, 65)       # 100 lots volume, 500 lots OI: exactly the minimums
+    ok = _lots_blocks(6500, 16250, 65)       # 100 lots volume, 250 lots OI: exactly the minimums (OI 250, owner 24 Oct)
     assert "INSUFFICIENT_OPTION_VOLUME" not in ok and "INSUFFICIENT_OPTION_OI" not in ok
-    low = _lots_blocks(3250, 16250, 65)      # 50 lots, 250 lots
+    low = _lots_blocks(3250, 8125, 65)       # 50 lots, 125 lots
     assert "INSUFFICIENT_OPTION_VOLUME" in low and "INSUFFICIENT_OPTION_OI" in low
 
 
@@ -83,5 +83,5 @@ def test_risk_yaml_lot_limits_unchanged_and_nifty_weekly_is_disabled_by_default(
     from orchestrator.ideas.risk_gate import load_config
     cfg, _ = load_config()
     oq = cfg["option_quality"]
-    assert oq["min_option_volume"] == 100 and oq["min_option_oi"] == 500
+    assert oq["min_option_volume"] == 100 and oq["min_option_oi"] == 250
     assert oq["nifty_weekly"] == {"enabled": False, "min_volume_lots": 1000, "min_oi_lots": 5000, "max_spread_pct": 1.0}

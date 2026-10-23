@@ -62,7 +62,7 @@ for (const [w, h, bp] of sizes) {
       expect(k.cut, `${k.id} value and change are not cut off`).toBe(false);
     }
     const byId = Object.fromEntries(facts.kpis.map(k => [k.id, k]));
-    expect(byId.open.age, 'a live number has an age').toBe('13 s');
+    expect(byId.open.age, 'T-1445: a fresh number shows no ticking age (was "13 s"); stale ones say so below').toBe('');
     expect(byId.gap.ageState).toBe('stale');
     expect(byId.gap.age, 'over the stale limit the age says STALE').toMatch(/^STALE /);
     expect(byId.charges.value).toBe('Not available');
@@ -86,7 +86,7 @@ test('T-1398 card states: stale greys and says STALE, not available says why wit
   await open(page, 1366, 768);
   const mkt = page.locator('[data-card="mkt"]');
   await expect(mkt).toHaveAttribute('data-state', 'stale');
-  await expect(mkt.locator('.ui-age')).toHaveText(/^STALE 6 min$/);
+  await expect(mkt.locator('.ui-age')).toHaveText(/^STALE · 6 min$/);   // T-1445: coarse words, no seconds
   const na = page.locator('[data-card="tracker"]');
   await expect(na).toHaveAttribute('data-state', 'na');
   await expect(na).toContainText('Not available: Tracker not read since 12:01 · last good 12:01');
@@ -100,7 +100,7 @@ test('T-1398 drawer: a KPI, a card title and More open it; Esc and Close close i
   await kpi.click();
   await expect(drawer).toHaveAttribute('data-open', 'true');
   await expect(drawer.locator('.ui-drawer-title')).toHaveText('Open trades');
-  await expect(drawer).toContainText('Source: fixture positions items');
+  await expect(drawer.locator('[data-fact="source"] dd')).toHaveText('Fixture positions items');   // T-1512: a fact row
   await expect(drawer.locator('[data-drawer-close]')).toBeFocused();
   // the drawer sits over the content, never over the shell header or rail, and takes drawerPct of the page area
   const [db, pb] = await Promise.all([drawer.boundingBox(), page.locator('.ui-page').boundingBox()]);

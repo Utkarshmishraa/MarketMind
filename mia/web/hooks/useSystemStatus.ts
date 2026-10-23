@@ -3,7 +3,8 @@
 // A body without schema mm.system_status.v1 is an error, so the page says "status unavailable", never green.
 import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson, POLL_DEFAULTS, QUERY_KEYS} from './query-core';
+import {getJson} from '@/lib/get-json';
+import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
 export type SourceStatus = 'OK' | 'WARN' | 'FAULT' | 'UNAVAILABLE';
 
@@ -42,7 +43,7 @@ export const SYSTEM_STATUS_SCHEMA = 'mm.system_status.v1';
 export const SYSTEM_STATUS_POLL_MS = 15_000;
 
 export async function fetchSystemStatus(): Promise<SystemStatus> {
-  const body = await getJson<SystemStatus>(`${orchestratorBaseUrl()}/api/system/status`);
+  const body = await getJson<SystemStatus>(`${orchestratorBaseUrl()}/api/system/status`, {maxAgeMs: SYSTEM_STATUS_POLL_MS * 0.8});
   if (!body || body.schema !== SYSTEM_STATUS_SCHEMA) throw new Error('System status answered an unknown schema');
   return body;
 }

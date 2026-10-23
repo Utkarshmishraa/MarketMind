@@ -44,29 +44,32 @@ test('newIdeaIds never chimes a BLOCK row without the server flag, nor a NO_QUOT
   assert.deepEqual(FX.newIdeaIds([noQuote], state), [], 'NO_QUOTE stays deferred, flag or not');
 });
 
-test('a hard-to-exit card sits only in the folded footer with the HARD TO EXIT chip, no sound, and still needs a written reason', () => {
+test('a hard-to-exit card sits in Take with care (never folded) with the HARD TO EXIT chip, no sound, and needs a written reason (T-1580)', () => {
   const d = M.buildDesk({...src({items: [card('OK3')], hard_to_exit: [thin('H3')]}), soundNote: () => 'top-ranked'}, {now: NOW});
   const row = d.byKey.get('q:H3');
   assert.equal(row.lane, 'hardexit');
   assert.deepEqual(row.chip, {text: 'HARD TO EXIT', tone: 'act'});
   assert.equal(row.approval.mode, 'override');
-  assert.match(row.approval.reason, /Hard to exit: volume 2 lots below minimum 100.*written reason \(at least 10 characters/);
+  assert.match(row.approval.reason, /^Approve needs a reason: hard to exit \(/);
+  assert.match(row.approval.reason, /Hard to exit: volume 2 lots below minimum 100.*Write at least 10 characters/);
   assert.equal(row.hardToExit, thinLine);
   assert.equal(row.soundNote, 'hard to exit: skipped, no sound');
   assert.equal(d.byKey.get('q:OK3').lane, 'approve');
   const lane = id => d.lanes.find(l => l.id === id);
-  assert.equal(lane('hardexit').total, 1);
-  assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'not in Decide now');
+  assert.deepEqual(lane('care').rows.map(r => r.key), ['q:H3']);
+  assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'not in Ready to take');
   assert.equal(lane('decide').toDecide, 1, 'not in the to-decide count');
-  assert.match(lane('hardexit').title, /^Hard to exit · skipped · newest 10:54$/);
+  assert.equal(lane('care').title, 'Take with care');
+  assert.ok(!M.FOLDABLE_LANES.includes('care'), 'Take with care never folds');
   assert.equal(M.dayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('Done today, Hard to exit and Held by backtest are the folded footer; Decide now and Waiting for entry never fold (T-1401)', () => {
-  assert.deepEqual([...M.FOLDABLE_LANES], ['done', 'hardexit', 'held']);
-  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done', 'hardexit', 'held']);
-  assert.deepEqual(M.LANES.map(l => l.id), ['active', 'decide', 'entry', 'done', 'hardexit', 'held']);
-  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done', 'hardexit', 'held']);
+test('T-1580 lanes: Ready to take, Take with care right below it (never folded), Waiting for entry price, Watch only, folded Finished', () => {
+  assert.deepEqual([...M.FOLDABLE_LANES], ['done']);
+  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
+  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'], ['care', 'Take with care'],
+    ['entry', 'Waiting for entry price'], ['watch', 'Watch only'], ['done', 'Finished']]);
+  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
 });
 
 test('a skipped hard-to-exit card counts as failed a gate, never as alerted', () => {

@@ -44,9 +44,13 @@
   });
   // T-250 V1: the SSE stream above delivers new decisions. Polling is only recovery after a disconnect or reload:
   // one cheap request for entry alerts newer than the last id seen, at the server-advised interval (default 30 s).
-  let lastId=null,pollSeconds=30;
+  // T-586 follow-up: once at load (the reload), then only while the shared stream is down and the tab is visible.
+  let lastId=null,pollSeconds=30,loaded=false;
+  const streamOk=()=>Boolean(window.MIA_DESK_POLL?.pushHealthy?.());
   async function poll(){
-    if(busy)return;busy=true;
+    if(busy)return;
+    if(loaded&&(document.hidden||streamOk())){setTimeout(poll,pollSeconds*1000);return;}
+    loaded=true;busy=true;
     try{
       const response=await fetch('/api/orchestrator/history/latest?limit=50'+(lastId?'&after='+encodeURIComponent(lastId):''));
       if(response.ok){const body=await response.json();if(body.latest_id)lastId=body.latest_id;

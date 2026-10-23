@@ -9,7 +9,7 @@ Baseline: 12 October 2026, source tree used for the Docker MVC work cycle. The r
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 15 | — | web client views (T-1398: + /ui-fixture, the one-layout component check page on FIXTURE data; T-1403: + /news, - /ai and /ai/news, now redirects) |
-| Web Next.js API | 0 pages | 13 across 9 route modules | Same-origin controllers; Server, Orchestrator, Tracker, or Insight Data owns the use case |
+| Web Next.js API | 0 pages | 12 across 9 route modules | Same-origin controllers; Server, Orchestrator, Tracker, or Insight Data owns the use case |
 | Server FastAPI | — | 130 declarations | Server |
 | Orchestrator FastAPI | — | 152 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 26 declarations | Tracker |
@@ -42,4 +42,4 @@ The Python count is the current explicit `@app.<method>` / `@router.<method>` ro
 
 ## Completion tracking
 
-The migration remains incomplete: waves 3–6 are still open, including the other web pages, the remaining Next.js API modules and all four Python service route inventories. The migration is complete only when all 15 pages and all 356 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.
+The migration remains incomplete: waves 3–6 are still open, including the other web pages, the remaining Next.js API modules and all four Python service route inventories. The migration is complete only when all 15 pages and all 357 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.

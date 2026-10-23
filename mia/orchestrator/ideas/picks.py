@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import yaml
 
+from config_cache import load_yaml
 from orchestrator.ideas import ban_gate
 from orchestrator.ideas.series import IST
 from orchestrator import clock as clk
@@ -116,9 +117,9 @@ def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
     """picks.yaml resolved against risk.yaml (min R:R, last entry) and ideas.yaml (entry buffer, max gap, flash stop ATR).
     Raises PicksConfigError when anything needed is missing: the board then reports the reason and shows nothing."""
     try:
-        raw = yaml.safe_load(Path(picks_path or PICKS_CONFIG).read_text(encoding="utf-8")) or {}
-        risk = yaml.safe_load(Path(risk_path or RISK_CONFIG).read_text(encoding="utf-8")) or {}
-        ideas = yaml.safe_load(Path(ideas_path or IDEAS_CONFIG).read_text(encoding="utf-8")) or {}
+        raw = load_yaml(picks_path or PICKS_CONFIG) or {}   # T-1515: each parsed once per file content
+        risk = load_yaml(risk_path or RISK_CONFIG) or {}
+        ideas = load_yaml(ideas_path or IDEAS_CONFIG) or {}
         board, tracking, selection = raw["board"], raw["tracking"], raw["selection"]
         entry = risk.get("entry") or {}
         equity = ideas["equity"]

@@ -22,6 +22,8 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from config_cache import load_yaml
+
 import market_rates
 import market_schedule
 import option_charges
@@ -37,7 +39,7 @@ MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock
 # ── configuration ────────────────────────────────────────────────────────────
 def _yaml(name: str) -> dict:
     try:
-        data = yaml.safe_load((CONFIG_DIR / name).read_text(encoding="utf-8")) or {}
+        data = load_yaml(CONFIG_DIR / name) or {}   # T-1515: parsed once per file content
     except (OSError, yaml.YAMLError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -73,7 +75,7 @@ def holidays() -> set[str]:
 def load_events(path: Path | None = None) -> list[dict]:
     """config/event_calendar.yaml entries that are well formed; anything malformed is skipped, never invented."""
     try:
-        data = yaml.safe_load((path or CONFIG_DIR / "event_calendar.yaml").read_text(encoding="utf-8")) or {}
+        data = load_yaml(path or CONFIG_DIR / "event_calendar.yaml") or {}   # T-1515: parsed once per file content
     except (OSError, yaml.YAMLError):
         return []
     out = []

@@ -1,11 +1,9 @@
-import { serverBackend } from '@/lib/server-backends.js';
+import { serverBackend } from '@/lib/front-door.cjs';
 import { NextResponse } from 'next/server';
 
-// T-192: same-origin relay to MIA's Insight data service (:8004) data-source selector (T-150 phase 1).
-// Only `/api/sources` is exposed here; the browser never addresses :8004 or a broker. POSTs are already refused
-// for cross-site browsers by middleware.js (T-214). The selection is persisted by the service, not the browser.
-const DATA_TYPE = /^[a-z_]{1,40}$/;
-const PROVIDER = /^[A-Z_]{1,40}$/;
+// T-192: same-origin read of MIA's Insight data service (:8004) data-source list (the status bar's data source).
+// Only GET `/api/sources` is exposed here; the browser never addresses :8004 or a broker. T-1575: the POST (switch a
+// source) had no caller since T-1198 retired the selector and is removed; T-1166 retires the rest.
 
 function insightDataUrl(env = process.env) {
   return serverBackend('insightData', env);
@@ -34,17 +32,4 @@ async function relay(init) {
 
 export async function GET() {
   return relay({ method: 'GET' });
-}
-
-export async function POST(request) {
-  const body = await request.json().catch(() => null);
-  const dataType = body?.data_type, provider = body?.provider;
-  if (typeof dataType !== 'string' || !DATA_TYPE.test(dataType) || typeof provider !== 'string' || !PROVIDER.test(provider)) {
-    return NextResponse.json({ detail: 'Body must be {data_type, provider}' }, { status: 400 });
-  }
-  return relay({
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data_type: dataType, provider }),
-  });
 }
