@@ -121,7 +121,8 @@ function Get-MmVolumeTool {
         $tar = Join-Path $dir 'tool.tar'
         & git -C $RepoRoot archive --format=tar "--output=$tar" $sha -- deploy/docker/volume_copy.py 2>$null
         $archived = $LASTEXITCODE -eq 0
-        if ($archived) { & tar.exe -xf $tar -C $dir; $archived = $LASTEXITCODE -eq 0 }
+        # T-1443: the Windows tar by full path; from Git Bash a bare tar.exe is GNU tar, which reads "D:" as a host
+        if ($archived) { & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $tar -C $dir; $archived = $LASTEXITCODE -eq 0 }
         Remove-Item -LiteralPath $tar -ErrorAction SilentlyContinue   # only this function's own archive
         $extracted = Join-Path $dir 'deploy\docker\volume_copy.py'
         if (-not $archived -or -not (Test-Path -LiteralPath $extracted)) {

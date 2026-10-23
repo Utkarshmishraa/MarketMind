@@ -126,7 +126,8 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         $archivePaths = @($spec | Where-Object { -not $_.StartsWith('re:') }) + $runtimeDocs
         & git -C $repoRoot archive --format=tar "--output=$archivePath" $sha -- $archivePaths
         if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
-        & tar.exe -xf $archivePath -C $contextRoot
+        # T-1443: the Windows tar by full path; from Git Bash a bare tar.exe is GNU tar, which reads "D:" as a host
+        & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $archivePath -C $contextRoot
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $miaContext)) {
             throw 'Could not unpack the committed MIA build context'
         }
