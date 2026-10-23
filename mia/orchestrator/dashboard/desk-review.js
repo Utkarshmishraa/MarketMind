@@ -30,7 +30,7 @@
     {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
     {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
     {id: 'markets', title: 'Markets (watch)', blurb: 'Manual watch charts for an index, a stock or a listed contract. Watching is never approval.'},
-    {id: 'diagnostics', title: 'Diagnostics', blurb: 'Signal engine, the decision engine\'s evidence cards and the decision audit trail.'},
+    {id: 'diagnostics', title: 'Diagnostics', blurb: 'Signal engine and the decision audit trail (the NIFTY engine\'s recorded cycles). The NIFTY context itself is the NIFTY side card.'},
     {id: 'operations', title: 'Operations', blurb: 'Release readiness, service health, after-close batches and service performance.'},
     {id: 'map', title: 'Where things moved', blurb: 'Every part of the old layout and its place in desk v2.'},
   ]);
@@ -608,8 +608,161 @@
     return {blocks: [{t: 'table', headers: ['Old layout', 'Desk v2', 'How'], rows: MAP.map(([old, where, how]) => [old, where === 'desk' || where === 'shell' ? mapTitle(where) : {open: where, text: mapTitle(where)}, how])},
       {t: 'note', text: 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'}]};
   }
+  // ── T-1607: TEST runs (GET /test-mode, POST /replay/ideas, GET /replay/ideas/report), one view for both Desks ─────────
+  const TEST_RUN_TITLE = 'Replays the recorded sessions (TEST data, never forwarded, never approvable), then shows them on the desk';
+  const TEST_RUN_TEXT = Object.freeze({running: 'Running the replay…', done: 'Replay finished: TEST data only, never forwarded. Press "Show TEST data on the desk".',
+    failed: m => `Replay failed: ${m}`});
+  /** t = the /test-mode body (or null) -> {blocks, run: {disabled, title}, show: {disabled, title}, sessions}. */
+  function testRunsView(t, readOnly) {
+    const gate = F.testGate(t);
+    const sessions = (t && t.replay && t.replay.default_sessions) || [];
+    const run = {disabled: Boolean(readOnly || !(t && t.enabled) || !(t && t.active)),
+      title: readOnly ? 'Read-only here: run it on the desk PC' : !(t && t.enabled) ? 'Test mode is disabled on this machine'
+        : !(t && t.active) ? (gate.reason || 'Test mode is not active') : TEST_RUN_TITLE};
+    return {blocks: [{t: 'kv', rows: [{k: 'Test mode', v: t ? `${t.enabled ? 'enabled' : 'disabled'}${t.active ? ' · active' : ''} · ${t.label || ''}` : 'UNAVAILABLE (/test-mode not loaded)'},
+      {k: 'Sessions', v: sessions.join(', ') || '—'}]}],
+      run, show: {disabled: !gate.available, title: gate.available ? '' : gate.reason}, sessions};   // 8 Oct: TEST data never on the desk in session
+  }
+  /** d = the report body | {missing: true} (404) | {error} -> blocks. */
+  function testReportView(d) {
+    if (!d) return [];
+    if (d.missing) return [{t: 'empty', text: 'No replay report yet. Run the test replay.'}];
+    if (d.error) return [{t: 'empty', text: `Replay report unavailable (${d.error}).`}];
+    const v = d.validation || {};
+    const fmt = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ') || '—';
+    const total = Object.values(d.new_ideas_per_session || {}).reduce((x, y) => x + y, 0);
+    const ref = d.reference_comparison || [];
+    return [{t: 'h3', text: 'Last replay report (TEST DATA)'}, {t: 'kv', rows: [{k: 'Sessions', v: (d.sessions || []).join(', ')}, {k: 'Stocks with data', v: String(d.symbols_with_data ?? '—')},
+      {k: 'Ideas', v: String(total)}, {k: 'Reference alerts reproduced', v: `${ref.filter(x => x.reproduced).length} / ${ref.length}`},
+      {k: 'Missed triggers', v: String((v.missed_triggers || []).length)}, {k: 'New ideas per session', v: fmt(d.new_ideas_per_session)}, {k: 'Outcomes', v: fmt(d.outcomes)},
+      {k: 'Point-in-time problems · duplicates', v: `${(v.point_in_time_and_ordering_problems || []).length} · ${(v.duplicate_ideas || []).length}`}]}];
+  }
+
+  // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
+  const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
+  const REPLAY_TEXT = Object.freeze({
+    start: 'Pick a session date and press "Load session from Kite". The chart opens then (on demand); nothing loads by itself.',
+    loading: 'Fetching session from Kite…', noTimeline: 'Replay response is missing its timeline',
+    empty: s => `${s} · No closed session candles. Select an earlier session.`,
+    emptyBox: s => `No closed session candles for ${s}. Pick an earlier session date.`,
+    fail: m => `Kite replay unavailable: ${m}`,
+    failBox: m => `No replay chart: the historical candles come from Kite and Kite is not available (${m}). Log in from MIA Settings → Connect Zerodha, then press Load. Recorded sessions can still be reviewed under Triggered → Replay.`,
+  });
+  /** The weekday before `nowMs` (UTC date), the session the Day replay offers first (YYYY-MM-DD). */
+  function replayDefaultDate(nowMs) {
+    const d = new Date(nowMs - 86400000);
+    while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+  }
+  /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from the 09:15 IST open. */
+  function replayBars(timeline, pos, minutes) {
+    const rows = (timeline || []).slice(0, Number(pos) + 1), groups = new Map();
+    for (const row of rows) {
+      const c = row.candle, ts = Date.parse(c.open_time) / 1000;
+      const day = Math.floor((ts + 19800) / 86400) * 86400 - 19800, origin = day + 9 * 3600 + 15 * 60;   // NSE opens at 03:45 UTC
+      const key = origin + Math.floor((ts - origin) / (minutes * 60)) * minutes * 60;
+      const item = groups.get(key);
+      if (item) { item.high = Math.max(item.high, c.high); item.low = Math.min(item.low, c.low); item.close = c.close; }
+      else groups.set(key, {time: key, open: c.open, high: c.high, low: c.low, close: c.close});
+    }
+    return [...groups.values()].sort((a, b) => a.time - b.time);
+  }
+  /** The detail lines under the chart for the timeline row at the replay time. */
+  function replayDetail(row) {
+    if (!row) return '';
+    const bc = row.broader_context || {};
+    return `${F.hhmm(row.timestamp)} IST · NIFTY ${row.spot}\n5m ${row.regime} · 15m ${(bc['15m'] && bc['15m'].trend) || 'unavailable'} · 1h ${(bc['60m'] && bc['60m'].trend) || 'unavailable'}\nRecorded: ${(row.recorded_decisions || []).map(d => d.decision).join(', ') || 'none'} · eligibility ${row.trade_eligibility}\nMissing evidence: ${(row.blocks || []).join(', ')}\nHigher timeframe candles are reconstructed through the selected replay time; the last may be partial. Decisions remain based on closed original candles.`;
+  }
+  const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
+
+  // ── T-1607: Operations (release readiness, service health, after-close batches, service performance) ──────────────────
+  // One view for both Desks; the old Desk copied hidden panels (release-ui.js, dashboard.js health bar, operations.js).
+  const SERVICE_NAMES = Object.freeze([['orchestrator', 'Orchestrator'], ['server', 'MarketMind server'], ['insight', 'Insight'], ['tracker', 'Tracker']]);
+  function releaseView(d) {
+    if (!d || typeof d !== 'object' || !Array.isArray(d.gates)) {
+      return [{t: 'h3', text: 'Session testing & alert release'}, {t: 'note', text: 'Observation status: UNVERIFIED — readiness could not be refreshed.'}, {t: 'empty', text: 'Release status unavailable'}];
+    }
+    return [{t: 'h3', text: 'Session testing & alert release'},
+      {t: 'note', text: `${d.mode} observation: ${(d.observation && d.observation.status) || 'UNVERIFIED'} · ${(d.observation && d.observation.detail) || 'Check market data before session testing.'}`},
+      {t: 'kv', rows: [{k: 'Alert release', v: `${d.status} · ${(d.sample && d.sample.market_session) || '—'}`, tone: d.status === 'BLOCKED' ? 'warn' : 'calm'}]},
+      {t: 'list', testid: 'release-gates', items: d.gates.map(g => `${g.passed ? '✓' : 'Blocked:'} ${String(g.code || '').replaceAll('_', ' ')} — ${g.detail}`)},
+      {t: 'note', text: `${d.warning || ''} Simulated UI samples are disabled.`.trim()}];
+  }
+  function serviceHealthView(h) {
+    return [{t: 'h3', text: 'Service health'}, {t: 'kv', rows: SERVICE_NAMES.map(([key, name]) => {
+      const st = (h && h[key]) || 'unavailable', deferred = ['disabled', 'deferred', 'unconfigured'].includes(st);
+      return {k: name, v: st, tone: st === 'healthy' ? 'good' : deferred ? 'calm' : 'bad'};
+    })}, {t: 'note', text: 'Service availability is separate from market-data validity.'}];
+  }
+  function batchHealthView(health, error) {
+    const head = {t: 'h3', text: 'After-close batches'};
+    if (error || !health) return [head, {t: 'empty', text: `${error || 'Batch health unavailable'}: after-close job failures cannot be shown.`}];
+    const alerts = health.alerts || [];
+    if (!alerts.length) return [head, {t: 'note', text: 'After-close batches: no failed job, no unavailable source; F&O ban list loaded or not required today.'}];
+    return [head, {t: 'list', testid: 'batch-health', items: alerts.map(a => {
+      const at = a.at ? `${F.ist(a.at)} IST` : 'time not recorded';   // T-960: the one IST formatter
+      return `${a.severity} · ${a.job || a.source || a.kind} · ${at}${a.attempts != null ? ` · ${a.attempts} attempt(s)` : ''} — ${a.message || a.reason || ''}`;
+    })}];
+  }
+  function servicePerfView(summary, events, error) {
+    const head = [{t: 'h3', text: 'Service performance'}, {t: 'note', text: 'Reachability probes every minute. Request timings measure application work, not strategy accuracy.'}];
+    if (error || !summary) return [...head, {t: 'empty', text: error || 'Telemetry unavailable'}];
+    const lines = ((summary.latest_batch && summary.latest_batch.services) || []).map(sv => {
+      const m = (summary.request_metrics || {})[sv.service] || {};
+      if (sv.status === 'NOT_DEPLOYED') return `${sv.service} · not deployed`;   // F7-10: expected, not a failure
+      const ram = sv.runtime && sv.runtime.working_set_bytes ? `${Math.round(sv.runtime.working_set_bytes / 1048576)}MB` : 'unmeasured';
+      return `${sv.service} · ${sv.status} · probe ${sv.probe_ms}ms · RAM ${ram} · CPU ${sv.cpu_percent_one_core ?? '—'}% of one core · requests ${m.sample_size || 0} · p50 ${m.p50_ms ?? '—'}ms · p95 ${m.p95_ms ?? '—'}ms · p99 ${m.p99_ms ?? '—'}ms · server errors ${m.errors ?? '—'}`;
+    });
+    const recs = ((events && events.items) || []).slice(0, 15);
+    return [...head, lines.length ? {t: 'list', testid: 'service-performance', items: lines} : {t: 'empty', text: 'No performance batch yet: press Run performance batch.'},
+      {t: 'fold', summary: `Recent centralized request / response records (${recs.length})`, items: [{t: 'list', items: recs.map(r => JSON.stringify(r))}]}];
+  }
+  const OPS_BATCH = Object.freeze({label: 'Run performance batch', running: 'Running…', readOnly: 'Read-only here: run it on the desk PC'});
+
+  // ── T-1607: Diagnostics › decision audit trail (GET /history: the NIFTY engine's recorded decision cycles) ────────────
+  // The old Desk copied the retired layout's evidence cards and audit table, which nothing filled after 21 Oct; this is
+  // the audit trail on its own read, for both Desks. The NIFTY engine's context itself is the NIFTY side card.
+  const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
+  function decisionWord(token) {
+    const t = String(token || 'NO_TRADE').toUpperCase();
+    return t === 'CONTEXT' ? {text: 'CONTEXT ONLY', title: `${CONTEXT_DECISION_TEXT}. The staged NIFTY ideas are the alert source.`} : {text: t.replace(/_/g, ' '), title: ''};
+  }
+  function auditView(history) {
+    const items = history && Array.isArray(history.items) ? history.items : null;
+    const head = {t: 'h3', text: 'Decision audit trail'};
+    if (!items) return [head, {t: 'empty', text: 'Decision audit trail unavailable (GET /history did not answer).'}];
+    if (!items.length) return [head, {t: 'empty', text: 'No decision cycle recorded yet.'}];
+    const shown = items.slice(0, 50);
+    return [head, {t: 'note', text: `${items.length} decision${items.length === 1 ? '' : 's'} · newest first · the NIFTY context card is the NIFTY side (KPI strip)`},
+      {t: 'table', testid: 'audit-trail', headers: ['Time (IST)', 'Decision', 'Confidence', 'Conflict', 'Reasons', 'Version'],
+        rows: shown.map(d => [d.created_at ? F.hhmm(d.created_at) : '—',
+          {text: decisionWord(d.decision).text, strong: true}, d.data_confidence || '—', d.data_conflict ? 'YES' : 'NO',
+          (d.reasons || []).join(' · ').slice(0, 120) || '—', d.methodology_version || '—'])}];
+  }
+
+  // ── T-1607: Markets › option-alert workspace (GET /history/latest: the entry alerts trade-alarm.js accepts) ───────────
+  /** The entry alerts the workspace lists (trade-alarm.js accept rule): CE / PE, paper or alert mode, risk allowed, a contract. */
+  const isEntryAlert = e => Boolean(e && ['ALERT_CE', 'ALERT_PE'].includes(e.decision) && ['PAPER', 'ALERT'].includes(e.mode)
+    && e.risk && e.risk.status === 'ALLOWED' && e.trade_setup && e.decision_id);
+  function entryAlertsView(body) {
+    const items = body && Array.isArray(body.items) ? body.items.filter(isEntryAlert) : null;
+    if (!items) return {status: 'Entry alerts unavailable (GET /history/latest did not answer).', rows: []};
+    if (!items.length) return {status: 'No entry alert yet today. Each triggered contract opens its chart here (reference only).', rows: []};
+    return {status: `${items.length} entry alert${items.length === 1 ? '' : 's'} · reference charts only; watching is never approval`, rows: items.map(a => {
+      const c = a.trade_setup || {};
+      return {id: a.decision_id, title: `${a.mode || 'SHADOW'} · ${a.decision} · ${c.provider_symbol || 'contract not selected'} · ${a.created_at}`,
+        line: c.option_type ? `${c.underlying} trigger: ${c.entry_trigger_level ?? (a.setup && a.setup.entry_trigger) ?? 'unavailable'} | Underlying invalidation: ${c.underlying_invalidation ?? 'unavailable'} | ${c.option_type} · strike ${c.strike} · expiry ${c.expiry}`
+          : `${c.display_name || c.provider_symbol} · underlying chart · no option selected. Index volume and VWAP may be unavailable.`,
+        // the shell's Contract quick view request (desk-quick-view.js contractOf shape)
+        contract: c.provider_symbol ? {symbol: c.provider_symbol, exchange: c.option_type ? 'NFO' : (c.exchange || 'NSE'), label: c.display_name || c.provider_symbol,
+          underlying: c.underlying || null, kind: c.option_type ? 'OPTION' : null} : null};
+    })};
+  }
+
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
-    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle};
+    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
+    testRunsView, testReportView, TEST_RUN_TEXT, TEST_RUN_TITLE, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
+    releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
   if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS}; return; }
   if (!root) return;
 
@@ -636,15 +789,7 @@
     return wrap;
   }
   const head = (pane, title, blurb) => { pane.append(el('h2', 'dv-rh', title), el('p', 'dv-note', blurb)); };
-  // Old panels are reused as they are: moved into Review (its scripts keep running and keep their element ids), or copied
-  // without ids for the read-only cards (the scripts keep filling the originals; the copy refreshes while shown).
-  function copyOf(node) {
-    if (!node) return null;
-    const c = node.cloneNode(true);
-    c.hidden = false; c.removeAttribute('id');
-    c.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
-    return c;
-  }
+  // Old panels moved into Review as they are (Day replay, Markets: their scripts keep running and keep their element ids).
 
   // T-1601: the old Desk's drawing of the shared Review views (the React Desk draws the same blocks in ReviewDrawer).
   // ctx: {select(rowKey), open(sectionId), action(cell) -> Node | null} for the cells that act.
@@ -1031,12 +1176,8 @@
     if (!panel.dataset.dvMoved) {
       panel.dataset.dvMoved = '1';
       const summary = document.getElementById('replay-summary'), date = document.getElementById('replay-date');
-      if (summary && /first open this tab/.test(summary.textContent)) summary.textContent = 'Pick a session date and press "Load session from Kite". The chart opens then (on demand); nothing loads by itself.';
-      if (date && !date.value) {
-        const d = new Date(Date.now() - 86400000);
-        while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1);
-        date.value = d.toISOString().slice(0, 10);
-      }
+      if (summary && /first open this tab/.test(summary.textContent)) summary.textContent = REPLAY_TEXT.start;
+      if (date && !date.value) date.value = replayDefaultDate(Date.now());   // T-1607: one rule with the React Desk
     }
     panel.hidden = false;
     panel.classList.add('dv-moved');
@@ -1045,46 +1186,36 @@
   };
 
   // ── TEST runs (ideas-view.js endpoints: /test-mode, POST /replay/ideas, /replay/ideas/report) ───────────────────────────
-  BUILDERS.test = (box, a) => {
+  BUILDERS.test = (box, a) => {   // T-1607: words and rules are testRunsView / testReportView (shared with the React Desk)
     const info = el('div'), report = el('div'), state = el('p', 'dv-note'); state.setAttribute('role', 'status');
-    const run = btn('▶ Run test replay', 'dv-btn-pri dv-btn-small', null, 'Replays the recorded sessions (TEST data, never forwarded, never approvable), then shows them on the desk');
+    const run = btn('▶ Run test replay', 'dv-btn-pri dv-btn-small', null, TEST_RUN_TITLE);
     const showBtn = btn('Show TEST data on the desk', 'dv-btn-small', () => { a.setTest(true); a.showView('desk'); });
     const paintInfo = () => {
-      const t = a.data().testMode;
-      info.replaceChildren(kvList([{k: 'Test mode', v: t ? `${t.enabled ? 'enabled' : 'disabled'}${t.active ? ' · active' : ''} · ${t.label || ''}` : 'UNAVAILABLE (/test-mode not loaded)'},
-        {k: 'Sessions', v: (t?.replay?.default_sessions || []).join(', ') || '—'}]));
-      const ro = a.readOnly();
-      run.disabled = ro || !t?.enabled || !t?.active;
-      const gate = (typeof window !== 'undefined' && window.MIA_FMT?.testGate) ? window.MIA_FMT.testGate(t) : {available: Boolean(t?.active), reason: 'TEST data is off.'};
-      run.title = ro ? 'Read-only here: run it on the desk PC' : !t?.enabled ? 'Test mode is disabled on this machine' : !t?.active ? (gate.reason || 'Test mode is not active') : run.title;
-      showBtn.disabled = !gate.available;   // 8 Oct: TEST data never on the desk during the live session
-      if (!gate.available) showBtn.title = gate.reason;
+      const v = testRunsView(a.data().testMode, a.readOnly());
+      info.replaceChildren(...renderBlocks(v.blocks, {}));
+      run.disabled = v.run.disabled; run.title = v.run.title;
+      showBtn.disabled = v.show.disabled; showBtn.title = v.show.title;
     };
     const loadReport = async () => {
+      let d;
       try {
         const r = await fetch(`${a.API}/replay/ideas/report`, {cache: 'no-store'});
-        if (r.status === 404) { report.replaceChildren(el('p', 'dv-empty', 'No replay report yet. Run the test replay.')); return; }
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const d = await r.json(), v = d.validation || {};
-        const fmt = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${a.F.words(k).toLowerCase()} ${n}`).join(' · ') || '—';
-        const total = Object.values(d.new_ideas_per_session || {}).reduce((x, y) => x + y, 0);
-        const ref = d.reference_comparison || [];
-        report.replaceChildren(el('h3', 'dv-rh3', 'Last replay report (TEST DATA)'), kvList([{k: 'Sessions', v: (d.sessions || []).join(', ')}, {k: 'Stocks with data', v: String(d.symbols_with_data ?? '—')},
-          {k: 'Ideas', v: String(total)}, {k: 'Reference alerts reproduced', v: `${ref.filter(x => x.reproduced).length} / ${ref.length}`},
-          {k: 'Missed triggers', v: String((v.missed_triggers || []).length)}, {k: 'New ideas per session', v: fmt(d.new_ideas_per_session)}, {k: 'Outcomes', v: fmt(d.outcomes)},
-          {k: 'Point-in-time problems · duplicates', v: `${(v.point_in_time_and_ordering_problems || []).length} · ${(v.duplicate_ideas || []).length}`}]));
-      } catch (e) { report.replaceChildren(el('p', 'dv-empty', `Replay report unavailable (${e.message}).`)); }
+        if (r.status === 404) d = {missing: true};
+        else if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        else d = await r.json();
+      } catch (e) { d = {error: e.message}; }
+      report.replaceChildren(...renderBlocks(testReportView(d), {}));
     };
     run.addEventListener('click', async () => {
       if (run.disabled) return;
-      run.disabled = true; state.textContent = 'Running the replay…';
+      run.disabled = true; state.textContent = TEST_RUN_TEXT.running;
       try {
         const r = await fetch(`${a.API}/replay/ideas`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sessions: a.data().testMode?.replay?.default_sessions || []})});
         let d = {}; try { d = await r.json(); } catch { /* empty */ }
         if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
-        state.textContent = 'Replay finished: TEST data only, never forwarded. Press "Show TEST data on the desk".';
+        state.textContent = TEST_RUN_TEXT.done;
         loadReport();
-      } catch (e) { state.textContent = `Replay failed: ${e.message}`; } finally { paintInfo(); }
+      } catch (e) { state.textContent = TEST_RUN_TEXT.failed(e.message); } finally { paintInfo(); }
     });
     const tools = el('div', 'dv-rtools'); tools.append(run, showBtn);
     box.append(info, tools, state, report);
@@ -1185,48 +1316,41 @@
     return () => { panel.hidden = true; document.getElementById('app')?.appendChild(panel); };
   };
 
-  // ── Diagnostics: signal engine (engine-strip.js source), evidence cards and audit trail (dashboard.js keeps filling them) ─
+  // ── Diagnostics: signal engine (engine-strip.js source) and the decision audit trail (T-1607: auditView, its own read) ─
   BUILDERS.diagnostics = (box, a) => {
-    const eng = el('div'), obs = el('div'), cards = el('div', 'dv-rcopy');
-    box.append(el('h3', 'dv-rh3', 'Signal engine'), eng, obs, el('h3', 'dv-rh3', 'Decision engine evidence and audit trail'), cards);
+    const eng = el('div'), obs = el('div'), audit = el('div');
+    box.append(el('h3', 'dv-rh3', 'Signal engine'), eng, obs, audit);
     const stopObs = a.POLL.subscribe(`${a.API}/observed-signals`, 30000, d => obs.replaceChildren(kvList(observedHitRateLines(d))),
       () => obs.replaceChildren(kvList(OBSERVED_FAIL)));
     const paintEngine = d => eng.replaceChildren(...renderBlocks(engineView(d), {}));
     const stopEng = a.POLL.subscribe('/api/orchestrator/signal-engine', 30000, paintEngine, () => paintEngine(ENGINE_DOWN));
-    const copy = () => {
-      const app = document.getElementById('app');
-      const nodes = [app?.querySelector('.intel-grid'), app?.querySelector('.setup-panel'), app?.querySelector('.audit-section')].map(copyOf).filter(Boolean);
-      cards.replaceChildren(...(nodes.length ? nodes : [el('p', 'dv-empty', 'Evidence cards are not available in this build.')]));
-    };
-    copy();
-    const t = setInterval(() => { if (!document.hidden) copy(); }, 10000);
-    return () => { stopEng(); stopObs(); clearInterval(t); };
+    const stopAudit = a.POLL.subscribe(`${a.API}/history?limit=20`, 30000, d => audit.replaceChildren(...renderBlocks(auditView(d), {})),
+      () => audit.replaceChildren(...renderBlocks(auditView(null), {})));
+    return () => { stopEng(); stopObs(); stopAudit(); };
   };
 
-  // ── Operations: release readiness, health, batches, performance (release-ui.js, dashboard.js, operations.js) ─────────────
+  // ── Operations (T-1607: one view with the React Desk; the hidden copies of release-ui.js / operations.js are gone) ────
   BUILDERS.operations = (box, a) => {
-    const cards = el('div', 'dv-rcopy');
-    box.appendChild(cards);
-    const copy = () => {
-      const app = document.getElementById('app');
-      const open = new Map([...cards.querySelectorAll('details')].map((d, i) => [i, d.open]));
-      const src = [document.getElementById('release-readiness'), app?.querySelector('.health-bar'), app?.querySelector('.operations-report')];
-      const nodes = src.map(n => {
-        const c = copyOf(n);
-        if (!c) return null;
-        const b = c.querySelector('button');
-        if (n.classList.contains('operations-report') && b) {   // the copy's button presses the original (operations.js owns it)
-          if (a.readOnly()) b.remove();
-          else b.addEventListener('click', () => { const o = n.querySelector('button'); if (o && !o.disabled) { o.click(); b.disabled = true; b.textContent = 'Running…'; setTimeout(copy, 3000); } });
-        }
-        return c;
-      }).filter(Boolean);
-      cards.replaceChildren(...(nodes.length ? nodes : [el('p', 'dv-empty', 'Operations panels are not available in this build.')]));
-      [...cards.querySelectorAll('details')].forEach((d, i) => { if (open.get(i)) d.open = true; });
-    };
-    copy();
-    const t = setInterval(() => { if (!document.hidden && !cards.querySelector('details[open]:hover')) copy(); }, 5000);
-    return () => clearInterval(t);
+    const rel = el('div'), health = el('div'), batch = el('div'), perf = el('div'), state = el('p', 'dv-note'); state.setAttribute('role', 'status');
+    const run = btn(OPS_BATCH.label, 'dv-btn-small', null, a.readOnly() ? OPS_BATCH.readOnly : 'Measures every service once (probes, RAM, CPU, request timings)');
+    run.disabled = a.readOnly();
+    let summary = null, events = null, perfErr = null;
+    const paintPerf = () => perf.replaceChildren(...renderBlocks(servicePerfView(summary, events, perfErr), {}));
+    box.append(rel, health, batch, perf, run, state);
+    const stops = [
+      a.POLL.subscribe(`${a.API}/release`, 60000, d => rel.replaceChildren(...renderBlocks(releaseView(d), {})), () => rel.replaceChildren(...renderBlocks(releaseView(null), {}))),
+      a.POLL.subscribe(`${a.API}/health`, 30000, d => health.replaceChildren(...renderBlocks(serviceHealthView(d), {})), () => health.replaceChildren(...renderBlocks(serviceHealthView(null), {}))),
+      a.POLL.subscribe(`${a.API}/batch-health`, 60000, d => batch.replaceChildren(...renderBlocks(batchHealthView(d, null), {})), e => batch.replaceChildren(...renderBlocks(batchHealthView(null, e && e.message), {}))),
+      a.POLL.subscribe('/api/operations/summary', 15000, d => { summary = d; perfErr = null; paintPerf(); }, e => { perfErr = (e && e.message) || 'Telemetry unavailable'; paintPerf(); }),
+      a.POLL.subscribe('/api/operations/events', 15000, d => { events = d; paintPerf(); }, () => paintPerf()),
+    ];
+    run.addEventListener('click', async () => {
+      if (run.disabled) return;
+      run.disabled = true; state.textContent = OPS_BATCH.running;
+      try { await fetch('/api/operations/batch', {method: 'POST'}); state.textContent = ''; } catch (e) { state.textContent = `${OPS_BATCH.label} failed: ${e.message}`; }
+      finally { run.disabled = a.readOnly(); }
+    });
+    return () => stops.forEach(f => f());
   };
 
   // ── Where things moved (the mapping table) ───────────────────────────────────────────────────────────────────────────

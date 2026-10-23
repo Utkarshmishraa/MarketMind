@@ -31,12 +31,12 @@ def test_links_cover_mia_aiad_and_local_ai_with_status(monkeypatch):
 
 
 def _web_redirect_sources() -> set[str]:
-    """The paths the web app redirects elsewhere (mia/web/next.config.js redirects()), read, never typed."""
-    import re
-    config = (AI_APP_ROOT.parents[0] / "web" / "next.config.js").read_text(encoding="utf-8")
-    block = config[config.index("async redirects()"):config.index("async rewrites()")]
-    return {s for s in re.findall(r"'(/[^'\s]*)'", block) if ":" not in s and "destination" not in s} - {
-        d for d in re.findall(r"destination:\s*'(/[^']*)'", block)}
+    """The paths the web app redirects elsewhere, read, never typed: the one route table's `redirects`
+    (mia/web/lib/front-door-routes.json; next.config.js redirects() returns them since T-1575)."""
+    import json
+    table = json.loads((AI_APP_ROOT.parents[0] / "web" / "lib" / "front-door-routes.json").read_text(encoding="utf-8"))
+    sources = {s for r in table["redirects"] for s in r["sources"] if ":" not in s}
+    return sources - {r["destination"] for r in table["redirects"]}
 
 
 def test_system_links_name_no_retired_or_redirecting_screen():

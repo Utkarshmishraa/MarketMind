@@ -100,8 +100,8 @@ def safe(error: str) -> dict:
 def load(path: Path | None = None) -> dict:
     """The validated block, or ``safe(...)`` with the reason when it cannot be read (never raises)."""
     try:
-        import yaml
-        raw = yaml.safe_load((path or ALERTS_CONFIG).read_text(encoding="utf-8")) or {}
+        from config_cache import load_yaml   # T-1515: parsed once per file content (an edit applies on the next read)
+        raw = load_yaml(path or ALERTS_CONFIG) or {}
         return parse(raw)
     except AlertServiceConfigError as exc:
         return safe(str(exc))

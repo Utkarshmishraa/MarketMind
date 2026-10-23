@@ -175,7 +175,10 @@ because they drive the stop alerts.
 - One Kite REST client per class queue (`insight_data/kite.py`) with the limits in one cited file
   (`mia/config/kite_limits.yaml`), single flight on identical / contained misses, day-piece history kept on disk
   (`history_days.sqlite3`, bounded `INSIGHT_HISTORY_DAYS_MAX_MB`, default 256 MB) - the back-fill of a lease (step 2
-  above) costs only the days not yet held.
+  above) costs only the days not yet held. It is a cache, so the nightly snapshot leaves it out (T-1558:
+  store `history-days-cache` in `mia/config/storage_stores.json`, marked `"snapshot": {"excluded": true}`):
+  after a restore the service starts without it and refills it from Kite on the first reads (one Kite call per
+  missing day piece; `mia/insight_data/tests/test_t1558_history_days_restore.py`).
 - Counters to measure each step: market-data `/health` -> `historical_cache` (requests, hits, misses, coalesced,
   upstream_calls, day_piece_hits, per caller) and `kite_calls_by_family`; server `/health/ready` -> `kite_reads`.
 

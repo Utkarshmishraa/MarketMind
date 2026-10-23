@@ -76,7 +76,9 @@
     slot.appendChild(chip);
   }
   addEventListener('resize', place);
-  root.MIA_DESK_TOUR = {start, end, decide, STEPS, VERSION};
+  // T-1607: `offer` = what the first-run check decided ('pending' until the session phase is known, then start / chip /
+  // none), so a reader can wait for the tools strip to settle (the chip lands up to a few polls after the first paint)
+  root.MIA_DESK_TOUR = {start, end, decide, STEPS, VERSION, offer: 'pending'};
   // first-run offer: wait for the session phase (from /session/mode via the desk model); unknown counts as "in session"
   const desk = root.MIA_DESK_V2;
   if (!desk || !desk.model) return;
@@ -87,6 +89,7 @@
     if (id && id !== 'unknown' || tries > 20) {
       clearInterval(wait);
       const what = decide({seenVersion: read(), phaseId: id});
+      root.MIA_DESK_TOUR.offer = what;
       if (what === 'start') start();
       else if (what === 'chip') offerChip(desk.api?.tourSlot);
     }

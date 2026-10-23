@@ -96,7 +96,9 @@ and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `sc
 Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
 volume `marketmind-prod-safety` (newest 3); after the close (16:10, 20:30) a verified copy of every volume to
 `local-data/volume-backup/<date>/<volume>/` (newest 5 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
-the volumes too. `Backup-MarketMindData.ps1` (robocopy of `local-data` to the external disk) therefore carries the
+the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
+`insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `mia/config/storage_stores.json`).
+`Backup-MarketMindData.ps1` (robocopy of `local-data` to the external disk) therefore carries the
 snapshots and after-close copies, not the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
