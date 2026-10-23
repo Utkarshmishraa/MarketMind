@@ -77,6 +77,7 @@ mkdir -p "$GATE_RUNS" || { echo "cannot create $GATE_RUNS"; exit 2; }
 ROOT="$(mktemp -d "$GATE_RUNS/run.XXXXXX")" || { echo "cannot create a work dir in $GATE_RUNS"; exit 2; }
 echo "$$" >"$ROOT/gate.pid"
 [ -n "${GATE_ROOT_FILE:-}" ] && echo "$ROOT" >"$GATE_ROOT_FILE"
+unset GATE_ROOT_FILE   # the suites never see it: a test that runs a gate script cannot overwrite this run's path
 WORK="$ROOT/src"; WEB="$ROOT/web"; LOGS="$ROOT/logs"; RES="$ROOT/res"; TMPS="$ROOT/tmp"
 mkdir -p "$WORK" "$WEB" "$LOGS" "$RES" "$TMPS"
 
