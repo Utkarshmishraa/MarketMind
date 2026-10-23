@@ -1,17 +1,13 @@
 import {describe, expect, it} from 'vitest';
-import {renderToStaticMarkup} from 'react-dom/server';
-import {createElement} from 'react';
-import {AI_OFF_TEXT, healthChip, mapBoard, mapHeader, mapKnowledge, mapSystemCard} from '../components/ai/model';
-import {KnowledgeCard, SystemCard} from '../components/ai/AiBoardParts';
+import {AI_OFF_TEXT, healthChip, mapBoard, mapHeader, mapSystemCard} from '../components/ai/model';
 import {mapFeed, formatPublishedAt} from '../components/ai/news/model';
 import type {OpsBoard, OpsSystemCard} from '../hooks/useOpsBoard';
 import {BOARD_AI_OFF, BOARD_AI_ON, NEWS_BODY} from './e2e/support/ops-board-fixture';
-import {mapPlatformBoard} from '../components/system/operations-model';
+import {serviceCards} from '../components/system/system-screens';
 
 // T-1217 / T-1219 / T-1223: the AI board and News mappers. SIMULATED fixtures only (tests/e2e/support/ops-board-fixture.ts).
 const on = BOARD_AI_ON as unknown as OpsBoard;
 const off = BOARD_AI_OFF as unknown as OpsBoard;
-const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
 
 describe('AI board mapper (T-1217)', () => {
   it('one card per system in the server order, the AI card included', () => {
@@ -47,8 +43,7 @@ describe('AI board mapper (T-1217)', () => {
     expect(decisions.sparkline).toHaveLength(24);
     expect(decisions.sparkline.slice(0, 3)).toEqual([null, null, null]);
     expect(decisions.sparklineLabel).toBe('Decisions: mean_ms per hour, last 24 h');
-    const out = html(createElement(SystemCard, {card: mapBoard(on).cards.find((c) => c.id === 'web')!}));
-    expect(out).toContain('no trend data');
+    expect(mapBoard(on).cards.find((c) => c.id === 'web')!.sparkline.every((v) => v === null)).toBe(true);
   });
 
   it('unknown health words read UNAVAILABLE, never OK', () => {
@@ -67,59 +62,31 @@ describe('AI board mapper (T-1217)', () => {
     expect(mapHeader(undefined).overall.state).toBe('UNAVAILABLE');
   });
 
-  it('a degrading card renders the DEGRADING chip with its reason', () => {
-    const out = html(createElement(SystemCard, {card: mapBoard(on).cards.find((c) => c.id === 'market-data')!}));
-    expect(out).toContain('data-state="DEGRADING"');
-    expect(out).toContain('data-degrading="true"');
-    expect(out).toContain('over 1.5x the 7-day same-hour baseline');
-  });
-
-  it('AI on: model, VRAM, queue, answers, usefulness, where AI helped, jobs and knowledge', () => {
-    const ai = mapBoard(on).ai;
-    expect(ai.on).toBe(true);
-    expect(ai.runtime).toMatchObject({state: 'OK', label: 'READY', models: 'qwen2.5:7b-instruct'});
-    expect(ai.runtime.gpus[0]).toMatchObject({label: 'RTX 5070 VRAM free', value: '4.5 GB', unit: 'of 12.0 GB'});
-    expect(Object.fromEntries(ai.answers.map((s) => [s.key, s.value]))).toEqual({requests: '96', p50: '2.1 s', p95: '6.4 s', errors: '2.1 %'});
-    expect(ai.usefulness).toMatchObject({rate: '88 %', judged: '50'});
-    expect(ai.helped.rows[0]).toEqual({task: 'alert_explain', calls: '41', ok: '39', failed: '2'});
-    expect(ai.jobs[0]).toMatchObject({name: 'Decision evidence intake', status: 'OK', every: '2 min'});
-    expect(Object.fromEntries(ai.knowledge.stats.map((s) => [s.key, s.value]))).toEqual({documents: '1,840', chunks: '9,120', today: '64', last: '2 min'});
-    expect(ai.knowledge.state).toBe('LIVE');
+  it('a degrading card keeps the DEGRADING flag with its reason (T-1403: System › Health service card)', () => {
+    const card = serviceCards(on).find((c) => c.id === 'svc-market-data')!;
+    expect(card.degrading).toBe(true);
+    expect(card.reasons.join(' ')).toContain('over 1.5x the 7-day same-hour baseline');
   });
 });
 
 describe('System platform board mapper (T-1286)', () => {
   it('keeps the header and seven non-AI services in server order, with the source timestamp', () => {
-    const view = mapPlatformBoard(on);
-    expect(view.cards.map(card => card.id)).toEqual(['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'web']);
-    expect(view.header.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
-    expect(view.asOf).toBe('11:00 IST');
+    expect(serviceCards(on).map(card => card.id)).toEqual(['svc-decisions', 'svc-live-signals', 'svc-market-data', 'svc-server', 'svc-trades', 'svc-jobs', 'svc-web']);
+    expect(mapBoard(on).header.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
+    expect(mapBoard(on).header.computedAt).toBe('11:00 IST');
   });
 
   it('leaves the AI card and AI figures on the AI page', () => {
-    const view = mapPlatformBoard(on);
-    expect(view.cards.some(card => card.id === 'ai')).toBe(false);
+    expect(serviceCards(on).some(card => card.id === 'svc-ai')).toBe(false);
     expect(mapBoard(on).cards.find(card => card.id === 'ai')?.health).toBe('OK');
-    expect(mapBoard(on).ai.on).toBe(true);
   });
 });
 
 describe('AI off (T-1219)', () => {
-  it('the AI section is UNAVAILABLE with the plain message; system cards still map', () => {
+  it('the AI card says the plain message; system cards still map (T-1403: AI figures are on System › AI)', () => {
     const view = mapBoard(off);
-    expect(view.ai).toMatchObject({on: false, message: AI_OFF_TEXT});
-    expect(view.ai.runtime.state).toBe('UNAVAILABLE');
-    expect(view.ai.answers.every((s) => s.value === null)).toBe(true);
     expect(view.cards.find((c) => c.id === 'ai')).toMatchObject({health: 'UNAVAILABLE', message: AI_OFF_TEXT});
     expect(view.cards.filter((c) => c.id !== 'ai').every((c) => c.stats.length > 0)).toBe(true);
-    expect(mapKnowledge(off.ai)).toMatchObject({state: 'UNAVAILABLE', reason: AI_OFF_TEXT});
-  });
-
-  it('the Knowledge (RAG) card says UNAVAILABLE with dashes while AI is off', () => {
-    const out = html(createElement(KnowledgeCard, {knowledge: mapKnowledge(off.ai)}));
-    expect(out).toContain('Knowledge (RAG)');
-    expect(out).toContain('data-state="UNAVAILABLE"');
-    expect(out).toContain('aria-label="unavailable"');
   });
 });
 

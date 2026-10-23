@@ -56,17 +56,17 @@ test('a hard-to-exit card sits only in the folded footer with the HARD TO EXIT c
   assert.equal(d.byKey.get('q:OK3').lane, 'approve');
   const lane = id => d.lanes.find(l => l.id === id);
   assert.equal(lane('hardexit').total, 1);
-  assert.deepEqual(lane('ideas').rows.map(r => r.key), ['q:OK3'], 'not in the Ideas list');
-  assert.equal(lane('ideas').toDecide, 1, 'not in the to-decide count');
+  assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'not in Decide now');
+  assert.equal(lane('decide').toDecide, 1, 'not in the to-decide count');
   assert.match(lane('hardexit').title, /^Hard to exit · skipped · newest 10:54$/);
   assert.equal(M.dayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('Hard to exit and Held by backtest are the folded footer; the Ideas list never folds', () => {
-  assert.deepEqual([...M.FOLDABLE_LANES], ['hardexit', 'held']);
-  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['hardexit', 'held']);
-  assert.deepEqual(M.LANES.map(l => l.id), ['active', 'ideas', 'hardexit', 'held']);
-  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['hardexit', 'held']);
+test('Done today, Hard to exit and Held by backtest are the folded footer; Decide now and Waiting for entry never fold (T-1401)', () => {
+  assert.deepEqual([...M.FOLDABLE_LANES], ['done', 'hardexit', 'held']);
+  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done', 'hardexit', 'held']);
+  assert.deepEqual(M.LANES.map(l => l.id), ['active', 'decide', 'entry', 'done', 'hardexit', 'held']);
+  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done', 'hardexit', 'held']);
 });
 
 test('a skipped hard-to-exit card counts as failed a gate, never as alerted', () => {

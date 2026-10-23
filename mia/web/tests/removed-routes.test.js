@@ -12,10 +12,12 @@ describe('legacy route redirects', () => {
     expect(redirects).toEqual([
       ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
       ...['/settings', '/session', '/batches', '/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/system', permanent: false })),
-      { source: '/news', destination: '/ai/news', permanent: false },   // T-1223: News moved under AI
-      { source: '/chat', destination: '/ai/news', permanent: false },   // T-1225: the AIAD web app is retired
+      { source: '/ai', destination: '/system?tab=ai', permanent: false },   // T-1403: the AI board is System › AI
+      { source: '/ai/news', destination: '/news', permanent: false },   // T-1403: News is /news again
+      { source: '/chat', destination: '/news?tab=knowledge', permanent: false },   // T-1225: the AIAD web app is retired
     ]);
-    expect(fs.existsSync(path.join(__dirname, '..', 'app', 'news'))).toBe(false);   // T-1223: the old page is retired
+    expect(fs.existsSync(path.join(__dirname, '..', 'app', 'news', 'page.jsx'))).toBe(true);   // T-1403: News is a page again (T-1223's /ai/news redirects to it)
+    expect(fs.existsSync(path.join(__dirname, '..', 'app', 'ai'))).toBe(false);   // T-1403: /ai and /ai/news are redirects, no pages
     expect(fs.existsSync(path.join(__dirname, '..', 'app', 'chat'))).toBe(false);   // T-1225: one redirect, no page
   });
 });

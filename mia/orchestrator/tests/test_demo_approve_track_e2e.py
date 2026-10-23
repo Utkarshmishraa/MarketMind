@@ -364,7 +364,7 @@ const M = require(path.join(process.argv[1], 'desk-model.js'));
 let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
   const {monitor, now} = JSON.parse(raw);
   const desk = M.buildDesk({monitor, ideas: [], history: []}, {now});
-  const queue = desk.lanes.find(l => l.id === 'ideas').rows.filter(r => r.lane === 'approve').map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
+  const queue = desk.lanes.find(l => l.id === 'decide').rows.filter(r => r.lane === 'approve').map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
     reason: r.approval.reason}));
   process.stdout.write(JSON.stringify({queue}));
 });"""
@@ -396,7 +396,7 @@ let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', (
   const mine = desk.lanes.find(l => l.id === 'active').rows;   // T-612: the 'mine' lane is now 'active' (open positions)
   const out = mine.map(r => ({key: r.key, ideaId: r.ideaId, kind: r.kind, sub: r.sub, chip: r.chip,
     alerts: r.alerts.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}))}));
-  const ideas = desk.lanes.find(l => l.id === 'ideas').rows;   // T-1348: one Ideas list; a row's phase is its own lane
+  const ideas = desk.lanes.find(l => l.id === 'decide').rows;   // T-1401: Decide now holds the approvable and the tracked-waiting rows
   const approve = ideas.filter(r => r.lane === 'approve' && r.approvable).map(r => r.key);
   process.stdout.write(JSON.stringify({mine: out, approve, waiting: ideas.filter(r => r.lane === 'waiting').length}));
 });"""

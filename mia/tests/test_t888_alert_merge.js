@@ -68,9 +68,9 @@ test('the desk cut ends on a phrase boundary (old cut: "Stop level reached: your
 });
 test('desk wiring: the CRITICAL Acknowledge acknowledges the merged line; CRITICAL is never capped or snoozed; the desk plays no sound', () => {
   const js = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(js, /const FX_LINE_CAP = 3;\s+const FX_LAYOUT = \{cap: FX_LINE_CAP/); assert.match(js, /FX\.setDeskLayout\(FX_LAYOUT\)/);
+  assert.doesNotMatch(js, /setDeskLayout|dv-btn-crit/, 'T-1401: the CRITICAL / URGENT lines are the web shell\'s Alert box');
   assert.match(js, /async function ackCritical\(g, row, state\) \{[\s\S]{0,400}MIA_ALERT_FX\.ack\(f\.id/);
-  assert.match(js, /btn\('Acknowledge', 'dv-btn-small dv-btn-crit', \(\) => ackCritical\(/);
+  assert.match(js, /act\.id === 'ack'\) return btn\(act\.label, 'dv-btn-small', \(\) => ackCritical\(/);   // the case card's Acknowledge
   assert.doesNotMatch(js, /\.play\(|AudioContext|synth\(/, 'the one sound comes from alerts-fx');
   const fxjs = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
   assert.match(fxjs, /const ackAll = \(\) => \{ const away = mergedAway\(bannerEffects\(\)\);/, 'Acknowledge all never acknowledges a line merged into a CRITICAL');

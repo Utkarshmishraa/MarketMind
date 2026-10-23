@@ -1,18 +1,17 @@
 'use client';
-// The Backtest page (T-1227: container only). hooks/useBacktest (React Query, one key per endpoint) ->
-// components/backtesting/model.js (words and formatted numbers) -> components/ui. Columns: the nightly results and the
-// user's strategies, the daily engine's runs, and the AIAD knowledge publish. Nothing here approves a trade.
+// Backtest › Run a test (T-1227: container only; T-1403 P6: on the one-layout template). hooks/useBacktest (React
+// Query, one key per endpoint) -> components/backtesting/model.js (words and formatted numbers) -> cards: the daily
+// engine's run form and result, its saved runs, Replay a day (the alert check over a recorded day) and My strategies.
+// The nightly family results are the Idea families tab, the paper ledger the Paper tab. Nothing here approves a trade.
 import { useEffect, useState } from 'react';
 import { istStamp } from '@/lib/ist-format';
 import { useBacktestRuns, useOpenBacktestRun, useRunBacktest } from '@/hooks/useBacktest';
-import { EmptyState, ErrorState, Loading, StatTile } from './ui';
-import PageHeader from './ui/PageHeader';
-import NightlyResults from './backtesting/NightlyResults';
+import { EmptyState, ErrorState, Loading, PageLayout, StatTile } from './ui';
 import ReplayDay from './backtesting/ReplayDay';
-import BacktestTabs from './backtesting/BacktestTabs';
-import PaperEvidence from './backtesting/PaperEvidence';
-import { publishLine, resultView, runList, runRequest, savedRun } from './backtesting/model';
+import MyStrategies from './backtesting/MyStrategies';
+import { resultView, runList, runRequest, savedRun } from './backtesting/model';
 import styles from './ResearchWorkspace.module.css';
+import own from './backtesting/BacktestScreens.module.css';
 
 const message = (error, fallback) => error instanceof Error ? error.message : fallback;
 
@@ -65,14 +64,8 @@ export default function ResearchWorkspace() {
     open.mutate(saved.id, { onSuccess: data => setResult({ data, title: `Saved run ${saved.id}` }) });
   }
 
-  return <main className={styles.workspace}>
-    <PageHeader title="Backtest" purpose="Test a strategy on past prices before trusting it. Check the result summary first; the detail tables are secondary." meta="Backtests here; evidence and knowledge under AI"
-      actions={<a className={styles.primary} href="/ai/news">News &amp; knowledge</a>} />
-    <div className={styles.panes}>
-      <div className={styles.resultsPane}><BacktestTabs nightly={<><NightlyResults /><ReplayDay /></>} /><PaperEvidence /></div>
-      <section id="backtesting-pane" className={styles.pane} data-active aria-label="Backtesting">
-        <header className={styles.paneHeading}><h2>Backtesting</h2><span>Historical simulation</span></header>
-        <div className={styles.scroll}>
+  const cards = [
+    {id: 'run', title: 'Run a backtest', w: 2, h: 2, chip: <span className="ui-chip" data-tone="info">Historical simulation</span>, body: <div className={styles.workspace}>
           <form aria-label="Run a backtest" onSubmit={handleRun} className={styles.block}>
             <fieldset disabled={running || opening !== null}>
               <div className={styles.fields}>
@@ -88,7 +81,8 @@ export default function ResearchWorkspace() {
               </details>
               <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button></div>
             </fieldset>
-            <p className={styles.hint}>Inspect sample coverage and costs before interpreting results. This run does not approve a trade.</p>
+            <p className={styles.hint}>Inspect sample coverage and costs before interpreting results. This run does not approve a trade.
+              What the AI knows is <a href="/news?tab=knowledge">News › Knowledge</a>.</p>
           </form>
           {runError && <p role="alert" className={styles.error}>{runError}</p>}
           {shown && <section className={styles.block} aria-label="Backtest result">
@@ -99,8 +93,10 @@ export default function ResearchWorkspace() {
             <details className={styles.details}><summary>Full result & trades</summary><pre>{shown.full}</pre></details>
             <details className={styles.details}><summary>Run settings</summary><pre>{shown.settings}</pre></details>
           </section>}
+    </div>},
+    {id: 'saved', title: 'Saved runs', h: 2, body: <div className={styles.workspace}>
           <section aria-label="Saved runs" className={styles.block}>
-            <div className={styles.row}><h3>Saved runs</h3><button type="button" disabled={historyLoading || running} onClick={() => history.refetch()}>Refresh runs</button></div>
+            <div className={styles.row}><span className={styles.hint}>Daily engine runs of the typed symbol</span><button type="button" disabled={historyLoading || running} onClick={() => history.refetch()}>Refresh runs</button></div>
             <label className={styles.limit}>History limit<input type="number" min="1" max="100" value={limit} disabled={running} onChange={event => setLimit(Math.min(100, Math.max(1, Number(event.target.value) || 10)))} /></label>
             {historyLoading && <Loading label="Loading saved runs…" lines={2} />}
             {historyError && <ErrorState title="Saved runs unavailable" message={historyError} />}
@@ -114,8 +110,12 @@ export default function ResearchWorkspace() {
               {saved.id != null && <button type="button" disabled={opening !== null || running} onClick={() => openRun(saved)}>{opening === saved.id ? 'Opening…' : `Open run ${saved.id}`}</button>}
             </article>)}
           </section>
-        </div>
-      </section>
-    </div>
+    </div>},
+    {id: 'replay', title: 'Replay a day', w: 2, h: 2, body: <ReplayDay />},
+    {id: 'mine', title: 'My strategies', h: 2, chip: <span className="ui-chip" data-tone="info">RESEARCH / USER</span>, body: <MyStrategies />},
+  ];
+  return <main className={own.screen} data-page="backtest-run">
+    <h1 className="ui-sr">Backtest · Run a test</h1>
+    <PageLayout label="Backtest · Run a test" cards={cards} />
   </main>;
 }

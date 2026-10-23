@@ -1,6 +1,7 @@
 'use client';
-// T-391 trade file: one trade, one file, the same seven steps as the Orchestrator case file where they apply (N/A steps
-// keep their place). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
+// T-391 trade file; T-1402 (T-1394 spec 6.3): one trade's detail as the half-height cards of the one-layout template
+// (Now, At the stop, Targets, Your plan and GTT, Fills and orders, Outcome, Events, How the money is counted) and a one-line
+// head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
 import {useState} from 'react';
 import {
@@ -42,19 +43,6 @@ export function Details({label = 'Details', children}) {
     <summary>{label}</summary>
     <div className={styles.detailsBody}>{children}</div>
   </details>;
-}
-
-function Step({n, title, state, tag, learn, lead, children}) {
-  return <section className={styles.step} data-state={state} aria-labelledby={`step-${n}`}>
-    <div className={styles.stHead}>
-      <span className={styles.stN} aria-hidden="true">{n}</span>
-      <h3 id={`step-${n}`}>{title}</h3>
-      {tag ? <Tag tier={tag[1]}>{tag[0]}</Tag> : null}
-    </div>
-    {lead ? <p className={styles.lead} data-testid="step-lead">{lead}</p> : null}
-    {learn ? <p className={styles.learnLine}>{learn}</p> : null}
-    {children}
-  </section>;
 }
 
 const level = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
@@ -213,10 +201,7 @@ function Risk({p, ctx, open}) {
   const risk = open ? riskNowLine(p) : null;
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null, lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
   return <>
-    {open && !isNum(p.risk_now?.stop) ? <>
-      <p className={styles.warn}>NO STOP: risk and trade R cannot be measured and no stop alert can fire.</p>
-      <SetStopForm position={p} onSave={ctx.onSetStop} />
-    </> : null}
+    {open && !isNum(p.risk_now?.stop) ? <p className={styles.warn}>NO STOP: risk and trade R cannot be measured and no stop alert can fire.</p> : null}
     <Details>
     <KV items={[
       ['Stop recorded at entry (trade R uses this)', entry.stop != null ? `${fmtPrice(entry.stop)} · ${stopSourceWord(entry.source)}${entry.at ? ` · ${istHM(entry.at)}` : ''}` : `${UNKNOWN}: none recorded`],
@@ -231,131 +216,147 @@ function Risk({p, ctx, open}) {
   </>;
 }
 
-/** The top of the file keeps the key figures and price ladder visible; the full summary stays available on demand. */
-function Summary({p, ctx, open}) {
-  const stale = ctx.strip?.stale, lastSync = ctx.strip?.lastSync;
-  const sentence = open ? openSentence(p, {stale, lastSync}) : closedSentence(p);
-  const risk = open ? riskSentence(p) : null;
-  const cards = keyCards(p, {open, stale, lastSync, now: ctx.now});
-  const ladder = priceLadder(p, {open});
-  const terms = termsFor(p, {open});
-  return <section className={styles.summary} aria-label="This trade in one look" data-testid="trade-summary">
-    <button type="button" className={styles.summaryInfo} data-testid="trade-summary-info" aria-label="Trade summary" title={sentence}>Trade summary <span aria-hidden="true">ⓘ</span></button>
-    {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
-    {open && p.broker_gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(p.broker_gtt.triggers || []).length
-      ? p.broker_gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
-      : String(p.broker_gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}
-    {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{risk.text}</p> : null}
-    <div className={styles.sumGrid}>
-      <dl className={styles.cards} aria-label="Key figures">
-        {cards.map(c => <div key={c.key} className={styles.cardK} data-unknown={c.unknown ? 'true' : undefined}>
-          <dt>{c.label}</dt>
-          <dd className={styles.num} data-tone={c.tone}>{c.tone === 'up' ? <span className={styles.srOnly}>up </span> : c.tone === 'down' ? <span className={styles.srOnly}>down </span> : null}{c.value}</dd>
-          <dd className={styles.cardSub}>{c.sub}</dd>
-          {c.spot ? <dd className={styles.cardSub} data-testid="underlying-spot" title={c.spot.title}>{c.spot.text}</dd> : null}
-        </div>)}
-      </dl>
-      {ladder ? <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
-        <div className={styles.ladderHead}><span>Price ladder</span><span>{isOption(p) ? 'Premium ₹' : '₹ / unit'}</span><span title="The whole position, from your entry, before charges">Position ₹</span></div>
-        <ol>
-          {ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`}>
-            <span className={styles.rung} aria-hidden="true" />
-            <span className={styles.rLabel} title={r.note}>{r.label}<small>{r.note}</small></span>
-            <span className={styles.num}>{r.value}</span>
-            <span className={styles.num} data-tone={r.tone}>{r.rupees ?? ''}</span>
-          </li>)}
-        </ol>
-        <p className={styles.dim}>Position ₹: the whole position from your entry, before charges.{isOption(p) ? ' Prices are the option premium; invalidation is the underlying.' : ''}</p>
-      </div> : null}
-      <dl className={styles.terms} aria-label="What these words mean">
-        {terms.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-      </dl>
-    </div>
-    <Details label="P&L contract bases">
-      <PnlContractFigures items={p} testid="pnl-contract" />
-      <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
-    </Details>
-  </section>;
-}
+const NA_STEPS = (open, learn) => [
+  `Alert · none, you took it yourself (${unavailableText('the Tracker sends no alert or idea link for personal legs', 'T-391.3')}). ${learn.alert || ''}`,
+  `Evidence · not an MIA idea. ${learn.evidence || ''}`,
+  `Approval · your own trade. ${learn.approval || ''}`,
+  ...(open ? [`Outcome · written when it closes. ${learn.outcome || ''}`] : []),
+];
 
-export default function TradeFile({row, ctx}) {
+/** The one-line head of the selected trade: name, where it is, its state chip, why, the chart link (F) and Copy Kite symbol. */
+export function TradeHead({row, ctx}) {
   const [why, setWhy] = useState(false);
-  if (!row) return <section className={styles.file} aria-label="Trade file"><p className={styles.empty}>Select a trade on the left to open its file.</p></section>;
+  if (!row) return <p className={styles.headEmpty} data-testid="trade-head">Select a trade on the left to see its cards.</p>;
   const p = row.p, open = row.kind === 'open';
   const chip = rowChip(row, ctx);
-  const learn = ctx.learn ? LEARN : {};
   const name = displayNameOf(p);
   const expiry = kiteExpiryLabel(p.expiry);
   const product = p.product ? String(p.product).toUpperCase() : null;
+  const where = open ? (p.carried ? 'Open · carried' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${shortIstDay(p.exit_at) || DASH}`;
+  return <div className={styles.head} data-testid="trade-head">
+    <h2 className={styles.headName} title={name}>{name}</h2>
+    <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
+      {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
+    <Tag tier={chip.tier}>{chip.word}</Tag>
+    <button type="button" className={styles.why} aria-expanded={why} onClick={() => setWhy(v => !v)}>Why am I seeing this?</button>
+    <span className={styles.headActs}>
+      {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
+        aria-keyshortcuts="F" data-chart-link="true" title="Opens the Live chart page in a new tab; nothing is loaded here until you ask">{p.underlying} chart (F)</a> : null}
+      <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} compact />
+    </span>
+    {why ? <p className={styles.whyText} role="note">{WHY[chip.why] || ''}</p> : null}
+  </div>;
+}
+
+function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
-  // one plain sentence per step (9 Oct 2026); the figures behind each sit under its Details
+  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fmtPrice(e.price)}` : ''}</span></li>)}</ul>;
+  if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
+  return <p className={styles.dim}>No events recorded.</p>;
+}
+
+function KeyFigures({p, ctx, open}) {
+  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now});
+  return <dl className={styles.cards} aria-label="Key figures" data-testid="trade-key-figures">
+    {cards.map(c => <div key={c.key} className={styles.cardK} data-unknown={c.unknown ? 'true' : undefined}>
+      <dt>{c.label}</dt>
+      <dd className={styles.num} data-tone={c.tone}>{c.tone === 'up' ? <span className={styles.srOnly}>up </span> : c.tone === 'down' ? <span className={styles.srOnly}>down </span> : null}{c.value}</dd>
+      <dd className={styles.cardSub}>{c.sub}</dd>
+      {c.spot ? <dd className={styles.cardSub} data-testid="underlying-spot" title={c.spot.title}>{c.spot.text}</dd> : null}
+    </div>)}
+  </dl>;
+}
+
+function Ladder({p, open}) {
+  const ladder = priceLadder(p, {open});
+  if (!ladder) return <p className={styles.note}>Price ladder: fewer than three prices of this trade are known.</p>;
+  return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
+    <div className={styles.ladderHead}><span>Price ladder</span><span>{isOption(p) ? 'Premium ₹' : '₹ / unit'}</span><span title="The whole position, from your entry, before charges">Position ₹</span></div>
+    <ol>{ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`}>
+      <span className={styles.rung} aria-hidden="true" />
+      <span className={styles.rLabel} title={r.note}>{r.label}<small>{r.note}</small></span>
+      <span className={styles.num}>{r.value}</span>
+      <span className={styles.num} data-tone={r.tone}>{r.rupees ?? ''}</span>
+    </li>)}</ol>
+  </div>;
+}
+
+/**
+ * The selected trade as template cards (T-1394 3.3: half-height; "more" grows a card or opens the drawer; the title
+ * opens the drawer). Every fact of the old seven-step file is in one of them; nothing is computed here.
+ */
+export function tradeCards(row, ctx) {
+  if (!row) return [];
+  const p = row.p, open = row.kind === 'open';
+  const learn = ctx.learn ? LEARN : {};
+  const stale = ctx.strip?.stale;
+  const at = ctx.strip?.lastSync || null;
+  const age = open && at ? {asOf: at, staleAfterS: ctx.config?.staleSeconds || 60, closed: Boolean(ctx.strip?.marketClosed)} : {};
+  const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
+  const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
+  const reached = open ? stopReached(p) : null;
+  const ts = open ? timeState(p, ctx.now, ctx.config) : null;
+  const partial = open ? partialExit(p) : null;
+  const verdict = open ? verdictOf(p) : null;
+  const risk = open ? riskSentence(p) : null;
+  const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = ruleLevels(p);
   const lvStop = lv.rows.find(r => r.key === 'stop'), lvT1 = lv.rows.find(r => r.key === 't1');
-  const levelsLead = lv.available ? `MIA's rule stop is ₹${fmtPrice(lvStop?.value)}${lvT1 ? ` and its first target ₹${fmtPrice(lvT1.value)}` : ''}, measured from your entry (decision support, not advice).`
-    : `MIA rule levels are ${UNAVAILABLE} for this trade (the reason is under Details).`;
-  const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
-  const riskLead = entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.`
-    : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`;
-  const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
-  // T-796: this leg's figures are MIA's (lots still open, FIFO); Kite's own position figures follow when read.
   const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
-  const tradeLead = open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH} at an average ₹${fmtPrice(p.avg_price)}${p.opened_at ? `, opened ${istHM(p.opened_at)}` : p.carried ? ', carried from an earlier session' : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
-    : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`;
-  return <section className={styles.file} aria-label="Trade file" data-testid="trade-file">
-    <div className={styles.fileHead}>
-      <div>
-        <h2 title={name}>{name}</h2>
-        <div className={styles.kind}>
-          {open ? (p.carried ? 'Open · carried from an earlier session' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${shortIstDay(p.exit_at) || DASH}`}
-          {product ? <> · <Tag tier="info">{product}</Tag></> : <> · product {UNKNOWN}</>}
-          {expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea
-        </div>
-      </div>
-      <Tag tier={chip.tier}>{chip.word}</Tag>
-      <button type="button" className={styles.why} aria-expanded={why} onClick={() => setWhy(v => !v)}>Why am I seeing this?</button>
-      <div className={styles.acts}>
-        {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
-          aria-keyshortcuts="F" data-chart-link="true" title="Opens the Live chart page in a new tab; nothing is loaded here until you ask">Open {p.underlying} chart (F)</a> : null}
-        <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} />
-      </div>
-    </div>
-    {why ? <p className={styles.whyText} role="note">{WHY[chip.why] || ''}</p> : null}
-    <div className={styles.body} data-testid="trade-file-body">
-      <Summary p={p} ctx={ctx} open={open} />
-      {/* T-855 (owner 16 Oct: the trade file wasted space on N/A boxes and a near-empty side column): steps with nothing to
-          show for a trade of your own are ONE row of chips (the full sentence on hover); the boxes that carry figures share
-          the full width, with the events (and the charges) as boxes of the same grid. */}
-      <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">
-        <li className={styles.naChip} title={`No MIA alert link on this trade: ${unavailableText('the Tracker sends no alert or idea link for personal legs', 'T-391.3')}. ${learn.alert || ''}`}><span className={styles.stN} aria-hidden="true">1</span> Alert · none, you took it yourself</li>
-        <li className={styles.naChip} title={`Evidence exists for an Orchestrator idea only; this trade is not linked to one. ${learn.evidence || ''}`}><span className={styles.stN} aria-hidden="true">3</span> Evidence · not an MIA idea</li>
-        <li className={styles.naChip} title={`No Orchestrator approval: a trade of your own. ${learn.approval || ''}`}><span className={styles.stN} aria-hidden="true">5</span> Approval · your own trade</li>
-        {open ? <li className={styles.naChip} title={`The review is written from your fills and rules when the trade closes. ${learn.outcome || ''}`}><span className={styles.stN} aria-hidden="true">7</span> Outcome · written when it closes</li> : null}
-      </ul>
-      <div className={styles.flow} data-testid="trade-flow">
-        <Step n={2} title="MIA rule levels for this position (not an idea)" learn={learn.idea} lead={levelsLead}>
-          <Details><RuleLevels p={p} /></Details>
-        </Step>
-        <Step n={4} title="Risk and size" state={open && !isNum(p.risk_now?.stop) ? 'warn' : undefined} learn={learn.risk} lead={riskLead}>
-          <Risk p={p} ctx={ctx} open={open} />
-        </Step>
-        <Step n={6} title="My trade" state={open && stopReached(p) ? 'now' : undefined} learn={learn.trade} lead={tradeLead}>
-          {open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}
-        </Step>
-        {open ? null : <Step n={7} title="Outcome and what to learn" learn={learn.outcome} lead={ruleTally(closedReview(p, ctx).checks)}>
-          <Review p={p} ctx={ctx} />
-        </Step>}
-        <section className={styles.step} data-testid="trade-events">
-          <h3>Events of this trade</h3>
-          {events ? <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, ctx.now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fmtPrice(e.price)}` : ''}</span></li>)}</ul>
-            : Array.isArray(p.events) && p.events.length ? <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>
-              : <p className={styles.dim}>No events recorded.</p>}
-        </section>
-        {!open ? <section className={styles.step}>
-          <h3>Charges</h3>
-          <pre className={styles.pre}>{fmtRupees(p.charges_since_entry, {signed: false})} · {p.charges_since_entry_basis || `UNAVAILABLE: ${p.charges_since_entry_reason || 'Tracker did not send charges_since_entry'}`}</pre>
-        </section> : null}
-      </div>
-      <p className={styles.dim}>Decision support only: MIA never places, modifies or cancels an order.</p>
-    </div>
-  </section>;
+  const sentence = open ? openSentence(p, {stale, lastSync: at}) : closedSentence(p);
+  const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
+  const gtt = p.broker_gtt;
+  const gttOn = open && gtt && (gtt.triggers || []).length;
+  return [
+    {id: 'now', title: open ? 'Now' : 'Result', ...age,
+      body: <div data-testid="trade-summary">
+        <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{fmtRupees(money)}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
+        <p className={styles.lead} data-testid="trade-sentence">{sentence}</p>
+        {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(at)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
+        {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
+      </div>,
+      full: <KeyFigures p={p} ctx={ctx} open={open} />},
+    {id: 'stop', title: 'At the stop', chip: open && !isNum(p.risk_now?.stop) ? <Tag tier="act">NO STOP</Tag> : null,
+      body: <>
+        {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{risk.text}</p> : null}
+        <p className={styles.lead} data-testid="step-lead">{entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p>
+        {open && !isNum(p.risk_now?.stop) ? <SetStopForm position={p} onSave={ctx.onSetStop} /> : null}
+        {learn.risk ? <p className={styles.learnLine}>{learn.risk}</p> : null}
+      </>,
+      full: <Risk p={p} ctx={{...ctx, hideSetStop: true}} open={open} />},
+    {id: 'targets', title: 'Targets',
+      body: <><p className={styles.lead} data-testid="levels-lead">{lv.available ? `MIA's rule stop ₹${fmtPrice(lvStop?.value)}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''}, measured from your entry (decision support, not advice).`
+        : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></>,
+      full: <><RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
+    {id: 'plan', title: 'Your plan and GTT', chip: open && gtt ? <Tag tier={gttOn ? 'ok' : 'info'}>{gttOn ? 'GTT ON' : 'NO GTT'}</Tag> : null,
+      body: <>
+        {open && gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(gtt.triggers || []).length
+          ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
+          : String(gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}
+        {ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">{ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}</p>
+          : open ? <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no time_facts)</p> : null}
+        {ts?.expiresToday ? <p className={styles.warn} data-testid="expires-today">EXPIRES TODAY{ts.expiryNote ? `: ${ts.expiryNote.replace(/^EXPIRES TODAY:\s*/, '')}` : ''}{physicalSettlementNote(p, ctx.config) ? ` · ${physicalSettlementNote(p, ctx.config)}` : ''}</p> : null}
+        {partial ? <p className={styles.note} data-testid="partial-exit">{partial.text}{partial.chargesNote ? ` · ${partial.chargesNote}` : ''}</p> : null}
+        {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
+        {!open ? <p className={styles.note}>{entryStop.stop != null ? `Stop at entry ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}).` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p> : null}
+      </>,
+      full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null},
+    {id: 'trade', title: 'Fills and orders',
+      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fmtPrice(p.avg_price)}${p.opened_at ? `, opened ${istHM(p.opened_at)}` : p.carried ? ', carried from an earlier session' : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
+        : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
+      full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
+    ...(open ? [] : [{id: 'outcome', title: 'Outcome and what to learn',
+      body: <p className={styles.lead} data-testid="rule-tally">{ruleTally(closedReview(p, ctx).checks)}</p>,
+      full: <Review p={p} ctx={ctx} />}]),
+    {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
+    {id: 'basis', title: 'How the money is counted',
+      body: <p className={styles.note}>Your own Kite fills via the Trade Tracker, first in first out; charges from the contract note rates. MIA rule levels are decision support; MIA never places, modifies or cancels an order. Facts only: MIA sets no personal limits.</p>,
+      full: <>
+        <PnlContractFigures items={p} testid="pnl-contract" />
+        <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
+        {!open ? <p className={styles.note} data-testid="charges-line">Charges: {fmtRupees(p.charges_since_entry, {signed: false})} · {p.charges_since_entry_basis || `UNAVAILABLE: ${p.charges_since_entry_reason || 'Tracker did not send charges_since_entry'}`}</p> : null}
+        <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
+      </>},
+  ];
 }

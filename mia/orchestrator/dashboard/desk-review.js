@@ -34,40 +34,41 @@
     {id: 'operations', title: 'Operations', blurb: 'Release readiness, service health, after-close batches and service performance.'},
     {id: 'map', title: 'Where things moved', blurb: 'Every part of the old layout and its place in desk v2.'},
   ]);
-  // Old layout -> desk v2. `where` is a Review section id or 'desk' (lanes, case file, strip, banner, ? menu).
+  // Old layout -> the Desk. `where` is a Review section id or 'desk' (list, case file, KPI strip, state lines, ? menu) or
+  // 'shell' (the web app's header, Market & status panel and Alert box, T-1401: the Desk lives only inside the web shell).
   const MAP = Object.freeze([
-    ['Brand "Orchestrator" and the two-row top bar', 'desk', 'strip (one row); tab title "Orchestrator desk"'],
-    ['Tabs Triggered / Markets / Replay / Evidence / Operations', 'desk', 'Desk | Review switch in the strip'],
-    ['NIFTY, BANKNIFTY, session mode, IST clock', 'desk', 'strip (spot greyed "frozen" in the closing auction; VIX added)'],
-    ['Refresh button, refreshed-ago, countdown', 'desk', 'strip ↻ and its time'],
-    ['Risk meter (loss / trades)', 'desk', 'strip: open risk at the stops (GET /risk-day); no P&L and no personal budget on the desk'],
-    ['Provider badges Zerodha / Insight', 'desk', 'strip: Kite quote age · Insight status'],
-    ['SHADOW mode badge', 'desk', 'strip: SHADOW · no orders'],
+    ['Brand "Orchestrator" and the two-row top bar', 'shell', 'the web app header (Desk page); tab title "Orchestrator desk"'],
+    ['Tabs Triggered / Markets / Replay / Evidence / Operations', 'desk', 'Desk | Review switch on the list column\'s tools line'],
+    ['NIFTY, BANKNIFTY, session mode, IST clock', 'shell', 'Market & status panel (NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX, session and time left); clock in the header'],
+    ['Refresh button, refreshed-ago, countdown', 'shell', 'the header Refresh (it re-reads the Desk) and its refreshed time on hover'],
+    ['Risk meter (loss / trades)', 'shell', 'Market & status panel: open risk at the stops (GET /risk-day); no P&L and no personal budget on the desk'],
+    ['Provider badges Zerodha / Insight', 'shell', 'Market & status panel: Kite · Data age'],
+    ['SHADOW mode badge', 'shell', 'Market & status panel: SHADOW'],
     ['Learn menu, Learn mode, tour, discipline sheet', 'desk', '? menu (Learn mode, Take the tour, glossary); discipline facts in steps 4 and 6'],
-    ['Sound, density, Alerts/day cap', 'desk', '? menu (the same controls, moved)'],
-    ['Demo / SIMULATED banner', 'desk', 'banner slot, hatched'],
-    ['Stale-price banner', 'desk', 'banner slot, amber; step 6 "as of"'],
+    ['Sound, density, Alerts/day cap', 'desk', 'sound: the header; density: the header ? menu; Alerts/day: the Desk ? sheet'],
+    ['Demo / SIMULATED banner', 'desk', 'one state line over the case card, hatched'],
+    ['Stale-price banner', 'desk', 'one amber state line over the case card; step 6 "as of"'],
     ['Trade monitor heading, segment F&O / Stocks', 'desk', 'list header segment F&O | Stocks | All'],
-    ['Live / Test data toggle', 'desk', 'strip Live | TEST data'],
+    ['Live / Test data toggle', 'desk', 'Live | TEST data on the list column\'s tools line'],
     ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'My trades (open positions; no P&L on the desk, T-612) + case file box 6'],
     ['Closed today', 'desk', 'Review › Your closed trades (closed trades left the desk, T-612)'],
-    ['Approved, waiting (I took this / Skip)', 'desk', 'Ideas list, phase TRACKED · BUY NOW; step 6'],
-    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'Ideas list, phase DECIDE (chips; "+N more (older)"); folded footer: Hard to exit · skipped, Held by backtest'],
+    ['Approved, waiting (I took this / Skip)', 'desk', 'Decide now, phase TRACKED · BUY NOW; step 6'],
+    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'Decide now (chips; "+N more (older)"); folded footer: Hard to exit · skipped, Held by backtest'],
     ['Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override)', 'desk', 'case header and steps 2-5; side card market context'],
     ['TEST backlog in the queue', 'desk', 'TEST data mode (hatched rows, never approvable)'],
-    ['Queue history (decided today)', 'desk', 'Ideas list, phase ENDED, at the bottom (label, time and reason; T-612.4)'],
+    ['Queue history (decided today)', 'desk', 'Done today, folded under the list (label, time and reason; T-612.4) and its KPI'],
     ['Early-exit warning text', 'desk', 'steps 1 and 6'],
     ['Alerts feed rows, info summary, Ack, snooze menu', 'desk', 'row marks, "this row\'s events", Info filter; Acknowledge / Snooze in step 1; a, s keys'],
     ['Acknowledge all', 'desk', 'Shift+A (ACTION only; CRITICAL one by one)'],
-    ['Flood-mode note and grouping', 'desk', 'flood line above the lanes (ACTION grouped by type)'],
-    ['"N more alerts today (cap reached)" line', 'desk', 'Ideas list: "+N more today (cap reached)"'],
-    ['Alert load meter', 'desk', 'strip Load pill'],
+    ['Flood-mode note and grouping', 'desk', 'one state line over the case card; its list opens in the drawer (ACTION grouped by type)'],
+    ['"N more alerts today (cap reached)" line', 'desk', 'Decide now: "+N more today (cap reached)"'],
+    ['Alert load meter', 'desk', 'tools line: Alerts AMBER / RED (green says nothing)'],
     ['Chart dock', 'desk', 'chart overlay on demand (F / Open chart)'],
     ['Game plan (pre-market plan)', 'watching', 'Today\'s plan (T-1348: off the Desk)'],
     ['Today\'s picks', 'watching', 'picks (5 fixed slots)'],
     ['Observed signals', 'watching', 'observed signals'],
-    ['Desk stage chips, desk tabs, tier filter (T-1348)', 'desk', 'removed: one day line (open trades · to decide · alerts today, why?) over the sections'],
-    ['Desk Watchlist cards and Options to watch (T-1348)', 'desk', 'Ideas list: phase DECIDE (trigger set, approvable) and WAITING (watching, approaching)'],
+    ['Desk stage chips, desk tabs, tier filter (T-1348)', 'desk', 'removed: the KPI strip (Open trades, Decide now, Waiting for entry, Losses in a row, NIFTY side, Done today); today\'s alert counts in the Decide now drawer'],
+    ['Desk Watchlist cards and Options to watch (T-1348)', 'desk', 'Decide now (trigger set, approvable) and Waiting for entry (watching, approaching)'],
     ['Ended: earlier days (T-1348)', 'outcomes', 'Results by day (date picker)'],
     ['Your decision on an idea of an earlier day (approved, rejected, lapsed)', 'alerts', 'Alert history: every alert of that day with its decision (and the CSV)'],
     ['Market context (Insight)', 'desk', 'case file side card'],
@@ -1137,7 +1138,7 @@
   BUILDERS.map = box => {
     const title = id => (id === 'desk' ? 'Desk' : `Review › ${SECTIONS.find(s => s.id === id)?.title || id}`);
     box.appendChild(table(['Old layout', 'Desk v2', 'How'], MAP.map(([old, where, how]) => {
-      const go = where === 'desk' ? title(where) : btn(title(where), 'dv-btn-small dv-link', () => open(where));
+      const go = where === 'desk' || where === 'shell' ? (where === 'shell' ? 'Web app shell' : title(where)) : btn(title(where), 'dv-btn-small dv-link', () => open(where));
       return [old, go, how];
     })));
     box.appendChild(el('p', 'dv-note', 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'));

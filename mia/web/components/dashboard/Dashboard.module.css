@@ -1,29 +1,31 @@
 /* T-395 Dashboard. Colours from docs/designs/design-system/tokens.json (T-393; dark default, light complete).
    Up/down are blue/orange and always carry a sign. Fixed tile and row heights keep CLS at 0. */
-.root {
+.root, .scope {
   --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --line: #2b3340; --line2: #6e7887;
   --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
   --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236;
   --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9;
   --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
-  background: var(--bg); color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
-  max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
 }
-:global([data-theme='light']) .root {
+:is(.root, .scope) {
+  background: var(--bg); max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+}
+:global([data-theme='light']) :is(.root, .scope) {
   --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
   --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308; --crit: #b3261e;
   --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3; --decBg: #ece6fa;
   --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f; --learnBg: #e4f4ec; --learnL: #a8d8c2;
 }
-.root *, .root *::before, .root *::after { box-sizing: border-box; }
-.root button, .root a, .root select { font: inherit; color: inherit; }
-.root :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:is(.root, .scope) *, :is(.root, .scope) *::before, :is(.root, .scope) *::after { box-sizing: border-box; }
+:is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
+:is(.root, .scope) :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .num, .n { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.root [data-dir='up'] { color: var(--up); }
-.root [data-dir='down'] { color: var(--down); }
-.root [data-dir='flat'] { color: var(--dim); }
-.root [data-dir='critical'], .root [data-tone='critical'] { color: var(--crit); }
-.root [data-unavailable] { color: var(--crit); }
+:is(.root, .scope) [data-dir='up'] { color: var(--up); }
+:is(.root, .scope) [data-dir='down'] { color: var(--down); }
+:is(.root, .scope) [data-dir='flat'] { color: var(--dim); }
+:is(.root, .scope) [data-dir='critical'], :is(.root, .scope) [data-tone='critical'] { color: var(--crit); }
+:is(.root, .scope) [data-unavailable] { color: var(--crit); }
 
 /* ── page strip (one compact row; the shell strip above already carries the clock, Kite and SHADOW mode) ─────── */
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
@@ -77,8 +79,8 @@ button.idxTile:hover { background: var(--s2); }
 .idxTile[aria-pressed='true'] .idxName { color: var(--dec); }
 .idxLast { font-size: 20px; font-weight: 600; line-height: 1.15; }
 .idxMoveLabel { color: var(--dim); font-size: 11px; line-height: 1.1; }
-.root [data-tick='up'], .root [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
-.root [data-tick='down'] { animation-name: dash-tick-down; }
+:is(.root, .scope) [data-tick='up'], :is(.root, .scope) [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
+:is(.root, .scope) [data-tick='down'] { animation-name: dash-tick-down; }
 @keyframes dash-tick-up { from { background-color: color-mix(in srgb, var(--up) 24%, transparent); } to { background-color: transparent; } }
 @keyframes dash-tick-down { from { background-color: color-mix(in srgb, var(--down) 24%, transparent); } to { background-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .root [data-tick='up'] { box-shadow: inset 0 -1px var(--up); } .root [data-tick='down'] { box-shadow: inset 0 -1px var(--down); } }
@@ -126,7 +128,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .wide { grid-column: 1 / -1; }
 .notice { font-size: 13px; color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
 .unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }
-.loading, .root [data-loading] { color: var(--dim); font-style: italic; }
+.loading, :is(.root, .scope) [data-loading] { color: var(--dim); font-style: italic; }
 p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed var(--line2); border-radius: 6px; }
 .empty { color: var(--mu); font-size: 13.5px; padding: 8px 0; margin: 0; }
 .reason { font-size: 12px; color: var(--mu); margin: 2px 0 0; }
@@ -226,7 +228,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .phoneTabs { display: none; }
 /* The shell's Comfort density gives every button a 36 px minimum (globals.css); compact in-panel controls opt out so the
    page fits one screen. Font sizes are untouched (T-509). */
-.root .why, .root .seg button, .root .select, .root .linkBtn, .root .tile, .root .btn, .root .idxTile { min-height: 0 !important; }
+:is(.root, .scope) .why, :is(.root, .scope) .seg button, :is(.root, .scope) .select, :is(.root, .scope) .linkBtn, :is(.root, .scope) .tile, :is(.root, .scope) .btn, :is(.root, .scope) .idxTile { min-height: 0 !important; }
 
 /* ── T-552 one screen (PC): strip, market line, board and footer fill the content area under the shell header ── */
 @media (min-width: 1181px) {
@@ -269,7 +271,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
   .optCol, .drawer { display: none !important; }
   .phoneAge { display: block; font-size: 12px; color: var(--dim); }
   .board { grid-template-columns: minmax(0, 1fr); }
-  .root [data-region='heat'], .root [data-region='sec'] { display: none; }
+  .root [data-region='heat'], :is(.root, .scope) [data-region='sec'] { display: none; }
   .root[data-tab='idx'] [data-region='mov'], .root[data-tab='idx'] [data-region='desk'] { display: none; }
   .root[data-tab='mov'] [data-region='idx'], .root[data-tab='mov'] [data-region='desk'] { display: none; }
   .root[data-tab='desk'] [data-region='idx'], .root[data-tab='desk'] [data-region='mov'] { display: none; }
@@ -334,3 +336,38 @@ span.idxSpark { display: none; }
 .idxSparkDown { stroke: var(--down); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 .idxSparkRef { stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 @media (max-width: 760px) { svg.idxSpark { display: none; } }   /* phone tiles are too narrow for the overlay */
+
+/* T-1402: the Dashboard on the one-layout template: the page fills the shell's content area; the zones size from the tokens. */
+.scope.screen { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.scope.screen > :global(.ui-page) { flex: 1; min-height: 0; }
+/* CLS 0: every card head is as tall as its tallest control from the first paint, so a chip, age or "more" that arrives
+   later never pushes the body down; the heatmap index chooser has a fixed width so the choices arriving move nothing. */
+.scope :global(.ui-card-head) { min-height: 30px; }
+.heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: 12px; }
+.heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: 12px; }
+
+/* T-1394 port: the card bodies of the one-layout Dashboard (parts.jsx). Each body fits its half-height card; a long list
+   scrolls inside the card body (ui.css), never the page. */
+.idx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+svg.spark, span.spark { display: block; width: 100%; height: 26px; flex: none; }
+.line { margin: 0; font-size: 13px; line-height: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.dim { color: var(--dim); font-size: 12px; margin: 0; }
+p.dim { line-height: 16px; }
+.rows { margin: 0; display: grid; gap: 2px; font-size: 13px; }
+.rows > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; align-items: baseline; border-top: 1px solid var(--line); padding-top: 2px; }
+.rows > div:first-child { border-top: 0; }
+.rows dt { color: var(--dim); font-size: 12px; min-width: 0; }
+.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.news { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.news li { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--line); padding-top: 2px; }
+.news li:first-child { border-top: 0; }
+.news li > a, .news li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx); }
+.news li[data-mine] > a, .news li[data-mine] > span { color: var(--dec); }
+.gloss { margin: 0; display: grid; gap: 6px; font-size: 13px; }
+.gloss dt { font-weight: 600; }
+.gloss dd { margin: 0; color: var(--mu); }
+.heatCtl { display: inline-flex; gap: 6px; align-items: center; }
+.scope :global(.ui-card-body) .sectorBars li { min-height: 22px; }
+.scope :global(.ui-card-body) .heatScroll { columns: 220px; height: auto; }   /* sector blocks flow in balanced columns; the card body scrolls, never sideways */
+.scope :global(.ui-card-body) .heatScroll[data-mode='move'] { columns: auto; }
+.scope :global(.ui-card-body) .sector[data-sector] .tile { height: 28px; }

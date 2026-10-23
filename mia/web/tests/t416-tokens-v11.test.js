@@ -21,8 +21,9 @@ const variables = (block) => Object.fromEntries(
 for (const module of ['dashboard/Dashboard.module.css', 'market-insight/InsightScreen.module.css']) {
   describe(`${module} approved colour tokens`, () => {
     const css = read(`../components/${module}`);
-    const dark = variables(css.match(/\.root\s*\{([^}]+)\}/)[1]);
-    const light = variables(css.match(/:global\([^\n]+\)\s*\.root\s*\{([^}]+)\}/)[1]);
+    // T-1402: the Dashboard scopes its tokens to .root and .scope (the template page), so a selector may list both
+    const dark = variables(css.match(/\.root(?:,\s*\.scope)?\s*\{([^}]+)\}/)[1]);
+    const light = variables(css.match(/:global\([^\n]+\)\s*(?:\.root|:is\(\.root,\s*\.scope\))\s*\{([^}]+)\}/)[1]);
     for (const [theme, values] of [['dark', dark], ['light', { ...dark, ...light }]]) {
       for (const [variable, token] of Object.entries(mapping)) {
         // Dashboard has no plot/demo colours; Insight supplies them.

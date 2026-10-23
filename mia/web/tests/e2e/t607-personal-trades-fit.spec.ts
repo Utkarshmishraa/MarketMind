@@ -116,7 +116,7 @@ async function facts(page: Page) {
     const content = document.getElementById('shell-content');
     return {
       vh: innerHeight, vw: innerWidth, scrollWidth: doc.scrollWidth,
-      header: h('[data-shell="app"] > header'),
+      header: h('[data-testid="shell-header"]'),
       list: h('[data-testid="pt-list"]'), body: h('[data-testid="trade-file-body"]'), grid: h('[data-testid="pt-grid"]'),
       docScroll: doc.scrollHeight > innerHeight + 1,
       contentScroll: content ? content.scrollHeight > content.clientHeight + 1 : false,
@@ -169,7 +169,7 @@ for (const [width, height] of SIZES) {
     await open(page, width, height);
     await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
-    await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
     await expect(page.getByTestId('closed-toggle')).toContainText('History · Closed (10)');
     await expect(page.getByTestId('closed-toggle')).toContainText('net +₹29,305.00');
     await expect(page.getByTestId('strip-realised')).toContainText('+₹2,930.50');
@@ -195,7 +195,7 @@ for (const [width, height] of SIZES) {
     for (const chip of ['phase', 'kite', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`)).toBeInViewport({ratio: 1});
     // nothing in the header or the toolbar is clipped at the right edge
     await expect(page.locator('[data-control="refresh"]')).toBeInViewport({ratio: 1});
-    await expect(page.getByRole('group', {name: 'Display density'})).toBeInViewport({ratio: 1});
+    await expect(page.locator('[data-control="menu"]')).toBeInViewport({ratio: 1});   // T-1399: density is in the ? menu
     await expect(page.getByRole('link', {name: 'Current page'})).toHaveCount(0);
     await expect(page.getByTestId('range')).toBeInViewport({ratio: 1});
     // T-550: the price freshness label is still shown in the trade file
@@ -221,7 +221,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
   await open(page, 1280, 720);
   await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
-  await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
+  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
     await page.waitForTimeout(60);
@@ -233,29 +233,31 @@ test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page})
 
 test('T-607 every warning stays visible in the one-row header at 1280', async ({page}) => {
   await open(page, 1280, 720, '/personal-trades', 'warnings');
-  await expect(page.locator('[data-chip="kite"]')).toContainText(/expired/i, {timeout: 60_000});
+  // T-1399: the Market panel shows the plain word ("Kite logged out", red); the expiry words are its title
+  await expect(page.locator('[data-chip="kite"]')).toHaveText('Kite logged out', {timeout: 60_000});
+  await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', /expired/i);
   await expect(page.locator('[data-chip="phase"]')).toContainText('UNVERIFIED');
   await expect(page.locator('[data-chip="data"]')).toContainText('REPLAY');
   for (const width of [1280, 1360, 1440, 1536, 1600]) {
     await page.setViewportSize({width, height: 720});
     await page.waitForTimeout(80);
     for (const chip of ['phase', 'kite', 'data', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`), `${chip} at ${width}`).toBeInViewport({ratio: 1});
-    await expect(page.getByRole('group', {name: 'Display density'}), `density at ${width}`).toBeInViewport({ratio: 1});
+    await expect(page.locator('[data-control="menu"]'), `? menu at ${width}`).toBeInViewport({ratio: 1});
     expect((await facts(page)).header, `header one row at ${width}`).toBeLessThanOrEqual(64);
   }
   await page.setViewportSize({width: 1280, height: 720});
   const f = await facts(page);
   expect(f.header).toBeLessThanOrEqual(64);
   expect(f.scrollWidth).toBe(f.vw);
-  // the full text is in the tooltip, and the Kite pill opens System (T-1141: it moved from the footer to the top bar)
+  // the full text is in the tooltip; T-1399: the Kite word is in the Market panel, the login place is named there
   await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', /log in on the live PC/);
-  await expect(page.getByTestId('shell-header-status').locator('a[href="/system"]')).toHaveCount(1);
+  await expect(page.getByTestId('kite-warn').getByRole('link', {name: 'System › Kite'})).toHaveCount(1);
 });
 
 for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
-    await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
     const f = await facts(page);
     expect(f.header).toBeLessThanOrEqual(64);
     expect(f.scrollWidth, f.widest).toBe(f.vw);
@@ -290,35 +292,13 @@ test('T-1012 no closed trades has one reason across the today totals', async ({p
 });
 
 
-// T-983: the top row contains only the fixed page tabs; status, version and secondary links live in the footer.
-test('T-983 the header has only page tabs and the footer keeps secondary links', async ({page}) => {
-  await open(page, 1920, 1080);
-  await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
-  const header = page.locator('[data-shell="app"] > header');
-  await expect(header.getByText(/^(Trade|Market)$/)).toHaveCount(0);
-  // T-1141: the tabs are unique; outside them the top bar links only System (status) and the Desk (alerts)
-  const hrefs = await header.getByRole('navigation', {name: 'Page tabs'}).locator('a[href]').evaluateAll(as => as.map(a => (a as HTMLAnchorElement).getAttribute('href')));
-  expect(hrefs.filter(h => h === '/dashboard')).toEqual(['/dashboard']);
-  expect(new Set(hrefs).size, `no duplicate page tabs: ${hrefs.join(' ')}`).toBe(hrefs.length);
-  await expect(header.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Insight'})).toBeVisible();
-  await expect(header.getByRole('button', {name: /More/})).toHaveCount(0);
-  await expect(page.getByTestId('marketmind-version')).toBeVisible();
-  for (const name of ['Portfolio']) {
-    await expect(page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name, exact: true})).toBeVisible();
-  }
-  await page.setViewportSize({width: 1280, height: 720});
-  await expect(header.getByRole('navigation', {name: 'Page tabs'})).toBeVisible();
-  await expect(header.getByRole('button', {name: /More/})).toHaveCount(0);
-  expect((await facts(page)).header).toBeLessThanOrEqual(64);
-});
-
 // T-618 visual regression: Personal trades on this fixture (fixed clock, every backend mocked, calm shell status).
 for (const [width, height] of VISUAL_SIZES) {
   test(`visual: personal trades v2 at ${width}x${height}`, VISUAL, async ({page}) => {
     linuxOnly();
     await open(page, width, height);
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE', {timeout: 60_000});
-    await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
     await expect(page.getByTestId('trade-file')).toContainText('stream live');
     // The mocked Tracker figures update just after mount; let the 400 ms value-change cue finish before pixel comparison.
     await page.waitForTimeout(450);
@@ -336,10 +316,11 @@ test('T-839 Kite chip shows the login time and keeps it across pages', async ({p
   await page.route('**/broker/kite/status*', route => route.fulfill({status: 200, contentType: 'application/json',
     body: JSON.stringify({connected: true, hasCredentials: true, connectedSince: since})}));
   await page.reload();
+  // T-1399: one plain word in the Market panel ("Kite OK"); the login time is in its full words (title)
   const chip = page.locator('[data-chip="kite"]');
-  await expect(chip).toContainText(`Kite connected · ${hhmm}`, {timeout: 30_000});
+  await expect(chip).toHaveAttribute('title', new RegExp(`Kite connected · ${hhmm}`), {timeout: 30_000});
   await page.goto('/ai/news');
-  await expect(page.locator('[data-chip="kite"]')).toContainText(`Kite connected · ${hhmm}`, {timeout: 30_000});
+  await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', new RegExp(`Kite connected · ${hhmm}`), {timeout: 30_000});
 });
 
 // T-837 (owner 16 Oct): the account cash from risk-day is on the Trades page, with its read time.

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const DASH = path.resolve(__dirname, '../../mia/orchestrator/dashboard');
 const LIB = path.resolve(__dirname, '../../mia/orchestrator/dashboard/vendor/lightweight-charts.js');
+const UI_LIB = path.resolve(__dirname, '../../mia/web/lib');   // T-1398: /ui-core/* and /ui-layout.js
 // 8 Oct 2026: the page clock is FROZEN (Playwright clock.setFixedTime) so the result never depends on the time of day the
 // run happens (the strip once wrapped only after 15:15 IST). T0 = today 11:30 IST, in session; the post-close and the
 // closing-auction cases below freeze the clock at their own times. Fixture times are relative to T0.
@@ -178,8 +179,27 @@ function handle(req, res) {
   if (p === '/__fixture/latency') { try { latency = JSON.parse(u.searchParams.get('ms') || '{}') || {}; } catch { latency = {}; } arrivals.length = 0; return json(res, {latency}); }
   if (p === '/') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(path.join(DASH, 'index.html'))); }
   if (p === '/chart-library.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(LIB)); }
+  // T-1398: the shared one-layout core and the layout numbers (ONE copy in mia/web/lib), as the Orchestrator serves them
+  const core = /^\/ui-core\/([a-z][a-z0-9-]*\.(js|css))$/.exec(p);
+  if (core && fs.existsSync(path.join(UI_LIB, 'ui-core', core[1]))) { res.writeHead(200, {'content-type': core[2] === 'js' ? 'text/javascript' : 'text/css'}); return res.end(fs.readFileSync(path.join(UI_LIB, 'ui-core', core[1]))); }
+  if (p === '/ui-layout.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(path.join(UI_LIB, 'ui-layout.js'))); }
   const m = /^\/([a-z0-9-]+\.(js|css|json))$/.exec(p);
   if (m && fs.existsSync(path.join(DASH, m[1]))) { res.writeHead(200, {'content-type': m[2] === 'js' ? 'text/javascript' : m[2] === 'css' ? 'text/css' : 'application/json'}); return res.end(fs.readFileSync(path.join(DASH, m[1]))); }
+  // T-1401: a stand-in for the web app's shell (same origin, as /orchestrator frames /orchestrator-ui): the header
+  // (topH), the right rail (the breakpoint's box: Market & status panel over the Alert box) and the Desk frame in the
+  // content zone. Sizes from mia/config/ui/layout.json; the rail is a labelled placeholder (the shell's own tests cover it).
+  if (p === '/__shell') {
+    const L = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../mia/config/ui/layout.json'), 'utf8'));
+    res.writeHead(200, {'content-type': 'text/html'});
+    return res.end(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0e1116;color:#a9b2bf;font:12px system-ui,sans-serif;overflow:hidden}
+#shell{display:grid;height:100vh;grid-template-rows:${L.topH}px minmax(0,1fr)}#hdr{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 10px;border-bottom:1px solid #2b3340}
+#rail{grid-row:2;border-left:1px solid #2b3340;display:grid;grid-template-rows:${L.mktH}px 1fr}#rail>div{padding:8px;border-bottom:1px solid #2b3340}
+#f{grid-row:2;width:100%;height:100%;border:0;display:block}</style></head><body><div id="shell"><div id="hdr" data-zone="header">MarketMind · Dashboard · Desk · Trades · Options · Charts · News · Backtest · System <span style="margin-left:auto">11:30 ↻ ?</span></div>
+<iframe id="f" data-zone="content" src="${u.searchParams.get('src') || '/'}" title="Market Orchestrator dashboard" allow="autoplay"></iframe>
+<aside id="rail" data-zone="rail"><div data-zone="market">Market &amp; status panel (web shell)</div><div data-zone="alerts">Alert box (web shell)</div></aside></div>
+<script>const L=${JSON.stringify(L)};const keys=Object.keys(L.bp).filter(k=>/^[0-9]+$/.test(k)).map(Number).sort((a,b)=>a-b);let k=keys[0];for(const w of keys)if(innerWidth>=w)k=w;
+document.getElementById('shell').style.gridTemplateColumns='minmax(0,1fr) '+L.bp[k].box+'px';</script></body></html>`);
+  }
   // a stand-in for the web page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame (T-937: w / h set its size, default 1200 x 640)
   if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Server (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:${Number(u.searchParams.get('w')) || 1200}px;height:${Number(u.searchParams.get('h')) || 640}px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
   if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }

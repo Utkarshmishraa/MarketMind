@@ -1,14 +1,12 @@
 'use client';
 import { useState } from 'react';
-import IndexSpark, { useIndexSparks } from '@/components/dashboard/IndexSpark';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
 import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
 import { TEACH } from './teach';
-import { GlyphCounts } from './ContextBand';
 import { ladderRows } from './OiLadder';
 import {
-  BUILDUP_GLYPH, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
+  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
   pickerContracts,
 } from './model';
 import { SOURCE_PANELS } from './source-panels';
@@ -484,19 +482,17 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
 // ── Q5 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function Q5View({ ctx }) {
   const { data, walls, frozen, symbol } = ctx;
+  // T-1402 (T-1394 2.1): the index price, its change, India VIX and the list of all indices are in the Market & status
+  // panel only; this answer reads the shell's one copy of /api/market/indices for the day's range, open and breadth.
   const idx = data.indices?.data || {};
   const row = (idx.indices || []).find(r => r?.symbol === symbol) || null;
   const b = idx.breadth;
-  const up = isNum(row?.change) ? row.change >= 0 : null;
   const st = cardState(data.indices, ctx);
-  // T-1053 (owner 18 Oct): each index row carries its own day line (5-minute closes, the Dashboard tiles' one reader)
-  const sparks = useIndexSparks((idx.indices || []).map(r => r?.symbol).filter(Boolean), !frozen.frozen && ctx.session?.is_market_open === true);
+  const gap = row && isNum(row.open) && isNum(row.previous_close) ? row.open - row.previous_close : null;
   const facts = [
-    { label: symbol, value: row ? (frozen.frozen ? `FROZEN ${price(row.last)}` : price(row.last)) : DASH, tone: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
-      sub: row ? (frozen.frozen ? `since ${frozen.since || '15:15'}` : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`) : DASH, title: 'Last · vs previous close' },
-    { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH },
-    { label: 'India VIX', value: idx.vix ? fixed(idx.vix.current, 2) : DASH, sub: idx.vix ? `${isNum(idx.vix.percent_change) && idx.vix.percent_change < 0 ? '▼' : '▲'} ${signed(idx.vix.percent_change, 2, '%')} · context` : DASH,
-      title: 'India VIX: 30-day implied volatility, context only (D-005)' },
+    { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH,
+      title: frozen.frozen ? `index frozen since ${frozen.since || '15:15'}` : 'Low – high today; the price itself is in the Market panel' },
+    { label: 'Gap at the open', value: isNum(gap) ? `${signed(Math.round(gap), 0)} pts` : DASH, sub: row && isNum(row.previous_close) ? `open vs previous close ${price(row.previous_close)}` : DASH },
     { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : DASH, title: 'NIFTY 50 advances / declines' },
   ];
   return (
@@ -507,9 +503,6 @@ export function Q5View({ ctx }) {
         <RangeBar row={row} frozen={frozen.frozen} />
         <BreadthBar breadth={b} />
       </MiCard>}>
-      <MiCard name="indices" title="All indices" st={st} data={idx} staleAfter={ctx.staleAfter}>
-        <IndexRows indices={idx.indices} active={symbol} onSelect={ctx.actions.setSymbol} error={data.indices?.error} sparks={sparks} />
-      </MiCard>
       <MiCard name="session" title={`${symbol} spot through the day`} st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info="Spot at each recorded OI snapshot of today's session, from the OI payload already loaded. The candle chart opens from the Index chart button.">
         <SpotTimeline points={sessionPoints(data.oi?.data?.timeline)} />
@@ -560,33 +553,6 @@ export function BreadthBar({ breadth }) {
       <span className={s.shareBar} role="img" aria-label={`${a} up, ${d} down`}><i data-side="PE" style={{ width: `${(a / (a + d)) * 100}%` }} /><i data-side="CE" style={{ width: `${(d / (a + d)) * 100}%` }} /></span>
       <div className={s.rangeAxis}><span>▲ {a} up</span><span>NIFTY 50 breadth</span><span>{d} down ▼</span></div>
     </div>
-  );
-}
-
-/** Every index from the feed, one row each (name, last, change, % badge, day range); a row click switches the index. */
-export function IndexRows({ indices, active, onSelect, error, sparks = null }) {
-  const rows = Array.isArray(indices) ? indices : [];
-  if (!rows.length) return <p className={s.dim}>{error ? `Index levels unavailable: ${error}` : 'Waiting for index levels…'}</p>;
-  return (
-    <ul className={s.indexRows}>
-      {rows.map(r => {
-        const up = isNum(r.percent_change) ? r.percent_change >= 0 : null;
-        const pos = isNum(r.last) && isNum(r.low) && isNum(r.high) && r.high > r.low ? clamp(((r.last - r.low) / (r.high - r.low)) * 100, 0, 100) : null;
-        return (
-          <li key={r.symbol}>
-            <button type="button" className={s.indexRow} aria-pressed={r.symbol === active} onClick={() => onSelect && onSelect(r.symbol)} data-symbol={r.symbol}
-              title={pos === null ? 'Day range not reported' : `L ${fixed(r.low, 1)} · H ${fixed(r.high, 1)}`}>
-              <span className={s.indexName}>{r.name || r.symbol}</span>
-              <span className={s.num}>{price(r.last)}</span>
-              <span className={`${s.num} ${up === null ? '' : up ? s.up : s.down}`}>{signed(r.change)}</span>
-              <span className={`${s.num} ${up === null ? '' : up ? s.up : s.down}`}>{up === null ? DASH : `${up ? '▲' : '▼'} ${signed(r.percent_change, 2, '%')}`}</span>
-              {sparks ? <IndexSpark symbol={r.symbol} closes={sparks[r.symbol]} previous={r.previous_close} className={s.indexSpark} />
-                : <span className={s.microTrack} aria-hidden="true">{pos !== null ? <i className={s.microMarker} style={{ left: `${pos}%` }} /> : null}</span>}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -666,3 +632,10 @@ export function RefView({ ctx }) {
 }
 
 export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: RefView, q5: Q5View, ref: RefView };
+
+/** The build-up classes of one side as glyph + count ("▲3 ▼1"), the strikes in the title (moved from the retired context band). */
+export function GlyphCounts({ side }) {
+  const keys = BUILDUP_ORDER.filter(k => side[k].length);
+  if (!keys.length) return <span className={s.dim}>none</span>;
+  return keys.map(k => <span key={k} className={s.glyphCount} title={`${BUILDUP_WORD[k]}: ${side[k].length} (${side[k].map(fmtStrike).join(', ')})`}>{BUILDUP_GLYPH[k]}{side[k].length}</span>);
+}

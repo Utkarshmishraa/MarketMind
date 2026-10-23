@@ -1,5 +1,5 @@
-import {pageMetadata} from '@/lib/page-names';
+import {routeMetadata} from '@/components/shell/nav';
 
-export const metadata = pageMetadata('/dashboard');
+export const metadata = routeMetadata('/dashboard');
 
 export default function PageLayout({children}) { return children; }

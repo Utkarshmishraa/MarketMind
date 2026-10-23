@@ -162,18 +162,6 @@ export function fromOpen(row, phase) {
   return {pts, pct: pts / n(row.open) * 100};
 }
 
-/** India VIX: no pre-open value exists (it is computed from option quotes), so before the F&O open it is the previous close. */
-export function vixView(vix, phase) {
-  if (!vix || !isNum(vix.current)) return {value: null, main: UNAVAILABLE, sub: 'India VIX not in the feed', preopen: false};
-  const foOpen = phase?.times?.foCont?.[0];
-  if (isBeforeOpen(phase?.id)) {
-    return {value: n(vix.current), main: n(vix.current).toFixed(2), preopen: true,
-      sub: `previous close ${n(vix.current).toFixed(2)} · updates from ${hmText(foOpen) || 'the F&O open'} · context only`};
-  }
-  return {value: n(vix.current), main: n(vix.current).toFixed(2), preopen: false, change: vix.percent_change,
-    sub: `${signedPct(vix.percent_change)} · volatility context only`};
-}
-
 // ── companies: breadth, sectors, movers ─────────────────────────────────────────────────────────────────────────
 const priced = item => isNum(item?.dayChangePct) && item.quoteStatus !== 'MISSING';
 
@@ -228,65 +216,7 @@ export function freezeNote(phase) {
   return '';
 }
 
-// ── from the desk (monitor + acks + risk budget) ────────────────────────────────────────────────────────────────
-
-/** Live premium vs entry and CHASE: the risk gate's own premium_chase limit (risk.yaml), never a number of ours. */
-export function premiumFacts(item, now) {
-  const q = item && typeof item.liquidity === 'object' && item.liquidity ? item.liquidity : null;
-  const pay = item?.payload || {};
-  const entry = isNum(pay.price) ? n(pay.price) : null;
-  const live = q ? (isNum(q.ask) ? n(q.ask) : isNum(q.ltp) ? n(q.ltp) : isNum(q.bid) ? n(q.bid) : null) : null;
-  const basis = q ? (isNum(q.ask) ? 'ask' : isNum(q.ltp) ? 'LTP' : isNum(q.bid) ? 'bid' : null) : null;
-  const age = q?.as_of ? ageSeconds(q.as_of, now) : null;
-  const chk = (item?.risk_gate?.checks || []).find(c => c.name === 'premium_chase') || null;
-  const limit = chk && isNum(chk.limit) ? n(chk.limit) : null;
-  const vsEntry = live !== null && entry !== null && entry > 0 ? (live / entry - 1) * 100 : null;
-  const chase = Boolean((vsEntry !== null && limit !== null && vsEntry > limit) || (chk && chk.status === 'FAIL'));
-  const text = live === null ? 'no live quote'
-    : `now ${price(live)}${basis ? ` (${basis})` : ''}${entry !== null ? ` vs entry ${price(entry)}` : ' · entry missing'}${vsEntry !== null ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${age !== null ? ` · ${ageText(age)}` : ''}`;
-  return {live, entry, vsEntry, limit, chase, age, text, ...(timestampAge(q?.as_of, now).title ? {title: timestampAge(q.as_of, now).title} : {})};
-}
-
-export const itemName = item => {
-  const c = item?.payload?.contract || {};
-  return c.display_name || c.tradingsymbol || item?.symbol || item?.title || '—';
-};
-
-/** Unacknowledged CRITICAL alerts (the server's tier, alerts.yaml), named. `acks` = /alerts/acks body or null. */
-export function criticalAlerts(monitor, acks) {
-  const alerts = (monitor?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical');
-  const acked = new Set((acks?.acks || []).filter(a => a.acked).map(a => String(a.key)));
-  return alerts.filter(a => !acked.has(String(a.event_id)));
-}
-
-/** Open legs with no stop: the open risk at the stops is UNAVAILABLE while any exists (T-400 review M3, fail closed). */
-export function legsWithoutStop(monitor) {
-  return (monitor?.active || []).filter(a => !a.closing && !isNum(a.current_stop) && !isNum(a.stop))
-    .map(a => a.display_name || a.name || a.tradingsymbol || 'a position');
-}
-
-/**
- * Open risk at the stops (T-885; facts only since T-882: no personal daily budget or 1R) = the loss if every open stop
- * fills, measured from entry, charges and slippage included. The SERVER computes it on GET /api/orchestrator/risk-day
- * (`open_risk`), the same body the desk and Personal trades read. Any gap reads UNAVAILABLE with the reason; a leg
- * without a stop makes it UNAVAILABLE (T-400 review M3, fail closed).
- */
-export function openRiskView(monitor, {monitorError = '', riskDay = null, riskDayError = ''} = {}) {
-  const rd = riskDay && typeof riskDay === 'object' ? riskDay : null;
-  const noStop = monitor ? legsWithoutStop(monitor) : [];
-  const base = {value: null, note: 'information only: nothing is blocked', source: 'GET /api/orchestrator/risk-day'};
-  if (!rd) return {...base, main: UNAVAILABLE, reason: riskDayError ? `risk-day ${riskDayError}` : 'open risk unreadable (/api/orchestrator/risk-day)'};
-  if (noStop.length) {
-    return {...base, main: UNAVAILABLE, reason: `${noStop.join(', ')} ${noStop.length === 1 ? 'has' : 'have'} no stop, so the loss if every stop fills is not known`};
-  }
-  if (!monitor && monitorError) return {...base, main: UNAVAILABLE, reason: `your positions are unreadable (${monitorError})`};
-  if (!isNum(rd.open_risk)) {
-    return {...base, main: UNAVAILABLE, reason: rd.unavailable?.open_risk || rd.unavailable?.used || 'the server could not compute it'};
-  }
-  return {...base, value: n(rd.open_risk), main: signedDeskRupees(rd.open_risk),
-    sub: 'loss if every open stop fills, from entry, charges and slippage included', reason: ''};
-}
-
+// ── my day (the Tracker's own day summary through the desk monitor) ─────────────────────────────────────────────
 /** Your day from the Tracker's own day summary (fills basis); nothing is recomputed. */
 export function yourDayView(monitor, monitorError = '') {
   const day = monitor?.closed_today?.day;
@@ -299,33 +229,11 @@ export function yourDayView(monitor, monitorError = '') {
   const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
   const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : signedDeskRupees(0);
+  const wins = contractItems.filter(item => isNum(item?.net_today) && n(item.net_today) > 0).length;
   return {main: net, sub: `realised net · ${open}`, tone: dir(contractNet.value),
+    net: contractNet.value != null ? n(contractNet.value) : day.trades ? null : 0, wins: contractItems.length ? wins : null,
     open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
     contractItems, contractBasis: contractNet.basis, contractReason: contractNet.reason};
-}
-
-/** The desk summary card: counts that need you and the top ideas to approve (top 2 of N). */
-export function deskSummary(monitor, acks, now, {monitorError = '', acksError = ''} = {}) {
-  if (!monitor) return {available: false, reason: monitorError || 'desk monitor unreadable'};
-  const critical = criticalAlerts(monitor, acks);
-  const queue = monitor.queue?.items || [];
-  const toDecide = isNum(monitor.counts?.queue) ? n(monitor.counts.queue) : queue.length;
-  const top = queue.slice(0, 2).map(item => ({key: item.event_id, name: itemName(item), facts: premiumFacts(item, now),
-    segment: item.segment}));
-  return {available: true, critical: critical.length, criticalNames: critical.map(a => a.name || a.tradingsymbol || a.symbol || a.title).filter(Boolean),
-    acksNote: acksError ? `acknowledgements unreadable (${acksError}): every CRITICAL alert is counted` : '',
-    toDecide, top, topLabel: toDecide > top.length ? `top ${top.length} of ${toDecide}` : `${top.length}`,
-    active: monitor.counts?.active ?? null, waiting: monitor.counts?.waiting ?? null, asOf: monitor.as_of};
-}
-
-/** Readiness as one line owned by Session control (review must-fix 2); never duplicated here. */
-export function readinessLine(today, error = '') {
-  const checks = Array.isArray(today?.checks) ? today.checks : null;
-  if (!checks) return {text: `System ${UNAVAILABLE} · ${error || 'session checks unreadable'}`, tone: 'critical'};
-  const pass = checks.filter(c => c.status === 'PASS').length;
-  const bad = checks.find(c => c.status === 'FAIL') || checks.find(c => c.status !== 'PASS');
-  return {text: `System ${pass}/${checks.length}${bad ? ` · ${bad.name} ${bad.status}` : ' · all pass'}`,
-    tone: checks.some(c => c.status === 'FAIL') ? 'critical' : bad ? 'action' : 'ok'};
 }
 
 /** Previous day's high and low (to judge the gap) from the pre-market plan backdrop; its own reason when not held. */
@@ -346,4 +254,33 @@ export function eventsView(plan, error = '') {
   }
   return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · '),
     detail: 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'};
+}
+
+// T-1402: the "To approve" card (inventory DASH-26 kept): the first ideas waiting on the Desk with the premium now vs
+// their entry and the CHASE / DECIDE state from the risk gate. Decisions happen on the Desk; nothing is approved here.
+export function premiumFacts(item, now) {
+  const q = item && typeof item.liquidity === 'object' && item.liquidity ? item.liquidity : null;
+  const pay = item?.payload || {};
+  const entry = isNum(pay.price) ? n(pay.price) : null;
+  const live = q ? (isNum(q.ask) ? n(q.ask) : isNum(q.ltp) ? n(q.ltp) : isNum(q.bid) ? n(q.bid) : null) : null;
+  const basis = q ? (isNum(q.ask) ? 'ask' : isNum(q.ltp) ? 'LTP' : isNum(q.bid) ? 'bid' : null) : null;
+  const age = q?.as_of ? ageSeconds(q.as_of, now) : null;
+  const chk = (item?.risk_gate?.checks || []).find(c => c.name === 'premium_chase') || null;
+  const limit = chk && isNum(chk.limit) ? n(chk.limit) : null;
+  const vsEntry = live !== null && entry !== null && entry > 0 ? (live / entry - 1) * 100 : null;
+  const chase = Boolean((vsEntry !== null && limit !== null && vsEntry > limit) || (chk && chk.status === 'FAIL'));
+  const text = live === null ? 'no live quote'
+    : `now ${price(live)}${basis ? ` (${basis})` : ''}${entry !== null ? ` vs entry ${price(entry)}` : ' · entry missing'}${vsEntry !== null ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${age !== null ? ` · ${ageText(age)}` : ''}`;
+  return {live, entry, vsEntry, limit, chase, age, text, ...(timestampAge(q?.as_of, now).title ? {title: timestampAge(q.as_of, now).title} : {})};
+}
+export const itemName = item => {
+  const c = item?.payload?.contract || {};
+  return c.display_name || c.tradingsymbol || item?.symbol || item?.title || '—';
+};
+export function toApprove(monitor, now) {
+  if (!monitor) return {available: false, top: [], count: 0};
+  const queue = monitor.queue?.items || [];
+  const count = isNum(monitor.counts?.queue) ? n(monitor.counts.queue) : queue.length;
+  const top = queue.slice(0, 4).map(item => ({key: item.event_id, name: itemName(item), facts: premiumFacts(item, now), segment: item.segment}));
+  return {available: true, top, count, label: count > top.length ? `top ${top.length} of ${count}` : `${top.length}`, asOf: monitor.as_of || null};
 }

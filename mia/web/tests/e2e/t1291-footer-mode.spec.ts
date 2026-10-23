@@ -24,12 +24,12 @@ async function mock(page: Page, reads: string[]) {
   });
 }
 
-test('T-1291 the Dashboard footer shows the trading mode without loading settings-overview', async ({page}) => {
+test('T-1291 / T-1399 the Market panel on the Dashboard shows the trading mode without loading settings-overview', async ({page}) => {
   const reads: string[] = [];
   await mock(page, reads);
   await page.goto('/dashboard');
-  const mode = page.locator('[data-testid="shell-strip"] [data-chip="mode"]');
-  await expect(mode).toContainText('SHADOW');
+  const mode = page.locator('[data-testid="market-panel"] [data-chip="mode"]');
+  await expect(mode).toHaveText('SHADOW');
   await expect(mode).toHaveAttribute('title', 'SHADOW · no orders');
   await expect(mode).not.toContainText('UNAVAILABLE');
   expect(reads.some(p => p.endsWith('/settings-overview')), 'T-1266: settings-overview stays off the Dashboard').toBe(false);

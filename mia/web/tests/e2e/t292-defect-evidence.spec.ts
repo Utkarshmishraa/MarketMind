@@ -42,12 +42,13 @@ test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', asy
   expect(statuses.map(s => s.status)).toEqual([200, 200, 200, 200]);
 });
 
-test('FT-31 Chat lands on the in-app News & knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
+test('FT-31 Chat lands on the in-app News › Knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
   await setup(page);
   await page.setViewportSize({width: 390, height: 844});
   const response = await page.request.get('/chat', {maxRedirects: 0});
   expect(response.status()).toBe(307);
-  expect(new URL(response.headers()['location'], 'http://x').pathname).toBe('/ai/news');
+  const location = new URL(response.headers()['location'], 'http://x');
+  expect(location.pathname + location.search).toBe('/news?tab=knowledge');   // T-1403
 });
 
 test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', async ({page}) => {
@@ -84,6 +85,8 @@ test('FT-33 System settings can display the human-readable database value', asyn
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Database Size');
   await expect(settings).toContainText('225.4 MB');
   await expect(page.locator('main')).not.toContainText('236318720');
+  // the shared fixture's batch-health route may still be waiting on a frame when the checks above are done
+  await page.unrouteAll({behavior: 'ignoreErrors'});
 });
 
 test('FT-34 chart displays a rejected parameter response without crashing', async ({page}) => {
@@ -120,6 +123,6 @@ test('FT-53 current chart displays the schedule-based entry close', async ({page
   await setup(page);
   await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}}));
   await page.goto('/chart');
-  // T-1141: the session (with its entry cut-off) is shown once, in the app's top bar
-  await expect(page.getByTestId('shell-header-status').locator('[data-chip="phase"]')).toContainText('entries to 15:15');
+  // T-1399: the session (with its entry cut-off in its full words) is shown once, in the Market & status panel
+  await expect(page.getByTestId('market-panel').locator('[data-chip="phase"]')).toHaveAttribute('title', /entries to 15:15/);
 });

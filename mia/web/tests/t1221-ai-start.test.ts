@@ -1,14 +1,14 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
-import {AiModelView, modelChip} from '../components/ai/AiModelCard';
+import {AiModelBody, modelChip} from '../components/ai/AiModelCard';
 import {QUERY_KEYS} from '../hooks/query-core';
 import type {AiModelState} from '../hooks/useAiModel';
 
 // T-1221 (owner 22 Oct): the Start AI button and the model state (Loaded / Idle / Loading / Unavailable with the check
 // time). SIMULATED states only. Fails on the old app: there was no AiModelCard and no ai-model query key.
 const at = '2026-10-22T14:00:00+00:00';   // 19:30 IST, outside the market window
-const view = (props: Parameters<typeof AiModelView>[0]) => renderToStaticMarkup(createElement(AiModelView, props));
+const view = (props: Parameters<typeof AiModelBody>[0]) => renderToStaticMarkup(createElement(AiModelBody, props));
 const button = (html: string) => /<button[^>]*>([^<]*)<\/button>/.exec(html);
 
 describe('T-1221 Start AI', () => {

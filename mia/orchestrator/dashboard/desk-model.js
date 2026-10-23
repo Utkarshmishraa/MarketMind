@@ -32,9 +32,12 @@
   const LANES = Object.freeze([
     // owner 18 Oct (approve-to-track U-3): My trades first, then what to decide, then tracked ideas waiting for your buy
     {id: 'active', title: 'My trades', empty: 'No open trades.'},
-    // T-1348 (owner 22 Oct ~15:15: "simplfy the list as its currently it stays in different phases"): ONE Ideas list; each
-    // card says its phase in a chip (BUY NOW, DECIDE + WAITING / ENTRY REACHED / CHASE, WAITING x% away, PAST SL, ENDED)
-    {id: 'ideas', title: 'Ideas', empty: 'No idea today yet.'},
+    // T-1401 (T-1394 section 6.2, owner-approved space-optimised List, 22 Oct ~20:50): the ideas in the order a trader acts
+    // on them: what to decide now (approvable cards and tracked ideas waiting for your buy), then the ideas still waiting
+    // for their entry (nearest first). Each card still says its phase in a chip. The ended ideas fold into Done today.
+    {id: 'decide', title: 'Decide now', empty: 'Nothing to decide now.'},
+    {id: 'entry', title: 'Waiting for entry', empty: 'No idea is waiting for its entry.'},
+    {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
     // the footer, folded by default. Owner 22 Oct ~15:15: "lets skip hard to exit trades as those are risky, keep on left
     // menu but folded at the footer bar" (reverses T-1334's chime): thin-quote entries are listed only here, never chime
     {id: 'hardexit', title: 'Hard to exit · skipped', empty: 'No hard-to-exit idea.', footer: true},
@@ -42,11 +45,11 @@
     {id: 'held', title: 'Held by backtest', empty: 'No idea is held by the backtest.', footer: true},
   ]);
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is listed in
-  const SECTION_OF = Object.freeze({active: 'active', waiting: 'ideas', approve: 'ideas', entrywait: 'ideas', ended: 'ideas', hardexit: 'hardexit', held: 'held'});
+  const SECTION_OF = Object.freeze({active: 'active', waiting: 'decide', approve: 'decide', entrywait: 'entry', ended: 'done', hardexit: 'hardexit', held: 'held'});
   // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
   // sections fold (folded by default)
-  const FOLDABLE_LANES = Object.freeze(['hardexit', 'held']);
-  const FOLDED_BY_DEFAULT = Object.freeze(['hardexit', 'held']);
+  const FOLDABLE_LANES = Object.freeze(['done', 'hardexit', 'held']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['done', 'hardexit', 'held']);
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
   const laneOrder = () => LANES.map(l => l.id);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
@@ -916,20 +919,19 @@
   const byNewest = (a, b) => (b.sortAt - a.sortAt) || String(a.key).localeCompare(String(b.key));
   function orderLane(id, rows) {
     if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byNewest(a, b));
-    // D-05 / T-592: ended ideas in the time order they first fired, oldest first, stable across polls (immutable key last)
-    if (id === 'ended') return rows.slice().sort((a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key)));
-    // T-1348 (owner 22 Oct ~15:15): ONE Ideas list. Tracked ideas waiting for your buy first, then the approvable cards
-    // (nearest to the entry first), then the ideas waiting for their trigger (nearest first), then a card already past its
-    // own stop before entry (lead, live 22 Oct 14:49), then the ideas that ended today in the order they first fired
-    if (id === 'ideas') {
-      const rank = r => (r.lane === 'waiting' ? 0 : r.lane === 'approve' ? (r.pastSl ? 3 : 1) : r.lane === 'entrywait' ? 2 : 4);
-      // owner 23 Oct ("Desk cards are still shuffling"): sorting by the LIVE distance re-ordered the list on every quote.
-      // Distance bands instead (within 1 %, within 3 %, further, unknown), newest first inside a band: a card moves only
-      // when its price crosses a band edge, never on every tick; oldest first inside a band (owner 23 Oct: keep cards in place)
-      const band = r => { const d = num(r.distPct) ? Math.abs(r.distPct) : null; return d === null ? 3 : d <= 1 ? 0 : d <= 3 ? 1 : 2; };
-      return rows.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 4 ? (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key))
-        : band(a) - band(b) || (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key))));   // oldest first in a band: a new card lands below, the cards you read stay put
+    // D-05 / T-592: ended ideas (Done today) in the time order they first fired, oldest first, stable across polls
+    // T-1401: Decide now: tracked ideas waiting for your buy first, then the approvable cards, a card already past its own
+    // stop last; Waiting for entry. Owner 23 Oct ("Desk cards are still shuffling"): sorting by the LIVE distance re-ordered
+    // the list on every quote. Distance bands instead (within 1 %, within 3 %, further, unknown), oldest first inside a band:
+    // a card moves only when its price crosses a band edge, a new card lands below, the cards you read stay put.
+    const band = r => { const d = num(r.distPct) ? Math.abs(r.distPct) : null; return d === null ? 3 : d <= 1 ? 0 : d <= 3 ? 1 : 2; };
+    const oldest = (a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key));
+    if (id === 'decide') {
+      const rank = r => (r.lane === 'waiting' ? 0 : r.pastSl ? 2 : 1);
+      return rows.slice().sort((a, b) => rank(a) - rank(b) || band(a) - band(b) || oldest(a, b));
     }
+    if (id === 'entry') return rows.slice().sort((a, b) => band(a) - band(b) || oldest(a, b));
+    if (id === 'done') return rows.slice().sort(oldest);
     return rows.slice().sort(byNewest);
   }
 
@@ -1202,7 +1204,7 @@
     const lanes = LANES.map(def => {
       const all = orderLane(def.id, rows.filter(r => SECTION_OF[r.lane] === def.id));
       let more = 0, visible = all, capped = [];
-      if (def.id === 'ideas') {
+      if (def.id === 'decide') {
         // R-101 daily cap: today's new approvable ideas past the cap fold into one line; the server's queue_visible_max
         // folds the older approvable ones behind "+N more (older)". Waiting and ended cards are never capped.
         const appr = all.filter(r => r.lane === 'approve');
@@ -1220,12 +1222,12 @@
         if (o.capOpen) visible = visible.concat(capped);   // R-101: the capped ideas open at the bottom
       }
       // T-612.4: the ended ideas counted by label ("5 lapsed · 3 rejected · 2 stopped"), the Ideas section's results line
-      const labelCounts = def.id === 'ideas' ? endedCounts(all) : null;
+      const labelCounts = def.id === 'done' ? endedCounts(all) : null;
       let empty = def.empty, title = def.title;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
-      if (def.id === 'ideas' && phase.id === 'pre') empty = 'Ideas start after the opening window.';
-      if (def.id === 'ideas' && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
-      if (def.id === 'ideas' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
+      if ((def.id === 'decide' || def.id === 'entry') && phase.id === 'pre') empty = 'Ideas start after the opening window.';
+      if ((def.id === 'decide' || def.id === 'entry') && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
+      if (def.id === 'decide' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
       // before the first /monitor answer nothing is known: "Loading…", never "No open trades" (8 Oct, framed desk)
       if (o.loading && !src.monitor) empty = 'Loading… (waiting for the first Orchestrator answer; nothing is inferred)';
       // T-1341 / T-1357: a folded footer section's head still says how many and when the newest came
@@ -1233,7 +1235,7 @@
       if (newestAt > 0) title = `${def.title} · newest ${hhmm(new Date(newestAt).toISOString())}`;
       const summary = labelCounts && labelCounts.text ? `Ended today: ${labelCounts.text}` : '';
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
-      if (def.id === 'ideas' && o.test) {
+      if (def.id === 'decide' && o.test) {
         if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
         else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → TEST runs).';
@@ -1243,9 +1245,9 @@
       }
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
-      const historyCapped = def.id === 'ideas' && histRows.length >= 200;
+      const historyCapped = def.id === 'done' && histRows.length >= 200;
       return {...def, title, summary, rows: visible, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
-        toDecide: def.id === 'ideas' ? all.filter(r => r.lane === 'approve' && r.approvable).length : 0,
+        toDecide: def.id === 'decide' ? all.filter(r => r.lane === 'approve' && r.approvable).length : 0,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
     // T-612.3 SAFETY (expert review 1.3): the CRITICAL set is built from the alert groups themselves, never from a lane. One
@@ -2094,7 +2096,7 @@
   // the info-alert count are its details (behind "why?"). Replaces the stage chips and the F&O / info notice lines.
   function dayLine(desk, monitor) {
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null);
-    const open = lane('active') ? lane('active').total : 0, decide = lane('ideas') ? lane('ideas').toDecide : 0;
+    const open = lane('active') ? lane('active').total : 0, decide = lane('decide') ? lane('decide').toDecide : 0;
     const segs = silencedLine(monitor?.silenced, 'ALL', monitor?.queue) || [];
     const alerted = segs.length ? segs.reduce((n, l) => n + l.alerted, 0) : null;
     const info = infoAlertLine(desk);
@@ -2120,18 +2122,6 @@
     try { flashing = Boolean(fx && typeof fx.titleFlashing === 'function' && fx.titleFlashing()); } catch { flashing = false; }
     if (flashing && typeof fx.setBaseTitle === 'function') { fx.setBaseTitle(title); return {title, write: false}; }
     return {title, write: true};
-  }
-  // Desk v2 hides #app, where alerts-fx.js (URGENT banner; T-909: the sound on / off button of a stand-alone desk) and
-  // trade-alarm.js (entry-alarm banner) mount. Move those same nodes (listeners intact, nothing duplicated) into the v2
-  // hosts. `doc` needs getElementById / querySelector; returns how many nodes moved. v1 never calls this.
-  function adoptAlertControls(doc, hosts) {
-    if (!doc || !hosts) return 0;
-    let moved = 0;
-    const put = (node, host) => { if (node && host && node.parentNode !== host) { host.appendChild(node); moved += 1; } };
-    put(doc.getElementById('fx-ctl'), hosts.controls);
-    put(doc.getElementById('fx-banner'), hosts.banners);
-    put(doc.querySelector('aside.trade-alarm'), hosts.banners);
-    return moved;
   }
 
   // ── 8 Oct 2026 (user: overnight carry ALLOWED for option and paper ideas; DECISION-LEDGER NOTE 8 Oct) ───────────────────
@@ -2544,7 +2534,7 @@
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
+    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf});

@@ -1,5 +1,5 @@
 // Private app links: loopback is local to this PC. T-1225: the separate AIAD web app is retired, so every AI and
-// knowledge link is a same-origin page of this app (/ai, /ai/news).
+// knowledge link is a same-origin page of this app (T-1403: /system?tab=ai, /news?tab=knowledge).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -47,12 +47,16 @@ describe('canonical local page routes', () => {
 
 describe('knowledge links in browser components (T-1225)', () => {
   it('Backtest page and research drawer link the in-app News & knowledge page, never a loopback or :3100 AIAD page', () => {
-    const page = renderToStaticMarkup(withQuery(<ResearchWorkspace />));
+    // T-1403: Backtest › Run a test draws its cards after mount (the grid needs the screen width), so its links are read
+    // from the component source; the rendered shell of the page must still carry no loopback link
+    const shell = renderToStaticMarkup(withQuery(<ResearchWorkspace />));
+    expect(shell).not.toMatch(LOOPBACK_URL);
+    const page = readFileSync(new URL('../components/ResearchWorkspace.jsx', import.meta.url), 'utf8');
     const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" />);
     for (const html of [page, panel]) {
       expect(html).not.toMatch(LOOPBACK_URL);
       expect(html).not.toContain(':3100');
-      expect(html).toContain('href="/ai/news"');
+      expect(html).toContain('href="/news?tab=knowledge"');   // T-1403: News › Knowledge
     }
   });
 });

@@ -23,18 +23,18 @@ test('the F&O ban list loader sits under the Kite login, above services and nigh
     return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: []}});
   });
   await page.goto('/system');
+  // T-1403: the ban-list loader is in the Health page's first card ("Kite and ban list"), right under the Kite login
   const kite = page.locator('[data-system-section="kite"]');
   const ban = page.locator('details[aria-label="Load F&O ban list"]');
-  const services = page.locator('[data-system-section="jobs"]');
+  const jobs = page.locator('[data-card="jobs"]');
   await expect(kite).toBeVisible();
   await expect(ban).toBeVisible();
-  await expect(services).toBeVisible();
+  await expect(jobs).toBeVisible();
   const top = async (l: typeof ban) => (await l.boundingBox())!.y;
   expect(await top(ban), 'ban list below the Kite login').toBeGreaterThan(await top(kite));
-  // the overview is a column grid: services may head another column; what matters is the morning-actions column
   expect(await ban.evaluate(el => el.previousElementSibling?.getAttribute('data-system-section')), 'right under the Kite login').toBe('kite');
   expect(await top(ban) + 40, 'visible on the first screen, not after scrolling').toBeLessThan(768);
-  expect(await services.locator('details[aria-label="Load F&O ban list"]').count(), 'not inside the services card').toBe(0);
+  expect(await jobs.locator('details[aria-label="Load F&O ban list"]').count(), 'not inside the jobs card').toBe(0);
 });
 
 // T-1143 (owner 20 Oct: "keep check if we are not hitting limit on kite api"): System shows each Kite REST family against
@@ -50,17 +50,20 @@ test('T-1143 System shows Kite API use per family and flags a family near its li
     const request = route.request(), url = new URL(request.url());
     if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
-    if (url.pathname.endsWith('/api/operations/summary')) return route.fulfill({json: {market_data_requests: {status: 'NEAR_LIMIT',
-      families: {quote: fam('NEAR_LIMIT', 85, 90), historical: fam('OK', 10, 40), other: fam('OK', 2, 5)}}}});
+    // T-1403: the limiter counts come with the operations board header (the same market_data_requests body)
+    if (url.pathname.endsWith('/api/operations/board')) return route.fulfill({json: {schema: 'mm.operations_board.v1', computed_at: FIXED_NOW.toISOString(), cards: [], ai: {state: 'UNAVAILABLE'},
+      header: {overall: 'OK', degrading: [], incidents_today: {count: 0}, watchdog: {}, kite_usage: {status: 'NEAR_LIMIT',
+        families: {quote: fam('NEAR_LIMIT', 85, 90), historical: fam('OK', 10, 40), other: fam('OK', 2, 5)}}}}});
     return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: [], jobs: [], alerts: []}});
   });
   await page.goto('/system');
+  await page.locator('[data-kpi="kiteuse"]').click();   // T-1403: the per-family rows are the drawer of the Kite API use KPI
   const card = page.getByTestId('kite-usage');
   await expect(card).toHaveAttribute('data-status', 'NEAR_LIMIT');
   await expect(card).toContainText('Kite API near its limit');
   const quotes = card.locator('[data-family="quote"]');
   await expect(quotes).toContainText('85% now · peak 90%');
   await expect(quotes).toHaveAttribute('title', /waited up to 4 s/);
-  await expect(card.locator('li')).toHaveCount(3);
+  await expect(card.locator('[data-row]')).toHaveCount(3);
 });
 

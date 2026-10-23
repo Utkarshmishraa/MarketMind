@@ -4,7 +4,7 @@
 //   - the Orchestrator session mode (exchange calendar)        GET /api/orchestrator/session/mode
 //   - the Kite connection (booleans only)                      GET /api/broker/kite/status
 //   - the market data source selection                         GET /api/data-sources
-//   - the index quote timestamps (for the quote age)           GET /api/market/indices (Orchestrator relay)
+//   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - the mode (SHADOW, forwarding) every 4th poll             GET /api/orchestrator/settings-overview
 //   - this server's read-only flag and mia/config              GET /api/shell/context (on start and on visibility)
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
@@ -26,9 +26,16 @@ export const needsSettingsOverview = (path = '') => {
   const route = routePath(path);
   return route === '/system' || route.startsWith('/system/') || route === '/settings' || route.startsWith('/settings/');
 };
-export const shellIndicesPollMs = (path = '') => {
-  const route = routePath(path);
-  return route === '/dashboard' || needsSettingsOverview(route) ? 0 : SHELL_POLL_MS;
+// T-1399 (T-1394 section 2.1): the shell owns the ONE /api/market/indices poll of the app (the Market & status panel
+// reads it on every page; pages read the same cache entry): 15 s while the market is in its session or pre-open, 60 s
+// outside (the cadence the Dashboard used). Unknown session (first load, server unreachable) polls at the fast rate.
+export const INDICES_SESSION_MS = SHELL_POLL_MS;
+export const INDICES_CLOSED_MS = 60_000;
+const SESSION_PARTS = new Set(['PRE_MARKET', 'OPENING', 'ACTIVE', 'LATE_SESSION', 'CLOSING', 'CLOSING_AUCTION']);
+export const shellIndicesPollMs = (session) => {
+  if (!session || typeof session.mode !== 'string') return INDICES_SESSION_MS;
+  if (session.trading_day === false || session.mode === 'HOLIDAY') return INDICES_CLOSED_MS;
+  return SESSION_PARTS.has(String(session.session || '')) ? INDICES_SESSION_MS : INDICES_CLOSED_MS;
 };
 
 async function getJson(url, ms = 6000, fetcher = backendFetch) {
@@ -117,9 +124,9 @@ export function useShellStatus(fetchers = null, path = '') {
   const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview,
     queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
-  const indicesQuery = useMarketIndices(shellIndicesPollMs(path));
   const operationsQuery = useOpsBoard();
   const [state, setState] = useState(EMPTY);
+  const indicesQuery = useMarketIndices(shellIndicesPollMs(state.session), true, {poll: true});
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
   const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite, fetchSelection})};
@@ -160,13 +167,16 @@ export function useShellStatus(fetchers = null, path = '') {
 
   useMiaRefresh(async () => {
     setBusy(true);
-    try { await load('refresh'); } finally { setBusy(false); }
+    // the Refresh button re-reads the status and the index prices (the one indices poll is the shell's, T-1399)
+    try { await Promise.all([load('refresh'), indicesQuery.refetch()]); } finally { setBusy(false); }
   });
 
   const indices = indicesQuery.data;
   const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
-  return {...state, stamps, context: contextQuery.data, overview: overviewQuery.data,
+  return {...state, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
+    indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
+    context: contextQuery.data, overview: overviewQuery.data,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     overviewNotRequested: !includeOverview, busy, reload: () => load('refresh')};
 }

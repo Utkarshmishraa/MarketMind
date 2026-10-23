@@ -44,18 +44,16 @@ for (const [width, height] of [[390, 844], [720, 1024], [1366, 768], [1673, 908]
 
     const system = page.locator('[data-system-page]');
     await expect(system).toBeVisible();
-    const health = system.locator('[data-system-section="health"]');
-    const services = system.locator('[data-system-section="jobs"]');
-    const settings = system.locator('[data-system-section="settings"]');
-    await expect(health.getByRole('heading', {name: 'Health and readiness'})).toBeVisible();
-    await expect(services.getByRole('heading', {name: 'Nightly jobs and research scans'})).toBeVisible();   // T-1286
-    await expect(settings.getByRole('heading', {name: 'Settings'})).toBeVisible();
-
-    await expect(services, 'T-1022: sections start open').toHaveAttribute('open', '');
-    // T-1286: the service probe list became the operations-board cards (Platform operations, GET /api/operations/board)
-    await expect(system.getByRole('heading', {name: 'Platform operations'})).toBeVisible();
-    await expect(services.getByText('Backtest results are from 7 Oct 2026')).toBeVisible();
-    await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
+    // T-1403: System › Health is the one-layout template: KPI strip, then the cards (Kite and ban list, Nightly jobs, one
+    // per service, Every setting); readiness checks are the Checks tab; every setting is searchable in its drawer
+    const jobs = system.locator('[data-card="jobs"]');
+    await expect(system.locator('.ui-kpis')).toBeVisible();
+    await expect(jobs.getByText('Backtest results are from 7 Oct 2026')).toBeVisible();
+    // on a phone the grid shows four rows and the rest is behind "More (n)" (layoutCards): open it to reach them
+    if (width < 780) await system.locator('[data-card="more"]').click();
+    await expect(page.getByText('the operations board did not answer').first(), 'the board did not answer: one line says so').toBeVisible();
+    await page.getByRole('button', {name: 'Search every setting'}).first().click();
+    const settings = page.getByTestId('system-settings');
     await expect(settings.getByRole('searchbox', {name: 'Search settings'})).toBeVisible();
     await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
     await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();
@@ -63,6 +61,7 @@ for (const [width, height] of [[390, 844], [720, 1024], [1366, 768], [1673, 908]
     await settings.getByRole('searchbox', {name: 'Search settings'}).fill('KITE_API_SECRET');
     await expect(settings.getByText('set', {exact: true})).toBeVisible();
     await expect(settings.getByText('fixture-secret-must-not-render', {exact: true})).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     for (const retiredPath of ['/session', '/settings', '/batches']) {
       await expect(page.locator(`nav a[href="${retiredPath}"]`), `${retiredPath} is no longer a navigation destination`).toHaveCount(0);

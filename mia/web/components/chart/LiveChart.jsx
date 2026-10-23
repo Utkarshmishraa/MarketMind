@@ -144,10 +144,13 @@ export default function LiveChart({ config }) {
     setIndOn(loadMergedPreference('mia.chart.v2.indicators', INDICATORS_DEFAULT));
     setGroupsOn(loadMergedPreference('mia.chart.v2.levelGroups', { ...LEVEL_GROUPS_DEFAULT, mine: true }));
     setShow(loadShow());
-    prefsLoaded.current = true;
+    prefsLoaded.current = 'loading';
   }, []);
   useEffect(() => {
-    if (!prefsLoaded.current) return;
+    // T-1403 root cause (T-1147 Sessions switch "not remembered" on the dev server): this effect ran in the same commit
+    // as the read above with the DEFAULT state and wrote it over the stored choice; a re-run of the read (React strict
+    // mode, a remount) then read the defaults back. The commit that reads the preferences never writes them.
+    if (prefsLoaded.current !== true) { if (prefsLoaded.current === 'loading') prefsLoaded.current = true; return; }
     try { window.localStorage.setItem('mia.chart.v2.indicators', JSON.stringify(indOn)); window.localStorage.setItem('mia.chart.v2.levelGroups', JSON.stringify(groupsOn)); } catch { /* preference only */ }
     saveShow(show);
   }, [indOn, groupsOn, show]);

@@ -5,7 +5,7 @@ export default function Loading() {
     <RouteBoundaryState
       title="Portfolio"
       message="Loading your portfolio…"
-      detail="Holdings are stored locally in this browser."
+      detail="Trades · Holdings: Kite holdings and your imported list."
     />
   );
 }

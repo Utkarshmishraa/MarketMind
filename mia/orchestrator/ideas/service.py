@@ -1601,7 +1601,9 @@ class IdeasService:
         (no first stage and no approach by the corrected rule: a level already traded through, or price moving away
         from it). Without them the notice would stay APPROACHING, since only a re-derived notice can expire."""
         rule = (params.get("entry_timing") or {}).get("approaching") or {}
-        if profile is None or not rule.get("enabled"):
+        # an index has no traded volume: first_stage never uses the profile for it, so a missing one is not "unknown"
+        # (live 23 Oct: NIFTY never has a profile, so its stale notice was skipped on every pass)
+        if (profile is None and not is_index_symbol(symbol)) or not rule.get("enabled"):
             return []
         closed = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
         out = []

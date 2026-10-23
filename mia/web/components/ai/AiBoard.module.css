@@ -1,10 +1,6 @@
 /* T-1217 / T-1223: layout only for the AI pages (tokens from app/globals.css). Cards, chips, tables and stat tiles
    come from components/ui; this file only arranges them. */
 .page { display: grid; gap: 12px; min-width: 0; }
-.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.tab { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; }
-.tab[aria-current='page'] { color: var(--text); border-color: var(--border-strong); background: var(--surface-soft); }
-.tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .headerTile { display: grid; gap: 4px; min-width: 140px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
@@ -34,3 +30,4 @@
 .storyLink { color: var(--text); text-decoration: none; }
 .storyLink:hover, .storyLink:focus-visible { text-decoration: underline; }
 .sourceLink { color: var(--accent); font-size: 12px; }
+.why2 { min-height: calc(2 * 1.4em); line-height: 1.4; }

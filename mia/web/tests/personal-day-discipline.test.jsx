@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildLanes, dayDiscipline, stripFigures } from '../components/personal/model.js';
 import { PersonalTradesView } from '../components/personal/PersonalTrades.jsx';
+import { tradesKpis } from '../components/personal/trades-kpis.jsx';
 
 // User decision 8 Oct 2026 (second risk opinion §3): give-back from today's peak and the entries today, shown as plain
 // facts (D-006: no threshold, nothing blocked). T-885 (T-882 client half): no personal trades-per-day limit or flag and
@@ -44,15 +45,18 @@ describe('dayDiscipline (pure)', () => {
 });
 
 describe('Personal trades v2 strip', () => {
-  it('renders the give-back tile and the entries count, with no limit, flag or account R', () => {
-    const strip = stripFigures({ day: DAY, riskDay: null, phone: true, now: Date.parse('2026-10-08T11:00:00+05:30') });
-    const html = renderToStaticMarkup(<PersonalTradesView strip={strip} lanes={buildLanes({ positions: { items: [] }, trades: { items: [] }, now: Date.parse('2026-10-08T11:00:00+05:30') })} phone
-      range={{ from: '2026-10-01', to: '2026-10-08' }} ctx={{ now: Date.now(), phone: true, day: DAY, strip }} errors={{}} viewed={new Set()} />);
-    const t = text(html);
-    expect(html).toMatch(/data-testid="strip-giveback" data-state="ok"/);
-    expect(t).toMatch(/Given back from peak ₹4,000\.00 from peak \+₹5,000\.00 at 10:40/);
+  it('T-1402: the Given back KPI and the entries count (Net today drawer), with no limit, flag or account R', () => {
+    const now = Date.parse('2026-10-08T11:00:00+05:30');
+    const strip = stripFigures({ day: DAY, riskDay: null, phone: true, now });
+    const lanes = buildLanes({ positions: { items: [] }, trades: { items: [] }, now });
+    const kpis = tradesKpis({ day: DAY, strip, lanes, ctx: { now, day: DAY, strip } });
+    expect(kpis.find(k => k.id === 'giveback')).toMatchObject({ value: '₹4,000', change: 'peak ₹5,000' });
+    expect(strip.discipline.giveBack.sub).toMatch(/^from peak \+₹5,000\.00 at 10:40/);
+    const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} strip={strip} lanes={lanes}
+      range={{ from: '2026-10-01', to: '2026-10-08' }} ctx={{ now, day: DAY, strip }} errors={{}} viewed={new Set()} />);
+    const t = `${text(html)} ${text(renderToStaticMarkup(kpis.find(k => k.id === 'net').detail))}`;
     expect(html).not.toContain('data-reached');
-    expect(t).toMatch(/Trades today 10 legs opened today/);
+    expect(t).toMatch(/Trades opened today: 10 \(count only, no limit\)/);
     expect(t).not.toContain(FLAG);
     expect(t).not.toMatch(/R \(acct\)|advisory limit|1R/);
     expect(t).not.toMatch(/blocked\b(?!\.)/);   // only "nothing is blocked."

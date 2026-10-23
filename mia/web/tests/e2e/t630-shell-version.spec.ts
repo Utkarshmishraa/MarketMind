@@ -9,8 +9,10 @@ test('T-630 release shell displays its build SHA instead of development', async 
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items: [], total: 0, page: {}, ingestion: {refreshing: false}})});
   });
   await page.goto('/ai/news');
+  // T-1399: the version left the footer for the header's ? menu (owner 22 Oct 19:05: lose nothing)
+  await page.locator('[data-testid="shell-header"] [data-control="menu"]').click();
   const version = page.getByTestId('marketmind-version');
   await expect(version).toBeVisible();
-  await expect(version).toHaveText(/^[0-9a-f]{8}$/);
-  await expect(version).not.toHaveText(/^(?:dev|development|unversioned)$/i);
+  await expect(version).toHaveText(/^Version [0-9a-f]{8}$/);
+  await expect(version).not.toHaveText(/(?:dev|development|unversioned)$/i);
 });

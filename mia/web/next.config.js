@@ -34,10 +34,11 @@ const nextConfig = {
     return [
       ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
       ...['/settings', '/session', '/batches', '/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/system', permanent: false })),
-      // T-1223 (owner 22 Oct): News moved out of the trading pages to the AI area.
-      { source: '/news', destination: '/ai/news', permanent: false },
-      // T-1225 (owner 22 Oct): the AIAD web app is retired; old /chat links land on News & knowledge.
-      { source: '/chat', destination: '/ai/news', permanent: false },
+      // T-1403 (T-1394 section 6.9): the AI board is System › AI; News is /news again (its Knowledge tab holds what the AI knows).
+      { source: '/ai', destination: '/system?tab=ai', permanent: false },
+      { source: '/ai/news', destination: '/news', permanent: false },
+      // T-1225 (owner 22 Oct): the AIAD web app is retired; old /chat links land on News › Knowledge (T-1403: /news).
+      { source: '/chat', destination: '/news?tab=knowledge', permanent: false },
     ];
   },
   async rewrites() {

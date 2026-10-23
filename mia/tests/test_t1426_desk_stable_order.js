@@ -10,7 +10,8 @@ require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
 
 const row = (key, distPct, sortAt, lane = 'entrywait') => ({key, distPct, sortAt, lane});
-const keys = rows => M.orderLane('ideas', rows).map(r => r.key);
+// T-1401: the ideas waiting for their entry are their own section (Waiting for entry); Decide now ranks first, then bands
+const keys = (rows, lane = 'entry') => M.orderLane(lane, rows).map(r => r.key);
 
 test('a price move inside a band keeps the order (old code re-sorted on every quote)', () => {
   const before = keys([row('A', 2.9, 100), row('B', 1.2, 300), row('C', 2.0, 200)]);
@@ -24,8 +25,11 @@ test('crossing a band edge moves the card; nearer bands lead; unknown distance l
     ['near', 'mid', 'far', 'unk']);
 });
 
-test('lane rank still leads: waiting-for-your-buy before decide before waiting-for-entry', () => {
-  assert.deepEqual(keys([row('e', 0.1, 1, 'entrywait'), row('a', 4, 1, 'approve'), row('w', 9, 1, 'waiting')]), ['w', 'a', 'e']);
+test('lane rank still leads: waiting-for-your-buy before decide (Decide now), and Decide now before Waiting for entry', () => {
+  assert.deepEqual(keys([row('a', 4, 1, 'approve'), row('w', 9, 1, 'waiting')], 'decide'), ['w', 'a']);
+  assert.deepEqual(keys([row('a', 2.9, 100, 'approve'), row('b', 1.2, 300, 'approve'), row('c', 0.4, 200, 'approve')], 'decide'), ['c', 'a', 'b'], 'bands, oldest first inside a band');
+  const ids = M.LANES.map(l => l.id);
+  assert.ok(ids.indexOf('decide') < ids.indexOf('entry'));
 });
 
 test('a newly arrived card lands below the cards already in its band', () => {

@@ -1,4 +1,4 @@
-// T-394.3 global CRITICAL banner + one-tab sound ownership. SIMULATED monitor payloads only (never market evidence).
+// T-394.3 / T-1399 global alerts (the one Alert box) + one-tab sound ownership. SIMULATED monitor payloads only (never market evidence).
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
@@ -10,14 +10,14 @@ vi.mock('../components/CardGuide', () => ({ default: () => null }));
 vi.mock('../components/alerts-global/useGlobalAlerts', () => ({ useGlobalAlerts: () => hookState }));
 
 import Shell from '../components/shell/Shell.jsx';
-import CriticalBanner from '../components/alerts-global/CriticalBanner.jsx';
+import { alertBox, checkedView } from '../components/alerts-global/alert-box.js';
 import fx from '../components/alerts-global/fx.js';
 import { deskAudioRequest } from '../components/alerts-global/desk-audio.js';
 import { createShellSound, DESK_WAIT_MS } from '../components/alerts-global/coordinator.js';
 import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, soundsToPlay,
   unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
-import { SoundButton } from '../components/shell/Strip.jsx';
+import { SoundButton } from '../components/alerts-global/AlertBox.jsx';
 
 function renderShell(props = {}, children = 'page') {
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
@@ -88,49 +88,45 @@ describe('model: the desk rules decide what is CRITICAL (alerts-fx.js, imported,
   });
 });
 
-describe('banner: on every page (the one shell, T-1198); Acknowledge not offered on a read-only session', () => {
-  const item = bannerItems(evaluate({ monitor: monitor(), now: NOW }).effects, monitor(), NOW)[0];
-
-  it.each(['/dashboard', '/personal-trades', '/news', '/settings', '/chart', '/market-insight'])('renders on %s', (p) => {
+describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; Seen folds; read-only gets no Seen', () => {
+  it.each(['/dashboard', '/personal-trades', '/ai/news', '/system', '/chart', '/market-insight', '/orchestrator'])('the rail holds the Alert box on %s, no banner', (p) => {
     currentPath = p;
-    hookState = { ...hookState, items: [item], readOnly: false };
     const html = renderShell();
-    expect(html).toContain('data-global-alert="STOP_HIT"');
-    expect(html).toContain('rule stop 184.00 reached');
-    expect(html).toContain('Show on the desk');
-    expect(html).toContain('>Acknowledge<');
+    expect(html.match(/data-testid="alert-box"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-global-alert');
+    expect(html).not.toContain('Show on the desk');
     expect(html).not.toContain('<header class="topbar"');   // T-1198: the v1 top bar is retired
   });
 
-  it('no banner without a critical alert; no "Show on the desk" on the desk page itself', () => {
-    currentPath = '/news';
-    hookState = { ...hookState, items: [] };
-    expect(renderShell()).not.toContain('data-global-alert');
-    currentPath = '/orchestrator';
-    hookState = { ...hookState, items: [item] };
-    expect(renderShell()).not.toContain('Show on the desk');
+  it('orders unacknowledged CRITICAL first (newest first), then the rest newest first; INFO folded; Seen folded', () => {
+    const target = { ...stopHit, event_id: 'E-T1', event_type: 'TARGET_HIT', event_at: iso(1) };
+    const m = { alerts: [stopHit, target], active: [held], alerts_derived: [], queue: { items: [{ event_id: 'I-1', tradingsymbol: 'SBIN26OCT820CE' }] } };
+    const box = alertBox({ monitor: m, now: NOW, firstSeen: new Map() });
+    expect(box.items.map((i) => [i.tier, i.word])).toEqual([['crit', 'YOUR STOP'], ['dec', 'NEW IDEA'], ['ok', 'TARGET']]);
+    expect(box.needYou).toBe(3);
+    const seen = alertBox({ monitor: m, now: NOW, firstSeen: new Map(), isAcked: (id) => id === 'E-STOP-1' });
+    expect(seen.items.map((i) => i.word)).not.toContain('YOUR STOP');
+    expect(seen.seen.map((i) => i.id)).toEqual(['E-STOP-1']);
+    expect(box.items.every((i) => !/STOP_HIT|PENDING_APPROVAL|TARGET_HIT/.test(i.line)), 'plain words, no codes').toBe(true);
   });
 
-  it('read-only (and unknown) sessions get no Acknowledge control', () => {
+  it('says when it cannot read: positions unreadable is CRITICAL, alerts unreadable keeps the last list', () => {
+    const blind = alertBox({ monitor: { alerts: [], active: null, alerts_derived: null, queue: { items: [] } }, now: NOW });
+    expect(blind.items.map((i) => [i.tier, i.contract])).toEqual([['crit', 'Your positions'], ['act', 'Alert checks']]);
+    const stale = alertBox({ monitor: monitor(), error: 'unavailable', now: NOW });
+    expect(stale.state).toBe('stale');
+    expect(stale.items.map((i) => i.contract)).toContain('Alerts');
+    expect(alertBox({ monitor: null, error: 'unavailable', now: NOW }).state).toBe('unreadable');
+    expect(checkedView(NOW - 2000, NOW, 15000)).toEqual({ text: 'Checked 10:59:58 · 2 s', stale: false });
+    expect(checkedView(NOW - 60_000, NOW, 15000).stale).toBe(true);
+  });
+
+  it('read-only (and unknown) sessions get no Seen control; the hook acknowledges with the desk fields', () => {
     expect(canAcknowledge(false)).toBe(true);
     expect(canAcknowledge(true)).toBe(false);
     expect(canAcknowledge(undefined)).toBe(false);
-    const ro = renderToStaticMarkup(<CriticalBanner items={[item]} readOnly={true} />);
-    expect(ro).not.toContain('>Acknowledge<');
-    expect(ro).toContain('read-only: acknowledge on the PC');
-    expect(ro).toContain('Show on the desk');
-    expect(renderToStaticMarkup(<CriticalBanner items={[item]} readOnly={undefined} />)).not.toContain('>Acknowledge<');
-    // T-909: a blocked sound is a note pointing at the one top-bar button, never a second "Enable sound" button
-    const blocked = renderToStaticMarkup(<CriticalBanner items={[item, { ...item, id: 'x' }]} readOnly={false} soundBlocked />);
-    expect(blocked).toMatch(/\+1 more[\s\S]*Sound blocked: click Enable sound in the top bar[\s\S]*Acknowledge/);
-    expect(blocked).not.toMatch(/<button[^>]*>\s*Enable sound/);
-  });
-
-  it('keeps one announced copy and hides the visual duplicate from assistive technology', () => {
-    const html = renderToStaticMarkup(<CriticalBanner items={[item]} readOnly={false} announce={`Critical: ${bannerLine(item)}`} />);
-    expect(html.match(/data-testid="global-alert-visible-text"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-testid="global-alert-visible-text" aria-hidden="true"/);
-    expect(html).toContain(`role="alert" aria-live="assertive">Critical: ${bannerLine(item)}</div>`);
+    const item = bannerItems(evaluate({ monitor: monitor(), now: NOW }).effects, monitor(), NOW)[0];
+    expect(ackBody(item)).toEqual({ key: 'E-STOP-1', symbol: 'NIFTY 24500 CE', kind: 'STOP_HIT', tier: 'critical', source: 'web-shell' });
   });
 });
 
@@ -290,7 +286,7 @@ describe('T-909 the one sound on / off button', () => {
     expect(isSoundToggleEvent({ target: { closest: (q) => (q === '[data-sound-toggle]' ? {} : null) } })).toBe(true);
     expect(isSoundToggleEvent({ target: { closest: () => null } })).toBe(false);
   });
-  it('the shell top bar shows exactly one sound button on every page, with every label reserved (no layout shift)', () => {
+  it('T-1399: the Alert box header shows exactly one sound button on every page, with every label reserved (no layout shift)', () => {
     for (const path of ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/session']) {
       currentPath = path;
       const html = renderShell();

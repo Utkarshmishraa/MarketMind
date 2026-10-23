@@ -5,6 +5,8 @@ import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx
 import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
 import * as F from './market-insight-fixtures.js';
+import { drawerBody, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
+import { ChartDrawer, GlossaryCard } from '../components/market-insight/parts.jsx';
 
 // T-392: SIMULATED data and fixture-bound renderers for the Market insight page (shared by the field checklist and
 // the v2 tests). The page renders its self-fetching panels through `renderers`; these bind them to fixture views.
@@ -30,3 +32,16 @@ export const SCREEN_DATA = {
   config: F.q(F.CONTEXT_CONFIG), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-07' }), indices: F.q(F.INDICES), provider: F.q(F.PROVIDER),
   oi: F.q(F.OI), atm, smartMoney: F.q(F.SMART_MONEY), chain: F.q(F.CHAIN), decision: F.q(F.DECISION),
 };
+
+// T-1402: Options is the one-layout template now: the card grid draws in the browser (after mount), so a static render of
+// the page shows its frame only. The content tests render what the page shows in one piece instead: every KPI (label,
+// value, change, help), every card (title, chip, body, "more" and drawer detail) and the open chart drawer.
+export function OptionsPrint(props) {
+  const { ctx, kpis, cards } = optionsScreen({ ui: { bandWhy: '', aWhy: false, term: '', tour: 0, learn: false }, ...props });
+  return <main data-testid="market-insight-screen">
+    {kpis.map(k => <section key={k.id} data-kpi={k.id} title={[k.help, k.source].filter(Boolean).join(' · ')}>{k.label} {k.value ?? k.reason} {k.unit || ''} {k.change || ''}{k.detail || null}</section>)}
+    {cards.map(c => <article key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip || null}{c.body}{c.full || null}{c.detail || null}{c.footer || null}</article>)}
+    {props.ui?.term ? <GlossaryCard id={props.ui.term} onClose={() => {}} /> : null}
+    {props.drawer ? <ChartDrawer id={props.drawer} open onClose={() => {}}>{() => drawerBody(props.drawer, ctx, props.chartRequest || null)}</ChartDrawer> : null}
+  </main>;
+}

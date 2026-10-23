@@ -1,0 +1,152 @@
+'use client';
+// T-1403 P5 (T-1394 section 6.8): System › Health on the one-layout template (was the three-column System overview).
+// Container only: the operations board (useOpsBoard, the one key System › AI and the shell share), the nightly jobs
+// (useBatchHealth) and the Kite session (useKiteStatus; never on the development PC) -> ./system-screens (KPIs and card
+// views) -> PageLayout. Nothing of the old overview is lost: the Kite login (state, Log in on Kite, cash line, key and
+// checks link), the F&O ban-list load, one card per service, the nightly jobs with the stale-backtest warning and the
+// research scans, Kite API use per family, and every setting with its search (read only when opened: the 56 KB
+// settings read no longer runs on load). Session, SHADOW, Kite OK and open risk live in the Market & status panel.
+// Read-only except the Kite login and the ban-list load. Places, modifies or cancels no order.
+import {useMemo, useState} from 'react';
+import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
+import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {mapBoard} from '@/components/ai/model';
+import {useBatchHealth, useKiteStatus, useSettingsOverview} from '@/hooks/useSystem';
+import {banListHint} from '@/lib/batch-health';
+import ResearchOperations from '@/components/session/ResearchOperations';
+import BanListPanel from '@/components/BanListPanel';
+import KiteLoginSection from './KiteLoginSection';
+import {settingsGroups} from './model';
+import {healthKpis, jobsCard, kiteUseRows, serviceCards} from './system-screens';
+import {kiteUsageSummary} from './kite-usage';
+import styles from './SystemScreens.module.css';
+
+const HEALTH_TONE = {OK: 'ok', WARN: 'act', FAULT: 'crit'};
+
+/** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
+ * state tag ("Zerodha Kite login CONNECTED") stay as the first line, and `data-open` says whether it needs attention. */
+function Bare({id, title, children, open = false}) {
+  return <div data-system-section={id} data-open={open ? 'true' : 'false'}><h3 className={styles.sub}>{title}</h3>{children}</div>;
+}
+
+function Rows({rows}) {
+  return <dl className={styles.rows}>{rows.map(r => <div key={r.key || r.id || r.name} className={styles.row} data-row={r.id || r.key} data-family={r.id || undefined} title={r.title || r.ranTitle || undefined}>
+    <dt title={r.title || r.ranTitle || r.name}>{r.name}</dt><dd data-tone={r.tone} title={r.title || r.ranTitle || undefined}>{r.text ?? r.status}{r.ran ? ` · ${r.ran.replace('Last run ', '')}` : ''}</dd>
+  </div>)}</dl>;
+}
+
+/** Every setting, searchable (the read starts when this opens). Secret values arrive as set / not set. */
+export function SettingsSearch() {
+  const settings = useSettingsOverview();
+  const [query, setQuery] = useState('');
+  const rows = Array.isArray(settings.data?.settings) ? settings.data.settings : [];
+  const groups = useMemo(() => settingsGroups(rows, query), [rows, query]);
+  return <div data-testid="system-settings">
+    <label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
+    <input id="system-settings-search" className={styles.search} type="search" aria-label="Search settings" placeholder="Name, group, or value"
+      onChange={e => setQuery(e.target.value)} />
+    {settings.isError ? <p role="alert" className="ui-state">Settings overview is unavailable.</p> : null}
+    {settings.isPending ? <p role="status" className="ui-state">Loading settings…</p>
+      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(query.trim())}>
+        <summary><span>{title}</span><span>{list.length}</span></summary>
+        <dl>{list.map(row => <div key={row.key}><dt title={row.meaning}>{row.label}</dt>
+          <dd title={row.hover}>{row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}</dd></div>)}</dl>
+      </details>)
+      : <p role="status" className="ui-state">{rows.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
+  </div>;
+}
+
+/** Opens the research scans in the drawer (they read the ideas and scan status only then). */
+function OpenScans() {
+  const drawer = useDrawer();
+  return <button type="button" className={styles.btn} onClick={() => drawer.open({id: 'card:scans', title: 'Research scans',
+    body: <div data-testid="system-research-scans"><ResearchOperations now={Date.now()} /></div>})}>Research scans</button>;
+}
+
+/** Opens every setting in the drawer (the list is read and drawn only then). */
+function OpenSettings() {
+  const drawer = useDrawer();
+  return <button type="button" className={styles.btn} onClick={() => drawer.open({id: 'card:settings', title: 'Every setting', body: <SettingsSearch />})}>Search every setting</button>;
+}
+
+function ServiceBody({svc}) {
+  return <div data-testid={`system-card-${svc.id.replace(/^svc-/, '')}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
+    <p className={styles.lead} data-tone={HEALTH_TONE[svc.health] || 'act'}>{svc.word}{svc.degrading ? ' · slowing' : ''}</p>
+    <p className={styles.line}>{svc.line}</p>
+    {svc.reasons.length ? <ul className={styles.warn} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
+    {svc.message ? <p className={styles.line}>{svc.message}</p> : null}
+  </div>;
+}
+
+const serviceFull = svc => <>
+  <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>
+  <p className={styles.line}>Latency, 24 h</p>
+  <Sparkline points={svc.sparkline} label={svc.sparklineLabel} width={160} height={28} />
+</>;
+
+export default function SystemHealth({config, kiteConfig = null}) {
+  const dev = config?.machine?.role === 'dev';
+  const board = useOpsBoard();
+  const batch = useBatchHealth();
+  const kite = useKiteStatus({enabled: !dev});
+  const settled = q => (q.isError ? null : q.data);
+  const kpis = healthKpis({
+    board: settled(board), batch: settled(batch), kite: dev ? undefined : kite.isError ? null : kite.data,
+    errors: {board: board.isError, batch: batch.isError, kite: kite.isError}, dev, now: Date.now(), kiteAt: kite.dataUpdatedAt || null,
+  });
+  const boardAt = board.data?.computed_at || null;
+  const jobs = jobsCard(batch.data);
+  const usage = board.data?.header?.kite_usage || null;
+  const services = serviceCards(board.data);
+  // the watchdog (it checks every service and restarts a stuck one) and the slow parts are the drawer of Overall
+  const overallKpi = kpis.find(k => k.id === 'overall');
+  if (overallKpi && board.data) {
+    const head = mapBoard(board.data).header;
+    overallKpi.detail = <div data-testid="board-overall">
+      <p className={styles.line}>{head.degrading.length ? `Slow: ${head.degrading.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+      <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
+        Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+    </div>;
+  }
+  // Kite API use per family (quotes, candle history, other calls) is the drawer of its KPI
+  const summary = kiteUsageSummary(usage, board.isError ? 'Operations summary unavailable' : '');
+  const useKpi = kpis.find(k => k.id === 'kiteuse');
+  if (useKpi) useKpi.detail = <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
+    <p className={styles.line} data-tone={summary.tone}>{summary.text}</p><Rows rows={kiteUseRows(board.data)} /></div>;
+  const missingBan = Boolean(banListHint(batch.data));
+
+  const cards = [
+    {id: 'kite', title: 'Kite and ban list', chip: missingBan ? <Chip tone="crit">ban list missing</Chip> : null, body: <>
+      <KiteLoginSection config={kiteConfig || config} Section={Bare} />
+      {/* owner 20 Oct: the F&O ban-list load is a morning action like the Kite login, so it sits right under it */}
+      <BanListPanel missing={missingBan} onLoaded={() => batch.refetch()} />
+      <p className={styles.links}><a href="/system?view=checks">Today's checks and readiness →</a><a href="/system?view=accounts">Broker accounts and imports →</a></p>
+    </>},
+    {id: 'jobs', title: 'Nightly jobs', h: 2, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
+      body: <>
+        {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
+        {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
+        {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : batch.isError ? null : <Rows rows={jobs.rows} />}
+      </>,
+      // the research scans (run a scan, its progress, service health) need room: they open in the drawer
+      footer: <OpenScans />},
+    ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: <Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip>,
+      asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
+      : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined,
+        body: <p className="ui-state" role="status">Reading the operations board…</p>}]),
+    {id: 'settings', title: 'Every setting', body: <>
+      <p className={styles.line}>Grouped values from the read-only settings overview, with search. Secret values are never shown.</p>
+      <OpenSettings />
+      <p className={styles.links}><a href="/system?view=settings">Rules and data sources →</a></p>
+    </>, detail: <SettingsSearch />},
+  ];
+  // CLS 0 (was 0.39 live): the grid is placed once the board (which says how many service cards there are) and the Kite
+  // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
+  const placed = board.status !== 'pending' && (dev || kite.status !== 'pending');
+  return (
+    <main className={styles.screen} data-page="system-health" data-system-page>
+      <h1 className="ui-sr">System · Health</h1>
+      <PageLayout label="System · Health" kpis={kpis} cards={placed ? cards : []} />
+    </main>
+  );
+}

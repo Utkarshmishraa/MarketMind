@@ -1,0 +1,124 @@
+import {mkdir} from 'node:fs/promises';
+import {test, expect, type Page, type Request} from './support/test';
+import {LAYOUT} from '../../lib/ui-layout.js';
+import {mockShell} from './support/shell-fixtures';
+import * as F from '../market-insight-fixtures.js';
+
+// T-1402 P4 (T-1394 spec 6.4; owner froze the one layout 22 Oct ~20:50): Options (was Insight) on the one-layout template.
+// SIMULATED Insight payloads (tests/market-insight-fixtures.js) on top of the shell fixtures; fixed clock; layout numbers
+// from mia/config/ui/layout.json. FUNCTIONAL: six KPIs from ONE read of oi/analytics with ages; the cards (OI ladder,
+// change in OI, what this means, max pain, near-the-money, liquidity and cost, the index's day, rules · reference, the ten
+// chart / table drawers and the other index pair); header tabs NIFTY · BANKNIFTY and deep links. UX: no spot or index
+// price on the page (Market panel), each Insight URL read once, nothing scrolls the page. Fails on the old page: context
+// band with the spot, its own market/indices and fyers/status reads, oi/analytics read three times in 10 s.
+const SIZES = [[1366, 768, '1366'], [1920, 1080, '1920']] as const;
+const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+const BANK_OI = {...F.OI, symbol: 'BANKNIFTY', atm_strike: 54900, spot_price: 54925.7, max_pain: 55000,
+  walls: {...F.OI.walls, support_strike: 54500, resistance_strike: 55500}};
+
+async function mockOptions(page: Page, onRequest?: (r: Request) => void) {
+  await mockShell(page, {onRequest});
+  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(new URL(r.request().url()).pathname.endsWith('/BANKNIFTY') ? BANK_OI : F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-insight/market/option-chain*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+}
+
+async function openOptions(page: Page, path = '/market-insight', w = 1366, h = 768) {
+  await page.setViewportSize({width: w, height: h});
+  await page.goto(path);
+  await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
+}
+
+for (const [w, h, bp] of SIZES) {
+  test(`T-1402 Options at ${w}x${h}: six KPIs from one OI read, the card grid, no spot price, nothing scrolls`, async ({page}) => {
+    const reads: string[] = [];
+    await page.clock.install({time: new Date(F.NOW)});
+    page.on('request', r => { const p = new URL(r.url()).pathname; if (p.includes('/api/market-insight/')) reads.push(p.replace(/^.*\/api\/market-insight\//, '')); });
+    await mockOptions(page);
+    await openOptions(page, '/market-insight', w, h);
+    await page.clock.runFor(9_000);   // the first 10 s of the page
+    const layout = LAYOUT.bp[bp as '1366' | '1920'];
+    expect(await page.locator('.ui-kpis [data-kpi]').evaluateAll(els => els.map(e => e.getAttribute('data-kpi')))).toEqual(['atm', 'puts', 'calls', 'pcr', 'straddle', 'share']);
+    await expect(page.locator('.ui-kpis')).toHaveAttribute('data-kpi-visible', String(layout.kpis));
+    await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('25000strike');
+    await expect(page.locator('[data-kpi="puts"] .ui-kpi-value')).toHaveText('24900');
+    await expect(page.locator('[data-kpi="pcr"] .ui-kpi-change')).toHaveText('more puts');
+    for (const age of await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden]) .ui-kpi-age').allTextContents()) expect(age).toMatch(/\d+ (s|min)|close/);
+    await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
+    const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+    expect(cards.length).toBeLessThanOrEqual(LAYOUT.maxCards);
+    expect([...cards, 'more']).toEqual(expect.arrayContaining(['ladder', 'change', 'means', 'pain', 'atm']));
+    // one fact, one place: the spot / index price is only in the Market panel
+    const text = await page.locator('[data-ui-page]').innerText();
+    expect(text).not.toMatch(/spot 25,010|22,687\.65|India VIX/);   // the day-line scale keeps its low / high labels
+    // each Insight URL once in the first 10 s; no market/indices or fyers/status read of the page's own
+    const count = (p: string) => reads.filter(x => x.startsWith(p)).length;
+    expect(count('oi/analytics/NIFTY'), 'oi/analytics read once').toBe(1);
+    expect(count('signals/atm-signals'), 'atm-signals read once').toBe(1);
+    expect(count('market/indices') + count('fyers/status'), 'no indices or provider read of the page').toBe(0);
+    const scroll = await page.evaluate(() => document.scrollingElement!.scrollHeight > document.scrollingElement!.clientHeight + 1);
+    expect(scroll).toBe(false);
+    await mkdir('test-results/t1394', {recursive: true});
+    await page.screenshot({path: `test-results/t1394/options-${bp}.png`});
+  });
+}
+
+test('T-1402 Options: the BANKNIFTY header tab switches the data; deep links still open their index', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await openOptions(page);
+  const tabs = page.getByTestId('shell-header').getByTestId('page-tabs');
+  await expect(tabs.getByRole('link')).toHaveText(['NIFTY', 'BANKNIFTY']);
+  await tabs.getByRole('link', {name: 'BANKNIFTY'}).click();
+  await expect(page.getByTestId('market-insight-screen')).toHaveAttribute('data-symbol', 'BANKNIFTY');
+  await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('54900strike');
+  await expect(tabs.getByRole('link', {name: 'BANKNIFTY'})).toHaveAttribute('aria-current', 'page');
+  await page.goto('/market-insight?index=BANKNIFTY&q=q3');
+  await expect(page.getByTestId('market-insight-screen')).toHaveAttribute('data-symbol', 'BANKNIFTY', {timeout: 30_000});
+});
+
+test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten chart and table drawers, question views, ladder', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await openOptions(page);
+  const tools = page.getByTestId('mi-tools');
+  await expect(tools.getByRole('group', {name: 'Index pair'})).toBeVisible();
+  await expect(tools.getByRole('group', {name: 'Context index'})).toBeVisible();
+  await expect(tools.locator('[data-drawer-launcher]')).toHaveCount(10);
+  await expect(page.getByTestId('mi-ladder')).toBeAttached();
+  for (const q of ['q2', 'q3', 'q5', 'ref']) await expect(page.locator(`[data-question="${q}"]`).first(), q).toBeAttached();
+  await page.locator('[data-card="means"] .ui-card-title').click();   // OI concentration (q1) is the drawer of "What this means"
+  await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('market-insight-source')).toBeAttached();
+  await tools.locator('[data-drawer-launcher="oiTable"] button').click();
+  await expect(page.getByRole('dialog').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  // the other pair: FINNIFTY & MIDCAP
+  await tools.getByRole('group', {name: 'Index pair'}).getByRole('button', {name: 'FINNIFTY & MIDCAP'}).click();
+  await expect(page.getByTestId('market-insight-screen')).toHaveAttribute('data-symbol', 'FINNIFTY');
+});
+
+test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', async ({page}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {__cls: number; __shifts: string[]};
+    w.__cls = 0; w.__shifts = [];
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries() as unknown as {value: number; hadRecentInput: boolean; sources?: {node?: Element}[]}[]) {
+        if (e.hadRecentInput) continue;
+        w.__cls += e.value;
+        w.__shifts.push(`${e.value.toFixed(4)}: ${(e.sources || []).map(x => x.node ? `${x.node.nodeName}.${(x.node as HTMLElement).className || ''}` : '?').join(', ')}`);
+      }
+    }).observe({type: 'layout-shift', buffered: true});
+  });
+  await page.clock.install({time: new Date(F.NOW)});
+  await mockOptions(page);
+  await openOptions(page);
+  for (let i = 0; i < 3; i++) await page.clock.runFor(15_000);
+  const {cls, shifts} = await page.evaluate(() => { const w = window as unknown as {__cls: number; __shifts: string[]}; return {cls: w.__cls, shifts: w.__shifts}; });
+  expect(cls, `layout shifts: ${shifts.join(' | ')}`).toBeLessThanOrEqual(0.001);
+});

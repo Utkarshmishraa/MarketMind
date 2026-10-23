@@ -39,15 +39,15 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('sections: My trades, ONE Ideas list, then the Hard to exit and Held footer (T-1348 / T-1357)', () => {
+test('sections: My trades, Decide now, Waiting for entry, then the Done today, Hard to exit and Held footer (T-1401 / T-1357)', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'ideas', 'hardexit', 'held']);   // owner 22 Oct ~15:15: one list, footer folded
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'entry', 'done', 'hardexit', 'held']);   // T-1401 (T-1394 6.2): the sections, footer folded
   const k = laneKeys(desk);
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   // tracked-waiting first, then the cards to decide (nearest to entry, then newest; BLOCKED is a card too), then the
   // contracts waiting for their trigger; HELD has its own footer section
   // owner 23 Oct (cards must stay in place): oldest first inside a distance band, so a new card lands below
-  assert.deepEqual(k.ideas, ['wait:w1', 'q:B', 'q:C', 'q:A', 'watch:W1']);
+  assert.deepEqual([...k.decide, ...k.entry], ['wait:w1', 'q:B', 'q:C', 'q:A', 'watch:W1']);   // T-1401: Decide now, then Waiting for entry
   assert.deepEqual(k.held, ['q:H']);
   assert.deepEqual(k.hardexit, []);
   assert.deepEqual(desk.reviewRows.map(r => r.key), ['plan:today', 'pick:1', 'pick:2', 'obs:o1'], 'plan, picks, observed: Review › Watching');
@@ -88,7 +88,7 @@ test('no Approve on watch, pick, observed, plan, TEST, BLOCKED or HELD rows', ()
   assert.deepEqual(approveActs(desk.byKey.get('q:A')).map(a => a.id), ['approve', 'reject']);
   // TEST data: the same queue is never approvable
   const t = M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true});
-  for (const r of t.lanes.find(l => l.id === 'ideas').rows.filter(x => x.lane === 'approve')) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
+  for (const r of t.lanes.find(l => l.id === 'decide').rows.filter(x => x.lane === 'approve')) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
   // read-only (phone / LAN): no write action at all
   const ro = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW, readOnly: true}).flatMap(st => st.actions);
   assert.deepEqual(ro, []);
@@ -278,39 +278,13 @@ test('8 Oct: the desk title composes with the alerts-fx "(!)" flash instead of o
   assert.doesNotMatch(v2, /document\.title = crit \?/);   // the old unconditional overwrite is gone
   assert.match(v2, /M\.composeTitle\(/);
 });
-test('8 Oct: desk v2 shows the sound button and the URGENT / entry-alarm banners (moved, never duplicated)', () => {
-  const node = id => ({id, parentNode: null});
-  const host = name => ({name, appendChild(n) { if (n.parentNode && n.parentNode.kids) n.parentNode.kids.delete(n); n.parentNode = this; this.kids.add(n); }, kids: new Set()});
-  const app = host('app');
-  // T-909: the entry-alarm speaker button is gone (the one sound on / off button governs the entry alarm too)
-  const nodes = {'fx-ctl': node('fx-ctl'), 'button.sound-btn': node('speaker'), 'fx-banner': node('fx-banner'), 'aside.trade-alarm': node('alarm')};
-  Object.values(nodes).forEach(n => app.appendChild(n));
-  const doc = {getElementById: id => nodes[id] || null, querySelector: q => nodes[q] || null};
-  const hosts = {controls: host('strip'), banners: host('banners')};
-  assert.equal(M.adoptAlertControls(doc, hosts), 3);
-  assert.deepEqual([...hosts.controls.kids].map(n => n.id), ['fx-ctl']);
-  assert.deepEqual([...hosts.banners.kids].map(n => n.id), ['fx-banner', 'alarm']);
-  assert.deepEqual([...app.kids].map(n => n.id), ['speaker']);   // moved, not copied; a stray old speaker is never adopted
-  assert.equal(M.adoptAlertControls(doc, hosts), 0);      // idempotent (runs on every render)
-  assert.equal(M.adoptAlertControls({getElementById: () => null, querySelector: () => null}, hosts), 0);   // alerts-fx not loaded yet
+test('T-1401: the Desk lives only inside the web shell: no strip, sound group, header row or alert bar of its own', () => {
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /M\.adoptAlertControls\(document, \{controls: fxSlot, banners: fxBanners\}\)/);
-  assert.match(v2, /soundBar\.append\([^;]*fxSlot\)/);
-  // T-409 / U1: the sound row now shares the header row with the NIFTY context line (sound controls still right under the strip)
-  // T-854 (owner 16 Oct): the sound controls moved up into the top strip, before Desk / Review; the header row keeps the
-  // context line and the desk-watch mount only
-  // T-1348: header line 2 is one chip row (day line, context, bias, loss chip, alerts on no row, one popover)
-  assert.match(v2, /hdrRow\.append\(ctxLine, watchSlot, lossChip, looseChip, hdrPop\);/);
-  assert.match(v2, /strip\.insertBefore\(soundBar, viewSeg\)/);
-  assert.doesNotMatch(v2, /hdrRow\.append\([^;]*soundBar/);
-  assert.match(v2, /topBox\.append\(hdrRow, ctxWhy, ctxPanel, fxBanners, banners\)/);   // T-520: same order inside the top box
-  // T-546 / T-1348: the header rows and banners sit in one top box over the case file (display:contents below 1200 px);
-  // the alert rail, the right lanes and the watchlist panel are gone
-  assert.match(v2, /rightCol\.append\(topBox\);/);
+  assert.doesNotMatch(v2, /adoptAlertControls|soundBar|fxSlot|fxBanners|alertBar|hdrRow|strip\.append|embedded-workspace/);
   assert.doesNotMatch(v2, /watchPanel|rightLanes|rightEnd|dv-rail/);
-  // T-937 (17 Oct): the phone boot mask is the last child (hidden once the first data is in; 'off' on wider screens)
-  assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost, bootMask\)/);
-  assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
+  // the KPI strip, then the list | case, then Review and the phone boot mask (T-937: last, hidden once the first data is in)
+  assert.match(v2, /root\.append\(kpiHost, desk, reviewHost, bootMask, ctxStore\)/);
+  assert.equal(typeof M.adoptAlertControls, 'undefined', 'the stand-alone alert-control mover is deleted');
 });
 test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {
   const message = 'Important update — PETRONET\nWe are converting this Flash Trade (SIMULATED fixture text) to Short Term (POSITIONAL 1-3 months).\nUpdated target ₹302.75\nUpdated stop loss ₹278.25';

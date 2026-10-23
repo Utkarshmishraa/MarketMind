@@ -32,9 +32,11 @@ for (const path of ['/dashboard', '/ai/news']) {
   test(`phone keeps status words and quote data readable on ${path}`, async ({page}) => {
     await mockPhone(page);
     await page.goto(path);
-    const mode = page.locator('[data-testid="shell-strip"] [data-chip="mode"]');
-    await expect(mode).toContainText('mode UNAVAILABLE');
-    const clipped = await page.locator('[data-testid="shell-strip"] [data-chip]').evaluateAll(chips =>
+    // T-1399: the status words are in the Market panel, which is the sideways ticker under the header on the phone
+    const mode = page.locator('[data-testid="market-panel"] [data-chip="mode"]');
+    await expect(mode).toHaveText('Mode —');   // T-1399: an unreported mode, full words in its title
+    await expect(mode).toHaveAttribute('title', 'mode UNAVAILABLE');
+    const clipped = await page.locator('[data-testid="market-panel"] [data-chip]').evaluateAll(chips =>
       chips.filter(el => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1).map(el => el.getAttribute('data-chip')));
     expect(clipped, 'every visible status chip fits').toEqual([]);
     expect(await mode.innerText()).not.toContain('fwd');   // T-1183: forwarding is retired, the pill carries no forwarding state
@@ -42,9 +44,11 @@ for (const path of ['/dashboard', '/ai/news']) {
       const tile = page.locator('[data-region="idx"] [class*="idxTile"]').first();
       await expect(tile).toBeInViewport({ratio: 1});
       await expect(page.locator('[data-region="idx"] [class*="idxTile"]').nth(1)).toBeInViewport({ratio: 1});
-      await expect(tile).toContainText('25,184.30');
+      // the price is shown once, in the Market panel; the tile keeps today's shape, range and age
+      await expect(page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]')).toContainText('25,184.30');
+      await expect(tile).not.toContainText('25,184.30');
       await expect(tile.locator('[class*="phoneAge"]')).toContainText('price 4 h 17 min old');
-      const rangeClip = await page.locator('[class*="idxRange"] span, [class*="idxName"], [class*="idxChg"]').evaluateAll(spans =>
+      const rangeClip = await page.locator('[class*="idxRange"] span, [class*="idxName"]').evaluateAll(spans =>
         spans.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
       expect(rangeClip, 'low/high figures fit without clipping').toEqual([]);
     }
@@ -57,7 +61,7 @@ test('visual: phone dashboard shows index data first', VISUAL, async ({page}) =>
   linuxOnly();
   await mockPhone(page);
   await page.goto('/dashboard');
-  await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
+  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
   await expect(page.locator('[data-region="idx"]')).toContainText('price 4 h 17 min old');
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));

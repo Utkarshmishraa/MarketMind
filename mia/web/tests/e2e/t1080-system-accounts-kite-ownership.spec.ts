@@ -29,8 +29,9 @@ test('T-1080 Accounts and imports leaves Kite expiry and setup on the Kite tab',
   await expect(accounts).not.toContainText('midnight IST');
   await expect(accounts).not.toContainText('Quick Reconnect');
 
-  const systemTabs = page.getByRole('navigation', {name: 'System views'});
-  await systemTabs.getByRole('link', {name: 'Kite, rules and data'}).click();
+  // T-1403: the System tabs are in the header; "Kite" is the Kite, rules and data view
+  await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
+  await page.getByTestId('page-tabs').getByRole('link', {name: 'Kite', exact: true}).click();
   const settingsTabs = page.getByRole('navigation', {name: 'Settings sections'});
   // a click that lands before the new view hydrates is dropped (gate under load, 20 Oct): click until the section is selected
   const kiteSection = settingsTabs.getByRole('button', {name: /Kite/});
