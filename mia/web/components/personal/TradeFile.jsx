@@ -229,7 +229,9 @@ const NA_STEPS = (open, learn) => [
   ...(open ? [`Outcome · written when it closes. ${learn.outcome || ''}`] : []),
 ];
 
-/** The one-line head of the selected trade: name, where it is, its state chip, why, the chart link (F) and Copy Kite symbol. */
+/** The one-line head of the selected trade: name, where it is, its state chip, why, the chart link (F) and Copy Kite symbol.
+ *  T-1479: the name is never cut, so the controls say less ("Why?", "Chart (F)"; their full names are their labels) and
+ *  the state words shrink first; a name too long for one line wraps the head to a second line. */
 export function TradeHead({row, ctx}) {
   if (!row) return <p className={styles.headEmpty} data-testid="trade-head">Select a trade on the left to see its cards.</p>;
   const p = row.p, open = row.kind === 'open';
@@ -243,10 +245,10 @@ export function TradeHead({row, ctx}) {
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
     <Tag tier={chip.tier}>{chip.word}</Tag>
-    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
+    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why?" label="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
     <span className={styles.headActs}>
       {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
-        aria-keyshortcuts="F" data-chart-link="true" title="Opens the Live chart page in a new tab; nothing is loaded here until you ask">{p.underlying} chart (F)</a> : null}
+        aria-keyshortcuts="F" data-chart-link="true" aria-label={`${p.underlying} chart (F)`} title={`Opens the ${p.underlying} Live chart page in a new tab; nothing is loaded here until you ask`}>Chart (F)</a> : null}
       <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} compact />
     </span>
   </div>;
