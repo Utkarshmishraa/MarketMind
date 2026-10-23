@@ -732,6 +732,36 @@ side; only line colours on the chart canvases changed, no layout moved:
   `act` / `dec` / `muted` / `lineStrong` tones at 1 px (VWAP was a 2 px yellow line); idea entry is `dec`; the session
   divider marker is `faint`, not the up-candle blue. Candles, your trade lines, labels and every panel are unchanged.
 
+### 24 Oct 2026: release-gate leftovers on develop ed31fa29 (gate 5ea53ab9 follow-up), 22 baselines re-taken
+
+Linux Chromium 1194 (Playwright 1.56.1) in a disposable `git archive` copy of the merged worktree, fixture data only,
+fixed clock, 2 workers at low load, `--update-snapshots=changed` (exactly these 23 files changed). Each old/new pair was
+compared region by region (a script lists every differing pixel outside the allowed region) before the retake:
+
+- Rail footer only (T-1616, bf77d00d: "Checked" now fills the rail foot, so "About this page" sits at the right edge
+  instead of after the text; 300-330 px in the bottom-right 280x32 corner, nothing else): `session-research-tools`
+  1366x768 and 1673x908, `t1100-light-theme` dashboard / trades / system 1366x768, `t610-live-chart-layout`
+  live-chart-1366x768 and live-chart-option-pair-1366x768, `t629-one-screen-pages` market-news 1366x768 (system-page:
+  develop's own T-1623 / T-1624 re-take below, which already has the moved button, was kept at the merge).
+- Options (T-1609, 87c4a69a; plus that footer): `t608-market-insight-layout` market-insight-v2 1366x768 and 1673x908,
+  `t1087-main-text-token` insight-1366x768: the "Change in open interest today" card puts its facts and the ATM +-2
+  rows side by side with a one-line key, and the ladder's "spot" label sits beside the strike column, off the CE value.
+  `t1100-light-theme` insight-1366x768 also has the Near-the-money card's intended four fixed rows while the ATM +-2
+  read is unavailable (793d7540, CLS 0; the state is the first row's value with its full text in the tooltip).
+- Dashboard (T-1536, 350e5956): `t1087-main-text-token` dashboard-1366x768 has the heatmap's one-line colour key (plus
+  the footer); `phone-data-first` dashboard-phone-data-first has the range bar's one-line key under each index day line.
+- Trades (T-1479, e86a0049 / 558a4c0f: the contract name is never cut, so the selected list card wraps it to two lines
+  and the rows below move down; plus the footer): `t1019-ui` performance-columns 390x844, 1366x768, 1673x908.
+- `t757-broker-risk` 390 / 1366 / 1920: the "Your plan and GTT" card's text is identical; only its height (1366: 147 ->
+  145 px, 1920: 691 -> 685 px, the grid row) and sub-pixel text position changed, because the trade file's other cards
+  changed with T-1479 (full name in the head) and T-1537 (d16fc2e5, one price unit per ladder column).
+- Development board (T-1625, f7c2038a; plus the footer): `t629-one-screen-pages` development-board-one-screen-1366x768
+  says "date unknown" instead of "no dates" for tickets without a recorded status day; the longer chip wraps under
+  the Blocked / area chips in the "Being built now" cards, so that column shows one card fewer.
+- `t1085-system-service-labels` t1085-service-labels-and-reasons: restored, not new. The new file is byte-identical to the
+  image before 9095f979; the T-1562 re-take (1 px shorter, 425x344) was not reproducible: the gate on 5ea53ab9 and this
+  run both render 425x345 (6 runs alone, repeat-each, same result), so that re-take came from a different environment.
+
 ### 24 Oct 2026: the rail's data word fits its slot (T-1624) and System health tiles agree with the cards (T-1623)
 
 - `t452-layout-audit` chart-phone-status (T-1624): the status row's data word read "Data: stre" (cut) for a stopped Kite

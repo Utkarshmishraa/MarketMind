@@ -579,6 +579,7 @@ class ApiTests(unittest.TestCase):
                 dashboard_route = client.get("/dashboard")
                 dashboard_css = client.get("/dashboard.css")
                 dashboard_js = client.get("/dashboard.js")
+                review_js = client.get("/desk-review.js")
                 documentation = client.get("/documentation/readme")   # T-1575: no caller; removed with the web rewrite
                 status = client.get("/api/orchestrator/status")
                 decision = client.get("/api/orchestrator/decision")
@@ -589,12 +590,17 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(dashboard.status_code, 200)
             self.assertIn("MARKET INTELI ASSIST", dashboard.text)
             self.assertIn("NIFTY F", dashboard.text)
-            self.assertIn("DECISION AUDIT TRAIL", dashboard.text)
+            # T-1607 (9): the hidden static audit table is retired; the page loads desk-review.js, whose Review >
+            # Diagnostics draws the decision audit trail from its own GET /history read (asserted below)
+            self.assertIn('<script src="/desk-review.js"></script>', dashboard.text)
+            self.assertEqual(review_js.status_code, 200)
+            self.assertIn("Decision audit trail", review_js.text)
             self.assertEqual(dashboard_route.status_code, 200)
             self.assertEqual(dashboard_css.status_code, 200)
             self.assertIn("--bg:", dashboard_css.text)
             self.assertEqual(dashboard_js.status_code, 200)
-            self.assertIn("REFRESH_INTERVAL", dashboard_js.text)
+            # T-1607 (9): the old poll loop (REFRESH_INTERVAL) is retired; dashboard.js keeps the shared desk helpers
+            self.assertIn("window.MIA_IST = {", dashboard_js.text)
             self.assertEqual(documentation.status_code, 404)
             self.assertEqual(status.status_code, 200)
             self.assertEqual(decision.json()["decision"], "NO_TRADE")
