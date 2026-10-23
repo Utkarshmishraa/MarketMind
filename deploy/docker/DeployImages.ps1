@@ -7,7 +7,7 @@
   of them is missing, the caller builds as before. Dot-sourced by Run-Docker.ps1, scripts/mm.ps1 and Daily-Cleanup.ps1.
 
   The history of commits whose post-deploy smoke passed is local-data\deploy-smoke\good-history.txt (newest first, one
-  sha8 per line; mm.ps1 writes it next to last-good.txt). Daily-Cleanup keeps the commit-tagged images of the newest
+  sha8 per line; scripts/post-deploy-smoke.sh writes it on every passed live smoke). Daily-Cleanup keeps the commit-tagged images of the newest
   -Count of them (default 3: the deployed one, the last good one and the one before) regardless of age.
 #>
 
@@ -42,16 +42,6 @@ function Save-MmShaTags {
         & docker tag "marketmind/${svc}:$Tag" "marketmind/${svc}:$Sha8"
         if ($LASTEXITCODE -ne 0) { throw "T-1416: docker tag marketmind/${svc}:$Tag -> :$Sha8 failed" }
     }
-}
-
-function Add-MmGoodSha {
-    # A smoke-passed commit goes to the top of good-history.txt (deduplicated, newest 20 kept)
-    param([Parameter(Mandatory)] [string]$SmokeDir, [Parameter(Mandatory)] [string]$Sha)
-    $file = Join-Path $SmokeDir 'good-history.txt'
-    $sha8 = Get-MmSha8 $Sha
-    $old = @(if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne $sha8 } })
-    New-Item -ItemType Directory -Force -Path $SmokeDir | Out-Null
-    Set-Content -LiteralPath $file -Value (@($sha8) + $old | Select-Object -First 20) -Encoding ascii
 }
 
 function Get-MmKeepShas {

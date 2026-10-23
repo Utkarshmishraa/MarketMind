@@ -275,7 +275,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 
 ```powershell
 # Docker build cache down to 6 GB (keeps recent layers, so the next deploy stays quick)
-docker builder prune -f --keep-storage 6gb
+docker builder prune -f --max-used-space 6gb
 # Leftover gate folders in WSL
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'rm -rf /tmp/release-gate.* /dev/shm/gate-*.log'
 ```

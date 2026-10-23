@@ -47,7 +47,8 @@ def test_mm_rollback_and_the_smoke_rollback_reuse_the_images():
     assert "Deploy $prev $service -Reuse" in MM                                        # failed smoke -> last good, no build
     assert "if ($Reuse) { $a += '-ReuseImages' }" in MM
     assert "'rollback' {" in MM and "DeployWithSmoke $sha $service '' -Reuse" in MM
-    assert "Add-MmGoodSha -SmokeDir" in MM                                             # the history the cleanup keeps
+    smoke = (ROOT / "scripts" / "post-deploy-smoke.sh").read_text(encoding="utf-8")
+    assert "good-history.txt" in smoke and "Add-MmGoodSha" not in MM                # one writer: the smoke script
     assert "mm.ps1 rollback" in COMMANDS
 
 

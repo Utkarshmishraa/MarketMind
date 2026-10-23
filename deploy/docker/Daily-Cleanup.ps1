@@ -5,7 +5,7 @@
   Removes only rebuildable debris:
     - Docker build cache above -KeepCacheGB (default 4 GB) and dangling images
     - MarketMind images no container uses: the old 'marketmind-local/*' name, gate leftovers, and marketmind/* older
-      than -KeepImageDays (default 1; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
+      than -KeepImageHours (default 2; was 1 day until 23 Oct; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
       necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
     - stopped one-off containers (docker run leftovers such as copy helpers); the stack's own compose containers stay
   NEVER Docker volumes: the live databases, tapes and caches are named volumes (T-946) and look 'unused' whenever the
@@ -25,7 +25,7 @@ param(
     [int]$KeepCacheGB = 4,
     [int]$KeepContexts = 3,
     [int]$KeepDays = 7,
-    [int]$KeepImageDays = 1,
+    [int]$KeepImageHours = 2,
     [int]$KeepRollbackShas = 3,
     [string]$SmokeDir = '',   # T-1416: where last-good.txt / good-history.txt live (tests point it elsewhere)
     [switch]$DryRun,
@@ -52,9 +52,11 @@ $before = @{C = FreeGB 'C'; D = FreeGB 'D'}
 
 # 1. Docker build cache and dangling images (images in use and named tags stay)
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    if ($DryRun) { $removed.Add("docker builder prune --keep-storage ${KeepCacheGB}gb; docker image prune (dangling)") }
+    if ($DryRun) { $removed.Add("docker builder prune --max-used-space ${KeepCacheGB}gb; docker image prune (dangling)") }
     else {
-        & docker builder prune -f --keep-storage "${KeepCacheGB}gb" 2>&1 | Out-Null
+        # Docker 29 removed the old keep-storage flag (that call failed silently; cache stayed at 17 GB, 23 Oct): --max-used-space
+        $prune = & docker builder prune -f --max-used-space "${KeepCacheGB}gb" 2>&1
+        if ($LASTEXITCODE -ne 0) { Write-Output "WARN: build cache prune failed: $(($prune | Select-Object -Last 1))" }
         & docker image prune -f 2>&1 | Out-Null
         $removed.Add("docker build cache trimmed to ${KeepCacheGB} GB; dangling images removed")
     }
@@ -62,11 +64,17 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 
 # 1b. owner 20 Oct ("delete old docker images which is taking gb of size"): MarketMind images no container uses.
 #     The old 'marketmind-local/*' name (replaced by marketmind/* on 20 Oct) always goes; marketmind/* images go once
-#     unused and older than -KeepImageDays (a recently built dev-stack image stays); gate leftovers (:gate-*) go.
+#     unused, not a rollback target and older than -KeepImageHours (a just-built image of a deploy or the dev stack
+#     stays); gate leftovers (:gate-*) go. Owner 23 Oct 19:20 ('docker images pilling up again'): the old 1-day age
+#     kept every image of a day with a dozen deploys (45 images, 15.6 GB); hours, not days.
 #     Base images (python:*) and every image a container (running or stopped) uses are kept.
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    $inUse = @(& docker ps -a --format '{{.Image}}' 2>$null) + @(& docker ps -a --format '{{.ImageID}}' 2>$null)
-    $cut = (Get-Date).AddDays(-$KeepImageDays)
+    # 23 Oct: 'docker ps --format {{.ImageID}}' is not a docker field (it printed nothing), so a commit tag of the
+    # running image looked unused; the image IDs come from 'docker inspect' of every container instead.
+    $ids = @(& docker ps -aq 2>$null)
+    $inUse = @(& docker ps -a --format '{{.Image}}' 2>$null)
+    if ($ids.Count) { $inUse += @(& docker inspect --format '{{.Image}}' $ids 2>$null) }
+    $cut = (Get-Date).AddHours(-$KeepImageHours)
     # T-1416: the rollback images of the current, last good and previous good commits (DeployImages.ps1)
     . (Join-Path $PSScriptRoot 'DeployImages.ps1')
     if (-not $SmokeDir) { $SmokeDir = Join-Path $repo 'local-data\deploy-smoke' }
@@ -76,6 +84,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
         $ref = "${imgRepo}:${tag}"   # never $repo: that is the checkout folder (20 Oct bug)
         if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
         if ($imgRepo -like 'marketmind/*' -and $keepTags -contains $tag) { continue }   # T-1416: a rollback target
+        if ($tag -eq 'prod') { continue }   # the tag the stack starts from (compose image: marketmind/<svc>:prod), never removed
         $old = $false
         try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
         $drop = $imgRepo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
