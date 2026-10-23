@@ -130,7 +130,7 @@
       if(!numeric(stop))dist='no stop set';
       else if(!numeric(current)||current<=0)dist='distance to stop unknown (no price)';
       else{const gap=(side==='SELL'?stop-current:current-stop)/current*100;dist=gap<=0?'at or past the stop':`${pct(gap)} above the stop`.replace('above',side==='SELL'?'below':'above');}
-    }else dist=numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
+    }else dist=premium?.closed?premium.text:numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
     return {stop:stopFact,loss:{label:'Loss at the stop',text:lossText},dist:{label:appr?'To trigger':isPosition?'To stop':'To entry',text:dist}};
   }
   function ticketOf(row,steps,src,now){
@@ -138,13 +138,13 @@
     const isIdea=['idea','waiting','ended','decided'].includes(kind);
     const isPosition=kind==='position';
     const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
-    const closed=phase.id==='closed';
+    let closed=phase.id==='closed';
     let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
     let plain=null,contract=null,appr=null,yours=null;
     if(isIdea){
       const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:M.levelsOfItem(s,idea);
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
-      const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);
+      const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);closed=closed||Boolean(premium.closed)/* Closed-market fix: pre-open too */;
       /* T-1288: an APPROACHING row has no premium entry or stop yet; the ticket shows the underlying trigger instead */appr=kind!=='waiting'&&M.approachPlan?M.approachPlan(s,idea):null;
     }else if(isPosition){
       /* T-1311 follow-up: SL and targets are MIA's (level_sources.mia), the same as the row; your GTT rides along as yours */

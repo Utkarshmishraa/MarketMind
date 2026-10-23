@@ -122,3 +122,18 @@ test('T-1288: APPROACHING option ticket reads the display quote and names the tr
  const none=V.ticketOf({...r,src:{...appr,quote_display:{display_only:true,state:'UNAVAILABLE',reason:'the live quote is being fetched in the background'}}},[],src,NOW);
  assert.equal(none.now.value,'UNKNOWN');assert.match(none.age,/no quote · the live quote is being fetched/);
 });
+// Closed-market fix, 23 Oct night (live 23 Oct night: after the close the idea header said "NOW UNKNOWN · distance to entry unknown (no live
+// price)"): the server now sends item.quote_display state MARKET_CLOSED with the last premium and its time; the header
+// says "last premium ₹X at HH:MM (market closed) · N% to entry", even before the open (desk phase not CLOSED yet), and
+// never STALE. Old code: the closed block was read as a live ask, so the header said "N% to entry" and the card STALE.
+test('closed market: a closed-market display quote names the last premium, its time and the distance to entry',()=>{
+ const held={event_id:'H',status:'HELD_BACKTEST',event_at:new Date(NOW-86400000).toISOString(),payload:{symbol:'SIMCLS',event_type:'ACTIVATED',price:40,contract:{tradingsymbol:'SIMCLS26NOV500PE',underlying:'SIMCLS',option_type:'PE',lot_size:500,expiry:'2026-11-24'},detail:{stop:34,targets:[46]}},
+  quote_display:{display_only:true,state:'MARKET_CLOSED',bid:37.8,ask:38.2,ltp:38,as_of:'2026-10-15T15:29:40+05:30',age_s:72020,reason:'market closed: last premium of 15 Oct 15:29 IST',last_premium:38,vs_entry_pct:-5}};
+ const r={key:'q:H',kind:'idea',name:'SIMULATED SIMCLS PE',src:held,idea:null,chip:{text:'HELD'},flags:[],test:true};
+ const preOpen={monitor:{config:{quote_stale_seconds:120}},session:{mode:'PRE_OPEN'}};
+ const t=V.ticketOf(r,[],preOpen,NOW);
+ assert.equal(t.act.dist.text,'last premium ₹38.00 at 15 Oct 15:29 (market closed) · 5.0% to entry');
+ assert.equal(t.now.value,'38.00');assert.equal(t.now.sub,t.act.dist.text);assert.notEqual(t.ageState,'stale');assert.doesNotMatch(t.age,/STALE/);
+ const none=V.ticketOf({...r,src:{...held,quote_display:{display_only:true,state:'MARKET_CLOSED',ltp:null,reason:'market closed: no stored quote for this contract (nothing is fetched while closed)'}}},[],preOpen,NOW);
+ assert.match(none.act.dist.text,/^market closed · no stored quote for this contract/);assert.doesNotMatch(none.act.dist.text,/no live price/);
+});

@@ -246,26 +246,33 @@
   const QUOTE_BUDGET_S = 60;   // the server's quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS default): a quote older than this is no longer usable as live
   function premiumFacts(item, now) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
-    const disp = !gateQ && item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
-    const q = gateQ || disp;
+    // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
+    // wins over a gate quote, which can only be NO_QUOTE then
+    const shown = item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
+    const closed = Boolean(shown && shown.state === 'MARKET_CLOSED');
+    const disp = !gateQ || closed ? shown : null;
+    const q = closed ? disp : gateQ || disp;
     const lv = levelsOfItem(item);
-    const live = q ? (num(q.ask) ? q.ask : num(q.ltp) ? q.ltp : num(q.bid) ? q.bid : null) : null;
+    const live = closed ? (num(q.ltp) ? q.ltp : null) : q ? (num(q.ask) ? q.ask : num(q.ltp) ? q.ltp : num(q.bid) ? q.bid : null) : null;
     const ageS = q && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? Math.max(0, Math.round((now - Date.parse(q.as_of)) / 1000)) : null;
     const chk = (item?.risk_gate?.checks || []).find(c => c.name === 'premium_chase') || null;
     const limit = chk && num(Number(chk.limit)) ? Number(chk.limit) : null;
     const vsEntry = num(live) && num(lv.entry) && lv.entry > 0 ? (live - lv.entry) / lv.entry * 100 : null;
     const chase = (num(vsEntry) && num(limit) && vsEntry > limit) || (chk ? chk.status === 'FAIL' : false);
     const stale = Boolean(disp && disp.state === 'STALE');
-    const reason = disp && disp.state !== 'LIVE' ? String(disp.reason || '') : '';
+    const reason = disp && disp.state !== 'LIVE' && !(closed && num(live)) ? String(disp.reason || '') : '';
     // T-1445 (owner 23 Oct: "we dont want timer running everywhere"): a fresh quote shows NO age; the age (coarse, minutes, no
     // seconds) shows only once the quote is older than its stale budget, as STALE. The exact time is the tooltip (asOfText).
-    const showAge = stale || (num(ageS) && ageS > QUOTE_BUDGET_S);
+    const showAge = !closed && (stale || (num(ageS) && ageS > QUOTE_BUDGET_S));
     const ageText = num(ageS) ? `${Math.max(1, Math.round(ageS / 60))} min` : 'age UNKNOWN';
-    const text = num(live)
+    const closedAt = closed && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? F.stampAt(q.as_of, now) : 'time UNKNOWN';
+    const text = closed
+      ? (num(live) ? `last premium ₹${price(live)} at ${closedAt} (market closed)${num(vsEntry) ? ` · ${toEntryText(vsEntry)}` : ''}` : `market closed · ${reason.replace(/^market closed:\s*/, '') || 'no last premium stored'}`)
+      : num(live)
       ? `now ${price(live)}${num(vsEntry) ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${showAge ? ` · STALE ${ageText}${stale && reason ? ` (${reason})` : ''}` : ''}`
       : `no live quote${reason ? ` (${reason})` : ''}`;
     const asOfText = q && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? `quote of ${hhmm(q.as_of)} IST` : '';
-    return {live, ageS, vsEntry, limit, chase, stale, showAge, asOfText, display: Boolean(disp), reason, basis: q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
+    return {live, ageS, vsEntry, limit, chase, stale, showAge, asOfText, display: Boolean(disp), closed, reason, basis: closed ? null : q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
   }
   // Liquidity as numbers: bid/ask, spread in ₹ and ₹ per lot (and as % of the one-lot risk), volume and OI in lots.
   function liquidityFacts(item) {
@@ -579,6 +586,7 @@
     return stop < entry ? live <= stop : live >= stop;
   }
   function premiumLine(prem) {
+    if (prem && prem.closed) return prem.text;   // Closed-market fix: the last premium and its time (market closed)
     if (!prem || !num(prem.live)) return `no live quote${prem && prem.reason ? ` (${prem.reason})` : ''}`;
     // T-1445: no ticking age on a fresh quote; STALE + whole minutes once it is older than its budget
     const age = prem.showAge && num(prem.ageS) ? `${Math.max(1, Math.round(prem.ageS / 60))} min` : '';

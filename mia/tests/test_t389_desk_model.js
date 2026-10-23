@@ -670,6 +670,24 @@ test('T-1437: a held (backtest) row shows its premium and age from item.quote_di
   assert.equal(without.premium.live, null); assert.match(without.sub, /no live quote/);
 });
 
+// Closed-market fix, 23 Oct night (live 23 Oct night, HELD Evidence "Premium now: no live quote · chase limit not in this payload"): after the
+// close the server's display quote is MARKET_CLOSED with the last premium; it wins over a gate quote (NO_QUOTE then)
+// and the Evidence line names it with its time and the distance to entry. SIMULATED fixtures only.
+test('closed market: a MARKET_CLOSED display quote is the last premium with its time, never "no live quote" or STALE', () => {
+  const closedQ = {display_only: true, state: 'MARKET_CLOSED', bid: 108, ask: 112, ltp: 110, as_of: new Date(NOW - 3 * 3600000).toISOString(), age_s: 10800, reason: 'market closed: last premium of 13 Oct 08:30 IST'};
+  const held = qItem('H', 12, {status: 'HELD_BACKTEST', quote_display: closedQ, liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
+  const p = M.premiumFacts(held, NOW);
+  assert.equal(p.closed, true); assert.equal(p.live, 110); assert.equal(p.stale, false); assert.equal(p.showAge, false); assert.equal(p.basis, null);
+  assert.equal(p.text, `last premium ₹110.00 at ${F.hhmm(closedQ.as_of)} (market closed) · 10.0% above entry`);
+  assert.equal(M.premiumLine(p), p.text);
+  const m = monitor(); m.queue.held = [held];
+  const s = src({monitor: m});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
+  const ev = M.caseSteps(row, s, {now: NOW}).find(x => x.id === 'evidence');
+  const line = ev.lines.find(l => l.k === 'Premium now').v;
+  assert.match(line, /^last premium ₹110\.00 at \d\d:\d\d \(market closed\) · 10\.0% above entry/); assert.doesNotMatch(line, /no live quote|STALE/);
+});
+
 // T-1327 follow-up (live 22 Oct, RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)' while the stream's last trade
 // was 33.45): the price word follows the source. Old code: every non-live price said "delayed (Kite snapshot)".
 test('T-1327: a position price says live, the stream last trade or the Kite snapshot by its source', () => {
