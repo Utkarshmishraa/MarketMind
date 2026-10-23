@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {FORBIDDEN_SOURCE} from '../../lib/ui-core/plain-words.js';
 import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture} from './support/react-desk';
 
 // T-1607 (10): more of the old Desk's browser suites (tests/e2e/desk-*-ui.cjs) ported check by check to the React Desk
@@ -174,4 +175,106 @@ test('desk-list-below: "Showing N of M · K more below" under a section whose ca
     if (s) { s.scrollTop = s.scrollHeight; s.dispatchEvent(new Event('scroll')); }
   });
   await expect(page.locator('[data-testid="desk-list"] [data-testid="list-below"]')).toHaveCount(0);
+});
+
+// ── desk-card-format-ui (T-1512, owner 23 Oct: "data in the card details seems like a dump") ─────────────────────────
+const AI_MD = '**Why it fired:** the SIMULATED price broke the opening range.\n\n- **What to check:** the stop at 80\n- Data quality: *SIMULATED fixture*\n\n1. first point\n2. second point';
+const STATUS_CAPS = /\b(UNAVAILABLE|UNPROVEN|MODELLED|HOLD|HELD|PASS|FAIL|BLOCKED|INCOMPLETE|NONE SHOWN|LOSES MONEY|UNKNOWN|NOT ENTERED)\b/;
+const plainBlock = {questions: [
+  {id: 'made_money', question: 'Has this kind of setup made money before?', answer_text: 'No: STAGED_BREAKDOWN loses ₹355 per lot (MODELLED)', colour: 'RED', basis: 'backtest'},
+  {id: 'gain_vs_loss', question: 'Is the possible gain bigger than the possible loss?', answer_text: 'Yes: 1.5 times', colour: 'GREEN'},
+  {id: 'exit_easily', question: 'Can you get out easily?', answer_text: 'Yes: spread 0.5%', colour: 'GREEN'},
+  {id: 'on_time', question: 'Is it still on time?', answer_text: 'UNAVAILABLE (no live quote)', colour: 'GREY'}],
+  next_text: 'If you take it: buy above 100.00, stop 80.00', rupees: {at_stop: -1300, at_t1: 1950, at_t2: 3250, lots_cash_allows: 43}, label: 'Facts in plain words - not advice'};
+const liveShape = (it: Record<string, any>) => ({...it, plain: plainBlock,
+  payload: {...it.payload, backtest_gate: {verdict: 'HOLD', reason: 'STAGED_BREAKDOWN is UNPROVEN', mode: 'enforce_negative', family: 'STAGED_BREAKOUT'}},
+  backtest: {primary: 'MODELLED|5minute', family: 'STAGED_BREAKDOWN', side: 'PE', layers: {'MODELLED|5minute': {universe: {development: {n: 29279, t1_rate: 0.55, expectancy_rupees: -355}}}}}});
+async function openCardFormat(page: Page) {
+  const s = JSON.parse(JSON.stringify(fx.snapshot)) as {queue: {items: Record<string, any>[]}};
+  s.queue.items = s.queue.items.map(it => (it.event_id === '25100' ? liveShape(it) : it));
+  const detail = await (await fetch(`${fx.base}/api/orchestrator/inbox/25100?mode=live`)).json();
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? s
+    : /\/inbox\/25100$/.test(u.pathname) ? {...detail, item: liveShape(detail.item || detail)}
+      : u.pathname.endsWith('/desk/ai/explain') ? {available: true, ai: true, provider: 'SIMULATED model via AIAD (local model)', label: 'AI-written - please verify.', text: AI_MD} : undefined)});
+  await readyNew(page);
+  await selectNew(page, 'q:25100');
+  await expect(page.locator('[data-testid="react-desk"] article.ui-card[data-card="evidence"], .ui-drawer [data-more-item="evidence"]').first()).toBeAttached();
+}
+const gridCards = (page: Page) => page.locator('[data-testid="react-desk"] .ui-grid article.ui-card[data-card]').evaluateAll(ns => ns.map(n => ({
+  key: (n as HTMLElement).dataset.card || '', text: (n as HTMLElement).innerText,
+  face: [...n.querySelectorAll('.ui-card-body dl.ui-facts > .ui-fact')].map(r => {
+    const dt = r.querySelector('dt') as HTMLElement, dd = r.querySelector('dd') as HTMLElement;
+    return {label: dt.textContent || '', value: dd.textContent || '', font: getComputedStyle(dd).fontFamily,
+      dtX: Math.round(dt.getBoundingClientRect().left), ddX: Math.round(dd.getBoundingClientRect().left)};
+  })})));
+
+test('desk-card-format: every case card in words (no code, no markdown, no "·" dump, no status word in capitals), Evidence as sentences', async ({page}) => {
+  await openCardFormat(page);
+  const list = await gridCards(page);
+  expect(list.length).toBeGreaterThanOrEqual(4);
+  const rx = new RegExp(FORBIDDEN_SOURCE, 'g');
+  for (const c of list) {
+    expect(c.text.match(rx) || [], `${c.key}: internal codes`).toEqual([]);
+    expect(c.text, `${c.key}: markdown`).not.toMatch(/\*\*|__|^#+ /m);
+    for (const r of c.face) {
+      expect(r.value, `${c.key} ${r.label}: a '·' dump`).not.toMatch(/·/);
+      expect(r.value, `${c.key} ${r.label}: a status word in capitals`).not.toMatch(STATUS_CAPS);
+      expect(r.label, `${c.key}: label`).not.toMatch(/_/);
+    }
+  }
+  const ev = await caseCard(page, 'evidence');
+  const by = Object.fromEntries(await ev.locator('dl.ui-facts > .ui-fact').evaluateAll(ns => ns.map(n => [n.querySelector('dt')?.textContent || '', n.querySelector('dd')?.textContent || ''])));
+  expect(by.Backtest || '', JSON.stringify(by)).toMatch(/^Staged breakdown PE: 29,279 trades, T1 first 55%, −₹355 per lot/);
+  expect(by.Checks || '', JSON.stringify(by)).toMatch(/^Passed: 1 of 2 checks ran/);
+});
+
+test('desk-card-format: facts in the proportional font, labels and values in aligned columns, at most 4 on a card face', async ({page}) => {
+  await openCardFormat(page);
+  for (const c of (await gridCards(page)).filter(x => x.face.length > 1)) {
+    for (const r of c.face) expect(r.font, `${c.key} ${r.label}`).not.toMatch(/Mono|monospace|Consolas/i);
+    expect(new Set(c.face.map(r => r.dtX)).size, `${c.key}: labels in one column`).toBe(1);
+    expect(new Set(c.face.map(r => r.ddX)).size, `${c.key}: values in one column`).toBe(1);
+    if (c.key !== 'levels') expect(c.face.length, `${c.key}: facts on the face`).toBeLessThanOrEqual(4);
+  }
+});
+
+test('desk-card-format: a card\'s details open the rest under small headings, in words', async ({page}) => {
+  await openCardFormat(page);
+  const ev = await caseCard(page, 'evidence');
+  const more = ev.locator('[data-card-more], [data-card-details]');
+  if (await more.count()) await more.first().click();
+  const scope = (await page.locator('.ui-drawer[data-open="true"]').count()) ? page.locator('.ui-drawer[data-open="true"]') : ev;
+  const full = scope.getByTestId('card-more-facts').first();
+  await expect(full).toBeVisible();
+  const heads = await full.locator('h4').allTextContents();
+  expect(heads).toEqual(expect.arrayContaining(['Checks', 'Price and liquidity']));
+  const text = await full.innerText();
+  expect(text).toMatch(/Held back: staged breakdown is not proven/);
+  expect(text).not.toMatch(/·|enforce_negative|STAGED_|UNPROVEN|MODELLED|UNAVAILABLE/);
+});
+
+test('desk-card-format: Four questions and Money read in words and rupees; the AI note renders bold and lists, never markdown', async ({page}) => {
+  await openCardFormat(page);
+  const t = `${await (await caseCard(page, 'plain')).innerText()}\n${await (await caseCard(page, 'money')).innerText()}`;
+  expect(t).toMatch(/[Ss]taged breakdown/);
+  expect(t).toMatch(/Not available: no live quote/);
+  expect(t).not.toMatch(/STAGED_|MODELLED|UNAVAILABLE/);
+  expect(t).toMatch(/−₹1,300 per lot/);
+  const ai = await caseCard(page, 'ai');
+  const text = ai.locator('[data-testid="ai-block"]').first();
+  await expect(text.locator('strong', {hasText: 'Why it fired:'}), await ai.innerText().catch(() => 'no ai card')).toBeAttached({timeout: 30_000});
+  await expect(text.locator('strong', {hasText: 'What to check:'})).toBeAttached();
+  await expect(text.locator('ul > li')).toHaveCount(2);
+  await expect(text.locator('ol > li')).toHaveCount(2);
+  expect(await text.innerText()).not.toMatch(/\*|__|^- /m);
+});
+
+test('desk-card-format: a KPI drawer lists its basis as label | value rows (no "Source: … · …" line)', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  await page.locator('[data-testid="react-desk"] [data-kpi="open"]').click();
+  const rows = await page.locator('.ui-drawer[data-open="true"] [data-kpi-basis] .ui-fact').evaluateAll(ns => ns.map(n => [n.querySelector('dt')?.textContent || '', n.querySelector('dd')?.textContent || '']));
+  const by = Object.fromEntries(rows);
+  expect(by.Source && by['As of'], JSON.stringify(rows)).toBeTruthy();
+  expect(rows.every(([, v]) => !/·/.test(v) && !/_/.test(v)), JSON.stringify(rows)).toBe(true);
 });
