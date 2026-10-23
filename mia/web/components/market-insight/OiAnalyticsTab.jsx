@@ -14,9 +14,13 @@ const END = 15 * 60 + 40;
 const TICKS = ['09:15', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '15:40'];
 const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
-/** Points of the latest recorded day inside the session window, as the original filtered them. */
-export function sessionPoints(points) {
-  const list = Array.isArray(points) ? points : [];
+/** Points of the latest recorded day inside the session window, as the original filtered them, for ONE expiry: the chain
+ * shown (`expiry`), else the front one. Live 23 Oct the recorder's two nearest expiries came interleaved minute by minute
+ * and the line jumped between their totals (a flat block with spikes); insight_data now serves one expiry. */
+export function sessionPoints(points, expiry = null) {
+  const all = Array.isArray(points) ? points : [];
+  const front = expiry || all.map(p => p?.expiry).filter(Boolean).sort()[0] || null;
+  const list = front ? all.filter(p => !p?.expiry || p.expiry === front) : all;
   const day = list.reduce((acc, p) => { const d = String(p.timestamp || '').slice(0, 10); return d > acc ? d : acc; }, '');
   if (!day) return [];
   return list.filter(p => String(p.timestamp || '').slice(0, 10) === day && toMin(p.time) !== null
@@ -40,9 +44,9 @@ function linePath(xs, ys, fx, fy) {
   return d.trim();
 }
 
-export function OiTimeline({ points, mode, symbol }) {
+export function OiTimeline({ points, mode, symbol, expiry = null }) {
   const [hover, setHover] = useState(null);
-  const pts = sessionPoints(points);
+  const pts = sessionPoints(points, expiry);
   if (!pts.length) return <Empty>Awaiting intraday snapshots (09:15 - 15:40 IST) for {symbol}…</Empty>;
   const W = 640, H = 210, L = 52, R = 52, T = 22, B = 32, cw = W - L - R, ch = H - T - B;
   const series = timelineSeries(pts, mode);
@@ -232,7 +236,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
-        <OiTimeline points={d.timeline} mode={mode} symbol={symbol} />
+        <OiTimeline points={d.timeline} mode={mode} symbol={symbol} expiry={d.expiry || null} />
       </Panel>
       <Panel title={`${symbol} strike OI (ATM ±${range} strikes)`}
         actions={<div className={s.headerGroup}>

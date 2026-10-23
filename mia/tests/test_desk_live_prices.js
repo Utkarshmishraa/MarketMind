@@ -51,12 +51,31 @@ test('overlay: live LTP and P&L, an age that counts up, delayed label kept hones
   assert.strictEqual(byToken.price_delayed, true); assert.strictEqual(byToken.pnl, 7);   // unknown P&L never overwrites
   assert.strictEqual(byToken.quote_stale, true);                                        // 31 s > 30 s
   // T-1327: the Tracker's price_label rides along, so the stream's last trade is not called a snapshot
-  // and it is its own state: neither delayed nor stale / alerts paused, whatever its age (old code: delayed, stale at 40 s > 30 s)
+  // and it is not delayed; its age alone never makes it stale (40 s > 30 s): the Tracker's `stale` answer does
   poll.active()[0].onData({alert_seq: 1, quote: {max_age_seconds: 30}, items: [{id: 'p3', ltp: 33.45, age_seconds: 40, source: 'KITE_WS_TICK_LAST', delayed: true,
-    price_label: 'last trade 11:20:05 · Kite stream (no trade since)'}]});
+    stale: false, price_label: 'last trade 11:20:05 · Kite stream (no trade since)'}]});
   const last = lp.overlay({position_id: 'p3', ltp: 33.9, quote_stale: true}, t);
   assert.strictEqual(last.price_source, 'KITE_WS_TICK_LAST'); assert.strictEqual(last.price_label, 'last trade 11:20:05 · Kite stream (no trade since)');
   assert.strictEqual(last.price_delayed, false); assert.strictEqual(last.price_live, false); assert.strictEqual(last.quote_stale, false);
+  assert.strictEqual(lp.overlay({position_id: 'p3'}, t + 31_000).quote_stale, true);   // this read itself is 31 s old
+});
+
+// Code review 23 Oct #1 (HIGH): a dead feed kept "KITE_WS_TICK_LAST" and the desk forced quote_stale=false on the source
+// alone, so a frozen price was never STALE. The desk now follows the Tracker's own `stale` answer.
+test('code review #1: the desk follows the Tracker stale flag, never the source', () => {
+  const poll = fakePoll();
+  const t = 50_000;
+  const lp = create({poll, now: () => t});
+  poll.active()[0].onData({alert_seq: 1, quote: {max_age_seconds: 30}, items: [
+    {id: 'a', ltp: 53, age_seconds: 40, source: 'KITE_WS_TICK_LAST', delayed: true, stale: true, price_label: 'last trade 10:00:05 · Kite stream (no trade since)'},
+    {id: 'b', ltp: 53, age_seconds: 60, source: 'KITE_WS_TICK_OLD', delayed: true, stale: true, price_label: 'delayed · last Kite stream tick 10:00:05 (live stream down)'},
+    {id: 'c', ltp: 53, age_seconds: 40, source: 'KITE_WS_TICK_LAST', delayed: true}]});
+  const a = lp.overlay({position_id: 'a', quote_stale: false}, t);
+  assert.strictEqual(a.quote_stale, true);                                             // old code: false
+  const b = lp.overlay({position_id: 'b', quote_stale: false}, t);
+  assert.strictEqual(b.quote_stale, true); assert.strictEqual(b.price_delayed, true); assert.strictEqual(b.price_live, false);
+  assert.strictEqual(lp.overlay({position_id: 'c', quote_stale: true}, t).quote_stale, false);   // no flag: not stale by its age
+  assert.strictEqual(lp.overlay({position_id: 'a', quote_state: 'MARKET_CLOSED', quote_stale: false}, t).quote_stale, false);
   const other = {position_id: 'zz', ltp: 1};
   assert.strictEqual(lp.overlay(other, t), other);                                      // no live price: row unchanged
 });

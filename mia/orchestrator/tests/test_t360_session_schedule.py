@@ -146,7 +146,7 @@ def test_cas_era_minutes_to_close_and_trading_activity():
     assert engine.session_close_time(CAS) == datetime(2026, 10, 6, 15, 15, tzinfo=IST)
     assert engine.derivatives_close_time(CAS) == datetime(2026, 10, 6, 15, 40, tzinfo=IST)
     status = engine.schedule_status(at(CAS, 10, 0))
-    assert status["era"] == "NSE-CAS-2026-08" and status["new_alerts_allowed"] is True
+    assert status["era"] == "NSE-CAS-2026-09" and status["new_alerts_allowed"] is True   # T-1543: era from 7 Sep 2026
     assert "NSE/FAOP/74467" in status["circulars"]
 
 

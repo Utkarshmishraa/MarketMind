@@ -121,10 +121,10 @@ domains:
     domain: "Kite market REST (quote, instruments, history)"
     owner: {service: market-data, label: "market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`)", modules: [mia/insight_data/kite.py, mia/kite_limiter.py]}
     store: "instrument master, snapshots.db"
-    db_files: [instrument_master.sqlite3]
+    db_files: [instrument_master.sqlite3, history_days.sqlite3]
     writers: [mia/insight_data/]
     readers: "decisions, server charts, live-signals warm-up, jobs"
-    gap: "server probe goes direct (P3); history uncached: T-1173"
+    gap: "server probe goes direct (P3); history held by day piece (T-1520); direct callers: owners.yaml kite_gateway"
     checks:
       - {fact: kite, allowed: [mia/insight_data/kite.py]}
       - {fact: sqlite_store}
@@ -548,3 +548,25 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}
     - {path: scripts/t1023_calibration_study.py, imports: orchestrator, reason: *OP, ticket: T-1250}
+
+# T-1520 (owner 23 Oct 2026, 23:30: "optimise our data layer so it keeps fetching and data is passed to other services, no
+# direct Kite call"): ONE data-layer gateway owns every Kite call. A "Kite caller" is a Python file that imports
+# kiteconnect / builds KiteConnect or KiteTicker / names an api.kite.trade URL (the index's kite fact), loads the Kite
+# client (insight_data.kite) or the shared Kite budget (kite_limiter, i.e. takes a Kite slot), or names the Kite REST base
+# variable (KITE_API_BASE_URL) or the Kite MCP host / tool (mcp.kite.trade, get_historical_data).
+# Guard: tests/ops/architecture/test_kite_gateway.py. Only `owner` paths may be Kite callers; every other caller is a
+# named exception below with its reason, the read that replaces it and its ticket. SHRINK-ONLY: a new caller fails, an
+# exception that no longer calls Kite fails (delete it). The migration order is docs/architecture/market-data-owner.md.
+kite_gateway:
+  owner: [mia/insight_data/, mia/kite_limiter.py]
+  exceptions:
+    - {path: mia/orchestrator/operations.py, ticket: T-1520, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "read the usage from market-data /health (kite_calls_by_family + limiter usage)"}
+    - {path: mia/server/src/controllers/broker_controller.py, ticket: T-1520, reason: "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data diagnostics route that probes through the gateway queues"}
+    - {path: mia/server/src/services/broker_config_service.py, ticket: T-1520, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
+    - {path: mia/server/src/services/candle_sync.py, ticket: T-1520, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read", replacement: "market-data history only (day pieces); delete the MCP branch"}
+    - {path: mia/server/src/services/mcp_sse_client.py, ticket: T-1520, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
+    - {path: mia/server/src/services/holdings_sync_service.py, ticket: T-1520, reason: "holdings: Kite MCP fallback (the REST read now goes through broker_positions' shared reader)", replacement: "market-data account snapshot GET (holdings), refreshed by the gateway"}
+    - {path: mia/server/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Desk read them. LAST to move: positions and orders drive the stop alerts"}
+    - {path: mia/server/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
+    - {path: mia/server/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
+    - {path: mia/signal_engine/collector.py, ticket: T-1520, reason: "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream", replacement: "the gateway holds the stream and publishes ticks / bars (the engine leases tokens from it); see the stage-3 design"}

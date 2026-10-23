@@ -101,6 +101,8 @@
   const setAttr = (n, k, v) => { v = v == null ? '' : String(v); if (n.getAttribute(k) !== v) { n.setAttribute(k, v); stats.writes += 1; } };
   const btn = (text, cls, onClick, title) => { const b = el('button', `dv-btn ${cls || ''}`.trim(), text); b.type = 'button'; if (title) b.title = title; if (onClick) b.addEventListener('click', onClick); return b; };
   const tag = (text, tone) => el('span', `dv-tag t-${tone || 'mute'}`, text);
+  // T-1512: a fact value in words through the one card-detail formatter (/ui-core/fact-format.js as MIA_FACTS)
+  const factText = s => { const X = window.MIA_FACTS; return X && typeof s === 'string' ? X.factValue(s) : s; };
   // T-1348: a layout size from desk-v2.css (the one place sizes live), in px; the fallback only before the sheet loads
   const cssPx = (n, name, fallback) => { const v = parseFloat(getComputedStyle(n).getPropertyValue(name)); return Number.isFinite(v) && v > 0 ? v : fallback; };
   const istTime = iso => F.hhmm(iso);
@@ -366,8 +368,8 @@
   // T-1401: the layout numbers of the one config (mia/config/ui/layout.json via /ui-layout.js), the KPI strip and the
   // drawer components. The breakpoint is the SCREEN's (the web shell's window), never the frame's own width.
   const screenW = () => { try { if (window.top !== window && window.top.innerWidth > 0) return window.top.innerWidth; } catch { /* another origin */ } return window.innerWidth; };
-  Promise.all([import('/ui-layout.js'), import('/ui-kpi.js'), import('/ui-drawer.js'), import('/ui-core/breakpoint.js')]).then(([lay, kpi, dr, bp]) => {
-    UI = {LAYOUT: lay.LAYOUT, h: dr.h, breakpointFor: bp.breakpointFor, gridCols: bp.gridCols, strip: null};
+  Promise.all([import('/ui-layout.js'), import('/ui-kpi.js'), import('/ui-drawer.js'), import('/ui-core/breakpoint.js'), import('/ui-core/card-scroll.js')]).then(([lay, kpi, dr, bp, cs]) => {
+    UI = {LAYOUT: lay.LAYOUT, h: dr.h, breakpointFor: bp.breakpointFor, gridCols: bp.gridCols, clipCard: cs.clipCard, isListCard: cs.isListCard, strip: null};
     drawer = dr.createDrawer(root);
     UI.strip = kpi.renderKpiStrip(kpiHost, [], {now: Date.now(), drawer, label: 'Desk key figures'});
     kpiHost.classList.add('dv-kpis');
@@ -1434,11 +1436,11 @@
     for (const a of p.answers) {
       const li = el('li', 'dv-plainq'); li.dataset.tone = a.tone; li.dataset.q = a.id; li.title = a.basis ? `${a.question} ${a.text} (${a.basis})` : `${a.question} ${a.text}`;
       const dot = el('i', 'dv-pdot'); dot.dataset.tone = a.tone;
-      li.append(dot, el('span', 'dv-plainqq', a.question), el('span', 'dv-plaina', a.text));
+      li.append(dot, el('span', 'dv-plainqq', a.question), el('span', 'dv-plaina', factText(a.text)));
       ul.appendChild(li);
     }
     c.appendChild(ul);
-    if (p.next) c.appendChild(el('p', 'dv-plainnext', p.next));
+    if (p.next) c.appendChild(el('p', 'dv-plainnext', factText(p.next)));
     c.appendChild(el('p', 'dv-plainlabel', p.label));
     return c;
   }
@@ -1451,7 +1453,13 @@
     const c = el('section', 'dv-factcard dv-levelscard'); c.dataset.step = 'levels'; c.dataset.testid = 'levels-card';
     const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Levels')); c.appendChild(h);
     const ul = el('ul', 'dv-moneylist');
-    const line = (key, label, value, sub, tone) => { const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key; li.append(el('span', 'dv-moneyk', label), el('span', 'dv-moneyv num', sub ? `${value} · ${sub}` : value)); ul.appendChild(li); };
+    // T-1512: the price and its rupees per lot are two parts of one value (the rupees muted), never a '·' dump
+    const line = (key, label, value, sub, tone) => {
+      const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key;
+      const v = el('span', 'dv-moneyv', value);
+      if (sub) v.append(' ', el('span', 'dv-moneysub', factText(sub.replace(/\s*·\s*/g, ', '))));
+      li.append(el('span', 'dv-moneyk', label), v); ul.appendChild(li);
+    };
     line('entry', T.entry.label, T.entry.value, '');
     line('stop', T.stop.label, T.stop.value, [T.stop.sub === 'current stop' ? '' : T.stop.sub, T.stop.note].filter(Boolean).join(' · '), 'act');
     (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
@@ -1553,10 +1561,18 @@
         ib.addEventListener('click', () => { tip.hidden = !tip.hidden; ib.setAttribute('aria-expanded', String(!tip.hidden)); });
         h.appendChild(ib); card.append(h, tip);
       } else card.appendChild(h);
-      if (c.rows.length) {
+      // T-1512: the collapsed card shows its 2-4 key facts (label | value, proportional font, tabular figures); "Show
+      // details" shows the rest under small headings (desk-view.js factCards face / groups, ui-core/fact-format.js)
+      const factList = rows => {
         const dl = el('dl', 'dv-frows');
-        c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
-        card.appendChild(dl);
+        rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', null, r.value); dd.dataset.tone = r.tone || 'calm'; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
+        return dl;
+      };
+      if (c.face.length) card.appendChild(factList(c.face));
+      if (c.groups.length) {
+        const more = el('div', 'dv-fmore'); more.dataset.testid = 'card-more-facts';
+        c.groups.forEach(g => { const sec = el('section', 'dv-fgroup'); sec.append(el('h4', null, g.title), factList(g.rows)); more.appendChild(sec); });
+        card.appendChild(more);
       }
       if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Track this trade / Reject in the ticket · recorded only'));
       const store = el('div', 'dv-boxstore'); store.hidden = true; store.appendChild(node);
@@ -1595,8 +1611,21 @@
   // questions, money, the step cards, the AI assistant, this row's events, market context, the score) is one cell of ONE
   // grid of equal-height cards in --dv-card-rows rows that fill the pane, as many columns as fit at --dv-card-min-w (at most
   // --dv-card-max-cols); the cards past those rows sit behind a "More (n)" card that opens them in place. The phone keeps
-  // one column of natural height. A card never grows: its content scrolls inside it.
-  let factsRO = null;
+  // one column of natural height. T-1513: a collapsed card never scrolls inside (the shared rule, /ui-core/card-scroll.js):
+  // what does not fit is behind its "Show details" (the card opens in place); only the config's list cards scroll.
+  let factsRO = null, factsMO = null, clipQueued = false;
+  // the rule on every case card; re-run when a card's content changes after the layout (the AI note, a late read)
+  function clipFacts() {
+    clipQueued = false;
+    const body = factCtx && factCtx.host.isConnected ? factCtx.host.closest('.dv-casebody') : null;
+    if (!body || !UI || !UI.clipCard) return;
+    for (const n of body.querySelectorAll(':scope > .dv-flow > .dv-factcard, :scope > .dv-flow > .dv-fcols > .dv-factcard, :scope > .dv-side > *')) {
+      if (n.hidden || n.classList.contains('dv-morecard')) continue;
+      const cut = UI.clipCard(n, Boolean(n.dataset.open) || UI.isListCard(n.dataset.card, UI.LAYOUT), window);
+      if (cut) n.dataset.clipped = '1'; else delete n.dataset.clipped;
+    }
+  }
+  const queueClip = () => { if (!clipQueued) { clipQueued = true; requestAnimationFrame(clipFacts); } };
   // T-1348 (owner rule 22 Oct ~16:00): the grid sizes are desk-v2.css variables (--dv-card-min-w, --dv-card-max-cols,
   // --dv-card-rows, --dv-card-gap), read here, never repeated
   // owner 23 Oct: the Levels card (entry, stop, every target) first, then by priority: what to do now (decision, alert, my trade),
@@ -1616,8 +1645,8 @@
     // T-1048: a card that carries its own action (a personal trade's idea card: "Track with this plan") ranks right after
     // Levels, so the action is never hidden behind "More (n)"
     const rank = n => { const k = cardKey(n), i = CARD_ORDER.indexOf(k); return n.dataset.actionable === 'true' && k !== 'levels' ? 0.5 : i < 0 ? CARD_ORDER.length : i; };
-    cards.sort((x, y) => rank(x) - rank(y)).forEach((n, i) => { n.style.order = String(i); n.classList.remove('is-more'); });
-    if (isPhone()) { body.style.removeProperty('--dv-ccols'); body.style.removeProperty('--dv-cardh'); return; }
+    cards.sort((x, y) => rank(x) - rank(y)).forEach((n, i) => { n.style.order = String(i); n.classList.remove('is-more'); n.dataset.card = cardKey(n); });
+    if (isPhone()) { body.style.removeProperty('--dv-ccols'); body.style.removeProperty('--dv-cardh'); clipFacts(); return; }
     const cs = getComputedStyle(body);
     const FACT_GAP = cssPx(body, '--dv-card-gap', 8), CARD_MIN_W = cssPx(body, '--dv-card-min-w', 300);
     const CARD_MAX_COLS = cssPx(body, '--dv-card-max-cols', 3), CARD_ROWS = UI ? UI.LAYOUT.rows : cssPx(body, '--dv-card-rows', 2), SHARE = UI ? 1 / UI.LAYOUT.rows : cssPx(body, '--dv-card-h-share', 0.25);
@@ -1679,6 +1708,11 @@
         if (b && (b.clientWidth !== f.width || b.clientHeight !== f.hostH)) layoutFacts();
       });
       factsRO.disconnect(); factsRO.observe(body);
+    }
+    clipFacts();
+    if (typeof MutationObserver === 'function') {
+      if (!factsMO) factsMO = new MutationObserver(queueClip);
+      factsMO.disconnect(); factsMO.observe(body, {childList: true, subtree: true, characterData: true});
     }
   }
   function flashCard(id) {
@@ -1764,7 +1798,8 @@
       }
       if (face.length) {
         const dl = el('dl', 'dv-bfacts');
-        for (const h of face) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
+        // T-1512: the phone's box faces read through the same formatter (words, sentence case, proportional font)
+        for (const h of face) { const v = factText(h.v), dd = el('dd', null, v); if (v !== h.v) dd.title = h.v; dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
         dl.addEventListener('click', () => toggleBox(st.id));
         box.appendChild(dl);
       }
@@ -2007,7 +2042,7 @@
     }
     if (st.lines.length) {
       const dl = el('dl', 'dv-kv');
-      st.lines.forEach(l => { const d = el('div'); const dd = el('dd', null, l.v); dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });
+      st.lines.forEach(l => { const d = el('div'); const v = factText(l.v), dd = el('dd', null, v); if (v !== l.v) dd.title = l.v; dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });   // T-1512
       host.appendChild(dl);
     }
     st.notes.forEach(t => host.appendChild(el('p', 'dv-note', t)));
@@ -2108,8 +2143,8 @@
     // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
     // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
     const panel = window.MIA_CONTEXT?.evidence;
-    // T-886 spec 3: one short line ("Context: loading…" / "Context: UNAVAILABLE"); the full sentence is its tooltip
-    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: UNAVAILABLE'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
+    // T-886 spec 3: one short line ("Context: loading…" / "Context: not available", T-1512 sentence case); the full sentence is its tooltip
+    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: not available'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
     const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
     say(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);

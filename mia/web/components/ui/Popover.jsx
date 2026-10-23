@@ -1,0 +1,85 @@
+'use client';
+// The ONE popover behaviour of the web app (live finding 23 Oct on f314c097: Dashboard "Events today (i)" and Trades "Why
+// am I seeing this?" stayed open on Esc and on a click outside, and the Events note was cut off under the Sectors card).
+// useDismiss: Esc closes and puts focus back on the opener; a press outside the popover closes it (focus stays where the
+// press went). Popover: a button that opens one floating note, placed with position: fixed beside its button inside the
+// viewport, so a card's own scroll box never clips it and it sits above the cards. It stays in the page's DOM (the page's
+// colour tokens still apply). Presentation only: nothing here reads data or changes a setting.
+import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
+
+const GAP = 6, EDGE = 8;
+
+/** Esc (focus back to `returnTo`) and a press outside every element of `inside` close an open popover or menu. */
+export function useDismiss(open, onClose, inside, returnTo) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!open) return undefined;
+    const within = (target) => target instanceof Node && inside.some((ref) => ref.current && ref.current.contains(target));
+    const onDown = (event) => { if (!within(event.target)) latest.current(); };
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();   // Esc closes the popover only, not the drawer it sits in
+      latest.current();
+      returnTo?.current?.focus({preventScroll: true});
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Where the panel goes: under its button (above when there is no room below), kept inside the viewport. */
+export function placePanel(anchor, panel, view, align = 'start') {
+  const width = Math.min(panel.width, view.width - 2 * EDGE);
+  let left = align === 'end' ? anchor.right - width : anchor.left;
+  left = Math.max(EDGE, Math.min(left, view.width - width - EDGE));
+  let top = anchor.bottom + GAP;
+  if (top + panel.height > view.height - EDGE && anchor.top - GAP - panel.height >= EDGE) top = anchor.top - GAP - panel.height;
+  top = Math.max(EDGE, Math.min(top, view.height - panel.height - EDGE));
+  return {left: Math.round(left), top: Math.round(top)};
+}
+
+/**
+ * One button + its floating note. `children` may be a function (close) => node, for a Close button inside.
+ * `width` is the note's widest size in px (never wider than the viewport). `keepMounted`: the closed note stays in the page,
+ * hidden (its words remain in the page's text for readers and search, as the Options ⓘ always did).
+ */
+export default function Popover({label, trigger, title, triggerClassName, panelClassName, wrapClassName, id, role = 'note',
+  align = 'start', width = 320, keepMounted = false, triggerProps = {}, panelProps = {}, wrapProps = {}, children}) {
+  const auto = useId();
+  const panelId = id || `pop-${auto.replace(/:/g, '')}`;
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const wrap = useRef(null), button = useRef(null), panel = useRef(null);
+  const close = useCallback(() => setOpen(false), []);
+  const closeAndReturn = useCallback(() => { setOpen(false); button.current?.focus({preventScroll: true}); }, []);
+  useDismiss(open, close, [wrap], button);
+  const place = useCallback(() => {
+    if (!button.current || !panel.current) return;
+    const r = panel.current.getBoundingClientRect();
+    setPos(placePanel(button.current.getBoundingClientRect(), {width: r.width, height: r.height}, {width: window.innerWidth, height: window.innerHeight}, align));
+  }, [align]);
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return undefined; }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+  }, [open, place]);
+  const style = {position: 'fixed', zIndex: 1000, margin: 0, right: 'auto', bottom: 'auto', boxSizing: 'border-box',
+    width: `min(${width}px, calc(100vw - ${2 * EDGE}px))`, maxHeight: `calc(100vh - ${2 * EDGE}px)`, overflowY: 'auto',
+    whiteSpace: 'normal', overflowWrap: 'anywhere',
+    ...(pos ? {left: pos.left, top: pos.top} : {left: 0, top: 0, visibility: 'hidden'})};
+  return (
+    <span className={wrapClassName} ref={wrap} data-popover {...wrapProps}>
+      <button type="button" ref={button} className={triggerClassName} aria-label={label} title={title} aria-expanded={open}
+        aria-controls={panelId} onClick={() => setOpen((value) => !value)} {...triggerProps}>{trigger}</button>
+      {open || keepMounted ? <span id={panelId} ref={panel} role={role} className={panelClassName} data-popover-panel hidden={!open}
+        style={open ? style : undefined} {...panelProps}>{typeof children === 'function' ? children(closeAndReturn) : children}</span> : null}
+    </span>
+  );
+}

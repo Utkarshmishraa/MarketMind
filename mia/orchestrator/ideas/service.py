@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import re
+import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, fields
@@ -756,21 +757,29 @@ class IdeasService:
 
     async def _persist_bars(self, today: date) -> None:
         """T-1429: write this pass's merges to the day's store (in a worker thread). A failed write is put back in
-        front of the queue and retried with the next pass, so the file never skips a merge."""
+        front of the queue and retried with the next pass, so the file never skips a merge.
+        Code review 23 Oct #5: the fast and slow passes both write; one asyncio lock spans take + write + requeue, so
+        batches reach the file in the order they were taken (a later reset can never be overwritten by older bars, and a
+        failed batch is back in front before the next one is taken)."""
         if self.bar_store is None or ports.bars() is not None or self.cache_day != today:
             return
-        ops = self.cache.take_pending()
-        if not ops:
-            return
-        view = self.state.setdefault("bar_cache", {"written_bars": 0, "write_failures": 0})
-        try:
-            written = await asyncio.to_thread(self.bar_store.write, today, ops)
-            view["written_bars"] = view.get("written_bars", 0) + written
-        except Exception as exc:   # noqa: BLE001 - persistence never fails a pass
-            if self.cache_day == today:
-                self.cache.requeue(ops)
-            view["write_failures"] = view.get("write_failures", 0) + 1
-            _log.warning("idea_bar_cache_write_failed error=%s pending_ops=%d", type(exc).__name__, len(ops))
+        loop = asyncio.get_running_loop()
+        held = getattr(self, "_bar_write_lock", None)
+        if held is None or held[0] is not loop:   # one lock per event loop (tests run several loops)
+            held = self._bar_write_lock = (loop, asyncio.Lock())
+        async with held[1]:
+            ops = self.cache.take_pending()
+            if not ops:
+                return
+            view = self.state.setdefault("bar_cache", {"written_bars": 0, "write_failures": 0})
+            try:
+                written = await asyncio.to_thread(self.bar_store.write, today, ops)
+                view["written_bars"] = view.get("written_bars", 0) + written
+            except Exception as exc:   # noqa: BLE001 - persistence never fails a pass
+                if self.cache_day == today:
+                    self.cache.requeue(ops)
+                view["write_failures"] = view.get("write_failures", 0) + 1
+                _log.warning("idea_bar_cache_write_failed error=%s pending_ops=%d", type(exc).__name__, len(ops))
 
     def _live(self, now: datetime) -> bool:
         return self.sessions.current_session(now).value in LIVE_SESSIONS
@@ -1729,21 +1738,33 @@ class IdeasService:
                         save, today: date) -> list[Idea]:
         """P3: save element ``index`` (0 = ideas, 1 = withdrawn ids) of every symbol in one call; when that call
         raises, again symbol by symbol, so only the failing symbol's card is dropped (stable ids: a repeat is a
-        no-op). A dropped symbol is removed from ``derived_by``. Returns the ideas of the symbols left."""
+        no-op). A dropped symbol is removed from ``derived_by``. Returns the ideas of the symbols left.
+        Code review 23 Oct #4: a failure that is not about one card is the PASS's failure and is re-raised, so P4's
+        fast-pass health counts it (DEGRADED) instead of a healthy-looking pass that saved nothing: an sqlite3
+        OperationalError (locked, disk I/O, schema; no per-symbol retry, which would only cost N more transactions),
+        or every per-symbol retry of two or more symbols failing. One card's IntegrityError stays that card's."""
         items = [x for parts in derived_by.values() for x in parts[index]]
         if items:
             try:
                 await save(items)
-            except Exception:   # noqa: BLE001 - find the failing symbol(s) below
+            except sqlite3.OperationalError:   # locked, disk I/O, schema: the store, not one card
+                raise
+            except Exception as batch_exc:   # noqa: BLE001 - find the failing symbol(s) below
+                tried, failed = 0, []
                 for symbol in list(derived_by):
                     part = derived_by[symbol][index]
                     if not part:
                         continue
+                    tried += 1
                     try:
                         await save(part)
                     except Exception as exc:   # noqa: BLE001 - this card does nothing this pass
-                        self._card_failed(symbol, stage, exc, today)
-                        derived_by.pop(symbol)
+                        failed.append((symbol, exc))
+                if tried >= 2 and len(failed) == tried:
+                    raise batch_exc
+                for symbol, exc in failed:
+                    self._card_failed(symbol, stage, exc, today)
+                    derived_by.pop(symbol)
         return [i for ideas, _ in derived_by.values() for i in ideas]
 
     async def _withdraw(self, gone: list[str], now: datetime) -> None:

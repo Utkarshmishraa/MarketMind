@@ -34,5 +34,9 @@
     "desktop": {"w": 1920, "h": 1080},
     "phone": {"w": 390, "h": 844}
   },
-  "text": {"kpiValueMax": 10, "kpiChangeMax": 12}
+  "text": {"kpiValueMax": 10, "kpiChangeMax": 12},
+  "listCards": {
+    "_about": "T-1513 (owner 23 Oct 22:25: 'no scroll rule on cards is still not followed'): a collapsed card never shows an inner scrollbar; content larger than its slot shows its top facts and the rest behind 'Show details' (web: the drawer; Desk: the card opens in place). Only the card ids listed here (web data-card id, Desk card key) are lists that may scroll inside. Rule: mia/web/lib/ui-core/card-scroll.js; guard: mia/web/tests/e2e/t1513-no-inner-scroll.spec.ts. Empty: the owner's report named the Dashboard heatmap as a scrollbar to remove, so no card is a list yet.",
+    "ids": []
+  }
 }

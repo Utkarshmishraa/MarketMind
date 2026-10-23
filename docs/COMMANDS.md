@@ -166,7 +166,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
 ```
 - App: http://127.0.0.1:3300 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`) · old 3000 / 3100 / 8001 addresses are retired.
-- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`).
+- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`). After the up, `mm deploy|rollback|hotfix` check that every service that rule covers (`Get-MmDeployServices`, `deploy/docker/DeployImages.ps1`; one service for a hotfix) runs and runs `marketmind/<service>:<sha8>` by image content (T-1550: the platform manifest that compose compares, `docker image inspect --platform linux/amd64`, not the per-build OCI index id, which changes on every rebuild of an unchanged image); otherwise NOT DEPLOYED and the rollback.
 - Roll back = `scripts\mm.ps1 rollback [sha]` (T-1416): the commit-tagged images `marketmind/<service>:<sha8>` every
   production build also writes are retagged `:prod` and started without a build (a retag is under a second; the stack's
   start is health checks only); a missing tag rebuilds that SHA (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages`).
@@ -206,6 +206,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps
 # What is in the volumes / the safety copies
 docker volume ls --filter name=marketmind-prod-
 docker run --rm -v marketmind-prod-safety:/s:ro marketmind/decisions:prod ls -la /s
+# T-1516 what each store holds, days, size, growth, retention, the copies, disk left: System > Storage
+# (GET /api/operations/storage). The watchdog writes local-data\docker\watchdog\storage.json every run and measures the
+# volumes (read-only container, mia/data_backup/storage_survey.py) every 6 h outside 08:15-15:45 IST; the store list and
+# the urgency limits are mia/config/storage_stores.json. Measure now: delete "survey_attempt_at" from that file, then
+python deploy\docker\watchdog.py
 # Window tests (fixed clock, no Docker)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
 ```

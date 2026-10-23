@@ -112,12 +112,12 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
 
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible();
-  const info = page.locator('[data-info] summary:visible').last();
+  const info = page.locator('[data-info] > button:visible').last();
   await expect(info).toBeVisible();
   await info.click();
-  const infoPopup = page.locator('[data-info][open] [role="note"]');
+  const infoPopup = page.locator('[data-info] [role="note"]:not([hidden])');
   await expect(infoPopup).toBeVisible();
-  await expectInViewport(page, '[data-info][open] [role="note"]', 'Insight info popup');
+  await expectInViewport(page, '[data-info] [role="note"]:not([hidden])', 'Insight info popup');
   // T-1394 port: the context band and its "Why:" popups were retired (T-1402); its facts are the Options KPIs, whose
   // explanation opens in the drawer: that drawer must stay inside the phone width instead
   await page.keyboard.press('Escape');

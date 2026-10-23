@@ -76,11 +76,12 @@ function StoryList({id, title, stories, detail}: {id: string; title: string; sto
           {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
         </p>
         <p className={own.rowMeta}>
-          {pinned ? <span className="ui-chip" data-tone="dec">Pinned</span> : story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
-          {story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
-            title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}
+          {/* a pinned row sits in the card titled Pinned, so it carries no Pinned chip of its own: its date keeps the room */}
+          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+          {story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
+            title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null}
           <span className={own.rowSrc} title={`${tagOf(story)} · ${story.attribution}`}>{tagOf(story)} · {story.attribution}</span>
-          <time title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
+          <time className={own.rowTime} title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
         </p>
       </article>
     ))}

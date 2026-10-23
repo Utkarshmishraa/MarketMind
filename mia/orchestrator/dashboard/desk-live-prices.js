@@ -48,14 +48,18 @@
       const elapsed = Math.max(0, ((num(nowMs) ? nowMs : clock()) - receivedAt) / 1000);
       const age = num(p.age_seconds) ? Math.round((p.age_seconds + elapsed) * 10) / 10 : null;
       const max = body && body.quote && num(body.quote.max_age_seconds) ? body.quote.max_age_seconds : null;
-      // T-1327: the stream's last trade (KITE_WS_TICK_LAST: no trade since) is its own state, keyed on the source only: never
-      // "delayed (Kite snapshot)" and never stale / alerts paused by its age (the server checks treat it the same way)
+      // T-1327: the stream's last trade (KITE_WS_TICK_LAST: no trade since) is its own word: never "delayed (Kite snapshot)".
+      // Code review 23 Oct #1: STALE is the Tracker's own answer (`stale`: it gives "no trade since" only while the stream
+      // vouches for it, and marks any price stale once the positions sync is older than the limit); the desk follows it and
+      // only counts the age up between reads. Before, the source alone forced quote_stale=false, so a dead feed froze.
       const lastTrade = p.source === 'KITE_WS_TICK_LAST';
       const out = {...row, ltp: p.ltp, quote_age_seconds: age, price_source: p.source, price_delayed: Boolean(p.delayed) && !lastTrade,
         price_live: !p.delayed && !lastTrade, price_label: p.price_label || null};   // the Tracker's own words for the price
       if (num(p.pnl)) out.pnl = p.pnl;
-      if (lastTrade) out.quote_stale = false;
-      else if (num(age) && num(max) && row.quote_state !== 'MARKET_CLOSED') out.quote_stale = age > max;
+      // between reads: a price not "no trade since" ages past the limit, and any price once this read itself is too old
+      if (row.quote_state !== 'MARKET_CLOSED') {
+        out.quote_stale = Boolean(p.stale || (num(max) && ((!lastTrade && num(age) && age > max) || elapsed > max)));
+      }
       return out;
     }
     arm(IDLE_MS);
