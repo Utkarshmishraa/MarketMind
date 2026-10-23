@@ -71,7 +71,11 @@ instruments:
   # the Kite NFO list, so an option_root here would make the facts worker fail every retry and add a BSE quote to the
   # Insight index strip. Kite facts are recorded under kite_* keys that no code reads yet. enabled: false like the
   # other non-NIFTY indices (nothing scans or alerts on this row).
-  # lot_size 20 is in force; BSE notice of 7 Oct 2026 makes it 25 for expiries from Jan 2027 (effective 30 Oct 2026).
+  # lot_size 20 is in force. BSE notice 20260930-58 of 30 Sep 2026 "Revision in Market lot of Derivatives contracts on
+  # Individual Stocks & Index" (https://www.bseindia.com/downloads/UploadDocs/Notices/20260930-58/20260930-58.pdf,
+  # read 24 Oct 2026) revises ONE index lot upward from 30 Oct 2026 for January 2027 and later expiries (Nov and Dec 2026
+  # expiries keep the old lot). That it is SENSEX 20 -> 25 is only in a broker bulletin (7 Oct 2026); the annexure
+  # naming the index could not be fetched (owner download, T-1547). Do not add 25 until the annexure is read.
   - instrument_id: SENSEX
     underlying: SENSEX
     display_name: BSE SENSEX

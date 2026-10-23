@@ -22,6 +22,10 @@ Market rule (primary sources, re-read 17 Oct 2026, T-877; review: docs/reviews/2
   3.3.2.1.2.3: "normal trading in the scrip shall be resumed after the open outstanding position comes down to 80% or
   below of the market wide position limit"; 1.3.2.1 / 2.3.2.1: "There are no market wide position limits specified
   for index futures / index option contracts".
+- T-1548 (24 Oct 2026): no SEBI master circular newer than 30 Dec 2024 was found; NSE/CMTR/76170 (3 Sep 2026,
+  https://nsearchives.nseindia.com/content/circulars/CMTR76170.pdf) still applies the 30 Dec 2024 master circular, and
+  CIR/2025/79 restates only the 95 % entry test on a FutEq basis (5.2.6), not the 80 % exit. Nothing here depends on
+  either: the ban comes from NSE's published list.
 MarketMind never computes MWPL or OI: it reads NSE's published list (fo_secban.csv) for the trade date, so the 2025
 method change needs no code change here. Blocking every NEW stock-derivative setup on a listed name matches 5.3.2
 for a flat trader (any new position adds FutEq OI); offsetting trades on a position already held are not modelled.
