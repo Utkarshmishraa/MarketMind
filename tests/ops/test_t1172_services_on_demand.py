@@ -101,9 +101,8 @@ def test_linux_runner_matches_build_ai_always_up_and_rollback_only_when_running(
     text = LINUX_RUNNER.read_text(encoding="utf-8")
     assert "compose --profile ai build" in text
     assert text.count("compose $(ai_profile) up --detach --no-build --remove-orphans") == 1   # rollback
-    # T-1201: up reads AI-running before it removes the containers that still carry the old service names
     up = text.split("    build|up)", 1)[1].split(";;", 1)[0]
-    assert up.index('profile="$(ai_profile)"') < up.index("remove_renamed") < up.index("compose $profile up --detach --no-build --remove-orphans")
+    assert up.index('profile="$(ai_profile)"') < up.index("compose $profile up --detach --no-build --remove-orphans")
     for line in ("down) compose --profile ai down --remove-orphans ;;", "ps|status) compose --profile ai ps ;;",
                  "logs) compose --profile ai logs --follow ;;"):
         assert line in text, line

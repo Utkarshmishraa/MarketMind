@@ -33,7 +33,7 @@ from aiad.providers.ollama_provider import env_num_thread
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Idle keep-alive when AIAD_KEEP_ALIVE is unset or unbounded: the installer's default (scripts/install-suite.sh).
+# Idle keep-alive when AIAD_KEEP_ALIVE is unset or unbounded.
 DEFAULT_IDLE_KEEP_ALIVE = "30m"
 # Floor for the in-window keep-alive, so a question asked in the last minutes still keeps the model for follow-ups
 # instead of unloading right after the answer; 300 s is Ollama's own default keep-alive (5m).

@@ -2,7 +2,7 @@
 # Best-effort install of the signal engine's optional packages (R-084, design D3). Called by bootstrap-wsl.sh.
 #
 # NEVER FATAL: this script always exits 0, so it can neither fail an Update nor trigger the rollback in
-# `mia update` / `marketmind update` (a non-zero bootstrap would). A failed install only prints a warning; the
+# a deploy (a non-zero bootstrap would). A failed install only prints a warning; the
 # engine then reports DISABLED "MISSING_PACKAGE: ..." and the rest of the platform is unaffected.
 #   * packages come from requirements/signal-engine.optional.txt, NOT from runtime.lock.txt;
 #   * the lock is passed as a constraint (-c), so a conflict makes this install fail instead of moving a locked pin;

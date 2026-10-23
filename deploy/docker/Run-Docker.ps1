@@ -206,18 +206,8 @@ $requiredDataDirs = @(
     'aiad-client', 'archive-outbox', 'secrets', 'watchdog'
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
-# T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name. A full 'up'
-# renames them while the containers are stopped (never merged, copied or deleted); both present = stop for the owner.
-$pendingDataDirRenames = @(foreach ($pair in @(@('athena-state', 'server-state'), @('athena-candles', 'server-candles'))) {  # T-1202
-    $oldDir = Join-Path $dataRoot $pair[0]; $newDir = Join-Path $dataRoot $pair[1]
-    if (Test-Path -LiteralPath $oldDir) {
-        if (Test-Path -LiteralPath $newDir) { throw "T-1200: both $oldDir and $newDir exist. Nothing was changed: keep the right one, move the other out of $dataRoot, then run again." }
-        , @($oldDir, $newDir)
-    }
-})
 foreach ($name in $requiredDataDirs) {
     $dir = Join-Path $dataRoot $name
-    if (@($pendingDataDirRenames | Where-Object { $dir -eq $_[1] -or $dir.StartsWith($_[1] + '\') })) { continue }   # created by the rename below
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 # T-1190: the machine's service token (every write route of decisions, trades and server needs it; compose mounts the
@@ -267,10 +257,6 @@ try {
     $aiRunning = $false
     if ($Stack -eq 'prod') {
         foreach ($ai in $AiServices) {
-            if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { $aiRunning = $true }
-        }
-        # T-1201: the first deploy after the rename finds AI running under its old service names
-        foreach ($ai in 'aiad', 'aiad-web') {
             if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { $aiRunning = $true }
         }
     }
@@ -391,28 +377,6 @@ try {
                     if ($Service.Count -gt 0) { throw "The old 'marketmind-local' stack is still running: do one full deploy (no -Service) outside market hours to switch to 'marketmind-prod'." }
                     Write-Host "Switching from the old 'marketmind-local' project to 'marketmind-prod' (same data folders)." -ForegroundColor Yellow
                     & docker compose --project-name marketmind-local --file compose.yaml --profile ai down --remove-orphans 2>&1 | Out-Null
-                }
-            }
-            # T-1201 (owner 21 Oct: services renamed to their role, no compat aliases): containers still labelled with an old
-            # service name hold the container names the renamed services need, so the first deploy after the rename removes
-            # them (built first, so the gap is only the restart; data folders are bind mounts and unchanged, nothing is deleted).
-            # A one-service hotfix waits for that full deploy.
-            $renamed = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad', 'aiad-web')   # T-1202
-            $old = @(foreach ($name in $renamed) { & docker ps -aq --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$name" })
-            if ($old) {
-                if ($Stack -eq 'prod' -and $Service.Count -gt 0) { throw "T-1201: containers with the old service names are still running: do one full deploy (no -Service) outside market hours first." }
-                Write-Host "T-1201: replacing $($old.Count) containers that carry the old service names (same data folders)." -ForegroundColor Yellow
-                & docker rm --force @old 2>&1 | Out-Null
-            }
-            # T-1200 one-time host folder rename (removed by T-1202): stop every container of this stack, so nothing holds
-            # the old folders, rename them, then the up below recreates the containers on the new names.
-            if ($pendingDataDirRenames.Count -gt 0) {
-                if ($Service.Count -gt 0) { throw "T-1200: the server's data folders still have their old names: do one full deploy (no -Service) outside market hours first." }
-                $running = @(& docker ps -q --filter "label=com.docker.compose.project=$Project")
-                if ($running) { & docker stop @running 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'T-1200: docker stop failed; the data folders were not renamed.' } }
-                foreach ($pair in $pendingDataDirRenames) {
-                    Move-Item -LiteralPath $pair[0] -Destination $pair[1] -ErrorAction Stop
-                    Write-Host "T-1200: renamed $($pair[0]) to $($pair[1])." -ForegroundColor Yellow
                 }
             }
             # T-946: every data volume exists with its service owner; refused when a volume is still empty while its D:

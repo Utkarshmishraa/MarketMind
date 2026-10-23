@@ -62,7 +62,10 @@ $ErrorActionPreference = 'Continue'
 try {
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$RunDockerScript' -Action snapshot -NoBuild" 2>&1 | ForEach-Object { "$_" }
     $exit = $LASTEXITCODE
-    $detail = (@($out) | Where-Object { $_ -match 'error|fail|throw' } | Select-Object -Last 3) -join ' | '
+    # T-1073 (22/23 Oct): the whole output is kept in nightly-last.log (overwritten, never grows) and the detail starts
+    # with the FIRST error line: the last lines of a PowerShell error are only its stack, which hid the real cause.
+    @($out) | Out-File -LiteralPath (Join-Path $snapRoot 'nightly-last.log') -Encoding utf8
+    $detail = (@($out) | Where-Object { $_ -match 'error|fail|throw|Exception' } | Select-Object -First 3) -join ' | '
 } catch {
     $detail = $_.Exception.Message
 } finally {

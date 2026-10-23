@@ -69,38 +69,9 @@ plan() {
     done < <(all_dirs)
 }
 
-# T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name.
-LEGACY_DIR_RENAMES=("athena-state server-state" "athena-candles server-candles")  # T-1202
-PENDING_RENAMES=()
-find_pending_renames() {  # fills PENDING_RENAMES with "old new" per folder still to rename; both present = stop (never merge)
-    local pair old new
-    PENDING_RENAMES=()
-    for pair in "${LEGACY_DIR_RENAMES[@]}"; do
-        read -r old new <<< "$pair"
-        [[ -e "$DATA_ROOT/$old" ]] || continue
-        [[ ! -e "$DATA_ROOT/$new" ]] || die "T-1200: both $DATA_ROOT/$old and $DATA_ROOT/$new exist. Nothing was changed: keep the right one, move the other out of $DATA_ROOT, then run again."
-        PENDING_RENAMES+=("$pair")
-    done
-}
-
-rename_legacy_dirs() {  # prepare (root): stop this stack's containers so nothing holds the old folders, then rename them
-    local pair old new ids
-    find_pending_renames
-    [[ ${#PENDING_RENAMES[@]} -gt 0 ]] || return 0
-    ids="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT")"
-    # shellcheck disable=SC2086 # one container id per word
-    [[ -z "$ids" ]] || docker stop $ids >/dev/null || die "T-1200: docker stop failed; the data folders were not renamed"
-    for pair in "${PENDING_RENAMES[@]}"; do
-        read -r old new <<< "$pair"
-        mv -T -- "$DATA_ROOT/$old" "$DATA_ROOT/$new" || die "T-1200: could not rename $DATA_ROOT/$old"
-        echo "T-1200: renamed $DATA_ROOT/$old to $DATA_ROOT/$new"
-    done
-}
-
 prepare() {
     [[ "$(id -u)" -eq 0 ]] || die "prepare must run as root (sudo) to set directory owners"
     install -d -m 0755 "$DATA_ROOT"
-    rename_legacy_dirs
     local name uid
     while read -r name; do
         uid="$(owner_of "$name")"
@@ -131,8 +102,6 @@ ensure_service_token() {
 
 check_data_dirs() {  # refuse to start when a directory is missing or has the wrong owner
     local name uid actual
-    find_pending_renames
-    [[ ${#PENDING_RENAMES[@]} -eq 0 ]] || die "T-1200: the server's data folders still have their old names; run: sudo $0 prepare"
     while read -r name; do
         uid="$(owner_of "$name")"
         [[ -d "$DATA_ROOT/$name" ]] || die "missing $DATA_ROOT/$name; run: sudo $0 prepare"
@@ -254,28 +223,14 @@ compose() {  # T-1258: ai-mode always adds the ai service's internet egress and 
 }
 # T-1172 (tier 3 on demand): ai sits behind the compose profile 'ai'. Builds always include it (same commit as
 # the rest); up/rollback recreate it only when it is running now, so "AI off" stays off and is never a failure.
-# T-1201: the old name aiad counts too (T-1225: the ai-web page container is retired), so the first deploy after the rename keeps AI on.
 ai_profile() {
     local svc
     # T-1258: on an ai-mode always host ai is a required service: always in the profile set
     if [[ "${MARKETMIND_AI_MODE:-on-demand}" == always ]]; then echo --profile ai; return; fi
-    for svc in ai aiad; do
+    for svc in ai; do
         if [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")" ]]; then
             echo --profile ai; return
         fi
-    done
-}
-
-# T-1201 (owner 21 Oct: services renamed to their role, no compat aliases): containers still labelled with an old service
-# name hold the container names the renamed services need; the first up after the rename removes them (data directories
-# are bind mounts and stay; nothing is deleted).
-RENAMED_SERVICES=(client athena orchestrator tracker insight-data signal-engine scheduler aiad aiad-web)  # T-1202
-remove_renamed() {
-    local svc ids
-    for svc in "${RENAMED_SERVICES[@]}"; do
-        ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")"
-        # shellcheck disable=SC2086 # one container id per word
-        [[ -z "$ids" ]] || docker rm --force $ids >/dev/null
     done
 }
 
@@ -353,7 +308,6 @@ case "$ACTION" in
         compose --profile ai build
         if [[ "$ACTION" == up ]]; then
             profile="$(ai_profile)"
-            remove_renamed
             prepare_volumes
             # shellcheck disable=SC2086  # ai_profile prints zero or two words
             compose $profile up --detach --no-build --remove-orphans

@@ -381,14 +381,20 @@ class Coordinator:
                 if not task["pid"] and not confirmed_stopped:
                     continue  # Interactive desktop sessions cannot be probed safely.
                 dirty = False
-                if task["worktree"]:
+                missing = bool(task["worktree"]) and not Path(task["worktree"]).exists()
+                if task["worktree"] and not missing:
                     task["sha"] = git(task["worktree"], "rev-parse", "HEAD")
                     dirty = bool(git(task["worktree"], "status", "--porcelain", "--untracked-files=all"))
-                task["failures"].append(dict(at=time.time(), reason="worker interrupted; checkpoint preserved"))
+                # T-1378: a confirmed-stopped task whose recorded worktree is already gone (removed by hand or by the other
+                # machine's cleanup) has nothing to inspect: keep every recorded field (sha, branch, worktree path), say
+                # the checkpoint is missing, and release only this lease. No git command runs against a path that is absent.
+                reason = ("worker interrupted; recorded worktree absent, last recorded checkpoint kept" if missing
+                          else "worker interrupted; checkpoint preserved")
+                task["failures"].append(dict(at=time.time(), reason=reason))
                 task.update(status="BLOCKED" if dirty else "REASSIGNABLE", lease=None,
-                            recovery_worktree=task["worktree"], assigned=None)
+                            recovery_worktree=task["worktree"], assigned=None, checkpoint_missing=missing)
                 self.put(db, task)
-                self.event(db, task["id"], "RECOVERED", {"dirty": dirty, "sha": task["sha"]})
+                self.event(db, task["id"], "RECOVERED", {"dirty": dirty, "sha": task["sha"], "checkpoint_missing": missing})
                 recovered.append(task)
         return recovered
 

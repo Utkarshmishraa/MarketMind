@@ -68,11 +68,31 @@ def test_weekend_and_holiday_are_not_live(tmp_path):
         assert any(n == "heavy" for n, _ in ex.calls), name
 
 
-def test_forced_session_bypasses_the_guard(tmp_path):
+def test_forced_session_keeps_the_market_hours_guard_for_heavy_jobs(tmp_path):
+    """T-1307: a forced backtest ran 09:11-10:07 and slowed the Desk to 7 s p50; --force no longer lifts the guard."""
     s = settings_for(tmp_path, jobs())
     ex = Exec()
-    code, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), "10:30")).run(only={"heavy"}, force_session=date(2026, 10, 5))
+    _, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), "10:30")).run(only={"heavy"}, force_session=date(2026, 10, 5))
+    assert [o.status for o in outcomes] == [DEFERRED] and ex.calls == []
+    assert "--allow-market-hours" in outcomes[0].reason and "slows the Desk" in outcomes[0].reason
+
+
+def test_forced_light_job_and_after_close_heavy_job_still_run(tmp_path):
+    s = settings_for(tmp_path, jobs())
+    ex = Exec()
+    _, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), "10:30")).run(only={"light"}, force_session=date(2026, 10, 5))
     assert [o.status for o in outcomes] == [SUCCESS]
+    _, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), "16:00")).run(only={"heavy"}, force_session=date(2026, 10, 5))
+    assert [o.status for o in outcomes] == [SUCCESS]
+
+
+def test_allow_market_hours_runs_a_forced_heavy_job_and_logs_it(tmp_path):
+    s = settings_for(tmp_path, jobs())
+    ex, events = Exec(), []
+    r = runner(s, ex, at(date(2026, 10, 6), "10:30"))
+    r.emit = lambda e, **f: events.append(e)
+    _, outcomes, _ = r.run(only={"heavy"}, force_session=date(2026, 10, 5), allow_market_hours=True)
+    assert [o.status for o in outcomes] == [SUCCESS] and "batch_market_hours_override" in events
 
 
 def test_parse_marks_and_defaults(tmp_path):

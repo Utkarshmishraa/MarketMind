@@ -219,54 +219,18 @@ The supported remote path for this Windows Docker deployment is Tailscale Serve;
 Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). The retired Wi-Fi gateway,
 phone passcode, and legacy `/login` routes are removed. Tailscale users receive the same owner app as localhost.
 
-## Keeping all logs: logging, retention and the nightly session bundle (T-251, R-077)
+## Keeping logs and the session record (Docker runtime; T-1205)
 
-The requirement is that every log needed for post-market analysis is still there afterwards. Three layers do it;
-all values live in one file, `mia/config/logging.yaml` (override any value with `MIA_<SECTION>_<KEY>`).
+Application logs: every container logs to Docker's bounded `local` driver (10 MB x 3 files, `bounded-logging` in
+`deploy/docker/compose.yaml`); read one with `docker logs marketmind-prod-<service>` (for example `-jobs`, `-decisions`).
+Every record goes through `market_observability`; credentials are redacted. The Operations collector
+(`orchestrator-observability.sqlite3`, T-567) keeps an index of events (requests, batch events, warnings with message and
+traceback) hot for 14 days; the batch scheduler's outcome per job and session is in
+`orchestrator-state/batch_scheduler/state.json` and on the Batch page.
 
-| Layer | What it holds | Kept |
-|---|---|---|
-| journald | one JSON line per application log record (time, level, service, logger, message, exception type and traceback, request id; credentials redacted) plus systemd/uvicorn lines of `mia-*`, `aiad-*`, `marketmind-*`, `ollama` (covers `mia-collector`) | at least 45 days even at the worst measured volume; up to 120 days |
-| Operations collector (`orchestrator-observability.sqlite3`, T-567) | an index of events (requests, batch events, application warnings with message and traceback) | 14 days hot, then archived |
-| Archive `/var/lib/mia/archive/<yyyy>/<mm>/` | `ops-events-<day>.jsonl.gz`, `ops-reports-<day>…`, `incidents-<day>.tar.gz` (each with a `.sha256`) and `bundle-<day>/` | indefinitely; low disk only warns |
-
-**Numbers, before and after**
-
-| | Before | After |
-|---|---|---|
-| journald | 500 MB / 30 days (a 361 MB storm day pushed a week out; real reach 3 days) | `SystemMaxUse=20480M`, `SystemKeepFree=10240M`, `MaxRetentionSec=120day`: 45 days x 360 MB (worst measured day) = 16.2 GB fits; normal days (17-50 MB) reach the 120 days |
-| Application log messages | discarded (only logger name and exception class were kept) | message and traceback in journald and in Operations (message 2,000 / traceback 6,000 characters, credentials redacted) |
-| Operations rows | deleted after 14 days, no copy | archived (compressed, checksummed, verified) then deleted after 14 days |
-| Incident reports | deleted after 30 days | kept in the folder 400 days (T-265), then archived (verified) and only then removed from the folder |
-| Operations volume | 34,306 empty `server.app` INFO rows/day (23 %), every successful request recorded | plain INFO records stay in journald only; fast successful GETs recorded for 25 % (`sampled` says so), errors, writes and slow requests always |
-| Session record | manual export, or 16:15 Windows task (before minute bars and the scoreboard) | bundle after the batches at 19:20 IST, rerun 08:00 next morning if incomplete; study report published at 19:45 |
-
-**Archive-before-prune.** The Orchestrator archives whole UTC days of `operational_events` and `operational_reports`
-older than the window, re-reads the file, compares every row key and only then deletes those rows. If the archive
-cannot be written, nothing is deleted and a warning appears in Operations. The watchdog does the same for incident
-files once a day (`marketmind logs archive-incidents`). Safe to run repeatedly.
-
-**Nightly session bundle** (`marketmind-session-bundle.timer`, Mon-Fri 19:20 IST plus Tue-Sat 08:00 IST):
-waits up to 90 minutes for `market_events`, `insight_archive`, `minute_history` and `scoreboard`, then writes
-`bundle-<day>/` with the session export (Orchestrator DB reduced to day-1..day+1 for the evidence/telemetry tables),
-`journal.jsonl.gz`, `ops_events.jsonl.gz`, `scoreboard/` and `manifest.json` (sha256 of every file, `complete`,
-reasons). A bundle with missing jobs is marked INCOMPLETE and replaced by the next run; a complete bundle is never
-replaced by an incomplete one. Off-VM mirror (T-265): `archive.mirror: auto` puts a verified copy in the Windows
-owner's `%LOCALAPPDATA%\MarketMind\bundles` (through `/mnt/c`); every run also copies earlier bundles the mirror
-missed. Mirror copies older than `archive.mirror_keep_days` (60) are removed only while the local bundle verifies;
-the bundles in the archive are never deleted. An unreachable mirror or low free space writes an incident file and
-never deletes. `marketmind session verify [--date D]` re-checks every sha256 (local and mirror): exit 0 all good,
-1 a mismatch, 2 no bundle. Incident reports stay in the folder 400 days, then go into a verified archive tarball.
-
-**Commands (run inside WSL as root, or `wsl -u root -- marketmind ...`)**
-
-- `marketmind logs coverage` - date range in journald, Operations DB, archive and bundles, gaps and failures.
-- `marketmind logs show --service orchestrator --since "2 hours ago" --grep "error"`; `--day 2026-10-05` reads the
-  bundle when journald no longer has the day.
-- `marketmind session bundles` (also in `marketmind session list`), `session bundle [--date D] [--force]`,
-  `session bundle-status`, `session bundle-verify --all`.
-- `marketmind logs journald-conf [--install]` shows or applies the journald limits (done by every install/update;
-  file `/etc/systemd/journald.conf.d/zz-marketmind.conf`, named to sort after the older `mia.conf`).
+The old journald layer, the `marketmind logs ...` / `marketmind session ...` commands and the 19:20 systemd session-bundle
+timer are retired with the WSL runtime. `scripts/session_bundle.py` is still in the repository for its tests but does not
+run in Docker (no journald, no `/etc/mia`): the evening session bundle needs its own Docker job (T-919, open).
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
 

@@ -104,27 +104,40 @@ def backup_sqlite(src: Path, dst: Path) -> None:
         source.close()
 
 
+def _copy_one(src: Path, out: Path, rel: Path) -> dict:
+    if is_sqlite(src):
+        backup_sqlite(src, out)
+        facts = db_facts(out)
+        if facts["integrity"] != "ok":
+            raise RuntimeError(f"{rel}: integrity_check of the snapshot said {facts['integrity']!r}")
+        return {"path": rel.as_posix(), "kind": "sqlite", "bytes": out.stat().st_size, "sha256": sha256(out), **facts}
+    shutil.copy2(src, out)
+    return {"path": rel.as_posix(), "kind": "file", "bytes": out.stat().st_size, "sha256": sha256(out)}
+
+
 def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time.monotonic) -> dict:
     if dest.exists():
         raise FileExistsError(f"{dest} exists: a snapshot never overwrites")
     started = clock()
     dest.mkdir(parents=True)
     entries = []
+    vanished = []
     for src in source_files(source, include_secrets):
         rel = src.relative_to(source)
         out = dest / "data" / rel
         out.parent.mkdir(parents=True, exist_ok=True)
-        if is_sqlite(src):
-            backup_sqlite(src, out)
-            facts = db_facts(out)
-            if facts["integrity"] != "ok":
-                raise RuntimeError(f"{rel}: integrity_check of the snapshot said {facts['integrity']!r}")
-            entries.append({"path": rel.as_posix(), "kind": "sqlite", "bytes": out.stat().st_size, "sha256": sha256(out), **facts})
-        else:
-            shutil.copy2(src, out)
-            entries.append({"path": rel.as_posix(), "kind": "file", "bytes": out.stat().st_size, "sha256": sha256(out)})
+        try:
+            entries.append(_copy_one(src, out, rel))
+        except FileNotFoundError:
+            # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
+            # gone by its turn is not data to back up. Recorded in the manifest, never silently dropped. Anything else
+            # (a corrupt database, a full disk) still fails the snapshot.
+            if src.exists():
+                raise
+            out.unlink(missing_ok=True)
+            vanished.append(rel.as_posix())
     manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": str(source),
-                "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS), "files": entries,
+                "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS), "files": entries, "vanished": vanished,
                 "databases": sum(1 for e in entries if e["kind"] == "sqlite"), "bytes": sum(e["bytes"] for e in entries),
                 "seconds": round(clock() - started, 1)}
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
