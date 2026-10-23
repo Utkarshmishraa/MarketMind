@@ -64,7 +64,7 @@ try {
     $exit = $LASTEXITCODE
     # T-1073 (22/23 Oct): the whole output is kept in nightly-last.log (overwritten, never grows) and the detail starts
     # with the FIRST error line: the last lines of a PowerShell error are only its stack, which hid the real cause.
-    Set-Content -LiteralPath (Join-Path $snapRoot 'nightly-last.log') -Value @($out) -Encoding utf8
+    @($out) | Out-File -LiteralPath (Join-Path $snapRoot 'nightly-last.log') -Encoding utf8
     $detail = (@($out) | Where-Object { $_ -match 'error|fail|throw|Exception' } | Select-Object -First 3) -join ' | '
 } catch {
     $detail = $_.Exception.Message
