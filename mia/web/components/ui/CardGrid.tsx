@@ -15,6 +15,7 @@ import {ageChip} from '@/lib/ui-core/age.js';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
+import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 
 export interface GridCard {
   id: string;
@@ -62,7 +63,7 @@ function CardView({p, now, grown, onMore, plainH, tight}: {p: {card: GridCard; r
   // the card's extra detail (`full`) follows the plain layout's height, never a height won by measuring its content
   const tall = plainH >= 2 || grown;
   const open = () => drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null,
-    body: c.detail || <>{c.body}{c.full || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>});
+    body: c.detail || <>{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>});
   return (
     <article className="ui-card" data-card={c.id} data-state={state} data-tight={tight || undefined} data-rows={p.h} data-cols={p.w} style={style}>
       <header className="ui-card-head">
@@ -92,7 +93,7 @@ function MoreCard({p}: {p: {card: {id: string; title: string; cards: GridCard[]}
   return (
     <button type="button" className="ui-card ui-card-more" data-card="more" data-more-count={rest.length} style={style}
       onClick={() => drawer.open({id: 'card:more', title: p.card.title, body: rest.map((c) => (
-        <section key={c.id} data-more-item={c.id}><h3 className="ui-card-title">{c.title}</h3>{c.state === 'na' ? <UnavailableState reason={c.reason || ''} lastGood={c.lastGood} /> : <>{c.body}{c.full || null}</>}</section>))})}>
+        <section key={c.id} data-more-item={c.id}><h3 className="ui-card-title">{c.title}</h3>{c.state === 'na' ? <UnavailableState reason={c.reason || ''} lastGood={c.lastGood} /> : <>{drawerText(c.body)}{drawerText(c.full) || null}</>}</section>))})}>
       <span className="ui-card-more-title">{p.card.title}</span>
       <span className="ui-card-more-list">{rest.map((c) => c.title).join(' · ')}</span>
     </button>
@@ -187,7 +188,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
     if (grown === id) { setGrown(null); return; }
     if (growOneRow(base, id, LAYOUT.rows)) { setGrown(id); return; }
     const c = cards.find((x) => x.id === id);
-    if (c) drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null, body: c.detail || <>{c.body}{c.full || null}</>});
+    if (c) drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null, body: c.detail || <>{drawerText(c.body)}{drawerText(c.full) || null}</>});
   };
   return (
     <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}

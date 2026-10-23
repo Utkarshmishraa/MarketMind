@@ -44,8 +44,14 @@ export const CODES = {
   EXECUTED_ORDERS: 'per executed order',
   // idea families and strategies (their register ids)
   STAGED_BREAKOUT: 'staged breakout',
+  STAGED_BREAKDOWN: 'staged breakdown',   // T-1512: the bearish (PE) twin of the staged breakout
   REPLAY_BREAKOUT: 'breakout (replayed days)',
-  INTRADAY_44EMA_PULLBACK: '44 EMA pullback (intraday)',
+  REPLAY_BREAKDOWN: 'breakdown (replayed days)',
+  // T-1512: backtest-gate modes and verdict codes (risk.yaml backtest_gate.mode; settings_registry.yaml meaning)
+  enforce_negative: 'holds back only ideas whose backtest loses money after costs',
+  NEG_EXPECTANCY: 'loses money after costs in the backtest',
+  allow_override: 'override allowed', backtest_gate: 'backtest gate', TREND_DOWN: 'trend down', TREND_UP: 'trend up',
+  charges_today: "today's charges", staged_levels: 'staged levels',  INTRADAY_44EMA_PULLBACK: '44 EMA pullback (intraday)',
   POSITIONAL_FOLLOWUP: 'positional follow-up',
   S01_ORB: 'opening range breakout',
   // machine settings named in fix instructions
