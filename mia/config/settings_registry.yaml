@@ -2838,40 +2838,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-- id: ops.eve_warn
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: EVE_WARN_START
-  default: '20:00'
-  label: Evening-before warning
-  meaning: From this time the evening before a trading day, changes get a warning.
-  unit: IST HH:MM
-  range: 18:00-22:00
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Warning only.
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-- id: ops.outside_freeze_warn
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: OUTSIDE_FREEZE_WARN
-  default: 'false'
-  label: Warning outside the freeze
-  meaning: 'true = the old soft warning before FREEZE_START on a trading day and from EVE_WARN_START on the evening before one; false = outside the freeze a release is simply allowed (user 8 Oct 2026: no restriction or warning at night or early morning).'
-  unit: true/false
-  range: true | false
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Warning only; the freeze itself is FREEZE_START-FREEZE_END.
-  decided_by: USER
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_warn
   group: ops
   source:
@@ -2900,22 +2866,6 @@ settings:
   meaning: Morning check says NO-GO below this free space.
   unit: GB
   range: 5-50
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-- id: ops.disk_stores
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: DISK_STORES
-  default: replay_lab=/opt/marketmind/mia/replay_lab/data market_minds=/opt/marketmind/mia/replay_lab/data/market_minds mia_state=/var/lib/mia marketmind_state=/var/lib/marketmind logs=/var/log/marketmind journald=/var/log/journal aiad_data=/var/lib/aiad sqlite_dbs=/var/lib/mia/**/*.db*
-  label: Disk guard stores
-  meaning: Folders whose size and growth per day the disk guard reports (name=path, space separated).
-  unit: paths
-  range: any
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED

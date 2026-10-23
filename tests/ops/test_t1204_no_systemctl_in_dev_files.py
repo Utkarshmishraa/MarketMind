@@ -1,6 +1,6 @@
 """T-1204: the WSL/systemd runtime is retired. The dev helper scripts and the VS Code tasks that restarted the old
-mia-* units were the last tracked files outside the three kept report tools that call systemctl. They are deleted, and this keeps them from coming back. (Comments naming `marketmind update`
-in personal_trades.py and mm_policy.py remain: separate follow-up.)"""
+mia-* units were the last tracked files outside the kept report tools that call systemctl. They are deleted, and this keeps them from coming back. (T-1526: scripts/session_report.py
+is deleted.)"""
 from __future__ import annotations
 
 import re
@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # kept on purpose (imported by mia tests; their journald/systemctl probes degrade when absent), ticketed separately
-KEPT = {"scripts/mm_logs.py", "scripts/session_bundle.py", "scripts/session_report.py"}
+KEPT = {"scripts/mm_logs.py", "scripts/session_bundle.py"}
 SUFFIXES = {".py", ".sh", ".ps1", ".cmd", ".json", ".yaml", ".yml"}
 CALL = re.compile(r"systemctl\s+(restart|start|stop|enable|disable|is-active|show)")
 

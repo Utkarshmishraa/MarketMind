@@ -334,15 +334,10 @@ at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and
 a **browser smoke**: Orchestrator and Tracker from the archived commit on spare ports, temp databases, SIMULATED
 fixtures, no Kite (`tests/e2e/`). No Chromium means the gate FAILS; `GATE_ALLOW_NO_BROWSER=1` skips it knowingly.
 
-**Parallel release gate (T-642).** `scripts/release-gate-parallel.sh [commit]` runs the same suites as
-`scripts/release-gate.sh` on bounded workers (`GATE_JOBS`, default 4; a next build, the client e2e and the mutation floor
-count 2) and prints the same `[PASS]/[FAIL]/[SKIP]` lines, the same final line and exit codes, plus wall time per suite.
-Python suites run on one export of the commit, the web clients on a second one; test files that assert on wall-clock time
-(its `TIMING` list) run afterwards one pytest process per file with nothing else running. Measured 9-10 Oct on this
-laptop: about 7 min against 15 min serial, same verdicts. `GATE_KEEP=1` keeps the per-suite logs. Swap it in only when
-`pgrep -af release-gate` is empty (bash reads a running script from disk): `cp scripts/release-gate-parallel.sh
-scripts/.release-gate.new && mv scripts/.release-gate.new scripts/release-gate.sh` (same-directory rename, never an
-in-place edit), LF line endings.
+**One gate, one job table (T-642, T-1531).** `scripts/release-gate.sh` runs every suite on bounded workers
+(`GATE_JOBS`); test files that assert on wall-clock time (its `TIMING` list) run afterwards one pytest process per file.
+Each job has an area (`area_of`: client, python, ops); `scripts/precheck.sh <area>` is `release-gate.sh --area <area>`,
+so a precheck runs exactly the gate's suites of that area and ends `GATE AREA <area> PASSED`, never the release verdict.
 
 **Faster release gate (T-929, 17 Oct 2026).** `scripts/release-gate.sh` runs the same suites with the same names, paths
 and arguments (pinned by `tests/ops/test_t929_gate_selection_guard.py`); only the scheduling changed:
@@ -522,20 +517,13 @@ Not wired into the nightly flow yet: no existing post-close hook runs engine job
 (the engine flushes the day's bars at the session end): `sudo -u mia /opt/marketmind/mia/.venv/bin/python -m
 signal_engine.outcomes` from `/opt/marketmind/mia`. Proposed timer for the next unit-file batch: Mon-Fri 15:50 IST (and a
 rerun at 19:00 IST) with the same command, `Persistent=true`, ordered after the signal engine service; no unit file was
-added here. The session report (`marketmind session report`) shows the section "Signal engine shadow outcomes" (per session
-and cumulative: signals, outcomes, hit rate to 1R / 1.5R with Wilson 95% intervals against the break-even rate 1/(1+RR),
-mean R, MAE, MFE), labelled UNPROVEN / observe-only. The standard session export does not include `engine.sqlite3`, so the
-section is filled when the report runs on the recording machine (or `SESSION_ENGINE_DB` points at a copy) and says
-"not available" otherwise.
+added here. (The WSL session report that showed these outcomes was deleted with the retired session CLI, T-1526.)
 
-## Disk guard and AIAD restarts (T-285, T-291)
+## Disk space and AIAD restarts (T-285, T-291)
 
-- `scripts/disk_guard.py` (the "Disk space" line of the morning go/no-go) measures the Windows drive that holds the WSL disk (`ext4.vhdx`, found through the Lxss registry key
-  with `reg.exe`; every Windows drive is checked when that is not available). WARN under `DISK_WARN_GB` (20), NO-GO
-  under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`. It also lists the stores in `DISK_STORES` (replay lab data,
-  market_minds parquet, logs, journald, SQLite databases) with growth per day, from one sample a day in
-  `/var/lib/marketmind/disk-guard.json` (written when the overview runs as a user who can write there, or by
-  `sudo python3 scripts/disk_guard.py record`). Sizes of root-only folders need root. Nothing is ever deleted.
+- Free disk space is the "Disk space" line of the morning go/no-go (`scripts/go_no_go.py`: WARN under `DISK_WARN_GB`
+  (20), NO-GO under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`) and a check of the Docker watchdog
+  (`deploy/docker/watchdog.py`). The WSL-era `scripts/disk_guard.py` was imported by nothing and is deleted (T-1526).
 - AIAD stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
   demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
 - Local model in market hours (T-1221, T-1271). The Docker watchdog loads the model 08:55-15:45 IST on trading days
@@ -559,8 +547,8 @@ medians in R for winners and losers separately.
 
 Where it shows: an additive `baseline` object in the scoreboard JSON (per system and session), in the backtest
 `stats.json` summaries (so also in `backtest_for` lookups and the picks board's backtest block; stats files written
-before T-293 have none until the next `replay_lab.backtest.cli run`), in the replay session-review `by_kind` stats, and
-as the "Reporting baseline" section at the end of the session report. Existing fields are unchanged.
+before T-293 have none until the next `replay_lab.backtest.cli run`) and in the replay session-review `by_kind` stats.
+Existing fields are unchanged.
 
 ## Option selection guide (R-092 / T-316, T-320): information only
 
