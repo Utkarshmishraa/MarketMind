@@ -7,7 +7,7 @@ import styles from './LiveChart.module.css';
 import { RANGES, LEVEL_GROUPS } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/components/dashboard/schedule';
-import IdeaComparisonPanel from './IdeaComparisonPanel';
+import PairedChart from './PairedChart';
 import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
 } from './model';
@@ -76,10 +76,6 @@ function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStock
   );
 }
 
-function Seg({ label, children }) {
-  return <div className={styles.segWrap}><span className={styles.segLabel}>{label}</span><div className={styles.seg} role="group" aria-label={label}>{children}</div></div>;
-}
-
 // T-1142 (owner 20 Oct: "dropdown for time frame instead of utilizing full space on top and also move indicators and
 // other tools to top of the chart"): one compact row. Range and timeframe are selects (a timeframe the range does not
 // offer stays listed, disabled, with its reason as the option's title); indicators and level groups open as menus.
@@ -92,7 +88,7 @@ function ToolMenu({ label, testId, children, count }) {
   );
 }
 
-function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow,
+function Toolbar({ view, d, liveStatus, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow,
   indOn, onToggleInd, onAllOff, groupsOn, onToggleGroup, why }) {
   const tfs = timeframeButtons(range);
   const indCount = indOn ? INDICATORS.filter(i => indOn[i.id]).length : 0;
@@ -137,12 +133,6 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
       {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={d.age.title}>
         Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
         : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
-      {view.option && (
-        <Seg label="Price">
-          <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
-          <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
-        </Seg>
-      )}
       <span className={styles.grow} />
       <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
     </div>
@@ -308,7 +298,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
           <p><a href="/orchestrator">Open the desk</a></p>
         </>
       )}
-      {lastPrice !== null && <p className={styles.dim}>Last print {fmtPrice(lastPrice)} ({view.basis === 'underlying' || view.basis === 'spot' ? 'spot' : view.basis}).</p>}
+      {lastPrice !== null && <p className={styles.dim}>Last print {fmtPrice(lastPrice)} ({view.basis}).</p>}
     </section>
   );
 }
@@ -335,7 +325,7 @@ function CandleTable({ closed, lines, timeframe, indexSeries }) {
 }
 
 /**
- * Props: d (deriveChart output), view, sections, selectedKey, range, timeframe, basis, indOn, groupsOn, loading, note,
+ * Props: d (deriveChart output), view, sections, selectedKey, range, timeframe, pair, peerLevels, indOn, groupsOn, loading, note,
  * readout, showTable, symbolIdeas, chartSlot, ariaLabel and the handlers.
  */
 export function LiveChartView(p) {
@@ -355,7 +345,7 @@ export function LiveChartView(p) {
     <KpiStrip kpis={kpis} label="Charts: key figures" />
     <div className={styles.root} data-testid="chart">
       {/* T-1141: session, Kite and read-only state live once in the app shell; T-1142: one compact toolbar row */}
-      <Toolbar view={view} d={d} liveStatus={p.liveStatus} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
+      <Toolbar view={view} d={d} liveStatus={p.liveStatus} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
         onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}
         indOn={p.indOn} onToggleInd={p.onToggleInd} onAllOff={p.onAllOff} groupsOn={p.groupsOn} onToggleGroup={p.onToggleGroup} why={why} />
       <div className={styles.grid}>
@@ -368,21 +358,18 @@ export function LiveChartView(p) {
             {d.empty && <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
             </div>}
-            <div className={`${styles.frame} ${p.comparisonPair || p.tradePair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined}
+            <div className={`${styles.frame} ${p.pair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined}
               data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="live-chart-frame">
-              <div className={styles.chartPair} data-testid={p.comparisonPair ? 'live-chart-pair' : p.tradePair ? 'live-chart-trade-pair' : undefined} data-paired={p.comparisonPair || p.tradePair ? 'true' : 'false'}>
-                <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : p.tradePair ? 'Option premium chart' : 'Price chart'} data-testid={p.comparisonPair ? 'live-chart-underlying-pane' : p.tradePair ? 'live-chart-trade-premium-pane' : undefined}
-                  data-range={p.range} data-timeframe={p.timeframe} data-candle-count={p.d.closed.length}
-                  data-first-candle={p.d.closed[0]?.time ?? undefined} data-last-candle={p.d.closed.at(-1)?.time ?? undefined}>
-                  {p.comparisonPair && <h2>{p.comparisonPair.underlying.label} · underlying</h2>}
-                  {p.tradePair && <h2>{view?.title || 'Your trade'} · premium (your levels)</h2>}
-                  {p.chartSlot}
-                </section>
-                {p.comparisonPair && <IdeaComparisonPanel idea={p.comparisonIdea} identity={p.comparisonPair.option} indOn={p.indOn} groupsOn={p.groupsOn} show={show} range={p.range} timeframe={p.timeframe} timeSync={p.timeSync} historyStart={p.historyStart} staleSeconds={p.staleSeconds} />}
-                {p.tradePair && <IdeaComparisonPanel idea={null} identity={p.tradePair.underlying} role="underlying" indOn={p.indOn} groupsOn={p.groupsOn} show={show} range={p.range} timeframe={p.timeframe} timeSync={p.timeSync} historyStart={p.historyStart} staleSeconds={p.staleSeconds} />}
-              </div>
+              {/* T-1510: the one paired chart; the main chart is one of its panes (the contract of a leg or symbol, the
+                  underlying of an option idea), the other pane reads its own candles on the same timeframe */}
+              <PairedChart pair={p.pair || { mode: 'single', single: { symbol: view.chartSymbol, exchange: view.exchange || null, label: view.title } }}
+                range={p.range} timeframe={p.timeframe} historyStart={p.historyStart} times={d.times} nowMs={p.nowMs} staleSeconds={p.staleSeconds}
+                marketClosed={p.marketClosed} indOn={p.indOn} groupsOn={p.groupsOn} show={show} timeSync={p.timeSync} levels={p.peerLevels || {}}
+                words={p.pair ? { contract: p.pair.source === 'idea' ? 'suggested option' : p.pair.source === 'trade' ? 'your trade' : undefined } : {}}
+                panes={{ [p.pair ? p.pair.main : 'single']: { node: p.chartSlot, closed: d.closed, lines: shownLines, liveTime: p.liveCandleTime,
+                  title: p.pair ? (p.pair.main === 'contract' ? view.title : undefined) : '', onAligned: p.onAligned } }} />
             </div>
-            {p.comparisonIdea && !p.comparisonPair && <div className={styles.banner} role="status">The option contract is missing from this idea, so its chart cannot be selected safely.</div>}
+            {p.comparisonIdea && p.pair?.source !== 'idea' && <div className={styles.banner} role="status">The option contract is missing from this idea, so its chart cannot be selected safely.</div>}
           </div>
           <div className={styles.below} data-testid="live-chart-below">
             <div className={styles.readoutRow}>

@@ -29,7 +29,7 @@ test('T-1311 Charts: MIA levels and your GTT levels carry their owner; the posit
   expect(has(/MIA STOP AT ENTRY 108\.00/) && has(/MIA T1 131\.60/) && has(/MIA T2 140\.00/), 'MIA entry stop and targets').toBe(true);
   expect(has(/YOUR GTT STOP 104\.50/) && has(/YOUR GTT TARGET 150\.00/) && has(/YOUR OWN STOP 110\.00/), 'your GTT and own levels').toBe(true);
   expect(has(/MY STOP|MY T\d/), 'no MIA level is called MY').toBe(false);
-  expect(has(/MY OPEN AVG/), 'your fills are still MY').toBe(true);
+  expect(has(/YOUR OPEN AVG/), 'your fills are YOURS (T-1510)').toBe(true);
   // the "On this symbol" card: the one price block and the two level owners side by side
   const card = page.locator('section[aria-labelledby="live-chart-on"]');
   await expect(card.getByTestId('live-chart-position-price')).toContainText('121.40');

@@ -1,0 +1,80 @@
+// T-1510: the pure data rules of one pane of the paired chart (PairedChart.jsx) and the Contract quick view: the candle
+// history read cleaned, the forming bar from the Kite stream on top, the overlays and lines it draws, and its price with
+// the T-1445 freshness words. Moved here from the retired IdeaComparisonPanel (T-853, T-1107, T-1121) so every pane uses
+// the same rules. No DOM, no network.
+import {buildLevelLines, seriesPoints} from '@/lib/chart-history';
+import {computeIndicators} from './indicators';
+import {CHART_INDICATORS} from './catalogue';
+import {SHOW_DEFAULT, drawnLines, effectiveIndicators} from './display';
+import {ltpFreshness, quickLtp} from './quick-view-model';
+import {fmtPrice} from './model';
+
+export function cleanHistory(body) {
+  return (Array.isArray(body?.candles) ? body.candles : []).map(c => {
+    const timestamp = c.time ?? c.timestamp ?? c.sec;
+    const time = typeof timestamp === 'number' ? Math.floor(timestamp) : Math.floor(Date.parse(timestamp) / 1000);
+    const values = [c.open, c.high, c.low, c.close].map(Number);
+    return {time, open: values[0], high: values[1], low: values[2], close: values[3], volume: Number(c.volume)};
+  }).filter(c => Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(Number.isFinite))
+    .sort((a, b) => a.time - b.time).filter((c, i, all) => i === 0 || c.time !== all[i - 1].time);
+}
+
+/** T-1107: the closed history with the forming bar from live ticks on top (replaces a same-time bar). Pure. */
+export function withLiveCandle(candles, live) {
+  const list = Array.isArray(candles) ? candles : [];
+  if (!live || !Number.isFinite(Number(live.time))) return list;
+  const last = list.at(-1);
+  if (last && Number(last.time) > Number(live.time)) return list;
+  if (last && Number(last.time) === Number(live.time)) return [...list.slice(0, -1), {...last, ...live, volume: last.volume}];
+  return [...list, {...live, volume: 0}];
+}
+
+/** T-1107: one stream packet -> a tick for this symbol, or null (other symbols, disconnected, stale or bad price). Pure. */
+export function tickFor(packet, symbol, exchange = 'NSE', staleSeconds = 120, nowMs = Date.now()) {
+  if (!packet || packet.error || packet?.ws?.connected === false) return null;
+  const row = (packet.prices || []).find(p => String(p?.symbol || '').toUpperCase() === String(symbol || '').toUpperCase()
+    && String(p?.exchange || '').toUpperCase() === String(exchange || 'NSE').toUpperCase());
+  const ltp = Number(row?.ltp);
+  if (!row || !Number.isFinite(ltp) || ltp <= 0) return null;
+  const age = Number(row.ageSeconds);
+  if (Number.isFinite(age) && age > staleSeconds) return null;
+  const received = Math.floor(nowMs / 1000 - (Number.isFinite(age) ? age : 0));
+  const at = Math.floor(Date.parse(row.priceAt || row.receivedAt || '') / 1000) || received;
+  return {ltp, at, received};
+}
+
+/**
+ * T-853: what a pane draws from ITS OWN closed candles: the overlay indicators the toolbar has on (EMAs, VWAP, Bollinger;
+ * pane indicators stay on the Charts page's main chart), the server's level groups that are on, and the pane's idea and
+ * trade lines (pairing.paneLevels), each filtered by the Show menu exactly as the main chart (display.drawnLines). Pure.
+ */
+export function paneDrawing(candles, levels, {indOn = {}, groupsOn = {}, show = SHOW_DEFAULT, index = false, own = []} = {}) {
+  const list = Array.isArray(candles) ? candles : [];
+  const lines = [];
+  if (list.length) {
+    lines.push(...buildLevelLines(levels, {candles: list}).filter(l => groupsOn[l.group]));
+  }
+  const mine = groupsOn.mine === false ? (own || []).filter(l => l.group !== 'mine') : (own || []);
+  const drawn = drawnLines([...lines, ...mine], show)
+    .map(l => ({id: l.id, group: l.group, price: l.price, title: show.labels === false ? '' : l.title, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle}));
+  if (!list.length) return {overlays: [], lines: drawn};
+  const on = effectiveIndicators(indOn, show);
+  const ind = computeIndicators(list, {index, intraday: true});
+  const overlays = [];
+  for (const def of CHART_INDICATORS) {
+    if (def.kind !== 'overlay' || !on[def.id] || def.id === 'volume' || def.id === 'supertrend') continue;
+    const ids = def.id === 'bb' ? ['bb_upper', 'bb_mid', 'bb_lower'] : [def.id];
+    for (const id of ids) if (ind[id]) overlays.push({id, color: def.color, points: seriesPoints(list, ind[id])});
+  }
+  return {overlays, lines: drawn};
+}
+
+/**
+ * T-1445: a pane's price and where it came from (a Kite stream tick, else the last closed candle), with the freshness
+ * words: nothing while fresh, "STALE · N min" only when stale, never a ticking timer. `intervalS`: the candle length.
+ */
+export function panePrice({tick = null, lastCandle = null, intervalS = 300, source = '', nowMs, staleSeconds = null, closed = false}) {
+  const ltp = quickLtp({tick, lastCandle: lastCandle ? {...lastCandle, time: lastCandle.time + intervalS - 300} : null, historySource: source, closed});
+  const words = ltp.source.startsWith('last 5-minute candle close') ? `last closed candle · ${source || 'candle history'}` : ltp.source;
+  return {...ltp, source: words, text: ltp.value === null ? '—' : fmtPrice(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})};
+}

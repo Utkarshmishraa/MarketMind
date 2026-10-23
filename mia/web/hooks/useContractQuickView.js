@@ -9,6 +9,7 @@
 // - the ideas list GET {orchestrator}/api/orchestrator/ideas?mode=live (the Charts page's read), only while open;
 // - today's 5-minute candles GET {server}/zerodha/candles/history (model.historyQuery, the Charts page's read), every 60 s;
 // - the Kite stream for this contract (the forming 5-minute bar and the last tick, as the Charts pair panel).
+// T-1510: the contract's underlying pane of the paired chart reads its own candles inside PairedChart (same read as Charts).
 // Every read runs only while the quick view is open (the component mounts only then). Read-only: no order call.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -19,9 +20,9 @@ import {subscribeLivePricesStream} from '@/lib/api-client';
 import {istDateKey} from '@/lib/ist-format';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
 import {personalPositionsQuery} from '@/hooks/usePersonalTrades';
-import {cleanHistory, tickFor, withLiveCandle} from '@/components/chart/IdeaComparisonPanel';
+import {cleanHistory, tickFor, withLiveCandle} from '@/components/chart/pane-data';
 import {nextLiveCandle} from '@/components/chart/live-candle';
-import {HISTORY_EXCHANGES, HISTORY_TIMEOUT_MS, historyQuery, splitForming} from '@/components/chart/model';
+import {HISTORY_EXCHANGES, HISTORY_TIMEOUT_MS, historyRequest, splitForming} from '@/components/chart/model';
 import {findIdea, findMonitor, findPosition, quickViewModel} from '@/components/chart/quick-view-model';
 
 export const QUICK_VIEW_TIMEFRAME = '5minute';
@@ -34,7 +35,7 @@ export function quickViewHistoryQuery(contract) {
   const exchange = HISTORY_EXCHANGES.includes(contract?.exchange) ? contract.exchange : null;
   return liveQueryOptions({key: ['quick-view-history', symbol, exchange], enabled: Boolean(symbol), intervalMs: QUICK_VIEW_POLL_MS,
     queryFn: async ({signal}) => {
-      const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyQuery({chartSymbol: symbol, exchange}, {interval: QUICK_VIEW_TIMEFRAME, range: QUICK_VIEW_RANGE})}`,
+      const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest({symbol, exchange}, {timeframe: QUICK_VIEW_TIMEFRAME, range: QUICK_VIEW_RANGE})}`,
         signal, HISTORY_TIMEOUT_MS);
       return {candles: cleanHistory(body), error: body?.error || '', source: body?.source || body?.provider || 'source unavailable'};
     }});
@@ -98,7 +99,7 @@ export function useContractQuickViewData(contract, {nowMs, staleSeconds = null, 
   const view = quickViewModel({contract, position, idea, queue: monitor.queue, tick: live.tick, candles: closedBars,
     historySource: history.data?.source, nowMs, staleSeconds, closed});
   return {
-    view, candles,
+    view, candles, closedBars, position, idea, target, liveTime: live.candle?.time ?? null,
     chart: {loading: !history.data && !history.error, error: history.data?.error || history.error || '', count: closedBars.length},
     reads: {positions: positions.isPending ? 'loading' : positions.error ? 'failed' : 'ok', ideas: ideas.data ? 'ok' : ideas.error ? 'failed' : 'loading'},
   };

@@ -32,9 +32,9 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
     await expect(ideas).toBeVisible();
     if (!(await ideas.evaluate(element => (element as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
     await ideas.getByRole('button').filter({hasText: 'LICHSGFIN NOV 500 PE'}).click();
-    const pair = page.getByTestId('live-chart-pair');
-    const main = pair.getByTestId('live-chart-underlying-pane');
-    const follower = pair.getByTestId('live-chart-option-pane');
+    const pair = page.getByTestId('paired-chart');
+    const main = pair.getByTestId('paired-chart-underlying');
+    const follower = pair.getByTestId('paired-chart-contract');
     for (const timeframe of ['5minute', '15minute', '5minute']) {
       await page.getByTestId('live-chart-timeframe').selectOption(timeframe);
       await expect(main).toHaveAttribute('data-timeframe', timeframe);
@@ -63,7 +63,7 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
     await expect(follower).toHaveAttribute('data-levels', '5'); // T-1310: exact idea entry, stop and three targets
     await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'DELAYED'); // T-1331: no tick means snapshot, never LIVE
     await expect(page.getByTestId('live-chart-last-price')).toContainText('SNAPSHOT');
-    await expect(follower.getByTestId('option-pane-meta')).toContainText('Last closed candle 12:00 IST · 2 min ago');
+    await expect(follower.getByTestId('paired-chart-meta')).toContainText('last closed candle · SIMULATED');
     const show = page.getByTestId('live-chart-overlay-menu');
     await show.locator('summary').click();
     await show.locator('[data-show="ideas"]').click();

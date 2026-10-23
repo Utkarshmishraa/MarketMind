@@ -128,11 +128,11 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
 
   await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
   const frame = page.getByTestId('live-chart-frame');
-  const pair = frame.getByTestId('live-chart-pair');
-  const underlyingPane = pair.getByTestId('live-chart-underlying-pane');
-  const optionPane = pair.getByTestId('live-chart-option-pane');
+  const pair = frame.getByTestId('paired-chart');
+  const underlyingPane = pair.getByTestId('paired-chart-underlying');
+  const optionPane = pair.getByTestId('paired-chart-contract');
   await expect(pair).toBeVisible();
-  await expect(underlyingPane.getByRole('heading', {name: 'NIFTY · underlying'})).toBeVisible();
+  await expect(underlyingPane.getByRole('heading', {name: 'NIFTY 50 · underlying'})).toBeVisible();
   await expect(optionPane.getByRole('heading', {name: 'NIFTY 13th w OCT 25200 CE (fixture) · suggested option'})).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
@@ -166,7 +166,7 @@ test('T-1146 the second chart of a pair follows the toolbar timeframe', async ({
   await page.goto('/chart');
   await page.locator('[data-rail="ideas"] > summary').click();
   await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
-  await expect(page.getByTestId('live-chart-option-pane')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
   const option = (interval: string) => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.interval === interval);
   await expect.poll(() => option('5minute')).toBe(true);
   await page.getByTestId('live-chart-timeframe').selectOption('15minute');
@@ -368,12 +368,12 @@ for (const [width, height] of VISUAL_SIZES) {
     await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
     await ideas.locator(':scope > summary').click();
     await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
-    const pair = page.getByTestId('live-chart-pair');
+    const pair = page.getByTestId('paired-chart');
     const frame = page.getByTestId('live-chart-frame');
     await expect(pair).toBeVisible();
     const frameBox = await frame.boundingBox();
-    const underlying = await pair.getByTestId('live-chart-underlying-pane').boundingBox();
-    const option = await pair.getByTestId('live-chart-option-pane').boundingBox();
+    const underlying = await pair.getByTestId('paired-chart-underlying').boundingBox();
+    const option = await pair.getByTestId('paired-chart-contract').boundingBox();
     expect(frameBox).not.toBeNull();
     expect(underlying).not.toBeNull();
     expect(option).not.toBeNull();
@@ -461,8 +461,8 @@ test('T-840 a slow option candle read still draws the suggested-option chart', a
   const ideas = page.locator('[data-rail="ideas"]');
   if (!(await ideas.evaluate(el => (el as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
   await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
-  const optionPane = page.getByTestId('live-chart-option-pane');
-  await expect(optionPane.getByTestId('option-pane-meta')).toContainText('fixture', {timeout: 20_000});
+  const optionPane = page.getByTestId('paired-chart-contract');
+  await expect(optionPane.getByTestId('paired-chart-meta')).toContainText('fixture', {timeout: 20_000});
   await expect(optionPane).not.toContainText('timed out');
 });
 
@@ -490,10 +490,10 @@ test('T-843/T-844 an option trade opens premium + underlying; a slow history rea
   const empty = page.getByTestId('live-chart-empty');
   await expect(empty).toContainText('Loading candle history');
   await expect(page.getByText(/No candles in this window/)).toHaveCount(0);
-  const pair = page.getByTestId('live-chart-trade-pair');
+  const pair = page.getByTestId('paired-chart');
   await expect(pair).toBeVisible({timeout: 20_000});
-  await expect(pair.getByTestId('live-chart-trade-premium-pane')).toContainText('premium (your levels)');
-  await expect(pair.getByTestId('live-chart-trade-underlying-pane').getByRole('heading', {name: 'NIFTY · underlying'})).toBeVisible();
+  await expect(pair.getByTestId('paired-chart-contract')).toContainText('your trade');
+  await expect(pair.getByTestId('paired-chart-underlying').getByRole('heading', {name: 'NIFTY 50 · underlying'})).toBeVisible();
   await expect(empty).toHaveCount(0, {timeout: 20_000});   // the history arrived
 });
 
@@ -508,7 +508,7 @@ test('T-853 the underlying chart of a trade shows indicators and levels', async 
   const trades = page.locator('[data-rail="trades"]');
   if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
   await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
-  const under = page.getByTestId('live-chart-trade-underlying-pane');
+  const under = page.getByTestId('paired-chart-underlying');
   await expect(under).toBeVisible({timeout: 20_000});
   await expect.poll(async () => Number(await under.getAttribute('data-overlays'))).toBeGreaterThan(0);
   await expect.poll(async () => Number(await under.getAttribute('data-levels'))).toBeGreaterThan(0);   // fixture PDH / PDL
@@ -529,8 +529,8 @@ test('T-1107 the underlying chart of a trade follows live ticks', async ({page})
   const trades = page.locator('[data-rail="trades"]');
   if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
   await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
-  const under = page.getByTestId('live-chart-trade-underlying-pane');
+  const under = page.getByTestId('paired-chart-underlying');
   await expect(under).toBeVisible({timeout: 20_000});
-  await expect(under.getByTestId('option-pane-meta')).toContainText('LIVE · Kite WebSocket');
+  await expect(under.getByTestId('paired-chart-meta')).toContainText('live · Kite stream');
   await expect(under).toHaveAttribute('data-live-candle', /\d+/);
 });

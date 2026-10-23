@@ -105,6 +105,10 @@ export function ideaLevelsFor(symbol, ideas) {
     if (kind === 'opt' && !premium) {
       const inv = num(idea.underlying_invalidation);
       if (inv !== null) add(out, 'idea', `inv${idea.id}`, `INVALIDATION ${price(inv)}`, inv, { styleKey: 'SL_IDEA', lineStyle: 2 });
+      // T-1510: the underlying price when the option idea triggered (the server's underlying_at_entry, ideas/router.py)
+      const opened = Array.isArray(idea.events) && idea.events[0]?.detail ? idea.events[0].detail : {};
+      const at = num(idea.evidence?.underlying_price ?? idea.underlying_price ?? opened.evidence?.underlying_price);
+      if (at !== null) add(out, 'idea', `trg${idea.id}`, `TRIGGER ${price(at)} (underlying at entry)`, at, { styleKey: 'ENTRY', lineStyle: 2 });
       continue;
     }
     const tag = idea.side ? `${String(idea.side).toUpperCase()} ` : '';

@@ -6,7 +6,7 @@ import {ageLabel, ageReading, istClock, istDateKey, istDateTimeLong} from '@/lib
 //          ideas    GET {orchestrator}/api/orchestrator/ideas?mode=live
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
-import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, ideaLevelsFor } from '@/lib/chart-history';
+import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, ideaLevelsFor, serverInterval } from '@/lib/chart-history';
 import { eraFor, sessionTimes, hmText, dayLabel } from '@/components/dashboard/schedule';
 
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
@@ -71,31 +71,6 @@ export function contractLabel(p) {
 }
 
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
-
-/** Exact, read-only chart identities for an option idea; missing contract symbols stay unavailable, never guessed. */
-/**
- * T-843 (owner 16 Oct: "my trades are not showing two charts as requested"): an OPTION trade shows its premium chart
- * (with your levels) AND its underlying below, like an option idea; null for other trades or without an underlying.
- */
-export function tradeComparisonFor(trade) {
-  if (!trade || !isOptionTrade(trade)) return null;
-  const underlying = String(trade.underlying || '').trim().toUpperCase().replace(/^NSE:/, '');
-  if (!underlying) return null;
-  return { underlying: { symbol: underlying, exchange: null, label: underlying } };
-}
-
-export function ideaComparisonFor(idea) {
-  if (String(idea?.kind || '').toUpperCase() !== 'OPTION') return null;
-  const contract = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};
-  const underlying = String(idea.underlying || idea.symbol || '').trim().toUpperCase().replace(/^NSE:/, '');
-  const option = String(contract.tradingsymbol || idea.tradingsymbol || '').trim().toUpperCase();
-  if (!underlying || !option) return null;
-  const exchange = String(contract.exchange || idea.option_exchange || '').trim().toUpperCase();
-  return {
-    underlying: { symbol: underlying, exchange: null, label: underlying },
-    option: { symbol: option, exchange: exchange || null, label: contract.display_name || contract.label || option },
-  };
-}
 
 function pnlText(p) {
   const v = num(p.status === 'OPEN' ? p.pnl : (p.realised ?? p.leg_pnl));
@@ -162,22 +137,19 @@ export function defaultSelection(positions) {
 }
 
 /**
- * What the chart shows for a selection. `basis`: 'premium' | 'underlying' (options only).
+ * What the chart shows for a selection. basis: 'premium' (an option leg) | 'contract' | 'spot'.
  * freezeKind: 'index' (published index, frozen in the auction) | 'cas' (stock: closing auction) | null (option
  * premium and futures keep trading). indexSeries: no volume and no VWAP on it, also as an option's underlying.
+ * T-1510: a leg always opens on its own contract; its underlying is the other pane of the paired chart (pairing.js), so
+ * the old Premium / Underlying switch is gone.
  */
-export function resolveView(selection, positions, basis = 'premium') {
+export function resolveView(selection, positions) {
   const sel = selection || { kind: 'index', symbol: 'NIFTY' };
   if (sel.kind === 'trade') {
     const trade = (positions || []).find(p => p.id === sel.id) || null;
     if (trade) {
       const option = isOptionTrade(trade);
       const underlying = String(trade.underlying || '').toUpperCase();
-      if (option && basis === 'underlying' && underlying) {
-        const idx = isIndexSymbol(underlying);
-        return { chartSymbol: underlying, title: `${underlying} (underlying of ${contractLabel(trade)})`, trade, option, basis: 'underlying',
-          indexSeries: idx, freezeKind: idx ? 'index' : 'cas', ideasSymbol: underlying };
-      }
       const equity = trade.kind === 'EQUITY' || (!option && trade.kind !== 'FUTURE');
       return { chartSymbol: trade.tradingsymbol, title: contractLabel(trade), trade, option, basis: option ? 'premium' : 'contract',
         indexSeries: false, freezeKind: equity ? 'cas' : null, ideasSymbol: equity ? trade.tradingsymbol : null, underlying,
@@ -212,6 +184,17 @@ export function historyQuery(view, { interval, range, before = null, days = null
   if (days !== null && days !== undefined) q.days = String(days);
   if (HISTORY_EXCHANGES.includes(view?.exchange)) q.exchange = view.exchange;
   return new URLSearchParams(q).toString();
+}
+
+/**
+ * T-1510 root cause 1 (owner 23 Oct 22:10: "timeframe not getting synced"): the paired pane sent the toolbar timeframe
+ * as the interval, so 1W asked the server for interval=week (a 422: Kite has no week candles; the main chart reads day
+ * candles and builds the weeks) and the option pane stayed empty. Every chart read of a timeframe goes through here.
+ * `identity`: {symbol | chartSymbol, exchange}.
+ */
+export function historyRequest(identity, { timeframe, range, before = null, days = null } = {}) {
+  return historyQuery({ chartSymbol: identity?.chartSymbol || identity?.symbol || '', exchange: identity?.exchange },
+    { interval: serverInterval(timeframe), range, before, days });
 }
 
 // ── timeframes (review must-fix 3): the code's matrix, the reason as visible text ─────────────────────────────────
@@ -262,6 +245,23 @@ export function splitForming(candles, timeframe, nowSec, { closeKnownMin = null 
     }
   }
   return forming ? { closed: list.slice(0, -1), forming: last, formingEnd } : { closed: list, forming: null, formingEnd: null };
+}
+
+/** The minute of the IST day the official close is known for a series of this freeze kind (index | cas | F&O). */
+export function closeKnownMinFor(freezeKind, times) {
+  const t = times || {};
+  return (freezeKind === 'index' ? t.indexCloseKnown : freezeKind === 'cas' ? t.cmCloseKnown : t.foCloseKnown) ?? null;
+}
+
+/**
+ * T-1510: the closed candles of one chart at one timeframe, the same rule for every pane of a pair: the forming bar split
+ * off (day candles by the close time of the series' own market), and 1W built from the closed day candles in the browser.
+ * {closed, forming, formingEnd}.
+ */
+export function closedCandles(raw, timeframe, nowSec, { closeKnownMin = null } = {}) {
+  const weekly = timeframe === 'week';
+  const split = splitForming(raw, weekly ? 'day' : timeframe, nowSec, { closeKnownMin });
+  return { ...split, closed: weekly ? aggregateWeeks(split.closed) : split.closed };
 }
 
 /** "last closed 11:40 · 11:40–11:45 forming, not drawn · 74 candles · 09:15–11:40 IST" */
@@ -408,12 +408,15 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   if (!trade) return { lines, notes };
   const lv = trade.levels || {};
   const atEntry = trade.levels_at_entry || {};
-  const add = (key, title, price, style) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', title, price: p, ...style }); };
+  // T-1510 (live f314c097: "MY T1 229.25 / MY STOP AT ENTRY 145.85" where Trades says "MIA's rule stop"): the Tracker's
+  // rule levels (stop, targets, underlying invalidation) are MIA's in every payload; only your fills, your own stop and
+  // your broker GTT are YOUR. Each line says whose it is (owner 'mia' | 'yours'), so the Show menu can switch them apart.
+  const add = (key, title, price, style) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, ...style }); };
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation ?? atEntry.underlying_invalidation);
-    if (inv !== null) add('inv', `MY INVALIDATION ${fmtPrice(inv)} (underlying points)`, inv, MINE.inv);
+    if (inv !== null) add('inv', `MIA INVALIDATION ${fmtPrice(inv)} (underlying points)`, inv, MINE.inv);
     else notes.push('No underlying invalidation in the Tracker data for this trade: not drawn.');
-    notes.push('Entry, stop and target lines are premium prices: switch to Premium to see them.');
+    notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
   }
   const carried = trade.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION';
@@ -422,21 +425,20 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const fillText = journalOk ? `${opening} fill${opening === 1 ? '' : 's'}${carried ? ' today + carried' : ''}` : 'fill count unavailable';
   const avg = num(trade.avg_price), first = num(trade.anchor_entry);
   if (trade.status === 'OPEN') {
-    if (avg !== null) add('avg', `MY OPEN AVG ${fmtPrice(avg)} (${fillText})${carriedTag}`, avg, MINE.avg);
+    if (avg !== null) add('avg', `YOUR OPEN AVG ${fmtPrice(avg)} (${fillText})${carriedTag}`, avg, MINE.avg);
     else notes.push('Open average unknown (fills and Kite disagree, or the carried price cannot be derived): not drawn.');
   } else {
     const entryAvg = num(trade.entry_price ?? trade.avg_price);
-    if (entryAvg !== null) add('entry', `MY ENTRY AVG ${fmtPrice(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE.avg);
-    if (num(trade.exit_price) !== null) add('exit', `MY EXIT AVG ${fmtPrice(trade.exit_price)}`, trade.exit_price, MINE.exit);
+    if (entryAvg !== null) add('entry', `YOUR ENTRY AVG ${fmtPrice(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE.avg);
+    if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fmtPrice(trade.exit_price)}`, trade.exit_price, MINE.exit);
   }
-  if (first !== null && first !== avg) add('first', `MY FIRST ENTRY ${fmtPrice(first)}${carriedTag}`, first, MINE.first);
+  if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fmtPrice(first)}${carriedTag}`, first, MINE.first);
   else if (first === null) notes.push('First entry price not in the Tracker data: anchor not drawn.');
-  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): when the Tracker sends level_sources, the
-  // rule's stop and targets are MIA's and are labelled MIA; the broker GTT triggers and your own stop are labelled YOUR.
-  // Without that block (older payloads) the lines keep their MY labels.
+  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
+  // the broker GTT triggers and your own stop are YOUR (level_sources when the Tracker sends it, else the leg's levels).
   const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
   const mia = src?.mia || null, yours = src?.yours || null;
-  const owner = src ? 'MIA' : 'MY';
+  const owner = 'MIA';
   const stopEntry = num(atEntry.stop ?? (mia ? mia.initial_stop : null) ?? (lv.status === 'AVAILABLE' ? lv.stop : null));
   if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}`, stopEntry, MINE.stopEntry);
   else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
@@ -444,7 +446,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   if (stopNow !== null && stopNow !== stopEntry) add('stopNow', `${owner} STOP NOW ${fmtPrice(stopNow)}${mia?.trailed ? ' (trailed)' : ''}`, stopNow, MINE.stopNow);
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
   const own = num(yours ? yours.own_stop : trade.user_plan?.stop);
-  if (own !== null) add('own', `${src ? 'YOUR' : 'MY'} OWN STOP ${fmtPrice(own)} (your plan)`, own, MINE.ownStop);
+  if (own !== null) add('own', `YOUR OWN STOP ${fmtPrice(own)} (your plan)`, own, MINE.ownStop);
   const targets = mia ? mia.targets : lv.targets;
   (Array.isArray(targets) ? targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
   if (yours) {

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import s from './MarketInsight.module.css';
 import { istTickFormatter } from '@/lib/ist-format';
 import { candleColors, chartPalette } from '@/lib/chart-palette';
+import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/components/chart/time-sync';
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -10,10 +11,13 @@ import { candleColors, chartPalette } from '@/lib/chart-palette';
 // T-853: optional `overlays` ([{id, color, points: [{time, value}]}], line series on the price pane) and `lines`
 // ([{price, title, color, lineWidth, lineStyle}], price lines), so a second chart can show indicators and levels too.
 /** T-1124: only bars with a time and four finite prices (lightweight-charts throws 'Value is null' on a missing one). Pure. */
+// T-1510: an explicit whitespace bar ({time, whitespace: true}, pairing.withWhitespace) passes as a time without prices,
+// so the two charts of a pair carry the same bar times and their candles stand under each other.
 export function drawableCandles(candles) {
-  return (Array.isArray(candles) ? candles : []).filter(c => c && c.time !== null && c.time !== undefined
-    && ['open', 'high', 'low', 'close'].every(k => c[k] !== null && c[k] !== undefined && Number.isFinite(Number(c[k]))));
+  return (Array.isArray(candles) ? candles : []).filter(c => c && c.time !== null && c.time !== undefined && (c.whitespace === true
+    || ['open', 'high', 'low', 'close'].every(k => c[k] !== null && c[k] !== undefined && Number.isFinite(Number(c[k])))));
 }
+const barData = c => (c.whitespace ? { time: c.time } : { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close });
 
 /** T-1121: true when `next` equals `prev` except for the last bar (same bar updated, or one new bar appended). Pure. */
 export function liveOnlyChange(prev, next) {
@@ -46,7 +50,10 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
         width: el.clientWidth, height: typeof height === 'number' ? height : el.clientHeight,
         layout: { background: { type: 'solid', color: 'transparent' }, textColor: pal.text, fontSize: 11 },
         grid: { vertLines: { color: pal.grid }, horzLines: { color: pal.grid } },
-        timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 3, tickMarkFormatter: istTickFormatter },
+        // T-1510: a chart of a pair takes the pair's price-axis width, right offset and the library's minimum bar spacing,
+        // so it can show the same window as the other chart with each time at the same x
+        timeScale: { timeVisible: true, secondsVisible: false, rightOffset: timeSync ? RIGHT_OFFSET : 5, barSpacing: 8, minBarSpacing: timeSync ? 0.5 : 3, tickMarkFormatter: istTickFormatter },
+        ...(timeSync ? { rightPriceScale: { minimumWidth: PRICE_AXIS_PX } } : {}),
         localization: { timeFormatter: t => istTickFormatter(t, 3) },
         handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true },
@@ -59,7 +66,8 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
         c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
       }
       fitted.current = false;
-      if (timeSync) unsync = timeSync.add(c, { element: el });   // T-1146: a pair of charts shares one time window
+      // T-1146: a pair of charts shares one time window; T-1510: and one crosshair
+      if (timeSync) unsync = timeSync.add(c, { element: el, series: series.current.candle });
       ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth,
         height: typeof height === 'number' ? height : el.clientHeight }));
       ro.observe(el);
@@ -86,12 +94,12 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     const prev = appliedRef.current;
     if (prev && prev.overlays === overlays && prev.lines === lines && list.length && liveOnlyChange(prev.list, list)) {
       const c = list.at(-1);
-      try { series.current.candle.update({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }); appliedRef.current = { list, overlays, lines }; return; }
+      try { series.current.candle.update(barData(c)); appliedRef.current = { list, overlays, lines }; return; }
       catch { /* out of order: fall through to a full repaint */ }
     }
     appliedRef.current = { list, overlays, lines };
-    series.current.candle.setData(list.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
-    if (series.current.volume) series.current.volume.setData(list.filter(c => typeof c.volume === 'number').map(c => ({ time: c.time, value: c.volume })));
+    series.current.candle.setData(list.map(barData));
+    if (series.current.volume) series.current.volume.setData(list.filter(c => !c.whitespace && typeof c.volume === 'number' && Number.isFinite(c.volume)).map(c => ({ time: c.time, value: c.volume })));
     const mod = libRef.current;
     const want = new Map((overlays || []).map(o => [`ov:${o.id}`, o]));
     for (const key of Object.keys(series.current).filter(k => k.startsWith('ov:'))) {
@@ -107,7 +115,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     if (!fitted.current && list.length) {
       const w = timeSync?.current?.();
       let adopted = false;
-      if (w) { try { chart.current.timeScale().setVisibleRange(w); adopted = true; } catch { /* outside this chart's candles: fit its own */ } }
+      if (w) { try { chart.current.timeScale().setVisibleLogicalRange(w); adopted = true; } catch { /* outside this chart's candles: fit its own */ } }
       if (!adopted) chart.current.timeScale().fitContent();
       fitted.current = true;
     }

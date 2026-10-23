@@ -25,9 +25,12 @@ export function saveShow(show, storage) {
   try { (storage ?? window.localStorage).setItem(SHOW_KEY, JSON.stringify(show)); } catch { /* preference only */ }
 }
 
-/** The lines that reach the canvas: my-trade lines follow "My trades", every other line follows "Levels". */
+/**
+ * The lines that reach the canvas. T-1510: "MIA levels" (show.ideas) switches MIA's lines, the idea levels and your leg's
+ * rule stop / targets; "Your levels" (show.mine) your fills, own stop and GTT; "Levels" the market levels.
+ */
 export function drawnLines(lines, show = SHOW_DEFAULT) {
-  return (lines || []).filter(l => l.group === 'mine' ? show.mine : l.group === 'idea' ? show.ideas : show.levels);
+  return (lines || []).filter(l => (l.group === 'mine' ? (l.owner === 'mia' ? show.ideas : show.mine) : l.group === 'idea' ? show.ideas : show.levels));
 }
 /** Fill markers follow "My trades"; "Labels" off keeps the arrow and drops its text. */
 export function drawnMarkers(markers, show = SHOW_DEFAULT) {

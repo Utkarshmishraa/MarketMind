@@ -62,7 +62,7 @@ describe('what the quick view shows', () => {
     const {lines} = quickLevels({position: LEG, idea: null, symbol: c.symbol});
     const by = owner => lines.filter(l => l.owner === owner).map(l => l.title);
     expect(by('mia')).toEqual(['MIA STOP AT ENTRY 4.05', 'MIA T1 8.70', 'MIA T2 10.85']);
-    expect(by('yours')).toEqual(expect.arrayContaining(['MY OPEN AVG 6.60 (0 fills)', 'YOUR GTT STOP 5.00', 'YOUR GTT TARGET 12.00']));
+    expect(by('yours')).toEqual(expect.arrayContaining(['YOUR OPEN AVG 6.60 (0 fills)', 'YOUR GTT STOP 5.00', 'YOUR GTT TARGET 12.00']));
     const idea = {idea_id: 'I3', status: 'ACTIVE', kind: 'OPTION', symbol: 'NIFTY', side: 'BUY', entry: 120, stop: 90, targets: [150], contract: {tradingsymbol: 'NIFTY26O2025000CE'}};
     expect(quickLevels({position: null, idea, symbol: 'NIFTY26O2025000CE'}).lines.map(l => l.title)).toEqual(['MIA IDEA BUY ENTRY 120', 'MIA IDEA STOP 90', 'MIA IDEA T1 150']);
     expect(quickLevels({position: null, idea: null, symbol: 'X'}).notes[0]).toMatch(/^No levels/);

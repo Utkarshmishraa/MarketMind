@@ -64,9 +64,9 @@ test('T-1146 range round-trip keeps underlying history and 15m pair data aligned
   if (!(await ideas.evaluate(el => (el as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
   await ideas.getByRole('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
 
-  const pair = page.getByTestId('live-chart-pair');
-  const underlying = pair.getByTestId('live-chart-underlying-pane');
-  const option = pair.getByTestId('live-chart-option-pane');
+  const pair = page.getByTestId('paired-chart');
+  const underlying = pair.getByTestId('paired-chart-underlying');
+  const option = pair.getByTestId('paired-chart-contract');
   await expect(pair).toBeVisible();
   await expect.poll(() => requests.some(r => r.symbol === 'NIFTY26O1325200CE' && r.range === '1D')).toBe(true);
   await expect(underlying).toHaveAttribute('data-range', '1D');
