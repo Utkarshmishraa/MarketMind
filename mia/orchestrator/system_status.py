@@ -194,12 +194,22 @@ def workers_source(supervisor: Any, now: Callable[[], datetime]) -> SourceFn:
             return {"status": UNAVAILABLE, "observed_at": None, "reason": "no supervised worker is registered yet",
                     "workers": []}
         restarting = [r["name"] for r in rows if r["state"] == "restarting"]
-        status = FAULT if required_bad else WARN if (optional_bad or restarting) else OK
+        # P4: a loop that is alive but whose passes keep failing (or stopped completing) is DEGRADED: a warning
+        degraded = [{"name": d["name"], "reason": _clean(d.get("reason"))}
+                    for d in (supervisor.degraded() if hasattr(supervisor, "degraded") else [])]
+        status = FAULT if required_bad else WARN if (optional_bad or restarting or degraded) else OK
         out = {"status": status, "observed_at": _iso(now()), "workers": rows, "required_failing": required_bad,
-               "optional_failing": optional_bad, "restarting": restarting}
+               "optional_failing": optional_bad, "restarting": restarting, "degraded": degraded}
+        alarms = []
         if required_bad:
             out["reason"] = f"required loop(s) failed or stale: {', '.join(required_bad)}"
-            out["alarms"] = [{"code": "WORKER_NOT_READY", "message": out["reason"]}]
+            alarms.append({"code": "WORKER_NOT_READY", "message": out["reason"]})
+        if degraded:
+            message = "degraded: " + "; ".join(f"{d['name']} ({d['reason']})" for d in degraded)
+            out.setdefault("reason", message)
+            alarms.append({"code": "WORKER_DEGRADED", "message": message})
+        if alarms:
+            out["alarms"] = alarms
         return out
     return read
 

@@ -119,6 +119,7 @@ def test_t1276_every_real_run_writes_the_status_the_watchdog_card_reads(tmp_path
     real run now leaves <data>/watchdog/status.json (checked_at, interval, failing services); a dry run leaves none."""
     monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions"), row("trades", status="exited", health=None)])
     monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
+    monkeypatch.setattr(wd, "read_ready", lambda name: {"ready": True, "degraded": []})   # no Docker under test
     wd.run(dry_run=True, data_root=tmp_path)
     assert not (tmp_path / "watchdog" / "status.json").exists()
     report = wd.run(data_root=tmp_path)
@@ -198,3 +199,32 @@ def test_t1117_a_one_day_spike_is_not_growth():
     grown = samples[:-1] + [{"day": "2026-10-22", "total": 60_000_000_000}]   # the newest jump is real growth: kept
     real = wd.storage_budget(grown, 147 * wd.GIB)
     assert "2026-10-22" not in real["dropped_spikes"] and real["state"] == "warn"
+
+
+def test_p4_a_degraded_decisions_loop_becomes_one_incident_row_and_never_a_restart(tmp_path, monkeypatch):
+    """Engineering review 23 Oct P4: 13:27-14:06 every ideas fast pass failed while /health/ready stayed ready. The
+    decisions readiness body now names degraded loops; the watchdog reports them (incident row, Watchdog card warn)
+    and never restarts a live container for it. A body without degraded loops adds nothing."""
+    calls = []
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions")])
+    monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
+    degraded = {"ready": True, "degraded": ["ideas_fast_pass"],
+                "degraded_detail": [{"name": "ideas_fast_pass", "reason": "3 fast passes in a row failed"}]}
+    report = wd.run(data_root=tmp_path, ready_reader=lambda name: degraded)
+    [action] = report["actions"]
+    assert action["service"] == "decisions" and action["action"] == "report" and action["degraded"] == ["ideas_fast_pass"]
+    assert action["reason"] == "degraded: ideas_fast_pass (3 fast passes in a row failed)"
+    assert not [c for c in calls if c and c[0] == "restart"]
+    rows = (tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 1 and json.loads(rows[0])["actions"][0]["degraded"] == ["ideas_fast_pass"]
+    status = json.loads((tmp_path / "watchdog" / "status.json").read_text(encoding="utf-8"))
+    assert status["required_failing"] == "decisions" and status["platform"] == "warn"
+    # one good pass later the body has no degraded loop: no action, no new incident row
+    report = wd.run(data_root=tmp_path, ready_reader=lambda name: {"ready": True, "degraded": [], "degraded_detail": []})
+    assert report["actions"] == []
+    assert len((tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+    # an unreadable body (None) or an unhealthy container is not a degraded report
+    assert wd.degraded_actions("decisions", None) == []
+    assert wd.ready_actions([{"name": "d", "service": "decisions", "status": "running", "health": "unhealthy"}],
+                            reader=lambda n: degraded) == []

@@ -56,7 +56,7 @@ The source-specific fields are listed in the table below.
 
 | Source | Evidence | Status rules | Extra fields |
 |---|---|---|---|
-| `workers` | Orchestrator supervisor heartbeats (in memory). | FAULT if a required loop is failed or stale (alarm `WORKER_NOT_READY`). WARN if an optional loop is failed or stale, or any loop is restarting. UNAVAILABLE if no loop is registered. | `workers[]` with `name`, `state`, `required`, `restarts`, `seconds_since_heartbeat`, `max_silence`, `last_error` (redacted) and `last_error_at`. Also `required_failing`, `optional_failing` and `restarting`. |
+| `workers` | Orchestrator supervisor heartbeats (in memory). | FAULT if a required loop is failed or stale (alarm `WORKER_NOT_READY`). WARN if an optional loop is failed or stale, any loop is restarting, or a loop is degraded (alive but its passes keep failing or stopped completing, e.g. `ideas_fast_pass`; alarm `WORKER_DEGRADED`). UNAVAILABLE if no loop is registered. | `workers[]` with `name`, `state`, `required`, `restarts`, `seconds_since_heartbeat`, `max_silence`, `last_error` (redacted) and `last_error_at`. Also `required_failing`, `optional_failing`, `restarting` and `degraded[]` (`name`, `reason`). |
 | `services` | The Operations collector's latest 60 s probe report (`operational_reports`). No new probe is made. | FAULT if ORCHESTRATOR, SERVER or TRACKER is not answering (alarm `SERVICE_DOWN`). WARN if an optional service is not answering. UNAVAILABLE if there is no report, or the report is older than 3 probe intervals. | `services[]` with `service`, `status`, `http_status`, `probe_ms` and `error_type`. Also `down` and `required`. |
 | `kite` | Kite session **state** only, the same rules as `/health` (`kite_token_state`). When the Orchestrator's own last call cannot judge the token, the Insight data service's `/health` is asked as a witness. | `connected` is OK. `unverified` and `unconfigured` are WARN (the dev machine is unconfigured by design). `expired` is FAULT (alarm `KITE_EXPIRED`). If the state cannot be read, the source is UNAVAILABLE. | `state`, `detail` (redacted), `judged_by` (`orchestrator` or `insight_data`). The key and token are never returned. |
 | `data` | Last success of the canonical providers (`provider_health`: ZERODHA, FYERS) and the latest decision time. | WARN while the market trades and a configured provider is older than `ORCHESTRATOR_FRESHNESS_SECONDS`. Outside trading hours, OK is labelled "market not trading". UNAVAILABLE if no provider row exists or no provider has ever succeeded. | `providers[]` with `source`, `provider_status`, `last_success_at`, `age_seconds`, `budget_seconds` and `stale`. Also `market_trading`, `latest_decision_at` and `latest_decision_age_seconds`. |
@@ -66,7 +66,7 @@ The source-specific fields are listed in the table below.
 
 Incident report files carry no open or closed state, so "open incidents" means **reports written today (IST)**.
 
-Alarm codes: `WORKER_NOT_READY`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN` and `WATCHDOG_STALE`.
+Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN` and `WATCHDOG_STALE`.
 
 ## Client change needed (Codex lane: `mia/web`)
 
