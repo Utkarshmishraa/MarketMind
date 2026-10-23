@@ -425,7 +425,9 @@ try {
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
         # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the jobs service (detached;
         # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
-        $scheduler = (& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}' | Select-Object -First 1)
+        # T-1468: @(...)[0], never "| Select-Object -First 1" on a native command: that stops docker mid-pipe and leaves
+        # $LASTEXITCODE = -1, which a caller's "exit $LASTEXITCODE" turned into exit 127 in Git Bash after a good deploy
+        $scheduler = @(& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}')[0]
         # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
         # decisions / jobs services) checks it; a web-only hotfix never starts a rebuild
         if ($scheduler -and ($Service.Count -eq 0 -or @($Service | Where-Object { $_ -in @('decisions', 'jobs') }))) {
@@ -453,3 +455,4 @@ try {
     Pop-Location
 }
 if ($smokeFailed) { exit 1 }
+exit 0   # T-1468: a finished run says so itself; the last native command's exit code is not the deploy's result

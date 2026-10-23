@@ -596,6 +596,9 @@ services:
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      # T-1470: the nightly alert_review reads the owner's trades from the Tracker over the backend network (without it
+      # the job fell back to 127.0.0.1:8002 inside its own container and read no trades)
+      TRADE_TRACKER_URL: http://trades:8002
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
       - type: bind
