@@ -24,7 +24,7 @@
  "services": [
   {
    "name": "web",
-   "port": null,
+   "port": 3000,
    "does": "every page you open; the only door in, adds the service token to writes",
    "tier": 1,
    "capture": false,
@@ -122,7 +122,8 @@
     "trades",
     "market-data",
     "live-signals",
-    "ai"
+    "ai",
+    "web"
    ],
    "volumes": [
     {
@@ -268,7 +269,8 @@
     "server",
     "market-data",
     "live-signals",
-    "trades"
+    "trades",
+    "ai"
    ],
    "volumes": [
     {
@@ -1111,7 +1113,7 @@
  "parts": [
   {
    "name": "web",
-   "port": null,
+   "port": 3000,
    "does": "every page you open; the only door in, adds the service token to writes",
    "on_demand": false,
    "capture": false,
