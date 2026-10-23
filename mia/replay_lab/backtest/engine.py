@@ -1073,7 +1073,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     trades: list[dict] = []
     gaps: dict = {}
     counts = {"units": len(tasks), "workers": workers, "incremental": bool(store), "full_requested": bool(full),
-              "subunits": {}, "sessions": 0, "computed_sessions": 0}
+              "subunits": {}, "sessions": 0, "computed_sessions": 0, "checkpoint_units": 0}
+    # T-1549: a restarted run (same code, settings, tasks and input files) merges the units it already finished
+    checkpoint = inc.RunCheckpoint.for_run(root, config, store["key"], tasks, full) if store else None
     n_fo = sum(1 for t in tasks if t[0] == "FO")
 
     def merge(i: int, result: dict) -> None:
@@ -1085,6 +1087,7 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             else:
                 rejected_candidates.extend(json.loads(line) for line in result["rejected"])
         aggregate_not_evaluated(result["gaps"], gaps)
+        counts["checkpoint_units"] += bool(result.get("from_checkpoint"))
         for part in result["parts"]:
             key = f"{part['mode']}:{part['reason']}"
             counts["subunits"][key] = counts["subunits"].get(key, 0) + 1
@@ -1098,7 +1101,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             if found or j % 50 == 0 or j == len(stocks):
                 progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
 
-    inc.compute_units(config, root, tasks, workers, store, full, merge)
+    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint)
+    if checkpoint is not None:
+        checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
     import market_schedule
     market_schedule.pin()
     try:

@@ -30,3 +30,22 @@
 .valueLines { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .valueLines li { display: flex; justify-content: space-between; gap: 8px; }
 .sub { margin: 0 0 4px; font-size: var(--f14); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+/* T-1519: restart help on a failing service card (why, cost, command, Restart behind a confirm dialog) */
+.restart { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line, var(--border)); display: grid; gap: 4px; }
+.restart .line[data-tone='ok'] { color: var(--ok); }
+.restart .line[data-tone='act'] { color: var(--act); }
+.restart .line[data-tone='crit'] { color: var(--crit); }
+.causes { margin: 0; padding-left: 16px; font-size: var(--f12); }
+.command { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.command code { font-family: 'IBM Plex Mono', Consolas, monospace; font-size: var(--f12); user-select: all; overflow-wrap: anywhere; }
+.btnDanger { justify-self: start; padding: 4px 10px; border: 1px solid var(--crit); border-radius: 6px; background: transparent; color: var(--crit);
+  font: inherit; font-size: var(--f12); font-weight: 600; cursor: pointer; }
+.btnDanger:disabled { opacity: 0.5; cursor: not-allowed; }
+.opener[data-tone='crit'] { color: var(--crit); border-color: var(--crit); }
+.opener[data-tone='act'] { color: var(--act); border-color: var(--act); }
+.opener[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
+.dialog { max-width: min(480px, calc(100vw - 32px)); border: 1px solid var(--line, var(--border)); border-radius: 8px; background: var(--panel);
+  color: var(--text); padding: 12px; }
+.dialog form { display: grid; gap: 6px; }
+.tick { display: flex; gap: 6px; align-items: flex-start; font-size: var(--f12); color: var(--act); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }

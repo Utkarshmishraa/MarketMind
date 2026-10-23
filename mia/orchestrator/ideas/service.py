@@ -450,7 +450,20 @@ class IdeasService:
         self._watch_since: datetime | None = None
 
     def params(self) -> dict:
-        return load_params()
+        """config/ideas.yaml (load_params). T-1568: called on the event loop by every pass and signal; the YAML
+        (22 KB, ~8 ms) is parsed only when the file's bytes change (an edit applies on the next call, no restart)
+        and each caller gets its own deep copy."""
+        import copy
+        from orchestrator.ideas import params as params_module
+        try:
+            raw = params_module.DEFAULT_PATH.read_bytes()
+        except OSError:
+            return load_params()   # the same error / answer as before
+        memo = getattr(self, "_params_memo", None)
+        if memo is None or memo[0] != raw or memo[1] is not load_params:
+            memo = (raw, load_params, load_params())
+            self._params_memo = memo
+        return copy.deepcopy(memo[2])
 
     def last_completed_session(self, now: datetime | None = None) -> date:
         now_ist = (now or clk.now()).astimezone(IST)
@@ -483,7 +496,19 @@ class IdeasService:
         return members
 
     async def catalogue(self) -> tuple[dict[str, int], dict[str, list[Contract]]]:
+        """Tokens and option contracts of the Kite catalogue. T-1568 (23 Oct: 'ideas/service.py:471 catalogue' blocked
+        the decisions loop for 3.2 s): this was rebuilt from all ~90k catalogue rows on the event loop for every signal
+        and every pass, although WatchMarket keeps the same row list for an hour. It is now built once per row list,
+        in a worker thread, and reused while WatchMarket returns that same list."""
         rows = await self.watch_market.catalogue()
+        memo = getattr(self, "_catalogue_memo", None)
+        if memo is not None and memo[0] is rows:
+            return memo[1]
+        built = await asyncio.to_thread(self._build_catalogue, rows)
+        self._catalogue_memo = (rows, built)
+        return built
+
+    def _build_catalogue(self, rows: list[dict]) -> tuple[dict[str, int], dict[str, list[Contract]]]:
         tokens = {r["symbol"]: r["instrument_token"] for r in rows if r["exchange"] == "NSE" and r["segment"] == "NSE"}
         self.token_names = {r["instrument_token"]: r["symbol"] for r in rows}   # E-008: warnings name the symbol
         # T-876: each stock's own price tick from the same Kite catalogue (no extra request); unknown = 0.05 fallback

@@ -119,6 +119,13 @@
   background: var(--panel2); color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
 .sheetSub { margin-left: 16px; color: var(--muted); }
 
+/* T-1561: a page with many tabs (Strip.jsx TIGHT_HEADER_TABS; System since Storage) at the 1366 breakpoint: the links and
+   tabs keep every word and lose side padding, so the header stays one line and no tab is hidden */
+@media (min-width: 780px) and (max-width: 1599px) {
+  .bar[data-fit='tight'] .link { padding: 4px 2px; }
+  .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
+}
+
 /* ---- narrow desktops / tablets: the page links move into the page menu (the header stays one line) ---- */
 @media (min-width: 780px) and (max-width: 1279px) {
   .nav { display: none; }
