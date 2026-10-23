@@ -39,7 +39,7 @@
 <text class="mm-t mm-small mm-muted" x="582" y="351" text-anchor="end" font-size="12" fill="currentColor">256 MB (env INSIGHT_HISTORY_DAYS_MAX_MB)</text>
 <rect class="mm-box" x="10" y="382" width="580" height="235" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="18" y="399" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">replay-data</text>
-<text class="mm-t mm-small mm-muted" x="582" y="399" text-anchor="end" font-size="12" fill="currentColor">writes: server, decisions, market-data, live-signals, jobs</text>
+<text class="mm-t mm-small mm-muted" x="582" y="399" text-anchor="end" font-size="12" fill="currentColor">writes: decisions, market-data, live-signals, jobs  ·  reads only: server</text>
 <line class="mm-rule" x1="18" y1="408" x2="582" y2="408" stroke="currentColor" stroke-opacity="0.25"/>
 <text class="mm-t mm-small" x="18" y="424" text-anchor="start" font-size="12" fill="currentColor">Quote tapes (live sessions)</text>
 <text class="mm-t mm-small mm-muted" x="582" y="424" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>

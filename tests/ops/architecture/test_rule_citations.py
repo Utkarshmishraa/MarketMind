@@ -147,11 +147,11 @@ def calendar_citation_problems(cal: dict) -> list[str]:
     return problems
 
 
-def schedule_citation_problems(raw: dict, pending: set[str]) -> list[str]:
+def schedule_citation_problems(raw: dict, pending: set[str], unserved: dict) -> list[str]:
     """T-1548: session_schedule.yaml (excluded from the settings registry as exchange data) carries checked citations:
-    every era names https primary-source URLs and a past verified_on; every special session has well-formed evidence,
-    none claims to be served (mia/market_schedule.py has no special-session reader yet), and a future one stays in the
-    calendar's special_sessions_pending_times (fail closed: not a trading day, no new alerts)."""
+    every era names https primary-source URLs and a past verified_on; every special session has well-formed evidence
+    and (T-1613) is served by mia/market_schedule.py: a listed row the reader rejects would silently keep a real session
+    closed, so it fails here (``unserved``: market_schedule's ``special_problems``). The calendar keeps only days with no notified timings."""
     problems = []
     for era in raw.get("eras") or []:
         eid = era.get("id", "?")
@@ -166,12 +166,11 @@ def schedule_citation_problems(raw: dict, pending: set[str]) -> list[str]:
         problems += [f"special session {sid}: {p}" for p in evidence_problems(s.get("evidence"))]
         if not _past_date(s.get("verified_on")):
             problems.append(f"special session {sid}: verified_on {s.get('verified_on')!r} is not a past date")
-        if s.get("served") is not False:
-            problems.append(f"special session {sid}: served must be false until market_schedule reads special sessions")
         day = str(s.get("date") or "")
-        if day >= dt.date.today().isoformat() and day not in pending:
-            problems.append(f"special session {sid}: future unserved day {day} must stay in the calendar's "
-                            "special_sessions_pending_times (fail closed)")
+        if day in pending:
+            problems.append(f"special session {sid}: {day} has cited timings, remove it from the calendar's "
+                            "special_sessions_pending_times")
+    problems += [f"special session on {d}: not served by market_schedule ({why})" for d, why in sorted(unserved.items())]
     return problems
 
 
@@ -197,7 +196,8 @@ def test_market_calendar_cites_primary_sources():
 
 
 def test_session_schedule_cites_primary_sources():
-    problems = schedule_citation_problems(_schedule_raw(), set(_calendar().get("special_sessions_pending_times") or []))
+    problems = schedule_citation_problems(_schedule_raw(), set(_calendar().get("special_sessions_pending_times") or []),
+                                          _market_schedule().load(SCHEDULE, CALENDAR).special_problems)
     assert not problems, "\n".join(problems)
 
 
@@ -212,8 +212,8 @@ def test_the_schedule_reader_still_parses_the_file_with_special_sessions():
     assert sched.day_state(dt.date(2026, 10, 23)) == ms.OPEN
 
 
-def test_muhurat_2026_times_are_the_nse_circulars_and_the_day_stays_fail_closed():
-    """NSE/FAOP/76940 and NSE/CMTR/76941 (19 Oct 2026, read 24 Oct 2026). Not served yet: SPECIAL_PENDING."""
+def test_muhurat_2026_times_are_the_nse_circulars_and_the_day_is_served():
+    """NSE/FAOP/76940 and NSE/CMTR/76941 (19 Oct 2026, read 24 Oct 2026). Served since T-1613: OPEN."""
     muhurat = {s["id"]: s for s in _schedule_raw()["special_sessions"]}["NSE-MUHURAT-2026"]
     seg = muhurat["segments"]
     assert muhurat["date"] == "2026-11-08"
@@ -225,9 +225,10 @@ def test_muhurat_2026_times_are_the_nse_circulars_and_the_day_stays_fail_closed(
     assert seg["CM_CAS"]["auction_phases"]["limit_only_random_close"] == ["15:25", "15:30"]
     assert seg["CM_CAS"]["postclose"] == ["15:50", "16:00"]
     assert seg["CM_NONCAS"]["continuous"] == ["14:20", "15:30"]
-    assert "2026-11-08" in _calendar()["special_sessions_pending_times"]
+    assert muhurat["session_span"] == ["14:05", "15:50"]
+    assert "2026-11-08" not in _calendar()["special_sessions_pending_times"]
     ms = _market_schedule()
-    assert ms.load(SCHEDULE, CALENDAR).day_state(dt.date(2026, 11, 8)) == ms.SPECIAL_PENDING
+    assert ms.load(SCHEDULE, CALENDAR).day_state(dt.date(2026, 11, 8)) == ms.OPEN
 
 
 def test_15_jan_2026_holiday_is_cited():
@@ -248,16 +249,15 @@ def test_the_calendar_and_schedule_checkers_catch_bad_citations():
     assert any("evidence missing" in p for p in calendar_citation_problems({"sources": [good["url"]],
                                                                            "verified_on": "2026-10-24"}))
     raw = {"eras": [{"id": "E", "sources": [], "verified_on": "2999-01-01"}],
-           "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24", "served": True,
+           "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24",
                                  "evidence": [{"url": "https://blog.example/x", "title": "", "retrieved": "x"}]}]}
-    problems = schedule_citation_problems(raw, set())
+    problems = schedule_citation_problems(raw, {"2999-11-08"}, {"2999-11-08": "session_span does not match"})
     for needle in ("sources missing", "verified_on '2999-01-01'", "not an https primary source", "title missing",
-                   "served must be false", "must stay in the calendar"):
+                   "not served by market_schedule (session_span", "remove it from the calendar"):
         assert any(needle in p for p in problems), needle
     ok = {"eras": [{"id": "E", "sources": [good["url"]], "verified_on": "2026-10-24"}],
-          "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24", "served": False,
-                                "evidence": [good]}]}
-    assert schedule_citation_problems(ok, {"2999-11-08"}) == []
+          "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24", "evidence": [good]}]}
+    assert schedule_citation_problems(ok, set(), {}) == []
 
 
 def test_the_checker_catches_an_uncited_or_badly_cited_rule():

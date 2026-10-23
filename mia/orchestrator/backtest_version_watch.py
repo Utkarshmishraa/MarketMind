@@ -42,14 +42,18 @@ def is_blind(verdict: dict) -> bool:
 
 def todays_share(verdicts: Iterable[dict]) -> dict:
     """Pure counts over one session's stored verdicts. N/A verdicts (kinds the gate does not apply to) are left out:
-    they never read the cache."""
+    they never read the cache. ``held_on_older``: blind verdicts the gate held (stored ``routing: HELD_BACKTEST``, set
+    by backtest_gate.holds_for on the save path) that carry the older build's NEGATIVE figure (T-1615: a mismatch
+    held for another reason, e.g. mode enforce holding every non-ELIGIBLE verdict, is not 'held on the older figure')."""
+    from orchestrator.ideas.backtest_gate import older_negative_expectancy
     checked = blind = with_figure = held_older = 0
     for v in verdicts:
         if not isinstance(v, dict) or v.get("verdict") == "N/A":
             continue
         checked += 1
         blind += is_blind(v)
-        held_older += is_blind(v) and v.get("routing") == "HELD_BACKTEST"   # held on the older run's negative figure
+        held_older += (is_blind(v) and v.get("routing") == "HELD_BACKTEST"
+                       and older_negative_expectancy(v) is not None)
         expectancy = v.get("expectancy")
         with_figure += isinstance(expectancy, (int, float)) and not isinstance(expectancy, bool)
     return {"checked": checked, "blind": blind, "with_figure": with_figure, "held_on_older": held_older,

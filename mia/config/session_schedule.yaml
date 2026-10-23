@@ -184,16 +184,19 @@ eras:
         frozen: ["15:15", "15:35"]
         official_close_known_at: "15:35"
         close_method: "INDEX_FROM_CAS_CLOSES"
-# Special sessions (T-1548, 24 Oct 2026): exchange sessions on a day that is otherwise closed (a Sunday), with their
-# own timings from the NSE circular. RECORDED, NOT YET SERVED: mia/market_schedule.py does not read this block, so a
-# listed day is still answered from market_calendar.json (2026-11-08 stays SPECIAL_PENDING there: not a trading day,
-# no new alerts; fail closed). Serving these windows needs one special-session reader for every calendar consumer
-# (follow-up); until then this block is the cited record of the times. Same window rules as the eras: [start, end).
+# Special sessions (T-1548, 24 Oct 2026; served by mia/market_schedule.py since T-1613): exchange sessions on a day
+# that is otherwise closed (a Sunday), with their own timings from the NSE circular. A row is SERVED (the day is a
+# trading day with THESE windows for every consumer) only when it has verified_on, circulars, evidence rows (url, title,
+# retrieved), all four segments, and a session_span equal to its windows (earliest pre-open start .. latest end of
+# continuous trading, closing auction or trade modification; the change-freeze guards hold this span, and the Windows
+# guard reads only this line). A row failing any check keeps its day SPECIAL_PENDING (no new alerts; fail closed).
+# Close facts a row does not state (official close time, close method, option expiry instant) come from the era that
+# covers the date only where the row ends trading at the same time as that era. Same window rules: [start, end).
 special_sessions:
   - id: "NSE-MUHURAT-2026"
     date: "2026-11-08"
     name: "Diwali Muhurat trading"
-    served: false
+    session_span: ["14:05", "15:50"]
     verified_on: "2026-10-24"
     circulars: ["NSE/FAOP/76940", "NSE/CMTR/76941"]
     evidence:
@@ -239,10 +242,15 @@ special_sessions:
           buffer: ["14:17", "14:20"]
         continuous: ["14:20", "15:40"]
         trade_modification_end: "15:50"
+      INDEX:
+        # T-1613: not a circular row of its own. The index is computed from constituent LTPs (NSE/CMTR/73362 sec. 6.5,
+        # cited in the era above): it follows the CM_CAS continuous session 14:20-15:15 and is frozen during the CAS.
+        continuous: ["14:20", "15:15"]
+        frozen: ["15:15", "15:35"]
   - id: "NSE-BUDGET-2026"
     date: "2026-02-01"
     name: "Union Budget live trading session"
-    served: false
+    session_span: ["09:00", "16:15"]
     verified_on: "2026-10-24"
     circulars: ["NSE/FAOP/72352", "NSE/CMTR/72349"]
     evidence:
@@ -252,7 +260,7 @@ special_sessions:
       - url: "https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf"
         title: "NSE/CMTR/72349, 16 Jan 2026: Live Trading Session on February 01, 2026 - Presentation of Union Budget (CM)"
         retrieved: "2026-10-24"
-    notes: "Standard timings of era NSE-PRE-CAS (pre-open 09:00-09:08 with a random close in the last minute, normal market 09:15-15:30, F&O trade modification to 16:15). Past day: replays and session counts still treat it as a weekend until the special-session reader exists."
+    notes: "Standard timings of era NSE-PRE-CAS (pre-open 09:00-09:08 with a random close in the last minute, normal market 09:15-15:30, F&O trade modification to 16:15). Past day: replays and session counts treat it as a session (T-1613)."
     segments:
       CM_CAS:
         preopen: ["09:00", "09:15"]
@@ -264,3 +272,6 @@ special_sessions:
         preopen: ["09:00", "09:08"]
         continuous: ["09:15", "15:30"]
         trade_modification_end: "16:15"
+      INDEX:
+        # T-1613: the index follows its constituents' continuous session (pre-CAS era: 09:15-15:30)
+        continuous: ["09:15", "15:30"]
