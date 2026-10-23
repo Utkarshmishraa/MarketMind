@@ -10,6 +10,7 @@ import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
 import {REGISTER} from './strategy-register-fixture';
 import * as F from '../../market-insight-fixtures.js';
+import STORAGE from '../../fixtures/t1516-storage-view.json';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
@@ -47,6 +48,7 @@ export async function mockSystem(page: Page) {
   await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
   await page.route('**/api/orchestrator/strategy-register*', r => r.fulfill(json(REGISTER)));
+  await page.route('**/api/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
   await page.route('**/api/orchestrator/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
     {key: 'rules.trading_mode', label: 'Trading mode', value: 'SHADOW', group: 'Safety'},
@@ -89,7 +91,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
     await page.route('**/api/orchestrator/replay/alert-check*', r => r.fulfill(json({days: ['2026-10-21'], seconds_per_day: 211, label: 'TEST / HISTORICAL REPLAY'})));
   }})),
-  ...['/system', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?tab=ai']
+  ...['/system', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?view=storage', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   {name: 'Desk (framed)', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
