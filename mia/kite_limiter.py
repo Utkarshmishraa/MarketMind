@@ -172,8 +172,9 @@ def _record(path: Path, granted: float, waited: float) -> None:
 _local_usage: dict[str, list] = {}
 
 
-def _grant_in(path: Path, step: float, now=time.time, sleep=time.sleep) -> float:
+def _grant_in(path: Path, step: float, now=None, sleep=None) -> float:
     import fcntl
+    now, sleep = now or time.time, sleep or time.sleep   # read at call time (T-1541: a default bound at import ignores a patched clock)
     path.parent.mkdir(parents=True, exist_ok=True)
     asked = now()
     with open(path, "a+") as handle:
@@ -200,10 +201,11 @@ def _grant_in(path: Path, step: float, now=time.time, sleep=time.sleep) -> float
     return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
 
 
-def acquire_sync(family: str, now=time.time, sleep=time.sleep) -> float:
+def acquire_sync(family: str, now=None, sleep=None) -> float:
     """Wait for this family's next slot; returns the grant time (T-994: a caller that reads the clock itself after this
     returns can be paused in between under load, so spacing is measured from the returned grant). ``now`` / ``sleep``
     are the clock (as for ``reserve``): tests pass a fixed one (T-1541), live uses the wall clock."""
+    now, sleep = now or time.time, sleep or time.sleep
     step, path = interval(family), _state_file(family)
     try:
         try:
