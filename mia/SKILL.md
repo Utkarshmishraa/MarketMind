@@ -57,7 +57,7 @@ All SQLite connections must use WAL mode + `busy_timeout=30000` (use `wealth_db.
 Server API     :8000   (Claude owns)
 Orchestrator   :8001   (Claude owns)
 Trade Tracker  :8002   (Claude owns)
-web client  :3300 live / :3400 local (container :3000; the only published port, T-1575)
+web client  :4000 live / :3000 local (container :3000; the only published port, T-1575)
 Insight data    :8004  (Claude owns, read-only Kite market data)
 ```
 

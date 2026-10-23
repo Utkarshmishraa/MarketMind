@@ -27,7 +27,7 @@ describe the retired WSL layout and are kept as history until each section is re
 2. `docker ps`: every `marketmind-prod-*` container `(healthy)`; then the read-only smoke (`scripts/mm.ps1 smoke`).
 3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
 4. The morning go/no-go (`scripts/go_no_go.py`, T-1211) runs by itself Mon-Fri 08:30 IST (`deploy/docker/Install-MorningCheck.ps1`):
-   Docker health and every service through 127.0.0.1:3300; a NO-GO shows on the Desk pre-market checklist.
+   Docker health and every service through 127.0.0.1:4000; a NO-GO shows on the Desk pre-market checklist.
 
 ## 2. Everyday checks
 
@@ -65,7 +65,7 @@ after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market ho
 
 ## 6. Services, ports and where data lives
 
-The services, their ports (only the web app publishes one: 127.0.0.1:3300 live, 127.0.0.1:3400 for the local copy)
+The services, their ports (only the web app publishes one: 127.0.0.1:4000 live, 127.0.0.1:3000 for the local copy)
 and every route from the browser to a service: [routes and environments](architecture/routes-and-environments.md).
 Ollama (local AI models) runs on the PC itself, port 11434.
 

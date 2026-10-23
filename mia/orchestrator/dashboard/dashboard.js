@@ -31,7 +31,7 @@ const SERVICES = [
 
 async function updateHealthBar() {
   let health = null;
-  // T-585: under the proxied prefix (the client on :3300 proxies /api/orchestrator/* but not /health: a 404 = every chip red)
+  // T-585: under the proxied prefix (the web app proxies /api/orchestrator/* but not /health: a 404 = every chip red)
   try { health = await safeFetch(`${API_BASE}/api/orchestrator/health`, {}, 8000); } catch { /* explicitly unavailable below */ }
   const container = document.getElementById('health-services');
   container.replaceChildren();

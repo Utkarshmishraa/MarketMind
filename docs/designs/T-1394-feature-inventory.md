@@ -245,7 +245,7 @@ the owner's written "remove".
 | SHELL-16 | Global CRITICAL banner on a held trade (URGENT / STOP NEAR) | under header | Alert box, CRITICAL pinned on top | MERGED (Alert box) |
 | SHELL-17 | Banner Acknowledge / "read-only: acknowledge on the PC" / "Show on the desk" | under header | Alert box Seen / ack | MOVED |
 | SHELL-18 | Live announcer + "Sound blocked" note | under header | Alert box | MOVED |
-| SHELL-19 | Page "?" CardGuide ("Explain this information") + card tooltips | page | per-KPI / card glossary "?" (one glossary, T-1359) + ? menu Help | MOVED |
+| SHELL-19 | Page "?" CardGuide ("Explain this information") + card tooltips | page | per-KPI / card glossary "?" (one glossary, T-1359) + ? menu Help; the page explanation is "About this page" in the right rail foot beside "Checked HH:MM" (T-1576, 24 Oct) | MOVED |
 | SHELL-20 | Learn ON / OFF | footer | header ? menu › Learn mode | MOVED |
 | SHELL-21 | Tour of the status strip | footer | not in the ? menu list | MISSING IN SPEC |
 | SHELL-22 | Help (keyboard dialog toggle) | footer | header ? menu › Help | MOVED |
