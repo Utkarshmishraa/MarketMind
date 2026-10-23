@@ -3340,6 +3340,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346).'
+- id: alerts.held_track_promotion
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alert_review.yaml
+    path: held_track.promotion
+  default:
+    min_regime_sessions: 30
+    min_session_t: 2.0
+  label: Held-idea paper track promotion bars
+  meaning: 'T-1588: every idea the backtest gate held is scored on paper (recorded ask at the trigger, recorded bid at the exit, costs) per family and market type. A held family of one market type is put to the owner for a manual decision only after this many forward sessions of that market type and this session-clustered t, with positive expectancy under doubled slippage and the same sign as the 10-year modelled cell. Nothing is released automatically and no verdict changes.'
+  unit: sessions, t
+  range: 'sessions 10-200, t 1-4'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Owner decision only: ask your developer or assistant to make the change.'
+  note: 'Process bars proposed by the quant review of 24 Oct 2026 (local-data/plugin-reviews/quant-specialist-2026-10-24.md) and accepted as T-1588; not a market rule.'
 - id: ops.batch_recovery
   group: ops
   source:
