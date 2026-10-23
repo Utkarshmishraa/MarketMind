@@ -51,21 +51,17 @@ test('T-1286 System combines platform operations, readiness, jobs, and settings 
     busiest_minute_last_hour: {requests: 12, per_second: pct / 50, percent_of_limit: pct * 2}});
   await page.route('**/api/operations/summary', route => route.fulfill({json: {market_data_requests: {status: 'OK', families: {quote: fam(10), historical: fam(4), other: fam(1)}}}}));
   await page.goto('/system');
-  await expect(page.getByTestId('kite-usage')).toHaveAttribute('data-status', 'OK');
+  // T-1403 P5: System › Health is the one-layout template: KPI strip, the Kite and ban list card, nightly jobs, one card
+  // per service, every setting (drawer); readiness checks are the Checks tab
   const root = page.locator('[data-system-page]');
-  await expect(root).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'Health and readiness'})).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'Platform operations'})).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'Nightly jobs and research scans'})).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'Settings'})).toBeVisible();
-  await expect(root.getByText('Today\'s checks')).toBeVisible();
-  const platform = root.getByRole('group', {name: 'Platform service cards'});
-  await expect(platform.locator('[data-testid^="system-card-"]')).toHaveCount(7);
-  await expect(platform.getByTestId('system-card-market-data')).toHaveAttribute('data-degrading', 'true');
-  await expect(page.getByTestId('board-kite')).toContainText('NEAR LIMIT');
-  const jobs = root.locator('[data-system-section="jobs"]');
-  await expect(jobs, 'nightly jobs stay on the System page').toHaveAttribute('open', '');
+  await expect(root.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible();
+  await expect(root.locator('[data-testid^="system-card-"]')).toHaveCount(7);
+  await expect(root.getByTestId('system-card-market-data')).toHaveAttribute('data-degrading', 'true');
+  await expect(root.locator('[data-kpi="kiteuse"]')).toContainText('Near limit');
+  const jobs = root.locator('[data-card="jobs"]');
   await expect(jobs).toContainText('Backtest results are from 7 Oct 2026');
+  await expect(root.getByRole('button', {name: 'Search every setting'})).toBeVisible();
+  await expect(root.locator('[data-card="kite"] a[href="/system?view=checks"]')).toBeVisible();
   expect(pageErrors, 'System renders without browser errors').toEqual([]);
   await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach(node => node.remove()));
   const bounds = await page.evaluate(() => {
@@ -124,14 +120,15 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
   await page.goto('/ai/news');
-  const root = page.getByRole('heading', {name: 'News'}).locator('xpath=ancestor::main[1]');
+  // T-1403 P7: News › India on the template; the filters sit in the Find stories card, one story per card
+  const root = page.locator('main[data-page="news"]');
   await expect(root).toBeVisible();
   await expect(root.getByLabel('Publication window')).toBeVisible();
-  await expect(root.getByRole('region', {name: 'News feed'})).toBeVisible();
+  await expect(root.getByRole('region', {name: 'News · India: cards'})).toBeVisible();
+  await root.getByLabel('NSE-linked stories').uncheck();
   await expect(root.getByRole('link', {name: 'Market update 1: NIFTY and rate context', exact: true})).toBeVisible();
   const bounds = await page.evaluate(() => {
-    const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.trim() === 'News');   // T-1011: one name per page
-    const root = heading?.closest('main') as HTMLElement;
+    const root = document.querySelector('main[data-page="news"]') as HTMLElement;
     return {documentHeight: document.documentElement.scrollHeight, bottom: root.getBoundingClientRect().bottom,
       scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};
   });
