@@ -17,6 +17,7 @@ from pathlib import Path
 from insight_data.chain import InsightData, market_session, kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST
+from market_observability.incidents import IncidentLog
 
 log = logging.getLogger(__name__)
 SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY").split(",") if s.strip())
@@ -345,6 +346,9 @@ class Recorder:
         # on_event(event, **data) is wired to the service's telemetry; missed holds today's missed minutes.
         self.on_event = None
         self.missed: list[str] = []
+        # T-1467 (live 23 Oct 12:25-12:31 IST: ten 'Snapshot X failed' lines while the Docker host stalled): one WARN
+        # per symbol when its chain starts failing, the repeats counted, one info line when it records again
+        self._incident = IncidentLog(log, "snapshot_failed")
 
     def _missed(self, minute: datetime, reason: str) -> None:
         stamp = minute.isoformat()
@@ -386,9 +390,11 @@ class Recorder:
                     chains.append(second)
                 for item in chains:
                     saved += await asyncio.to_thread(self.store.save_chain, minute, item)
+                self._incident.recovered(symbol)
             except (KiteError, KeyError, sqlite3.Error) as exc:
                 self.last_error = f"{symbol}: {type(exc).__name__}: {exc}"[:200]
-                log.warning("snapshot %s failed: %s", symbol, self.last_error)
+                detail = str(exc).replace('"', "'")[:120]
+                self._incident.failed(symbol, type(exc).__name__, detail=f'"{detail}"', next_try_s=60)
                 failed += 1
         if SYMBOLS and failed == len(SYMBOLS):
             self._missed(minute, "every option chain failed")

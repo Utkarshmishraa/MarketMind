@@ -673,8 +673,9 @@ def test_t1290_websocket_and_insight_both_down_is_still_no_quote(monkeypatch):
 
 def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, caplog):
     import logging
+    from market_observability.incidents import IncidentLog
     monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
-    monkeypatch.setattr(ws_quotes, "_INCIDENTS", liquidity.IncidentLog(ws_quotes._log, "idea_ws_quote_failed"))
+    monkeypatch.setattr(ws_quotes, "_INCIDENTS", IncidentLog(ws_quotes._log, "idea_ws_quote_failed"))
     contracts = {STOCK["tradingsymbol"]: {**STOCK, "instrument_token": 9101}}
     fresh = datetime.now(timezone.utc).isoformat()
     with caplog.at_level(logging.INFO, logger=ws_quotes.__name__):
@@ -684,7 +685,7 @@ def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, capl
         asyncio.run(ws_quotes.fetch(contracts, _ws_timeout))
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-    assert warnings == ["idea_ws_quote_failed error=ReadTimeout (repeats are counted until it recovers)"] * 2
+    assert warnings == ["idea_ws_quote_failed error=ReadTimeout repeats=counted_until_recovered"] * 2
     assert len(infos) == 1 and infos[0].startswith("idea_ws_quote_failed_recovered failures=3 ")
 
 
