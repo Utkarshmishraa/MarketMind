@@ -51,6 +51,68 @@ try {
     $head = Resolve-MmFullSha -Repo (Join-Path $dockerDir '..\..') -Ref 'HEAD'
     Check 'Resolve-MmFullSha: HEAD is a full commit id' ($head -match '^[0-9a-f]{40}$')
     Check 'Resolve-MmFullSha: a made-up ref is empty' ((Resolve-MmFullSha -Repo (Join-Path $dockerDir '..\..') -Ref 'not-a-commit-t1487') -eq '')
+
+    # T-1488: a deploy needs gate (or hotfix) evidence
+    $e = Get-MmDeployEvidence -LocalData $ld -FullSha $sha -Ref 'fee655e6'
+    Check 'fee655e6 without a gate log: refused, names the gate log and mm gate' (-not $e.Allowed -and $e.Message -like '*gate-logs\fee655e6\gate-fee655e6.log*mm gate fee655e6*')
+    $gl = Join-Path $ld 'gate-logs\fee655e6'
+    New-Item -ItemType Directory -Force -Path $gl | Out-Null
+    Set-Content -LiteralPath (Join-Path $gl 'gate-fee655e6.log') -Value @('RELEASE GATE FAILED for fee655e6', 'EXIT=1') -Encoding ascii
+    Check 'a FAILED gate log: refused' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $sha).Allowed)
+    Set-Content -LiteralPath (Join-Path $gl 'gate-fee655e6.log') -Value @('RELEASE GATE PASSED for fee655e6 - safe to push develop and main.', 'EXIT=0') -Encoding ascii
+    $e = Get-MmDeployEvidence -LocalData $ld -FullSha $sha
+    Check 'a PASSED gate log with EXIT=0: allowed as gate' ($e.Allowed -and $e.Lane -eq 'gate' -and $e.Evidence -like '*gate-fee655e6.log')
+    Set-Content -LiteralPath (Join-Path $gl 'gate-fee655e6.log') -Value @('RELEASE GATE PASSED for fee655e6 - safe to push develop and main.', 'EXIT=2') -Encoding ascii
+    Check 'PASSED line but the run exited non-zero: refused' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $sha).Allowed)
+    $gl2 = Join-Path $ld 'gate-logs\bbbbbbbb'
+    New-Item -ItemType Directory -Force -Path $gl2 | Out-Null
+    Set-Content -LiteralPath (Join-Path $gl2 'gate-bbbbbbbb.log') -Value @('RELEASE GATE PASSED for fee655e6', 'EXIT=0') -Encoding ascii
+    Check 'a gate log whose PASSED line names another commit: refused' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $other).Allowed)
+    $tsv = Join-Path $ld 'deploy-smoke\hotfix\log.tsv'
+    Set-Content -LiteralPath $tsv -Value @(
+        "2026-10-23T05:26:58Z`tfee655e6`tdecisions`tffae037f`tREFUSED`t2s`t/mnt/x/none",
+        "2026-10-23T05:30:00Z`tfee655e6`tdecisions`tffae037f`tPASSED`t200s`t$pass") -Encoding ascii
+    $e = Get-MmDeployEvidence -LocalData $ld -FullSha $sha -Service 'decisions'
+    Check 'one service with a passed hotfix check: allowed as hotfix-checked' ($e.Allowed -and $e.Lane -eq 'hotfix-checked' -and $e.Evidence -eq $pass)
+    Check 'a passed hotfix check of decisions does not allow web' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $sha -Service 'web').Allowed)
+    Check 'a passed hotfix check does not allow the whole stack' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $sha).Allowed)
+    Check 'an unknown commit: refused' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha '' -Ref 'nope').Allowed)
+
+    # T-1488: the one record, every column on one line
+    Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'decisions' -Outcome 'DEPLOYED, smoke passed' -Folder 'd:/x' -Lane 'hotfix' -Evidence "a`tb"
+    Add-MmDeployRecord -LocalData $ld -Sha 'ffae037f' -Outcome 'ROLLBACK after fee655e6' -Lane 'auto-rollback' -Evidence 'good: last-good.txt'
+    $rows = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))
+    $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"
+    Check 'deploy-log.tsv: 7 columns with lane and evidence' ($rows.Count -eq 2 -and $c0.Count -eq 7 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b')
+    Check 'deploy-log.tsv: no service means all' ($c1[2] -eq 'all' -and $c1[5] -eq 'auto-rollback')
+
+    # T-1488: scripts\mm.ps1 deploy/rollback, with MM_EVIDENCE_ONLY_ROOT (it stops after the evidence check: nothing deploys)
+    $mm = Join-Path $dockerDir '..\..\scripts\mm.ps1'
+    $mmLd = Join-Path $ld 'mm'
+    New-Item -ItemType Directory -Force -Path (Join-Path $mmLd 'deploy-smoke') | Out-Null
+    $h8 = $head.Substring(0, 8)
+    function Mm([string[]]$a) {
+        $env:MM_EVIDENCE_ONLY_ROOT = $mmLd
+        try { $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $mm @a 2>&1 | Out-String); return @{ Code = $LASTEXITCODE; Out = $out } }
+        finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT -ErrorAction SilentlyContinue }
+    }
+    $r = Mm @('deploy', $head)
+    Check 'mm deploy HEAD without a gate log: exit 2, refused' ($r.Code -eq 2 -and $r.Out -like "*refused: $h8 has no passed gate*")
+    $r = Mm @('deploy', 'not-a-commit-t1488')
+    Check 'mm deploy of an unknown ref: exit 2' ($r.Code -eq 2 -and $r.Out -like '*not a commit*')
+    $r = Mm @('deploy', $head, '-NoGate')
+    Check 'mm deploy -NoGate without a reason: exit 2' ($r.Code -eq 2 -and $r.Out -like '*-NoGate needs a reason*')
+    $r = Mm @('deploy', $head, 'decisions', '-NoGate', 'weekend: targeted tests passed')
+    Check 'mm deploy -NoGate with a reason: allowed as no-gate' ($r.Code -eq 0 -and $r.Out -like '*evidence OK (no-gate: reason: weekend*')
+    New-Item -ItemType Directory -Force -Path (Join-Path $mmLd "gate-logs\$h8") | Out-Null
+    Set-Content -LiteralPath (Join-Path $mmLd "gate-logs\$h8\gate-$h8.log") -Value @("RELEASE GATE PASSED for $h8 - safe to push develop and main.", 'EXIT=0') -Encoding ascii
+    $r = Mm @('deploy', $head)
+    Check 'mm deploy HEAD with its passed gate log: allowed as gate' ($r.Code -eq 0 -and $r.Out -like '*evidence OK (gate:*')
+    $r = Mm @('rollback', $head, 'decisions')
+    Check 'mm rollback to a commit that never passed a smoke: exit 2' ($r.Code -eq 2 -and $r.Out -like '*not a smoke-passed commit*')
+    Set-Content -LiteralPath (Join-Path $mmLd 'deploy-smoke\good-history.txt') -Value @($h8) -Encoding ascii
+    $r = Mm @('rollback', $head, 'decisions')
+    Check 'mm rollback to a smoke-passed commit: allowed' ($r.Code -eq 0 -and $r.Out -like '*evidence OK (rollback*')
 } finally {
     Remove-Item -LiteralPath $ld -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -13,9 +13,13 @@
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
-                              from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist)
+                              from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist).
+                              T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED (one service: or a passed
+                              hotfix check); [-NoGate '<reason>'] deploys anyway and records why. Every deploy, rollback and
+                              hotfix adds a local-data\deploy-smoke\deploy-log.tsv row with its lane and evidence.
     rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
-                              only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing
+                              only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing.
+                              T-1488: only to a smoke-passed commit (last-good.txt / good-history.txt)
     smoke [sha]               Playwright smoke of the live stack (T-1133): pages read-only + one no-op write probe (T-1275)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
@@ -52,7 +56,24 @@ function MarketHours {
     # scripts/market_hours_guard.py holds inside run-gate.sh and precheck.sh
     return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json') -Start '08:15' -End '15:45').Held
 }
-$lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
+# T-1488: MM_EVIDENCE_ONLY_ROOT (tests only) reads the deploy evidence from that folder and stops right after the
+# evidence check of deploy/rollback, so a test can never start a real deploy
+$localData = if ($env:MM_EVIDENCE_ONLY_ROOT) { $env:MM_EVIDENCE_ONLY_ROOT } else { Join-Path $repo 'local-data' }
+$lastGood = Join-Path $localData 'deploy-smoke\last-good.txt'
+. (Join-Path $repo 'deploy\docker\DeployEvidence.ps1')   # T-1487/T-1488: the evidence rules and the deploy record
+$script:Lane = ''; $script:LaneEvidence = ''
+function TakeOption([string[]]$items, [string]$name) {
+    # '<name> <value>' out of the positional arguments: @{ Found; Value; Rest }
+    $items = @($items | Where-Object { $_ -ne $null })
+    $i = [array]::IndexOf([string[]]$items, $name)
+    if ($i -lt 0) { return @{ Found = $false; Value = ''; Rest = $items } }
+    $value = if ($i + 1 -lt $items.Count) { "$($items[$i + 1])".Trim() } else { '' }
+    return @{ Found = $true; Value = $value; Rest = @(@($items | Select-Object -First $i) + @($items | Select-Object -Skip ($i + 2))) }
+}
+function EvidenceOnly([hashtable]$ev) {
+    if (-not $env:MM_EVIDENCE_ONLY_ROOT) { return }
+    Say "evidence OK ($($ev.Lane): $($ev.Evidence)); MM_EVIDENCE_ONLY_ROOT is set, nothing deployed"; exit 0
+}
 . (Join-Path $repo 'deploy\docker\Environments.ps1')   # T-1575: the one list of environments (prod, dev)
 $ProdEnv = Get-MmEnvironment prod
 $DevEnv = Get-MmEnvironment dev
@@ -62,12 +83,10 @@ function LatestSmoke {
     if (Test-Path -LiteralPath $f) { return ((Get-Content -LiteralPath $f -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/') }
     return ''
 }
-function Record([string]$sha, [string]$service, [string]$outcome, [string]$folder = '') {
-    # T-1459: one append-only row per deploy attempt, so a self-rollback is always explainable afterwards
-    $dir = Split-Path $lastGood
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $svc = if ($service) { $service } else { 'all' }
-    Add-Content -LiteralPath (Join-Path $dir 'deploy-log.tsv') -Value "$(Get-Date -Format o)`t$sha`t$svc`t$outcome`t$folder" -Encoding ascii
+function Record([string]$sha, [string]$service, [string]$outcome, [string]$folder = '', [string]$lane = $script:Lane, [string]$evidence = $script:LaneEvidence) {
+    # T-1459: one append-only row per deploy attempt, so a self-rollback is always explainable afterwards;
+    # T-1488: with the lane and the evidence it was allowed on (DeployEvidence.ps1, the one writer)
+    Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence
 }
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
@@ -169,7 +188,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
     }
     if ($prev -and $prev -ne $sha) {
         Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse
-        $rb = Smoke $prev; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke); return 1
+        $rb = Smoke $prev; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: last-good.txt'; return 1
     }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
@@ -189,11 +208,26 @@ switch ($Command) {
     'smoke' { exit (Smoke ($Rest | Select-Object -First 1)) }
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
     'deploy' {
-        if (-not $Rest) { Say 'usage: deploy <gated sha> [service]'; exit 2 }
-        $svc = $Rest | Select-Object -Skip 1 -First 1
+        # T-1488: only a commit with a passed gate log (or, for one service, a passed hotfix check) is deployed; -NoGate
+        # '<reason>' (owner's off-market rule: targeted tests only) deploys anyway and the record keeps the reason.
+        # Root cause: fee655e6, 8baf7fe5, 70e010b4, 10936704 and 942b5d5f reached live on 23 Oct with no gate log.
+        $opt = TakeOption $Rest '-NoGate'
+        $pos = $opt.Rest
+        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>']"; exit 2 }
+        $svc = $pos | Select-Object -Skip 1 -First 1
         if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
-        if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <service> <sha>'; exit 2 }
-        exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
+        if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
+        $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
+        $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Service $svc -Ref $pos[0]
+        if (-not $ev.Allowed -and $full -and $opt.Found) {
+            $ev = @{ Allowed = $true; Lane = 'no-gate'; Evidence = "reason: $($opt.Value -replace '[\t\r\n]+', ' ')"; Message = '' }
+            Say "WARNING: $($full.Substring(0, 8)) has no passed gate; deploying on -NoGate ($($opt.Value)), recorded in deploy-log.tsv"
+        }
+        if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
+        EvidenceOnly $ev
+        if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <sha> <service>'; exit 2 }
+        $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
+        exit (DeployWithSmoke $pos[0] $svc)
     }
     'rollback' {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
@@ -207,7 +241,15 @@ switch ($Command) {
             if ($service) { $a += @('-Service', $service) }
             & powershell.exe @a 2>&1 | ForEach-Object { Say "$_" }; exit $LASTEXITCODE
         }
+        # T-1488: a rollback goes only to a commit whose live smoke passed (last-good.txt or good-history.txt); any other
+        # commit is a deploy and needs its gate (mm deploy)
+        $full = Resolve-MmFullSha -Repo $repo -Ref $sha
+        if (-not $full -or -not (Test-MmGoodSha -LocalData $localData -FullSha $full)) {
+            Say "refused: $sha is not a smoke-passed commit (local-data\deploy-smoke\good-history.txt); deploy a gated commit with: deploy <sha>"; exit 2
+        }
+        EvidenceOnly @{ Lane = 'rollback'; Evidence = 'good-history' }
         if (-not $service -and (MarketHours)) { Say 'refused: a full rollback waits until 15:45 IST on trading days; roll back one service: rollback <sha> <service>'; exit 2 }
+        $script:Lane = 'rollback'; $script:LaneEvidence = 'good-history'
         exit (DeployWithSmoke $sha $service '' -Reuse)
     }
     'hotfix' {
@@ -225,6 +267,7 @@ switch ($Command) {
             $line = Get-Content -LiteralPath (Join-Path $evidence 'plan.txt') | Where-Object { $_ -like "PAGES`t*" } | Select-Object -First 1
             if ($line) { $pages = (($line -split "`t", 2)[1].Trim() -split ' ' | Where-Object { $_ }) -join ',' }
         }
+        $script:Lane = 'hotfix'; $script:LaneEvidence = $evidence   # T-1488: the record names the check that allowed it
         $rc = DeployWithSmoke $sha $service $pages -HotfixEvidence $evidence
         if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+smoke exit $rc at $(Get-Date -Format o) pages=$(if ($pages) { $pages } else { 'all' })" -Encoding ascii }
         Say "REMINDER: reduced gate only. After 15:45 IST run the FULL gate on $sha (mm gate) before it reaches main."

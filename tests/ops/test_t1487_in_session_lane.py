@@ -48,9 +48,10 @@ def test_mm_hotfix_passes_its_evidence_and_the_rule_reads_the_passed_line():
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Windows PowerShell test")
-@pytest.mark.parametrize("script", ["Test-RunDockerCaptureHold.ps1", "Test-DeployEvidence.ps1"])
-def test_powershell_behaviour(script):
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DOCKER / "tests" / script)],
+def test_powershell_behaviour():
+    # the lane rule's own cases (hotfix evidence, rollback, reason) are in Test-DeployEvidence.ps1 (test_t1488_*)
+    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                          str(DOCKER / "tests" / "Test-RunDockerCaptureHold.ps1")],
                          capture_output=True, text=True, timeout=300)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "FAIL" not in out.stdout, out.stdout

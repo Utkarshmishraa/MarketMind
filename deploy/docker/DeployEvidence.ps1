@@ -35,6 +35,19 @@ function Test-MmShaPrefix([string]$Short, [string]$FullSha) {
     return ($s -match '^[0-9a-f]{7,40}$') -and $FullSha.StartsWith($s)
 }
 
+function Get-MmGateEvidence {
+    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 runs: an older pass needs a new gate)
+    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha)
+    $sha8 = $FullSha.Substring(0, 8)
+    $log = Join-Path $LocalData "gate-logs\$sha8\gate-$sha8.log"
+    if (-not (Test-Path -LiteralPath $log)) { return '' }
+    $lines = @(Get-Content -LiteralPath $log | ForEach-Object { "$_".TrimEnd() })
+    $passed = @($lines | Where-Object { $_ -match '^RELEASE GATE PASSED for ([0-9a-f]{7,40})\b' -and (Test-MmShaPrefix $Matches[1] $FullSha) })
+    $exit0 = @($lines | Where-Object { $_.Trim() -eq 'EXIT=0' })
+    if ($passed -and $exit0) { return $log }
+    return ''
+}
+
 function ConvertTo-MmWindowsPath([string]$Path) { return ("$Path".Trim() -replace '^/mnt/([a-z])/', '$1:/') }
 
 function Test-MmHotfixFolder {
@@ -45,6 +58,20 @@ function Test-MmHotfixFolder {
     if (-not (Test-Path -LiteralPath $log)) { return $false }
     $want = "HOTFIX CHECK PASSED for $($FullSha.Substring(0, 8)) ($Service)"
     return [bool](@(Get-Content -LiteralPath $log | Where-Object { $_.StartsWith($want) }).Count)
+}
+
+function Get-MmHotfixEvidence {
+    # the newest hotfix evidence folder that PASSED for this SHA and service (from hotfix\log.tsv), or ''
+    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha, [Parameter(Mandatory)] [string]$Service)
+    $tsv = Join-Path $LocalData 'deploy-smoke\hotfix\log.tsv'
+    if (-not (Test-Path -LiteralPath $tsv)) { return '' }
+    $lines = @(Get-Content -LiteralPath $tsv)
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {   # newest row first
+        $r = "$($lines[$i])" -split "`t"
+        if ($r.Count -lt 7 -or $r[4] -ne 'PASSED' -or $r[2] -ne $Service -or -not (Test-MmShaPrefix $r[1] $FullSha)) { continue }
+        if (Test-MmHotfixFolder -Folder $r[6] -FullSha $FullSha -Service $Service) { return (ConvertTo-MmWindowsPath $r[6]) }
+    }
+    return ''
 }
 
 function Test-MmGoodSha {
@@ -82,3 +109,28 @@ function Get-MmInSessionDecision {
     return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($Service[0]) refused ${When}: $why. Use $lane, or wait for 15:45 IST" }
 }
 
+function Get-MmDeployEvidence {
+    # T-1488: may scripts/mm.ps1 deploy this commit? Gate log, or for one service a passed hotfix check. Returns
+    # @{ Allowed; Lane; Evidence; Message }.
+    param([Parameter(Mandatory)] [string]$LocalData, [string]$FullSha = '', [string]$Service = '', [string]$Ref = '')
+    if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: '$Ref' is not a commit of this repository" } }
+    $gate = Get-MmGateEvidence -LocalData $LocalData -FullSha $FullSha
+    if ($gate) { return @{ Allowed = $true; Lane = 'gate'; Evidence = $gate; Message = '' } }
+    if ($Service) {
+        $hot = Get-MmHotfixEvidence -LocalData $LocalData -FullSha $FullSha -Service $Service
+        if ($hot) { return @{ Allowed = $true; Lane = 'hotfix-checked'; Evidence = $hot; Message = '' } }
+    }
+    $sha8 = $FullSha.Substring(0, 8)
+    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: $sha8 has no passed gate (local-data\gate-logs\$sha8\gate-$sha8.log) $(if ($Service) { "and no passed hotfix check for $Service " })- run: mm gate $sha8 (or mm hotfix $sha8 <service>), or deploy with -NoGate '<reason>'" }
+}
+
+function Add-MmDeployRecord {
+    # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path
+    param([Parameter(Mandatory)] [string]$LocalData, [string]$Sha = '', [string]$Services = '', [string]$Outcome = '',
+        [string]$Folder = '', [string]$Lane = '', [string]$Evidence = '')
+    $dir = Join-Path $LocalData 'deploy-smoke'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $svc = if ($Services) { $Services } else { 'all' }
+    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
+    Add-Content -LiteralPath (Join-Path $dir 'deploy-log.tsv') -Value ($cells -join "`t") -Encoding ascii
+}
