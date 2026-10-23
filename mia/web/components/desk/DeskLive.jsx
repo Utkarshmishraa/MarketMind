@@ -6,5 +6,5 @@ import {createContext, useContext} from 'react';
 
 const DeskLiveContext = createContext(null);
 export const DeskLiveProvider = DeskLiveContext.Provider;
-/** {desk, reads, src, now, select(rowKey)} of the Desk on this page (null outside the React Desk). */
+/** {desk, reads, src, now, select(rowKey), readOnly, setTest(on)} of the Desk on this page (null outside the React Desk). */
 export const useDeskLive = () => useContext(DeskLiveContext);

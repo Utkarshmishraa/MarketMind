@@ -1,78 +1,102 @@
-.page { height:100%; min-height:0; display:flex; flex-direction:column; gap:10px; color:var(--text); font-size:14px; overflow:hidden; }
-.header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex:none; }
-.header h1 { font-size:22px; margin:0 0 4px; }
-.header h2 { font-size:17px; margin:0; }
-.header p,.page small { color:var(--muted); margin:0; line-height:1.5; }
-.headerActions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
-.tag { font-size:12px; color:var(--muted); }
-.toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-.toolbar label { display:flex; gap:7px; align-items:center; }
-.toolbar input { flex:1; min-width:160px; }
+/* T-1612 (owner 24 Oct 2026): the Development page as "what it means for you". Cards stand in vertical columns (R-108,
+   CSS multi-columns, never full-width rows); a card grows with its content and never scrolls inside ("Show n more"
+   folds long lists); on a laptop the view area is the one scroll owner under the tabs, on the phone the page scrolls as
+   one document (T-1171). Colours only from tokens; meaning never by colour alone (every state has a word). */
+.page { height:100%; min-height:0; display:flex; flex-direction:column; gap:8px; color:var(--text); font-size:14px; overflow:hidden; }
+.header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex:none; }
+.header h2 { font-size:17px; margin:0; line-height:1.35; }
 .page input,.page select,.page button { background:var(--surface-soft); color:var(--text); border:1px solid var(--border-strong); border-radius:7px; padding:7px 9px; font:inherit; }
 .page button { cursor:pointer; }
-.page button:disabled { opacity:.6; cursor:wait; }
-.page button:hover,.page button[aria-pressed=true] { border-color:var(--accent); }
-.page :is(button,input,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.filterSummary { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; color:var(--muted); font-size:12px; }
-.stages { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; flex:none; }
-.stages button { display:flex; justify-content:space-between; gap:6px; text-align:left; font-size:12px; align-items:center; }
-.stages button[aria-pressed=true] { color:var(--text); background:var(--surface); }
-.stages b { font-variant-numeric:tabular-nums; }
-.boardScroll { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding-bottom:4px; }
-.board { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:10px; align-items:start; }
-.column { min-width:0; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px; }
-.column h2 { font-size:13px; display:flex; justify-content:space-between; gap:8px; margin:0 0 12px; }
-.column h2 span { color:var(--muted); font-variant-numeric:tabular-nums; }
-.column[data-stage="BLOCKED"] { border-top:2px solid var(--crit); }
-.column[data-stage="READY TO DEPLOY"] { border-top:2px solid var(--ok); }   /* T-1070: ready = good (ok green) */
-.column[data-stage="IN PROGRESS"] { border-top:2px solid var(--up); }
-.ticket { width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:7px; text-align:left; margin-bottom:8px; line-height:1.4; overflow-wrap:anywhere; }
-.ticket:last-child { margin-bottom:0; }
-.ticket strong { font-size:13px; font-weight:600; }
-.ticket small { font-size:12px; }
-.ticketMeta { font-size:12px; color:var(--muted); }
-.ticketStatus { font-size:12px; color:var(--muted); white-space:normal; text-align:left; }
-.moreTickets { margin-top:4px; font-size:13px; }
-.moreTickets summary { cursor:pointer; padding:5px 2px; color:var(--accent); }
-.empty { color:var(--muted); font-size:13px; line-height:1.6; }
+.page button:hover { border-color:var(--accent); }
+.page :is(button,input,select,summary,a):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+.views { display:flex; gap:6px; flex-wrap:wrap; flex:none; }
+.views button { display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:6px 12px; }
+.views button[aria-selected=true] { border-color:var(--accent); background:var(--surface); font-weight:650; box-shadow:inset 0 -2px 0 var(--accent); }
+.badge { font-size:12px; min-width:20px; padding:0 6px; border-radius:10px; border:1px solid var(--warning); color:var(--warning); font-variant-numeric:tabular-nums; }
+
+.scroll { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:2px 2px 8px; display:flex; flex-direction:column; gap:10px; }
+
+/* the flow: Idea -> Building -> Built -> Live-checked */
+.flow { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; flex:none; }
+.flow li { position:relative; min-width:0; }
+.flow li:not(:last-child)::after { content:'→'; position:absolute; right:-6px; top:50%; transform:translate(50%,-50%); color:var(--muted); font-size:13px; z-index:1; }
+.flow button { width:100%; height:100%; align-content:start; display:grid; grid-template-columns:1fr auto; grid-template-areas:"label count" "meta count" "stuck count"; align-items:center; gap:0 8px; text-align:left; background:var(--surface); padding:8px 12px; }
+.flowLabel { grid-area:label; font-size:13px; font-weight:650; }
+.flowCount { grid-area:count; font-size:22px; font-variant-numeric:tabular-nums; }
+.flowMeta { grid-area:meta; font-size:12px; color:var(--muted); }
+.flow .stuck { grid-area:stuck; justify-self:start; margin-top:3px; }
+
+.scroll > * { flex:none; }
+/* the four "for you" panels: one vertical column each (4 on a laptop, fewer as the screen narrows) */
+.panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:10px; align-items:start; }
+.panels > .panel { margin:0; }
+/* goal cards pack into vertical columns */
+.columns { column-width:300px; column-gap:10px; }
+.panel { break-inside:avoid; display:inline-block; width:100%; margin:0 0 10px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px; min-width:0; overflow-wrap:anywhere; }
+.panel[data-tone=act] { border-top:3px solid var(--warning); }
+.panel[data-tone=ok] { border-top:3px solid var(--success); }
+.panel[data-tone=info] { border-top:3px solid var(--accent); }
+.panelHead { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.panelHead h2 { font-size:15px; margin:0; }
+.count { font-size:15px; font-weight:650; font-variant-numeric:tabular-nums; color:var(--muted); }
+.meaning { margin:4px 0 8px; font-size:12px; line-height:1.5; color:var(--muted); }
+.goalFlow { margin:0 0 8px; font-size:12px; color:var(--text); font-variant-numeric:tabular-nums; }
+
+.group { margin-top:8px; }
+.group h3 { font-size:13px; margin:0 0 4px; display:flex; gap:6px; align-items:baseline; }
+.group h3 span { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+
+.items,.rows { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+.item { display:flex; flex-direction:column; gap:4px; padding:7px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface-soft); min-width:0; }
+.item[data-stuck] { border-left:3px solid var(--danger); }
+.page .itemTitle { all:unset; cursor:pointer; font-size:13px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+.page .itemTitle:hover { text-decoration:underline; }
+.page .itemTitle:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
+.itemFoot { display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
+.tags { display:inline-flex; gap:4px; flex-wrap:wrap; }
+.tag { font-size:12px; color:var(--muted); border:1px solid var(--border); border-radius:10px; padding:0 7px; }
+.stuck { font-size:12px; font-weight:650; color:var(--danger); border:1px solid var(--danger); border-radius:10px; padding:0 7px; }
+.idLink { font-size:12px; color:var(--muted); text-decoration:underline; text-underline-offset:2px; }
+.kind { font-size:12px; color:var(--muted); }
+.kind[data-kind=Decision] { color:var(--warning); font-weight:650; }
+.recommend { font-size:12px; line-height:1.5; }
+.more { margin-top:6px; font-size:13px; }
+.more > summary { cursor:pointer; padding:4px 2px; color:var(--accent); }
+.more[open] > summary { margin-bottom:6px; }
+
+.listView { display:flex; flex-direction:column; gap:6px; }
+.toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.toolbar label { display:flex; gap:6px; align-items:center; font-size:13px; }
+.toolbar input { flex:1 1 220px; min-width:160px; }
+.rows { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); align-items:start; }
+
+.empty { color:var(--muted); font-size:13px; line-height:1.6; margin:4px 0; }
 .footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; font-size:12px; color:var(--muted); flex:none; line-height:1.5; }
 .error { padding:8px; margin:0; border:1px solid var(--danger); border-radius:7px; color:var(--danger); font-size:13px; line-height:1.5; }
-.references { margin-top:12px; font-size:13px; }
-.references summary { cursor:pointer; padding:8px 0; }
-.reference { display:block; width:100%; margin-top:6px; text-align:left; overflow-wrap:anywhere; }
-.backdrop { position:fixed; inset:0; background:#000b; display:grid; place-items:center; padding:20px; z-index:1000; }
-.dialog { width:min(640px,100%); max-height:85dvh; overflow:auto; background:var(--surface); padding:20px; border:1px solid var(--border-strong); border-radius:12px; overflow-wrap:anywhere; }
+
+.backdrop { position:fixed; inset:0; background:color-mix(in srgb, var(--page-bg) 80%, transparent); display:grid; place-items:center; padding:20px; z-index:1000; }
+.dialog { width:min(680px,100%); max-height:85dvh; overflow:auto; background:var(--surface); padding:20px; border:1px solid var(--border-strong); border-radius:12px; overflow-wrap:anywhere; }
 .dialog dt { color:var(--muted); margin-top:12px; font-size:13px; }
 .dialog dd { margin:4px 0; line-height:1.5; white-space:pre-line; }
-/* T-600 (user 9 Oct ~18:10: "the development board is getting the bottom cut and showing a scroll bar instead"):
-   on wide screens the columns sit in one row and EACH column scrolls on its own inside the full-height board, instead of
-   one shared scroll box that cut every column at the bottom. Narrow screens keep the stacked, page-scroll layout. */
-@media(min-width:1200px) {
-  .boardScroll { overflow:hidden; display:flex; }
-  .board { flex:1; min-height:0; height:100%; grid-template-columns:repeat(auto-fit,minmax(0,1fr)); grid-auto-flow:column; align-items:stretch; }
-  .column { min-height:0; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; padding-top:0; }
-  .column h2 { position:sticky; top:0; z-index:1; background:var(--surface); padding-top:10px; margin-bottom:8px; }
-}
-@media(max-width:1100px) { .stages { grid-template-columns:repeat(4,minmax(0,1fr)); } }
-@media(max-width:700px) {
-  .page { gap:8px; }
-  .header { align-items:flex-start; flex-wrap:wrap; gap:6px; }
-  .header h1 { font-size:19px; }
-  .headerActions { justify-content:flex-start; }
-  .toolbar { gap:6px; }
-  .toolbar label { flex:1; }
-  .toolbar select { min-width:0; flex:1; }
-  .toolbar input { width:100%; flex-basis:100%; }
-  .filterSummary { font-size:12px; gap:2px; }
-  .stages { gap:4px; }
-  .stages button { font-size:12px; padding:7px 5px; min-height:36px; }
-  .board { grid-template-columns:1fr; }
+
+/* Owner 21 Oct 2026: the target architecture links, now in the Architecture view */
+.architectureView { display:flex; flex-direction:column; gap:10px; }
+.architecture { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:13px; }
+.architecture > b { font-weight:650; }
+.architecture a { white-space:nowrap; color:var(--text); text-decoration:underline; text-underline-offset:2px; }
+.architecture details { display:inline-flex; gap:4px 10px; flex-wrap:wrap; }
+.architecture details[open] { display:flex; flex-basis:100%; }
+.architecture summary { cursor:pointer; }
+
+/* phone (the shell's phone width, T-1171): one document scroll, the flow in two rows, one column of cards */
+@media (max-width:779px) {
+  .page { height:auto; overflow:visible; }
+  .scroll { overflow:visible; flex:none; }
+  .flow { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .flow li:nth-child(2)::after { content:none; }
+  .columns { column-width:auto; column-count:1; }
+  .toolbar label { flex:1 1 45%; }
+  .toolbar select { flex:1; min-width:0; }
   .dialog { padding:16px; }
 }
-/* Owner 21 Oct 2026: the target architecture, one line of links above the board */
-.architecture { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
-.architecture > b { font-weight: 650; }
-.architecture a { white-space: nowrap; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.architecture details { display: inline-flex; gap: 4px 10px; flex-wrap: wrap; }
-.architecture details[open] { display: flex; flex-basis: 100%; }
-.architecture summary { cursor: pointer; }

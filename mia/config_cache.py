@@ -11,9 +11,10 @@ PyYAML is imported on first use (some report paths run without it and never call
 from __future__ import annotations
 
 import copy
+import os
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _PARSED: dict[tuple[str, bool], tuple[str | bytes, Any]] = {}   # (key, content is bytes) -> (content, parsed)
 _LOCK = threading.Lock()
@@ -38,6 +39,39 @@ def load_yaml(path: Path | str) -> Any:
     return parse_yaml(source.read_text(encoding="utf-8"), str(source))
 
 
+_BY_STAT: dict[Any, tuple[tuple, Any]] = {}   # key -> (stat of every input file, value)
+_BY_STAT_MAX = 32
+
+
+def _stats(paths) -> tuple:
+    out = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            out.append((st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def memo_by_stat(key, paths, compute: Callable[[], Any]) -> Any:
+    """``compute()`` once per (size, mtime_ns) of every file in ``paths`` (a missing file counts as its own state), for an
+    IMMUTABLE result derived only from those files (a hash, a version string). The stat is taken before computing, so an
+    edit during a compute is seen on the next call; any edit to any input recomputes."""
+    stamp = _stats(paths)
+    with _LOCK:
+        hit = _BY_STAT.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    value = compute()
+    with _LOCK:
+        if key not in _BY_STAT and len(_BY_STAT) >= _BY_STAT_MAX:
+            _BY_STAT.pop(next(iter(_BY_STAT)))   # oldest key (tests that patch the compute make new keys)
+        _BY_STAT[key] = (stamp, value)
+    return value
+
+
 def clear() -> None:
     with _LOCK:
         _PARSED.clear()
+        _BY_STAT.clear()

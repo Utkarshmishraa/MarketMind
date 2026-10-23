@@ -44,6 +44,7 @@ from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
+from worker_supervisor import report_process
 
 _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
@@ -86,10 +87,17 @@ def _base() -> str:
     return require_loopback(os.getenv("INSIGHT_DATA_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
 
 
+# T-1557 (23 Oct: ~3,560 of this module's Kite quote reads reached market-data untagged, caller "unknown"): every
+# market-data request of this module (option-quotes batch, option chain, /health) names its caller, so the System
+# "Kite API use" table counts them exactly. Header and tag rule: insight_data.kite CALLER_HEADER / caller_tag (T-1313).
+CALLER_HEADERS = {"X-MarketMind-Caller": "orchestrator-liquidity"}
+
+
 def _client(timeout: float):
-    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop)."""
+    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop).
+    T-1557: tagged with this module's caller (CALLER_HEADERS)."""
     from orchestrator.loopback_url import service_client
-    return service_client(timeout)
+    return service_client(timeout, headers=CALLER_HEADERS)
 
 
 async def _get_json(factory, timeout: float, url: str, lenient: bool = False,
@@ -481,15 +489,29 @@ async def _prefetch(symbols: list[str], client_factory) -> dict:
     return got
 
 
+# T-1002 (live check failed 22 Oct 06:12-06:45 IST: 'idea_quote_batch_failed ... error HTTP' 32 times in a row while
+# Kite was logged out, and no worker_failing incident): the option-quotes batch is a loop of its own (every waiting
+# read, Desk build and background refresh sends it, at most one per backoff), so each batch outcome is reported to the
+# Orchestrator's supervisor under this name. WORKER_INCIDENT_AFTER failures in a row (or WORKER_INCIDENT_AFTER_SECONDS
+# of failing) record one worker_failing incident (System / Operations), the first 200 answer records worker_recovered.
+QUOTE_LOOP = "ideas_quote_batch"
+
+
+class QuoteBatchFailed(RuntimeError):
+    """An option-quotes answer that is not a readable 200 (its HTTP status and detail are the message)."""
+
+
 async def _load_batch(symbols: list[str], client_factory) -> dict:
     """The one HTTP request; stores every answer in the TTL cache (quotes, invalid and Kite-missing contracts alike)
     and returns them ({} after a failure; pending contracts are not answers)."""
     timeout = min(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), 3.0)
 
-    def fail(reason: str) -> None:
+    def fail(reason: str, error: BaseException) -> None:
         backoff = _env_float("IDEAS_QUOTE_BACKOFF_SECONDS", 30.0)
         _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = clk.monotonic() + backoff, reason
-        _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff)
+        _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff,
+                     extra={"error_class": type(error).__name__})
+        report_process(QUOTE_LOOP, error)   # T-1002: a failure streak raises ONE supervisor incident
     try:
         # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
         # "Kite returned no quote", blocking the whole Desk.
@@ -497,13 +519,15 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
         status, body = await _get_json(client_factory or _client, timeout,
                                        f"{_base()}/api/market/option-quotes?ts={ts}", lenient=True)
     except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
-        fail(f"Insight not reachable ({type(exc).__name__})")
+        fail(f"Insight not reachable ({type(exc).__name__})", exc)
         return {}
     if status != 200 or not isinstance(body, dict):
         detail = body.get("detail") if isinstance(body, dict) else None
-        fail(f"HTTP {status}" + (f" ({detail})" if detail else ""))
+        reason = f"HTTP {status}" + (f" ({detail})" if detail else "")
+        fail(reason, QuoteBatchFailed(reason))
         return {}
     _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = 0.0, None
+    report_process(QUOTE_LOOP)   # T-1002: the first good batch clears the incident (worker_recovered)
     quotes = body.get("quotes") if isinstance(body.get("quotes"), dict) else {}
     invalid = {i.get("tradingsymbol"): i.get("reason") for i in body.get("invalid") or [] if isinstance(i, dict)}
     pending = {s for s in body.get("pending") or [] if isinstance(s, str)}

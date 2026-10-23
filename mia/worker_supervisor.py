@@ -27,6 +27,11 @@ the first good pass afterwards records `worker_recovered` (the Batch / Operation
 A single failed pass raises nothing. `supervisor_started` is recorded at the first spawn so the page can drop an
 incident left open by an earlier process (its streak state did not survive the restart).
 
+T-1002 (live check failed 22 Oct: 32 failed idea quote batches in a row, no incident): a shared module that is not
+itself a spawned worker (the liquidity quote batch, `orchestrator/ideas/liquidity.py`, called from many readers) reports
+through `report_process(name, error)`: the process's supervisor (the one that announced itself last, cleared again by
+its `stop()`); nothing happens when none is running (a script, a unit test).
+
 P4 (23 Oct 13:27-14:06: the ideas worker beat on while every fast pass failed): a loop can register a DEGRADED check
 (`add_degraded_check(name, fn)`, fn() -> None when fine, else a dict with `reason`). Degraded is not dead: readiness
 stays as it was (liveness), and `degraded()` / `readiness()["degraded"]` name the checks that say so. A check that
@@ -155,9 +160,15 @@ class Supervisor:
     def announce(self) -> None:
         """T-1002: record `supervisor_started` once per supervisor (at the first spawn, or by a loop that only uses
         `report`): an incident left open by the previous process of this service is no longer current."""
+        self.install()
         if not self._announced:
             self._announced = True
             self._record("supervisor_started", {"level": "INFO", "started_at": _iso()})
+
+    def install(self) -> None:
+        """T-1002: make this the process's supervisor for `report_process` (a shared module's loop)."""
+        global _PROCESS
+        _PROCESS = self
 
     def beat(self, name: str) -> None:
         """Heartbeat from inside a worker that declared `max_silence`."""
@@ -337,7 +348,10 @@ class Supervisor:
         return not bad, bad
 
     async def stop(self, timeout: float = 2.0) -> set:
+        global _PROCESS
         self._stopping = True
+        if _PROCESS is self:
+            _PROCESS = None
         return await stop_tasks([w.task for w in self.workers.values() if w.task], timeout=timeout)
 
 
@@ -351,3 +365,14 @@ async def stop_tasks(tasks, timeout: float = 2.0) -> set:
         return set()
     _, pending = await asyncio.wait(tasks, timeout=timeout)
     return pending
+
+
+_PROCESS: Supervisor | None = None   # T-1002: the running service's supervisor (install / announce; stop clears it)
+
+
+def report_process(name: str, error: BaseException | None = None) -> None:
+    """T-1002: `Supervisor.report` on the process's supervisor, for a shared module's loop; a no-op when none runs.
+    Never raises."""
+    supervisor = _PROCESS
+    if supervisor is not None:
+        supervisor.report(name, error)
