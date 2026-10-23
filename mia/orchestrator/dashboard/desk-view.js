@@ -77,9 +77,11 @@
     }
     if(key==='Backtest'){const b=btSentence(raw);if(b)return b;}
     if(key==='Backtest gate'&&(m=/^([A-Z/]+) · (.*?) · mode ([a-z_?]+)(.*)$/.exec(raw))){
-      return `${verdictWord(m[1])}: ${m[2]}${/not approvable/.test(m[4])?'; cannot be approved':''}${m[3]!=='?'?`; gate ${MODE_WORDS[m[3]]||m[3]}`:''}`;
+      // T-1578: a held card says what approving it needs ("approve needs a written reason" or "not approvable")
+      const held=/HELD: not approvable/.test(m[4])?'; cannot be approved':/HELD: approve needs a written reason/.test(m[4])?'; approve needs a written reason':'';
+      return `${verdictWord(m[1])}: ${m[2]}${held}${m[3]!=='?'?`; gate ${MODE_WORDS[m[3]]||m[3]}`:''}`;
     }
-    if(key==='Backtest gate'&&(m=/^HELD · (.*?) · HELD: not approvable/.exec(raw)))return `Held back: ${m[1]}; cannot be approved`;
+    if(key==='Backtest gate'&&(m=/^HELD · (.*?) · HELD: (not approvable|approve needs a written reason)/.exec(raw)))return `Held back: ${m[1]}; ${m[2]==='not approvable'?'cannot be approved':'approve needs a written reason'}`;
     if(key==='Quote'&&(m=/^([A-Z]+) · bid ([\d,.—]+) \/ ask ([\d,.—]+)(?: · as of (.+))?$/.exec(raw)))return `${verdictWord(m[1])}: bid ${m[2]}, ask ${m[3]}${m[4]?` at ${m[4]}`:''}`;
     if(key==='Premium now'){
       const lim=/chase limit ([\d.]+)%/.exec(raw),noLim=/chase limit not in this payload/.test(raw);
@@ -315,5 +317,79 @@
     for(let m=re.exec(t);m;m=re.exec(t)){const head=t.slice(0,m.index).trim();if(wordCount(head)<=max)best=head;else break;}
     return best||short(t,max);
   }
-  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut});
+  // T-1574 (the Desk moves into the web app): the case card's header as data, for the React Desk (and, at switch-over,
+  // the only header builder). Line 1: name, side, status, horizon (the expiry when one is known), then at most two
+  // warnings ranked (past SL, weak entry, hard to exit, held, conflict, chase, the rest) and a "+n" holding the others;
+  // the act-now facts ride on the level cells; the guard / chase sentences under it; line 2: age, symbol, Kite, quick view,
+  // why?, the measured edge and the decision. Words and figures only from the model and the ticket (T); nothing new.
+  const WARN_RANK=t=>(/PAST SL/.test(t)?0:/weak|R:R/i.test(t)?1:/HARD TO EXIT/.test(t)?2:/HELD/.test(t)?3:/CONFLICT/.test(t)?4:/CHASE/.test(t)?5:6);
+  const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea to approve',pick:"Today's pick",observed:'Observed signal',plan:"Today's plan",watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
+  const kindLabel=row=>row.kindLabel||(row.kind==='position'?(row.src&&row.src.link?'Active · from an MIA idea':'Active · personal position'):KIND_LABEL[row.kind]||String(row.kind||'').replaceAll('_',' '));
+  function caseHead(row,steps,T,src,ctx){
+    const c0=ctx||{},now=c0.now,phase=c0.phase||M.phaseOf(src&&src.session,src&&src.dayPolicy,now);
+    const s=row.src||{},isIdea=row.kind==='idea',ideaLike=isIdea||row.kind==='position';
+    const weak=ideaLike?M.weakEntryOf(s):null;
+    const guards=isIdea?M.guardWarnings(s):[];
+    const chase=ideaLike?M.chaseOf(s):null;
+    const c=isIdea?M.levelsOfItem(s,row.idea).c:row.kind==='waiting'?s.idea&&s.idea.contract:null;
+    const sd=isIdea||row.kind==='waiting'?M.ideaSideOf(s,isIdea?{...(row.idea||{}),contract:c}:s.idea):null;
+    const exp=row.expiry||(c&&c.expiry?M.expiryFacts(c.expiry,phase,now):null);
+    // the chips in the order the old header drew them; then ranked
+    const chips=[];
+    if(weak)chips.push({text:weak.text,tone:'crit',tip:weak.tip,testid:'weak-entry',rank:1});
+    guards.forEach(g=>chips.push({text:g.chip,tone:'act',tip:`${g.text}. ${M.ADVISORY_TEXT}.`,testid:`guard-${g.name}`,rank:7}));
+    if(chase)chips.push({text:chase.short,tone:chase.tone,tip:chase.tip,testid:'chase-warning',state:chase.state,rank:7});
+    const tags=[];
+    if(row.gone||T.gone)tags.push({text:'LEFT THE LIST',tone:'mute'});
+    if(exp)tags.push({text:exp.text,tone:exp.today?'act':'mute',expiry:true});
+    (row.flags||[]).forEach(f=>tags.push({text:f,tone:'act'}));
+    if(row.test)tags.push({text:'TEST',tone:'test'});
+    const ideas=Array.isArray(src&&src.ideas)?src.ideas:[];
+    const carryIdea=row.kind==='approaching'?s:row.ideaId?ideas.find(i=>i.idea_id===row.ideaId):null;
+    const carry=carryIdea?M.carryFacts(carryIdea,(src&&src.dayPolicy&&src.dayPolicy.calendar)||null,now):null;
+    if(carry){
+      tags.push({text:'CARRIED OVERNIGHT',tone:'act',tip:carry.notes.join(' ')});
+      if(carry.dteText)tags.push({text:carry.dte===null?'DTE UNKNOWN':`${carry.dte} trading day${carry.dte===1?'':'s'} to expiry`,tone:carry.dteLow?'crit':'mute'});
+    }
+    const warns=[...chips,...tags.filter(t=>!(exp&&t.text===exp.text)).map(t=>({...t,rank:WARN_RANK(t.text)}))]
+      .map((w,i)=>({...w,i})).sort((a,b)=>a.rank-b.rank||a.i-b.i);
+    const horizon=T.horizon?{text:exp?exp.text:T.horizon,tone:exp&&exp.today?'act':'',tip:T.horizonTip||T.horizon}:null;
+    const why=M.whyLine(row);
+    const basisTip=`${['idea','waiting','ended','decided'].includes(row.kind)?'Rule':'Basis'}: ${T.basis.tip||T.basis.text}`;
+    const fe=row.familyEvidence;
+    const measured=fe?{text:fe.text,tone:fe.tone||'mute',verdict:fe.verdict||fe.state,tip:`${fe.tip||fe.text} · ${basisTip}`,label:`${fe.text}. ${basisTip}.`}
+      :isIdea?{text:'UNPROVEN',tone:'act',tip:basisTip,label:`UNPROVEN. ${basisTip}.`}:null;
+    const na=(steps||[]).filter(x=>x.na);
+    const naChip=na.length&&['pick','observed','plan','watch','approaching'].includes(row.kind)?{text:'Watch only',tip:F.naLine(na,row.kind)}:null;
+    const cells=[{field:'entry',kind:'entry',...T.entry},{field:'stop',kind:'stop',...T.stop,act:T.act?{value:'stop',sub:'loss'}:null}];
+    if(T.distCell)cells.push({field:'dist',kind:'dist',label:T.act.dist.label,value:T.act.dist.text,sub:'',act:{value:'dist'}});
+    T.targets.forEach(x=>cells.push({field:'target',kind:'target',...x}));
+    cells.push({field:'now',kind:'now',...T.now,state:T.ageState,act:T.act&&!T.distCell?{sub:'dist'}:null});
+    cells.forEach(x=>{x.keepSub=x.kind==='stop'||x.kind==='now'||(x.kind==='target'&&x.label==='T1');x.title=`${x.label} ${x.value}${x.sub?` ${x.sub}`:''}${x.kind==='stop'&&T.stop.note?` · ${T.stop.note}`:''}`;});
+    return {name:row.name,side:sd?{side:sd.side,label:sd.label,glyph:T.glyph||'▲'}:null,direction:T.direction,
+      kind:sd?null:kindLabel(row),status:{text:T.status,tone:(row.chip&&row.chip.tone)||'info'},horizon,
+      warnings:warns.slice(0,2),more:warns.slice(2),cells,act:T.act,
+      guardNote:guards.length?`${guards.map(g=>g.text).join(' · ')}`:'',chaseNote:chase?{text:chase.text,tone:chase.tone}:null,advisory:M.ADVISORY_TEXT,
+      age:{text:T.age,state:T.ageState,title:T.ageTitle},symbol:F.kiteSymbolText(row.symbol)||'',exchange:row.exchange||'NFO',
+      kite:Boolean(row.symbol&&(row.kind==='position'||isIdea||row.kind==='waiting')),
+      why:why.text?{label:`Why am I seeing this: ${row.chip?row.chip.text:String(row.kind||'').replaceAll('_',' ')}`,text:`${why.text}${why.source?` Source: ${why.source}.`:''}`,term:why.term||null}:null,
+      measured,naChip,test:Boolean(T.test),gone:Boolean(T.gone||row.gone)};
+  }
+  // Owner 23 Oct: the Levels card (first, top-left of the case grid): the entry (or average), the stop (current / trailed)
+  // and EVERY target T1..Tn with its rupees per lot; null when the ticket has no level (an approaching idea's trigger).
+  // T-1512: the price and its rupees per lot are two parts of one value; `sub` is said in words by the caller's factValue.
+  function levelsCardOf(T){
+    const lad=T&&T.ladder||{};
+    if(!T||T.entry.label==='TRIGGER'||!(numeric(lad.entry)||numeric(lad.stop)||(T.allTargets||[]).length))return null;
+    const rows=[{key:'entry',label:T.entry.label,value:T.entry.value,sub:'',tone:''},
+      {key:'stop',label:T.stop.label,value:T.stop.value,sub:[T.stop.sub==='current stop'?'':T.stop.sub,T.stop.note].filter(Boolean).join(' · ').replace(/\s*·\s*/g,', '),tone:'act'},
+      ...(T.allTargets||[]).map(t=>({key:t.label,label:t.label,value:t.value,sub:String(t.sub||'').replace(/\s*·\s*/g,', '),tone:''}))];
+    if(T.yours&&T.yours.text)rows.push({key:'yours',label:T.yours.label||'Your GTT',value:T.yours.text,sub:'yours, for reference',tone:'mute'});   // T-1311: never SL / T1
+    return {rows,label:`${lad.unit==='premium'?'option premium':'price'} in ₹, per lot where known`};
+  }
+  // owner 23 Oct: the case cards in the order a trader reads them (the Levels card first, then what to do now, risk at the
+  // stop and money, evidence and the four questions, the idea's details, outcome, market context, this row's events)
+  const CARD_ORDER=Object.freeze(['levels','decision','alert','trade','risk','money','evidence','plain','ai','idea','outcome','context','events','score']);
+  const CARD_NAMES=Object.freeze({ai:'AI note',events:"This row's events",context:'Market context',score:'How it was ranked'});
+  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES});
 });

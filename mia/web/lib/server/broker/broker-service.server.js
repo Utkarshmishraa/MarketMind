@@ -1,4 +1,4 @@
-import { serverBackend } from '@/lib/server-backends.js';
+import { serverBackend } from '@/lib/front-door.cjs';
 import { serviceTokenHeaders } from '@/lib/server/service-token.server.js';
 
 export function createBrokerService({

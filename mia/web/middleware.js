@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { allowedOrigins, crossSiteRefusal } from './lib/cross-site';
 import { hostRefusal } from './lib/host-guard';
 import { serviceWritePath } from './lib/service-write-routes';
+// T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
+import { isProxiedPath } from './lib/front-door.cjs';
 
-const PROXIED_PATHS = /^(?:\/(?:mia-backend|orchestrator-ui|documentation)(?:\/|$)|^\/api\/(?:orchestrator|operations|market|providers)(?:\/|$)|^\/[a-z-]+\.(?:js|css)$)/;
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 
 function refuse(status, detail) {
@@ -23,11 +24,11 @@ export async function middleware(request) {
   }, allowedOrigins());
   // T-367: the proxied backend paths too, BEFORE the Origin rewrite below; otherwise a foreign Origin would be
   // replaced by the loopback one and the backend's own Origin check could no longer see it.
-  if ((pathname.startsWith('/api/') || PROXIED_PATHS.test(pathname)) && crossSite) return refuse(403, `Refused: ${crossSite}`);
+  if ((pathname.startsWith('/api/') || isProxiedPath(pathname)) && crossSite) return refuse(403, `Refused: ${crossSite}`);
 
   // Backends only accept loopback origins. The browser request has already passed the same-origin check;
   // rewrite the origin on same-origin service proxies while retaining the backend's existing protections.
-  if (PROXIED_PATHS.test(pathname)) {
+  if (isProxiedPath(pathname)) {
     const headers = new Headers(request.headers);
     if (headers.get('origin')) headers.set('origin', LOOPBACK_ORIGIN);
     headers.delete('x-marketmind-service-token');   // T-1190: only the Next.js server sets it, never the browser

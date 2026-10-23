@@ -14,6 +14,7 @@ broker bodies are never stored or logged; only the normalised fields below are k
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -32,7 +33,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 
 import market_schedule
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
-from trade_tracker import fills_basis
+from trade_tracker import account_reads, fills_basis
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -612,9 +613,29 @@ def broker_gtt_for(position: dict, snapshot: dict) -> dict:
     return result
 
 
+def positions_signature(body: dict) -> tuple:
+    """T-1556: what a fill changes in a positions read (net, bought and sold quantity per contract). A change no order
+    update announced puts the Tracker back on today's cadence for a burst and re-reads fills and GTTs at once."""
+    return tuple(sorted((str(r.get("exchange")), str(r.get("tradingsymbol")), str(r.get("product")),
+                         r.get("quantity"), r.get("buy_quantity"), r.get("sell_quantity"))
+                        for r in body.get("net") or [] if isinstance(r, dict)))
+
+
 class PersonalTracker(LivePriceMixin):
-    def __init__(self, repo, cfg: PersonalConfig | None = None, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, repo, cfg: PersonalConfig | None = None, transport: httpx.AsyncBaseTransport | None = None,
+                 reads_cfg: "account_reads.AccountReadsConfig | None" = None):
         self.repo, self.cfg, self.transport = repo, cfg or PersonalConfig(), transport
+        # T-1556: which account reads a pass makes (config/tracker.yaml `tracker.account_reads`, default poll = today)
+        self.reads_cfg = reads_cfg or account_reads.load_config(
+            quote_max_age_seconds=self.cfg.quote_max_age_seconds)
+        self.reads = account_reads.AccountReadSchedule(self.reads_cfg)
+        self.order_feed: account_reads.OrderUpdateFeed | None = None
+        self.on_order_update: list = []   # extra listeners (the order-book recorder's "read now")
+        self._account_wake = asyncio.Event()
+        self._last_gtts: dict | None = None
+        self._last_fills: list[dict] | None = None
+        self._positions_sig: tuple | None = None
+        self._last_positions_read: float | None = None   # monotonic; POLL_FLOOR_SECONDS spacing holds for events too
         self.state: dict[str, Any] = {"last_sync_at": None, "last_sync_status": None, "last_error": None,
                                       "market": None}
         self._lock = asyncio.Lock()
@@ -857,7 +878,12 @@ class PersonalTracker(LivePriceMixin):
             pass
         return {"status": "UNAVAILABLE", "items": [], "as_of": None}
 
-    async def sync_once(self, now: datetime | None = None, price_alerts: bool | None = None) -> dict:
+    async def sync_once(self, now: datetime | None = None, price_alerts: bool | None = None,
+                        reads: frozenset[str] | None = None) -> dict:
+        """One REST pass. ``reads`` (T-1556): the account reads due (account_reads.AccountReadSchedule); positions are
+        always read; GTTs / fills not due are the last good snapshot. None = every read (today's design)."""
+        import time as _time
+        reads = account_reads.ALL_READS if reads is None else reads
         self.initialize()
         now = now or datetime.now(timezone.utc)
         if self._started_at is None:
@@ -870,15 +896,35 @@ class PersonalTracker(LivePriceMixin):
         self._fetch_seq = seq = getattr(self, "_fetch_seq", 0) + 1
         body = error = fills = None
         async with self._client() as client:
+            self._last_positions_read = _time.monotonic()
             try:
                 body = await self._fetch_positions(client)
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
+            self.reads.note_read(account_reads.POSITIONS, error is None)
             if error is None:
-                snapshot = await self._fetch_gtts(client)
+                sig = positions_signature(body)
+                if self._positions_sig is not None and sig != self._positions_sig and reads != account_reads.ALL_READS:
+                    # a fill no order update announced (a missed postback): read everything now and for a burst
+                    reads = account_reads.ALL_READS
+                    self.reads.note_event(True, "positions changed without an order update")
+                self._positions_sig = sig
+                if account_reads.GTTS in reads or self._last_gtts is None:
+                    snapshot = await self._fetch_gtts(client)
+                    ok = snapshot.get("status") == "AVAILABLE"
+                    self.reads.note_read(account_reads.GTTS, ok)
+                    if ok:
+                        self._last_gtts = snapshot
+                else:
+                    snapshot = self._last_gtts
                 for row in body.get("open", []):
                     row["broker_gtt"] = broker_gtt_for(row, snapshot)
-                fills = await self._fetch_fills(client)
+                if account_reads.FILLS in reads or self._last_fills is None:
+                    fills = await self._fetch_fills(client)
+                    self.reads.note_read(account_reads.FILLS, fills is not None)
+                    self._last_fills = fills
+                else:
+                    fills = copy.deepcopy(self._last_fills)   # the stored copy never changes with a pass
         async with self._lock:
             if seq < getattr(self, "_applied_seq", 0):
                 return dict(self.state)
@@ -1868,6 +1914,108 @@ class PersonalTracker(LivePriceMixin):
         log.info("personal_sync_requested")
         return {"status": "QUEUED"}
 
+    # ── T-1556: event-driven account reads ──
+    def stream_healthy(self) -> bool:
+        feed = self.order_feed
+        return feed is not None and feed.healthy()
+
+    def prices_need_rest(self, now: datetime) -> bool:
+        """An open position whose price is not a fresh live tick: its price is the REST positions snapshot, so
+        positions are read every pass exactly as today (never an older price than today's design allows)."""
+        self.initialize()
+        with self.repo.connect() as conn:
+            stored = self._open_rows(conn)
+        return any(self.live_tick(p.get("instrument_token"), now) is None for p in stored.values())
+
+    async def note_order_updates(self, updates: list[dict]) -> None:
+        """Order updates from the passthrough: a read starts at once (the worker wakes) and today's cadence holds for
+        the burst; the order-book recorder is woken too. Heartbeats (no update) only refresh the stream's health."""
+        if not updates:
+            return
+        self.reads.note_event(any(u.get("fill") for u in updates))
+        self._account_wake.set()
+        for listener in self.on_order_update:
+            listener()
+
+    async def order_updates_worker(self) -> None:
+        """The order-update stream reader (mode events only; in mode poll it only beats). Not required for readiness:
+        while it is down the schedule reads at today's cadence."""
+        beat = getattr(self, "orders_beat", None) or (lambda: None)
+        if not self.reads_cfg.events or not self.cfg.enabled:
+            while True:
+                beat()
+                await asyncio.sleep(30)
+        if self.order_feed is None:
+            self.order_feed = account_reads.OrderUpdateFeed(self.cfg.signal_engine_base, self.reads_cfg)
+
+        async def beats() -> None:
+            while True:
+                beat()
+                await asyncio.sleep(5)
+        task = asyncio.create_task(beats())
+        try:
+            await self.order_feed.run(self.note_order_updates, on_down=self._account_wake.set)
+        finally:
+            task.cancel()
+
+    async def local_pass(self, now: datetime) -> int:
+        """A pass without an account read (mode events, positions not due): every open position is checked on its
+        fresh live tick with a fresh underlying quote, levels and plan-exit times, exactly what the REST pass does
+        per position, minus the Kite read. A position without a fresh tick is skipped here; the schedule reads
+        positions on the next pass for it (prices_need_rest)."""
+        self.initialize()
+        checked = 0
+        async with self._lock:
+            with self.repo.connect() as conn:
+                stored = self._open_rows(conn)
+            async with self._client() as client:
+                for pos in stored.values():
+                    tick = self.live_tick(pos.get("instrument_token"), now)
+                    if tick is None:
+                        continue
+                    self._set_price(pos, tick)
+                    await self._ensure_levels(client, pos, now)
+                    if pos.get("kind") == "OPTION":
+                        pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
+                    if self._quote_ok(tick.at, now):
+                        await self._check(client, pos, now)
+                        self._time_check(pos, now)
+                    else:
+                        with self.repo.connect() as conn:
+                            self._save(conn, pos, now)
+                    checked += 1
+            self.state["account_reads"] = self.reads.state()
+        await self.deliver_pending()
+        return checked
+
+    async def _wait_next(self) -> None:
+        """Mode poll: today's sleep. Mode events: the same pass length, cut short by an order update (the read then
+        starts at once, never sooner than POLL_FLOOR_SECONDS after the last positions read)."""
+        import time as _time
+        period = max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS)
+        if not self.reads_cfg.events:
+            await asyncio.sleep(period)
+            return
+        await account_reads.sleep_or_wake(self._account_wake, period)
+        last = self._last_positions_read
+        if last is not None:
+            gap = POLL_FLOOR_SECONDS - (_time.monotonic() - last)
+            if gap > 0:
+                await asyncio.sleep(gap)
+
+    async def session_pass(self, now: datetime, requested: bool = False) -> dict:
+        """One in-session pass: the reads the schedule says are due (all of them in mode poll), else a local pass."""
+        reads = self.reads.due(self.stream_healthy(), self.reads_cfg.events and self.prices_need_rest(now),
+                               requested)
+        if reads:
+            result = await self.sync_once(now, price_alerts=True, reads=reads)
+        else:
+            await self.local_pass(now)
+            result = dict(self.state)
+        self.state["account_reads"] = {**self.reads.state(), "stream": None if self.order_feed is None
+                                       else self.order_feed.state()}
+        return result
+
     async def worker(self) -> None:
         while True:
             self.beat()
@@ -1877,7 +2025,7 @@ class PersonalTracker(LivePriceMixin):
                 self.state["market"] = reason
                 requested, self._sync_requested = self._sync_requested, False   # T-914: a "read now" request
                 if self.cfg.enabled and is_open:
-                    await self.sync_once(now, price_alerts=True)
+                    await self.session_pass(now, requested)
                 elif self.cfg.enabled:
                     last = _parse(self.state.get("last_sync_at"))
                     if requested or last is None or (now - last).total_seconds() >= self.cfg.offhours_seconds:
@@ -1889,7 +2037,7 @@ class PersonalTracker(LivePriceMixin):
                 log.warning("personal_trades_worker_failed error=%s", type(exc).__name__,
                             extra={"error_class": type(exc).__name__})
                 self.report(exc)
-            await asyncio.sleep(max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS))
+            await self._wait_next()
 
     # ── read models ──
     def positions(self, now: datetime | None = None, status: str = "open") -> dict:

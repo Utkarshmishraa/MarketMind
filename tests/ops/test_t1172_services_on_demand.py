@@ -82,8 +82,8 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     assert '--filter "label=com.docker.compose.service=$ai"' in helper.split("function Test-MmAiRunning", 1)[1]
     assert "Test-MmAiRunning -Project $Project" in text
     assert text.index("$aiRunning = $true") < text.index("        'up' {")
-    # the one-time switch from the old project, down, build, ps and logs include the AI services
-    assert "--file compose.yaml --profile ai down --remove-orphans" in text
+    # down, build, ps and logs include the AI services (T-1575: the one-time switch from the old project is retired)
+    assert "marketmind-local" not in text
     for line in ("'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }",
                  "'build' { $dockerArgs += $aiProfile + @('build') }",
                  "'ps' { $dockerArgs += $aiProfile + @('ps') }",

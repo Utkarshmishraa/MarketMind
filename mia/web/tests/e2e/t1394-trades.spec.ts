@@ -191,8 +191,10 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   await expect(imported.getByRole('button', {name: /Upload CSV/})).toHaveCount(1);
   await expect(imported.getByRole('button', {name: /Add Stock/})).toHaveCount(1);
   await expect(imported.getByTestId('portfolio-empty-import')).toBeVisible();
-  // at 1366 the grid has 12 cells: Insights is listed in the "More" card (the shell's rule, at most the cells that fit)
-  await expect(page.locator('[data-card="more"]')).toContainText('Insights');
+  // T-1576: with nothing imported, Imported list / Insights / summary take one row each, so at 1366 (12 cells) every card
+  // has its own slot: Insights is a card (it was listed in a "More" card) and nothing is hidden behind More
+  await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings in the Imported list');
+  await expect(page.locator('[data-card="more"]')).toHaveCount(0);
   await expect(page.locator('[data-card="summary"]')).toBeVisible();
   // PORT-02 the P&L contract block left Holdings (one place: Trades "How the money is counted")
   await expect(page.getByTestId('portfolio-pnl-contract')).toHaveCount(0);

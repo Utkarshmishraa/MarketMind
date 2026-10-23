@@ -364,7 +364,8 @@ const M = require(path.join(process.argv[1], 'desk-model.js'));
 let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
   const {monitor, now} = JSON.parse(raw);
   const desk = M.buildDesk({monitor, ideas: [], history: []}, {now});
-  const queue = desk.lanes.find(l => l.id === 'decide').rows.filter(r => r.lane === 'approve').map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
+  // T-1580: the entry cards are listed under Ready to take, Take with care (a written reason) or Watch only (not approvable)
+  const queue = desk.lanes.filter(l => ['decide', 'care', 'watch'].includes(l.id)).flatMap(l => l.rows).filter(r => r.lane === 'approve').map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
     reason: r.approval.reason}));
   process.stdout.write(JSON.stringify({queue}));
 });"""

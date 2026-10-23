@@ -30,7 +30,7 @@ Cross-agent review to catch boundary violations, safety issues and broken tests 
 |---------|-------------|-----------------|
 | Server API (:8000) | Own Kite session, market feed, portfolio | Make candle decisions for Orchestrator, expose tokens to browser |
 | Orchestrator (:8001) | Pipeline, regime, forecast, risk, decisions, approval inbox | Place orders, call Server DB directly, import Server packages |
-| Project Insight (:4173) + Insight data (:8004) | Serve Kite-built market data read-only (T-143) | Place orders, take credentials, count as independent of Kite |
+| Insight data (:8004; its old :4173 UI is retired) | Serve Kite-built market data read-only (T-143) | Place orders, take credentials, count as independent of Kite |
 | Trade Tracker (:8002) | Receive decision tokens, record lifecycle | Trade, approve signals |
 | Dashboard JS | Poll Orchestrator API, display data | Call broker APIs, store sensitive data in localStorage |
 
@@ -57,8 +57,7 @@ All SQLite connections must use WAL mode + `busy_timeout=30000` (use `wealth_db.
 Server API     :8000   (Claude owns)
 Orchestrator   :8001   (Claude owns)
 Trade Tracker  :8002   (Claude owns)
-web client  :3000   (Codex owns)
-Project Insight :4173  (Kite data via :8004, T-143)
+web client  :4000 live / :3000 local (container :3000; the only published port, T-1575)
 Insight data    :8004  (Claude owns, read-only Kite market data)
 ```
 

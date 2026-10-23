@@ -4,7 +4,7 @@
 
   Removes only rebuildable debris:
     - Docker build cache above -KeepCacheGB (default 4 GB) and dangling images
-    - MarketMind images no container uses: the old 'marketmind-local/*' name, gate leftovers, and marketmind/* older
+    - MarketMind images no container uses: gate leftovers, and marketmind/* older
       than -KeepImageHours (default 2; was 1 day until 23 Oct; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
       necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
     - stopped one-off containers (docker run leftovers such as copy helpers); the stack's own compose containers stay
@@ -63,7 +63,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 }
 
 # 1b. owner 20 Oct ("delete old docker images which is taking gb of size"): MarketMind images no container uses.
-#     The old 'marketmind-local/*' name (replaced by marketmind/* on 20 Oct) always goes; marketmind/* images go once
+#     marketmind/* images go once
 #     unused, not a rollback target and older than -KeepImageHours (a just-built image of a deploy or the dev stack
 #     stays); gate leftovers (:gate-*) go. Owner 23 Oct 19:20 ('docker images pilling up again'): the old 1-day age
 #     kept every image of a day with a dozen deploys (45 images, 15.6 GB); hours, not days.
@@ -87,7 +87,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
         if ($tag -eq 'prod') { continue }   # the tag the stack starts from (compose image: marketmind/<svc>:prod), never removed
         $old = $false
         try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
-        $drop = $imgRepo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
+        $drop = $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
         if (-not $drop) { continue }
         $removed.Add("image $ref")
         if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }
@@ -97,9 +97,11 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 
 # 1c. stopped one-off containers (docker run leftovers); the compose project's own containers are never removed here
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    if ($DryRun) { $removed.Add('docker container prune (stopped, not compose project marketmind-prod)') }
+    . (Join-Path $PSScriptRoot 'Environments.ps1')   # T-1575: the production project name from environments.json
+    $prodProject = (Get-MmEnvironment prod).name
+    if ($DryRun) { $removed.Add("docker container prune (stopped, not compose project $prodProject)") }
     else {
-        & docker container prune -f --filter 'label!=com.docker.compose.project=marketmind-prod' 2>&1 | Out-Null
+        & docker container prune -f --filter "label!=com.docker.compose.project=$prodProject" 2>&1 | Out-Null
         $removed.Add('stopped one-off containers removed')
     }
 }
