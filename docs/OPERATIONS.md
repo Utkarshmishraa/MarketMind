@@ -304,6 +304,13 @@ constrained by the lock; a failure only warns). Without them `/health` says `DIS
 
 **Where data lives.** `replay_lab/data/market_minds/{spool,ticks,bars_1m,state}`; the SQLite state is excluded from `marketmind data export`.
 
+**Tick spool clean-up (T-1551).** One owner, one setting: the engine's `clean_spool` runs once a day on every day (after
+the close and the day's end of day on a trading day, any time on a weekend or holiday) and keeps `data.spool_keep_days`
+(`mia/config/signal_engine.yaml`) days before today. A past day without a `.compacted` marker is turned into Parquet ticks
+first (verified), then removed; a day whose compaction fails stays and is named in `spool/cleanup.json`, the record that
+System > Storage shows as "Last clean-up" (older than 36 h, failed or missing = Check). Nothing else (batches, jobs,
+watchdog, Daily-Cleanup.ps1) deletes the spool.
+
 ## Change freeze, morning check, self-healing and drills (T-255, R-078)
 
 The rules are in `docs/PROCESS.md`; the numbers are in **one file**, `deploy/ops.conf` (freeze window, disk and clock

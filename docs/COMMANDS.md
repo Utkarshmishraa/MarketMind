@@ -224,6 +224,8 @@ docker run --rm -v marketmind-prod-safety:/s:ro marketmind/decisions:prod ls -la
 # volumes (read-only container, mia/data_backup/storage_survey.py) every 6 h outside 08:15-15:45 IST; the store list and
 # the urgency limits are mia/config/storage_stores.json. Measure now: delete "survey_attempt_at" from that file, then
 python deploy\docker\watchdog.py
+# T-1551 tick spool keep rule (daily clean_spool in live-signals, its record on System > Storage)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider -k tick_spool_retention signal_engine/tests orchestrator/tests/test_t1551_storage_cleanup.py ../tests/ops/test_t1551_tick_spool_retention_survey.py'
 # Window tests (fixed clock, no Docker)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
 ```

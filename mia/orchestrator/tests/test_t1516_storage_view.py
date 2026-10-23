@@ -172,7 +172,10 @@ def fixture_body() -> dict:
               dates_from="the dates in the file names",
               recent_bytes_by_day={"2026-10-20": 140 * 2 ** 20, "2026-10-21": 150 * 2 ** 20},
               retention={"text": "days older than 3 days are removed once their bars are verified",
-                         "setting": "signal_engine.yaml data.spool_keep_days", "value": 3, "forever": False}),
+                         "setting": "signal_engine.yaml data.spool_keep_days", "value": 3, "forever": False},
+              cleanup={"state": "ok", "at": "2026-10-16T10:30:00+00:00", "expected_hours": 36, "removed": 1,
+                       "compacted_late": 0, "failed": [], "kept_uncompacted": [],
+                       "by": "the live-signals engine, once a day after the close (every day, weekends too)"}),   # T-1551
         store("tapes", name="Quote tapes (live sessions)", bytes=175 * 2 ** 20, files=24, days_with_data=7,
               dates_from="the dates in the file names"),
         store("backtest", name="Backtest cache", bytes=2600 * 2 ** 20, files=16526, first_day="2016-10-21",
