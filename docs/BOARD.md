@@ -26,14 +26,13 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 23 Oct 2026 20:40 IST (after `a7bf5186`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 23 Oct 2026 20:44 IST (after `d4d6d197`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 26 | 95 | 3 | 58 | 341 |
 | Codex |  | 64 | 2 | 58 | 118 |
-| Owner |  |  |  | 5 |  |
-| User |  | 1 |  | 2 | 2 |
+| User |  | 1 |  | 7 | 2 |
 | **All (781)** | **26** | **160** | **5** | **123** | **461** |
 
 **In Progress:** T-1172 (Claude), T-1186 (Claude), T-1242 (Claude), T-1243 (Claude), T-1244 (Claude), T-1245 (Claude), T-1394 (Claude), T-1399 (Claude), T-1437 (Claude), T-1440 (Claude), T-1445 (Claude), T-1448 (Claude), T-1453 (Claude), T-1454 (Claude), T-1457 (Claude), T-1459 (Claude), T-1464 (Claude), T-1465 (Claude), T-1466 (Claude), T-1467 (Claude), T-1468 (Claude), T-1470 (Claude), T-1472 (Claude), T-1473 (Claude), T-1475 (Claude), T-824 (Claude)
@@ -652,18 +651,18 @@ history. MIA's **Development** page reads this file.
 | T-1448 | Morning NIFTY bias cards vanish from the Dashboard; keep the day's market view visible all session | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | Owner 23 Oct 20:55: in the morning a few Dashboard cards told the NIFTY bias and then disappeared after some time; wants them kept on screen somewhere all the time. Find which cards (09:30 INDEX_PLAN levels card, market bias / regime card, alert feed rolling off at alerts_feed_size 30, or the 13:27-14:06 pass abort), why they left (lapse rule ideas.yaml approval_lapse, feed size, expiry, UI filter), then keep the latest day bias/plan in one fixed place (Dashboard and Desk) with its time and freshness, history kept. Acceptance: FUNCTIONAL the latest NIFTY bias/plan stays visible 09:15-15:40 and after close shows today's last; UX trader sees bias at a glance and can tell when it was set. Test: pytest for the lapse/feed rule + Playwright on mocked data with fixed clock. Test: `pytest -k index_plan; e2e mocked`. |
 | T-1449 | Encrypted backups (snapshot + volume copies) | Claude | TODO | From master prompt part 10 (15 Oct). Nightly snapshot and after-close volume copies are plain files on D:/E:. Decide key handling (no secret in repo), encrypt at rest, restore drill. Test: data_backup tests + restore drill. |
 | T-1450 | Recalibrate volume-ratio limits after T-876 and fix the days-to-expiry labels left from T-878 | Claude | TODO | Noted 16 Oct, never ticketed. Recalibrate from past data with citation per D-004; labels show DTE plainly. Test: liquidity/settings tests. |
-| T-1451 | Delete the 594 duplicate news.db copies on C: (owner action) | Owner | TODO | Found 18 Oct; left for the owner to delete, never confirmed. List in the 18 Oct session; Claude can re-list on request. |
+| T-1451 | Delete the 594 duplicate news.db copies on C: (owner action) | User | TODO | Found 18 Oct; left for the owner to delete, never confirmed. List in the 18 Oct session; Claude can re-list on request. |
 | T-1452 | Chart WebSocket not fetching correct values (owner 19 Oct): reproduce and fix | Claude | TODO | Owner 19 Oct 09:30: 'chart ws not working not fetching correct value'; follow-up question was never answered. Reproduce on Charts at next session with symbol/number, compare to Kite, root cause, test. |
 | T-1453 | Index option-chain job accepts the uncompressed instrument list | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | Noted 19 Oct 11:09. Job fails when Kite instruments arrive uncompressed. Test: job unit test with both encodings. |
 | T-1454 | Archive the owner's own traded contracts daily | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | Noted 19 Oct 11:09: minute history for contracts the owner traded is not archived; add to after-close archive. Test: batch job test. |
-| T-1455 | Decide: move the version1 tag off 67224c2d (has the /health NameError) | Owner | TODO | Asked 21 Oct 16:24, unanswered. Options: move tag to the fixed commit, or leave as historical. |
+| T-1455 | Decide: move the version1 tag off 67224c2d (has the /health NameError) | User | TODO | Asked 21 Oct 16:24, unanswered. Options: move tag to the fixed commit, or leave as historical. |
 | T-1456 | Raise the long-term portfolio optimizer (takes an account value) for owner review | Claude | TODO | 21 Oct 17:59: optimizer input of account value needs owner review (personal limits advisory, D-006). |
 | T-1457 | Document: plain Docker cannot limit the AI container's internet to the news sites | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | 21 Oct 22:39. Record in docs/OPERATIONS.md security section with what is enforced (egress network) and what is not. |
 | T-1458 | Spoken alerts and NLP (talk to the app): recommendation and first slice | Claude | TODO | Owner 21 Oct 23:01; 'nlp we will work in morning', never ticketed. Recommendation was template text + Windows voice first, then Whisper/Qwen/Piper in AIAD (new AI features go to AIAD). |
 | T-1459 | First deploy of the connection fix rolled back by itself on 22 Oct: find the cause | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | 22 Oct 18:39, evidence overwritten. Keep smoke evidence per attempt (no overwrite) so a self-rollback is always explainable. Test: post-deploy-smoke keeps per-attempt folders. |
-| T-1460 | Decide: withdraw the older idea when the opposite direction posts | Owner | TODO | Rule decision raised 23 Oct 00:02, never ticketed. Needs primary-source/replay evidence before change. |
-| T-1461 | Decide: hold entries that go against the current regime | Owner | TODO | Rule decision raised 23 Oct 00:02, never ticketed. Replay-test first. |
-| T-1462 | Decide: refresh index prices every 5 s app-wide instead of 15 s | Owner | TODO | Raised 23 Oct 00:23; needs owner approval (Kite rate budget impact measured first). |
+| T-1460 | Decide: withdraw the older idea when the opposite direction posts | User | TODO | Rule decision raised 23 Oct 00:02, never ticketed. Needs primary-source/replay evidence before change. |
+| T-1461 | Decide: hold entries that go against the current regime | User | TODO | Rule decision raised 23 Oct 00:02, never ticketed. Replay-test first. |
+| T-1462 | Decide: refresh index prices every 5 s app-wide instead of 15 s | User | TODO | Raised 23 Oct 00:23; needs owner approval (Kite rate budget impact measured first). |
 | T-1463 | Docker items 1-4: gate and Test-a-day in capped containers, official Playwright image, Compose profiles | Claude | TODO | Owner 23 Oct 00:24; reported 'all started' but only the AI profile exists (T-1172). Ticket the remaining three with measurements. |
 | T-1464 | decisions logs 'Idea stop watch degraded' ~25 times on 23 Oct | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | From owner's Docker log paste 23 Oct. Root cause, fix, test. |
 | T-1465 | jobs logs 'Market events ban push failed' (nse_fo_ban) | Claude | IN PROGRESS; agent started 23 Oct ~20:40 | From owner's Docker log paste 23 Oct. Root cause, fix, test. |
