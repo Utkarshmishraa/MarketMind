@@ -633,6 +633,8 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
             catalogue = (None, None)
         # T-1267: this pass refreshes the open legs' option quotes (the waiting read, off the browser path) so the GET,
         # which only reads the cache and never waits, finds them. Display values only: nothing below reads them.
+        # G6 #8: while the market is quiet (market_schedule.quiet_since) that read sends nothing (no Kite, no Insight):
+        # each leg is valued from its last stored quote, labelled "market closed: last close".
         body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True,
                              quotes=liquidity.prefetch_contract_quotes)
         rows = body.get("active") or []

@@ -148,6 +148,7 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         return dict(MARGINS), None
     monkeypatch.setattr(risk_budget_router, "fetch_margins", margins)
     monkeypatch.setattr(capital_snapshot, "preopen_start", lambda day: time(0, 0))
+    monkeypatch.setattr(capital_snapshot, "trading_day", lambda day: True)   # G6 #7: reads only on a trading day
 
     db = tmp_path / "orchestrator.sqlite3"
     app = create_app(make_settings(db, insight=False))

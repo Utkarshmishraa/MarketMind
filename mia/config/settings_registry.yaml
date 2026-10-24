@@ -6708,6 +6708,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/capital_snapshot.py, class: OPERATIONS, names: ["_LAST_SESSION_ROWS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],

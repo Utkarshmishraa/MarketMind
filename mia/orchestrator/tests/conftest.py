@@ -34,7 +34,8 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
     """T-278/T-318: live option ideas need a live quote to be approved. Other tests exercise approvals, not the quote,
     so the quote is stubbed OK; test_liquidity_quote.py runs the real code (its own tests stub the chain read)."""
     # T-827: the tape runs the real prefetch; T-1389: the replay quotes port runs through the real prefetch
-    if request.module.__name__.endswith(("test_liquidity_quote", "test_t827_desk_tape", "test_t1389_data_ports")):
+    if request.module.__name__.endswith(("test_liquidity_quote", "test_t827_desk_tape", "test_t1389_data_ports",
+                                    "test_g6_quiet_quotes")):
         return
     from orchestrator.ideas import liquidity
 
@@ -45,6 +46,17 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
     async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
+
+
+@pytest.fixture(autouse=True)
+def quote_market_not_quiet_unless_testing_it(request, monkeypatch):
+    """G6 #8: liquidity's quote reads follow the quiet-market rule (market_schedule.quiet_since of the wall clock). The
+    quote tests build quotes relative to the real now, so on a weekend or night they would take the closed-market path;
+    they test the in-session rules, so the market reads as moving. test_g6_quiet_quotes runs the real rule."""
+    if request.module.__name__.endswith("test_g6_quiet_quotes"):
+        return
+    from orchestrator.ideas import liquidity
+    monkeypatch.setattr(liquidity, "quiet_since", lambda now: None)
 
 
 @pytest.fixture(autouse=True)

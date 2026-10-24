@@ -120,6 +120,8 @@ def _router_client(monkeypatch, margins):
     from orchestrator import capital_snapshot, risk_budget_router as rbr
     capital_snapshot.bind(None)
     capital_snapshot.reset_memory()
+    # G6 #7: the router reads at the wall clock; these tests check the router, not the trading-day rule
+    monkeypatch.setattr(capital_snapshot, "trading_day", lambda day: True)
     monkeypatch.setattr(rb, "load_config", lambda path=None: {**CFG, "equity": {"source_url": "http://127.0.0.1:9/x",
                                                                                "collateral_in_opening_balance": "EXCLUDED"}})
 
