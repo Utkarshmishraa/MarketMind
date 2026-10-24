@@ -11,6 +11,15 @@ const FORMULAS = [
   ['net_today = pnl_today - charges_today', "Net today is today's profit or loss minus today's charges"],
 ];
 const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
+// T-1506: decision and ticket ids in a Tracker text ("(D-001)", "; T-400", "T-391.BE4:") are for developers; the trader's
+// line drops them and the tooltip keeps the raw text.
+const ID = String.raw`\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?\b`;
+const IDS_RX = new RegExp(String.raw`\s*\((?:${ID}(?:[,;/]\s*)?)+\)|\s*[;,]?\s*${ID}:?`, 'g');
+export const withoutIds = s => String(s).replace(IDS_RX, '').trim();
+// T-1506: the Tracker's raw status words ("UNKNOWN: no stop set") in the page's words (components/personal/model.js)
+const STATUS_WORDS = {UNAVAILABLE: 'not available', UNKNOWN: 'not known', UNVERIFIED: 'not verified'};
+const STATUS_RX = /\b(UNAVAILABLE|UNKNOWN|UNVERIFIED)\b/g;
+const statusWords = s => s.replace(STATUS_RX, (w, _code, at) => (at === 0 ? sentence(STATUS_WORDS[w]) : STATUS_WORDS[w]));
 
 /** {text, title}: a plain sentence for a basis or reason string; title keeps the raw label when it was rewritten. */
 export function plainBasis(raw) {
@@ -19,7 +28,7 @@ export function plainBasis(raw) {
   const code = BASIS_CODES.find(c => s.startsWith(c));
   const formula = FORMULAS.find(([f]) => s.startsWith(f));
   let text = code ? sentence(CODES[code]) : formula ? formula[1] : s;
-  text = wordsOf(text.replace(/risk_inputs\.entry_charges\s*\/\s*partial_exit_charges/g, 'entry and part-exit charges'));
+  text = statusWords(withoutIds(wordsOf(text.replace(/risk_inputs\.entry_charges\s*\/\s*partial_exit_charges/g, 'entry and part-exit charges'))));
   return {text, title: text === s ? undefined : s};
 }
 

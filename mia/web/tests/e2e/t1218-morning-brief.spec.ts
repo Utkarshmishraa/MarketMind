@@ -13,7 +13,7 @@ test('T-1218 pre-open brief shows bias and existing levels, sourced unavailable 
   await expect(brief).toBeVisible();
   await expect(brief.getByTestId('brief-bias')).toHaveText('RANGE');
   await expect(brief.getByTestId('brief-above')).toContainText('above 25,250 -> next 25,300 / 25,400');
-  await expect(brief).toContainText('UNAVAILABLE (option data not published yet)');
+  await expect(brief).toContainText('Not available (option data not published yet)');
   await expect(brief).toContainText('STALE');
   await expect(brief).toContainText('Kite daily candle');
   await expect(page.getByTestId('evening-recap')).toHaveCount(0);
