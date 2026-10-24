@@ -15,7 +15,8 @@ description: Bring finished subagent or Codex worktree branches into develop saf
    or send them back to the agent before merging.
 4. Merge one branch at a time into `develop` in the main checkout (`git merge --no-ff <branch>`, message names the
    tickets). Resolve conflicts by reading both sides; shared files (`service.py`, `desk-model.js`) get extra care.
-5. After all merges: the targeted suites of every changed area in WSL (`mm-wsl-tests`), `tests/ops/architecture`, and
+5. After all merges: the targeted suites of every changed area in WSL (`mm-wsl-tests`), the dev gate's architecture lane
+   (its exact pytest line in `scripts/dev-gate.sh`: architecture, settings registry, T-400 numbers, T-1530 one-set), and
    `bash scripts/cleanup-check.sh` from Git Bash.
 6. Board: `python scripts/tasks.py update T-xxxx --status "IN REVIEW; <merge sha> ..."` for each ticket, plus new
    tickets for follow-ups the agents named. Commit `docs/board.json` and `docs/BOARD.md` by explicit path.
