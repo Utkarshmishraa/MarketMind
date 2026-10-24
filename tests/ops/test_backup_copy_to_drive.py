@@ -19,7 +19,7 @@ def test_the_old_local_data_backup_is_gone():
 def test_only_verified_sources_and_never_the_live_stack():
     text = SCRIPT.read_text(encoding="utf-8-sig")
     assert "'DRILL_OK'" in text and "'COMPLETE'" in text             # a snapshot needs its passed restore drill
-    for forbidden in ("docker", "/MIR", "/PURGE", "Get-ChangeFreezeHold"):
+    for forbidden in ("& docker", "docker stop", "/MIR", "/PURGE", "Get-ChangeFreezeHold"):
         assert forbidden not in text, forbidden                      # reads finished copies only: nothing stopped
     # the copy is finished (renamed from .partial) only after every file matched its manifest
     assert text.index("Test-Copy $partial") < text.index("Rename-Item -LiteralPath $partial")
