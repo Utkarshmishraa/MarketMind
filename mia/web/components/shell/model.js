@@ -10,9 +10,7 @@ import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/l
 import {buildControls} from '@/lib/session-controls';
 import {providerLabel} from '@/lib/data-sources';
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
-import {KITE_TOKEN} from '../session/model';
-
-export {KITE_TOKEN};
+import {KITE_TOKEN} from '@/lib/kite-token';
 
 const TONE = {EARLY: 'decide', PREOPEN: 'decide', OPENING: 'action', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
   POSTAUCTION: 'action', CLOSED: 'info', HOLIDAY: 'info', UNVERIFIED: 'critical'};

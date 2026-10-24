@@ -104,6 +104,15 @@ for (const route of ['/ai/news', '/system', '/market-insight', '/personal-trades
   });
 }
 
+// T-1655 (item 3): the shell reads the Kite token fact (lib/kite-token.js) without the System checks model; fails on the old
+// app, where the shell imported components/session/model.js (with the ban-list parser) for that one constant on every page.
+const SESSION_MODEL = 'Start-of-day cash read';   // a check title only components/session/model.js holds
+for (const route of ['/ai/news', '/market-insight', '/personal-trades']) {
+  test(`T-1655 ${route}: the System checks model is not in the first JavaScript`, async ({page}) => {
+    expect((await firstScripts(page, route)).includes(SESSION_MODEL), 'components/session/model.js came with the page').toBe(false);
+  });
+}
+
 test('T-1655 a CRITICAL stop shows and sounds on the first read after the rules arrive', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await page.setViewportSize({width: 1366, height: 768});

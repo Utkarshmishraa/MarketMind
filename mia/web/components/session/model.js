@@ -5,14 +5,12 @@ import {ageSeconds, ageText, istClock, timestampAge} from '@/lib/ist-format';
 import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
+import {KITE_TOKEN} from '@/lib/kite-token';
 import {eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
 import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 
 export {UNAVAILABLE};
 
-// Kite Connect: "The access token ... expires at 6 AM on the next day" (https://kite.trade/docs/connect/v3/user/, read
-// 8 Oct 2026). A broker fact, not an exchange timing, so it is not in session_schedule.yaml.
-export const KITE_TOKEN = Object.freeze({expiresAt: '06:00', source: 'kite.trade/docs/connect/v3/user/ (read 8 Oct 2026)'});
 export const ROUTINE_OPENS = KITE_TOKEN.expiresAt;   // the routine is live from the moment yesterday's token dies
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
