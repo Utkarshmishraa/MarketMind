@@ -170,3 +170,16 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });
+
+test('Options explains index-day gaps without internal codes', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await openOptions(page);
+  await page.locator('[data-card="move"] .ui-card-title').click();
+  const drawer = page.locator('.ui-drawer[data-open="true"]');
+  await drawer.getByRole('button', {name: 'About: NIFTY today'}).click();
+  const info = page.locator('[data-popover-panel]:visible');
+  await expect(info).toContainText('Previous session high and low are not available');
+  await expect(info).toContainText('An index has no traded volume, so VWAP does not apply');
+  await expect(info).not.toContainText(/UNAVAILABLE|D-002|event_calendar\.yaml/);
+});

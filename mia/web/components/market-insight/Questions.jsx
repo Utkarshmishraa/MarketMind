@@ -545,7 +545,7 @@ export function Q5View({ ctx }) {
     <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} empty={noBreadth} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
       extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
       <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
-        info={<>Open / high / low: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session H / L / C: {row ? `UNAVAILABLE / UNAVAILABLE / ${price(row.previous_close)} (the index feed carries the close only)` : DASH}. Not in this feed: {symbol} FUT and basis UNAVAILABLE (not in the Insight feed); Index VWAP UNAVAILABLE (an index has no volume, D-002) · futures VWAP later; event today: not on this page (event_calendar.yaml is read by the desk).{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
+        info={<>Open / high / low today: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session high and low are not available; close: {row ? price(row.previous_close) : DASH} (the index feed supplies the close only). Futures prices and basis are not in this feed. An index has no traded volume, so VWAP does not apply; futures VWAP comes later. Today&apos;s events are listed on the Desk.{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
         <RangeBar row={row} frozen={frozen.frozen} />
         <BreadthBar breadth={b} empty={noBreadth} />
       </MiCard>}>
