@@ -59,7 +59,7 @@ def render_css(tokens: dict, layout: dict) -> str:
     base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("mkt-h", _px(layout["mktH"])), ("kpi-h", _px(layout["kpiH"])),
              ("gap", _px(layout["gap"])), ("pad", _px(layout["pad"])), ("radius", _px(layout["radius"])),
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),
-             ("drawer-w", f"{layout['drawerPct']}%"), ("grid-rows", str(layout["rows"])),
+             ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"), ("grid-rows", str(layout["rows"])),
              ("max-cards", str(layout["maxCards"])), ("kpi-max", str(layout["kpiMax"]))]
     bps = layout["bp"]
     widths = sorted(int(k) for k in bps if k.isdigit())

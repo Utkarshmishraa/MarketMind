@@ -14,6 +14,7 @@ export const LAYOUT = deepFreeze({
   "rowCard": 86,
   "rowLine": 46,
   "drawerPct": 45,
+  "drawerWidePct": 80,
   "kpiMax": 6,
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
