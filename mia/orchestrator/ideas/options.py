@@ -103,7 +103,7 @@ def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
     opts = params["options"]
     session = bars[0].session
     if last_entry is None:   # T-873: from config (a labelled house value or a schedule anchor), not a code literal
-        # T-905 / D-19: no '14:30' fallback (an old owner value); a missing key is no signal (fail closed)
+        # T-905 / D-19: no 14:30 fallback (an old owner value); a missing key is no signal (fail closed)
         spec = opts.get("last_signal_ist")
         last_entry = market_schedule.resolve_time(spec, session) if spec else None
         if last_entry is None:

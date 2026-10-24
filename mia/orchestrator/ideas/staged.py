@@ -42,6 +42,30 @@ STOCK_OPTION_CARRY_NOTICE = (
     "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 109/2018 starts "
     "delivery margins four trading days before expiry."
 )
+# G7 (time-awareness audit #25): the staged rule's opening range and its session-high start were 09:45 / 09:20 literals;
+# they are now minutes after the day's CM_CAS open from the session schedule (identical on every regular session).
+OPENING_RANGE_MINUTES = 30      # the gap level's opening range: open .. open + 30 min (was "< 09:45")
+SESSION_HIGH_SKIP_MINUTES = 5   # plan_idea's session premium high ignores the first 5 minutes (was ">= 09:20")
+SPECIAL_SESSION_NOT_RUN = ("Special session: the staged rule does not run (its 09:45 / 14:30 / 15:00 times are "
+                           "calibrated on regular sessions only)")
+
+
+def opening_range_end(day: date) -> datetime | None:
+    """End of the staged opening range on ``day``: the CM_CAS open + OPENING_RANGE_MINUTES (09:45 IST on a regular
+    session). None when no schedule era covers the day (fail closed: no gap level). The one definition for the rule
+    (find_watch) and the Desk's 'why no index idea' line (desk_watch.index_why_none)."""
+    opened = market_schedule.session_open_at(day, "CM_CAS")
+    return opened + timedelta(minutes=OPENING_RANGE_MINUTES) if opened else None
+
+
+def special_session_skip(day: date, schedule: market_schedule.Schedule | None = None) -> str | None:
+    """G7 #25: the reason the staged lane (watchlist, ideas, the NIFTY index plan) does not run on ``day``, or None.
+    A special session (Muhurat Sun 8 Nov 2026: CM continuous 14:20-15:15) is outside the rule's fixed 09:45-15:00
+    window; whether Kite's special-session candles anchor at 09:15 or at the session open is unverified (audit F5), so
+    the lane says so instead of silently producing nothing (or raising on an empty opening range)."""
+    return SPECIAL_SESSION_NOT_RUN if (schedule or market_schedule.load()).special_session(day) is not None else None
+
+
 def stock_card_notices(contract: Contract, session: date) -> list[str]:
     """The physical-settlement reasons a stock-option card carries: always the E-4 carry notice, and the expiry-week
     notice (options.expiry_week_notice, shared with the intraday option family) when the contract has
@@ -271,7 +295,10 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
     level = prev.high if side == "CE" else prev.low
     gapped = bars[0].open > level if side == "CE" else bars[0].open < level
     if gapped and params.get("gap_level") == "opening_range":
-        opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 45)]
+        end = opening_range_end(bars[0].session)
+        opening = [b for b in bars if end is not None and b.ts < end]
+        if not opening:   # no schedule row or no bar in the opening range: no level (was max() of [] -> ValueError)
+            return None
         level = max(b.high for b in opening) if side == "CE" else min(b.low for b in opening)
     setup = StagedSetup(symbol, side, bars[0].session, round(level, 2))
     earliest, latest = time.fromisoformat(params["earliest"]), time.fromisoformat(params["latest_watch"])
@@ -350,8 +377,10 @@ def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
     begin = start or setup.watch_at
     today = [b for b in option if b.session == setup.session]
     after = [b for b in today if b.ts + timedelta(minutes=1) >= begin]
+    opened = market_schedule.session_open_at(setup.session, "CM_CAS")
+    high_from = opened + timedelta(minutes=SESSION_HIGH_SKIP_MINUTES) if opened else None
     session_high = max((b.high for b in today if b.ts + timedelta(minutes=1) <= begin
-                        and b.ts.astimezone(IST).time() >= time(9, 20)), default=None)
+                        and high_from is not None and b.ts >= high_from), default=None)
     expiry = time.fromisoformat(params["idea_expiry"])
     running = session_high or 0.0
     for bar in after:
@@ -518,7 +547,7 @@ def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, a
     T-409 (design section 3, B3): one pricing convention with premium_levels. The rate is the dated
     config/market_rates.yaml value (``params["risk_free_rate"]`` overrides, e.g. a replay pinned to its own rate) and
     the expiry instant comes from the session schedule (market_schedule.option_expiry_at, 15:30 today, XD-007), not the
-    old hard-coded 0.065 and time(15, 30). No schedule row for the expiry -> no levels (fail closed).
+    old hard-coded 0.065 and a 15:30 literal. No schedule row for the expiry -> no levels (fail closed).
     T-498: resolves the inputs (``staged_level_inputs``) and prices them (``levels_from_inputs``)."""
     inputs = staged_level_inputs(entry, spot, contract, at, atr, params)
     return None if inputs is None else levels_from_inputs(inputs)

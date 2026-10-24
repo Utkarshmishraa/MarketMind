@@ -19,7 +19,7 @@ import os
 import re
 import time
 import weakref
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,8 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_contex
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
 INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
 CALLER = "orchestrator-market-context"   # T-1620: the X-MarketMind-Caller tag of this module's reads
+import market_schedule
+from orchestrator import clock as clk
 from orchestrator.clock import IST   # the one IST zone of the decisions engine (no second constant)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",
@@ -330,28 +332,59 @@ def stale_reason(live: bool, source: Any, age: Any, cfg: dict, refresh_failed: s
     return "; ".join(parts) or None
 
 
+def closed_market_since(as_of: datetime | None, now: datetime, schedule=None) -> datetime | None:
+    """G7 / time-awareness audit #14: the F&O close that began the current quiet spell (market_schedule.quiet_since)
+    when ``as_of`` belongs to the session that ended it (at or after that session's CM_CAS open), else None.
+
+    Such data cannot change before the next pre-open, so off-market it is the last close data, not stale (before: the
+    age rule alone made the NIFTY / BANKNIFTY context STALE all weekend, every staged NIFTY idea's label UNAVAILABLE and
+    the Desk said "Market Insight is stale"). The bound is the session's open, not the F&O close itself: Insight stamps
+    a quote with its last trade time and a last-session index row with the CM close (insight_data/chain.py), both before
+    15:40. None while prices can move or the calendar cannot say (quiet_since fails closed), and for data older than
+    the last session (still stale)."""
+    if as_of is None:
+        return None
+    since = market_schedule.quiet_since(now, schedule)
+    if since is None:
+        return None
+    opened = market_schedule.session_open_at(since.astimezone(IST).date(), "CM_CAS", schedule)
+    return since if opened is not None and as_of >= opened else None
+
+
+def freshness(live: bool, source: Any, as_of: datetime | None, now: datetime, cfg: dict,
+              refresh_failed: str | None = None, schedule=None) -> dict:
+    """The one freshness answer of a context (build time and every cached read): age, stale flag and reason, and
+    off-market whether it is the last close data (``market_closed`` with a plain label; never stale then)."""
+    age = max(0, int((now - as_of).total_seconds())) if as_of else None
+    closed = closed_market_since(as_of, now, schedule)
+    if closed is not None:
+        when = as_of.astimezone(IST)
+        return {"age_seconds": age, "stale": False, "stale_reason": None, "market_closed": True,
+                "closed_label": f"Market closed: last close data ({when:%a %d %b %H:%M} IST)"}
+    stale = (not live) or age is None or age > cfg["stale_after_seconds"]
+    return {"age_seconds": age, "stale": stale, "market_closed": False, "closed_label": None,
+            "stale_reason": stale_reason(live, source, age, cfg, refresh_failed) if stale else None}
+
+
 # ── fetch + assemble ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def build_context(symbol: str, analytics: Any, chain: Any, index_row: Any, conf_payload: Any, atr: Any, cfg: dict,
                   now: datetime | None = None) -> dict:
     """Pure assembly: fixture payloads in, the condensed answer out."""
-    now = now or datetime.now(timezone.utc)
+    now = now or clk.now()
     if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
         return {"symbol": symbol, "available": False, "reason": "NO_OPTION_DATA"}
     chain_d = chain if isinstance(chain, dict) else {}
     source = analytics.get("source") or chain_d.get("source")
     as_of_dt = _parse_time(analytics.get("timestamp") or chain_d.get("timestamp"))
-    age = max(0, int((now - as_of_dt).total_seconds())) if as_of_dt else None
     live = source in cfg["live_sources"]
-    stale = (not live) or age is None or age > cfg["stale_after_seconds"]
-    reason = stale_reason(live, source, age, cfg)
     spot = float(analytics["spot_price"])
     atr = atr if _real(atr) and atr > 0 else None
     atm = analytics.get("atm_strike") if _real(analytics.get("atm_strike")) else chain_d.get("atm_strike")
     out: dict[str, Any] = {
         "symbol": symbol, "available": True, "expiry": analytics.get("expiry") or chain_d.get("expiry"),
-        "source": source or "UNKNOWN", "as_of": as_of_dt.isoformat() if as_of_dt else None, "age_seconds": age,
-        "live": live, "stale": stale, "stale_reason": reason, "spot": spot, "atm_strike": atm if _real(atm) else None,
+        "source": source or "UNKNOWN", "as_of": as_of_dt.isoformat() if as_of_dt else None,
+        "live": live, **freshness(live, source, as_of_dt, now, cfg), "spot": spot, "atm_strike": atm if _real(atm) else None,
         "pcr": pcr_band(analytics.get("pcr"), cfg), "pcr_atm5": analytics.get("pcr_atm_5") if _real(analytics.get("pcr_atm_5")) else None,
         "writer_pressure": writer_pressure(analytics.get("pressure"), cfg),
         "walls": walls(analytics, spot, atr), "atr": atr, "atr_timeframe": cfg["walls"]["atr_timeframe"] if atr else None,
@@ -476,7 +509,7 @@ class MarketContext:
         async with self._lock(symbol):
             hit = self._cache.get(symbol)
             ttl = float(self.cfg["cache_seconds"])
-            if hit and time.monotonic() - hit[0] < ttl:
+            if hit and (time.monotonic() - hit[0] < ttl or self._settled(hit[1])):
                 return hit[1]
             failed = self._failed.get(symbol)
             if failed and time.monotonic() - failed[0] < ttl:
@@ -501,6 +534,13 @@ class MarketContext:
             data["cache_age_seconds"] = max(0, int(time.monotonic() - good_at))
             self._failed[symbol] = (time.monotonic(), data, good_at)
             return data
+
+    @staticmethod
+    def _settled(data: dict) -> bool:
+        """G7 #14: a good answer that is the last close data (closed_market_since) cannot change before the next
+        pre-open, so it is served from the cache without a new Insight read (cache_seconds 15 made four Insight reads
+        per Desk read all weekend)."""
+        return data.get("available") is True and closed_market_since(_parse_time(data.get("as_of")), clk.now()) is not None
 
     def _refresh_in_background(self, symbol: str) -> None:
         task = self._refreshing.get(symbol)
@@ -531,8 +571,11 @@ class MarketContext:
         hit = self._cache.get(symbol)
         age = time.monotonic() - hit[0] if hit else None
         keep = float(self.cfg.get("serve_while_refreshing_seconds") or 0)
-        fresh = hit is not None and age < float(self.cfg["cache_seconds"])
-        if hit and hit[1].get("available") is True and float(self.cfg["cache_seconds"]) <= age < keep:
+        settled = hit is not None and self._settled(hit[1])   # last close data: no read before the next pre-open
+        fresh = hit is not None and (age < float(self.cfg["cache_seconds"]) or settled)
+        if settled:
+            data = hit[1]
+        elif hit and hit[1].get("available") is True and float(self.cfg["cache_seconds"]) <= age < keep:
             self._refresh_in_background(symbol)
             data = dict(hit[1])
             data["refreshing"] = True
@@ -545,10 +588,8 @@ class MarketContext:
         data = dict(data)
         stamp = _parse_time(data.get("as_of"))
         if stamp:   # the age keeps moving while the answer is cached
-            data["age_seconds"] = max(0, int((datetime.now(timezone.utc) - stamp).total_seconds()))
-            data["stale"] = (not data.get("live")) or data["age_seconds"] > self.cfg["stale_after_seconds"]
-            data["stale_reason"] = (stale_reason(bool(data.get("live")), data.get("source"), data["age_seconds"], self.cfg,
-                                                 data.get("refresh_failed")) if data["stale"] else None)
+            data.update(freshness(bool(data.get("live")), data.get("source"), stamp, clk.now(), self.cfg,
+                                  data.get("refresh_failed")))
         return data
 
 
@@ -587,8 +628,6 @@ def in_session(now: datetime | None = None, schedule=None, lead_minutes: float =
     closed) from lead_minutes before the day's trading window opens until it ends (window over all segments, CAS era
     09:15-15:40 IST, from the one session schedule; T-1717: the warm-up starts warm_lead_minutes early so the first
     Desk open after 08:45 is served warm). Read-only use of the schedule; no session time is written here."""
-    import market_schedule
-    from orchestrator import clock as clk
     sched = schedule or market_schedule.load()
     now_ist = (now or clk.now()).astimezone(IST)
     day = now_ist.date()

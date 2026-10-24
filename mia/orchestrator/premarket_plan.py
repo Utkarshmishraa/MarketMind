@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable
 import market_schedule
 from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import to_canonical
+from orchestrator import clock as clk
 from orchestrator.clock import ist_hhmm
 from orchestrator.ideas.index_plan import MIN_OPENING_BARS, PLAN_AT, index_plan_event_id   # T-1528: defined once
 from orchestrator.session import IST
@@ -477,14 +478,18 @@ def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: st
     """T-1448: the bias (the brief's, with its as_of and stale flag) and the day's NIFTY plan with its status, levels and
     contracts, plus the last sessions' plans. ``plans`` = read_index_plans(...) or None when the inbox was unreadable."""
     today = now.date()
+    # G7 #25: the bias belongs to the newest session (today on a trading day, the last session on a weekend / holiday):
+    # Friday's snapshot is not "not today" stale on Saturday
+    session_day = market_schedule.previous_session(today, inclusive=True)
     as_of = bias.get("as_of")
     try:
         bias_day = datetime.fromisoformat(str(as_of).replace("Z", "+00:00")).astimezone(IST).date() if as_of else None
     except ValueError:
         bias_day = None
-    old = bias_day is not None and bias_day < today
+    old = bias_day is not None and bias_day < session_day
     bias_out = {**bias, "stale": bool(bias.get("stale")) or old,
-                "stale_reason": (f"regime snapshot is from {bias_day.isoformat()}, not today" if old
+                "stale_reason": (f"regime snapshot is from {bias_day.isoformat()}, not the session of "
+                                 f"{session_day.isoformat()}" if old
                                  else "regime snapshot marked stale" if bias.get("stale") else None)}
     if plans is None:
         return {"bias": bias_out, "today": None, "history": [], "status": "UNAVAILABLE",
@@ -495,17 +500,37 @@ def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: st
            "history": [_plan_entry(r, now) for r in plans.get("history") or [] if r],
            "source": "Orchestrator inbox (INDEX_PLAN by event id)", "as_of": now.isoformat()}
     if row is None:
-        out.update(status="UNAVAILABLE",
-                   reason=reason or f"no NIFTY plan recorded today yet (it is set at {PLAN_AT:%H:%M} IST from the opening {MIN_OPENING_BARS} minutes)")
+        out.update(status="UNAVAILABLE", reason=reason or no_plan_reason(today))
     else:
         out.update(status=out["today"]["status"], reason=None)
     return out
 
 
+def no_plan_reason(today: date, schedule: Any = None) -> str:
+    """Why there is no NIFTY plan row for ``today`` (G7 #25: the "set at 09:30" wording only on a regular trading day)."""
+    from orchestrator.ideas.staged import special_session_skip
+    sched = schedule or market_schedule.load()
+    trading = sched.is_trading_day(today)
+    if trading is None:
+        return f"exchange calendar not verified for {today.isoformat()}: no NIFTY plan"
+    if not trading:
+        return "no session today: no NIFTY plan"
+    skip = special_session_skip(today, sched)
+    if skip:
+        return f"{skip}: no NIFTY plan"
+    return f"no NIFTY plan recorded today yet (it is set at {PLAN_AT:%H:%M} IST from the opening {MIN_OPENING_BARS} minutes)"
+
+
+def recap_visible(now: datetime, schedule: Any = None) -> bool:
+    """G7 #25: the evening recap shows once the market is quiet (market_schedule.quiet_since: after the F&O close, all
+    weekend / holiday); it was a 15:30 literal (shown 10 minutes before the F&O close; on Muhurat before the session)."""
+    return market_schedule.quiet_since(now, schedule) is not None
+
+
 def evening_recap_block(outcomes: dict | None, session: date | None, now: datetime) -> dict:
     reason = "today's session outcomes are not available yet"
     if not isinstance(outcomes, dict) or not isinstance(outcomes.get("summary"), dict):
-        return {"visible": now.hour * 60 + now.minute >= 15 * 60 + 30, "session": session.isoformat() if session else None,
+        return {"visible": recap_visible(now), "session": session.isoformat() if session else None,
                 "ideas": None, "hits": None, "stops": None, "total_r": None, "biggest_mover": None,
                 "source": "Orchestrator session outcomes", "as_of": None,
                 "reasons": {"summary": reason}}
@@ -514,7 +539,7 @@ def evening_recap_block(outcomes: dict | None, session: date | None, now: dateti
     settled = [r for r in live if _num(r.get("r_multiple")) is not None]
     biggest = max(settled, key=lambda r: abs(_num(r.get("r_multiple"))), default=None)
     total = _num(outcomes["summary"].get("realised_r"))
-    return {"visible": now.hour * 60 + now.minute >= 15 * 60 + 30,
+    return {"visible": recap_visible(now),
             "session": outcomes.get("session") or (session.isoformat() if session else None),
             "ideas": counts.get("triggered"), "hits": counts.get("t1_before_stop"), "stops": counts.get("stop_first"),
             "total_r": total,
@@ -572,7 +597,7 @@ def quiet_window(risk: dict | None, alerts: dict | None, day: date | None = None
         return None
     try:
         import market_schedule
-        opens = market_schedule.resolve_time(start, day or datetime.now(IST).date(), schedule)
+        opens = market_schedule.resolve_time(start, day or clk.now(IST).date(), schedule)
     except Exception:   # noqa: BLE001 - display only: an unreadable value or schedule reads "not configured"
         return None
     if opens is None:   # no schedule era / segment covers the day
@@ -601,7 +626,7 @@ def read_go_no_go(verify_dir: Path | None = None) -> dict:
 
 # -- the plan --------------------------------------------------------------------------------------------------------------
 def build_plan(inp: dict, now: datetime | None = None) -> dict:
-    now = (now or datetime.now(timezone.utc)).astimezone(IST)
+    now = (now or clk.now()).astimezone(IST)
     today = now.date()
     scanner = inp.get("scanner") if isinstance(inp.get("scanner"), dict) else None
     scan_ctx = {r.get("symbol"): r for r in (scanner or {}).get("context") or [] if isinstance(r, dict)}
@@ -648,7 +673,7 @@ class PremarketPlanService:
                  serve_while_rebuilding_seconds: float = 0.0) -> None:
         self.sources, self.cache_seconds = sources, cache_seconds
         self.serve_while_rebuilding_seconds = serve_while_rebuilding_seconds
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.clock = clock or clk.now
         self._cached: tuple[float, dict] | None = None
         self._lock = asyncio.Lock()
         self._rebuild: asyncio.Task | None = None

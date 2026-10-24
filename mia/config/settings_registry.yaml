@@ -6589,6 +6589,10 @@ code_constants:
      meaning: "max entry age default; mirrors settings registry rules.max_entry_age"}
   - {file: mia/orchestrator/ideas/staged.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE option tick used to round staged option levels (the instrument master refines it)"}
+  - {file: mia/orchestrator/ideas/staged.py, name: OPENING_RANGE_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "staged gap-level opening range: CM_CAS open + 30 min (09:45 on a regular session; was a time(9, 45) literal)"}
+  - {file: mia/orchestrator/ideas/staged.py, name: SESSION_HIGH_SKIP_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "staged plan_idea session premium high ignores the first 5 minutes after the CM_CAS open (was a time(9, 20) literal)"}
   - {file: mia/orchestrator/ideas/vix_context.py, name: KITE_TOKEN, class: MARKET_FACT, value: 264969, status: UNVALIDATED,
      meaning: "Kite instrument token of INDIA VIX"}
   - {file: mia/orchestrator/ideas/vix_context.py, name: MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,

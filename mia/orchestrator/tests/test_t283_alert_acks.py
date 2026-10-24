@@ -127,7 +127,8 @@ def at(day, hh, mm):
     return datetime(2026, 10, day, hh, mm, tzinfo=IST)
 
 @pytest.mark.parametrize("when,expected", [
-    (at(6, 8, 30), "PRE_OPEN"), (at(6, 9, 5), "PRE_OPEN"), (at(6, 9, 15), "LIVE"), (at(6, 12, 0), "LIVE"),
+    # G7: PRE_OPEN is the schedule's pre-open (09:00), no longer an own 08:00 rule
+    (at(6, 8, 30), "CLOSED"), (at(6, 9, 5), "PRE_OPEN"), (at(6, 9, 15), "LIVE"), (at(6, 12, 0), "LIVE"),
     # T-360: CAS era (since 3 Aug 2026): closing window 15:05-15:15, closing auction 15:15-15:40 (F&O still trading)
     (at(6, 15, 25), "CLOSING"), (at(6, 15, 30), "CLOSING"), (at(6, 15, 40), "CLOSED"),
     (at(6, 20, 0), "CLOSED"), (at(6, 6, 0), "CLOSED"),

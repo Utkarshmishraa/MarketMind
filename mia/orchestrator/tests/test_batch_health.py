@@ -198,6 +198,9 @@ def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypa
         def is_trading_day(self, _day):
             return True
 
+        def answer(self, _day):   # the tri-state calendar answer (G7: batch health shows UNKNOWN as unknown)
+            return True
+
     class State:
         def __init__(self, _path):
             pass

@@ -63,7 +63,9 @@ def test_scan_picks_contracts_for_the_next_session(monkeypatch):
 
 
 @pytest.mark.parametrize("now,want", [
-    (at(SAT, 10, 0), FRI), (at(MUHURAT, 14, 30), FRI), (at(MUHURAT, 16, 0), MUHURAT), (at(MON, 10, 0), MUHURAT)])
+    # G7 #15: the Muhurat day bar is final only after its CM post-close (15:50-16:00) + the bar settle (16:05)
+    (at(SAT, 10, 0), FRI), (at(MUHURAT, 14, 30), FRI), (at(MUHURAT, 16, 0), FRI), (at(MUHURAT, 16, 10), MUHURAT),
+    (at(MON, 10, 0), MUHURAT)])
 def test_ideas_last_completed_session_fixed_clock(now, want):
     from orchestrator.ideas.service import IdeasService
     from orchestrator.session import MarketSessionEngine

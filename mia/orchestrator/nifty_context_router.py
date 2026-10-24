@@ -6,11 +6,11 @@ staged NIFTY ideas open today with a context label. It never approves, ranks, ga
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter
 
+from orchestrator import clock as clk
 from orchestrator import nifty_context
 
 
@@ -22,7 +22,7 @@ def build_router(repo, idea_store, settings, market_context_service=None) -> API
 
     @api.get("/api/orchestrator/nifty-context")
     async def nifty_context_card() -> dict[str, Any]:
-        now = datetime.now(timezone.utc)
+        now = clk.now()   # the process clock seam (replay / sandbox time), not the wall clock
         decision = await asyncio.to_thread(repo.latest_decision)
         context = (decision or {}).get("nifty_context")
         today = now.astimezone(nifty_context.IST).date().isoformat()

@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any
 
+import market_schedule
+from orchestrator import clock as clk
 from orchestrator import reward_risk
 from orchestrator.ideas import risk_gate
 from orchestrator.ideas.equity import DailyContext, daily_contexts, flash_levels
@@ -166,7 +168,7 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
             now: datetime | None = None, one_r: float | None = None, one_r_reason: str | None = None,
             setup_timeframe: str | None = None) -> dict:
     """Pure: levels for one position from its daily context (ATR) and the underlying spot at entry."""
-    now = now or datetime.now(timezone.utc)
+    now = now or clk.now()
     params = params or load_params()
     risk_cfg, risk_version = risk or risk_gate.load_config()
     norm, reasons = validate(req)
@@ -227,7 +229,7 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
                                                                              str | None, list[str]]:
     """Daily context before the entry session and the underlying spot at entry (else the current quote)."""
     from orchestrator.watch_market import related_instruments
-    now = now or datetime.now(timezone.utc)
+    now = now or clk.now()
     notes: list[str] = []
     norm, _ = validate(req)
     underlying = norm["underlying"]
@@ -254,7 +256,7 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
         last = await asyncio.to_thread(service.store.last_daily_session, key)
         if not last or last < target:
             start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
-            bars = await service._history(token, "day", datetime.combine(start_day, time(9, 15), IST),
+            bars = await service._history(token, "day", market_schedule.fetch_start(start_day),
                                           session_close_at(target))      # T-360: schedule-driven
             await asyncio.to_thread(service.store.upsert_daily_bars, key, [b for b in bars if b.session <= target])
         daily = await asyncio.to_thread(service.store.daily_bars, key)
@@ -338,7 +340,7 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
         out["underlying_invalidation"] = plan["underlying_invalidation"]
     if norm["kind"] == "OPTION" and entry:
         out["trailing"] = trailing_step(entry, plan["stop"], list(plan["targets"]), params["staged"], norm["trail_state"],
-                                        now or datetime.now(timezone.utc))
+                                        now or clk.now())
     if entry:
         out["risk"] = risk_block(entry, plan["stop"], list(plan["targets"]), norm["quantity"], norm["lot_size"], risk_cfg,
                                  risk_version, None, None)
@@ -349,7 +351,7 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
 
 
 async def levels_for(service, req: dict) -> dict:
-    now = datetime.now(timezone.utc)
+    now = clk.now()
     if req.get("plan_check"):
         # T-1338: the Tracker's check whether a young leg on rule levels is linked to an idea now. No plan: a cheap
         # NO_PLAN answer (the rule levels are not recomputed); a plan: the full answer below

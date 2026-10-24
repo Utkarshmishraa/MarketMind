@@ -1,27 +1,21 @@
 """T-283 (04-ui-ux 4.3): the page mode from the exchange calendar (MarketSessionEngine), never the browser clock.
 PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY, or UNKNOWN when the calendar cannot say (shown as unknown, never guessed).
-Display only; changes no gate, alert or trade rule. PRE_OPEN starts at SESSION_PRE_OPEN_FROM (IST, default 08:00)."""
+Display only; changes no gate, alert or trade rule. PRE_OPEN is the schedule's pre-open (the session engine's
+PRE_MARKET phase: CM pre-open 09:00-09:15 on a regular day, 14:05-14:20 on Muhurat). G7 (time-awareness audit #25): it
+used to start at SESSION_PRE_OPEN_FROM (default 08:00), its own clock rule, so Muhurat Sunday read PRE_OPEN 08:00-14:05."""
 from __future__ import annotations
 
-import os
-from datetime import datetime, time, timezone
+from datetime import datetime, timezone
 
+from orchestrator import clock as clk
 from orchestrator.session import IST, MarketSession, MarketSessionEngine
 
 _LIVE = {MarketSession.OPENING, MarketSession.ACTIVE, MarketSession.LATE_SESSION}
 
 
-def _pre_open_from() -> time:
-    try:
-        h, m = os.getenv("SESSION_PRE_OPEN_FROM", "08:00").split(":")
-        return time(int(h), int(m))
-    except ValueError:
-        return time(8, 0)
-
-
 def mode(engine: MarketSessionEngine | None = None, now: datetime | None = None) -> dict:
     engine = engine or MarketSessionEngine()
-    now = (now or datetime.now(timezone.utc)).astimezone(IST)
+    now = (now or clk.now()).astimezone(IST)
     session = engine.current_session(now)
     trading_day = engine.is_market_open_today(now.date())
     if session is MarketSession.UNKNOWN:
@@ -34,7 +28,7 @@ def mode(engine: MarketSessionEngine | None = None, now: datetime | None = None)
         m, label = "CLOSING", "Closing window"
     elif session is MarketSession.CLOSING_AUCTION:
         m, label = "CLOSING", "Closing auction: index frozen, derivatives still trading"
-    elif trading_day and now < engine.session_open_time(now.date()) and (session is MarketSession.PRE_MARKET or now.time() >= _pre_open_from()):
+    elif trading_day and session is MarketSession.PRE_MARKET:
         m, label = "PRE_OPEN", "Pre-open"
     else:
         m, label = "CLOSED", "Closed"
