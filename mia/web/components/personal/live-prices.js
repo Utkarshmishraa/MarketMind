@@ -14,19 +14,30 @@ export function hasOpenPosition(body) {
 
 const ageWords = s => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`);
 
+// Batch 2 review #2: how long the Tracker's 'live' answer stands on screen without a newer one: 5 reads of the 1 s feed
+// (the Tracker's own tick-silent window, trade_tracker/price_freshness.py TICK_SILENT_AFTER_SECONDS, is 5 s too). A
+// display rule, not a market number. Older than this, the price reads 'last trade' with its age.
+export const LIVE_WORD_MAX_S = 5;
+
 /** T-1720 (T-1523): the Tracker's one price-state word of a position (live_ticks.position_price `state`; the 1 s feed's
  *  price_state wins as the newer answer): 'live' | 'last trade' | 'delayed' | 'market closed'; '' when none was sent.
- *  Trades, the Contract quick view and the Desk show this word; none of them words a price from its source. */
-export function trackerPriceWord(position) {
+ *  Trades, the Contract quick view and the chart show this word; none of them words a price from its source.
+ *  Batch 2 review #2: 'live' only while the answer that said it is fresh at `now` (the 1 s feed's receive time stamped by
+ *  mergeLivePrices, else the price's own time) - old code trusted the word alone, so a feed that stopped answering kept
+ *  "live" on screen forever while the price aged. A 'live' word that is no longer vouched for reads 'last trade'. */
+export function trackerPriceWord(position, now = Date.now()) {
   const block = position?.price && typeof position.price === 'object' ? position.price : {};
-  return String(position?.price_state || block.state || '');
+  const word = String(position?.price_state || block.state || '');
+  if (word !== 'live') return word;
+  const answered = num(position?.price_answered_at) ? position.price_answered_at : Date.parse(position?.price_at || block.price_at || '');
+  return Number.isFinite(answered) && Number.isFinite(now) && (now - answered) / 1000 <= LIVE_WORD_MAX_S ? 'live' : 'last trade';
 }
 
 /** The price word of one open position: the Tracker's state word; in session the server's `stale` flag wins (STALE with
  *  its age), and a price that is not live carries its age. The Tracker's full label (source, time, reason) is the title. */
 export function positionPriceStatus(position, quote, now = Date.now()) {
   const block = position?.price && typeof position.price === 'object' ? position.price : {};
-  const word = trackerPriceWord(position);
+  const word = trackerPriceWord(position, now);
   const label = String(position?.price_label || block.label || '');
   const at = Date.parse(position?.price_at || block.price_at || '');
   const raw = Number.isFinite(at) && Number.isFinite(now) ? (now - at) / 1000 : null;
@@ -44,7 +55,8 @@ export function positionPriceStatus(position, quote, now = Date.now()) {
   return withTitle({text: word ? `${word} · ${old}` : 'price state not reported', delayed: true});
 }
 
-/** The positions body with each OPEN row's ltp / P&L replaced by the live price (only when the live body is newer). */
+/** The positions body with each OPEN row's ltp / P&L replaced by the live price (only when the live body is newer); each
+ *  merged row keeps when this tab received that answer (price_answered_at), so its 'live' word can lapse. */
 export function mergeLivePrices(body, live) {
   if (!body || !live || !Array.isArray(live.items) || !live.items.length) return body;
   const byId = new Map(live.items.filter(p => p && p.id != null).map(p => [String(p.id), p]));
@@ -52,7 +64,8 @@ export function mergeLivePrices(body, live) {
     const l = p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' ? byId.get(String(p.id)) : null;
     if (!l || !num(l.ltp)) return p;
     const out = {...p, ltp: l.ltp, price_source: l.source, price_at: l.price_at, price_delayed: Boolean(l.delayed),
-      price_stale: l.stale === true, price_label: l.price_label || null, price_state: l.price_state || null};
+      price_stale: l.stale === true, price_label: l.price_label || null, price_state: l.price_state || null,
+      price_answered_at: num(live.receivedAt) ? live.receivedAt : null};
     if (num(l.pnl)) { out.pnl = l.pnl; out.unrealised = l.unrealised; }
     if (num(l.leg_pnl)) out.leg_pnl = l.leg_pnl;
     return out;

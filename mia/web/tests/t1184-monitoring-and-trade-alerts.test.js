@@ -8,6 +8,7 @@ import {tradeAlertsView, TRADE_ALERTS_MAX} from '../components/personal/trade-al
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
+const R = require('../lib/desk-logic/desk-rows.js');
 const NOW = Date.parse('2026-10-26T06:00:00Z');   // 11:30 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
 
@@ -50,6 +51,18 @@ describe('Personal Trades: alerts on your trades today', () => {
     expect(v.rows.map(r => [r.id, r.time, r.name, r.tone])).toEqual([
       ['a2', '11:25', 'BANKNIFTY26OCT56500CE', 'act'], ['a1', '11:00', 'NIFTY 24500 CE', 'crit']]);
     expect(v.rows[1].what).toMatch(/^Stop/);
+  });
+  // batch 2 review #7: category TRADE also carries the Orchestrator's own decision deliveries (orchestrator/api.py
+  // deliver_outbox, source ORCHESTRATOR) and approved-idea monitoring events; old code counted every TRADE row as yours
+  it('a TRADE row about an MIA idea is not your trade; one naming your position or held idea is', () => {
+    const v = tradeAlertsView(feed([
+      {event_id: 'd1', event_type: 'APPROVED', tier: 'info', category: 'TRADE', idea_id: 'i9', name: 'MIA idea NIFTY 25300 CE', event_at: at(3)},
+      {event_id: 't1', event_type: 'STOP_NEAR', tier: 'action', category: 'TRADE', position_id: 'P7', name: 'NIFTY 24600 PE', event_at: at(4)},
+      {event_id: 'h1', event_type: 'TIME_EXIT', tier: 'action', category: 'TRADE', idea_id: 'i8', held_link_id: 'L1', name: 'NIFTY 24700 CE', event_at: at(6)},
+    ]), NOW);
+    expect(v.rows.map(r => r.id)).toEqual(['t1', 'h1']);
+    expect(R.isPersonalAlert({latest: {category: 'TRADE', idea_id: 'i9'}})).toBe(false);
+    expect(R.isPersonalAlert({latest: {category: 'PERSONAL_TRADE'}})).toBe(true);
   });
   it('never reads "no alert" from a missing or failed feed, and caps the list', () => {
     expect(tradeAlertsView({data: null, error: ''}, NOW).state).toBe('loading');

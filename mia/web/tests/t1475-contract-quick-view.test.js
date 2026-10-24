@@ -69,10 +69,14 @@ describe('what the quick view shows', () => {
     expect(quickLevels({position: null, idea: null, symbol: 'X'}).notes[0]).toMatch(/^No levels/);
   });
   it('the last price names its source; T-1445: no age while fresh, STALE · N min only when stale', () => {
-    const fresh = quickLtp({position: LEG});
+    const fresh = quickLtp({position: LEG, nowMs: NOW});
     // T-1720: the Tracker's one state word (old code: its long label, a third wording); the label is the title
     expect(fresh).toMatchObject({value: 6.87, source: 'Your trade · live', title: 'live · Kite stream'});
-    expect(quickLtp({position: {...LEG, price: {...LEG.price, state: 'last trade', label: 'last trade 11:20 · Kite stream (no trade since)'}}}).source).toBe('Your trade · last trade');
+    // the same words as Trades (live-prices.js positionPriceStatus): a price that is not live carries its age
+    expect(quickLtp({position: {...LEG, price: {...LEG.price, state: 'last trade', label: 'last trade 11:20 · Kite stream (no trade since)'}}, nowMs: NOW}).source)
+      .toBe('Your trade · last trade · 4 s old');
+    // batch 2 review #2: the Tracker said 'live' 4 s before NOW; a minute later with no newer answer it is no longer live
+    expect(quickLtp({position: LEG, nowMs: NOW + 60_000}).source).toBe('Your trade · last trade · 64 s old');
     expect(ltpFreshness(fresh, {nowMs: NOW, staleSeconds: 120}).chip).toBe('');
     const old = quickLtp({position: null, facts: {ltp: 120.5, ltpAt: NOW - 7 * 60_000, ltpSource: 'option chain snapshot'}});
     expect(old.source).toBe('option chain snapshot');
