@@ -352,6 +352,19 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
   });
 
+  it('T-1643 the data word fits its slot: coarse ages, "Data old" beside a long Kite word', () => {
+    const phase = {id: 'SESSION'};
+    const ok = {kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]};
+    expect(statusView({...ok, at: now - 720_000}, now, phase)).toMatchObject({kite: {text: 'Kite OK', long: false}, data: {text: 'Data 12 min', tone: 'info'}});
+    // never "Data 2 h 15 min" (wider than any slot): the coarse age, the exact one is in the "?" details
+    expect(statusView({...ok, at: now - 8_100_000}, now, phase).data.text).toBe('Data 2 h');
+    const out = {kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config};
+    expect(statusView({...out, at: now - 30_000}, now, phase)).toMatchObject({kite: {text: 'Kite logged out', long: true}, data: {text: 'Data 30 s'}});
+    const old = statusView({...out, at: now - 720_000}, now, phase).data;
+    expect(old).toMatchObject({text: 'Data old', tone: 'act'});
+    expect(old.full).toContain('last status read 12 min ago');
+  });
+
   it('open risk from /risk-day: count and rupees at the stops, never a P&L figure; honest when unknown', () => {
     expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}, {}, {}]}).text).toBe('Open 3 · risk ₹16,394 at stops');
     expect(openRiskView({open_risk: 0, legs: []}).text).toBe('No open trades');

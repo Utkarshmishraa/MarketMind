@@ -10,7 +10,7 @@ import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
-import {breakpointFor, kpiCount, gridCols} from '@/lib/ui-core/breakpoint.js';
+import {breakpointFor, kpiCount, gridCols, fitCols} from '@/lib/ui-core/breakpoint.js';
 import {clipCard, isListCard} from '@/lib/ui-core/card-scroll.js';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
@@ -190,6 +190,14 @@ describe('breakpoints from the one layout config', () => {
     expect(kpiCount(desktop.w, LAYOUT)).toBe(LAYOUT.bp['1920'].kpis);
     expect(gridCols(laptop.w, true, LAYOUT)).toBe(LAYOUT.bp['1366'].cols.list);
     expect(gridCols(phone.w, false, LAYOUT)).toBe(LAYOUT.bp.phone.cols);
+  });
+
+  it('T-1643 fits the columns to the grid width: no card narrower than the minimum', () => {
+    expect(fitCols(3, 523, 250, 8)).toBe(2);   // the 851 px Dashboard grid: two columns, not three of 169 px
+    expect(fitCols(2, 297, 250, 8)).toBe(1);   // beside the Trades list at 851 px
+    expect(fitCols(3, 1070, 250, 8)).toBe(3);  // the breakpoint's count is the most it draws
+    expect(fitCols(2, 100, 250, 8)).toBe(1);   // never fewer than one
+    expect(fitCols(3, 0, 250, 8)).toBe(3);     // width not known yet: the breakpoint's count
   });
 
   it('the layout config is read-only at runtime', () => {

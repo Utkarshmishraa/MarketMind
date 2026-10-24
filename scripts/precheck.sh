@@ -16,6 +16,9 @@ case "$WHAT" in client|python|ops|all) ;; *) echo "usage: precheck.sh client|pyt
 if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "precheck $WHAT" || exit 2
 fi
+# T-1665: a precheck is one heavy run (all = the full gate: both slots); it waits, never fails, for a free slot
+source "$REPO/scripts/heavy-run.sh"
+if [ "$WHAT" = all ]; then heavy_run_acquire 2 "precheck all"; else heavy_run_acquire 1 "precheck $WHAT"; fi
 [ -d /opt/node/bin ] && export PATH="/opt/node/bin:$PATH"
 # T-657: logs live in a per-run folder that survives the run (fixed /tmp names left by a root run made every later
 # build "fail" with permission denied). The gate's work dir (its own folder, T-1561) is kept until its logs are copied

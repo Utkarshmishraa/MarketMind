@@ -8,10 +8,78 @@
 # need git, which must never run in WSL (COMMANDS.md Known problem 19): Daily-Cleanup.ps1 step 6 removes them with
 # Windows git (deploy/docker/AgentWorktrees.ps1).
 #   bash scripts/agent-scratch-cleanup.sh [--dry-run]       (WSL, root; mm.ps1 cleanup runs it too)
+#   bash scripts/agent-scratch-cleanup.sh --processes [--dry-run]   only the orphan reaper (the host watchdog, every
+#                                                                    REAPER_EVERY_MINUTES; light: one /proc pass)
+# T-1665 orphan reaper (owner 24 Oct: memory throttling; an orphan next-server from a deleted /var/tmp copy had run
+# 5.7 h): stops leftover test processes (next-server, Playwright and its headless Chromium, node test runners) whose
+# working folder was deleted, or that are older than ORPHAN_MAX_AGE_MIN (deploy/ops.conf, 90) - never one below a
+# running release gate or a run holding a heavy-run slot (scripts/heavy-run.sh), or under a live gate's folder, never one
+# working in /opt. Each stop is printed and appended to REAP_LOG. Part of the dev memory guard (DEV_MEMORY_GUARD in
+# deploy/ops.conf; retirement: docs/OPERATIONS.md "Dev memory guard").
 set -u
-DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
+DRY=0; ONLY_PROC=0
+for a in "$@"; do case "$a" in --dry-run) DRY=1;; --processes) ONLY_PROC=1;; esac; done
 AGE="${MAX_AGE_MIN:-120}"
 gone=0
+source "$(dirname "$0")/heavy-run.sh"
+GATE_RUNS="${GATE_RUNS:-/var/tmp/marketmind-gate-runs}"
+REAP_LOG="${REAP_LOG:-/var/log/marketmind-reaper.log}"
+P="${REAP_PROC:-/proc}"   # a fixture process table in tests: then nothing is ever signalled
+[ "$P" = /proc ] || DRY=1
+REAP_PATTERN='next-server|next start|ms-playwright|chromium_headless_shell|headless_shell|chrome-headless-shell|playwright test|@playwright/test|vitest|node --test'
+stat_fields() { local r; r="$(cat "$P/$1/stat" 2>/dev/null)"; echo "${r##*) }"; }   # the fields after "(comm) "
+reap() {
+  local max hz up pid st cwd cmd age why stopped=0 a d protected line
+  heavy_run_enabled || { echo "orphan reaper: off (DEV_MEMORY_GUARD=0)"; return 0; }
+  max="${ORPHAN_MAX_AGE_MIN:-$(heavy__conf ORPHAN_MAX_AGE_MIN 90)}"
+  hz="$(getconf CLK_TCK 2>/dev/null || echo 100)"
+  up="$(cut -d' ' -f1 "$P/uptime" 2>/dev/null)"; up="${up%.*}"
+  declare -A parent=() keep=()
+  for st in "$P"/[0-9]*/stat; do
+    pid="${st#"$P"/}"; pid="${pid%/stat}"
+    set -- $(stat_fields "$pid"); parent[$pid]="${2:-0}"
+  done
+  # roots to keep: a live run holding a heavy-run slot, a live release gate (its work folder's gate.pid)
+  for a in "$HEAVY_DIR"/slot.*.owner "$GATE_RUNS"/run.*/gate.pid; do
+    [ -f "$a" ] || continue
+    pid="$(cut -d' ' -f1 "$a" 2>/dev/null)"
+    [ -n "$pid" ] && [ -d "$P/$pid" ] && keep[$pid]=1
+  done
+  for st in "$P"/[0-9]*/stat; do
+    pid="${st#"$P"/}"; pid="${pid%/stat}"
+    [ "$pid" = $$ ] && continue
+    cmd="$(tr '\0' ' ' <"$P/$pid/cmdline" 2>/dev/null)"
+    printf '%s' "$cmd" | grep -qE -- "$REAP_PATTERN" || continue
+    cwd="$(readlink "$P/$pid/cwd" 2>/dev/null)" || continue      # not readable: not ours to judge
+    case "$cwd" in /opt|/opt/*) continue;; esac
+    protected=0; a="$pid"
+    for _ in $(seq 1 64); do
+      [ -n "${keep[$a]:-}" ] && { protected=1; break; }
+      a="${parent[$a]:-0}"; [ "$a" -le 1 ] && break
+    done
+    case "$cwd" in "$GATE_RUNS"/run.*)
+      d="${cwd#"$GATE_RUNS"/}"; d="$GATE_RUNS/${d%%/*}"; d="${d% (deleted)}"
+      [ -f "$d/gate.pid" ] && [ -d "$P/$(cat "$d/gate.pid" 2>/dev/null)" ] && protected=1;;
+    esac
+    [ "$protected" = 1 ] && continue
+    set -- $(stat_fields "$pid")
+    age=$(( ( ${up:-0} - ${20:-0} / hz ) / 60 ))
+    why=""
+    case "$cwd" in *" (deleted)") why="its folder was deleted";; esac
+    [ -z "$why" ] && [ ! -d "$cwd" ] && why="its folder was deleted"
+    [ -z "$why" ] && [ "$age" -ge "$max" ] && why="running ${age} min (limit ${max})"
+    [ -n "$why" ] || continue
+    line="$(date -u +%Y-%m-%dT%H:%M:%SZ) pid $pid, $why: ${cmd:0:160}"
+    if [ "$DRY" = 1 ]; then echo "would stop $line"
+    elif kill -TERM "$pid" 2>/dev/null; then
+      echo "stopped $line"; echo "stopped $line" >>"$REAP_LOG" 2>/dev/null; stopped=$((stopped + 1))
+    fi
+  done
+  if [ "$stopped" -gt 0 ] && tail -n 500 "$REAP_LOG" >"$REAP_LOG.tmp" 2>/dev/null; then mv -f "$REAP_LOG.tmp" "$REAP_LOG"; fi
+  echo "orphan reaper: stopped $stopped leftover test process(es)"
+}
+reap
+[ "$ONLY_PROC" = 1 ] && exit 0
 rm_old() {  # $1 = folder; removes direct children older than AGE minutes
   [ -d "$1" ] || return 0
   while IFS= read -r p; do

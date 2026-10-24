@@ -31,6 +31,12 @@ if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
 fi
 ls "${PLAYWRIGHT_BROWSERS_PATH:-/nonexistent}"/chromium* >/dev/null 2>&1 || skip "Chromium not found (PLAYWRIGHT_BROWSERS_PATH or ~/.cache/ms-playwright)"
 
+# T-1665: at most HEAVY_RUN_SLOTS heavy runs on the machine (a gate or precheck already holds its slots); workers
+# sized from free memory, never above the caller's PW_WORKERS
+source "$(dirname "$0")/heavy-run.sh"
+heavy_run_acquire 1 "client e2e ($C)"
+export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
+
 PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" || skip "no free port"
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
 SERVER_LOG="$LOGDIR/next-start.log"

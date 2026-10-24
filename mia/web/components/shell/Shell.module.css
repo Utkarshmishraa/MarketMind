@@ -66,7 +66,10 @@
 .mktStatus > span { overflow: hidden; text-overflow: ellipsis; flex: none; }
 /* fixed slots: a word that changes (Mode …, SHADOW; Kite …, Kite OK, Kite logged out; Data 2 s, Data 12 s) never moves its neighbours */
 .slotMode { width: 66px; }
-.slotKite { width: 104px; }
+/* T-1643: the Kite slot is wide only for a long word (Kite logged out / unverified, dev PC: no Kite), so the data slot fits
+   "Data 59 min" (it was 61 px: "Data 12 min" cut); market-panel.js KITE_SHORT_MAX picks the word class */
+.slotKite { width: 72px; }
+.slotKite[data-long='true'] { width: 104px; }
 .slotData { flex: 1 1 auto !important; min-width: 0; }
 .slotMode::after, .slotKite::after { content: ' ·'; color: var(--faint); }
 .why { position: absolute; right: 0; top: -2px; min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; }   /* the 14 px "?" with a 24 px target */

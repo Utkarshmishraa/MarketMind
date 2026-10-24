@@ -19,6 +19,9 @@ container gets the Docker socket. Each run:
 6. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
    decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
    restarts.json plus one incidents.jsonl audit row.
+7. T-1665 (dev tooling, DEV_MEMORY_GUARD): below MEMORY_GUARD_FREE_PCT Windows free memory, drops the WSL page cache and
+   holds new heavy test runs until it is above MEMORY_GUARD_RESUME_PCT; every REAPER_EVERY_MINUTES stops leftover test
+   processes in WSL (scripts/agent-scratch-cleanup.sh --processes). One plain line in status.json for System > Health.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -491,10 +494,10 @@ def kernel_state(paged_bytes: int | None, handles: int | None, top: dict | None 
     return out
 
 
-def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
-    """(paged pool bytes, total handles, {name, pid, handles} of the biggest holder when asked); Nones off Windows."""
+def _perf_info():
+    """Windows GetPerformanceInfo (pages; PageSize bytes each), or None off Windows / on a failed call."""
     if os.name != "nt":
-        return None, None, None
+        return None
     import ctypes
     from ctypes import wintypes
 
@@ -505,8 +508,24 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
                     ("KernelNonpaged", ctypes.c_size_t), ("PageSize", ctypes.c_size_t), ("HandleCount", wintypes.DWORD),
                     ("ProcessCount", wintypes.DWORD), ("ThreadCount", wintypes.DWORD)]
     info = PerfInfo(); info.cb = ctypes.sizeof(info)
-    if not ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb):
+    return info if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb) else None
+
+
+def windows_free_pct() -> float | None:
+    """T-1665: Windows free (available) physical memory in percent of the total; None off Windows."""
+    info = _perf_info()
+    if info is None or not info.PhysicalTotal:
+        return None
+    return round(100.0 * info.PhysicalAvailable / info.PhysicalTotal, 1)
+
+
+def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
+    """(paged pool bytes, total handles, {name, pid, handles} of the biggest holder when asked); Nones off Windows."""
+    info = _perf_info()
+    if info is None:
         return None, None, None
+    import ctypes
+    from ctypes import wintypes
     top = None
     if find_top:
         k32 = ctypes.windll.kernel32
@@ -912,6 +931,132 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     return decision
 
 
+# ── T-1665: the dev memory guard (owner 24 Oct 2026: "again memory is throttling ... cleanup this automatically") ──
+# Development tooling, one switch (deploy/ops.conf DEV_MEMORY_GUARD; retirement: docs/OPERATIONS.md "Dev memory guard").
+# Below MEMORY_GUARD_FREE_PCT Windows free memory (owner: "make it 20%") the watchdog sets the heavy-run hold in WSL
+# through scripts/wsl-run.sh, which drops the WSL page cache after the run; new heavy test runs (scripts/heavy-run.sh)
+# wait until free memory is above MEMORY_GUARD_RESUME_PCT. Every REAPER_EVERY_MINUTES it runs the orphan reaper
+# (scripts/agent-scratch-cleanup.sh --processes) when the WSL distro is up. Never touches a container.
+WSL_DISTRO = "Ubuntu-22.04"
+MEMORY_REFRESH_S = 300        # while held, the hold (and so a cache drop) is sent again every 5 minutes
+MEMORY_RESUME_GAP = 5.0       # a resume value at or below the trigger is raised to trigger + 5 (no flapping)
+
+
+def memory_conf(conf: dict) -> dict:
+    def num(key: str, default: float) -> float:
+        try:
+            return float(str(conf.get(key, default)).strip())
+        except ValueError:
+            return default
+    trigger = num("MEMORY_GUARD_FREE_PCT", 20)
+    resume = num("MEMORY_GUARD_RESUME_PCT", 30)
+    return {"enabled": str(conf.get("DEV_MEMORY_GUARD", "1")).strip() == "1", "free_pct": trigger,
+            "resume_pct": resume if resume > trigger else trigger + MEMORY_RESUME_GAP,
+            "reap_every_s": 60 * num("REAPER_EVERY_MINUTES", 15)}
+
+
+def memory_decision(free_pct: float | None, mem: dict, now: float, cfg: dict) -> dict:
+    """Pure. {"action": off | none | hold | refresh | release, "hold": the state after it}."""
+    held = bool(mem.get("hold"))
+    if not cfg["enabled"]:
+        return {"action": "release" if held else "off", "hold": False}
+    if free_pct is None:
+        return {"action": "none", "hold": held}
+    if free_pct < cfg["free_pct"]:
+        if not held:
+            return {"action": "hold", "hold": True}
+        if now - float(mem.get("refresh_at") or 0) >= MEMORY_REFRESH_S:
+            return {"action": "refresh", "hold": True}
+        return {"action": "none", "hold": True}
+    if held and free_pct > cfg["resume_pct"]:
+        return {"action": "release", "hold": False}
+    return {"action": "none", "hold": held}
+
+
+def _ist_clock(ts) -> str:
+    return datetime.fromtimestamp(float(ts), IST).strftime("%H:%M") if ts else "?"
+
+
+def memory_line(free_pct: float | None, mem: dict, cfg: dict) -> str:
+    """The plain line System > Health shows (no codes)."""
+    if not cfg["enabled"]:
+        return "Memory guard for test runs is switched off."
+    if free_pct is None:
+        line = "Memory: not measured on this machine."
+    elif mem.get("hold"):
+        line = (f"Memory low: {free_pct:.0f}% free. New test runs wait until it is above {cfg['resume_pct']:.0f}%; "
+                f"the WSL cache was cleared at {_ist_clock(mem.get('refresh_at'))}.")
+    else:
+        line = f"Memory: {free_pct:.0f}% free. Test runs are not held (they wait below {cfg['free_pct']:.0f}%)."
+    if isinstance(mem.get("reaped"), int):
+        line += f" Leftover test processes stopped at {_ist_clock(mem.get('reap_at'))}: {mem['reaped']}."
+    return line
+
+
+def wsl_path(path: Path) -> str:
+    """D:\\MarketMind\\scripts\\x.sh -> /mnt/d/MarketMind/scripts/x.sh (a POSIX path is returned as is)."""
+    drive = path.drive
+    if not drive:
+        return path.as_posix()
+    return f"/mnt/{drive[0].lower()}{path.as_posix()[len(drive):]}"
+
+
+def wsl_running(timeout: float = 15) -> bool:
+    try:
+        out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    text = out.stdout.decode("utf-16-le", errors="ignore").replace("\x00", "")
+    return WSL_DISTRO in {ln.strip() for ln in text.splitlines()}
+
+
+def wsl_script(script: str, *args: str, keep_cache: bool, timeout: float = 120) -> subprocess.CompletedProcess:
+    """One repo script in WSL through scripts/wsl-run.sh (keep_cache=False: wsl-run drops the page cache after it)."""
+    run_sh = wsl_path(ROOT / "scripts" / "wsl-run.sh")
+    return subprocess.run(["wsl.exe", "-d", WSL_DISTRO, "-u", "root", "--", "env", f"MM_KEEP_CACHE={int(keep_cache)}",
+                           "bash", run_sh, wsl_path(ROOT / "scripts" / script), *args],
+                          capture_output=True, text=True, timeout=timeout)
+
+
+def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run: bool, free_fn=None,
+                runner=None, running_fn=None) -> dict:
+    """The guard and the reaper schedule. ``runner`` None (tests, off Windows) = decide only, nothing runs in WSL."""
+    cfg = memory_conf(conf)
+    mem = dict(state.get("memory") or {})
+    free = (free_fn or windows_free_pct)()
+    decision = memory_decision(free, mem, now, cfg)
+    out = {"free_pct": free, "action": decision["action"]}
+    act = runner is not None and not dry_run
+    if decision["action"] in ("hold", "refresh", "release") and act:
+        args = ("release",) if decision["action"] == "release" else (
+            "hold", f"{free:.0f}% free on Windows at {_ist_clock(now)}, below {cfg['free_pct']:.0f}%")
+        try:
+            res = runner("heavy-run.sh", *args, keep_cache=decision["action"] == "release")
+            ok, why = res.returncode == 0, redact((res.stderr or "").strip()[-200:])
+        except (OSError, subprocess.SubprocessError) as exc:
+            ok, why = False, type(exc).__name__
+        out["result"] = "done" if ok else f"failed: {why or 'no output'}"
+        if ok:   # a failed call leaves the state as it was, so the next run tries again
+            mem["hold"] = decision["hold"]
+            if decision["action"] != "release":
+                mem["refresh_at"] = now
+    if cfg["enabled"] and act and now - float(mem.get("reap_at") or 0) >= cfg["reap_every_s"]:
+        mem["reap_at"] = now
+        if (running_fn or wsl_running)():
+            try:
+                res = runner("agent-scratch-cleanup.sh", "--processes", keep_cache=True)
+                lines = (res.stdout or "").splitlines()
+                summary = next((ln for ln in reversed(lines) if ln.startswith("orphan reaper: stopped ")), "")
+                mem["reaped"] = int(summary.split()[3]) if summary else None
+                out["stopped"] = [redact(ln)[:220] for ln in lines if ln.startswith("stopped ")][:10]
+            except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+                mem["reaped"] = None
+    new_state["memory"] = mem
+    out["hold"] = bool(mem.get("hold"))
+    out["line"] = memory_line(free, mem, cfg)
+    return out
+
+
 # ── T-1516: the storage survey behind System > Storage ───────────────────────────────────────────────────────────────
 # Every run refreshes the backup results and the backup drive's free space in <state>/storage.json (cheap: two small
 # result files); every STORAGE_SURVEY_EVERY_S, outside the 08:15-15:45 IST freeze on a trading day, a throwaway
@@ -1120,6 +1265,11 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused, data_root=data_root)
+    try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
+        memory = memory_step(conf, state, new_state, now, dry_run=dry_run,
+                             runner=wsl_script if os.name == "nt" and data_root == DATA_ROOT else None)
+    except Exception as exc:   # noqa: BLE001
+        memory = {"line": "Memory guard could not run this time.", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
                                     allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
@@ -1134,7 +1284,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note}
+              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
+              "memory": memory}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
@@ -1164,7 +1315,8 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
     level = "warn" if failing and code == 0 else PLATFORM_WORDS.get(code, "warn")   # a reported container is not ok
     return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,
             "required_failing": " ".join(failing), "maintenance": bool(report.get("maintenance")),
-            "disk": (report.get("disk") or {}).get("level")}
+            "disk": (report.get("disk") or {}).get("level"),
+            "memory": (report.get("memory") or {}).get("line")}   # T-1665: one plain line for System > Health
 
 
 def exit_code(report: dict) -> int:

@@ -653,7 +653,7 @@ class OpsBoard:
                 "causes": causes,
                 "market_session": status.get("market_session"), "market_open": status.get("market_open"),
                 "kite_usage": summary.get("market_data_requests"),
-                "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason")},
+                "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason", "memory")},
                 "incidents_today": {"status": incidents.get("status"), "count": incidents.get("count_today"),
                                     "needs_human": incidents.get("needs_human_today"),
                                     "latest": incidents.get("latest") or []},

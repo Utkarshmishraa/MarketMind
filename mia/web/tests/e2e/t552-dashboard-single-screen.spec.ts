@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
+import {emptyAreaRatio} from './support/empty-area';
 import {AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, idx, mockBackends, option} from './support/dashboard-fixtures';
 
 const NEWS = {fetchedAt: AT, items: [
@@ -280,46 +281,18 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
 });
 
-/** Largest axis-aligned rectangle inside the dashboard with no content (text, controls, visuals), in px². */
+/** Scroll facts of the dashboard plus its largest empty rectangle (the shared measure, on screen only). */
 async function layoutFacts(page: Page) {
-  return page.evaluate(() => {
+  const empty = await emptyAreaRatio(page, 'main[data-phase]', {viewportOnly: true});
+  const facts = await page.evaluate(() => {
     const root = document.querySelector('main[data-phase]') as HTMLElement;
     const r = root.getBoundingClientRect();
-    const box = {x0: Math.max(0, r.left), y0: Math.max(0, r.top), x1: Math.min(innerWidth, r.right), y1: Math.min(innerHeight, r.bottom)};
-    const cell = 8, cols = Math.ceil((box.x1 - box.x0) / cell), rows = Math.ceil((box.y1 - box.y0) / cell);
-    const grid = Array.from({length: rows}, () => new Uint8Array(cols));
-    const mark = (q: DOMRect) => {
-      if (q.width < 1 || q.height < 1) return;
-      const c0 = Math.max(0, Math.floor((q.left - box.x0) / cell)), c1 = Math.min(cols - 1, Math.floor((q.right - box.x0) / cell));
-      const r0 = Math.max(0, Math.floor((q.top - box.y0) / cell)), r1 = Math.min(rows - 1, Math.floor((q.bottom - box.y0) / cell));
-      for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) grid[y][x] = 1;
-    };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.textContent || !n.textContent.trim()) continue;
-      const range = document.createRange(); range.selectNodeContents(n);
-      for (const q of range.getClientRects()) mark(q);
-    }
-    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz]').forEach(el => mark(el.getBoundingClientRect()));
-    // maximal empty rectangle (histogram method)
-    const h = new Array(cols).fill(0); let best = 0;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) h[x] = grid[y][x] ? 0 : h[x] + 1;
-      const stack: number[] = [];
-      for (let x = 0; x <= cols; x++) {
-        const cur = x === cols ? 0 : h[x];
-        while (stack.length && h[stack[stack.length - 1]] >= cur) {
-          const top = stack.pop() as number; const left = stack.length ? stack[stack.length - 1] + 1 : 0;
-          best = Math.max(best, h[top] * (x - left));
-        }
-        stack.push(x);
-      }
-    }
     const scrollers = [document.documentElement, root, root.parentElement as HTMLElement]
       .filter(el => el.scrollHeight > el.clientHeight + 1).map(el => el.tagName + '.' + String(el.className).slice(0, 30));
-    return {emptyPx: best * cell * cell, viewportPx: innerWidth * innerHeight, rootBottom: r.bottom, scrollers,
+    return {rootBottom: r.bottom, scrollers,
       hScroll: document.documentElement.scrollWidth > innerWidth + 1 || root.scrollWidth > root.clientWidth + 1};
   });
+  return {...facts, emptyPx: empty.px, emptyRatio: empty.ratio, emptyBox: empty.box};
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
@@ -351,7 +324,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     // T-1394 port: 10 % at the design target (1366). From 1600 the grid has 4 columns and spec 3.3's packing grows a short
     // card (Market news: 3 headlines, spec 6.1) down into the free cells below it, so its tail is an empty region of up to
     // about 14 % of the screen; the bound there is 15 % (reviewed with the T-1394 layout; a card that leaves more is a defect).
-    expect(facts.emptyPx / facts.viewportPx, `largest empty region ${facts.emptyPx} px²`).toBeLessThanOrEqual(width >= 1600 ? 0.15 : 0.10);
+    expect(facts.emptyRatio, `largest empty region ${facts.emptyPx} px² at ${JSON.stringify(facts.emptyBox)}`).toBeLessThanOrEqual(width >= 1600 ? 0.15 : 0.10);
     // B1: every index day card shows its day range, fully on screen (T-1394: NIFTY 50 and NIFTY BANK; FIN NIFTY and MIDCAP
     // are rows of the Market & status panel, also on screen)
     const ranges = page.getByTestId('index-range');
