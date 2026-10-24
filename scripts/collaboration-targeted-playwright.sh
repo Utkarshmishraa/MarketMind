@@ -33,6 +33,11 @@ fi
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-}"
 ls "$PLAYWRIGHT_BROWSERS_PATH"/chromium* >/dev/null 2>&1 || { echo "Chromium not found for targeted Playwright" >&2; exit 3; }
 
+# T-1665: one heavy-run slot for the build + Playwright run; workers sized from free memory
+source "$(dirname "$0")/heavy-run.sh"
+heavy_run_acquire 1 "targeted Playwright ($C)"
+export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
+
 free_port() {
   node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"
 }

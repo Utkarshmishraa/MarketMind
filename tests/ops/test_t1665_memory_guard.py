@@ -1,0 +1,290 @@
+"""T-1665 (owner 24 Oct 2026: "again memory is throttling ... we should cleanup this automatically"; "make it 20%").
+Measured: Windows 25.9 / 31.4 GB used, WSL 12.1 GB of its 14 GB cap, one Playwright run with ~12 headless Chromium and an
+orphan next-server from a deleted /var/tmp copy running for 5.7 h. Dev tooling with one switch (DEV_MEMORY_GUARD):
+  1. scripts/heavy-run.sh: at most HEAVY_RUN_SLOTS (2) heavy runs; a third waits (printing why), the gate takes both,
+     nested callers never wait for themselves, Playwright workers sized from free memory;
+  2. scripts/agent-scratch-cleanup.sh --processes: stops leftover test processes (folder deleted / older than 90 min),
+     never one below a held slot or a live gate;
+  3. deploy/docker/watchdog.py: below 20 % Windows free memory it holds new heavy runs (and drops the WSL cache), lifts
+     the hold above 30 %, and publishes one plain line for System > Health."""
+import importlib.util
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+HEAVY = ROOT / "scripts" / "heavy-run.sh"
+REAPER = ROOT / "scripts" / "agent-scratch-cleanup.sh"
+bash_only = pytest.mark.skipif(os.name == "nt", reason="needs Linux bash and flock")
+
+
+def _watchdog():
+    spec = importlib.util.spec_from_file_location("mm_watchdog_t1665", ROOT / "deploy" / "docker" / "watchdog.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WD = _watchdog()
+
+
+# ── 1. the limiter ────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def lim(tmp_path):
+    conf = tmp_path / "ops.conf"
+    conf.write_text("DEV_MEMORY_GUARD=1\nHEAVY_RUN_SLOTS=2\nHOLD_MAX_MIN=15\nPW_GB_PER_WORKER=1.5\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MM_HEAVY", "MM_DEV"))}
+    env.update(MM_HEAVY_LOCK_DIR=str(tmp_path / "lock"), MM_OPS_CONF=str(conf), MM_HEAVY_POLL_S="0.1")
+    procs = []
+
+    def start(name: str, slots: int = 1, **extra):
+        script = (f'source "{HEAVY}"; heavy_run_acquire {slots} "{name}"; touch "{tmp_path}/{name}.got"; '
+                  f'while [ ! -f "{tmp_path}/{name}.stop" ]; do sleep 0.1; done')
+        p = subprocess.Popen(["bash", "-c", script], env={**env, **extra}, stderr=subprocess.PIPE, text=True)
+        procs.append(p)
+        return p
+
+    def got(name: str, within: float = 6.0) -> bool:
+        end = time.time() + within
+        while time.time() < end:
+            if (tmp_path / f"{name}.got").exists():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def stop(name: str):
+        (tmp_path / f"{name}.stop").touch()
+
+    yield type("L", (), {"start": start, "got": got, "stop": stop, "env": env, "tmp": tmp_path,
+                         "lock": tmp_path / "lock"})
+    for f in tmp_path.glob("*.got"):
+        stop(f.stem)
+    for p in procs:
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
+
+@bash_only
+def test_two_holders_run_and_a_third_waits_with_the_reason(lim):
+    lim.start("A"); lim.start("B")
+    assert lim.got("A") and lim.got("B")
+    c = lim.start("C")
+    assert not lim.got("C", within=1.5)
+    lim.stop("A")
+    assert lim.got("C", within=8)          # A's holder notices its caller left within 2 s
+    lim.stop("B"); lim.stop("C")
+    c.wait(timeout=10)
+    assert "all 2 heavy-run slots are busy" in c.stderr.read()
+
+
+@bash_only
+def test_the_gate_takes_both_slots_and_waits_for_a_running_one(lim):
+    lim.start("A")
+    assert lim.got("A")
+    lim.start("gate", slots=2)
+    assert not lim.got("gate", within=1.5)
+    lim.stop("A")
+    assert lim.got("gate", within=8)
+    lim.start("D")
+    assert not lim.got("D", within=1.5)    # the gate holds both
+    lim.stop("gate")
+    assert lim.got("D", within=8)
+
+
+@bash_only
+def test_a_nested_caller_and_the_off_switch_never_wait(lim):
+    lim.start("A"); lim.start("B")
+    assert lim.got("A") and lim.got("B")
+    lim.start("nested", MM_HEAVY_SLOT_HELD="1")
+    lim.start("off", MM_DEV_MEMORY_GUARD="0")
+    assert lim.got("nested", within=3) and lim.got("off", within=3)
+
+
+@bash_only
+def test_a_memory_hold_makes_new_runs_wait_until_released_and_a_stale_hold_is_ignored(lim):
+    subprocess.run(["bash", str(HEAVY), "hold", "17% free"], env=lim.env, check=True, capture_output=True)
+    p = lim.start("A")
+    assert not lim.got("A", within=1.5)
+    subprocess.run(["bash", str(HEAVY), "release"], env=lim.env, check=True, capture_output=True)
+    assert lim.got("A", within=5)
+    lim.stop("A"); p.wait(timeout=10)
+    assert "memory is low (17% free" in p.stderr.read()
+    subprocess.run(["bash", str(HEAVY), "hold", "old"], env=lim.env, check=True, capture_output=True)
+    old = time.time() - 20 * 60
+    os.utime(lim.lock / "hold", (old, old))
+    lim.start("B")
+    assert lim.got("B", within=3)          # the watchdog stopped refreshing it: expired after HOLD_MAX_MIN
+
+
+@bash_only
+@pytest.mark.parametrize("avail_kb, default, want", [(3 * 1048576, 4, 2), (512 * 1024, 4, 1), (20 * 1048576, 4, 4),
+                                                     (20 * 1048576, 8, 8)])
+def test_playwright_workers_are_sized_from_free_memory(lim, avail_kb, default, want):
+    meminfo = lim.tmp / "meminfo"
+    meminfo.write_text(f"MemTotal: 14000000 kB\nMemAvailable: {avail_kb} kB\n", encoding="utf-8")
+    out = subprocess.run(["bash", "-c", f'source "{HEAVY}"; heavy_pw_workers {default}'],
+                         env={**lim.env, "MM_MEMINFO": str(meminfo)}, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == str(want)
+
+
+def test_every_heavy_caller_takes_slots_and_the_gate_takes_both():
+    text = {n: (ROOT / "scripts" / n).read_text(encoding="utf-8") for n in
+            ("client-e2e.sh", "collaboration-targeted-playwright.sh", "precheck.sh", "run-gate.sh")}
+    assert 'heavy_run_acquire 1 "client e2e' in text["client-e2e.sh"]
+    assert 'heavy_run_acquire 1 "targeted Playwright' in text["collaboration-targeted-playwright.sh"]
+    assert 'heavy_run_acquire 2 "precheck all"' in text["precheck.sh"]
+    assert 'heavy_run_acquire 2 "release gate"' in text["run-gate.sh"]
+    gate = text["run-gate.sh"]
+    assert gate.index("flock -n 9") < gate.index("heavy_run_acquire")   # a second gate still fails fast on the gate lock
+    assert "heavy_pw_workers" in (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
+
+
+# ── 2. the orphan reaper ──────────────────────────────────────────────────────────────────────────────────────────
+@bash_only
+def test_the_reaper_stops_orphans_and_spares_protected_runs(tmp_path):
+    hz = int(subprocess.run(["getconf", "CLK_TCK"], capture_output=True, text=True).stdout.strip() or 100)
+    up = 100_000
+    proc, lock, gates = tmp_path / "proc", tmp_path / "lock", tmp_path / "gate-runs"
+    proc.mkdir(); lock.mkdir(); (gates / "run.x").mkdir(parents=True)
+    (proc / "uptime").write_text(f"{up}.5 1.0\n")
+    live_dir = tmp_path / "copy"; live_dir.mkdir()
+
+    def ps(pid, ppid, age_min, cmd, cwd):
+        d = proc / str(pid); d.mkdir()
+        start = (up - age_min * 60) * hz
+        fields = ["S", str(ppid)] + ["0"] * 17 + [str(start)]
+        (d / "stat").write_text(f"{pid} (x y) {' '.join(fields)} 0 0\n")
+        (d / "cmdline").write_bytes(cmd.replace(" ", "\0").encode())
+        os.symlink(cwd, d / "cwd")
+
+    ps(10, 1, 340, "node /x/node_modules/.bin/next-server (v14)", "/var/tmp/gone (deleted)")   # the 5.7 h orphan
+    ps(11, 1, 120, "/root/.cache/ms-playwright/chromium_headless_shell-1/headless_shell --x", str(live_dir))
+    ps(12, 1, 10, "node playwright test --reporter=list", str(live_dir))                       # young: kept
+    ps(20, 1, 300, "bash scripts/precheck.sh client", str(live_dir))                           # slot holder, no match
+    ps(21, 20, 300, "node next start -p 1234", str(live_dir))                                  # below a held slot
+    ps(30, 1, 300, "bash scripts/release-gate.sh HEAD", str(gates / "run.x"))
+    ps(31, 1, 300, "node vitest run", str(gates / "run.x" / "web"))                            # in a live gate folder
+    ps(40, 1, 400, "node next start -p 4000", "/opt/marketmind/mia/web")                       # deployed: never
+    ps(50, 1, 400, "python -m http.server", str(live_dir))                                     # not a test process
+    (lock / "slot.0.owner").write_text("20 1700000000 precheck client\n")
+    (gates / "run.x" / "gate.pid").write_text("30\n")
+    (gates / "run.x" / "web").mkdir()
+    env = {**os.environ, "REAP_PROC": str(proc), "MM_HEAVY_LOCK_DIR": str(lock), "GATE_RUNS": str(gates),
+           "MM_DEV_MEMORY_GUARD": "1", "ORPHAN_MAX_AGE_MIN": "90", "REAP_LOG": str(tmp_path / "reap.log")}
+    out = subprocess.run(["bash", str(REAPER), "--processes"], env=env, capture_output=True, text=True, timeout=60)
+    lines = [ln for ln in out.stdout.splitlines() if ln.startswith("would stop")]
+    stopped = {int(ln.split(" pid ")[1].split(",")[0]) for ln in lines}
+    assert stopped == {10, 11}, out.stdout + out.stderr
+    assert any("pid 10, its folder was deleted" in ln for ln in lines)
+    assert any("pid 11, running 120 min (limit 90)" in ln for ln in lines)
+    assert not (tmp_path / "reap.log").exists()   # a fixture table is never signalled or logged
+    off = subprocess.run(["bash", str(REAPER), "--processes"], env={**env, "MM_DEV_MEMORY_GUARD": "0"},
+                         capture_output=True, text=True, timeout=60)
+    assert "orphan reaper: off" in off.stdout and "would stop" not in off.stdout
+
+
+# ── 3. the memory guard ───────────────────────────────────────────────────────────────────────────────────────────
+def test_the_thresholds_are_one_config_20_and_30():
+    conf = WD.POLICY.load_conf()
+    cfg = WD.memory_conf(conf)
+    assert (cfg["free_pct"], cfg["resume_pct"], cfg["enabled"]) == (20.0, 30.0, True)
+    assert WD.memory_conf({"MEMORY_GUARD_FREE_PCT": "25", "MEMORY_GUARD_RESUME_PCT": "20"})["resume_pct"] == 30.0
+    registry = (ROOT / "mia" / "config" / "settings_registry.yaml").read_text(encoding="utf-8")
+    for key in ("DEV_MEMORY_GUARD", "HEAVY_RUN_SLOTS", "PW_GB_PER_WORKER", "MEMORY_GUARD_FREE_PCT",
+                "MEMORY_GUARD_RESUME_PCT", "HOLD_MAX_MIN", "ORPHAN_MAX_AGE_MIN", "REAPER_EVERY_MINUTES"):
+        assert f"key: {key}\n" in registry
+
+
+@pytest.mark.parametrize("free, held, refresh_age, action, hold", [
+    (19.9, False, 0, "hold", True), (20.0, False, 0, "none", False), (15, True, 60, "none", True),
+    (15, True, 301, "refresh", True), (25, True, 0, "none", True), (30.0, True, 0, "none", True),
+    (30.1, True, 0, "release", False), (None, True, 0, "none", True), (50, False, 0, "none", False)])
+def test_guard_thresholds(free, held, refresh_age, action, hold):
+    cfg = WD.memory_conf({"MEMORY_GUARD_FREE_PCT": "20", "MEMORY_GUARD_RESUME_PCT": "30"})
+    now = 10_000.0
+    d = WD.memory_decision(free, {"hold": held, "refresh_at": now - refresh_age}, now, cfg)
+    assert (d["action"], d["hold"]) == (action, hold)
+
+
+def test_the_off_switch_lifts_a_hold():
+    cfg = WD.memory_conf({"DEV_MEMORY_GUARD": "0"})
+    assert WD.memory_decision(5, {"hold": True}, 0, cfg) == {"action": "release", "hold": False}
+    assert WD.memory_decision(5, {}, 0, cfg)["action"] == "off"
+
+
+class _Res:
+    def __init__(self, out="", code=0):
+        self.stdout, self.stderr, self.returncode = out, "", code
+
+
+def test_memory_step_holds_through_wsl_run_then_releases_and_reaps():
+    calls = []
+
+    def runner(script, *args, keep_cache):
+        calls.append((script, args, keep_cache))
+        if script == "agent-scratch-cleanup.sh":
+            return _Res("stopped 2026-10-24T04:00:00Z pid 10, its folder was deleted: next-server\n"
+                        "orphan reaper: stopped 1 leftover test process(es)\n")
+        return _Res()
+
+    conf = {"MEMORY_GUARD_FREE_PCT": "20", "MEMORY_GUARD_RESUME_PCT": "30", "REAPER_EVERY_MINUTES": "15"}
+    state, new = {}, {}
+    out = WD.memory_step(conf, state, new, 1_000_000.0, dry_run=False, free_fn=lambda: 17.4, runner=runner,
+                         running_fn=lambda: True)
+    assert calls[0][0] == "heavy-run.sh" and calls[0][1][0] == "hold" and calls[0][2] is False   # cache dropped
+    assert calls[1] == ("agent-scratch-cleanup.sh", ("--processes",), True)
+    assert out["hold"] and out["stopped"] and new["memory"]["reaped"] == 1
+    assert out["line"].startswith("Memory low: 17% free. New test runs wait until it is above 30%")
+    assert "Leftover test processes stopped at" in out["line"]
+    calls.clear()
+    out = WD.memory_step(conf, new, {}, 1_000_060.0, dry_run=False, free_fn=lambda: 26, runner=runner,
+                         running_fn=lambda: True)
+    assert calls == [] and out["hold"]                                       # between 20 and 30: still held
+    later = {}
+    out = WD.memory_step(conf, new, later, 1_000_120.0, dry_run=False, free_fn=lambda: 31, runner=runner,
+                         running_fn=lambda: True)
+    assert calls == [("heavy-run.sh", ("release",), True)] and not out["hold"]
+    assert out["line"].startswith("Memory: 31% free. Test runs are not held")
+
+
+def test_a_failed_hold_is_retried_and_no_runner_changes_nothing():
+    state, new = {}, {}
+    out = WD.memory_step({}, state, new, 0.0, dry_run=False, free_fn=lambda: 10, runner=lambda *a, **k: _Res(code=1),
+                         running_fn=lambda: False)
+    assert out["result"].startswith("failed") and not new["memory"].get("hold")
+    out = WD.memory_step({}, {}, {}, 0.0, dry_run=False, free_fn=lambda: 10, runner=None)
+    assert out["action"] == "hold" and "result" not in out
+
+
+def test_the_line_reaches_system_health():
+    report = {"at": "20261024T040000Z", "actions": [], "disk": {"level": "ok"}, "storage": {}, "kernel": {},
+              "memory": {"line": "Memory: 40% free. Test runs are not held (they wait below 20%)."}}
+    body = WD.status_body(report, interval_seconds=60)
+    assert body["memory"].startswith("Memory: 40% free")
+    sys.path.insert(0, str(ROOT / "mia"))
+    try:
+        from orchestrator import system_status   # noqa: PLC0415
+    finally:
+        sys.path.pop(0)
+    import json
+    import tempfile
+    from datetime import datetime, timezone
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "status.json"
+        f.write_text(json.dumps({**body, "platform": "ok"}), encoding="utf-8")
+        got = system_status.watchdog_source(f, lambda: datetime(2026, 10, 24, 4, 0, 30, tzinfo=timezone.utc))()
+    assert got["memory"] == body["memory"]
+    assert '"reason", "memory")' in (ROOT / "mia" / "orchestrator" / "ops_board.py").read_text(encoding="utf-8")
+
+
+def test_wsl_path():
+    assert WD.wsl_path(Path("D:/MarketMind/scripts/heavy-run.sh")) in ("/mnt/d/MarketMind/scripts/heavy-run.sh",
+                                                                       "D:/MarketMind/scripts/heavy-run.sh")
+    if os.name == "nt":
+        assert WD.wsl_path(Path(r"D:\MarketMind\scripts\x.sh")) == "/mnt/d/MarketMind/scripts/x.sh"

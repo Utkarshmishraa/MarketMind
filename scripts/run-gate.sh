@@ -51,6 +51,9 @@ export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbi
 mkdir -p "$GATE_RUNS" || exit 2
 exec 9>"$GATE_RUNS/run-gate.lock"
 flock -n 9 || { echo "another release gate is running (lock $GATE_RUNS/run-gate.lock): one gate at a time"; exit 3; }
+# T-1665: the gate takes both heavy-run slots (it waits, with the reason printed, for other test runs to finish)
+source "$REPO/scripts/heavy-run.sh"
+heavy_run_acquire 2 "release gate"
 # 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
 ref="${1:-HEAD}"
 sha=$(git -c safe.directory='*' rev-parse --short=8 "$ref") || exit 2

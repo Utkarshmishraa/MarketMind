@@ -3090,6 +3090,134 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.dev_memory_guard
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DEV_MEMORY_GUARD
+  default: '1'
+  label: Dev memory guard
+  meaning: One on/off switch for the development memory guard (T-1665) - the heavy-test-run limit, the orphan test-process reaper and the low-memory hold. Development tooling; retirement steps in docs/OPERATIONS.md.
+  unit: 1 = on, 0 = off
+  range: 0-1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next test run and watchdog run read it.
+- id: ops.heavy_run_slots
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HEAVY_RUN_SLOTS
+  default: '2'
+  label: Heavy test runs at once
+  meaning: Machine-wide limit on heavy test runs (Playwright, precheck); the release gate takes every slot. Others wait, never fail.
+  unit: runs
+  range: 1-4
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.pw_gb_per_worker
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PW_GB_PER_WORKER
+  default: '1.5'
+  label: Free memory per Playwright worker
+  meaning: Playwright workers are sized at start from free WSL memory, one per this many GB (at least 1, at most the run's default).
+  unit: GB
+  range: 0.5-4
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.memory_guard_free_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_GUARD_FREE_PCT
+  default: '20'
+  label: Low-memory trigger
+  meaning: Below this Windows free memory the host watchdog drops the WSL page cache and holds new heavy test runs (owner 24 Oct 2026, "make it 20%").
+  unit: '% free'
+  range: 5-40
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf (keep it below MEMORY_GUARD_RESUME_PCT); the next watchdog run reads it.
+- id: ops.memory_guard_resume_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_GUARD_RESUME_PCT
+  default: '30'
+  label: Low-memory recovery
+  meaning: Held heavy test runs start again once Windows free memory is above this; kept above the trigger so the hold cannot flap.
+  unit: '% free'
+  range: 10-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf (keep it above MEMORY_GUARD_FREE_PCT); the next watchdog run reads it.
+- id: ops.heavy_hold_max
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HOLD_MAX_MIN
+  default: '15'
+  label: Memory hold expiry
+  meaning: A low-memory hold the watchdog stopped refreshing expires after this, so a stopped watchdog never blocks test runs for good.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.orphan_max_age
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: ORPHAN_MAX_AGE_MIN
+  default: '90'
+  label: Leftover test process age
+  meaning: The reaper stops test servers, browsers and runners older than this (or whose folder was deleted), never one under a running gate or a held heavy-run slot.
+  unit: minutes
+  range: 30-480
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next reaper run reads it.
+- id: ops.reaper_every
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: REAPER_EVERY_MINUTES
+  default: '15'
+  label: Leftover test process check
+  meaning: How often the host watchdog runs the orphan test-process reaper.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
 - id: ops.batch_jobs
   group: ops
   source:

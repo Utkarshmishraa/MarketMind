@@ -487,6 +487,36 @@ added here. (The WSL session report that showed these outcomes was deleted with 
   it): one load at a time, at most one start a minute (429 otherwise). The server tells AIAD whether today is a
   session, so a Start AI on an NSE holiday keeps the model only for the idle 30 minutes, not to 15:45.
 
+## Dev memory guard (T-1665, development tooling)
+
+Owner 24 Oct 2026: "again memory is throttling ... we should cleanup this automatically" (Windows 25.9 / 31.4 GB used,
+WSL 12.1 GB of its 14 GB cap; one Playwright run with ~12 headless Chromium; an orphan next-server from a deleted
+`/var/tmp` copy ran 5.7 h). Three parts, one switch (`DEV_MEMORY_GUARD` in `deploy/ops.conf`, all values there and in
+the settings registry):
+- **Heavy-run limit** (`scripts/heavy-run.sh`): at most `HEAVY_RUN_SLOTS` (2) heavy test runs at once on the machine
+  (`client-e2e.sh`, `collaboration-targeted-playwright.sh`, `precheck.sh` one slot each, `precheck all` and
+  `run-gate.sh` both). A caller waits and prints why; it never fails. Playwright workers are sized from free WSL memory
+  (one per `PW_GB_PER_WORKER` = 1.5 GB, at least 1, at most the run's default).
+- **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
+  watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
+  and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
+  running gate or a held slot, never one in `/opt`. Log: `/var/log/marketmind-reaper.log` (last 500 lines).
+- **Memory guard** (`deploy/docker/watchdog.py`): below `MEMORY_GUARD_FREE_PCT` (20 %, owner 24 Oct "make it 20%")
+  Windows free memory it sets the hold in WSL through `scripts/wsl-run.sh` (which drops the WSL page cache), again every
+  5 minutes while low; new heavy runs wait until free memory is above `MEMORY_GUARD_RESUME_PCT` (30 %). A hold the
+  watchdog stops refreshing expires after `HOLD_MAX_MIN` (15). System > Health, Overall drawer, shows one plain line
+  under the Watchdog line. It never touches a container.
+
+**Retirement (one step per part, nothing left around):** delete `scripts/heavy-run.sh` and its `source` /
+`heavy_run_acquire` / `heavy_pw_workers` lines in `client-e2e.sh`, `collaboration-targeted-playwright.sh`,
+`precheck.sh`, `run-gate.sh` and `release-gate.sh`; delete the reaper block in `scripts/agent-scratch-cleanup.sh`; delete
+the T-1665 section and `memory` lines in `deploy/docker/watchdog.py`, the `memory` field in
+`mia/orchestrator/system_status.py` / `ops_board.py`, `mia/web/components/ai/model.ts` and the `board-memory` line in
+`mia/web/components/system/SystemHealth.jsx`; delete the "Dev memory guard" keys in `deploy/ops.conf` and their
+settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `mia/web/tests/e2e/t1665-system-memory-line.spec.ts`,
+this section and the COMMANDS.md block. Until then `DEV_MEMORY_GUARD=0` turns all three off (a held state is lifted on
+the next watchdog run).
+
 ## Reporting baseline for hit rates (T-293)
 
 Reporting only; no rule, threshold or gate changes. `mia/replay_lab/baseline.py` is the one place that computes and
