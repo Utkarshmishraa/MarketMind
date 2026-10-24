@@ -206,7 +206,8 @@ def run_staged(root: Path, gens: list[Generator]) -> int:
         return 0
     snap = Path(tempfile.mkdtemp(prefix="regen-staged-"))
     try:
-        out = _git(root, "checkout-index", "--all", "--force", f"--prefix={snap.as_posix()}/")
+        # core.longpaths: the snapshot sits under %TEMP% on Windows, where a few repository files pass 260 characters
+        out = _git(root, "-c", "core.longpaths=true", "checkout-index", "--all", "--force", f"--prefix={snap.as_posix()}/")
         if out.returncode:
             print(f"regen: cannot check out the staged files: {out.stderr.strip()}", file=sys.stderr)
             return 1
