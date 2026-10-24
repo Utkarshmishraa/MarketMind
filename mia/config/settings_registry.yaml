@@ -200,8 +200,8 @@ settings:
     file: mia/config/risk.yaml
     path: session_rules.opening_phase_minutes
   default: 15
-  label: Opening phase (no NIFTY entries)
-  meaning: 'House CONVENTION (T-928), no primary source: the first N minutes after the 09:15 continuous open are the OPENING phase, and the NIFTY decision engine blocks new entries in it. NSE price discovery is the 09:00-09:15 pre-open auction, which ends before 09:15; no NSE or SEBI rule restricts 09:15-09:30. Stock and option ideas are not blocked by it (their own rules start later). Kept at 15 until the owner decides from the replay study docs/reviews/2026-10/t928-opening-block.md.'
+  label: 'Opening phase (no NIFTY entries): house convention'
+  meaning: 'House CONVENTION (T-928), no primary source: the first N minutes after the 09:15 continuous open are the OPENING phase, and the NIFTY decision engine blocks new entries in it. NSE price discovery is the 09:00-09:15 pre-open auction, which ends before 09:15; no NSE or SEBI rule restricts 09:15-09:30. Stock and option ideas are not blocked by it (their own rules start later). Owner decision 24 Oct 2026 (T-928): kept at 15 as a CONVENTION, not a market rule and not calibrated; evidence docs/reviews/2026-10/t928-opening-block.md (NIFTY 10-year replay) and docs/designs/T-928-study.md (recorded sessions: setups, spreads, first-candle data quality). Changed only through a new pre-registered replay study.'
   unit: minutes
   range: 0-60 (0 = no opening phase; missing or invalid = market session UNKNOWN, no new entries)
   risk_class: SAFETY_LIMIT
@@ -210,7 +210,7 @@ settings:
   enforcement_evidence: 'T-928: orchestrator/session.py opening_phase_minutes reads it into MarketSessionEngine; session_boundaries ends MarketSession.OPENING that many minutes after the INDEX open (invalid -> UNKNOWN, fail closed); orchestrator/pipeline.py passes is_opening_period to orchestrator/risk.py RiskEngine.evaluate, which adds the hard block OPENING_SESSION_NO_TRADE (not in _SOFT_CODES). Not an idea-gate check (opening_window is in REMOVED_CHECKS of orchestrator/ideas/risk_gate.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-874 / D-006: personal timing rules are not gates; this convention is kept only until the owner decides from the replay evidence. Was the literal session._OPENING_MINUTES. T-1543 (23 Oct 2026): the F&O futures pre-open split since 7 Sep 2026 (09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options excluded) is session_schedule.yaml era NSE-CAS-2026-09 (NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1). The evidence cites the pre-open, not this 15-minute convention.'
+  note: 'T-874 / D-006: personal timing rules are not gates; the owner decided on 24 Oct 2026 to keep this one as a labelled convention (replay study docs/designs/T-928-study.md). Was the literal session._OPENING_MINUTES. T-1543 (23 Oct 2026): the F&O futures pre-open split since 7 Sep 2026 (09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options excluded) is session_schedule.yaml era NSE-CAS-2026-09 (NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1). The evidence cites the pre-open, not this 15-minute convention.'
   evidence:
   - url: https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session
     title: 'NSE Pre-Open Session (Equity Derivatives): order entry 09:00-09:05 limit and market, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer to 09:15; options excluded'
