@@ -5,8 +5,13 @@ import { DASH, lakhs, oiChangePct, pct, price } from '../components/market-insig
 import { buildupLabel, dataState, pcrWindowLabel } from '../components/market-insight/lib/labels.js';
 import { GET } from '../app/api/market-insight/[...path]/route.js';
 import { CLOSED, NOW, OI, OPEN } from './market-insight-fixtures.js';
+import * as fixtures from './market-insight-fixtures.js';
 
 // T-387: the native Market Insight page reads only the existing Insight data service, through a read-only relay.
+it('keeps the session-day helper private to the fixture module', () => {
+  expect(fixtures).not.toHaveProperty('SESSION_DAYS');
+});
+
 describe('relay allow-list', () => {
   it('passes every read path the original UI used', () => {
     expect(insightRelayPath(['market', 'indices'])).toBe('/api/market/indices');

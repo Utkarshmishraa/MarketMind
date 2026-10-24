@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // T-1652 / T-1208: the server schedule reader's day answers (mia/market_schedule.py over MIA's real config; exchange
 // calendar config, not market data), as the Orchestrator's config/context answer serves them (the generated fixture).
-export const SESSION_DAYS = JSON.parse(readFileSync(path.resolve(__dirname, 'fixtures/config-context.json'), 'utf8')).insight.session_days;
+const SESSION_DAYS = JSON.parse(readFileSync(path.resolve(__dirname, 'fixtures/config-context.json'), 'utf8')).insight.session_days;
 export const NOW = Date.parse('2026-10-07T10:05:00+05:30');
 export const OPEN = { session_state: 'OPEN', is_market_open: true, current_time_ist: '10:05:00', provider: 'KITE' };
 export const CLOSED = { session_state: 'CLOSED', is_market_open: false, current_time_ist: '18:00:00', provider: 'KITE' };
