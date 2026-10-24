@@ -1,6 +1,7 @@
 // T-216: manual F&O ban-list load (Batch page). Pure helpers so parsing and validation are tested without rendering.
 // Accepted input: (a) NSE's csv text ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows),
 // (b) one symbol per line, (c) comma/space separated symbols.
+import {nearestSession, phaseAt} from '@/components/dashboard/schedule';
 
 export const SYMBOL_PATTERN = /^[A-Z0-9&-]{1,32}$/;
 export const MAX_SYMBOLS = 500;
@@ -46,14 +47,16 @@ export function parseBanListText(text) {
   return {symbols, headerDate, invalid, tooMany: symbols.length > MAX_SYMBOLS};
 }
 
-/** Default trade date: the list published in the evening is for the NEXT trading day. Weekends are skipped; exchange
- *  holidays are not known here, so the date stays editable. */
-export function defaultBanDate(now = new Date()) {
-  const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);   // IST wall clock read through the UTC getters
-  let day = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()));
-  if (ist.getUTCHours() >= 16) day = new Date(day.getTime() + 86400000);
-  while ([0, 6].includes(day.getUTCDay())) day = new Date(day.getTime() + 86400000);
-  return `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
+/** Default trade date: today while today's session is still to come or running; once it is over (and on a weekend or
+ *  holiday) the next session, since the list published in the evening is for the NEXT trading day. Time-awareness G10
+ *  #3: the day facts are the server schedule reader's (`schedule` = config/context schedule with session_days,
+ *  components/dashboard/schedule.js), so holidays and special sessions count (old code: its own 16:00 roll and a weekend
+ *  skip, holidays unknown). '' when the calendar cannot say: the trader picks the date. */
+export function defaultBanDate(now = new Date(), schedule = null) {
+  const phase = phaseAt({schedule}, now);
+  if (!phase.date || !['OPEN', 'WEEKEND', 'HOLIDAY'].includes(phase.status)) return '';
+  if (phase.status === 'OPEN' && phase.id !== 'CLOSED') return phase.date;
+  return nearestSession(schedule, phase.date, 1) || '';
 }
 
 /** {ok: true, payload, summary} or {ok: false, error}; the request body is exactly what the Orchestrator expects. */

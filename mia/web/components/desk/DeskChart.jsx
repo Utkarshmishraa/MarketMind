@@ -8,6 +8,7 @@
 //    for TEST, labelled TEST DATA), its entry / stop / targets as lines and the timeframe buttons of the old overlay.
 // Which chart a row has, its levels, its read and its status line are desk-view.js rules shared with the old Desk.
 // Read-only: nothing here places, changes or cancels an order.
+import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useDrawer} from '@/components/ui/Drawer';
@@ -29,7 +30,7 @@ export function DeskChartBody({row, test}) {
   const [tf, setTf] = useState(() => V.chartDefaultTf(row, src));
   const req = src ? V.chartRequest(deskApi(), src, tf, test) : null;
   const q = useQuery({queryKey: [DESK_KEY, 'chart', req?.url], enabled: Boolean(req), queryFn: () => getJson(req.url),
-    refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false});
+    refetchInterval: () => sessionPeriod(30_000), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
   const candles = useMemo(() => (Array.isArray(q.data?.candles) ? q.data.candles.filter(c => c && Number.isFinite(c.time)) : []), [q.data]);
   const levels = V.chartLevelList(row);
   const lines = useMemo(() => levels.map(l => ({id: l.key, price: l.price, title: `${l.key} ${F.price(l.price)}`, color: TONE_COLOR[l.tone], lineWidth: 2, lineStyle: LINE_STYLE[l.tone]})),

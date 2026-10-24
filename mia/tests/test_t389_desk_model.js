@@ -247,8 +247,9 @@ test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry bes
 });
 
 // ── 8 Oct 2026 user decisions: carried option ideas (overnight carry allowed), "Today's summary" from 15:45, counting basis.
-// SIMULATED fixtures; the NSE calendar is the committed config/market_calendar.json (20 Oct 2026 is a listed holiday).
-const CAL = (() => { const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/market_calendar.json'), 'utf8')); return {available: true, holidays: raw.holidays, years: [raw.year]}; })();
+// SIMULATED fixtures; the exchange days are the schedule reader's committed config/session_days.json (served as the
+// config/context read's schedule.session_days.days; 20 Oct 2026 is a holiday, Sun 8 Nov 2026 the Muhurat session).
+const CAL = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/session_days.json'), 'utf8')).days;
 const istAt = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);
 const carriedIdea = (opened, expiry, extra = {}) => ({idea_id: 'C1', kind: 'OPTION', status: 'ACTIVE', opened_session: opened, entry_at: `${opened}T10:05:00+05:30`,
   contract: {tradingsymbol: 'NIFTY26OCT25000CE', expiry, option_type: 'CE', underlying: 'NIFTY'}, ...extra});
@@ -284,6 +285,14 @@ test('8 Oct carry: not carried when opened today, closed, not entered or a stock
   assert.match(u.weekend, /UNKNOWN/); assert.match(u.dteText, /UNKNOWN/); assert.equal(u.dte, null);
   const y = M.carryFacts(carriedIdea('2026-12-30', '2027-01-07'), CAL, istAt('2026-12-31', '15:00'));   // next session in 2027: not in the file
   assert.match(y.weekend, /calendar for 2027 is not loaded/);
+  assert.equal(y.dte, null); assert.match(y.dteText, /UNKNOWN/);
+});
+
+test('time-awareness G10 #3: a Fri 6 Nov carry names the Muhurat session Sun 8 Nov as the next session (old: Mon 9 Nov)', () => {
+  const c = M.carryFacts(carriedIdea('2026-11-05', '2026-11-11'), CAL, istAt('2026-11-06', '15:00'));
+  assert.equal(c.nextSession, '2026-11-08');
+  assert.match(c.weekend, /^Next session Sun 8 Nov, after the weekend \(1 non-trading day\)/);
+  assert.equal(c.dte, 3);   // Sun 8, Mon 9 and the expiry day Wed 11 Nov (Tue 10 Nov holiday; old: 2, the Muhurat session missing)
 });
 
 const SUM_POLICY = {new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true},

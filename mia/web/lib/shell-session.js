@@ -12,7 +12,9 @@ export function publishShellSession(next) {
   listeners.forEach((l) => l());
 }
 export const shellSessionSnapshot = () => session;
-const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
+/** Calls `l` after every published answer; returns the unsubscribe (hooks/query-core: a phase change re-reads at once). */
+export const onShellSession = (l) => { listeners.add(l); return () => listeners.delete(l); };
+const subscribe = onShellSession;
 export function useShellSession() {
   return useSyncExternalStore(subscribe, shellSessionSnapshot, () => null);
 }

@@ -13,7 +13,8 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, pollPeriod} from '@/lib/data-hub';
-import {datasetKey, datasetQuery} from '@/hooks/query-core';
+import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
+import {datasetKey, datasetQuery, useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {M, F, deskApi, deskSource} from './desk-core';
 
@@ -28,16 +29,20 @@ export function useDeskReads({outcomes = false} = {}) {
   const queries = useQueries({queries: NAMES.map(name => (DESK_DATASETS[name] ? datasetQuery(DESK_DATASETS[name]) : {
     queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name), {maxAgeMs: Math.floor(M.SOURCES[name].ms * 0.8)}),
     meta: {hub: canonicalKey(urlOf(name))}, enabled: name !== 'outcomes' || outcomes,
-    refetchInterval: () => pollPeriod(urlOf(name), M.SOURCES[name].ms), refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
+    // time-awareness G10 #10: off-market every Desk source polls at the one slow cadence and re-reads when the tab comes back
+    refetchInterval: () => sessionPeriod(pollPeriod(urlOf(name), M.SOURCES[name].ms)), refetchIntervalInBackground: false,
+    refetchOnWindowFocus: refetchOnReturn, retry: false,
     staleTime: Math.min(M.SOURCES[name].ms, 15_000),
   }))});
   const risk = useQuery(datasetQuery('riskDay'));
   const session = useShellSession();
+  // the exchange days of the shell's config/context read (carried ideas' next session and days to expiry, Day replay)
+  const sessionDays = useServedSchedule()?.session_days?.days || null;
   const seen = useRef(new Map());   // the last /monitor row of each position seen while open (the after-close review)
   const by = Object.fromEntries(NAMES.map((n, i) => [n, queries[i]]));
   const monitor = by.monitor.data ?? null;
   useEffect(() => { (monitor?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.current.set(String(r.key), r); }); }, [monitor]);
-  const stamp = queries.map(q => `${q.dataUpdatedAt}:${q.errorUpdatedAt}`).join('|') + `|${risk.dataUpdatedAt}|${risk.errorUpdatedAt}|${session ? 1 : 0}`;
+  const stamp = queries.map(q => `${q.dataUpdatedAt}:${q.errorUpdatedAt}`).join('|') + `|${risk.dataUpdatedAt}|${risk.errorUpdatedAt}|${session ? 1 : 0}|${sessionDays ? 1 : 0}`;
   return useMemo(() => {
     const at = {}, err = {};
     NAMES.forEach(n => { if (by[n].dataUpdatedAt) at[n] = by[n].dataUpdatedAt; if (by[n].error) err[n] = by[n].error.message || 'unavailable'; });
@@ -48,7 +53,7 @@ export function useDeskReads({outcomes = false} = {}) {
     return {
       monitor, monitorError: err.monitor || null,   // T-1607: the last rows stay, marked (V.monitorDownLine)
       picks: by.picks.data ?? null, observed: by.observed.data ?? null, plan: by.plan.data ?? null, budget: by.budget.data ?? null,
-      session: session || null, riskDay: risk.error ? null : risk.data ?? null,
+      session: session || null, sessionDays, riskDay: risk.error ? null : risk.data ?? null,
       ideas: ideas ? ideas.items || [] : null,
       limits: cfg ? {...(cfg.risk_limits || {}), backtest_gate: cfg.backtest_gate || null, staged: cfg.parameters?.staged || null} : null,
       history: by.history.data ? M.decidedEntriesToday(by.history.data.items) : null,

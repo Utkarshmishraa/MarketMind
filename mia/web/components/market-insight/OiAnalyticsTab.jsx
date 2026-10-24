@@ -4,27 +4,53 @@ import s from './MarketInsight.module.css';
 import { BtnGroup, DataStateBar, Empty, Panel, Stat } from './ui';
 import { DASH, enumLabel, fixed, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
+import { hmText } from '@/components/dashboard/schedule';
+import { tradingWindow } from '@/lib/trading-window';
+import { useServedSchedule } from '@/hooks/query-core';
 
 // Original oi_charts.js (CALL vs PUT OI ANALYTICS), per symbol of the pair: KPI strip (PCR, share of open OI, largest put /
-// call OI; T-898: OI shows neither writers nor barriers, so no "writer" / "support" / "resistance" words), the intraday OI timeline 09:15-15:40 (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
+// call OI; T-898: OI shows neither writers nor barriers, so no "writer" / "support" / "resistance" words), the intraday OI timeline over the day's trading window (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
 // strike OI bars (Change + Total / OI Change / Total OI, ATM ±10/15/20, spot and max-pain markers, hover HUD).
 
-const START = 9 * 60 + 15;
-const END = 15 * 60 + 40;
-const TICKS = ['09:15', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '15:40'];
 const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const dayOf = p => String(p?.timestamp || '').slice(0, 10);
+// Time-awareness G10 #4: the axis is the day's trading window from the served schedule (lib/trading-window: earliest
+// continuous open to the latest close of the day's era, so the Muhurat session 14:20-15:40 has its own axis); was a fixed
+// 09:15-15:40 that drew a special session in its last sixth and dropped points after 15:45. Unread schedule: the axis is
+// the recorded points' own span (no clock rule here).
+const GRACE_MIN = 5;   // a snapshot stamped just after the close still belongs to the day (recorder lag; display rule)
 
-/** Points of the latest recorded day inside the session window, as the original filtered them, for ONE expiry: the chain
- * shown (`expiry`), else the front one. Live 23 Oct the recorder's two nearest expiries came interleaved minute by minute
- * and the line jumped between their totals (a flat block with spikes); insight_data now serves one expiry. */
-export function sessionPoints(points, expiry = null) {
+/** {start, end} minutes of the timeline axis for the points' day: the schedule's trading window, else their own span. */
+export function timelineWindow(schedule, points) {
+  const list = Array.isArray(points) ? points : [];
+  const day = list.reduce((acc, p) => (dayOf(p) > acc ? dayOf(p) : acc), '');
+  const w = day ? tradingWindow(schedule, day) : null;
+  if (w) return { start: w.open, end: w.close };
+  const mins = list.filter(p => dayOf(p) === day).map(p => toMin(p.time)).filter(Number.isFinite);
+  return mins.length ? { start: Math.min(...mins), end: Math.max(Math.max(...mins), Math.min(...mins) + 1) } : null;
+}
+
+/** Axis labels: the window's ends and each full hour between them (an hour within 20 min of an end is left out). */
+export function timelineTicks(win) {
+  if (!win) return [];
+  const ticks = [win.start];
+  for (let h = Math.ceil(win.start / 60) * 60; h < win.end; h += 60) if (h - win.start >= 20 && win.end - h >= 20) ticks.push(h);
+  ticks.push(win.end);
+  return ticks;
+}
+
+/** Points of the latest recorded day inside the session window (`win`, timelineWindow), as the original filtered them,
+ * for ONE expiry: the chain shown (`expiry`), else the front one. Live 23 Oct the recorder's two nearest expiries came
+ * interleaved minute by minute and the line jumped between their totals (a flat block with spikes); insight_data now
+ * serves one expiry. No window: every point of that day. */
+export function sessionPoints(points, expiry = null, win = null) {
   const all = Array.isArray(points) ? points : [];
   const front = expiry || all.map(p => p?.expiry).filter(Boolean).sort()[0] || null;
   const list = front ? all.filter(p => !p?.expiry || p.expiry === front) : all;
-  const day = list.reduce((acc, p) => { const d = String(p.timestamp || '').slice(0, 10); return d > acc ? d : acc; }, '');
+  const day = list.reduce((acc, p) => (dayOf(p) > acc ? dayOf(p) : acc), '');
   if (!day) return [];
-  return list.filter(p => String(p.timestamp || '').slice(0, 10) === day && toMin(p.time) !== null
-    && toMin(p.time) >= START && toMin(p.time) <= END + 5);
+  return list.filter(p => dayOf(p) === day && toMin(p.time) !== null
+    && (!win || (toMin(p.time) >= win.start && toMin(p.time) <= win.end + GRACE_MIN)));
 }
 
 /** Series for one timeline mode; null where the service sent no value (never 0). */
@@ -46,8 +72,11 @@ function linePath(xs, ys, fx, fy) {
 
 export function OiTimeline({ points, mode, symbol, expiry = null }) {
   const [hover, setHover] = useState(null);
-  const pts = sessionPoints(points, expiry);
-  if (!pts.length) return <Empty>Awaiting intraday snapshots (09:15 - 15:40 IST) for {symbol}…</Empty>;
+  const schedule = useServedSchedule();
+  const win = timelineWindow(schedule, points);
+  const pts = sessionPoints(points, expiry, schedule ? win : null);
+  if (!pts.length || !win) return <Empty>Awaiting intraday snapshots of the session for {symbol}…</Empty>;
+  const START = win.start, END = win.end, TICKS = timelineTicks(win);
   const W = 640, H = 210, L = 52, R = 52, T = 22, B = 32, cw = W - L - R, ch = H - T - B;
   const series = timelineSeries(pts, mode);
   const all = series.flat().filter(isNum);
@@ -92,8 +121,8 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
           ))}
           {TICKS.map(t => (
             <g key={t}>
-              <line x1={fx(toMin(t))} x2={fx(toMin(t))} y1={T} y2={H - B} stroke="var(--border)" strokeDasharray="2,2" />
-              <text x={fx(toMin(t))} y={H - 10} fontSize="9" fill="var(--muted)" textAnchor={t === '09:15' ? 'start' : t === '15:40' ? 'end' : 'middle'}>{t}</text>
+              <line x1={fx(t)} x2={fx(t)} y1={T} y2={H - B} stroke="var(--border)" strokeDasharray="2,2" />
+              <text x={fx(t)} y={H - 10} fontSize="9" fill="var(--muted)" textAnchor={t === START ? 'start' : t === END ? 'end' : 'middle'}>{hmText(t)}</text>
             </g>
           ))}
           <path d={linePath(xs, pts.map(p => p.spot ?? null), fx, fs)} fill="none" stroke="var(--watch-text)" strokeWidth="1.6" strokeDasharray="3,3" />

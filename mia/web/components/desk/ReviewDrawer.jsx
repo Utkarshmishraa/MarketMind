@@ -5,6 +5,7 @@
 // builders: "Your closed trades" (GET /personal/closed, desk-review.js closedTrackerReview), "Your day vs MIA"
 // (GET /personal/day-review, desk-model.js dayReviewView) and, T-1601, every section in ReviewSections.jsx on the shared
 // desk-review.js views (T-1607: all of them: TEST runs, Day replay, Markets, Operations too). Read-only: nothing here approves, orders or hides anything.
+import {sessionPeriod} from '@/lib/poll-cadence';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
@@ -23,7 +24,7 @@ const readPref = () => { try { return window.localStorage.getItem(REVIEW_KEY); }
 const writePref = v => { try { window.localStorage.setItem(REVIEW_KEY, v); } catch { /* preference only */ } };
 
 function ClosedTrades({src, now}) {
-  const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(deskApi('/personal/closed'), {maxAgeMs: 24_000}), refetchInterval: 30000, retry: false});
+  const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(deskApi('/personal/closed'), {maxAgeMs: 24_000}), refetchInterval: () => sessionPeriod(30000), retry: false});
   if (q.error) return <p className={styles.state}>Tracker closed legs UNAVAILABLE: {q.error.message}</p>;
   if (!q.data) return <p className={styles.state}>Reading the Tracker closed legs…</p>;
   const recs = q.data.items || [];

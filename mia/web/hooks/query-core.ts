@@ -5,10 +5,12 @@
 // - `select` hands a component only its slice, and it re-renders only when that slice changes;
 // - reads go through lib/get-json.js (the one JSON read: the tab's data hub, one leader tab per browser, ETag 304s and
 //   list deltas underneath, the request telemetry of lib/api-client backendFetch).
-import {useEffect} from 'react';
-import {useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
+import {useContext, useEffect, useSyncExternalStore} from 'react';
+import {QueryClientContext, useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
 import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
-import {canonicalKey, getDataHub, pollPeriod} from '@/lib/data-hub';
+import {canonicalKey, getDataHub, pollPeriod, PUSH_SAFETY_MS} from '@/lib/data-hub';
+import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
+import {onShellSession} from '@/lib/shell-session';
 import {getJson} from '@/lib/get-json';
 import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
 import {SHELL_HEALTH_PATH} from '@/lib/shell-health';
@@ -82,6 +84,9 @@ export interface Dataset {
   /** poll period in ms; a function of the last body for a cadence that follows the data (false = no poll) */
   intervalMs: number | ((data: unknown) => number | false);
   timeoutMs?: number;
+  /** off-market floor of the period (lib/poll-cadence sessionPeriod; default OFF_MARKET_POLL_MS 15 min). The phase read
+   * itself and the status lines keep a shorter one, so the open and a login are seen within a minute. */
+  offMarketMs?: number;
 }
 export const DATASETS = {
   // the Desk's own list read (desk-v2.js polls the same URL; the Charts Desk list shows it, T-1510)
@@ -89,22 +94,24 @@ export const DATASETS = {
   // the Dashboard's full monitor read (T-1269)
   monitorDashboard: {base: 'orchestrator', path: DASHBOARD_MONITOR_PATH, intervalMs: 15_000},
   // the shell's compact alerts view (T-1267), every page
-  monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000},
+  monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
   // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
   deskIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', intervalMs: 60_000},
   deskInbox: {base: 'orchestrator', path: '/api/orchestrator/inbox?mode=live&limit=200', intervalMs: 60_000},
   topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
   riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
-  sessionMode: {base: 'orchestrator', path: '/api/orchestrator/session/mode', intervalMs: 15_000, timeoutMs: 4_000},
+  // the phase source of every cadence (lib/poll-cadence): off-market once a minute, so the 08:00 pre-open is seen at once
+  sessionMode: {base: 'orchestrator', path: '/api/orchestrator/session/mode', intervalMs: 15_000, timeoutMs: 4_000, offMarketMs: 60_000},
   sessionToday: {base: 'server', path: '/session/today', intervalMs: 60_000, timeoutMs: 6_000},
   // the shell strip (lib/use-shell-status.js) and System: the server's Kite booleans, the WS line
-  kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000},
+  kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000, offMarketMs: 60_000},
   shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
   // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
-  shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000},
+  shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000, offMarketMs: 60_000},
   premarketPlan: {base: 'orchestrator', path: '/api/orchestrator/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000},
-  // T-1227: positions every 5 s while the session or a position is open, else 15 s; prices every 1 s
+  // T-1227: positions every 5 s in session (or, phase unknown, while a position is open), else 15 s; prices every 1 s;
+  // off-market both every 15 min (time-awareness G10 #1: was 5 s + 1 s all night with a carried position)
   personalPositions: {base: 'tracker', path: '/api/tracker/personal/positions?status=all',
     intervalMs: (data: unknown) => personalPollMs(data as any)},
   personalPrices: {base: 'tracker', path: '/api/tracker/personal/prices', intervalMs: LIVE_PRICES_MS},
@@ -119,16 +126,34 @@ export const datasetKey = (name: DatasetName) => ['data', name] as const;
 /** A poll reuses an answer of any tab at most this share of its period old, so N tabs make one request per period. */
 export const SHARE_OF_PERIOD = 0.8;
 
-function periodOf(name: DatasetName, data: unknown): number | false {
+/** The period the dataset's reads are shared over (push first, never the off-market floor: a read after a return or
+ * the open is fresh). */
+function basePeriod(name: DatasetName, data: unknown): number | false {
   const def: Dataset = DATASETS[name];
   const ms = typeof def.intervalMs === 'function' ? def.intervalMs(data) : def.intervalMs;
   return ms ? pollPeriod(def.path, ms) : false;
+}
+/** The dataset's poll period now: its base period, slowed off-market (lib/poll-cadence, the one cadence rule). */
+export function periodOf(name: DatasetName, data: unknown): number | false {
+  const ms = basePeriod(name, data);
+  return ms ? sessionPeriod(ms, undefined, (DATASETS[name] as Dataset).offMarketMs) : false;
+}
+
+/** Time-awareness G10 #3: the session schedule with the server reader's day answers (schedule.session_days) from the
+ * shell's ONE config/context read (lib/use-shell-status; this hook never reads it a second time). null until it is read,
+ * or outside the app's query provider. Pages take day facts (next / previous session, special sessions) from it with
+ * components/dashboard/schedule.js, never from a weekday or holiday rule of their own. */
+export function useServedSchedule(): any {
+  const client = useContext(QueryClientContext);
+  const get = () => (client?.getQueryData(QUERY_KEYS.configContext) as {schedule?: unknown} | undefined)?.schedule ?? null;
+  const subscribe = (l: () => void) => (client ? client.getQueryCache().subscribe(l) : () => {});
+  return useSyncExternalStore(subscribe, get, () => null);
 }
 
 /** Reads one dataset: an answer any tab of this browser fetched within SHARE_OF_PERIOD of its period is reused (pass
  * maxAgeMs 0 for a fresh read); timeoutMs defaults to the dataset's own limit. */
 export function readDataset<T = unknown>(name: DatasetName, {maxAgeMs, timeoutMs}: {maxAgeMs?: number; timeoutMs?: number} = {}): Promise<T> {
-  const age = maxAgeMs ?? Math.floor((Number(periodOf(name, undefined)) || 0) * SHARE_OF_PERIOD);
+  const age = maxAgeMs ?? Math.floor((Number(basePeriod(name, undefined)) || 0) * SHARE_OF_PERIOD);
   return getJson(datasetUrl(name), {maxAgeMs: age, timeoutMs: timeoutMs || (DATASETS[name] as Dataset).timeoutMs || 8_000}) as Promise<T>;
 }
 
@@ -147,7 +172,7 @@ export function datasetQuery<T = unknown>(name: DatasetName, {enabled = true, se
     enabled, select,
     refetchInterval: (query: {state: {data?: unknown}}) => periodOf(name, query.state.data),
     refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false,
-    staleTime: Math.min(Number(periodOf(name, undefined)) || 15_000, 15_000),
+    staleTime: Math.min(Number(basePeriod(name, undefined)) || 15_000, 15_000),
   };
 }
 /** THE hook of a dataset. */
@@ -155,7 +180,9 @@ export function useDataset<T = unknown>(name: DatasetName, options: DatasetOptio
   return useQuery(datasetQuery<T>(name, options) as any) as UseQueryResult<T>;
 }
 
-/** QueryProvider: answers another tab fetched land in this tab's cache at once; a change event re-reads what it names. */
+/** QueryProvider: answers another tab fetched land in this tab's cache at once; a change event re-reads what it names;
+ * a market phase change (in session <-> off-market, lib/poll-cadence) re-reads every active query at once, which also
+ * re-arms each poll at its new period (a 15 min off-market timer never delays the first read after the open). */
 export function useDataHubBridge(client: QueryClient) {
   useEffect(() => {
     const hub = getDataHub();
@@ -177,5 +204,14 @@ export function useDataHubBridge(client: QueryClient) {
       }
     });
     return () => { offData(); offEvents(); };
+  }, [client]);
+  useEffect(() => {
+    let phase = marketPhase();
+    return onShellSession(() => {
+      const next = marketPhase();
+      // unknown -> known is the first answer (each poll re-arms at its next read); only a known change re-reads
+      if (next !== phase && phase !== 'unknown' && next !== 'unknown') client.invalidateQueries();
+      if (next !== 'unknown') phase = next;
+    });
   }, [client]);
 }
