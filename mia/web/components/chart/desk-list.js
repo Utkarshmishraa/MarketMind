@@ -1,9 +1,9 @@
 // T-1510 (owner 23 Oct 22:30: "make sure the list of Desk is available in the charts, same; both should get the same
-// data"): the Charts symbol list IS the Desk's list. It runs the Desk's own row model (orchestrator/dashboard/desk-rows.js
+// data"): the Charts symbol list IS the Desk's list. It runs the Desk's own row model (web/lib/desk-logic/desk-rows.js
 // buildDesk, imported, never copied; T-1655: the list's part of desk-model.js, so Charts does not load the case file code) on the Desk's own reads (GET /monitor?view=desk, /ideas?mode=live&notified_only,
 // /inbox history, the shell's /session/mode answer), so the lanes (My trades, Ready to take, Take with care, Waiting for entry price,
 // Watch only, Finished), their rows and their order are the Desk's. Only the row -> rail item mapping lives here. Pure.
-import deskRows from '../../../orchestrator/dashboard/desk-rows.js';
+import deskRows from '../../lib/desk-logic/desk-rows.js';
 
 // the reads themselves are the query-core datasets monitorDesk, deskIdeas and deskInbox (the Desk's own URLs)
 

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const AI = require(path.join(dashboard, 'desk-ai.js'));
 
 function harness(reply) {
@@ -165,13 +165,8 @@ test('subjects: idea id, decision id, or nothing', () => {
   assert.equal(AI.afterClose(Date.parse('2026-10-09T06:00:00Z')), false);   // 11:30 IST
 });
 
-test('the panel uses the AI chip, plays no sound and offers no approve / size control', () => {
+test('the AI logic plays no sound and calls no approve, reject or order route', () => {
   const src = fs.readFileSync(path.join(dashboard, 'desk-ai.js'), 'utf8');
-  assert.match(src, /MIA_FMT\.aiChip\(doc\)/);
-  assert.match(src, /AI-written — please verify\./);
   assert.doesNotMatch(src, /\b(Audio|AudioContext|\.play\(|playSound|MIA_SOUND_GATE)\b/);
-  const labels = [...src.matchAll(/el\('(?:button|b)', null, '([^']+)'\)/g)].map(m => m[1]);
-  assert.deepEqual(labels.sort(), ['AI assistant', 'Ask', 'Debrief my day', 'Hide'].sort());
-  for (const l of labels) assert.doesNotMatch(l, /approve|reject|size|lots|order|buy|sell/i);
   assert.doesNotMatch(src, /\/approve|\/reject|place_order|modify_order|cancel_order/);
 });

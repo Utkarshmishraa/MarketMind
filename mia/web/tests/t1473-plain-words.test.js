@@ -9,7 +9,7 @@ import * as PLAIN from '../lib/ui-core/plain-words.js';
 // the same file as /ui-core/plain-words.js and desk-format.js exposes it as MIA_FMT.plainText, so both sides say the same
 // words. Display only: the raw code stays in the tooltip (plain().title).
 const require = createRequire(import.meta.url);
-const DASH = path.resolve(__dirname, '../../orchestrator/dashboard');
+const DASH = path.resolve(__dirname, '../lib/desk-logic');
 
 describe('plain words', () => {
   it('says the owner-named codes in words', () => {
@@ -19,6 +19,7 @@ describe('plain words', () => {
     expect(plainCode('KITE_LIVE')).toBe('live Kite data');
     expect(plainCode('HELD_BACKTEST')).toBe('held back by the backtest check');
     expect(plainCode('CONDITION_CLEARED')).toBe('condition cleared');
+    expect(plainCode('POSITION_CLOSED')).toBe('position closed');   // T-1720: the alert service's resolve reason (T-1471)
     expect(plainCode('fetch_timeout_cancelled')).toBe('timed out');
     expect(plainLabel('STAGED_BREAKOUT')).toBe('Staged breakout');
   });

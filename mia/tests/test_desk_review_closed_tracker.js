@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 const REC = {
   id: '6403088057399cfd', tradingsymbol: 'NIFTY26O1322550PE', exchange: 'NFO', name: 'NIFTY 13th w OCT 22550 PE', display_name: 'NIFTY 13th w OCT 22550 PE',
@@ -31,8 +31,16 @@ const REC = {
   gross_since_entry: 18934.5, gross_since_entry_basis: 'SINCE_ENTRY_FILLS_FIFO_V1', gross_since_entry_reason: null,
   charges_since_entry: 295.02, charges_since_entry_basis: 'EXECUTED_ORDERS', charges_since_entry_reason: null,
   net_since_entry: 18639.48, net_since_entry_basis: 'net_since_entry = gross_since_entry - charges_since_entry (closed leg)', net_since_entry_reason: null,
+  // T-1525: the Tracker's rule review of the leg (trade_tracker/personal_trades.py closed_rule_review), passed through
+  review: {verdict: 'PARTLY_CHECKED', broken: [], learn: 'Nothing broken.', checks: [
+    {id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 139.00'},
+    {id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 10:43 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)'},
+    {id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked'},
+    {id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: 'stop not reached'},
+    {id: 'plan', label: 'Exit before the plan time 15:15', status: 'KEPT', detail: 'exit 11:29 (early_exit.yaml)'},
+    {id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg'}]},
 };
-const PLAN = {last_exit_ist: '15:15', enabled: true, source: 'config/early_exit.yaml time_stop.last_exit_ist', reason: null};
+const RULE_LABELS = new Set([...REC.review.checks.map(c => c.label), 'Rules broken', 'To learn', 'Rule review']);
 const ist = hm => Date.parse(`2026-10-08T${hm}:00+05:30`) / 1000;
 // SIMULATED 1-minute candles 10:43-12:05 IST: worst low 175.55 at 10:52, best high 285.00 at 11:27 inside the trade;
 // after the exit high 280.00 at 11:40, low 250.00 at 11:50, last close (11:59 bar) 255.00
@@ -47,22 +55,22 @@ function candles() {
   return out;
 }
 const line = (rv, k) => (rv.lines.find(l => l.k === k || l.k.startsWith(k)) || {}).v;
-const RULES = {lastEntry: '15:15', chase: 10};   // T-874: no opening window; the last entry is the sourced 15:15
 
 test('contract name is NSE/Kite style with the cycle; the tradingsymbol stays available for copying', () => {
   assert.equal(R.contractName(REC), 'NIFTY 13 OCT 22550 PE (weekly)');
   assert.equal(R.contractName({tradingsymbol: 'NIFTY26OCT22550PE', underlying: 'NIFTY', expiry: '2026-10-27', strike: 22550, option_type: 'PE'}), 'NIFTY 27 OCT 22550 PE (monthly)');
   assert.equal(R.contractName({display_name: 'NIFTY 13th w OCT 22550 PE'}), 'NIFTY 13 OCT 22550 PE (weekly)');
-  const rv = R.closedTrackerReview(REC, {plan: PLAN, candles: candles(), rules: RULES});
+  const rv = R.closedTrackerReview(REC, {candles: candles()});
   assert.equal(rv.name, 'NIFTY 13 OCT 22550 PE (weekly)');
   assert.equal(rv.tradingsymbol, 'NIFTY26O1322550PE');
   assert.equal(line(rv, 'Contract'), 'NIFTY 13 OCT 22550 PE (weekly) · BUY 260 qty = 4 lots of 65 · tradingsymbol NIFTY26O1322550PE');
   assert.ok(!rv.lines.some(l => /13th w/.test(l.v)));
 });
 
-test('every row filled from the record: R and net exact, formula stated, no UNAVAILABLE', () => {
-  const rv = R.closedTrackerReview(REC, {plan: PLAN, candles: candles(), rules: RULES});
-  assert.ok(!rv.lines.some(l => /UNAVAILABLE/.test(l.v)), rv.lines.filter(l => /UNAVAILABLE/.test(l.v)).map(l => `${l.k}: ${l.v}`).join('\n'));
+test('every fact row filled from the record: R and net exact, formula stated, no UNAVAILABLE', () => {
+  const rv = R.closedTrackerReview(REC, {candles: candles()});
+  const facts = rv.lines.filter(l => !RULE_LABELS.has(l.k));   // the rule rows are the Tracker's own (asserted below)
+  assert.ok(!facts.some(l => /UNAVAILABLE/.test(l.v)), facts.filter(l => /UNAVAILABLE/.test(l.v)).map(l => `${l.k}: ${l.v}`).join('\n'));
   assert.equal(rv.net, 18639.48);
   assert.equal(rv.tradeR, 18934.5 / (53 * 260));
   assert.equal(rv.rNet, 18639.48 / (53 * 260));
@@ -71,46 +79,45 @@ test('every row filled from the record: R and net exact, formula stated, no UNAV
   assert.match(tr, /^R-multiple \+1\.37 gross · \+1\.35 net\. Formula \(T-400 5\.5\): risk per unit = first entry 192\.00 − stop at entry 139\.00 = 53\.00; trade risk = 53\.00 × 260 qty = ₹13,780\.00/);
   assert.match(tr, /With 3 adds \(average entry 189\.90\), the risk per unit stays measured from the first entry/);
   assert.doesNotMatch(tr, /1R|budget unit/);   // T-887: the record's old risk.one_r is ignored (no personal 1R)
-  assert.equal(line(rv, 'Stop set at entry'), '139.00 · MIA rule stop at entry, not your own stop — you set none in MarketMind');
   assert.match(line(rv, 'Entries'), /^first entry 192\.00 at 10:43 \(first fill\) · add 187\.63 at 10:43 \(R-multiple −0\.08 at the add\) · add 189\.36 at 10:45 \(R-multiple −0\.05 at the add\) · add 180\.61 at 10:50 \(R-multiple −0\.21 at the add\) · average 189\.90 · 3 of 3 adds below the first entry \(averaging down\)$/);
   assert.equal(line(rv, 'Exit'), '262.73 at 11:29 (average of your exit fills) · after target 2 (270.00) hit at 11:29 (traded 276.80); earlier target 1 (230.00) hit at 11:25 (traded 256.95)');
-  assert.equal(line(rv, 'Exit at the stop'), 'no · exit 262.73 above the MIA trailing stop 217.20 (139.00 at entry) in force at the exit');
-  assert.equal(line(rv, 'Exit before the plan exit 15:15'), 'yes · 11:29 (config/early_exit.yaml time_stop.last_exit_ist)');
-  assert.equal(line(rv, 'Entry before 15:15'), 'yes · 10:43 (risk gate last_entry_time: the spot freezes at the continuous close)');
+  // T-1525: the rule rows are the Tracker's review, word for word; the card judges no rule
+  assert.equal(line(rv, 'Stop recorded at entry'), 'kept: MIA rule stop 139.00');
+  assert.equal(line(rv, 'Exit at or before the stop'), 'kept: stop not reached');
+  assert.equal(line(rv, 'Exit before the plan time 15:15'), 'kept: exit 11:29 (early_exit.yaml)');
+  assert.equal(line(rv, 'Entry inside 09:15–15:15'), 'kept: entry 10:43 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)');
+  assert.equal(line(rv, 'Fill within the chase limit'), 'N/A: personal trade, no MIA alert linked');
+  assert.equal(line(rv, 'Size within'), 'UNAVAILABLE: sizing at entry is not stored with a closed leg');
   assert.equal(line(rv, 'MAE / MFE'), 'worst 175.55 at 10:52 (−14.35 pts vs your average 189.90 = −0.27 R-multiple) · best 285.00 at 11:27 (+95.10 pts = +1.79 R-multiple) · from 1-minute candles (high/low), approximate; the first and last minute include prices just before your entry and after your exit');
   assert.equal(line(rv, 'After your exit'), 'next 30 min (11:30–12:00): high 280.00 at 11:40, low 250.00 at 11:50, last close 255.00 · best price vs your exit 262.73: +17.28 pts (+₹4,491.50 at 260 qty) · from 1-minute candles (high/low), approximate');
-  assert.equal(line(rv, 'Chase limit'), 'N/A: personal trade, no MIA entry to compare');
   assert.deepEqual(rv.broken, []);
-  assert.deepEqual(rv.unchecked, []);
-  assert.deepEqual(rv.badge, {text: 'RULES KEPT', tone: 'info'});
+  assert.deepEqual(rv.unchecked, ['size']);
+  assert.deepEqual(rv.badge, {text: 'PARTLY CHECKED', tone: 'mute'});
 });
 
 test('UNAVAILABLE only for fields really missing, each with its specific reason', () => {
   const bare = {...REC, levels: {status: 'UNAVAILABLE'}, risk_inputs: {status: 'CLOSED', charges: null, charges_reason: 'fills (order values) unknown for this leg'},
-    charges_since_entry: null, charges_since_entry_reason: 'fills (order values) unknown for this leg', net_since_entry: null, net_since_entry_reason: 'fills (order values) unknown for this leg'};
-  const rv = R.closedTrackerReview(bare, {plan: {last_exit_ist: null, reason: 'config/early_exit.yaml time_stop.last_exit_ist not readable (EarlyExitConfigError)'},
-    candles: null, candlesReason: '1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated'});
+    charges_since_entry: null, charges_since_entry_reason: 'fills (order values) unknown for this leg', net_since_entry: null, net_since_entry_reason: 'fills (order values) unknown for this leg',
+    review: undefined};   // an older Tracker: no rule review
+  const rv = R.closedTrackerReview(bare, {candles: null, candlesReason: '1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated'});
   assert.match(line(rv, 'Result'), /^\+₹18,934\.50 gross \(your fills, FIFO\) · net UNAVAILABLE: fills \(order values\) unknown for this leg · Tracker P&L contract \(TRACKER_PNL_CONTRACT_V1\), since entry$/);
   assert.equal(line(rv, 'Trade R'), 'trade R UNAVAILABLE: the Tracker record carries no stop at entry (levels.stop) and you set none');
-  assert.equal(line(rv, 'Stop set at entry'), 'UNAVAILABLE: the Tracker record carries no stop (MIA levels unavailable) and you set none');
   assert.equal(line(rv, 'MAE / MFE'), 'UNAVAILABLE: 1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated');
   assert.equal(line(rv, 'After your exit'), line(rv, 'MAE / MFE'));
-  assert.equal(line(rv, 'Exit before the plan exit'), 'UNAVAILABLE: config/early_exit.yaml time_stop.last_exit_ist not readable (EarlyExitConfigError)');
-  assert.equal(line(rv, 'Entry before the last-entry time'), "UNAVAILABLE: entry 10:43; the last-entry limit is not in today's risk-gate checks");
-  assert.equal(line(rv, 'Exit at the stop'), 'UNAVAILABLE: no stop in the Tracker record and you set none');
+  assert.equal(line(rv, 'Rule review'), 'UNAVAILABLE: the Tracker sent no rule review for this leg');   // T-1525: nothing judged here
+  assert.deepEqual(rv.badge, {text: 'NOT REVIEWED', tone: 'mute'});
   assert.match(line(rv, 'Exit'), /after target 2 hit at 11:29/);   // events are still read
   // candles that do not reach back to the entry say so, with the span returned
   const late = candles().filter(b => b.time >= ist('11:00'));
-  const rv2 = R.closedTrackerReview(REC, {plan: PLAN, candles: late, rules: RULES});
+  const rv2 = R.closedTrackerReview(REC, {candles: late});
   assert.equal(line(rv2, 'MAE / MFE'), 'UNAVAILABLE: the 1-minute candles returned (8 Oct 11:00 to 8 Oct 12:05) do not cover the trade 10:43–11:29');
   // shortly after the close: only part of the 30 minutes exists yet
   const soon = candles().filter(b => b.time <= ist('11:39'));
-  assert.match(line(R.closedTrackerReview(REC, {plan: PLAN, candles: soon}), 'After your exit'), /^next 10 min \(11:30–11:40\).*; only 10 of 30 min so far$/);
+  assert.match(line(R.closedTrackerReview(REC, {candles: soon}), 'After your exit'), /^next 10 min \(11:30–11:40\).*; only 10 of 30 min so far$/);
 });
 
-test('your own stop, when set, is the R basis and is named as yours', () => {
+test('your own stop, when set, is the R basis', () => {
   const own = {...REC, user_plan: {stop: 150, initial_stop: 150, set_at: '2026-10-08T05:14:00+00:00', initial_set_at: '2026-10-08T05:14:00+00:00', entry_at_set: 192.0}};
-  const rv = R.closedTrackerReview(own, {plan: PLAN, candles: candles(), rules: RULES});
-  assert.equal(line(rv, 'Stop set at entry'), '150.00 · your own stop, set 10:44 in MarketMind; MIA rule stop at entry 139.00');
+  const rv = R.closedTrackerReview(own, {candles: candles()});
   assert.equal(rv.tradeR, 18934.5 / (42 * 260));
 });

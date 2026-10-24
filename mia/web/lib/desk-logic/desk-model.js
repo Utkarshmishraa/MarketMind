@@ -5,15 +5,15 @@
 // /premarket-plan, /ideas, /risk-budget, /session/mode) into one row per subject in five fixed lanes, and builds the seven
 // case-file steps of a row. Decision support only: nothing here approves, sizes for execution, or orders anything; the
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
-(function (root) {
-  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
+(function () {
+  const F = require('./desk-format.js');
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
-  const R = (typeof module !== 'undefined' && module.exports) ? require('./desk-rows.js') : root.MIA_DESK_ROWS;
+  const R = require('./desk-rows.js');
   const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
-    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, QUOTE_BUDGET_S, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
+    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
+    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, LEVELS_UNAVAILABLE, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
@@ -64,7 +64,8 @@
   // Every level in points and in ₹ per lot. Option buying: a level below entry is a loss. `side` SELL (stock short) flips
   // the sign. T-887 (owner 16 Oct 2026: no personal rules): `r` stays in the shape and is always null; there is no 1R to
   // measure a level against (a caller's `oneR` is ignored).
-  function levelFacts({entry, stop, targets, lotSize, side}) {
+  // T-1529: `all` keeps every target (the ticket's full ladder); the default keeps T1-T3 (the case file's line)
+  function levelFacts({entry, stop, targets, lotSize, side, all = false}) {
     const sign = side === 'SELL' ? -1 : 1;
     const one = (label, level) => {
       if (!num(level) || !num(entry)) return {label, level: num(level) ? level : null, points: null, perLot: null, r: null};
@@ -72,7 +73,7 @@
       const perLot = num(lotSize) ? points * lotSize : null;
       return {label, level, points, perLot, r: null};
     };
-    return [one('SL', stop), ...(targets || []).slice(0, 3).map((t, i) => one(`T${i + 1}`, t))];
+    return [one('SL', stop), ...(all ? targets || [] : (targets || []).slice(0, 3)).map((t, i) => one(`T${i + 1}`, t))];
   }
   function levelText(f) {
     if (!num(f.level)) return `${f.label} —`;
@@ -270,8 +271,6 @@
     const loc = LOCAL_GLOSSARY.find(([k, aka]) => k === t || aka.some(a => a.toLowerCase() === t));
     return loc ? `${loc[0]}: ${loc[2]}` : '';
   }
-  // T-1311 follow-up: MIA's targets only (level_sources.mia.targets); the GTT target is "your GTT", never T1
-  function positionTargets(r) { return positionLevels(r).targets; }
   function heldInstrument(r) {   // a /monitor position or a closed-today leg
     const ts = String(r.tradingsymbol || ''), ex = String(r.exchange || '').toUpperCase(), k = String(r.kind || '').toUpperCase();
     const short = (num(r.quantity) && r.quantity < 0) || String(r.side || '').toUpperCase() === 'SELL';
@@ -687,14 +686,15 @@
           kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
           ...(r.exit_value ? [kv('Exit value', exitValueText(r.exit_value), /^BEST_/.test(r.exit_value.basis) ? '' : 'act')] : [])]});
     } else steps.push(NA(4, 'risk', 'Risk and size', 'Not applicable to this row.'));
-    // 5 Decision
+    // 5 Decision. T-1184 (owner 24 Oct, spec 7.3): approving = "I want MarketMind to monitor this system alert"; never an
+    // order, never "you own the position", never a way past the gates
     if (kind === 'idea') {
       const acts = [];
-      if (!readOnly && row.approval.mode === 'approve') acts.push({id: 'approve', label: 'Track this trade', title: 'Track this trade: MarketMind follows it from your buy to its exit (recorded only; nothing is ordered)', item: row.src});
-      if (!readOnly && row.approval.mode === 'override') acts.push({id: 'override', label: 'Track anyway (write a reason)', title: 'Recorded only; nothing is ordered. The server checks the reason.', item: row.src, minChars: src.limits?.idea_gate?.min_override_chars ?? 1});
+      if (!readOnly && row.approval.mode === 'approve') acts.push({id: 'approve', label: APPROVE_LABEL, title: `${APPROVE_LABEL}: ${APPROVE_MEANS}`, item: row.src});
+      if (!readOnly && row.approval.mode === 'override') acts.push({id: 'override', label: 'Monitor anyway (write a reason)', title: 'Recorded only; nothing is ordered. The server checks the reason.', item: row.src, minChars: src.limits?.idea_gate?.min_override_chars ?? 1});
       if (!readOnly && row.approval.mode !== 'none') acts.push({id: 'reject', label: 'Reject', item: row.src});
       steps.push({n: 5, id: 'decision', title: 'Decision', state: row.approval.mode !== 'none' ? 'dec' : 'done', chip: {text: row.approval.mode !== 'none' ? 'YOUR DECISION' : 'NOT APPROVABLE', tone: row.approval.mode !== 'none' ? 'dec' : 'mute'},
-        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', 'Track this trade records your decision only; nothing is ordered. MarketMind then follows the trade from your buy to its exit.'].filter(Boolean), actions: acts,
+        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', `${APPROVE_LABEL}: ${APPROVE_MEANS}.`].filter(Boolean), actions: acts,
         headline: row.approval.mode !== 'none'
           ? [kv('Status', readOnly ? 'YOUR DECISION · on the desk PC' : 'YOUR DECISION', 'dec'),
             ...(row.approval.mode === 'override' ? [kv('Needs', `a written reason (≥ ${src.limits?.idea_gate?.min_override_chars ?? '?'} characters)`, 'act')] : []),
@@ -707,18 +707,18 @@
     } else if (kind === 'decided' || kind === 'ended') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
       headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${hhmm(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : []),
         ...(kind === 'ended' && row.stage?.approved != null ? [kv('Approved', row.stage.approved ? 'yes' : 'no (paper)')] : [])]});
-    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Track / Reject: information only, watch only.', 'information only'));
+    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Monitor / Reject: information only, watch only.', 'information only'));
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
     // 6 My trade
     if (kind === 'position') {
-      const r = row.src, t = positionTargets(r), stop = positionLevels(r).stop;
+      const r = row.src, lv = positionLevels(r), t = lv.targets, stop = lv.stop;
       const stale = row.stale;
       const asOfText = row.asOf ? hhmm(row.asOf) : '?';
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : ''}`, stale ? 'stale' : ''),
-          kv('Current stop', num(stop) ? `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}` : ideaStopText(r), num(stop) ? '' : 'act'),
+          kv('Current stop', num(stop) ? `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}` : lv.unavailable ? LEVELS_UNAVAILABLE : ideaStopText(r), num(stop) ? '' : 'act'),
           kv('Targets', t.map(price).join(' / ') || '—'),
           // T-758: the broker's own GTT exit plan as a visible line beside MIA's stop (the full wording stays in the note)
           ...(r.broker_gtt?.status === 'AVAILABLE' && (r.broker_gtt.triggers || []).length ? [kv('Broker GTT', [...(r.broker_gtt.triggers || []).map(g =>
@@ -873,7 +873,7 @@
   const GLOSSARY = Object.freeze([
     ['Trade R', 'Trade R = result divided by this trade\'s own planned risk (entry to the stop recorded at entry).', 'Sizing and open risk on this desk are in rupees (no personal risk unit, T-882). Outcomes use trade R and need a stop at entry; never guessed.', 'T-353; T-887'],
     ['Stop and trail', 'The stop is where the plan says the trade is wrong. A trail moves the stop towards profit after a target.', 'Only the rule stop and its trail. Never tightened to fit the cash; the cash changes the lot count.', 'R-083; ideas.yaml exits.trailing'],
-    ['Approval vs acknowledge', 'Track this trade = your recorded decision to act on an idea; MarketMind then follows it end to end. Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
+    ['Approval vs acknowledge', 'Monitor this idea = your recorded decision that MarketMind monitors a system alert (no order, not your trade). Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
     ['SHADOW mode', 'Signals are recorded and analysed; nothing is sent outside the app, nothing is traded.', 'The default; it cannot be changed from a page.', 'CLAUDE.md safe defaults; risk.yaml'],
     ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approving needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
     ['Lots that fit', 'How many lots your Kite cash covers at one lot\'s cash cost (premium + buy charges).', 'Facts only: no personal limit applies (T-882). Information only.', 'risk_budget.py idea_sizing; T-882'],
@@ -905,7 +905,7 @@
     idea: 'Points and ₹ per lot are read from the idea\'s own levels; the entry is a stop-limit trigger.',
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
     risk: 'Lots that fit = what your Kite cash covers (T-882: no personal risk budget). The stop is never tightened to fit.',
-    decision: 'Track this trade records your decision only. There is no plain key for it, on purpose.',
+    decision: 'Monitor this idea records your decision only. There is no plain key for it, on purpose.',
     trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',
   };
@@ -1344,13 +1344,13 @@
     const inr = v => `₹${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
     const whole = v => `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`;
     if (c.state === 'STALE') {
-      const age = num(c.age_s) ? `Price ${Math.max(1, Math.round(c.age_s / 60))} min old` : 'Price age unknown';   // T-1445: whole minutes, never seconds
+      const age = num(c.age_s) ? `Price ${F.coarseDuration(c.age_s)} old` : 'Price age unknown';   // T-1445 / T-1524: whole minutes, floored
       const text = `${age}: how far it is past MIA's entry${num(c.entry) ? ` ${inr(c.entry)}` : ''} is not worked out from an old price`;
       return {state: 'STALE', tone: 'info', text, short: age, tip: `${text}. ${ADVISORY_TEXT}.`};
     }
     if (c.state !== 'PAST_ENTRY' || !num(c.moved) || !num(c.price) || !num(c.entry)) return null;
     const mine = c.basis === 'your average fill';
-    const what = mine ? `Your average fill ${inr(c.price)}` : `Live buy price ${inr(c.price)}${num(c.age_s) && c.age_s > QUOTE_BUDGET_S ? ` (${Math.max(1, Math.round(c.age_s / 60))} min old)` : ''}`;
+    const what = mine ? `Your average fill ${inr(c.price)}` : `Live buy price ${inr(c.price)}`;
     const parts = [`${what} is ${inr(c.moved)} past MIA's entry ${inr(c.entry)}`];
     if (num(c.per_lot)) parts.push(`${whole(c.per_lot)} per lot`);
     if (num(c.share_of_t1)) parts.push(`${Math.round(c.share_of_t1)}% of the way to T1`);
@@ -1533,6 +1533,9 @@
   // T-1401 (T-1394 section 6.2): the KPI strip's six facts in priority order, each from one field the Desk already reads,
   // with the age of that read and its basis. `reads`: {monitor, monitorError, riskDay, watch, at: {source: epoch ms},
   // err: {source: message}}. The drawer body of each KPI is the caller's (by id); `loss` rides on the losses KPI.
+  // T-1184 (spec 7.3): the approve button's words, one place
+  const APPROVE_LABEL = 'Monitor this idea';
+  const APPROVE_MEANS = 'MarketMind monitors this alert for you (entry, stop, targets). It records your decision only: no order is placed, it is not a trade of yours and the gates still apply';
   function deskKpiFacts(desk, reads, now) {
     const d = reads || {}, at = d.at || {}, err = d.err || {};
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
@@ -1551,7 +1554,7 @@
       asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop'});
     k.push({id: 'decide', label: 'Ready to take', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, tracked ideas waiting for your buy', help: 'Ideas whose entry is reached and the ideas you track that wait for your buy'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, and the ideas you approved (MarketMind monitors them)', help: 'Ideas whose entry is reached and the ideas you approved for monitoring'});
     k.push({id: 'waiting', label: 'Waiting for entry price', loading, value: String(ent.total), reason: monReason,
       change: nearest && num(nearest.distPct) ? `nearest ${pct(nearest.distPct)}` : '', state: 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor watch: ideas waiting for their entry, nearest first', help: 'Ideas still waiting for their trigger or entry price'});
@@ -1575,14 +1578,13 @@
       asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended'});
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
-    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS,
+    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,
     focusTarget, srcBundle, caseEvents, rowView, entryLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) root.MIA_DESK_MODEL = api;
-})(typeof window !== 'undefined' ? window : null);
+  module.exports = api;
+})();

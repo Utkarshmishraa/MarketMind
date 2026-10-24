@@ -218,14 +218,11 @@ def test_the_three_write_services_install_the_guard():
     assert "hmac.compare_digest" in guard and "status_code=401" in guard and TOKEN_ENV in guard
 
 
-def test_runners_create_the_token_once_and_never_show_it():
+def test_runner_creates_the_token_once_and_never_shows_it():
     ps1 = DOCKER_RUNNER.read_text(encoding="utf-8")
-    sh = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
     assert "'secrets'" in ps1 and r"secrets\service-token" in ps1 and "RandomNumberGenerator" in ps1
     assert "if (-not (Test-Path -LiteralPath $serviceTokenFile)" in ps1
-    assert "ensure_service_token" in sh and '[[ -s "$file" ]] && return 0' in sh and "/dev/urandom" in sh
-    for text in (ps1, sh):
-        assert "(not shown)" in text
+    assert "(not shown)" in ps1
     assert not re.search(r"(Write-Host|echo)[^\r\n]*\$tokenText", ps1)
 
 
@@ -340,7 +337,6 @@ def test_kite_redirect_url_is_configured_per_host_and_never_committed():
     NOT CONFIGURED instead of another machine's address."""
     client = load_compose()["services"]["web"]
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
-    linux_runner = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
 
     assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "${MARKETMIND_KITE_REDIRECT_URL:-}"
     assert client["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
@@ -348,7 +344,7 @@ def test_kite_redirect_url_is_configured_per_host_and_never_committed():
     assert "$env:MARKETMIND_ROLE = $resolvedRole" in runner   # T-917: resolved on the host, see below
     assert "[string]$KiteRedirectUrl" in runner
     assert "$env:MARKETMIND_KITE_REDIRECT_URL" in runner
-    for text in (COMPOSE.read_text(encoding="utf-8"), runner, linux_runner):
+    for text in (COMPOSE.read_text(encoding="utf-8"), runner):
         assert ".ts.net" not in text and "laptop-" not in text
 
 
@@ -361,7 +357,7 @@ def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls
     assert "COPY web/ ./" in dockerfile
     assert "COPY config/ /opt/mia/config/" in dockerfile
     assert "COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config" in dockerfile
-    assert "COPY orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/" in dockerfile   # T-1608: the whole Desk folder (alerts-fx.js and the shared Desk modules)
+    assert "orchestrator/dashboard" not in dockerfile   # T-1745: the Desk's shared logic is inside web/ (lib/desk-logic)
     assert "SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL}" in dockerfile
     assert "ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL}" in dockerfile
     assert "TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}" in dockerfile

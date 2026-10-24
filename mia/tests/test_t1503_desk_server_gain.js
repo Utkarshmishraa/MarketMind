@@ -7,9 +7,9 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const M = require('../orchestrator/dashboard/desk-model.js');
+const M = require('../web/lib/desk-logic/desk-model.js');
 
-const DASH = path.join(__dirname, '..', 'orchestrator', 'dashboard');
+const DASH = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 const card = gain => ({
   category: 'OPTION_IDEA', status: 'PENDING_APPROVAL',
   payload: {idea_id: 'i-sim', event_type: 'NEW_IDEA', kind: 'OPTION', price: 43.05, detail: {stop: 37, targets: [47.2, 51, 54.95]},

@@ -68,7 +68,7 @@ def test_restart_mid_bar_gap_is_refilled_from_history_and_continuity_passes():
     assert pipeline.missing_session_buckets(manager.closed_history("5m"), OPEN, None, now) == [ist(11, 10)]
 
     fetch = AsyncMock(return_value=[bar(ist(11, 10), price=22749.25)])
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", fetch):
+    with patch("orchestrator.candles.fetch_zerodha_candles", fetch):
         out = run(pipeline.refill_session_gaps(manager, OPEN, ist(15, 15), now, http_client=None, clock=Clock()))
     assert fetch.await_count == 1
     kw = fetch.await_args.kwargs
@@ -91,7 +91,7 @@ def test_no_gap_means_no_history_call():
     manager = CandleManager()
     manager.update(bars_between(OPEN, ist(11, 15)), "5m")
     fetch = AsyncMock()
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", fetch):
+    with patch("orchestrator.candles.fetch_zerodha_candles", fetch):
         out = run(pipeline.refill_session_gaps(manager, OPEN, ist(15, 15), ist(11, 21), http_client=None,
                                                clock=Clock()))
     assert fetch.await_count == 0 and out["missing"] == [] and out["refilled"] == []
@@ -103,7 +103,7 @@ def test_latest_closed_bucket_missing_is_refilled_too():
     manager, now = CandleManager(), ist(12, 0, 5)
     manager.update(bars_between(OPEN, ist(11, 50)), "5m")
     fetch = AsyncMock(return_value=[bar(ist(11, 55)), bar(ist(12, 0), closed=False)])
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", fetch):
+    with patch("orchestrator.candles.fetch_zerodha_candles", fetch):
         out = run(pipeline.refill_session_gaps(manager, OPEN, ist(15, 15), now, http_client=None, clock=Clock()))
     assert out["refilled"] == [ist(11, 55)]
     assert data_integrity.candle_continuity(manager.closed_history("5m"), OPEN, now)["status"] == "PASS"
@@ -115,7 +115,7 @@ def test_latest_closed_bucket_missing_is_refilled_too():
 def test_refill_failure_keeps_the_check_failing_with_the_reason_and_backs_off():
     manager, now, clock = restarted_manager(), ist(11, 21), Clock()
     fetch = AsyncMock(side_effect=KiteHistoryError("HTTP 429 for token 256265 5m"))
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", fetch):
+    with patch("orchestrator.candles.fetch_zerodha_candles", fetch):
         out = run(pipeline.refill_session_gaps(manager, OPEN, ist(15, 15), now, http_client=None, clock=clock))
         assert fetch.await_count == 1 and out["refilled"] == []
         assert "KiteHistoryError" in out["failed"] and out["retry_in_s"] == pipeline.REFILL_BACKOFF_S[0]
@@ -138,7 +138,7 @@ def test_refill_failure_keeps_the_check_failing_with_the_reason_and_backs_off():
 
 def test_history_without_the_bucket_is_a_failed_refill_not_a_pass():
     manager, now = restarted_manager(), ist(11, 21)
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", AsyncMock(return_value=[])):
+    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=[])):
         out = run(pipeline.refill_session_gaps(manager, OPEN, ist(15, 15), now, http_client=None, clock=Clock()))
     assert out["failed"] == "Kite history returned 0 of 1 missing bucket(s)"
     assert data_integrity.candle_continuity(manager.closed_history("5m"), OPEN, now)["status"] == "FAIL"

@@ -85,7 +85,7 @@ def test_no_script_writes_an_app_address_or_stack_name_by_hand():
 def test_every_reader_uses_the_one_list():
     readers = {
         "deploy/docker/Run-Docker.ps1": "Get-MmEnvironment $Stack", "scripts/mm.ps1": "Get-MmEnvironment prod",
-        "deploy/docker/run-docker.sh": "environments.json", "deploy/docker/watchdog.py": "environments.json",
+        "deploy/docker/watchdog.py": "environments.json",
         "scripts/go_no_go.py": "environments.json", "scripts/post-deploy-smoke.sh": "environments.json",
         "scripts/post-deploy-smoke.cjs": "environments.json", "mia/web/playwright.verification.config.ts": "environments.json",
         "deploy/docker/Daily-Cleanup.ps1": "Get-MmEnvironment prod", "deploy/docker/Volume-Copy.ps1": "Get-MmEnvironment prod",
@@ -118,11 +118,15 @@ def test_the_doc_names_every_route_service_and_environment():
 def test_removed_routes_and_launchers_stay_removed():
     assert "/documentation" not in (ROOT / "mia" / "orchestrator" / "api.py").read_text(encoding="utf-8")
     assert not (ROOT / "mia" / "web" / "lib" / "server-backends.js").exists()
+    # T-1166: the data-source selector is gone end to end (web relay + helpers, market-data's /api/sources)
+    assert not (ROOT / "mia" / "web" / "app" / "api" / "data-sources").exists()
+    assert not (ROOT / "mia" / "web" / "lib" / "data-sources.js").exists()
+    assert '"/api/sources"' not in (ROOT / "mia" / "insight_data" / "api.py").read_text(encoding="utf-8")
     assert not (ROOT / "mia" / "web" / "scripts" / "ensure-single-dev-server.mjs").exists()
     assert not (ROOT / "docs" / "RUN-AND-DEBUG.md").exists()   # duplicate of docs/OWNER-GUIDE.md + this page
     assert '"tasks"' not in (ROOT / "MarketMind.code-workspace").read_text(encoding="utf-8")   # the :3017 preview task
     assert "marketmind-local" not in (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
-    assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "POST /api/data-sources", "/api/shell/context",
+    assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "/api/data-sources", "/api/shell/context",
                                                       "/api/market-insight/context",
                                                       "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file"}
     assert "desk_frame" not in ROUTES   # T-1645

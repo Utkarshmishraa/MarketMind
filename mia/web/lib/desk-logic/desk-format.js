@@ -3,38 +3,24 @@
 // current layout (ideas-view.js) and the new desk (desk-model.js / desk-v2.js, T-389) use the same words and numbers.
 // Pure functions only (one exception: copyPlainText, with an injectable window/document): no fetch, no storage. Loaded before ideas-view.js (window.MIA_FMT); node tests require()
 // it directly. Decision support only: nothing here sizes, approves or orders anything.
-(function (root) {
+(function () {
+  // T-1524: the ONE age rule of web and Desk (lib/ui-core/age.js): whole minutes, floored, never rounded up
+  const {coarseDuration} = require('../ui-core/age.js');   // T-1524
+  // T-1724: num, dateOf, price, hhmm and the test-mode gate live in fmt-core.js (the alert rules and the test-mode hook load
+  // only that file); read here, never copied, and re-exported below.
+  const {num, dateOf, price, hhmm, TEST_TITLE, TEST_LABEL, testGate} = require('./fmt-core.js');
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
-  const NF_PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
   const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
-  const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
   // T-960 (gate fix, 17 Oct): the day has no leading zero ("8 Oct"), the same as the client's one IST format
   // (lib/ist-format.js istDate: "5 Oct"), so the Desk and the app print one date and ageLabel matches the client after 24 h.
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
-  const num = v => typeof v === 'number' && Number.isFinite(v);
-  const dateOf = value => {
-    if (value === null || value === undefined || value === '') return null;
-    const date = value instanceof Date ? value : new Date(value);
-    return Number.isFinite(date.getTime()) ? date : null;
-  };
   const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
-  const price = v => num(v) ? NF_PRICE.format(v) : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
-  // T-1607: HH:MM of an instant is kept like its day (dayOfMs below): the same answer, one Intl format per instant
-  const HHMM_MEMO = new Map();
-  const hhmm = iso => {
-    const date = dateOf(iso);
-    if (!date) return '—';
-    const ms = date.getTime();
-    let v = HHMM_MEMO.get(ms);
-    if (v === undefined) { if (HHMM_MEMO.size > 4000) HHMM_MEMO.clear(); v = DT_HHMM.format(date); HHMM_MEMO.set(ms, v); }
-    return v;
-  };
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
@@ -209,18 +195,11 @@
   }
   const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
   const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
-  // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date.
-  const ageLabel = (seconds, now = Date.now()) => {
-    if (!num(seconds) || !num(now)) return '';
-    const s = Math.max(0, Math.round(seconds));
-    if (s < 60) return `${s} s`;
-    if (s < 3600) return `${Math.round(s / 60)} min`;
-    if (s >= 86400) return DT_DDMON.format(new Date(now - s * 1000));
-    let hours = Math.floor(s / 3600), minutes = Math.round((s % 3600) / 60);
-    if (minutes === 60) { hours += 1; minutes = 0; }
-    return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
-  };
-  const ageText = ageLabel;
+  // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date. T-1524: the web's own ageLabel
+  // (lib/ist-format.js), no second copy; whole minutes floored like lib/ui-core/age.js.
+  const {ageLabel} = require('../ist-format.js');
+  // T-1445 / T-1524: a stale value's age in whole minutes ("STALE · 3 min"), the web's ageChip words
+  const staleAge = seconds => (num(seconds) ? `STALE · ${coarseDuration(seconds)}` : 'STALE');
   const leftText = iso => {
     const t = Date.parse(iso);
     if (Number.isNaN(t)) return 'no lapse time';
@@ -228,20 +207,7 @@
     return mins > 0 ? `lapses ${hhmm(iso)} · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left` : `lapses ${hhmm(iso)} · due now`;
   };
 
-  // 8 Oct (live-demo rule): ONE answer to "may this screen show TEST / replay data now?", from GET /api/orchestrator/test-mode
-  // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
-  // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
-  const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';
-  // T-1607: THE test-mode gate of the whole client (the web's hooks/useTestMode reads it too; lib/test-mode.js no longer
-  // has its own): {available, enabled, marketLive, label, reason}.
-  const TEST_LABEL = 'TEST / HISTORICAL REPLAY';
-  function testGate(status) {
-    if (!status || typeof status !== 'object') return {available: false, enabled: false, marketLive: null, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: TEST_LABEL};
-    const available = status.available === undefined ? status.active === true : status.available === true;
-    const why = String(status.reason || 'UNKNOWN').toLowerCase().replace(/_/g, ' ');
-    return {available, enabled: status.enabled === true, marketLive: typeof status.market_live === 'boolean' ? status.market_live : null,
-      label: status.label || TEST_LABEL, reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
-  }
+  // T-1724: the test-mode gate (TEST_TITLE, TEST_LABEL, testGate) is fmt-core.js's, re-exported below.
 
   // ── 9 Oct 2026 clarity pass (user: "numbers floating everywhere; the user is an inexperienced trader"). Pure helpers
   // that turn figures the case file already shows into ONE plain sentence, a few labelled key figures and a price
@@ -549,12 +515,32 @@
     return {items: rows.items, watch: rows.watch, blocked: [], held: [], day, today: day === today};
   }
 
+  // T-1525: the Tracker builds a closed leg's rule review once (trade_tracker/personal_trades.py closed_rule_review:
+  // review.checks [{id, label, status KEPT | BROKEN | N/A | UNAVAILABLE, detail}], verdict, learn); the Desk renders it
+  // here, never re-judges a rule. A record without it (an older Tracker) says so: no check is guessed.
+  const REVIEW_STATUS_WORD = Object.freeze({KEPT: 'kept', BROKEN: 'broken', 'N/A': 'N/A', UNAVAILABLE: 'UNAVAILABLE'});
+  const REVIEW_BADGE = Object.freeze({RULES_BROKEN: {text: 'RULES BROKEN', tone: 'act'}, PARTLY_CHECKED: {text: 'PARTLY CHECKED', tone: 'mute'},
+    RULES_KEPT: {text: 'RULES KEPT', tone: 'info'}, MISSING: {text: 'NOT REVIEWED', tone: 'mute'}});
+  function reviewLines(review) {
+    const checks = review && Array.isArray(review.checks) ? review.checks : null;
+    if (!checks) {
+      return {available: false, lines: [{k: 'Rule review', v: 'UNAVAILABLE: the Tracker sent no rule review for this leg', tone: 'act'}],
+        broken: [], unchecked: [], toLearn: 'Rule review UNAVAILABLE.', badge: REVIEW_BADGE.MISSING};
+    }
+    const broken = checks.filter(c => c.status === 'BROKEN'), unchecked = checks.filter(c => c.status === 'UNAVAILABLE');
+    const lines = checks.map(c => ({k: c.label, v: `${REVIEW_STATUS_WORD[c.status] || c.status}: ${c.detail}`,
+      tone: c.status === 'BROKEN' ? 'crit' : c.status === 'KEPT' ? 'ok' : ''}));
+    lines.push({k: 'Rules broken', v: broken.length ? broken.map(c => c.label).join(', ') : `none${unchecked.length ? ` (${unchecked.length} not checked: UNAVAILABLE)` : ''}`, tone: broken.length ? 'crit' : ''});
+    lines.push({k: 'To learn', v: review.learn || '—', tone: broken.length ? 'act' : ''});
+    return {available: true, lines, broken: broken.map(c => c.id), unchecked: unchecked.map(c => c.id), toLearn: review.learn || '',
+      badge: REVIEW_BADGE[review.verdict] || REVIEW_BADGE.MISSING};
+  }
+
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
   const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
-  if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
-  if (root) root.MIA_FMT = MIA_FMT;
-})(typeof window !== 'undefined' ? window : null);
+    approveBlockReason, pctText, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
+  module.exports = MIA_FMT;
+})();

@@ -1,7 +1,7 @@
 // T-1575 (owner 24 Oct: "remove proxies if not needed ... one localhost and one prod env"): the web app is the ONE front
 // door, and lib/front-door-routes.json is the one route table. These checks fail when a route handler, rewrite or
 // proxied path exists outside that table, or when a removed route comes back.
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
@@ -73,9 +73,9 @@ describe('removed routes stay removed', () => {
     expect(isProxiedPath('/documentation/readme')).toBe(false);
   });
 
-  it('the data-sources route has no write', async () => {
-    const route = await import('../app/api/data-sources/route.js');
-    expect(Object.keys(route)).toEqual(['GET']);
+  it('the data-source selector relay is gone (T-1166: one provider)', () => {
+    expect(existsSync(path.join(WEB, 'app/api/data-sources'))).toBe(false);
+    expect(ROUTES.handlers.some((h) => h.path === '/api/data-sources')).toBe(false);
   });
 
   it('there is no third local environment (next dev on :3000, the :3017 preview)', () => {

@@ -2,6 +2,7 @@ import {test, expect} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {mockDeskList} from './support/chart-fixtures';
+import {expectInside, viewport} from './support/layout-relations';
 import * as F from '../market-insight-fixtures.js';
 
 const NOW = new Date('2026-10-19T07:30:00+05:30');
@@ -80,10 +81,7 @@ async function expectNoDocumentOverflow(page: import('@playwright/test').Page, p
 }
 
 async function expectInViewport(page: import('@playwright/test').Page, selector: string, label: string) {
-  const box = await page.locator(selector).boundingBox();
-  expect(box, `${label} is rendered`).not.toBeNull();
-  expect(box!.x, `${label} starts inside the viewport`).toBeGreaterThanOrEqual(-1);
-  expect(box!.x + box!.width, `${label} ends inside the viewport`).toBeLessThanOrEqual(391);
+  await expectInside(page.locator(selector), viewport(page), `${label} starts and ends inside the viewport`, 'x');
 }
 
 async function expectScrollableBox(page: import('@playwright/test').Page, selector: string, label: string) {

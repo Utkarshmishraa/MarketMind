@@ -53,7 +53,7 @@ def test_the_notifier_package_and_the_forwarder_are_gone():
 
 
 def test_desk_browser_code_posts_to_no_notifier():
-    bad = [f"{p.relative_to(ROOT).as_posix()}:{n}" for p in sorted((ORCH / "dashboard").rglob("*.js"))
+    bad = [f"{p.relative_to(ROOT).as_posix()}:{n}" for p in sorted((ROOT / "mia" / "web" / "lib" / "desk-logic").rglob("*.js"))
            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
            if re.search(r"/api/telegram|api\.telegram\.org|:8003\b", line)]
     assert not bad, bad

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dash = path.join(__dirname, '../orchestrator/dashboard');
+const dash = path.join(__dirname, '../web/lib/desk-logic');
 const F = require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
 
@@ -19,7 +19,13 @@ const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROV
     detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS', limit: 10, unit: 'percent'}]}, ...over});
 const pos = (key, minAgo, over = {}) => ({key, position_id: key, name: `NIFTY 13th w OCT ${key} CE`, tradingsymbol: `NIFTY26O13${key}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
   underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], opened_at: iso(minAgo),
-  quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, pnl_basis: 'FILLS_FIFO_V1', alerts: [], ...over});
+  quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, pnl_basis: 'FILLS_FIFO_V1', alerts: [], ...over, ...withLevels(over)});
+// T-1529: the Tracker always sends level_sources (personal_trades.py: mia = the row's current stop and its targets)
+function withLevels(over) {
+  if ('level_sources' in over) return {};
+  const stop = 'current_stop' in over ? over.current_stop : 'stop' in over ? over.stop : 90;
+  return {level_sources: {mia: {source: 'MIA_RULE', stop, targets: over.targets || [130]}}};
+}
 function monitor(over = {}) {
   return {version: 'v1', config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active: [pos('25100', 90), pos('25200', 30)], waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26O1325300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'NIFTY 13th w OCT 25300 CE', entry: 90, stop: 70}}],
@@ -446,7 +452,9 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
 test('broker exit plan is visible in the personal Desk case while entry R stays unknown', () => {
   // T-1311 follow-up: the monitor's current_stop is MIA's stop only; with no MIA level the row says NO STOP and the GTT
   // rides along as "your GTT" (the old current_stop_source BROKER_GTT shape no longer exists)
+  // T-1529: your GTT comes from the Tracker's level_sources.yours (never read from broker_gtt by the Desk)
   const row = pos('gtt', 5, {stop:null,current_stop:null,current_stop_source:null,targets:[],r_multiple_now:null,
+    level_sources:{mia:{source:'MIA_RULE',stop:null,targets:[]},yours:{source:'BROKER_GTT',gtt_stop:8,gtt_target:12}},
     broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}});
   const source=src({monitor:monitor({active:[row]})});
   const desk=M.buildDesk(source,{now:NOW});
@@ -533,38 +541,31 @@ test('closed market: a MARKET_CLOSED display quote is the last premium with its 
 });
 
 // T-1327 follow-up (live 22 Oct, RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)' while the stream's last trade
-// was 33.45): the price word follows the source. Old code: every non-live price said "delayed (Kite snapshot)".
-test('T-1327: a position price says live, the stream last trade or the Kite snapshot by its source', () => {
+// was 33.45). T-1720: the Desk shows the Tracker's one price-state word (live_ticks.position_price `state`; the 1 s feed's
+// price_state): live / last trade / delayed / market closed. Old code: a local wording by source ('delayed (Kite snapshot)',
+// the Tracker's long label), a third wording beside Trades and the quick view.
+test('T-1720: a position price shows the Tracker price-state word', () => {
   const row = over => M.buildDesk(src({monitor: monitor({active: [pos('px', 5, over)]})}), {now: NOW}).byKey.get('pos:px');
-  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', label: 'live · Kite stream', age_seconds: 1, delayed: false}});
+  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', state: 'live', label: 'live · Kite stream', age_seconds: 1, delayed: false}});
   assert.match(tick.line2, /^LTP 110\.00 · live · /); assert.doesNotMatch(tick.line2, /snapshot|delayed/);
-  const last = row({price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 40, delayed: true}});
-  assert.match(last.line2, /^LTP 110\.00 · last trade 11:20:05 · Kite stream \(no trade since\) · /);
-  assert.doesNotMatch(last.line2 + last.sub, /snapshot|delayed/);
+  const last = row({price: {ltp: 110, source: 'KITE_WS_TICK_LAST', state: 'last trade', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 40, delayed: true}});
+  assert.match(last.line2, /^LTP 110\.00 · last trade · /);
+  assert.doesNotMatch(last.line2 + last.sub, /snapshot|delayed|no trade since/);   // old code: the Tracker's long label
   assert.doesNotMatch(last.line2, /STALE|\d+ s\b/);                                  // T-1445: a fresh price shows no age
-  // an old last trade the server calls fresh (quote_stale false: synced, the stream vouches for it) is not STALE by its age
-  const oldLast = row({quote_stale: false, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true}});
-  assert.equal(oldLast.stale, false); assert.match(oldLast.line2, /^LTP 110\.00 · last trade 11:05:00 · Kite stream \(no trade since\) · /);
-  assert.doesNotMatch(oldLast.line2, /STALE|snapshot/);
-  const oldSrc = src({monitor: monitor({active: [pos('px', 5, {quote_stale: false, quote_age_seconds: 900, price: {source: 'KITE_WS_TICK_LAST', age_seconds: 900}})]})});
-  const oldCase = M.caseSteps(M.buildDesk(oldSrc, {now: NOW}).byKey.get('pos:px'), oldSrc, {now: NOW}).find(x => x.id === 'trade');
-  assert.doesNotMatch(JSON.stringify(oldCase), /alerts paused|STALE/);
-  // code review 23 Oct #1: when the server says stale (dead feed, sync too old), the last trade IS STALE (old code: never)
-  const deadLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true, stale: true}});
-  assert.equal(deadLast.stale, true); assert.match(deadLast.line2, /STALE · 15 min/);  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
-  assert.match(rest.line2, /^LTP 110\.00 · delayed \(Kite snapshot\) · /);
-  // the 1 s price feed overlay (price_source / price_label) wins over the older monitor block
-  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price_label: 'last trade 11:29:58 · Kite stream (no trade since)',
-    price: {source: 'KITE_REST_POSITIONS', label: 'delayed · snapshot'}}), 'last trade 11:29:58 · Kite stream (no trade since)');
-  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price: {source: 'KITE_REST_POSITIONS', label: 'x'}}), 'last trade · Kite stream (no trade since)');
-  // live 23 Oct 17:07 ("9.30 live · Kite stream · Closed"): after the close the server's last-price label, never "live"
-  assert.equal(M.positionPriceWord({price: {source: 'KITE_WS_TICK', label: 'last price 15:29 (market closed)'}}), 'last price 15:29 (market closed)');
-  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK', price_label: 'live · Kite stream'}), 'live');
-  const closedRow = M.buildDesk(src({monitor: monitor({active: [pos('px', 5, {quote_state: 'MARKET_CLOSED', ltp: 9.3, price: {ltp: 9.3, source: 'KITE_WS_TICK', label: 'last price 15:29 (market closed)', age_seconds: 5800}})]})}), {now: NOW}).byKey.get('pos:px');
-  assert.match(closedRow.line2, /^LTP 9\.30 · last price 15:29 \(market closed\) · /); assert.doesNotMatch(closedRow.line2, /live/);
+  // code review 23 Oct #1: when the server says stale (dead feed, sync too old), the last trade IS STALE
+  const deadLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', state: 'last trade', age_seconds: 900, delayed: true, stale: true}});
+  assert.equal(deadLast.stale, true); assert.match(deadLast.line2, /^LTP 110\.00 · STALE · 15 min · last trade · /);
+  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', state: 'delayed', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
+  assert.match(rest.line2, /^LTP 110\.00 · delayed · /);                           // old code: 'delayed (Kite snapshot)'
+  // the 1 s price feed overlay (price_state) wins over the older monitor block
+  assert.equal(M.positionPriceWord({price_state: 'last trade', price: {source: 'KITE_REST_POSITIONS', state: 'delayed'}}), 'last trade');
+  assert.equal(M.positionPriceWord({price: {source: 'KITE_WS_TICK'}}), '');           // no word sent: none invented from the source
+  // live 23 Oct 17:07 ("9.30 live · Kite stream · Closed"): after the close the word is market closed, never "live"
+  const closedRow = M.buildDesk(src({monitor: monitor({active: [pos('px', 5, {quote_state: 'MARKET_CLOSED', ltp: 9.3, price: {ltp: 9.3, source: 'KITE_WS_TICK', state: 'market closed', age_seconds: 5800}})]})}), {now: NOW}).byKey.get('pos:px');
+  assert.match(closedRow.line2, /^LTP 9\.30 · market closed · /); assert.doesNotMatch(closedRow.line2, /live|market closed · market closed/);
   // T-1445: stale shows STALE · N min (whole minutes), never a clock that ticks in seconds
-  const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', age_seconds: 400, delayed: true}});
-  assert.match(stale.line2, /^LTP 110\.00 · STALE · 7 min · delayed \(Kite snapshot\) · /);
+  const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', state: 'delayed', age_seconds: 400, delayed: true}});
+  assert.match(stale.line2, /^LTP 110\.00 · STALE · 6 min · delayed · /);
 });
 
 // T-1311 follow-up (owner 22 Oct: "system should keep its own sl and mine for reference"): T1 is MIA's first target from
@@ -576,7 +577,7 @@ test('T-1311: position SL and T1 come from level_sources.mia; your GTT from leve
   const gtt = {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true},
     {label: 'TARGET_TRIGGER', trigger: 150, price: 149.9, quantity: 65, covers_position: true}]};
   const r = pos('lv', 5, {stop: 90, current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], level_sources: ls, broker_gtt: gtt});
-  assert.deepEqual(M.positionTargets(r), [125, 140]);
+  assert.deepEqual(M.positionLevels(r).targets, [125, 140]);
   const s = src({monitor: monitor({active: [r]})});
   const row = M.buildDesk(s, {now: NOW}).byKey.get('pos:lv');
   assert.match(row.lvl, /^avg 100\.00 · SL 92\.00 · T1 125\.00 · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);
@@ -610,4 +611,17 @@ test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', (
   assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
   // no figures anywhere: says so with the reason
   assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
+});
+
+// T-1478: Desk "n 29279 · −₹355/lot" vs Backtest "−₹360, 55,320 trades" for Staged breakdown PE were two facts read as
+// one: the held card shows the verdict's deciding cell (this symbol or its peers, today's regime; hold_figures source /
+// regime_key), the Backtest page the family over every cell. The line now names its cell. SIMULATED figures.
+test('T-1478 the held card names the cell its backtest figures come from, never reads as the family total', () => {
+  const figures = {family: 'STAGED_BREAKDOWN', side: 'PE', n: 29279, t1_rate: 0.55, break_even_t1_rate: 0.6, expectancy: -355, stressed_expectancy: -420,
+    as_of: '2026-10-22', regime_key: 'RANGE|NORMAL_VOL|ALIGNED'};
+  const peer = M.backtestHoldLine({payload: {backtest_hold: {figures: {...figures, source: 'PEER', peer_source: 'PEER:sector=METALS (n 29279)'}}}});
+  assert.match(peer, /· as of 2026-10-22 · similar stocks' trades \(METALS\) in today's regime \(range, normal vol, aligned\), not the family total on the Backtest page$/);
+  const own = M.backtestHoldLine({payload: {backtest_hold: {figures: {...figures, source: 'SYMBOL', symbol: 'SBICARD'}}}});
+  assert.match(own, /· SBICARD's own trades in today's regime \(range, normal vol, aligned\), not the family total/);
+  assert.doesNotMatch(own, /RANGE\|/);   // the regime in words, never the raw key
 });

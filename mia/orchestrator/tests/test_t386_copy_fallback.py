@@ -5,7 +5,7 @@ desk-format.js (copyPlainText + kiteSymbolText); behaviour is tested in mia/test
 """
 from pathlib import Path
 
-DASH = Path(__file__).resolve().parents[1] / "dashboard"
+DASH = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 FMT = (DASH / "desk-format.js").read_text(encoding="utf-8")
 # T-1645: the Desk is the React Desk (the old desk-v2.js is deleted)
 DESK = "\n".join(p.read_text(encoding="utf-8") for p in sorted((Path(__file__).resolve().parents[2] / "web" / "components" / "desk").glob("*.js*")))

@@ -1,36 +1,22 @@
 'use client';
-// T-397 Data → market data sources (health only: no switch while there is one provider, R-067), holdings import and
+// T-397 Data → where market data comes from (Kite only, T-1166: no source selector), holdings import and
 // mutual funds; System → machine identity, safe defaults and the MCP broker accounts (nickname and server only).
 import {istClock} from '@/lib/ist-format';
 import {UNAVAILABLE} from './model';
-import {Banner, LearnLine, Tag} from './parts';
+import {Banner, LearnLine} from './parts';
 import {LEARN} from './teaching';
 import styles from './Settings.module.css';
 
-export function DataSection({health, error = '', learn}) {
+export function DataSection({learn}) {
   return (
     <>
       <section className={styles.card} aria-labelledby="data-h">
-        <h2 id="data-h" className={styles.h2}>Market data sources <span className={styles.from}>health only; moved here from the dashboard</span></h2>
+        <h2 id="data-h" className={styles.h2}>Market data</h2>
         <LearnLine on={learn}>{LEARN.data}</LearnLine>
-        {error ? <Banner tone="warn" word={UNAVAILABLE}>Data sources unreadable: {error}</Banner> : null}
-        {health ? (
-          <div className={styles.wrapx}>
-            <table className={styles.tbl}>
-              <thead><tr><th>Data</th><th>Source now</th><th>Health</th></tr></thead>
-              <tbody>
-                {health.rows.map(r => (
-                  <tr key={r.label}><td>{r.label}<div className={styles.mu}>{r.detail}</div></td><td>{r.source}</td>
-                    <td><Tag tone={r.health === 'OK' ? 'ok' : 'act'}>{r.health}</Tag></td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
         <p className={styles.note}>
-          {health?.switchHidden !== false
-            ? 'With one provider there is nothing to switch; the selector returns when a second source exists.'
-            : 'More than one provider is reported; switching between them is not offered here yet.'}
+          Every price, option chain and candle comes from Kite through MIA&apos;s own market-data service; there is no other
+          source to choose. Replay and simulated data are always labelled where they appear. The Kite login and its
+          health are in the Kite section.
         </p>
       </section>
       <section className={styles.card} aria-labelledby="imp-h">

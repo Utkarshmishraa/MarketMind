@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dash = path.join(__dirname, '../orchestrator/dashboard');
+const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
+const F = require(path.join(dash, 'desk-format.js'));
 
 const NOW = Date.parse('2026-10-09T09:50:00Z');   // Fri 9 Oct 2026 15:20 IST (SIMULATED clock)
 const check = (name, status, detail, mode = 'blocking') => ({name, status, detail, mode});
@@ -128,6 +129,6 @@ test('teaching text: what the card is and is not', () => {
   assert.match(M.NIFTY_CONTEXT_WHY, /not a signal/);
   assert.match(M.NIFTY_CONTEXT_WHY, /staged NIFTY ideas are the alert source/);
   assert.match(M.NIFTY_CONTEXT_WHY, /context label only/);
- assert.equal(M.ageText(5), '5 s'); assert.equal(M.ageText(3700), '1 h 2 min'); assert.equal(M.ageText(90000, Date.parse('2026-10-17T12:00:00Z')), '16 Oct'); assert.equal(M.ageText(null), 'age unknown');
+ assert.equal(F.ageLabel(5), '5 s'); assert.equal(F.ageLabel(3700), '1 h 1 min'); assert.equal(F.ageLabel(90000, Date.parse('2026-10-17T12:00:00Z')), '16 Oct'); assert.equal(F.ageLabel(null), '');
 });
 

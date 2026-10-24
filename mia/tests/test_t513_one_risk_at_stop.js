@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 
 const trackerItem = {tradingsymbol: 'NIFTY26O1322200CE', quantity: 390,
   risk: {rupees_to_stop: 3155.75, reward_risk_t1: 0.77, one_r: 1628.69},                 // first fill, entry stop: stale

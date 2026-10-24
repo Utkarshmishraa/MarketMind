@@ -15,7 +15,7 @@ from orchestrator.alert_history import AlertHistory, HistoryError
 from orchestrator.alert_history_router import build_router
 from orchestrator.storage import Repository
 
-DASH = Path(__file__).resolve().parents[1] / "dashboard"
+DASH = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 ROOT = Path(__file__).resolve().parents[3]
 DAY = "2026-10-06"
 ALERTS = [

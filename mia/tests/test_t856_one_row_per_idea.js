@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 
 const item = (id, at, ideaId, type) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', event_at: at,
   payload: {idea_id: ideaId, event_type: type, contract: {tradingsymbol: 'CGPOWER26OCT850CE'}}});

@@ -37,7 +37,7 @@ tiers:
     categories: [OPTION_IDEA, STOCK_IDEA]
     events: [STOP_HIT]
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
-  # Every critical and action type above has a Desk effect in orchestrator/dashboard/alerts-fx.js alert_types (sound /
+  # Every critical and action type above has a Desk effect in web/lib/desk-logic/alerts-fx.js alert_types (sound /
   # banner); mia/tests/test_t905_alert_types.js fails when one is missing (T-905: TIME_EXIT / EXPIRY_EXIT had none).
   held:
     categories: [PERSONAL_TRADE, TRADE]   # alert categories that are about the user's own / approved positions

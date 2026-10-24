@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 
 test('horizons: Flash is SHORT TERM (0-10 sessions), never intraday; Short Term is POSITIONAL (1-3 months)', () => {
   assert.equal(M.horizonOf({payload: {detail: {horizon: 'FLASH'}}}, null, null), 'SHORT TERM (0-10 sessions)');   // old: 'FLASH (intraday)'

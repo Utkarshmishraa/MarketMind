@@ -54,11 +54,11 @@ def test_dead_your_setting_helper_is_gone():
     assert not hasattr(rb, "your_setting") and not hasattr(rb, "_recommended")
 
 
-# T-924: the Desk's code (the shared modules mia/orchestrator/dashboard/*.js and, T-1645, the React Desk in
+# T-924: the Desk's code (the shared modules mia/web/lib/desk-logic/*.js and, T-1645, the React Desk in
 # mia/web/components/desk; the old dashboard and its coach text are deleted) states
 # facts only. A personal budget, 1R, risk percent or "your setting" no longer exists (T-882), so the served page code
 # never words a figure as one. Comments are skipped (they record history); string literals and JSON are checked.
-DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
+DASHBOARD = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 REACT_DESK = Path(__file__).resolve().parents[2] / "web" / "components" / "desk"
 DESK_REMOVED = re.compile(
     r"daily (loss )?budget used|daily loss budget|budget used|budget left|your settings?\b|risk percent|\brisk ?%|"

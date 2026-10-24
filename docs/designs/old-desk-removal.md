@@ -14,10 +14,12 @@ kept on purpose. The lead runs the React Desk in Chrome on the local copy before
 list) and `desk-poll.js` (the app's one data layer). `mia/orchestrator/desk_day.py` reads two of them.
 `mia/orchestrator/tests/test_t229_dashboard.py` pins that only these 12 files are left in the folder.
 
-Follow-up (separate ticket, not done here): move them into the web app (for example `mia/web/lib/desk-logic/`) and
-strip the browser halves only the old page used (`window.MIA_*` registration, `desk-review.js` BUILDERS, the DOM
-paint of `desk-watch.js` / `context-panel.js` / `desk-tour.js`, the `alerts-fx.js` browser layer), then drop the folder,
-its compose COPY lines, the `services.json` `also_copies` entries and the `dev-gate.sh` / `hotfix_plan.py` mappings.
+Done (T-1745, 24 Oct): the 12 modules are in `mia/web/lib/desk-logic/`; the browser halves only the old page used
+(`window.MIA_*` registration, `desk-review.js` BUILDERS, the DOM paint of `desk-watch.js` / `context-panel.js` /
+`desk-tour.js`, `desk-ai.js` boot, the `alerts-fx.js` browser layer, the `desk-poll.js` / `data-hub.js` frame bridge) are
+deleted; the folder, its compose COPY lines, the `services.json` `also_copies` concept and the `dev-gate.sh` /
+`hotfix_plan.py` mappings are gone. `tests/ops/test_t1745_web_imports_stay_in_image.py` replaces
+`test_client_image_copies_desk_modules.py`: every web import resolves inside `mia/web` or `mia/config`.
 
 ## Deleted
 
@@ -34,6 +36,10 @@ its compose COPY lines, the `services.json` `also_copies` entries and the `dev-g
 Kept for now: the same-origin API prefixes (`/api/orchestrator|operations|market|providers`, route table
 `same_origin_api`) are still proxied to decisions. The React Desk never uses them (`t1645-react-desk-proxy.test.js`);
 whether any other page still names them without `/mia-backend/orchestrator` needs its own check before they go.
+T-1745 check (24 Oct): one caller is left, so the prefixes stay: the Paper ledger page's session read
+(`components/paper-ledger/PaperLedger.jsx` `fetchLedgerSession(fetch, ...)` -> `/api/orchestrator/paper-ledger/sessions/...`
+on the page's own origin). Once it reads through the proxy (`backendFetch` / the orchestrator base), `same_origin_api` and
+its middleware branch can be deleted.
 
 ## Tests: deleted, and what replaces each
 

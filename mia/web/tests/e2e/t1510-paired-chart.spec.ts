@@ -1,6 +1,7 @@
 import {test, expect, type Page, type Locator} from './support/test';
 import {mockBackends, mockDeskList, openDeskRow} from './support/chart-fixtures';   // mockDeskList: t1309-style own mocks
 import {NOW, OPEN_A, POSITIONS, mockTrades} from './support/trades-fixtures';
+import {expectBelow, expectInside, viewport} from './support/layout-relations';
 
 // T-1510 (owner 23 Oct 22:05: "chart should always show underlying and option charts together... a generic component";
 // 22:10: "the charts level and timeframe are not getting synced properly"): the ONE paired chart on Charts and in the
@@ -85,7 +86,7 @@ test.describe('T-1510 Charts: an option idea', () => {
     await candleRoute(page, {today: '2026-10-08', nowHm: '11:41', sparse: true});
     await openOptionIdea(page);
     const under = pane(page, 'underlying'), contract = pane(page, 'contract');
-    expect((await under.boundingBox())!.y).toBeLessThan((await contract.boundingBox())!.y);
+    await expectBelow(contract, under, 'the option chart under the underlying chart');
     await expect(under.getByRole('heading')).toContainText('NIFTY 50 · underlying');
     await expect(contract.getByRole('heading')).toContainText('NIFTY 13th w OCT 25200 CE (fixture) · suggested option');
     await expectAligned(page);
@@ -120,7 +121,7 @@ test('T-1510 Charts: an option trade shows its underlying on top with the trade 
   await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair');
   await expect(under).toHaveAttribute('data-symbol', 'NIFTY');
   await expect(contract).toHaveAttribute('data-symbol', 'NIFTY26O1325200CE');
-  expect((await under.boundingBox())!.y).toBeLessThan((await contract.boundingBox())!.y);
+  await expectBelow(contract, under, 'the option chart under the underlying chart');
   await expect(under).toHaveAttribute('data-level-keys', /MIA INVALIDATION 25,110\.00 \(underlying points\)@25110/);
   await expect(contract).toHaveAttribute('data-level-keys', /MIA STOP AT ENTRY 108\.00@108/);
   await expect(contract).toHaveAttribute('data-level-keys', /YOUR OPEN AVG 118\.60/);
@@ -170,7 +171,7 @@ test('T-1510 quick view: an option shows its underlying on top in compact height
   const under = pane(drawer, 'underlying'), contract = pane(drawer, 'contract');
   await expect(under).toHaveAttribute('data-symbol', 'KALYANKJIL');
   await expect(contract).toHaveAttribute('data-symbol', 'KALYANKJILOCT530PESIM');
-  expect((await under.boundingBox())!.y).toBeLessThan((await contract.boundingBox())!.y);
+  await expectBelow(contract, under, 'the option chart under the underlying chart');
   await expect.poll(async () => {
     const [a, b] = [await paneState(under), await paneState(contract)];
     return a.count > 0 && b.count > 0 && Boolean(a.last) && a.last === b.last && a.bars === b.bars;
@@ -212,6 +213,5 @@ test('T-1510 the chart toolbar: one timeframe, six switches, one More popover th
   await expect(page.getByTestId('live-chart-range')).toHaveValue('3M');
   // a phone wraps the switches inside the screen (they ran past the edge on one line)
   await page.setViewportSize({width: 390, height: 844});
-  const quick = (await bar.getByTestId('live-chart-quick').boundingBox())!;
-  expect(quick.x + quick.width, 'the switches end inside the phone screen').toBeLessThanOrEqual(391);
+  await expectInside(bar.getByTestId('live-chart-quick'), viewport(page), 'the switches end inside the phone screen', 'x');
 });

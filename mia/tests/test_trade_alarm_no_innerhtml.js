@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const dash = path.join(__dirname, '..', 'orchestrator', 'dashboard');
+const dash = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 const read = f => fs.readFileSync(path.join(dash, f), 'utf8');
 
 test('early-exit label says review the position, not a stop, and drops the "lost R" claim', () => {

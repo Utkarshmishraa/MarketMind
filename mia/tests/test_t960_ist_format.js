@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const F = require('../orchestrator/dashboard/desk-format.js');
+const F = require('../web/lib/desk-logic/desk-format.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TARGETS = [
-  'mia/orchestrator/dashboard/alerts-fx.js',
-  'mia/orchestrator/dashboard/desk-model.js',
-  'mia/orchestrator/dashboard/desk-review.js',
-  'mia/orchestrator/dashboard/context-panel.js',
+  'mia/web/lib/desk-logic/alerts-fx.js',
+  'mia/web/lib/desk-logic/desk-model.js',
+  'mia/web/lib/desk-logic/desk-review.js',
+  'mia/web/lib/desk-logic/context-panel.js',
 ];
 
 test('T-960 dashboard files use desk-format.js for every visible time', () => {
@@ -23,7 +23,7 @@ test('T-960 dashboard files use desk-format.js for every visible time', () => {
 });
 
 test('the shared dashboard clock uses h23 and renders just after midnight as 00:05', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'mia/orchestrator/dashboard/desk-format.js'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'mia/web/lib/desk-logic/desk-format.js'), 'utf8');
   assert.match(source, /hourCycle:\s*'h23'/);
   assert.doesNotMatch(source, /hour12\s*:/);
   assert.equal(F.hhmm('2026-10-16T18:35:00Z'), '00:05');

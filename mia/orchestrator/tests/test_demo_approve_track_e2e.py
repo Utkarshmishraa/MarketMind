@@ -29,7 +29,7 @@ from orchestrator.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
 REASON = "SIMULATED demo test: risk checks unavailable offline, levels checked by hand"
-DASH = Path(__file__).resolve().parents[1] / "dashboard"
+DASH = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 
 
 class Clock:

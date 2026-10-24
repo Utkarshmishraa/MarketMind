@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 
 const at = hm => `2026-10-13T${hm}:00+05:30`;
 const idea = (status, over = {}) => ({idea_id: 'i-1', status, events: [{type: 'NEW_IDEA', at: at('11:25')}], approval: {inbox_status: null, approved: false, link_state: null}, ...over});

@@ -195,6 +195,61 @@ def merge_candles(*sources: list[list]) -> list[list]:
     return [merged[key] for key in sorted(merged)]
 
 
+def by_session(bars) -> dict[date, list[Bar]]:
+    grouped: dict[date, list[Bar]] = {}
+    for bar in bars:
+        grouped.setdefault(bar.session, []).append(bar)
+    return grouped
+
+
+def resample(bars: list[Bar], minutes: int) -> list[Bar]:
+    """Aggregate finer bars into ``minutes`` buckets aligned to the session clock (open + k*minutes; T-492: the open
+    comes from config/session_schedule.yaml, 09:15 in every era so far)."""
+    out: dict[datetime, list[Bar]] = {}
+    opens: dict[date, datetime] = {}
+    for bar in bars:
+        local = bar.ts.astimezone(IST)
+        day = local.date()
+        open_at = opens.get(day) or opens.setdefault(day, market_schedule.fetch_start(day).astimezone(IST))
+        k = int((local - open_at).total_seconds() // (minutes * 60))
+        out.setdefault(open_at + timedelta(minutes=k * minutes), []).append(bar)
+    return [Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, sum(b.volume for b in g))
+            for start, g in sorted(out.items())]
+
+
+# T-1741 (docs/designs/backtest-data-freshness.md 2.4 / P4): labels of a session filled from Kite data already on disk
+# when the backtest's own Kite cache lacks it (the night fetch failed). Both are Kite data with the same bar definition;
+# the next Kite fetch replaces them (a session it brings is no longer filled). Own recordings (LIVE_RECORDED: the
+# signal engine's bars_1m / ticks, the quote tapes) are never a fill source (T-1743).
+KITE_RESAMPLED_1M, KITE_EVENING_CACHE = "KITE_RESAMPLED_1M", "KITE_EVENING_CACHE"
+INTERVAL_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
+                    "60minute": 60}   # minutes per Kite intraday interval (unit conversion)
+
+
+def _kite_ts(stamp: str) -> str:
+    """'2026-10-23T00:00:00+05:30' (the VIX CSV) -> '2026-10-23T00:00:00+0530' (Kite candles), so both stores key
+    one bar by the same timestamp."""
+    return stamp[:-3] + stamp[-2:] if len(stamp) > 6 and stamp[-3] == ":" and stamp[-6] in "+-" else stamp
+
+
+def full_session_bars(session: date, interval: str, index: bool = False) -> int | None:
+    """Bars of one complete ``interval`` session on ``session``, from the session schedule (market_schedule, the one
+    owner of market hours), or None (no era for that day). ``day``: one bar. Stock candles span the CM_CAS continuous
+    session (T-492); index candles run to the CM non-CAS close (Kite's index series, as the minute archive keeps them:
+    fetch_minute_history.INDEX_MINUTE_END). Batch 2 review (24 Oct): the full count was the newest cached session's
+    own count, so a short or special previous session (Muhurat) let an incomplete one pass as full."""
+    if interval == "day":
+        return 1
+    step = INTERVAL_MINUTES.get(interval)
+    minutes = market_schedule.load().session_minutes(session, "CM_NONCAS" if index else "CM_CAS") if step else None
+    return math.ceil(minutes / step) if minutes else None
+
+
+def _is_index(config: dict, symbol: str) -> bool:
+    fetch = config.get("fetch") or {}
+    return symbol in set((fetch.get("index_symbols") or {}).values()) or symbol == fetch.get("vix_symbol")
+
+
 class Cache:
     """Read-only merged view of the backtest cache and the existing replay caches under one data root."""
 
@@ -207,6 +262,8 @@ class Cache:
         self._by_file: dict[str, dict[str, list[Contract]]] = {}
         self.readjusted_symbols: dict[tuple[str, str], str] = {}   # T-820: (kind, symbol) -> when Kite re-adjusted it
         self._captured: dict[str, list[Contract]] | None = None     # T-1583: captured option contracts, read once
+        self.fill = data.get("evening_fill") or {}                  # T-1741: Kite data on disk for a missed session
+        self.filled: dict[tuple[str, str], dict[date, str]] = {}    # (kind, symbol) -> {session: fill source}
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -254,10 +311,48 @@ class Cache:
                 adjusted.append(rows)
                 self.readjusted_symbols[(kind, symbol)] = str((payload["readjusted"] or {}).get("detected_at", ""))
             series.append(rows)
-        return merge_candles(*(adjusted or series))
+        return self._vix_fill(kind, symbol, merge_candles(*(adjusted or series)))
+
+    def _vix_fill(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
+        """T-1741: INDIA VIX sessions after the newest Kite-cached one, from the evening ``vix_history`` CSV (Kite,
+        ``evening_fill.vix_csv``), only with a full bar count (day: one bar; 5-minute: the schedule's full index session,
+        ``full_session_bars``). Never under a Kite-cached session; a later Kite fetch replaces them."""
+        pattern = self.fill.get("vix_csv")
+        if (not pattern or not rows or kind not in ("day", "5minute")
+                or symbol != (self.config.get("fetch") or {}).get("vix_symbol")):
+            return rows
+        path = self.root / str(pattern).format(interval=kind)
+        try:
+            import csv
+            with path.open(newline="", encoding="utf-8") as handle:
+                stored = [[_kite_ts(r["ts_ist"]), float(r["open"]), float(r["high"]), float(r["low"]),
+                           float(r["close"]), 0] for r in csv.DictReader(handle)]
+        except (OSError, KeyError, ValueError):
+            return rows
+        newest = str(rows[-1][0])[:10]
+        later: dict[str, list[list]] = {}
+        for row in stored:
+            if row[0][:10] > newest:
+                later.setdefault(row[0][:10], []).append(row)
+        extra = []
+        for day, got in sorted(later.items()):
+            session = date.fromisoformat(day)
+            need = full_session_bars(session, kind, index=True)
+            if need is not None and len(got) >= need:
+                extra += got
+                self.filled.setdefault((kind, symbol), {})[session] = KITE_EVENING_CACHE
+        return merge_candles(rows, extra) if extra else rows
 
     def bars(self, kind: str, symbol: str) -> list[Bar]:
         return bars_from_kite(self.candles(kind, symbol))
+
+    def evening_bars(self, interval: str, symbol: str) -> list[Bar]:
+        """T-1741: the evening Kite bars of ``interval`` for ``symbol`` (``evening_fill.stock_<interval>``, e.g. the
+        replay universe's 15-minute file); [] when not configured. Read only by ``intraday_bars`` for a missed session."""
+        pattern = self.fill.get(f"stock_{interval}")
+        if not pattern:
+            return []
+        return bars_from_kite(_read_candles(self.root / str(pattern).format(symbol=symbol, file=file_name(symbol))))
 
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)
@@ -308,6 +403,51 @@ class Cache:
                 grouped.setdefault(contract.underlying, []).append(contract)
             self._captured = grouped
         return self._captured
+
+
+def intraday_bars(cache, interval: str, symbol: str, *,
+                  coarse: str | None = None) -> tuple[list[Bar], dict[date, str]]:
+    """The ``interval`` (5-minute) series a replay layer reads, and the sessions filled for it: the cached bars plus
+    the sessions only the Kite 1-minute archive holds, resampled (the one copy of what modelled_trades and
+    equity_trades each did inline). ``cache`` needs ``bars(kind, symbol)``; ``evening_bars`` is optional.
+
+    T-1741: a session AFTER the newest cached ``interval`` session (the night fetch failed) joins only with a full bar
+    count (its minutes cover the full session of its own day in the session schedule, ``full_session_bars``; 23 Oct
+    NIFTY 1-minute had 360 of 375 and is refused) and is returned as filled (KITE_RESAMPLED_1M).
+    ``coarse`` (the EQUITY layer: "15minute") also admits, for such a session the 1-minute archive lacks, the evening
+    Kite bars of that interval (``Cache.evening_bars``) with the same full count (KITE_EVENING_CACHE); the caller
+    resamples to ``coarse`` anyway. Sessions up to the newest cached one join as before, so results on days the Kite
+    cache holds stay identical; a session the next Kite fetch brings is cached and no longer filled."""
+    minutes = INTERVAL_MINUTES[interval]
+    raw = cache.bars(interval, symbol)
+    if minutes <= 1:
+        return raw, {}
+    have = {b.session for b in raw}
+    newest = max(have) if have else None
+    index = _is_index(getattr(cache, "config", None) or {}, symbol)
+    filled: dict[date, str] = {}
+
+    def full(session: date, covered: int) -> bool:   # covered: minutes; the full count is the session's own schedule
+        bars = full_session_bars(session, interval, index)
+        return bars is not None and covered >= bars * minutes
+
+    extra: list[Bar] = []
+    for session, rows in by_session(cache.bars("minute", symbol)).items():
+        if session in have:
+            continue
+        if newest is not None and session > newest:
+            if not full(session, len(rows)):
+                continue
+            filled[session] = KITE_RESAMPLED_1M
+        extra += resample(rows, minutes)
+    evening = getattr(cache, "evening_bars", None)
+    if coarse and evening is not None and newest is not None:
+        step = INTERVAL_MINUTES[coarse]
+        for session, rows in by_session(evening(coarse, symbol)).items():
+            if session > newest and session not in filled and full(session, len(rows) * step):
+                filled[session] = KITE_EVENING_CACHE
+                extra += rows
+    return sorted(raw + extra, key=lambda b: b.ts), filled
 
 
 def nse_symbol(underlying: str, config: dict) -> str:
@@ -378,14 +518,16 @@ def in_blackout(now: datetime, config: dict) -> bool:
 
 
 class Pacer:
-    """Rate limit + blackout + runtime cap, checked before every request."""
+    """Rate limit + blackout + runtime cap (+ the evening tail's finish time), checked before every request."""
 
-    def __init__(self, config: dict, now: Callable[[], datetime] | None = None) -> None:
+    def __init__(self, config: dict, now: Callable[[], datetime] | None = None,
+                 stop_at: datetime | None = None) -> None:
         fetch = config.get("fetch") or {}
         self.config = config
         self.interval = 1.0 / float(fetch.get("rate_limit_per_second", 2.0))
         self.deadline = clock.monotonic() + float(fetch.get("max_runtime_minutes", 300)) * 60
         self.now = now or (lambda: datetime.now(timezone.utc))
+        self.stop_at = stop_at
         self.next_at, self.requests = 0.0, 0
 
     async def wait(self) -> None:
@@ -393,12 +535,66 @@ class Pacer:
             raise BlackoutReached("Kite fetch blackout window reached")
         if clock.monotonic() > self.deadline:
             raise BlackoutReached("max_runtime_minutes reached")
+        if self.stop_at is not None and self.now() >= self.stop_at:
+            raise BlackoutReached(f"finish time {self.stop_at.astimezone(IST):%H:%M} IST reached "
+                                  "(the night fetch brings the rest)")
         current = clock.monotonic()
         if current < self.next_at:
             await asyncio.sleep(self.next_at - current)
         self.next_at = max(current, self.next_at) + self.interval
         self.requests += 1
         # The Insight market-data service owns the shared Kite limiter.
+
+
+# ── bar finality (T-1740) ─────────────────────────────────────────────────────────────────────────────────────
+
+def coverage_end(now: datetime, kind: str, tail_session: date | None = None) -> datetime:
+    """The latest moment a fetch made at ``now`` may record as covered (``meta.json`` / file ``to``), so coverage is
+    never sealed past bar finality (market_schedule.bars_final_at: intraday bars at the F&O close + the settle, day bars
+    at the end of the CM post-close session + the settle, ~16:05 IST in the CAS era):
+
+    - bars final (or no session since): ``now``;
+    - not final yet, or the calendar cannot say (fail closed): the open of the session that is not final, so the next
+      run re-reads that whole session and Kite's final bars replace the early ones (later wins on equal timestamps);
+    - ``tail_session`` (the evening tail fetch, T-1740): that session's open even though its bars are final, so the
+      night fetch re-reads the session once and catches late corrections (INDIA VIX closed 22 Oct at 15.73 in the
+      evening, 15.76 at night)."""
+    if tail_session is not None:
+        return market_schedule.fetch_start(tail_session)
+    final = market_schedule.bars_final_at(now, day_bars=kind == "day")
+    if final is not None and now >= final:
+        return now
+    since = market_schedule.quiet_since(now)
+    return market_schedule.fetch_start(since.date() if since is not None else now.astimezone(IST).date())
+
+
+def finish_time(session: date, finish_by: str) -> datetime:
+    """The evening tail's finish time on ``session``: a fixed 'HH:MM' (owner 24 Oct: 'after market at 5 max') or a
+    schedule anchor (market_schedule.resolve_time). An anchor the schedule cannot resolve is a configuration error."""
+    resolved = market_schedule.resolve_time(finish_by, session)
+    if resolved is None:
+        raise ValueError(f"finish time {finish_by!r} has no schedule row for {session}")
+    return datetime.combine(session, resolved, IST)
+
+
+def tail_decision(session: date, now: datetime, stop_at: datetime) -> dict:
+    """T-1740: may the evening tail fetch of ``session`` run at ``now``? RUN only once the session's day bars are final
+    (market_schedule.bars_final_at, day bars) and before ``stop_at``; NOT_FINAL (deferred, the next batch pass tries
+    again) before that; TOO_LATE at or after ``stop_at`` or once a newer session has closed (the night fetch brings
+    it). Pure."""
+    if now >= stop_at:
+        return {"state": "TOO_LATE", "detail": f"after the {stop_at.astimezone(IST):%H:%M} IST finish time of "
+                                               f"{session}: the night fetch brings this session"}
+    since = market_schedule.quiet_since(now)
+    if since is not None and since.date() > session:
+        return {"state": "TOO_LATE", "detail": f"a newer session than {session} has closed: the night fetch brings it"}
+    final = market_schedule.bars_final_at(now, day_bars=True)
+    if since is None or final is None or since.date() < session or now < final:
+        when = f" at {final.astimezone(IST):%H:%M} IST" if final is not None and since and since.date() == session \
+            else " after its close"
+        return {"state": "NOT_FINAL", "detail": f"day bars of {session} are final only{when} "
+                                                "(market_schedule.bars_final_at); evening fetch deferred"}
+    return {"state": "RUN", "stop_at": stop_at}
 
 
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -704,14 +900,20 @@ def _later(a: str | None, b: datetime, pick) -> str:
 
 async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
                              underlying: str, token: int, want_start: datetime, end: datetime, spec: dict,
-                             gap: timedelta, config: dict) -> str:
+                             gap: timedelta, config: dict, cap: datetime | None = None, tail: bool = False) -> str:
     """gzip_yearly storage: fetch the missing spans chunk by chunk, writing partitions + coverage after each chunk
     (older history newest-first, so the recorded coverage is always one contiguous range). Returns
-    'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired propagate (the run is resumable)."""
+    'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired propagate (the run is resumable).
+    T-1740: the recorded ``to`` never passes ``cap`` (``coverage_end``); ``tail`` fetches only forward from the
+    recorded coverage (the newest sessions; no backfill, a series without coverage is left to the night)."""
     import httpx
 
     meta = cache.own_meta(kind, symbol)
     covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
+    if tail:
+        if not covered.get("to"):
+            return "skipped"
+        want_start = max(want_start, datetime.fromisoformat(covered["to"]))
     spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
     if not spans:
         return "skipped"
@@ -727,7 +929,7 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
                                          config)
                 # Kite has no bars before a listing date: `from` records what was asked for, the partitions what exists.
                 record["from"] = _later(record.get("from"), lo, min)
-                record["to"] = _later(record.get("to"), hi, max)
+                record["to"] = _later(record.get("to"), min(hi, cap) if cap is not None else hi, max)
                 record["fetched_at"] = datetime.now(timezone.utc).isoformat()
                 write_partitioned(cache.partition_dir(kind, symbol), rows, record)
     except (httpx.HTTPError, ValueError, KeyError) as exc:
@@ -746,10 +948,8 @@ def bars_per_session(kind: str, plan_cfg: dict, day: date) -> float:
     configured = (plan_cfg.get("bars_per_session") or {}).get(kind)
     if configured is not None:
         return float(configured)
-    step = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
-            "60minute": 60}.get(kind)
-    minutes = market_schedule.load().session_minutes(day, "CM_CAS") if step else None
-    return float(math.ceil(minutes / step)) if minutes else 1.0
+    bars = full_session_bars(day, kind) if kind in INTERVAL_MINUTES else None
+    return float(bars) if bars else 1.0
 
 
 def plan(config: dict | None = None, root: Path | None = None, now: datetime | None = None,
@@ -852,10 +1052,13 @@ def format_plan(result: dict) -> str:
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
                 client_factory: Callable[[], Any] | None = None, settings: Any = None,
-                session: str | None = None) -> dict:
+                session: str | None = None, tail: date | None = None, stop_at: datetime | None = None) -> dict:
     """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap, and at
     once (T-1739) with SESSION_EXPIRED for a dead Kite login or SOURCE_DOWN when market-data cannot serve history.
-    ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason."""
+    ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason.
+    T-1740: coverage is recorded only up to bar finality (``coverage_end``). ``tail`` (the evening tail fetch of that
+    session, ``tail_decision`` said RUN) requests only forward from each series' coverage, records the session as
+    provisional (the night fetch re-reads it) and stops at ``stop_at`` (the finish time)."""
     import httpx
 
     config = config or load_config()
@@ -864,7 +1067,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
         raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR)")
     cache = Cache(root, config)
     fetch_cfg = config.get("fetch") or {}
-    pacer = Pacer(config, now)
+    pacer = Pacer(config, now, stop_at=stop_at)
     clock_now = pacer.now()
     if in_blackout(clock_now, config):
         return {"status": "BLACKOUT", "detail": "inside the Kite fetch blackout window; nothing fetched", "requests": 0}
@@ -873,7 +1076,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     progress_path = root / (config.get("data") or {}).get("progress_file", "backtest/fetch_progress.json")
     started = datetime.now(timezone.utc)
     summary: dict[str, Any] = {"status": "COMPLETE", "started_at": started.isoformat(), "written": {}, "skipped": {},
-                               "failed": {}, "requests": 0, "data_root": str(root)}
+                               "failed": {}, "requests": 0, "data_root": str(root),
+                               "mode": "TAIL" if tail is not None else "FULL"}
     priority = priority_symbols(root, config)
     universe = cache.underlyings()
     if symbols:
@@ -894,6 +1098,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     tokens.setdefault(r["tradingsymbol"], int(r["instrument_token"]))
             for kind in order:
                 written = skipped = failed = 0
+                cap = coverage_end(end, kind, tail)
                 if kind == "options":
                     opts = fetch_cfg.get("options") or {}
                     if not opts.get("enabled", True):
@@ -925,8 +1130,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                                       "expiry": contract.expiry.isoformat(), "strike": contract.strike,
                                       "option_type": contract.option_type, "lot_size": contract.lot_size,
                                       "source": "KITE_HISTORICAL", "from": (meta.get("from") or start.isoformat()),
-                                      "to": end.isoformat(), "fetched_at": datetime.now(timezone.utc).isoformat(),
-                                      "candles": rows})
+                                      "to": _later(meta.get("to"), cap, max),
+                                      "fetched_at": datetime.now(timezone.utc).isoformat(), "candles": rows})
                         written += 1
                     summary["written"][kind], summary["skipped"][kind], summary["failed"][kind] = written, skipped, failed
                     continue
@@ -942,7 +1147,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                         continue
                     if storage_format(config) == "gzip_yearly":
                         status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol,
-                                                          underlying, token, want_start, end, spec, gap, config)
+                                                          underlying, token, want_start, end, spec, gap, config,
+                                                          cap=cap, tail=tail is not None)
                         if status == "skipped":
                             skipped += 1
                             continue
@@ -960,8 +1166,14 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     path = cache.own / kind / f"{file_name(symbol)}.json"
                     meta = _read_meta(path) if path.is_file() else {}
                     covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
+                    start_at = want_start
+                    if tail is not None:   # T-1740: forward from the coverage only; no coverage = the night's job
+                        if not covered.get("to"):
+                            skipped += 1
+                            continue
+                        start_at = max(want_start, datetime.fromisoformat(covered["to"]))
                     # Gaps shorter than fetch.min_gap_minutes are not worth a request (a re-run seconds later).
-                    spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
+                    spans = [(a, b) for a, b in missing_spans(covered, start_at, end) if b - a >= gap]
                     if not spans:
                         skipped += 1
                         continue
@@ -982,9 +1194,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                                     key=datetime.fromisoformat)
                     _write(path, {"symbol": symbol, "underlying": underlying, "kind": kind.upper(),
                                   "instrument_token": token, "interval": kind, "source": "KITE_HISTORICAL",
-                                  "from": span_from,
-                                  "to": end.isoformat(), "fetched_at": datetime.now(timezone.utc).isoformat(),
-                                  "candles": rows})
+                                  "from": span_from, "to": _later(meta.get("to"), cap, max),
+                                  "fetched_at": datetime.now(timezone.utc).isoformat(), "candles": rows})
                     written += 1
                     if written % 25 == 0:
                         print(f"{kind}: {written} written, {skipped} complete, {failed} failed, "

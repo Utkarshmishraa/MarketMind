@@ -79,6 +79,30 @@ function Finish([bool]$Ok, [string]$Detail, $Extra = $null) {
     exit 0
 }
 
+# BEGIN Invoke-MmVolumeSnapshot (tests/ops/test_volume_copy_rollback_fallback.py runs this block with a stub docker)
+# Batch 2 review #9: T-1558 added --volume to the snapshot tool; an image older than that (after mm rollback) rejects it
+# (argparse: exit 2, "unrecognized arguments: --volume ..."), which failed every after-close copy until the next deploy.
+# Then the copy is taken without --volume (the old tool's whole-volume copy: refetchable caches included) and the
+# result says so (VolumeArg = $false). Any other failure is returned as it is.
+function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest, [string[]]$KeyArgs) {
+    $ErrorActionPreference = 'Continue'   # stderr is read below; PowerShell 5.1 would throw on the first native stderr line
+    $run = {
+        param([string[]]$Extra)
+        $all = @(& docker @RunArgs snapshot --source /src @Extra --dest $Dest @KeyArgs 2>&1)
+        [pscustomobject]@{ Code = $LASTEXITCODE
+            Out = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+            Err = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) }
+    }
+    $r = & $run @('--volume', $Key)
+    $volumeArg = $true
+    if ($r.Code -eq 2 -and (($r.Err -join ' ') -match 'unrecognized arguments:.*--volume')) {
+        $r = & $run @()
+        $volumeArg = $false
+    }
+    [pscustomobject]@{ Code = $r.Code; Out = $r.Out; Err = $r.Err; VolumeArg = $volumeArg }
+}
+# END Invoke-MmVolumeSnapshot
+
 try {
     # ── the running image and its commit ──
     $decisions = "$Prefix-decisions"
@@ -134,17 +158,25 @@ try {
     if (-not $key -and -not $deferred) { Write-Incident "after-close copy is NOT encrypted: no backup key under $DataRoot (create it once: data_backup.snapshot keygen; T-1449)" }
     $entry.encryption_deferred = [bool]$deferred
     $summary = [ordered]@{}
+    $noVolumeArg = @()
     foreach ($v in $volumes) {
         # read-write mount as the nightly snapshot: the tool opens every database read-only (mode=ro) itself
         $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out") + $keyMount + @($image,
                    'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
-        $snap = & docker @args1 snapshot --source /src --dest "/out/$($v.Key)" @keyArgs
-        if ($LASTEXITCODE -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $(@($snap) -join ' '); the unfinished copy is kept at $partial" }
+        # T-1558: --volume names the one volume mounted at /src, so its refetchable caches are left out like in the nightly
+        # snapshot; an older image's tool without it (after a rollback) copies the whole volume (Invoke-MmVolumeSnapshot)
+        $res = Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)" -KeyArgs $keyArgs
+        $snap = $res.Out
+        if ($res.Code -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $((@($snap) + @($res.Err)) -join ' '); the unfinished copy is kept at $partial" }
+        if (-not $res.VolumeArg) { $noVolumeArg += $v.Key }
         $check = & docker @args1 verify --backup "/out/$($v.Key)" @keyArgs
         if ($LASTEXITCODE -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(@($check) -join ' '); kept at $partial" }
         $summary[$v.Key] = (@($snap) | Select-Object -Last 1 | ConvertFrom-Json)
     }
-    $report = [ordered]@{ day = $day; at_ist = $window.ClockIst; commit = $buildSha; image = $image; volumes = $summary }
+    # batch 2 review #9: the running image's tool took no --volume (an image older than T-1558): recorded, never silent
+    $entry.volume_arg_unsupported = @($noVolumeArg)
+    if ($noVolumeArg) { Write-Host "after-close copy: the running image's snapshot tool has no --volume (older image); copied whole volumes: $($noVolumeArg -join ', ')" -ForegroundColor Yellow }
+    $report = [ordered]@{ day = $day; at_ist = $window.ClockIst; commit = $buildSha; image = $image; volumes = $summary; volume_arg_unsupported = @($noVolumeArg) }
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $partial 'report.json') -Encoding utf8
     Set-Content -LiteralPath (Join-Path $partial 'COMPLETE') -Value $window.ClockIst -Encoding utf8
     # swap: the day's earlier copy is replaced only now that the new one verified

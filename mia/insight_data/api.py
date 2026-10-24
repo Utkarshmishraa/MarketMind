@@ -15,13 +15,13 @@ import os
 import re
 from pathlib import Path
 
-from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from insight_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag, credentials
 from insight_data.options import IST
-from insight_data.providers import KITE, DATA_TYPES, KiteProvider, ProviderError, SelectionStore, SourceRouter
+from insight_data.providers import KITE, KiteSource
 from insight_data.snapshots import Recorder, SnapshotStore
 from market_contracts.kite_session import KITE_LOGIN_TAG, LOGIN_BACKOFF_DEFAULT_S
 
@@ -62,17 +62,16 @@ class _CallerTag:
 
 
 def create_app(data: InsightData | None = None, store: SnapshotStore | None = None, record: bool | None = None,
-               sources: SourceRouter | None = None) -> FastAPI:
+               sources: KiteSource | None = None) -> FastAPI:
     from contextlib import asynccontextmanager
     from datetime import datetime
 
     cache_dir = Path(os.getenv("INSIGHT_DATA_CACHE", str(Path(__file__).resolve().parent / ".cache")))
     data = data or InsightData(KiteClient(cache_dir))
     store = store or SnapshotStore(cache_dir / "snapshots.db")
-    recorder = Recorder(data, store)   # T-164 records Kite snapshots whatever source is selected (phase 1)
-    # T-150: one selected provider per data type; selection persisted server-side next to the cache. Owner 20 Oct: the
-    # remote (Fyers-backed) Insight server is decommissioned; Kite through this service is the one provider.
-    sources = sources or SourceRouter([KiteProvider(data)], SelectionStore(cache_dir / "sources.json"))
+    recorder = Recorder(data, store)   # T-164 records Kite snapshots
+    # Kite through this service is the one provider (owner 20 Oct); T-1166 removed the source selector
+    sources = sources or KiteSource(data)
     if record is None:
         record = os.getenv("INSIGHT_RECORD", "on").strip().lower() != "off"
 
@@ -89,22 +88,33 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         # waiting for a reader (live Sat 24 Oct: nothing held them, so the off-market index cards had no answer)
         held = asyncio.create_task(last_sessions_held()) if record else None
 
-        async def signals_warmed():
-            CALLER.set("insight-signal-warm")
+        async def warm_up(name: str, caller: str, run):
+            """One start-up warm-up in the background (start-up and /health never wait for it); its tag on Kite reads."""
+            CALLER.set(caller)
             try:
-                await _app.state.warm_signals()
+                return await run()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:    # never stops the service; logged with its reason, the first read computes instead
-                log.warning("insight signals warm-up stopped (%s)", type(exc).__name__,
-                            extra={"log_event": "insight_signal_warm_failed", "log_fields": {"error": type(exc).__name__}})
-        # T-1670: the Options page's first read after a deploy/restart is served from a warmed model (background task:
-        # start-up and /health never wait for it)
-        warmed = _app.state.signal_warm_task = asyncio.create_task(signals_warmed())
+            except Exception as exc:    # never stops the service; logged with its reason, the first read builds instead
+                log.warning("insight %s warm-up stopped (%s)", name, type(exc).__name__,
+                            extra={"log_event": f"insight_{name}_warm_failed", "log_fields": {"error": type(exc).__name__}})
+
+        async def chains():
+            failed = {s: e for s, e in (await data.warm_chains()).items() if e}
+            if failed:      # the first read of such a symbol builds it as before; logged, not hidden
+                log.warning("insight chain warm-up failed for %s", ",".join(failed),
+                            extra={"log_event": "insight_chain_warm_failed", "log_fields": failed})
+        # T-1670: the Options page's first read after a deploy/restart is served from a warmed model
+        warmed = _app.state.signal_warm_task = asyncio.create_task(
+            warm_up("signal", "insight-signal-warm", _app.state.warm_signals))
+        # T-1711 / T-1712: off-market, the first chain / OI-analytics read after a restart no longer waits for Kite.
+        # A background Kite reader like the recorder, so it runs only where the recorder may (record).
+        chain_warm = _app.state.chain_warm_task = asyncio.create_task(
+            warm_up("chain", "insight-chain-warm", chains)) if record else None
         try:
             yield
         finally:
-            for running in (task, held, warmed):
+            for running in (task, held, warmed, chain_warm):
                 if running:
                     running.cancel()
 
@@ -129,25 +139,6 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def kite_error(_request, exc: KiteError):
         return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
                             content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
-
-    @app.exception_handler(ProviderError)
-    async def provider_error(_request, exc: ProviderError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
-                            content={"detail": str(exc), "status": exc.status, "provider": exc.provider})
-
-    @app.get("/api/sources")
-    async def list_sources():
-        """T-150: available providers, their health, and the provider selected for each data type."""
-        return await sources.describe()
-
-    @app.post("/api/sources")
-    async def set_source(body: dict = Body(...)):
-        """Choose the provider for one data type: {"data_type": "option_chain", "provider": "KITE"}.
-        Same-site only (cross-site guard); persisted server-side."""
-        data_type, provider = body.get("data_type"), body.get("provider")
-        if not isinstance(data_type, str) or not isinstance(provider, str):
-            raise ProviderError("Body must be {data_type, provider}; data types: " + ", ".join(DATA_TYPES), "INVALID")
-        return await sources.select(data_type, provider.strip().upper())
 
     verify_lock, verified = asyncio.Lock(), {"key": None}
 
@@ -315,15 +306,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                     "last_session": fallback, "live_error": str(exc)[:200],
                     "basis": "last recorded session's option chain (market closed, no live Kite read)"}
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
-        if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
-            # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
-            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
-            previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
-                                                result.get("expiry"))
-            if previous:
-                result["last_session"] = previous
-        else:
-            result["timeline_status"] = f"UNAVAILABLE: recorded history is from {KITE}, option_chain source is {result.get('provider')}"
+        # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
+        result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
+        previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
+                                            result.get("expiry"))
+        if previous:
+            result["last_session"] = previous
         return result
 
     @app.get("/api/snapshots/status")
@@ -357,8 +345,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 valid = False if exc.status == "TOKEN_EXPIRED" else None
         return {"provider": "KITE", "is_configured": bool(api_key), "has_token": bool(token),
                 "token_valid": valid, "has_secret": None, "last_error": data.kite.last_error,
-                "note": "Kite is this Insight's data source (T-143); log in from MIA Settings",
-                "selected_sources": sources.selection()}
+                "note": "Kite is this Insight's data source (T-143); log in from MIA Settings"}
 
     @app.get("/api/fyers/status")
     async def fyers_status():

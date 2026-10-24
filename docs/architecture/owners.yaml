@@ -36,7 +36,7 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
   market-data:
     paths: [mia/insight_data/]
     packages: [insight_data]
-    routes: [/api/market/, /api/sources, /api/instruments, /api/oi, /api/snapshots, /api/option-chart, /api/smart-oi,
+    routes: [/api/market/, /api/instruments, /api/oi, /api/snapshots, /api/option-chart, /api/smart-oi,
              /api/buildup-lab, /api/price-vs-oi, /api/confluence, /api/fyers/, /api/provider/]
   live-signals: {paths: [mia/signal_engine/], packages: [signal_engine], routes: [/ticks/, /bars/]}
   jobs:
@@ -299,8 +299,8 @@ domains:
           - {path: mia/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: mia/web/components/session/model.js, reason: *T904, ticket: T-904}
           - {path: mia/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
-          - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: *T904, ticket: T-904}
-          - {path: mia/orchestrator/dashboard/desk-model.js, reason: *T904, ticket: T-904}
+          - {path: mia/web/lib/desk-logic/alerts-fx.js, reason: *T904, ticket: T-904}
+          - {path: mia/web/lib/desk-logic/desk-model.js, reason: *T904, ticket: T-904}
 
   - id: schedules
     domain: "Schedules (batch jobs)"
@@ -444,12 +444,11 @@ domains:
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
     # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list the React Desk under
     # mia/web/components/desk reads; T-1645: the old framed Desk is deleted)
-    owner: {service: web, modules: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]}
+    owner: {service: web, modules: [mia/web/components/alerts-global/monitor-paths.js, mia/web/lib/desk-logic/desk-model.js]}
     checks:
       - fact: monitor_url
-        allowed: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]
-        exceptions:
-          - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
+        allowed: [mia/web/components/alerts-global/monitor-paths.js, mia/web/lib/desk-logic/desk-model.js]
+        # T-1745: the alerts-fx.js copy went with the old Desk's browser layer; no exception left
 
   - id: ui_domain_math
     table: false

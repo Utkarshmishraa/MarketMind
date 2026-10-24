@@ -426,7 +426,7 @@ export function matchesFilter(row, filter, ctx = {}) {
   if (filter === 'open') return row.kind === 'open';
   if (filter === 'closed') return row.kind === 'closed';
   if (filter === 'nostop') return noStop(row);
-  if (filter === 'broken') return row.kind === 'closed' && closedReview(row.p, ctx).broken.length > 0;
+  if (filter === 'broken') return row.kind === 'closed' && closedReview(row.p).broken.length > 0;
   return true;
 }
 export const FILTERS = [['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['broken', 'Rule broken'], ['nostop', 'No stop']];
@@ -445,7 +445,8 @@ export function rowChip(row, ctx = {}) {
     return {word: 'OPEN · STOP SET', tier: 'info', why: 'stopSet'};
   }
   if (!isNum(p.stop)) return {word: 'NO STOP', tier: 'action', why: 'noStopClosed'};
-  const review = closedReview(p, ctx);
+  const review = closedReview(p);
+  if (!review.available) return {word: 'NOT REVIEWED', tier: 'info', why: 'notReviewed'};
   if (review.broken.length) return {word: 'RULE BROKEN', tier: 'decide', why: 'ruleBroken'};
   return {word: 'KEPT RULES', tier: 'ok', why: 'keptRules'};
 }
@@ -519,66 +520,17 @@ export function rowView(row, ctx = {}) {
     sub: [when, r, isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].join(' · ')};
 }
 
-// ── Closed-trade review: rule checks from fills and config only ───────────────────────────────────────────────
+// ── Closed-trade review: the Tracker's rule checks, rendered ───────────────────────────────────────────────────
 /**
- * The checks the product can measure: stop recorded at entry, entry inside the window, chase limit (needs the alert
- * link), exit at or before the stop (the Tracker's exit_slip), exit before the plan time, size within the lots that fit
- * (needs sizing at entry). Status KEPT / BROKEN / N/A / UNAVAILABLE; "to learn" names only broken rules and their cost.
+ * T-1525: the Tracker builds the review once (trade_tracker/personal_trades.py closed_rule_review) and sends it on every
+ * closed leg as `review`: checks [{id, label, status KEPT / BROKEN / N/A / UNAVAILABLE, detail}] (stop recorded at entry,
+ * entry window, chase limit, exit at or before the stop, exit before the plan time, size), verdict and learn. The Desk
+ * renders the same field; this page judges no rule. A leg without it (an older Tracker) shows no checks, with the reason.
  */
-export function closedReview(t = {}, {config, now = Date.now()} = {}) {
-  const f = config?.facts || {};
-  const checks = [];
-  const entryStop = entryStopOf({...t, exit_at: t.exit_at ?? null});
-  // 1 stop at entry
-  if (entryStop.stop == null) {
-    checks.push({id: 'stop', label: 'Stop recorded at entry', status: 'BROKEN', detail: `no stop recorded${t.no_stop_reason ? `: ${t.no_stop_reason}` : ''}; trade R is unknown`});
-  } else if (entryStop.source === 'USER' && entryStop.at && t.entry_at && Date.parse(entryStop.at) > Date.parse(t.entry_at)) {
-    checks.push({id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: `your stop ${fmtPrice(entryStop.stop)}, first recorded ${istHM(entryStop.at)} (${minutesBetween(t.entry_at, entryStop.at)} min after the entry ${istHM(t.entry_at)})`});
-  } else {
-    checks.push({id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: `${stopSourceWord(entryStop.source)} ${fmtPrice(entryStop.stop)}`});
-  }
-  // 2 entry window
-  if (t.carried || t.entry_at_basis === 'CARRIED_FROM_EARLIER_SESSION') {
-    checks.push({id: 'window', label: 'Entry inside the entry window', status: 'N/A', detail: 'carried from an earlier session'});
-  } else if (!f.marketOpen || !f.lastEntry) {   // T-874: no opening no-trade window (minutes 0 when unset)
-    checks.push({id: 'window', label: 'Entry inside the entry window', status: 'UNAVAILABLE', detail: 'the entry window (market open and last new entry time in the risk settings) is not readable'});
-  } else {
-    const [h, m] = f.marketOpen.split(':').map(Number);
-    const startMin = h * 60 + m + (isNum(config?.rules?.openingMinutes) ? Number(config.rules.openingMinutes) : 0);   // T-874: null = no opening window
-    const start = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
-    const at = istHM(t.entry_at);
-    checks.push(at == null ? {id: 'window', label: 'Entry inside the entry window', status: 'UNAVAILABLE', detail: 'entry time unknown'}
-      : {id: 'window', label: `Entry inside ${start}–${f.lastEntry}`, status: at >= start && at <= f.lastEntry ? 'KEPT' : 'BROKEN', detail: `entry ${at} (exchange session: the spot freezes at ${f.lastEntry})`});
-  }
-  // 3 chase limit
-  checks.push({id: 'chase', label: `Fill within the chase limit${isNum(f.chasePct) ? ` ${f.chasePct}%` : ''}`, status: 'UNAVAILABLE',
-    detail: 'no alert or idea link on this leg; "idea entry / your fill" needs it'});
-  // 4 exit at or before the stop
-  const slip = t.exit_slip;
-  if (entryStop.stop == null) checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'N/A', detail: 'no stop recorded'});
-  else if (slip && isNum(slip.points)) {
-    checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', slip,
-      detail: `exit ${fmtPrice(t.exit_price)} was ${IN(slip.points)} pts past the stop ${fmtPrice(slip.stop)}: ${fmtRupees(slip.rupees, {signed: false})}${isNum(slip.of_trade_risk) ? ` = ${IN(slip.of_trade_risk)} trade R` : ''}`});
-  } else checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: hasEventType(t, 'STOP_HIT') ? 'stop reached; exit not past it' : 'stop not reached'});
-  // 5 exit before the plan time
-  const exitDay = istDay(t.exit_at), entryDay = istDay(t.entry_at);
-  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: 'UNAVAILABLE', detail: 'the plan exit time (exit-time settings) is not readable'});
-  else if (exitDay && entryDay && exitDay !== entryDay) checks.push({id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'N/A', detail: `held overnight (${t.product || 'product unknown'}: shown, not judged)`});
-  else {
-    const at = istHM(t.exit_at);
-    checks.push(at == null ? {id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'UNAVAILABLE', detail: 'exit time unknown'}
-      : {id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: at <= f.planExit ? 'KEPT' : 'BROKEN', detail: `exit ${at} (early_exit.yaml)`});
-  }
-  // 6 size
-  checks.push({id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg'});
-  const broken = checks.filter(c => c.status === 'BROKEN');
-  const learn = broken.length
-    ? broken.map(c => (c.id === 'exitStop' ? `Exit past the stop cost ${fmtRupees(c.slip.rupees, {signed: false})}${isNum(c.slip.of_trade_risk) ? ` (${IN(c.slip.of_trade_risk)} trade R)` : ''}: exit with a limit order when the stop is reached.`
-      : c.id === 'stop' ? 'No stop was recorded, so neither risk nor trade R could be measured: record a stop when you enter.'
-        : c.id === 'window' ? `Entry outside the entry window (${c.detail}).`
-          : c.id === 'plan' ? `Exit after the plan time (${c.detail}).` : c.label)).join(' ')
-    : 'Nothing broken.';
-  return {checks, broken, learn, today: exitDay === istDay(now)};
+export function closedReview(t = {}) {
+  const checks = Array.isArray(t.review?.checks) ? t.review.checks : null;
+  if (!checks) return {checks: [], broken: [], learn: unavailableText('the Tracker sent no rule review for this trade'), available: false};
+  return {checks, broken: checks.filter(c => c.status === 'BROKEN'), learn: t.review.learn || DASH, available: true};
 }
 
 /** "exit 3 min after the stop was reached": needs today's STOP_HIT event time (the trades endpoint sends no times). */
@@ -634,10 +586,10 @@ export function squareOffFact(t = {}, config = {}) {
 
 // ── Performance ────────────────────────────────────────────────────────────────────────────────────────────────
 /** Rule adherence x/n per rule over closed trades (N/A and UNAVAILABLE are not counted in n). */
-export function ruleAdherence(trades = [], ctx = {}) {
+export function ruleAdherence(trades = []) {
   const tally = {};
   for (const t of trades) {
-    for (const c of closedReview(t, ctx).checks) {
+    for (const c of closedReview(t).checks) {
       const row = tally[c.id] || (tally[c.id] = {id: c.id, label: c.label.replace(/ inside .*/, ' inside the entry window').replace(/ \d{2}:\d{2}.*$/, ''), kept: 0, n: 0, unavailable: 0});
       if (c.status === 'KEPT') { row.kept += 1; row.n += 1; } else if (c.status === 'BROKEN') row.n += 1;
       else if (c.status === 'UNAVAILABLE') row.unavailable += 1;

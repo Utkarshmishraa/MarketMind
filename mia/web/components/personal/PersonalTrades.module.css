@@ -424,7 +424,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
    template (ui-page), whose zones (KPI strip, list column, card grid, drawer) size themselves from the layout tokens. The
    list rows are the 2-line row (var(--row-line)); an open row adds one line of levels. */
 .scope { height: 100%; min-height: 0; }
-.scope > :global(.ui-page) { overflow-x: clip; }   /* T-1481: the closed drawer waits off screen to the right (translateX); clipped here, the page never pans sideways */
 .lhead { display: grid; grid-template-rows: 22px 22px; row-gap: 4px; flex: none; position: relative; }
 .lline { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; height: 22px; }
 .lline > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -471,4 +470,11 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .breakdown th, .breakdown td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: left; vertical-align: top; }
 .lline > .reconcileButton { flex: 0 0 auto; min-width: 160px; } /* at least 160 px so the pills after it rarely move; never cuts its words (live 23 Oct) */
 .lline > .pill, .lline > .chip, .lline > .demo { height: 22px; min-height: 0; padding: 0 8px; font-size: 12px; line-height: 20px; box-sizing: border-box; }
-.scope :global(.ui-card-head) { min-height: 30px; }   /* CLS 0: a chip or age arriving never pushes a card body */
+.scope :global(.ui-card-head) { min-height: 30px; }
+/* T-1184: today's alerts on your trades (moved off the Desk); tone from the shared tokens */
+.alerts { padding: 4px 0 6px; }
+.alertList { list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 2px; font-size: 13px; }
+.alertList li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
+.alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alertList li[data-tone="crit"] { color: var(--crit); }
+.alertList li[data-tone="act"] { color: var(--act); }

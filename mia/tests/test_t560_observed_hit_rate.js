@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 const rate = (n, hit, stops, time, mean, note = null) => ({n, hit_1r: hit, stops, time_exits: time, rate: n ? hit / n : null, mean_r_at_1r: mean, note});
 

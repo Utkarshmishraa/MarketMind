@@ -181,7 +181,9 @@ def test_gzip_fetch_resumes_mid_symbol_with_contiguous_coverage(tmp_path):
     assert result["status"] == "COMPLETE" and result["written"]["day"] == 1
     meta = cache.own_meta("day", "AAA")
     assert datetime.fromisoformat(meta["from"]) <= ist(2026, 10, 5, 16, 0) - timedelta(days=400)
-    assert datetime.fromisoformat(meta["to"]) == ist(2026, 10, 5, 16, 0)
+    # T-1740: at 16:00 the day bar of 5 Oct is not final yet (CM post-close to 16:00 + 300 s settle): coverage stops
+    # at that session's open, so the next run re-reads the day (it used to be sealed at 16:00)
+    assert datetime.fromisoformat(meta["to"]) == ist(2026, 10, 5, 9, 15)
     assert not any(w in first.windows for w in second.windows)            # nothing fetched twice
 
 

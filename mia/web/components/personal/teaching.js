@@ -17,6 +17,7 @@ export const WHY = {
   stopSet: 'A stop is recorded and nothing needs attention now. This is the Tracker\'s state, not advice to hold.',
   ruleBroken: 'At least one rule the product can measure from your fills and config was broken. The review names each rule and its cost.',
   keptRules: 'Every rule the product could measure held. Rules it cannot measure yet are listed as not checked.',
+  notReviewed: 'The Tracker sent no rule review for this trade (an older Tracker), so no rule is judged here.',
   reviewReady: 'This trade closed today and its review is ready. It never opens by itself.',
 };
 

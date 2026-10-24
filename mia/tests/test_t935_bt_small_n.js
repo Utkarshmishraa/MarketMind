@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const F = require(path.join(__dirname, '../orchestrator/dashboard/desk-format.js'));
+const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
 
 const block = (n, extra = {}) => ({n, t1_rate: n === 1 ? 1 : 0.55, expectancy_rupees: 420, ...extra});
 const baseline = n => ({n, min_n: 30, sufficient: n >= 30});   // replay_lab/baseline.py rate_block shape

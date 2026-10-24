@@ -16,10 +16,9 @@ import pytest
 import kite_limiter
 from insight_data import chain as chain_mod
 from insight_data import kite as kite_mod
-from insight_data import providers as prov
 from insight_data.chain import InsightData
 from insight_data.kite import KiteClient, KiteError
-from insight_data.providers import KiteProvider, SelectionStore, SourceRouter
+from insight_data.providers import KiteSource
 from insight_data.tests.test_insight_data import NOW, FakeKite
 
 
@@ -110,12 +109,11 @@ class GatedKite(FakeKite):
 @pytest.fixture
 def setup(monkeypatch, tmp_path):
     monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
-    monkeypatch.setattr(prov, "credentials", lambda: ("key", "token"))
     clock = Clock()
     monkeypatch.setattr(chain_mod, "time", SimpleNamespace(monotonic=clock.monotonic))
     kite = GatedKite()
     data = InsightData(kite, ttl=3.0)
-    router = SourceRouter([KiteProvider(data)], SelectionStore(tmp_path / "sources.json"))
+    router = KiteSource(data)
     return clock, kite, data, router
 
 

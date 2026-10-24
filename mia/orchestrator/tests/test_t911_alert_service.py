@@ -452,7 +452,7 @@ def test_t1248_clear_margin_is_read_from_alerts_yaml_and_an_invalid_one_is_zero(
 
 def test_the_approach_fractions_are_one_value_in_yaml_and_the_desk_copy():
     yaml_values = yaml.safe_load((MIA / "config" / "alerts.yaml").read_text(encoding="utf-8"))["service"]["derived"]["approach"]
-    js = (MIA / "orchestrator" / "dashboard" / "alerts-fx.js").read_text(encoding="utf-8")
+    js = (MIA / "web" / "lib" / "desk-logic" / "alerts-fx.js").read_text(encoding="utf-8")
     m = re.search(r"approach: \{stop_fraction: ([\d.]+), target_fraction: ([\d.]+), min_denominator_pct: ([\d.]+)\}", js)
     assert m and [float(x) for x in m.groups()] == [yaml_values[k] for k in ("stop_fraction", "target_fraction",
                                                                                 "min_denominator_pct")]

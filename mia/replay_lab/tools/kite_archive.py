@@ -35,6 +35,10 @@ TRACKER_DB = Path(os.getenv("MIA_TRACKER_DB_ARCHIVE") or "/var/lib/mia/tracker-r
 OUTBOX = Path(os.getenv("MIA_ARCHIVE_OUTBOX") or "/var/lib/mia/archive-outbox")
 SCHEMA = "kite_archive/1"
 CORE = ("bars_1m", "ticks")   # a trading day with neither is a failed day
+# Batch 2 review (24 Oct): an expiring idea contract that no dataset holds is lost for good (Kite keeps no expired
+# history), so a re-run cannot recover it. Its own exit code lets the batch runner record the INCIDENT without the
+# pointless retries a transient failure (exit 1) gets: batches.yaml kite_archive config_error_exit_codes: [3].
+EXIT_UNRECOVERABLE = 3
 
 
 def _ro(path: Path) -> sqlite3.Connection:
@@ -132,8 +136,68 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None) -> dict:
-    """Write one day's datasets and its manifest; returns the manifest. A day written before is rewritten whole."""
+def expiring_idea_contracts(day: str, db: Path | None = None, lookback_days: int = 45) -> dict[str, dict]:
+    """T-1743: {tradingsymbol: contract} of the option contracts that EXPIRE on ``day`` and belong to an idea open on
+    it (opened on or before ``day``; still open now, or its last event on or after ``day``). Kite keeps no history of
+    an expired contract, so for these the archive's own quotes and ticks may be the only record. Read-only (the live
+    idea database through IdeaStore, as the session_options job reads it). A missing database raises
+    FileNotFoundError: "no idea database" is not "no expiring contract" (expiring_for_day reports it UNAVAILABLE)."""
+    from orchestrator.ideas.store import IDEA_TERMINAL_STATUS, IdeaStore
+    from replay_lab.tools.fetch_session_options import LIVE_DB
+    path = Path(db or LIVE_DB)
+    if not path.exists():
+        raise FileNotFoundError(f"idea database not found: {path}")
+    store, end = IdeaStore(path, "LIVE"), date.fromisoformat(day)
+    ist = timezone(timedelta(hours=5, minutes=30))
+    found: dict[str, dict] = {}
+    for back in range(lookback_days + 1):
+        opened = (end - timedelta(days=back)).isoformat()
+        for idea in store.ideas(session=opened, limit=100000, events="compact"):
+            contract = idea.get("contract") or {}
+            if not contract.get("tradingsymbol") or str(contract.get("expiry") or "")[:10] != day:
+                continue
+            events = idea.get("events") or []
+            last = events[-1].get("at") if events else None
+            try:
+                ended = datetime.fromisoformat(str(last)).astimezone(ist).date().isoformat() if last else None
+            except ValueError:
+                ended = None
+            if idea.get("status") not in IDEA_TERMINAL_STATUS or (ended or day) >= day:
+                found.setdefault(contract["tradingsymbol"], contract)
+    return found
+
+
+def expiring_for_day(day: str, db: Path | None = None) -> tuple[dict[str, dict] | None, str | None]:
+    """(contracts, None), or (None, reason) when the idea database cannot be read (missing, locked, old schema): the
+    day's archive is still written; the manifest says the check was UNAVAILABLE instead of a silent "none expiring"."""
+    try:
+        return expiring_idea_contracts(day, db), None
+    except Exception as exc:   # any failure to read the ideas: reported in the manifest and the job result
+        return None, f"{type(exc).__name__}: {exc}"[:300]
+
+
+def expiring_check(expiring: dict[str, dict], data: dict) -> dict:
+    """Which datasets of the day hold each expiring idea contract: Kite 1-minute bars (options_1m), our quote tapes
+    (quotes_tape) or ticks. A contract in none of them is MISSING: nothing will ever hold it again."""
+    def symbols(name: str, column: str) -> set[str]:
+        frame = data.get(name)
+        if frame is None or not hasattr(frame, "columns") or column not in frame.columns:
+            return set()
+        if column == "q":
+            return {str(q.get("tradingsymbol")) for q in frame[column] if isinstance(q, dict)}
+        return {str(s) for s in frame[column]}
+    held = {"options_1m": symbols("options_1m", "symbol"), "quotes_tape": symbols("quotes_tape", "q"),
+            "ticks": symbols("ticks", "symbol")}
+    present = {name: sorted(ds for ds, have in held.items() if name in have) for name in sorted(expiring)}
+    return {"status": "OK", "expected": len(expiring),
+            "missing": sorted(n for n, where in present.items() if not where), "present_in": present}
+
+
+def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expiring: dict | None = None,
+              expiring_unavailable: str | None = None) -> dict:
+    """Write one day's datasets and its manifest; returns the manifest. A day written before is rewritten whole.
+    ``expiring`` (T-1743): the expiring idea contracts of the day, checked against what the day's datasets hold;
+    ``expiring_unavailable``: why they could not be read (the check is then UNAVAILABLE, the day still written)."""
     target = outbox / f"date={day}"
     tmp = outbox / f".tmp-{day}"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -166,6 +230,9 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None) -> dict
                       "sha256": _sha256(path)})
     manifest = {"schema": SCHEMA, "date": day, "generated_at": datetime.now(timezone.utc).isoformat(),
                 "files": files, "core_ok": any(f["dataset"] in CORE and f.get("rows") for f in files),
+                "expiring_contracts": ({"status": "UNAVAILABLE", "reason": expiring_unavailable, "expected": None,
+                                        "missing": [], "present_in": {}} if expiring_unavailable
+                                       else expiring_check(expiring or {}, data)),
                 "basis": "Kite market data and the trader's account data of one IST session; read-only copies of the "
                          "recorders' files and databases; Parquet (zstd) unless noted"}
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
@@ -283,22 +350,36 @@ def main(argv: list[str] | None = None) -> int:
         days = [date.fromisoformat(args.date).isoformat()]
     else:
         days = trading_days(today - timedelta(days=10), today)[-1:]
-    failed = []
+    failed, lost, unavailable = [], [], []
     for day in days:
-        manifest = write_day(day, args.outbox)
+        # Batch 2 review: an unreadable idea database never stops the day's archive from being written
+        expiring, why = expiring_for_day(day)
+        manifest = write_day(day, args.outbox, expiring=expiring, expiring_unavailable=why)
         kept = [f"{f['dataset']} {f['rows']}" for f in manifest["files"] if f.get("rows")]
         print(f"{day}: {len(kept)} datasets ({', '.join(kept)}); core {'OK' if manifest['core_ok'] else 'EMPTY'}")
         if not manifest["core_ok"]:
             failed.append(day)
+        if why:
+            unavailable.append(f"{day}: {why}")
+        missing = manifest["expiring_contracts"]["missing"]
+        if missing:   # T-1743: Kite keeps no history of an expired contract: these sessions are lost for good
+            lost.append(f"{day}: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''}")
     # T-1066 (live 19 Oct 05:46: the scheduler logged "exited 0 but reported no result"): the batch runner's
     # require_output needs the job's own result record; one archived day with core data counts as produced
     from batch_scheduler.result import report
     produced = len(days) - len(failed)
-    if failed:
-        detail = f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)"
+    if failed or lost or unavailable:
+        detail = "; ".join(
+            ([f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)"]
+             if failed else [])
+            + ([f"FAILED: expiring contracts of open ideas could not be checked (idea database unreadable; the day "
+                f"was archived) - {'; '.join(unavailable)}"] if unavailable else [])
+            + ([f"FAILED: expiring contracts of open ideas not archived (no Kite bars, quotes or ticks; Kite keeps no "
+                f"expired history) - {'; '.join(lost)}"] if lost else []))
         report(produced, produced, len(days), detail=detail)
-        print(detail)
-        return 1
+        print(detail, file=sys.stderr)
+        # a retry can help an empty core or a locked idea database; a lost expired contract it cannot bring back
+        return 1 if failed or unavailable else EXIT_UNRECOVERABLE
     report(produced, produced, len(days), detail=f"archived {produced} session(s) to {args.outbox}")
     return 0
 

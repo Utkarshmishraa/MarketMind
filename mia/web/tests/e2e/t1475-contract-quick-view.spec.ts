@@ -42,7 +42,7 @@ async function expectQuickView(page: Page, title: RegExp) {
 }
 
 // O1 with the Tracker's one price block (T-1327) and its level block (T-1311): MIA rule stop vs your broker GTT.
-const PRICED_A = {...OPEN_A, price: {ltp: 6.87, price_at: new Date(NOW.getTime() - 4000).toISOString(), source: 'KITE_WS_TICK', age_seconds: 4, delayed: false, label: 'live · Kite stream'},
+const PRICED_A = {...OPEN_A, price: {ltp: 6.87, price_at: new Date(NOW.getTime() - 4000).toISOString(), source: 'KITE_WS_TICK', state: 'live', age_seconds: 4, delayed: false, label: 'live · Kite stream'},
   level_sources: {mia: {stop: 4.05, initial_stop: 4.05, trailed: false, targets: [8.7, 10.85, 13.3]}, yours: {gtt_stop: 5, gtt_target: null, own_stop: null}}};
 
 test('T-1475 Trades: the list row name and the trade file title open the quick view; chart, price, MIA vs YOUR levels; Esc / Close return focus', async ({page}) => {
@@ -60,7 +60,7 @@ test('T-1475 Trades: the list row name and the trade file title open the quick v
   const drawer = await expectQuickView(page, /KALYANKJIL OCT 530 PE \(SIMULATED\)/);
   expect(asked.some(u => /symbol=KALYANKJILOCT530PESIM/.test(u) && /interval=5minute/.test(u) && /range=1D/.test(u) && /exchange=NFO/.test(u))).toBe(true);
   await expect(drawer.getByTestId('quick-view-ltp')).toContainText('6.87');
-  await expect(drawer.getByTestId('quick-view-ltp-source')).toHaveText('Your trade · live · Kite stream');
+  await expect(drawer.getByTestId('quick-view-ltp-source')).toHaveText('Your trade · live');
   await expect(drawer.getByTestId('quick-view-ltp-age')).toHaveCount(0);   // fresh: no age, no timer (T-1445)
   await expect(drawer.getByTestId('quick-view-levels-mia')).toContainText('MIA STOP AT ENTRY 4.05');
   await expect(drawer.getByTestId('quick-view-levels-mia')).toContainText('MIA T1 8.70');
@@ -142,7 +142,7 @@ test('T-1475 Alert box: the alerted contract opens its quick view (your leg foun
   await link.click();
   const drawer = await expectQuickView(page, /AXISBANK25NOV1200PE/);
   await expect(drawer.locator('[data-testid="quick-view"]')).toHaveAttribute('data-symbol', 'AXISBANK25NOV1200PE');
-  await expect(drawer.getByTestId('quick-view-ltp-source')).toHaveText('Your trade · live · Kite stream');
+  await expect(drawer.getByTestId('quick-view-ltp-source')).toHaveText('Your trade · live');
   await expect(drawer.getByTestId('quick-view-levels-yours')).toContainText('YOUR GTT STOP 5.00');
   await expect(drawer.getByTestId('quick-view-full-chart')).toHaveAttribute('href', '/chart?trade=p1');
   await page.keyboard.press('Escape');

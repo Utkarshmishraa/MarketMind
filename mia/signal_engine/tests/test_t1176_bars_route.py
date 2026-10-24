@@ -224,7 +224,7 @@ def test_bar_source_serves_a_5m_window_from_the_engine_without_history(tmp_path)
         reader = bar_source.EngineBars(base="http://t")
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
             return await bar_source.read_candles(11, "5m", at(10, 0).astimezone(UTC), at(10, 30, 20).astimezone(UTC),
-                                                 history=history, engine=reader, client=c)
+                                                 history=history, engine=reader, client=c, mode=bar_source.ENGINE)
 
     candles = asyncio.run(run())
     assert [c.open_time for c in candles] == [at(10, m).astimezone(UTC) for m in range(0, 30, 5)]

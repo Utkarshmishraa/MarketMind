@@ -49,7 +49,7 @@ def _passes(monkeypatch, plan) -> None:
     points it at its own fake Kite."""
     async def run():
         for service, kite, hhmm in plan:
-            monkeypatch.setattr(service_module, "fetch_zerodha_candles", kite.fetch)
+            monkeypatch.setattr("orchestrator.candles.fetch_zerodha_candles", kite.fetch)
             await service.slow_pass(at_ist(SESSION, hhmm).astimezone(UTC))
     asyncio.run(run())
 

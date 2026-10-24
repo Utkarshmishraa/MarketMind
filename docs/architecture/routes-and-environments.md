@@ -39,7 +39,7 @@ CORS and no service address ever appears in a page. The web server also checks t
 | **local** (try a change), project `marketmind-dev` | http://localhost:3000 | `scripts\mm.ps1 dev up` / `dev down` | replay copy of production's recordings, or `-Mirror` = production's market data read-only; own volumes `marketmind-dev-*`, binds in `local-data/docker-dev` | refused (role dev) | NEEDED |
 | prod overlay `compose.ai-always.yaml` | - | added by Run-Docker on an ai-mode always host | - | - | NEEDED (part of prod) |
 | local overlay `compose.dev-mirror.yaml` | - | `mm dev up -Mirror` | - | - | NEEDED (part of local) |
-| Linux runner `deploy/docker/run-docker.sh` | prod's address | Linux host (cloud move paused until 15 Nov) | - | - | NEEDED (prod on another host; reads the same list) |
+| Linux runner `deploy/docker/run-docker.sh` up/rollback/down | - | - | - | - | LEGACY, **removed** (T-1527; only its `context` command is left, for the release gate) |
 | Test builds (`scripts/client-e2e.sh`, `scripts/precheck.sh`, the gate, `scripts/collaboration-targeted-playwright.sh`) | a free port, dead backend ports | the scripts start and stop them | mocked | no | NEEDED (not an environment: nobody opens it) |
 | `next dev` on :3000 (`npm run dev`, its single-server guard, Playwright's fallback web server) | - | - | - | - | LEGACY, **removed** |
 | VS Code task "Preview UI changes" on :3017 (live data through unpublished ports: never worked on Docker) | - | - | - | - | LEGACY, **removed** |
@@ -70,8 +70,7 @@ CORS and no service address ever appears in a page. The web server also checks t
 | `/api/broker/kite/credentials` | server | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
 | `/api/broker/kite/login` | server | NEEDED: redirect to Kite with a login URL the server builds |
 | `/api/development/board` (GET) | server :8000 | NEEDED (T-1283): the Development page's board with lean rows; a ticket's details (`?ticket=`) and the search (`?q=`) on demand |
-| `/api/data-sources` (GET) | market-data :8004 | NEEDED: the status bar's data source (T-1166 retires the whole selector) |
-| `/api/data-sources` (POST) | market-data | DEAD (no caller since T-1198), **removed** |
+| `/api/data-sources` (GET, POST) | market-data | DEAD: one provider, nothing to choose; the POST went in T-1575, the GET and market-data's `/api/sources` in T-1166, **removed** |
 | `/api/market-insight/[...path]` | market-data | NEEDED: an allow-list of read paths only |
 | `/api/market-insight/context`, `/api/shell/context` | none (mia/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads `GET /api/orchestrator/config-context` through `/mia-backend/orchestrator` (server-rendered pages through the internal origin); the web parses no mia/config file |
 | `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `deploy/live-machines.txt`), not mia/config, so it stays in the web |

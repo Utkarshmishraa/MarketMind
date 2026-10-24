@@ -24,7 +24,6 @@
     {"path": "/api/broker/kite/credentials", "services": ["server"], "why": "saves the Kite key/secret server-side with the service token; the reply is filtered so nothing secret comes back"},
     {"path": "/api/broker/kite/login", "services": ["server"], "why": "redirects to Kite with a login URL the server builds; the browser never sees the key"},
     {"path": "/api/development/board", "services": ["server"], "why": "T-1283: the Development page's board read with lean rows (the tickets' details only per ticket or for a search), from the server's local-only GET /development/board"},
-    {"path": "/api/data-sources", "services": ["insightData"], "why": "GET of market-data's /api/sources (the status bar's data source); market-data has no proxy prefix"},
     {"path": "/api/market-insight/[...path]", "services": ["insightData"], "why": "an allow-list of market-data's read paths (components/market-insight/lib/relay-paths.js)"},
     {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not mia/config)"},
     {"path": "/api/shell/health", "services": ["orchestrator"], "why": "T-1697: the System pill's lean view of decisions' operations board (overall, incidents today, computed at) on every page"},
@@ -46,7 +45,7 @@
     {"path": "/api/shell/context", "why": "T-1208: mia/config is read by the Orchestrator only (GET /api/orchestrator/config-context); the machine role moved to /api/shell/machine"},
     {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of the Orchestrator's config/context answer"},
     {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
-    {"path": "POST /api/data-sources", "why": "T-1575: no screen changes the data source; only the GET is used"},
+    {"path": "/api/data-sources", "why": "T-1166: Kite is the one market-data provider, so the data-source selector (this relay and market-data's /api/sources) is deleted; payloads still name their provider and source"},
     {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"},
     {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"}
   ]

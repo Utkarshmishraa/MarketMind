@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
-const {create, createEvents, createBridge, coalescer, changedUrls, EVENTS_PATH, PUSH_SAFETY_MS} = require(path.join(dashboard, 'desk-poll.js'));
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
+const {create, createEvents, coalescer, changedUrls, EVENTS_PATH, PUSH_SAFETY_MS} = require(path.join(dashboard, 'desk-poll.js'));
 
 function clock() {
   let now = 0, seq = 0;
@@ -118,30 +118,6 @@ test('hidden tab: no poll at all while the stream is open, even for whileHidden;
   await flush();
   for (let i = 0; i < 6; i += 1) { c.advance(5000); await flush(); }
   assert.ok(calls.length >= 2 && calls.every(u => u === MON), calls.join(','));
-});
-
-test('the frame bridge: reads go to the shell with the source period as their age limit; the relayed stream opens the Desk', async () => {
-  const c = clock(), posted = [], win = {l: null, addEventListener(n, fn) { if (n === 'message') this.l = fn; }};
-  const parent = {postMessage: (m, o) => posted.push([m, o])};
-  const b = createBridge({...c, window: win, parent, origin: 'http://app.test'});
-  const answer = b.read('/api/orchestrator/picks', {maxAgeMs: 10000});
-  assert.deepEqual(posted[0], [{mm: 'hub-read', v: 1, rid: 1, url: '/api/orchestrator/picks', maxAgeMs: 10000}, 'http://app.test']);
-  win.l({source: {}, origin: 'http://app.test', data: {mm: 'hub-answer', rid: 1, ok: true, data: {forged: true}}});   // not the parent: ignored
-  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-answer', rid: 1, ok: true, data: {n: 1}}});
-  assert.deepEqual(await answer, {n: 1});
-  const failed = b.read('/api/orchestrator/picks', {});
-  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-answer', rid: 2, ok: false, message: 'HTTP 503', status: 503}});
-  await assert.rejects(failed, e => e.message === 'HTTP 503' && e.status === 503);
-  const health = [];
-  const ev = createEvents({...c, EventSource: b.RelayedEventSource, window: fakeWindow(), onHealth: h => health.push(h)});
-  const got = [];
-  ev.on('change', e => got.push(e.data));
-  assert.equal(posted.at(-1)[0].mm, 'hub-stream?', 'the frame asks for the stream state');
-  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-stream', open: true}});
-  assert.equal(ev.state(), 'open');
-  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-event', type: 'change', data: '{"type":"new_idea"}', lastEventId: 'a-1'}});
-  assert.deepEqual(got, ['{"type":"new_idea"}']);
-  assert.deepEqual(health, [true]);
 });
 
 test('events: ONE connection for every listener and facade; frames reach all; the last one out closes it', () => {

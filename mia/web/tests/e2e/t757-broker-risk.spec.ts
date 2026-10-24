@@ -36,7 +36,6 @@ for (const [width,height] of [[1920,1080],[1366,768],[390,844]]) {
       if (p.endsWith('/risk-day')) return route.fulfill({json:{status:'AVAILABLE',budget:{daily_limit:300},legs:[]}});
       if (p.endsWith('/risk-budget')) return route.fulfill({json:{one_r:100,equity:5000,confirmed:true}});
       if (p.endsWith('/indices')) return route.fulfill({json:{indices:[]}});
-      if (p.endsWith('/data-sources')) return route.fulfill({json:{selection:{market_data:'KITE'}}});
       return route.fulfill({json:{items:[],settings:[]}});
     });
     await page.goto('/personal-trades');

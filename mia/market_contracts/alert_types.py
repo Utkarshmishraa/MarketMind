@@ -1,5 +1,5 @@
 """T-905 / SSOT-04: the one retired alert-type list (config/alerts.yaml ``retired.events``), read by the Tracker and
-the alert load control. The Desk's JS copy (orchestrator/dashboard/desk-model.js RETIRED_ALERT_TYPES) is checked
+the alert load control. The Desk's JS copy (web/lib/desk-logic/desk-model.js RETIRED_ALERT_TYPES) is checked
 against the yaml by mia/tests/test_t905_alert_types.js. Pure file read; no service imports.
 """
 from __future__ import annotations

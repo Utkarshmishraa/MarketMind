@@ -63,9 +63,10 @@ async function checksAt(page: Page, instant: string, expiry: string) {
 }
 
 for (const instant of ['2026-11-08T14:30:00+05:30', '2026-11-08T16:00:00+05:30']) {
-  test(`T-1652 checks, Muhurat ${instant.slice(11, 16)}: Zerodha MIS is UNAVAILABLE, never the regular 15:26`, async ({page}) => {
+  test(`T-1652 checks, Muhurat ${instant.slice(11, 16)}: Zerodha MIS is not available, never the regular 15:26`, async ({page}) => {
     const cal = await checksAt(page, instant, '2026-11-08');
-    await expect(cal).toContainText('Zerodha MIS UNAVAILABLE (Zerodha has not published MIS square-off times for Diwali Muhurat trading)');
+    // T-1728: the checks say it in words (old: 'Zerodha MIS UNAVAILABLE (...)')
+    await expect(cal).toContainText('Zerodha MIS not available (Zerodha has not published MIS square-off times for Diwali Muhurat trading)');
     await expect(cal).not.toContainText('Zerodha MIS 15:26');
   });
 }

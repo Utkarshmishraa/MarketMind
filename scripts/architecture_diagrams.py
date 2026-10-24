@@ -11,7 +11,7 @@ when a service or job exists without one (or one is left over), so a new part ca
 Sources: deploy/docker/compose.yaml, services.json, environments.json, data-volumes.json; mia/config/storage_stores.json,
 batches.yaml, kite_limits.yaml, signal_engine.yaml, ideas.yaml, tracker.yaml, session_schedule.yaml, backtest.yaml (+
 the retention settings storage_stores.json names); mia/web/lib/front-door-routes.json; docs/architecture/owners.yaml
-(kite_gateway); mia/orchestrator/dashboard/desk-poll.js (the event-stream path).
+(kite_gateway); mia/web/lib/desk-logic/desk-poll.js (the event-stream path).
 Outputs (identical copies): mia/web/public/architecture/current/ (served to the board's architecture view) and
 docs/architecture/diagrams/. The SVGs use CSS classes (mm-*) plus currentColor fallbacks, so the web page's light and
 dark tokens apply and a file opened on its own still reads. Guard: tests/ops/test_t1611_architecture_diagrams.py.
@@ -47,7 +47,7 @@ SOURCES = {
     "backtest": "mia/config/backtest.yaml",
     "routes": "mia/web/lib/front-door-routes.json",
     "owners": "docs/architecture/owners.yaml",
-    "desk_poll": "mia/orchestrator/dashboard/desk-poll.js",
+    "desk_poll": "mia/web/lib/desk-logic/desk-poll.js",
 }
 
 # Plain words per compose service (the only hand-written description; checked against services.json both ways).
@@ -71,6 +71,7 @@ JOB_WORDS = {
     "live_reconcile": "live bars compared with Kite's candles",
     "vix_history": "India VIX day + 5-minute bars",
     "session_options": "1-minute bars of the ideas' option contracts",
+    "backtest_tail": "the day's session into the backtest history, by 17:00",
     "traded_contracts": "1-minute bars of contracts you traded",
     "replay_universe": "day + 15-minute bars of the replay universe",
     "insight_archive": "archive of the day's market-data snapshots",

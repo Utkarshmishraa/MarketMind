@@ -191,13 +191,14 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
     const at = Date.parse(F.OI.timestamp);
     const band = over => T({ now: at + 90000, ...over });
     // T-895: each card's freshness chip is a glyph + word + age; the state's own wording stays in the chip's title
-    expect(band({ staleAfter: 180 })).toMatch(/● LIVE 2 min/);
-    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 2 min/);
-    expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');
+    // T-1524: 90 s is "1 min" (whole minutes floored, the one age rule); it was rounded up to 2 min
+    expect(band({ staleAfter: 180 })).toMatch(/● LIVE 1 min/);
+    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 1 min/);
+    expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');   // labels.js still rounds (T-1524 follow-up, Insight)
     const unknown = band({ staleAfter: null });
-    expect(unknown).toMatch(/\? UNCHECKED 2 min/);
+    expect(unknown).toMatch(/\? UNCHECKED 1 min/);
     expect(view({ now: at + 90000, staleAfter: null })).toContain('stale limit not loaded');
-    expect(unknown).not.toMatch(/LIVE 2 min/);
+    expect(unknown).not.toMatch(/LIVE 1 min/);
     const bar = st => text(renderToStaticMarkup(<StaleAfterContext.Provider value={st}><DataStateBar data={F.OI} loading={false} session={F.OPEN} now={at + 90000} /></StaleAfterContext.Provider>));
     expect(bar(180)).toContain('Live');
     expect(bar(60)).toContain('Stale');
@@ -376,8 +377,8 @@ describe('context band and questions', () => {
     const q5 = t.slice(t.indexOf('How is the index moving?'), t.indexOf('Rules · Reference'));
     expect(q5).not.toMatch(/NIFTY 25,010\.5|India VIX|NIFTY BANK/);
     for (const part of ['How is the index moving?', 'Day range 100 pts 24,940.0 – 25,040.0', 'Gap at the open',
-      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'UNAVAILABLE / UNAVAILABLE / 24,950.25', 'NIFTY FUT and basis UNAVAILABLE',
-      'Index VWAP UNAVAILABLE (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
+      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'not available / not available / 24,950.25', 'NIFTY FUT and basis not available',
+      'Index VWAP not available (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
       'Largest OI strikes 24900 and 25200']) expect(t).toContain(part);
   });
 

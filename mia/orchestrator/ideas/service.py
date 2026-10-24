@@ -24,8 +24,8 @@ import httpx
 import market_schedule
 
 from orchestrator import bar_source
-from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
-from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
+from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
+from orchestrator.ideas import backtest_gate, ban_gate, cash_short, index_plan, liquidity, ports
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -424,7 +424,7 @@ class IdeasService:
         self._bars_restored: date | None = None
         self._restore_lock = asyncio.Lock()
         self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
-        self.engine_bars = bar_source.default_engine()   # T-1176: engine 1m bars first, insight_data history second
+        self.engine_bars = bar_source.default_engine()   # T-1176: underlying bars per ORCHESTRATOR_UNDERLYING_BARS
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -573,17 +573,17 @@ class IdeasService:
         if port is not None:
             return to_bars(await port.candles(token, interval, start, end))
 
-        async def history(token_: int, interval_: str, start_: datetime, end_: datetime):
+        async def slot() -> None:
             await self.limiter.wait(urgent, deadline)
             self.history_calls[_PASS_LANE.get()] += 1
-            return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
-                                               from_dt=start_, to_dt=end_, strict=True)
 
         # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
         option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
                   if token in getattr(self, "_option_tokens", ()) else {})
-        candles = await bar_source.read_candles(token, interval, start, end, history=history,
-                                                engine=self.engine_bars, client=self.manager.client, **option)
+        candles = await bar_source.read_candles(token, interval, start, end,
+                                                history=bar_source.insight_history(self.manager.client, before=slot),
+                                                engine=self.engine_bars, client=self.manager.client, caller="ideas",
+                                                **option)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
@@ -1355,7 +1355,7 @@ class IdeasService:
             fast_history_calls=self.history_calls["fast"] - history_before,
             last_fast_pass_seconds=round(clk.monotonic() - began, 1), requests_granted=self.limiter.granted,
             cache=self.cache.stats(),
-            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None,   # T-1176
+            bar_source=self.engine_bars.report() if self.engine_bars is not None else None,   # T-1176
             option_bars_source=self.option_bars, stream_leases=dict(self.stream_leases.counters))   # T-1552
         return created
 
@@ -1844,12 +1844,12 @@ class IdeasService:
 
     async def _post_index_plan(self, prev, bars: list[Bar], today: date, params: dict,
                                contracts: list[Contract] | None = None) -> None:
-        opening = [b for b in bars if b.ts.astimezone(IST).time() < datetime.strptime("09:30", "%H:%M").time()]
-        if len(opening) < 15:
+        opening = [b for b in bars if b.ts.astimezone(IST).time() < index_plan.PLAN_AT]   # T-1528: one definition
+        if len(opening) < index_plan.MIN_OPENING_BARS:
             return
-        plan = index_levels("NIFTY", prev, opening, params["staged"], contracts, today)
-        at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
-        event_id = f"INDEX_PLAN:NIFTY:{today}"
+        plan = index_levels(index_plan.INDEX_PLAN_SYMBOL, prev, opening, params["staged"], contracts, today)
+        at = index_plan.plan_at(today)
+        event_id = index_plan.index_plan_event_id(today)
         # T-1428 (live 23 Oct 13:27-14:10): the plan is recomputed every fast pass; after a restart its inputs (ATR, the
         # opening bars from history instead of the engine) can differ slightly, the inbox rejects a same-id row with
         # different content and the ValueError ended the WHOLE fast pass, every pass. The 09:30 card is a fact of its

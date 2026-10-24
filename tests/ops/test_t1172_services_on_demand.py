@@ -16,7 +16,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-LINUX_RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 MM = ROOT / "scripts" / "mm.ps1"
 COMMANDS = ROOT / "docs" / "COMMANDS.md"
 AI = {"ai"}
@@ -99,17 +98,6 @@ def test_the_rollback_path_is_the_same_deploy_so_it_redeploys_running_ai_too():
     assert "Deploy $prev $service" in smoke                                   # rollback = Run-Docker -Action up
     deploy = mm.split("function Deploy(", 1)[1].split("\n}\n", 1)[0]
     assert "'-Action', 'up'" in deploy
-
-
-def test_linux_runner_matches_build_ai_always_up_and_rollback_only_when_running():
-    text = LINUX_RUNNER.read_text(encoding="utf-8")
-    assert "compose --profile ai build" in text
-    assert text.count("compose $(ai_profile) up --detach --no-build --remove-orphans") == 1   # rollback
-    up = text.split("    build|up)", 1)[1].split(";;", 1)[0]
-    assert up.index('profile="$(ai_profile)"') < up.index("compose $profile up --detach --no-build --remove-orphans")
-    for line in ("down) compose --profile ai down --remove-orphans ;;", "ps|status) compose --profile ai ps ;;",
-                 "logs) compose --profile ai logs --follow ;;"):
-        assert line in text, line
 
 
 def test_mm_has_ai_on_off_status_through_run_docker_and_commands_doc_lists_it():

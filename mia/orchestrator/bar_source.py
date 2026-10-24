@@ -1,6 +1,15 @@
 """The Orchestrator's ONE intraday bar path (T-1176, docs/ARCHITECTURE.md section 2 "one candle owner").
 
-Order, per (instrument token, interval, window):
+Switch (owner 24 Oct 2026: a big optimisation stays behind a default-off switch until proven on a live session):
+``ORCHESTRATOR_UNDERLYING_BARS`` (settings registry ``data.underlying_bars_source``) decides where an underlying's
+(index / equity, not an option contract) intraday bars come from:
+``kite_history`` (the default): the insight_data history endpoint only (step 2 below), the engine is never asked.
+``measure``: exactly as ``kite_history`` for the caller, plus a shadow read of the engine's bars for the same window
+(no Kite call) compared bar by bar with the history answer; ``BarMeter`` keeps per-caller history calls per IST hour,
+how many of them the engine could have answered and the comparison (``EngineBars.report()``; one log line per caller
+and hour: ``bar_source_hour``). ``engine``: steps 1 then 2.
+
+Order with the switch on (``engine``), per (instrument token, interval, window):
 
 1. The signal engine's completed 1-minute bars (``GET {SIGNAL_ENGINE_URL}/bars/{token}``), for a token the engine holds
    on its one Kite WebSocket, resampled here to 5m / 15m. Only when the engine's series is gap-free from the start of
@@ -34,18 +43,22 @@ replay of a recorded day with option tick tapes gives identical ideas / entries 
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
+from orchestrator import candles as _candles
 from orchestrator.candles import IST, UTC, Candle
 from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
-ENABLED_ENV = "ORCHESTRATOR_ENGINE_BARS"        # "false" turns step 1 off (unit tests; an engine incident)
+ENABLED_ENV = "ORCHESTRATOR_ENGINE_BARS"        # "false": no engine read at all (unit tests, sandbox, an engine incident)
+MODE_ENV = "ORCHESTRATOR_UNDERLYING_BARS"       # T-1176 switch: kite_history (default) | measure | engine
 ENGINE_TIMEOUT_S = 2.0
 ENDPOINT_BACKOFF_S = 300.0      # engine down, route missing or unreadable: ask it again after this
 UNKNOWN_TOKEN_BACKOFF_S = 900.0  # the engine does not hold this token: do not ask per pass
@@ -54,6 +67,22 @@ RESAMPLE_MINUTES = {"1m": 1, "5m": 5, "15m": 15}
 LEASED_UNKNOWN_BACKOFF_S = 60.0  # a contract not (yet) leased: ask again soon (a lease starts within a pass)
 KITE_HISTORY, STREAM = "kite_history", "stream"
 OPTION_BARS_SOURCES = (KITE_HISTORY, STREAM)
+MEASURE, ENGINE = "measure", "engine"
+UNDERLYING_BARS_MODES = (KITE_HISTORY, MEASURE, ENGINE)
+METER_HOURS_KEPT = 24          # IST hours of per-caller call counts kept in memory
+METER_SAMPLES_KEPT = 20        # last differing bars kept for the report
+_invalid_modes_logged: set[str] = set()
+
+
+def underlying_bars_mode() -> str:
+    """The T-1176 switch from ORCHESTRATOR_UNDERLYING_BARS; unset or unknown is the safe default (kite_history)."""
+    value = (os.getenv(MODE_ENV) or KITE_HISTORY).strip().lower()
+    if value in UNDERLYING_BARS_MODES:
+        return value
+    if value not in _invalid_modes_logged:
+        _invalid_modes_logged.add(value)
+        _log.warning("underlying_bars_mode_invalid value=%s using=%s", value[:40], KITE_HISTORY)
+    return KITE_HISTORY
 
 
 def option_bars_source(params: dict | None) -> str:
@@ -65,6 +94,19 @@ def option_bars_source(params: dict | None) -> str:
     return value
 
 History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
+
+
+def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitable[None]] | None = None) -> History:
+    """The Orchestrator's ONE client of the insight_data history endpoint (T-1176): the only caller of
+    ``orchestrator.candles.fetch_zerodha_candles`` outside tests (guard tests/ops/test_t1176_one_history_gateway.py).
+    ``before`` runs ahead of every request (the ideas service's limiter slot and per-lane count). ``strict`` keeps the
+    E-008 typed failures (KiteHistoryError); a rejected token always raises PermissionError."""
+    async def history(token: int, interval: str, start: datetime, end: datetime) -> list[Candle]:
+        if before is not None:
+            await before()
+        return await _candles.fetch_zerodha_candles(client=client, instrument_token=token, interval=interval,
+                                                    from_dt=start, to_dt=end, strict=strict)
+    return history
 
 
 # ----------------------------------------------------------------------------- resampler (the one 1m -> 5m/15m)
@@ -148,6 +190,77 @@ def parse_engine_bars(payload) -> tuple[list[Candle], datetime | None, datetime]
     return out, covers, through
 
 
+# ----------------------------------------------------------------------------- measurement mode (old vs new)
+
+def _price_diff(a: Candle, b: Candle) -> float:
+    return max(abs(a.open - b.open), abs(a.high - b.high), abs(a.low - b.low), abs(a.close - b.close))
+
+
+class BarMeter:
+    """T-1176 proof numbers: per caller and IST hour, the history (Kite) reads made and how many of those windows the
+    engine could have answered; in ``measure`` mode also the engine's bars compared with the history bars of the same
+    window (closed bars, matched by open time). Memory only; ``report()`` is the readable view and every finished
+    caller-hour is logged once as ``bar_source_hour``."""
+
+    def __init__(self, now: Callable[[], datetime] = clk.now) -> None:
+        self._now = now
+        self.hours: dict[str, dict[str, dict[str, int]]] = {}
+        self.compare = {"windows": 0, "identical": 0, "bars_compared": 0, "price_mismatch": 0,
+                        "volume_mismatch": 0, "engine_missing": 0, "engine_extra": 0, "max_price_diff": 0.0}
+        self.samples: deque[dict] = deque(maxlen=METER_SAMPLES_KEPT)
+
+    def count(self, caller: str, key: str) -> None:
+        hour = self._now().astimezone(IST).strftime("%Y-%m-%dT%H")
+        if hour not in self.hours:
+            if self.hours:                       # the hour just finished: one line per caller
+                done = max(self.hours)
+                for name, row in self.hours[done].items():
+                    _log.info("bar_source_hour caller=%s hour=%s history_reads=%d engine_could_serve=%d "
+                              "engine_served=%d identical=%d", name, done, row.get("history_reads", 0),
+                              row.get("engine_could_serve", 0), row.get("engine_served", 0), row.get("identical", 0))
+            self.hours[hour] = {}
+            for old in sorted(self.hours)[:-METER_HOURS_KEPT]:
+                self.hours.pop(old)
+        row = self.hours[hour].setdefault(caller, {})
+        row[key] = row.get(key, 0) + 1
+
+    def compare_window(self, caller: str, token: int, interval: str, engine: list[Candle],
+                       history: list[Candle]) -> bool:
+        """Record one window; True when the engine's bars equal the history's closed bars up to the engine's last
+        bar (prices to the paisa). Volume is counted apart: an index has no Kite volume, the engine counts futures."""
+        last = max((c.open_time for c in engine), default=None)
+        mine = {c.open_time: c for c in engine}
+        theirs = {c.open_time: c for c in history if c.is_closed and last is not None and c.open_time <= last}
+        common = sorted(set(mine) & set(theirs))
+        stats = self.compare
+        stats["windows"] += 1
+        missing, extra = len(set(theirs) - set(mine)), len(set(mine) - set(theirs))
+        prices = volumes = 0
+        for at in common:
+            diff = round(_price_diff(mine[at], theirs[at]), 2)
+            if diff > 0:
+                prices += 1
+                stats["max_price_diff"] = max(stats["max_price_diff"], diff)
+                self.samples.append({"caller": caller, "token": int(token), "interval": interval,
+                                     "open": at.isoformat(), "price_diff": diff})
+            elif mine[at].volume != theirs[at].volume:
+                volumes += 1
+        stats["bars_compared"] += len(common)
+        stats["price_mismatch"] += prices
+        stats["volume_mismatch"] += volumes
+        stats["engine_missing"] += missing
+        stats["engine_extra"] += extra
+        same = not (prices or missing or extra)
+        if same:
+            stats["identical"] += 1
+            self.count(caller, "identical")
+        return same
+
+    def report(self) -> dict:
+        return {"hours": {h: {name: dict(row) for name, row in rows.items()} for h, rows in self.hours.items()},
+                "compare": dict(self.compare), "samples": list(self.samples)}
+
+
 class EngineBars:
     """Reads the signal engine's completed 1m bars. Holds only back-off state; the HTTP client is the caller's."""
 
@@ -157,7 +270,13 @@ class EngineBars:
         self._down_until = 0.0
         self._unknown: dict[int, float] = {}
         self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
-                         "option_engine_reads": 0, "option_engine_served": 0, "option_history_reads": 0}
+                         "engine_shadow": 0, "option_engine_reads": 0, "option_engine_served": 0,
+                         "option_history_reads": 0}
+        self.meter = BarMeter()
+
+    def report(self) -> dict:
+        """Counters, the switch and the measurement (T-1176): what the live check reads."""
+        return {**self.counters, "mode": underlying_bars_mode(), **self.meter.report()}
 
     def base(self) -> str:
         if self._base:
@@ -219,7 +338,8 @@ def default_engine() -> EngineBars | None:
 # ----------------------------------------------------------------------------- the one read
 
 async def _from_engine(engine: EngineBars, client, token: int, interval: str, start: datetime,
-                       end: datetime, leased: bool = False) -> list[Candle] | None:
+                       end: datetime, leased: bool = False, shadow: bool = False) -> list[Candle] | None:
+    """The engine's answer for the window, or None. ``shadow`` (measure mode): counted apart, never served."""
     minutes = RESAMPLE_MINUTES[interval]
     since = bucket_open(start, minutes)
     answer = await engine.minute_bars(client, token, since, leased=leased) if leased else \
@@ -234,16 +354,20 @@ async def _from_engine(engine: EngineBars, client, token: int, interval: str, st
     # T-1313: [start, end] selects bars by OPEN time, like the history API (a completed-window caller ends inside the
     # last closed bar); the engine's watermark alone decides which buckets are complete.
     out = [c for c in resample(bars, interval, through) if start <= c.open_time <= end]
-    engine.counters["engine_served"] += 1
+    engine.counters["engine_shadow" if shadow else "engine_served"] += 1
     return out
 
 
 async def read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
                        engine: EngineBars | None = None, client=None, option_contract: bool = False,
-                       option_source: str = KITE_HISTORY) -> list[Candle]:
-    """Candles of ``token`` for [start, end]: engine 1m bars (resampled) when the engine can answer the whole window,
-    else ``history`` (the insight_data endpoint; its typed failures propagate unchanged). Engine candles are always
-    closed; history candles keep their ``is_closed`` flag (the trailing one can still be forming).
+                       option_source: str = KITE_HISTORY, mode: str | None = None,
+                       caller: str = "other") -> list[Candle]:
+    """Candles of ``token`` for [start, end]. An underlying follows the T-1176 switch ``mode`` (None = read
+    ORCHESTRATOR_UNDERLYING_BARS): kite_history = ``history`` alone (the insight_data endpoint; its typed failures
+    propagate unchanged); measure = ``history``'s answer, with the engine's bars of the window read alongside and
+    compared, never returned; engine = engine 1m bars (resampled) when the engine can answer the whole window, else
+    ``history``. Engine candles are always closed; history candles keep their ``is_closed`` flag (the trailing one
+    can still be forming). ``caller`` names the reader in the measurement (ideas, nifty_pipeline, ...).
     T-1552: an ``option_contract`` reads the engine only with ``option_source`` = stream (its leased series);
     with kite_history (the default) it is the history endpoint alone, exactly the behaviour before stage 3."""
     if option_contract:
@@ -256,10 +380,31 @@ async def read_candles(token: int, interval: str, start: datetime, end: datetime
         if engine is not None:
             engine.counters["option_history_reads"] += 1
         return await history(token, interval, start, end)
-    if engine is not None and interval in RESAMPLE_MINUTES:
+    if engine is None:
+        return await history(token, interval, start, end)
+    mode = underlying_bars_mode() if mode is None else mode
+    asks_engine = interval in RESAMPLE_MINUTES
+    if asks_engine and mode == ENGINE:
         served = await _from_engine(engine, client, token, interval, start, end)
         if served is not None:
+            engine.meter.count(caller, "engine_served")
             return served
-    if engine is not None:
-        engine.counters["history_reads"] += 1
-    return await history(token, interval, start, end)
+    engine.counters["history_reads"] += 1
+    engine.meter.count(caller, "history_reads")
+    if not (asks_engine and mode == MEASURE):
+        return await history(token, interval, start, end)
+    shadow = asyncio.ensure_future(_from_engine(engine, client, token, interval, start, end, shadow=True))
+    try:
+        fetched = await history(token, interval, start, end)
+    except BaseException:
+        shadow.cancel()
+        raise
+    try:
+        seen = await shadow
+    except Exception as exc:   # noqa: BLE001 - the measurement never changes or fails the caller's answer
+        _log.warning("bar_source_shadow_failed caller=%s token=%s error=%s", caller, token, type(exc).__name__)
+        seen = None
+    if seen is not None:
+        engine.meter.count(caller, "engine_could_serve")
+        engine.meter.compare_window(caller, token, interval, seen, fetched)
+    return fetched

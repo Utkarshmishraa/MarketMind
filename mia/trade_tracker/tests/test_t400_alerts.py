@@ -228,6 +228,7 @@ def test_plan_exit_for_an_nrml_position_says_overnight_carry_not_square_off(env)
     poll(tracker, up, datetime(2026, 10, 8, 15, 15, tzinfo=IST))
     reached = [e for e in up.inbox if e["event_type"] == "PLAN_EXIT_REACHED"][0]["message"]
     assert "NRML: not auto squared off; overnight carry" in reached and "15:26" not in reached
+    assert "D-001" not in reached   # T-1728: no decision id in the alert text (old: "overnight carry (D-001).")
 
 
 def test_open_position_view_shows_risk_from_entry_in_rupees_and_r(env):

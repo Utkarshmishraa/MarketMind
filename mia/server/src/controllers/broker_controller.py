@@ -23,8 +23,9 @@ def dashboard_indices():
 
 @router.get('/broker/kite/dashboard/members')
 def dashboard_members(symbol: str = Query(min_length=1,max_length=80)):
-    from src.services.market_data.dashboard_market import members
+    from src.services.market_data.dashboard_market import MembersUnavailable, members
     try: return members(symbol)
+    except MembersUnavailable as error: raise HTTPException(503, f'Index members unavailable: {error}') from error
     except Exception as error: raise HTTPException(503, 'Index members unavailable from source') from error
 
 

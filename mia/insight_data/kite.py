@@ -98,6 +98,9 @@ class KiteClient:
         # T-1716: the quote batch in flight or queued per instrument, and the batch still collecting names behind it
         self._quote_batch_of: dict[str, asyncio.Future] = {}
         self._quote_next: tuple[asyncio.Future, list[str]] | None = None
+        # T-1734: strong references to the running batch runners (the event loop keeps only a weak one; an unreferenced
+        # task can be garbage-collected mid-call and leave its readers waiting), like chain._refresh_tasks
+        self._quote_runners: set[asyncio.Task] = set()
         self.quote_batches = {"reads": 0, "batches": 0, "kite_calls": 0, "joined": 0}   # /health: how quotes were met
         self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
         self._master = None                 # DF-1 versioned instrument master (created on first complete list)
@@ -208,7 +211,9 @@ class KiteClient:
             future = loop.create_future()
             future.add_done_callback(lambda f: f.cancelled() or f.exception())   # never an unretrieved exception
             queued = self._quote_next = (future, [])
-            asyncio.ensure_future(self._run_quote_batch(future, queued[1]))
+            runner = loop.create_task(self._run_quote_batch(future, queued[1]))
+            self._quote_runners.add(runner)
+            runner.add_done_callback(self._quote_runners.discard)
         queued[1].append(symbol)
         self._quote_batch_of[symbol] = queued[0]
         return queued[0]

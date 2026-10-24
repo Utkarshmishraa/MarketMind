@@ -166,6 +166,38 @@ def test_readers_queued_behind_a_failed_refresh_share_its_answer_not_one_fetch_e
     assert all(a["available"] is True and a["cached"] is True and a["refresh_failed"] for a in answers)
 
 
+def test_t1734_shared_failed_answer_reports_the_true_age_of_its_last_good_answer(monkeypatch):
+    """T-1734 (review nit): the shared failed answer kept the cache_age_seconds it had when the fetch failed, so a reader
+    served from it seconds later saw a frozen (too young) age. Now each read reports the age at read time."""
+    from types import SimpleNamespace
+    seen: list[str] = []
+    good = insight_handler(seen)
+    state = {"down": False, "t": 1000.0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if state["down"] and request.url.port != 8005:
+            return httpx.Response(502)
+        return good(request)
+
+    monkeypatch.setattr(mc, "time", SimpleNamespace(monotonic=lambda: state["t"]))
+    svc = mc.MarketContext(CFG, client_factory=lambda timeout: httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), timeout=timeout))
+    ttl = float(CFG["cache_seconds"])
+    assert ttl >= 2, "the fixture reads the shared failure inside its cache_seconds"
+
+    async def run():
+        await svc._load("NIFTY")                             # good at t=1000
+        state["down"], state["t"] = True, 1000.0 + ttl + 1
+        failed_now = await svc._load("NIFTY")                # the failed refresh: last good answer, ttl+1 s old
+        state["t"] += 1                                      # still inside the failed answer's cache_seconds
+        later = await svc._load("NIFTY")
+        return failed_now, later
+
+    failed_now, later = asyncio.run(run())
+    assert failed_now["cache_age_seconds"] == int(ttl + 1)
+    assert later["refresh_failed"] and later["cache_age_seconds"] == int(ttl + 2)   # old code: frozen at ttl + 1
+
+
 def test_t1717_warm_up_starts_before_the_open_on_trading_days_only():
     """T-1717 (24 Oct: the cold start 08:45-09:15 cost 2.6-3.5 s every day). Old code: the first pass waited for the
     09:15 trading window, so every Desk open between 08:45 and 09:15 hit a cold Insight. Now the warm-up starts

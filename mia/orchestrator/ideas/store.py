@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import asdict, fields, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
@@ -67,6 +67,7 @@ IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-1
 # because later passes no longer derive its trigger from closed bars are terminal too.
 CANCELLED, WITHDRAWN = "CANCELLED", "WITHDRAWN"
 IDEA_TERMINAL_STATUS |= {CANCELLED, WITHDRAWN}
+LATEST_SESSION = "latest"   # T-1723: /ideas?session=latest, the newest stored session up to today IST
 WITHDRAWAL_EVENT = "IDEA_WITHDRAWN"
 CONFLICT_REASON = "a later pass on closed bars derives a different entry for this setup (history conflict)"
 ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
@@ -153,6 +154,39 @@ CREATE TRIGGER IF NOT EXISTS idea_events_rule_version_fixed BEFORE UPDATE OF rul
   WHEN NEW.rule_version IS NOT OLD.rule_version
   BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
 """
+# T-1729 (from T-1725: the early-end rules went live ~13:30 on 23 Oct and the first working pass at 14:07 stored the
+# lapses of the 10:08 / 10:17 notices with bar times hours earlier): when a family's (rule_version, code_commit) first
+# saved in this store, and on each new event of an already-stored idea that this version derived for a bar BEFORE it
+# went live, while none of the idea's stored events came from it, the `rederived` record ({rule_version, code_commit,
+# version_live_since, stored_by}). Set at INSERT, never changed; reviews and studies read it as an after-the-fact
+# re-derivation, not a decision taken at that bar's time.
+REDERIVED_COLUMN = "rederived"
+_DERIVATION_SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS idea_derivation_versions (
+  family TEXT NOT NULL, rule_version TEXT NOT NULL, code_commit TEXT NOT NULL, first_saved_at TEXT NOT NULL,
+  PRIMARY KEY (family, rule_version, code_commit));
+CREATE TRIGGER IF NOT EXISTS idea_events_rederived_fixed BEFORE UPDATE OF {REDERIVED_COLUMN} ON idea_events
+  WHEN NEW.{REDERIVED_COLUMN} IS NOT OLD.{REDERIVED_COLUMN}
+  BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
+"""
+
+
+def rederived_mark(event_at: datetime, version: tuple[str, str], live_since: str | None,
+                   stored_by: set[tuple[str, str]], bar_minutes: int = 1) -> dict | None:
+    """T-1729: the `rederived` record of a new event of a stored idea, or None. ``version`` is the (rule_version,
+    code_commit) deriving it, ``live_since`` that version's first save here, ``stored_by`` the versions of the idea's
+    stored events, ``bar_minutes`` the length of the event's bar (``event_at`` is the bar's OPEN). Marked only when the
+    version is new to this idea and the event's bar CLOSED before the version went live. Batch 2 review (24 Oct): the
+    open time was compared, so a bar that closed after an in-session restart, decided live by the new version, was
+    marked re-derived."""
+    if not stored_by or version in stored_by or not live_since:
+        return None
+    if event_at + timedelta(minutes=bar_minutes) >= datetime.fromisoformat(live_since):
+        return None
+    return {"rule_version": version[0], "code_commit": version[1], "version_live_since": live_since,
+            "stored_by": [{"rule_version": r, "code_commit": c} for r, c in sorted(stored_by)]}
+
+
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
 _COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
@@ -359,8 +393,11 @@ class IdeaStore:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
             if "rule_version" not in columns:   # T-828
                 conn.execute("ALTER TABLE idea_events ADD COLUMN rule_version TEXT")
+            if REDERIVED_COLUMN not in columns:   # T-1729
+                conn.execute(f"ALTER TABLE idea_events ADD COLUMN {REDERIVED_COLUMN} TEXT")
             conn.executescript(_APPEND_ONLY_SCHEMA)   # T-498: after the additive columns above exist
             conn.executescript(_RULE_VERSION_SCHEMA)
+            conn.executescript(_DERIVATION_SCHEMA)
             conn.executescript(_EVIDENCE_SCHEMA)
             have = {row["name"] for row in conn.execute("PRAGMA table_info(idea_outcomes)")}
             for name, kind in OUTCOME_EXIT_COLUMNS:   # T-558: actual exit + labelled T1-exit counterfactual
@@ -555,13 +592,14 @@ class IdeaStore:
             for row in conn.execute(f"SELECT idea_id, status, payload_json FROM ideas WHERE idea_id IN ({marks})",
                                     chunk):
                 state[row["idea_id"]] = {"status": row["status"], "payload_json": row["payload_json"],
-                                         "event_ids": [], "events": [], "notice_ids": set()}
-            for row in conn.execute(f"SELECT idea_id, event_id, type, at FROM idea_events WHERE idea_id IN ({marks})"
-                                    " ORDER BY rowid", chunk):
+                                         "event_ids": [], "events": [], "notice_ids": set(), "versions": set()}
+            for row in conn.execute("SELECT idea_id, event_id, type, at, rule_version, code_commit FROM idea_events"
+                                    f" WHERE idea_id IN ({marks}) ORDER BY rowid", chunk):
                 if row["idea_id"] in state:
                     held = state[row["idea_id"]]
                     held["event_ids"].append(row["event_id"])
                     held["events"].append((row["event_id"], row["type"], row["at"]))
+                    held["versions"].add((row["rule_version"] or rule_version.LEGACY, row["code_commit"] or "unknown"))
                     if row["type"] in NOTICE_STAGES:
                         held["notice_ids"].add(row["event_id"])
         return state
@@ -638,6 +676,7 @@ class IdeaStore:
         before it that is not already stored is never created by a live pass (past sessions belong to the replay
         store), and a new event of a stored idea whose bar is before it is stored as REPLAYED_INTO_LIVE, never routed
         to the inbox. Every new event carries code_commit / config_id / data_source (P-001 / P-002)."""
+        from orchestrator.ideas.service import bar_minutes   # the one family -> bar length rule (service imports store)
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
@@ -690,6 +729,7 @@ class IdeaStore:
                 provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
             except Exception:  # noqa: BLE001 - evidence helper; never blocks saving
                 _log.warning("t365_config_registry_failed", exc_info=True)
+            live_since = {} if test else self._derivation_versions(conn, ideas, rule_versions, prov["code_commit"], now)
             for refused, state in self._contract_refused:   # alert-flow audit 9 Oct: a refused entry leaves a trace
                 for event in refused.events:                     # (GET /monitor silenced), not only a log line
                     self._log_notify(conn, refused, event, {"reason": f"contract_{str(state).lower()}"})
@@ -812,14 +852,21 @@ class IdeaStore:
                         if regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
                             message = f"{regime_fact['label']}\n{message}"
                     replayed = guard is not None and event.at.astimezone(IST).date() < guard
+                    version = (rule_versions.get(idea.family, f"UNVERSIONED:{idea.family}"),
+                               str(prov["code_commit"] or "unknown"))
+                    mark = None if test or prior is None else rederived_mark(
+                        event.at, version, live_since.get(idea.family), prior.get("versions") or set(),
+                        bar_minutes(idea.family, idea.kind))
+                    if mark is not None:   # T-1729
+                        self.last_save["rederived"] = self.last_save.get("rederived", 0) + 1
                     conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json,"
                                  " message, bar_time, detected_at, code_commit, config_id, data_source, provenance,"
-                                 " rule_version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 f" rule_version, {REDERIVED_COLUMN}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                  (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
                                   _json(detail), message, event.at.isoformat(), None if test else now,
                                   prov["code_commit"], prov["config_id"], prov["data_source"],
-                                  provenance.REPLAYED_INTO_LIVE if replayed else None,
-                                  rule_versions.get(idea.family, f"UNVERSIONED:{idea.family}")))
+                                  provenance.REPLAYED_INTO_LIVE if replayed else None, version[0],
+                                  _json(mark) if mark is not None else None))
                     self.last_save["new_events"] += 1
                     if replayed:   # T-365: stored as evidence of what the pass derived, never an alert
                         self.last_save["replayed_into_live"] = self.last_save.get("replayed_into_live", 0) + 1
@@ -913,6 +960,22 @@ class IdeaStore:
             for payload, event in triggered:
                 aiad_validation.submit_idea(self, payload, event)
         return created
+
+    @staticmethod
+    def _derivation_versions(conn: sqlite3.Connection, ideas: list[Idea], rule_versions: dict, code_commit,
+                             now: str) -> dict[str, str]:
+        """T-1729: {family: when its current (rule_version, code_commit) first saved in this store}, recording the
+        version on its first save (``now``) for every family of this call."""
+        commit = str(code_commit or "unknown")
+        out: dict[str, str] = {}
+        for family in sorted({i.family for i in ideas}):
+            version = rule_versions.get(family, f"UNVERSIONED:{family}")
+            conn.execute("INSERT OR IGNORE INTO idea_derivation_versions (family, rule_version, code_commit,"
+                         " first_saved_at) VALUES (?,?,?,?)", (family, version, commit, now))
+            row = conn.execute("SELECT first_saved_at FROM idea_derivation_versions WHERE family=? AND rule_version=?"
+                               " AND code_commit=?", (family, version, commit)).fetchone()
+            out[family] = row["first_saved_at"]
+        return out
 
     def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None, held: bool = False) -> dict | None:
         """Record whether a new event reached the inbox (``why`` None) or which rule kept it out, and return the final
@@ -1861,7 +1924,7 @@ class IdeaStore:
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None,
               include_void: bool = False, offset: int = 0, events: str = "full",
               idea_id: str | None = None, idea_ids: list[str] | None = None,
-              include_quarantined: bool = False, notified_only: bool = False) -> list[dict]:
+              include_quarantined: bool = False, notified_only: bool = False, carry_open: bool = False) -> list[dict]:
         """Newest first; `session` (IST trading date, YYYY-MM-DD) selects ideas opened on that day. Voided events
         (T-229) are skipped unless ``include_void`` (audit), which marks them with their void_reason.
 
@@ -1870,14 +1933,25 @@ class IdeaStore:
         first event; roughly a third of the size), "none" (no events). ``offset`` paginates. Ideas carry
         ``lifecycle_flags`` (e.g. DOUBLE_LIFECYCLE) when the migration recorded any.
         T-365: ideas quarantined as REPLAYED_INTO_LIVE are left out unless ``include_quarantined`` (then they carry
-        ``provenance``); events carry their code_commit / config_id / data_source / provenance when stored."""
+        ``provenance``); events carry their code_commit / config_id / data_source / provenance when stored.
+        T-1723: ``session`` may be ``latest`` (resolve_session: the newest session with stored ideas, up to today IST);
+        ``carry_open`` adds the ideas of earlier sessions that have not ended (not IDEA_TERMINAL_STATUS), which a
+        session's list still shows as carried."""
         if events not in ("full", "compact", "none"):
             raise ValueError("events must be full, compact or none")
         where, params = [], []
         if status:
             where.append("status=?")
             params.append(status)
-        if session:
+        if session == LATEST_SESSION:
+            session = self.resolve_session(session)
+            if session is None:
+                return []
+        if session and carry_open:
+            ended = sorted(IDEA_TERMINAL_STATUS)
+            where.append(f"(opened_session=? OR (opened_session<? AND status NOT IN ({','.join('?' * len(ended))})))")
+            params += [session, session, *ended]
+        elif session:
             where.append("opened_session=?")
             params.append(session)
         if idea_id:
@@ -1934,6 +2008,8 @@ class IdeaStore:
                                 item[name] = e[name]
                         if "rule_version" in columns:   # T-828; rows stored before it read as their own bucket
                             item["rule_version"] = e["rule_version"] or rule_version.LEGACY
+                        if REDERIVED_COLUMN in columns and e[REDERIVED_COLUMN]:   # T-1729
+                            item[REDERIVED_COLUMN] = json.loads(e[REDERIVED_COLUMN])
                         by_id[e["idea_id"]]["events"].append(item)
                 if "idea_annotations" in tables:
                     for a in conn.execute(f"SELECT idea_id, kind, note, created_at FROM idea_annotations"
@@ -1983,6 +2059,17 @@ class IdeaStore:
             for idea in ideas:
                 idea.pop("events", None)
         return ideas
+
+    def resolve_session(self, session: str | None) -> str | None:
+        """T-1723: ``latest`` -> the newest opened_session (YYYY-MM-DD) at or before today IST (None when no idea is
+        stored); any other value is returned as given. The Desk's list follows the stored data, so a weekend or a
+        morning before the first idea still reads the last session's ideas."""
+        if session != LATEST_SESSION:
+            return session
+        with self.connect() as conn:
+            row = conn.execute("SELECT MAX(opened_session) AS s FROM ideas WHERE opened_session<=?",
+                               (clk.today().isoformat(),)).fetchone()
+        return row["s"] if row and row["s"] else None
 
     def idea(self, idea_id: str, events: str = "full") -> dict | None:
         """One idea by id (indexed lookup; replaces scanning the newest N ideas)."""

@@ -61,8 +61,8 @@ describe('knowledge links in browser components (T-1225)', () => {
   });
 });
 
-describe('Orchestrator dashboard context panel (mia/orchestrator/dashboard/context-panel.js)', () => {
-  const { insightLink } = createRequire(import.meta.url)(path.resolve(CLIENT, '../orchestrator/dashboard/context-panel.js'));
+describe('Orchestrator dashboard context panel (mia/web/lib/desk-logic/context-panel.js)', () => {
+  const { insightLink } = createRequire(import.meta.url)(path.resolve(CLIENT, 'lib/desk-logic/context-panel.js'));
 
   it('opens the same-origin Market insights page on this PC too (T-1144: the :4173 UI is retired)', () => {
     expect(insightLink(loc('http://127.0.0.1:8001/')).href).toBe('/market-insight');

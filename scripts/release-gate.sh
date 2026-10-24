@@ -438,7 +438,7 @@ job dockerctx 1 "" "docker context (COPY sources in the deploy context)" docker_
 # --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go
 dashboard_js() {
   local js_bad=0 f
-  for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
+  for f in "$WORK"/mia/web/lib/desk-logic/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
   [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || fail "dashboard-js"
 }
 job djs 1 "" "dashboard JS syntax" dashboard_js

@@ -10,7 +10,7 @@ import { stopRisk } from '../components/personal/model.js';
 import { openRiskView } from '../components/shell/market-panel.js';
 
 const require = createRequire(import.meta.url);
-const desk = require('../../orchestrator/dashboard/desk-model.js');
+const desk = require('../lib/desk-logic/desk-model.js');
 
 const item = { tradingsymbol: 'NIFTY26O1322200CE', quantity: 390, side: 'BUY', ltp: 229.2,
   risk: { rupees_to_stop: 3155.75, one_r: null },

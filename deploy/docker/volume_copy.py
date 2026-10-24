@@ -332,8 +332,16 @@ def prune(dest: Path, keep: int) -> list[str]:
     return removed
 
 
+def cache_skips() -> frozenset[str]:
+    """T-1558: the refetchable caches (<volume>/<path>) the nightly snapshot leaves out, from the one reading of the
+    storage registry (mia/data_backup/snapshot.py SKIPPED_FILES). The safety copy runs in a MarketMind image
+    (PYTHONPATH /opt/mia), so that module is importable there; outside an image, add mia/ to sys.path."""
+    from data_backup.snapshot import SKIPPED_FILES
+    return frozenset(SKIPPED_FILES)
+
+
 def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db_exclude=DEFAULT_DB_EXCLUDE,
-           live=DEFAULT_LIVE, now: datetime | None = None) -> tuple[int, dict]:
+           live=DEFAULT_LIVE, now: datetime | None = None, skip_files=frozenset()) -> tuple[int, dict]:
     now = now or datetime.now(timezone.utc)
     since = ist_midnight_epoch(now) if since is None else since
     stamp = now.astimezone(IST).strftime("%Y%m%d-%H%M")
@@ -342,13 +350,15 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
         return 3, {"ok": False, "refused": f"{out} exists (a safety copy runs at most once a minute)"}
     out.mkdir(parents=True)
     started = time.monotonic()
-    report = {"stamp": stamp, "since": since, "volumes": {}, "problems": []}
+    report = {"stamp": stamp, "since": since, "volumes": {}, "problems": [], "skipped_caches": sorted(skip_files)}
     for vol in sorted(p for p in root.iterdir() if p.is_dir()):
         files, _ = walk(vol)
         done = {"databases": [], "live_files": 0, "live_bytes": 0}
         for rel in files:
             full = f"{vol.name}/{rel}"
             s = vol / rel
+            if full in skip_files:
+                continue
             try:
                 if is_sqlite(s):
                     if excluded(full, db_exclude) or excluded(rel, db_exclude):
@@ -401,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
             low_priority()
             code, report = safety(Path(args.root), Path(args.dest), args.keep, args.since,
                                   tuple(args.db_exclude) if args.db_exclude else DEFAULT_DB_EXCLUDE,
-                                  tuple(args.live) if args.live else DEFAULT_LIVE)
+                                  tuple(args.live) if args.live else DEFAULT_LIVE, skip_files=cache_skips())
     except (OSError, sqlite3.Error, ValueError) as exc:
         code, report = 2, {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     print(json.dumps(report))

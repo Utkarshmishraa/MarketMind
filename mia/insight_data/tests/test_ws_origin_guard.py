@@ -7,16 +7,15 @@ from starlette.websockets import WebSocketDisconnect
 
 from insight_data import api as insight_api
 from insight_data.snapshots import SnapshotStore
-from insight_data.tests.test_providers import router  # noqa: F401  (fixture)
-from insight_data.providers import KITE
+from insight_data.tests.test_providers import source  # noqa: F401  (fixture)
 from market_observability import web_guard
 
 
 @pytest.fixture
-def insight_client(router, monkeypatch, tmp_path):  # noqa: F811
+def insight_client(source, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(insight_api, "credentials", lambda: ("key", "token"))
-    app = insight_api.create_app(data=router.providers[KITE].data, store=SnapshotStore(tmp_path / "s.db"),
-                                 record=False, sources=router)
+    app = insight_api.create_app(data=source.data, store=SnapshotStore(tmp_path / "s.db"),
+                                 record=False, sources=source)
     return TestClient(app)
 
 

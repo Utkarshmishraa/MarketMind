@@ -1,15 +1,21 @@
 """Dashboard-owned index catalogue, membership and read-only market quotes."""
 import csv
+import importlib.util
 import io
+import json
+import logging
 import math
 import os
 import re
+import sys
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 import httpx
 
+log=logging.getLogger(__name__)
 _cache={}; _lock=threading.Lock()
 MEMBERSHIP={
     'NIFTY50':'ind_nifty50list.csv', 'NIFTYNEXT50':'ind_niftynext50list.csv',
@@ -54,25 +60,152 @@ def catalogue(client=None):
     return result
 
 
-def members(symbol,client=None):
-    filename=membership_file(symbol)
-    if not filename: return {'members':[],'status':'UNSUPPORTED','source':None}
-    with _lock:
-        cached=_cache.get(filename)
-        if cached and time.monotonic()-cached[0]<86400:return cached[1]
-    owned=client is None;client=client or httpx.Client(timeout=10,follow_redirects=True)
-    url=f'https://niftyindices.com/IndexConstituent/{filename}'
+# Index member lists (24 Oct, the post-restart 503): the last good list of each index is kept on disk and served at
+# once, labelled with its as-of time and STALE once older than MEMBERS_REFRESH_S; a refresh runs in a background thread
+# (one per index at a time) and a read waits for it only when nothing is stored, at most MEMBERS_FIRST_WAIT_S.
+# Root cause it replaces: members() fetched niftyindices.com inline and kept the list in memory only (lost at every
+# restart), and niftyindices.com answered a 302 loop (up to 20 slow hops, 3-12 s, then an error), so the first read
+# after a restart took 6-12 s and ended in a 503. NSE's archive host serves the same official files directly (the host
+# market_events already reads the NIFTY 50 list from, mia/config/market_events.yaml; 200 in ~0.1 s on 24 Oct).
+MEMBERS_SOURCE='https://archives.nseindia.com/content/indices/'
+MEMBERS_REFRESH_S=86_400   # one fetch a day: lists change at the semi-annual review and on corporate actions
+MEMBERS_FIRST_WAIT_S=2.0   # nothing stored: the longest a read waits for the first download
+MEMBERS_RETRY_S=60         # after a failed download with nothing stored, reads answer 503 at once for this long
+_MEMBERS_TIMEOUT=httpx.Timeout(6.0,connect=3.0)
+_NIFTY50_FILE='ind_nifty50list.csv'
+_refreshing={};_member_failures={}
+
+
+class MembersUnavailable(RuntimeError):
+    """No stored list for this index and the official file could not be read; the message says why."""
+
+
+def _members_dir():
+    from src.core.settings import get_settings
+    return get_settings().data_dir/'index_members'
+
+
+def _constituents():
+    """mia/index_constituents.py (the shared dated NIFTY 50 list: nightly copy, else the checked-in verified copy),
+    loaded by file the way market_state_service loads market_schedule (standard library only)."""
+    mod=sys.modules.get('index_constituents')
+    if mod is None:
+        spec=importlib.util.spec_from_file_location('index_constituents',Path(__file__).resolve().parents[4]/'index_constituents.py')
+        mod=importlib.util.module_from_spec(spec);sys.modules['index_constituents']=mod;spec.loader.exec_module(mod)
+    return mod
+
+
+def _read_stored(filename):
+    """The list last written for this file, or None (missing; or unreadable/invalid: logged, then fetched again)."""
+    path=_members_dir()/f'{filename}.json'
     try:
-        response=client.get(url,params={'date':datetime.now(ZoneInfo('Asia/Kolkata')).date().isoformat()},headers={'User-Agent':'Mozilla/5.0','Accept':'text/csv,*/*','Referer':'https://niftyindices.com/'});response.raise_for_status()
-        rows=[{'symbol':row['Symbol'],'name':row.get('Company Name') or row['Symbol'],
-            'sector':row.get('Industry',''),'provider_symbol':f"NSE:{row['Symbol']}"}
-            for row in csv.DictReader(io.StringIO(response.text.lstrip('\ufeff'))) if row.get('Symbol')]
-        if not rows:raise ValueError('Membership source returned no stocks')
-        result={'members':rows,'source':url,'status':'AVAILABLE','as_of':datetime.now(timezone.utc).isoformat()}
-        with _lock:_cache[filename]=(time.monotonic(),result)
-        return result
+        payload=json.loads(path.read_text(encoding='utf-8'))
+        rows=payload['members'];fetched=datetime.fromisoformat(payload['fetched_at'])
+        if not rows or not all(isinstance(r,dict) and r.get('symbol') and r.get('provider_symbol') for r in rows):
+            raise ValueError('no valid member rows')
+        return {'members':rows,'source':str(payload['source']),'fetched_at':fetched}
+    except FileNotFoundError:return None
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        log.warning('index member store %s unusable (%s); fetching again',path,error);return None
+
+
+def _nifty50_seed():
+    """NIFTY 50 with nothing stored here: the shared dated list (its fetched_on day is the as-of)."""
+    got=_constituents().load_nifty50()
+    if not got.rows or not got.fetched_on:return None
+    return {'members':[{'symbol':r['symbol'],'name':r.get('company') or r['symbol'],'sector':r.get('industry',''),
+                        'provider_symbol':f"NSE:{r['symbol']}"} for r in got.rows],
+            'source':got.source_url or MEMBERS_SOURCE+_NIFTY50_FILE,
+            'fetched_at':datetime(got.fetched_on.year,got.fetched_on.month,got.fetched_on.day,tzinfo=timezone.utc)}
+
+
+def _stored(filename):
+    with _lock:hit=_cache.get(filename)
+    if hit:return hit
+    entry=_read_stored(filename) or (_nifty50_seed() if filename==_NIFTY50_FILE else None)
+    if entry:
+        with _lock:entry=_cache.setdefault(filename,entry)
+    return entry
+
+
+def _age_s(entry):
+    return (datetime.now(timezone.utc)-entry['fetched_at']).total_seconds()
+
+
+def _download(filename,client):
+    owned=client is None;client=client or httpx.Client(timeout=_MEMBERS_TIMEOUT,max_redirects=2)
+    url=MEMBERS_SOURCE+filename
+    try:
+        response=client.get(url,headers={'User-Agent':'Mozilla/5.0','Accept':'text/csv,*/*'});response.raise_for_status()
     finally:
         if owned:client.close()
+    rows=[{'symbol':row['Symbol'].strip(),'name':row.get('Company Name') or row['Symbol'].strip(),
+        'sector':row.get('Industry',''),'provider_symbol':f"NSE:{row['Symbol'].strip()}"}
+        for row in csv.DictReader(io.StringIO(response.text.lstrip('\ufeff'))) if (row.get('Symbol') or '').strip()]
+    if not rows:raise ValueError('NSE index file had no stocks')
+    return {'members':rows,'source':url,'fetched_at':datetime.now(timezone.utc)}
+
+
+def _write_stored(filename,entry):
+    folder=_members_dir();folder.mkdir(parents=True,exist_ok=True)
+    path=folder/f'{filename}.json';tmp=folder/f'{filename}.json.tmp'
+    tmp.write_text(json.dumps({'schema_version':1,'file':filename,'source':entry['source'],
+        'fetched_at':entry['fetched_at'].isoformat(),'members':entry['members']},ensure_ascii=False),encoding='utf-8')
+    os.replace(tmp,path)
+
+
+def _refresh(filename,client):
+    try:entry=_download(filename,client)
+    except (httpx.HTTPError,ValueError,KeyError) as error:
+        reason=(f'NSE index file {filename} failed (HTTP {error.response.status_code})' if isinstance(error,httpx.HTTPStatusError)
+                else f'NSE index file {filename} failed ({type(error).__name__}: {error})')
+        log.warning('index members refresh: %s',reason)
+        with _lock:_member_failures[filename]=(time.monotonic(),reason)
+        return
+    with _lock:_cache[filename]=entry;_member_failures.pop(filename,None)
+    try:_write_stored(filename,entry)
+    except OSError as error:log.warning('index member store not written for %s (%s); served from memory',filename,error)
+
+
+def _start_refresh(filename,client):
+    """The one refresh of this index: started now, or the one already running."""
+    with _lock:
+        worker=_refreshing.get(filename)
+        if worker is None or not worker.is_alive():
+            worker=threading.Thread(target=_refresh,args=(filename,client),name=f'index-members-{filename}',daemon=True)
+            _refreshing[filename]=worker;worker.start()
+    return worker
+
+
+def _answer(entry,filename):
+    stale=_age_s(entry)>MEMBERS_REFRESH_S
+    result={'members':entry['members'],'source':entry['source'],'status':'AVAILABLE','as_of':entry['fetched_at'].isoformat(),
+            'quality':'STALE' if stale else 'FRESH','refresh_hours':MEMBERS_REFRESH_S//3600}
+    if stale:
+        with _lock:failed=_member_failures.get(filename)
+        result['stale_reason']=(f"list from {entry['fetched_at'].date().isoformat()}, older than its daily refresh; "
+                                + (failed[1] if failed else 'refresh running'))
+    return result
+
+
+def members(symbol,client=None):
+    """An index's member list: the stored list at once (STALE past its refresh period, refreshed in the background);
+    with nothing stored, the first download is awaited at most MEMBERS_FIRST_WAIT_S, else MembersUnavailable."""
+    filename=membership_file(symbol)
+    if not filename: return {'members':[],'status':'UNSUPPORTED','source':None}
+    entry=_stored(filename)
+    with _lock:failed=_member_failures.get(filename)
+    retry=not (failed and time.monotonic()-failed[0]<MEMBERS_RETRY_S)
+    if entry:
+        if retry and _age_s(entry)>MEMBERS_REFRESH_S:_start_refresh(filename,client)
+        return _answer(entry,filename)
+    if retry:
+        _start_refresh(filename,client).join(MEMBERS_FIRST_WAIT_S)
+        entry=_stored(filename)
+        if entry:return _answer(entry,filename)
+        with _lock:failed=_member_failures.get(filename)
+    raise MembersUnavailable(f'{failed[1]}; no stored list yet' if failed else
+                             f'NSE index file {filename} still downloading; no stored list yet, ask again shortly')
 
 
 # T-1328: the last row of each instrument this service answered, served (re-aged by its own timestamp) when the

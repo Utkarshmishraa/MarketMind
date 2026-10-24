@@ -1,7 +1,7 @@
 """T-1258 (owner 22 Oct 2026: "lets keep some ai active so it dont cause an issue for system"; "aiad can be turned on
 and off based on system but on this system let them have internet access as well").
 
-One per-host setting (local-data ai-mode / news-writer, deploy/docker/AiMode.ps1) read by Run-Docker.ps1, run-docker.sh,
+One per-host setting (local-data ai-mode / news-writer, deploy/docker/AiMode.ps1) read by Run-Docker.ps1,
 scripts/mm.ps1, the watchdog and the morning check:
 * always: ai starts with the stack (compose.ai-always.yaml: internet egress, small limits) and is required; `mm ai
   on|off` only warms / unloads the model, never stops the container (it writes the news).
@@ -10,8 +10,6 @@ scripts/mm.ps1, the watchdog and the morning check:
 from __future__ import annotations
 
 import importlib.util
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -98,19 +96,3 @@ def test_mm_ai_status_reports_container_and_model_on_an_always_host():
     status = mm.split("function AiStatus {", 1)[1].split("\n}\n", 1)[0]
     assert "AiHostMode" in status and "ModelStatus" in status and "MISSING but required" in status
     assert "/api/ps" in mm.split("function ModelStatus {", 1)[1].split("\n}\n", 1)[0]
-
-
-BASH = shutil.which("bash")
-
-
-@pytest.mark.skipif(BASH is None, reason="no bash")
-@pytest.mark.parametrize("mode,writer,code,want", [
-    ("", "", 0, "on-demand server"), ("always", "", 0, "always aiad"), ("on-demand", "aiad", 1, "refused")])
-def test_linux_runner_applies_the_same_rule(tmp_path, mode, writer, code, want):
-    script = (DOCKER / "run-docker.sh").as_posix()
-    state = tmp_path.as_posix()
-    cmd = (f'die() {{ echo "$*"; exit 1; }}; DEPLOY_STATE="{state}"; AI_MODE="{mode}"; NEWS_WRITER="{writer}"; '
-           f'eval "$(sed -n \'/^ai_host_mode() {{/,/^}}/p\' "{script}")"; ai_host_mode; '
-           'echo "$MARKETMIND_AI_MODE $MARKETMIND_NEWS_WRITER"')
-    out = subprocess.run([BASH, "-c", cmd], capture_output=True, text=True)
-    assert out.returncode == code and want in out.stdout, out.stdout + out.stderr

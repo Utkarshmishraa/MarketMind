@@ -50,6 +50,7 @@ def test_one_monitor_poll_module_per_browser_app(idx):
     result = result_for(idx, "monitor_url")
     assert not result.violations and not result.stale
     owners = allowed_of(idx.owners, "monitor_url")
-    assert sorted(owners) == ["mia/orchestrator/dashboard/desk-model.js", "mia/web/components/alerts-global/monitor-paths.js"]   # T-1574: the Desk's SOURCES
+    assert sorted(owners) == ["mia/web/components/alerts-global/monitor-paths.js", "mia/web/lib/desk-logic/desk-model.js"]   # T-1574: the Desk's SOURCES
     in_web = {f.path for f in result.facts if f.path.startswith(WEB)}
-    assert in_web == {"mia/web/components/alerts-global/monitor-paths.js"}, f"the web app polls /monitor from {in_web}"
+    # T-1745: the Desk's SOURCES moved into the web app (lib/desk-logic); still the two owners only
+    assert in_web == set(owners), f"the web app polls /monitor from {in_web}"

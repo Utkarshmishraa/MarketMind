@@ -619,6 +619,23 @@ settings:
   decided_by: USER
   how_to_change: 'Only after a replay of a recorded day with option tick tapes gives identical ideas, entries and exits both ways (python -m replay_lab.tools.stage3_compare); then ask your developer or assistant.'
   note: 'T-1552 (owner 24 Oct 2026): default stays kite_history; the switch to stream needs the replay proof first (stream-built and Kite history bars differ in known ways: docs/architecture/market-data-owner.md section 3). Expected saving when switched: about 24,000 of 41,271 daily Kite history calls (23 Oct call table). UNCALIBRATED: no recorded option tick tape before 26 Oct 2026.'
+- id: data.underlying_bars_source
+  group: data
+  source:
+    kind: env
+    name: ORCHESTRATOR_UNDERLYING_BARS
+    service: orchestrator
+  default: kite_history
+  label: Index and stock bars from (one candle owner)
+  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (today''s behaviour). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/orchestrator/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
+  unit: choice
+  range: kite_history | measure | engine
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Service environment of decisions (deploy/docker/compose.yaml), restart outside market hours. Run one live session on measure first; switch to engine only when the comparison shows identical bars (or only known, explained differences) and the history calls per hour fall; then ask your developer or assistant.'
+  note: 'T-1176 (owner 24 Oct 2026): one candle owner, a big optimisation, so it stays behind this default-off switch until measured on a live session. ORCHESTRATOR_ENGINE_BARS=false still turns every engine read off (unit tests, sandbox runs, an engine incident). UNCALIBRATED: no measured session yet.'
 - id: data.option_bars_lease
   group: data
   source:
@@ -3493,6 +3510,27 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: backtest_tail
+    module: replay_lab.backtest.cli
+    depends_on:
+    - market-data
+    args:
+    - fetch
+    - --tail
+    - --session
+    - '{session}'
+    - --finish-by
+    - '17:00'
+    schedule:
+      after_close_minutes: 35
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: traded_contracts
     module: replay_lab.tools.fetch_traded_contracts
     args:
@@ -3624,6 +3662,8 @@ settings:
     catch_up: each
     timeout_seconds: 600
     max_retries: 1
+    config_error_exit_codes:
+    - 3
     require_output: true
   - name: backtest_fetch
     depends_on:
@@ -3689,7 +3729,7 @@ settings:
     max_retries: 0
     kite_heavy: true
   label: After-close and night batch jobs
-  meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close.'
+  meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close. T-1740 (owner 24 Oct: after market, 17:00 at the latest): the backtest tail fetch takes the newest session the same evening once its day bars are final (~16:05 IST) and stops at 17:00; the night fetch re-reads that session.'
   unit: list
   range: job names
   risk_class: OPERATIONS
@@ -6538,6 +6578,8 @@ code_constants:
      meaning: "volume pace exponent default; mirrors ideas.yaml equity.volume_pace_exponent (callers pass the yaml value)"}
   - {file: mia/orchestrator/ideas/evidence.py, name: COST_BAND_R, class: TRADING_VALUE, value: 0.05, status: UNCALIBRATED,
      meaning: "|realised R| at or below this after a target counts as 'at cost'"}
+  - {file: mia/orchestrator/ideas/index_plan.py, name: MIN_OPENING_BARS, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
+     meaning: "one-minute NIFTY bars before 09:30 IST needed to set the day's index plan (T-1528: was hard-coded in ideas/service.py)"}
   - {file: mia/orchestrator/ideas/options.py, name: EXPIRY_WEEK_SESSIONS, class: MARKET_FACT, value: 4, status: VALIDATED,
      meaning: "E-4 window of a physically settled stock option (delivery margins on potential ITM longs)",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf", "title": "NSE Clearing circular 109/2018 physical settlement margins", "retrieved": "2026-10-24"}, {"url": "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement", "title": "Zerodha policy on physical settlement", "retrieved": "2026-10-24"}]}
@@ -6662,7 +6704,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: mia/orchestrator/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
+  - {file: mia/orchestrator/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "UNKNOWN_TOKEN_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
@@ -6760,7 +6802,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/replay_lab/backtest/engine.py, class: MATH, names: ["INTERVAL_MINUTES"],
+  - {file: mia/replay_lab/backtest/data.py, class: MATH, names: ["INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: mia/replay_lab/backtest/engine.py, class: PROTOCOL, names: ["DIRECTION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}

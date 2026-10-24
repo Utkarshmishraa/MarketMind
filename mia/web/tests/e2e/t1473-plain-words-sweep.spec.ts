@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {settle, sweep as sweepWith, report} from './support/visible-text';
+import {settle, scan, sweep as sweepWith, report} from './support/visible-text';
 import * as P from '../../lib/ui-core/plain-words.js';
 import {PAGES} from './support/sweep-pages';
 
@@ -14,7 +14,13 @@ import {PAGES} from './support/sweep-pages';
 // "Bias TREND_DOWN" and the System service cards "SIGNAL_ENGINE" / "BATCH_SCHEDULER": the sweep's mocks now carry those
 // server values (support/sweep-pages.ts DASH_PLAN; ops-board-fixture cards without latency, as live), so any
 // UPPER_SNAKE token on those pages fails here.
+// T-1728: the screen list (lib/ui-core/plain-words.js SCREEN_FORBIDDEN_SOURCE: the codes, ticket / decision ids, API
+// paths and raw status words such as UNVERIFIED, UNAVAILABLE, UNKNOWN) is swept on EVERY page in the shell (Market panel
+// phase chip, mode, Kite, data, Alert box) and on the whole of System › Checks (old: "UNVERIFIED", "SESSION SCHEDULE
+// UNAVAILABLE", a check tag "UNAVAILABLE"). The page bodies of Options, System › Overview / Settings and the Desk still
+// carry raw words in their own texts (ticketed for their owners); they move onto the screen list when those are fixed.
 const FORBIDDEN = P.FORBIDDEN_SOURCE as string;
+const SCREEN = P.SCREEN_FORBIDDEN_SOURCE as string;
 const sweep = (page: Page, label: string) => sweepWith(page, FORBIDDEN, label);
 
 async function at(page: Page, when: Date | string | number) {
@@ -30,6 +36,8 @@ for (const p of PAGES) {
     await page.goto(p.path);
     await settle(page);
     expect(report(await sweep(page, p.name)), `${p.name}: internal codes on screen`).toEqual([]);
+    expect(report(await scan(page, SCREEN, `${p.name} › shell`, '[data-testid="shell-rail"]')), `${p.name}: ids, paths or raw status words in the shell`).toEqual([]);
+    if (p.path === '/system?view=checks') expect(report(await sweepWith(page, SCREEN, p.name)), `${p.name}: ids, paths or raw status words`).toEqual([]);
   });
 }
 
@@ -41,4 +49,11 @@ test('T-1473 the shared map: a code reads in words and keeps the raw code for th
   expect(P.internalTokens('WORKER_RUNNING · time_facts · UNCALIBRATED')).toEqual(['WORKER_RUNNING', 'time_facts', 'UNCALIBRATED']);
   // live 24 Oct: the regime code and the service names the System cards fell back to
   expect(['TREND_DOWN', 'SIGNAL_ENGINE', 'BATCH_SCHEDULER'].map(P.plainText)).toEqual(['trend down', 'live signal recorder', 'nightly job scheduler']);
+  // T-1728: raw status words in words, and the one screen list catches ids, paths and status words
+  expect(P.plainText('UNKNOWN: no stop set')).toBe('not known: no stop set');
+  expect(P.plainText('Session schedule UNVERIFIED · checks run')).toBe('Session schedule not verified · checks run');
+  expect(P.statusWord('UNAVAILABLE')).toBe('not available');
+  expect(P.screenTokens('T-400 · GET /api/orchestrator/risk-day · D-006 · UNVERIFIED · time_facts'))
+    .toEqual(['T-400', '/api/', 'D-006', 'UNVERIFIED', 'time_facts']);
+  expect(P.screenTokens('NIFTY 25200 CE · STALE · not available · SHADOW · NO CALENDAR · PASS')).toEqual([]);
 });

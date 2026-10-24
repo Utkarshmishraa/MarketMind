@@ -16,6 +16,7 @@ export const CODES = {
   NO_RECORDED_REPORTS: 'no report yet',
   WORKER_RUNNING: 'running',
   CONDITION_CLEARED: 'condition cleared',
+  POSITION_CLOSED: 'position closed',   // T-1720 (T-1471): an alert that ended because its position closed
   HELD_BACKTEST: 'held back by the backtest check',
   PENDING_APPROVAL: 'waiting for your decision',
   INDEX_PLAN: 'index plan',
@@ -125,6 +126,15 @@ export const CODES = {
   // service names on the System cards (operations board cards[].service)
   SIGNAL_ENGINE: 'live signal recorder', BATCH_SCHEDULER: 'nightly job scheduler', INSIGHT_DATA: 'market data service',
 };
+// T-1728 (T-1506): the raw single-word statuses in capitals a server or a model sends; plainText says them in words
+// (lower case: a text is often one fragment of a sentence). STALE is not here: it is the T-1445 age chip. UNPROVEN and
+// MODELLED are not rewritten (the texts that carry them already say it in words beside them, e.g. the Desk's
+// "UNPROVEN · watch only · not proven yet"); no page may show them either (SCREEN_FORBIDDEN_SOURCE).
+export const STATUS_WORDS = {UNAVAILABLE: 'not available', UNKNOWN: 'not known', UNVERIFIED: 'not verified'};
+const STATUS_RX = new RegExp(String.raw`\b(?:${Object.keys(STATUS_WORDS).join('|')})\b`, 'g');
+const RAW_STATUS_SOURCE = String.raw`\b(?:${[...Object.keys(STATUS_WORDS), 'UNPROVEN', 'MODELLED'].join('|')})\b`;
+/** One status word in words ('UNAVAILABLE' -> 'not available'); any other value unchanged. */
+export const statusWord = s => STATUS_WORDS[s] ?? s;
 // Config and code files -> what they hold. A key path after the file (risk.yaml option_quality.min_option_oi) is
 // shown in brackets in words.
 export const FILES = {
@@ -193,7 +203,7 @@ export function plainText(raw) {
   if (raw === null || raw === undefined) return raw;
   if (typeof raw !== 'string') return raw;
   let s = raw;
-  if (!/[_.]|UNCALIBRATED|UNVALIDATED|not measured|name match|unversioned/.test(s)) return s;
+  if (!/[_.]|UNCALIBRATED|UNVALIDATED|not measured|name match|unversioned/.test(s) && !s.match(STATUS_RX)) return s;
   s = s.replace(FILE_RX, (m, path) => {
     const file = path ? m.slice(0, m.length - path.length).trim() : m;
     const keyed = path && /[_.]/.test(path) ? path : null;
@@ -207,6 +217,7 @@ export function plainText(raw) {
   s = s.replace(WORD_RX, m => CODES[m]);
   s = s.replace(/\bnot measured( yet)?\b/g, 'not yet tested on past data');
   s = s.replace(/\bunversioned\b/g, 'build not tagged');
+  s = s.replace(STATUS_RX, w => STATUS_WORDS[w]);
   return s;
 }
 /** {text, title}: the words to show, and the raw text for the tooltip when the words differ. */
@@ -225,3 +236,14 @@ export function internalTokens(text) {
 }
 
 export const FORBIDDEN_SOURCE = FORBIDDEN_RX.source;
+
+// T-1728: what no page may show (T-1473 + T-1506 in one place, so every page sweep uses the same list): the codes above,
+// a ticket or decision id (T-400, T-391.BE4, D-006), an API path (/api/...) and a raw status word (STATUS_WORDS). Ids and
+// paths may stay in a title tooltip. The Development board shows ticket ids by design and is swept with FORBIDDEN_SOURCE.
+export const ID_SOURCE = String.raw`\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?\b`;
+export const SCREEN_FORBIDDEN_SOURCE = `${FORBIDDEN_SOURCE}|${ID_SOURCE}|\/api\/|${RAW_STATUS_SOURCE}`;
+const SCREEN_RX = new RegExp(SCREEN_FORBIDDEN_SOURCE, 'g');
+/** The tokens no page may show in a text (empty when it reads plainly). */
+export function screenTokens(text) {
+  return String(text || '').match(SCREEN_RX) || [];
+}

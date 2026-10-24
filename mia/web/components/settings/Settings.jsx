@@ -6,15 +6,14 @@
 // Decides nothing; never places, modifies or cancels an order; changes no setting.
 import {useEffect, useMemo, useState} from 'react';
 import {completeKiteWithSavedSecret} from '@/lib/api-client';
-import {buildRows as buildSourceRows} from '@/lib/data-sources';
-import {asRead, useBrokerAccounts, useDataSources, useKiteStatus, useRiskBudget, useSettingsOverview, useStrategyRegister} from '@/hooks/useSystem';
+import {asRead, useBrokerAccounts, useKiteStatus, useRiskBudget, useSettingsOverview, useStrategyRegister} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
 import {KiteConnection} from './KiteSection';
 import {DataSection, SystemSection} from './OtherSections';
 import {AccountFactsPanel, RulesRegistry} from './RulesSection';
 import StrategiesSection from './StrategiesSection';
 import {
-  UNAVAILABLE, baseLine, frozenAt, healthRows, initialSection, keyRows, kiteState, phaseFor,
+  UNAVAILABLE, baseLine, frozenAt, initialSection, keyRows, kiteState, phaseFor,
 } from './model';
 import {Glossary, Tag} from './parts';
 import {TOUR, glossaryItems, readLearn, writeLearn} from './teaching';
@@ -57,7 +56,6 @@ export default function Settings({config}) {
   const kite = {...asRead(kiteQuery), loading: !dev && kiteQuery.status === 'pending'};
   const overview = asRead(useSettingsOverview());
   const budget = asRead(useRiskBudget());
-  const sources = asRead(useDataSources({enabled: section === 'data'}));
   const accounts = asRead(useBrokerAccounts({enabled: section === 'system'}));
   const register = asRead(useStrategyRegister({enabled: section === 'strategies'}));
   const now = useMemo(() => Date.now(), [kiteQuery.dataUpdatedAt, overview.at, budget.at]);   // eslint-disable-line react-hooks/exhaustive-deps -- the phase is taken at each read
@@ -72,14 +70,14 @@ export default function Settings({config}) {
   return (
     <SettingsView config={config} now={now} learn={learn}
       onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
-      section={section} onSection={setSection} kite={kite} budget={budget} overview={overview} sources={sources}
+      section={section} onSection={setSection} kite={kite} budget={budget} overview={overview}
       accounts={accounts} register={register} notice={notice} onChanged={() => Promise.all([kite.reload(), overview.reload(), budget.reload()])} />
   );
 }
 
 /** Pure view (unit-tested with fixtures). */
 export function SettingsView({config, now = Date.now(), learn = false, onLearn, section = null, onSection,
-  kite = {}, budget = {}, overview = {}, sources = {}, accounts = {}, register = {}, notice = '', onChanged}) {
+  kite = {}, budget = {}, overview = {}, accounts = {}, register = {}, notice = '', onChanged}) {
   const phase = useMemo(() => phaseFor(config, now), [config, now]);
   const state = kiteState({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
     frozenAt: frozenAt(budget.data), loading: Boolean(kite.loading)});
@@ -91,7 +89,6 @@ export function SettingsView({config, now = Date.now(), learn = false, onLearn, 
   const cashLine = budget.data
     ? (budget.data.equity != null ? `${baseLine(budget.data)}${frozenAt(budget.data) ? ` · read ${frozenAt(budget.data)}` : ''}` : `${UNAVAILABLE}: ${budget.data.unavailable?.base || 'not read yet'}`)
     : `${UNAVAILABLE}${budget.error ? `: ${budget.error}` : ''}`;
-  const health = sources.data ? healthRows(sources.data, buildSourceRows) : null;
 
   return (
     <div className={styles.root} data-viewer="owner">
@@ -137,7 +134,7 @@ export function SettingsView({config, now = Date.now(), learn = false, onLearn, 
             </>
           ) : null}
           {current === 'strategies' ? <StrategiesSection register={register} /> : null}
-          {current === 'data' ? <DataSection health={health} error={sources.error} learn={learn} /> : null}
+          {current === 'data' ? <DataSection learn={learn} /> : null}
           {current === 'system' ? <SystemSection config={config} overview={overview.data} accounts={accounts.data} accountsError={accounts.error} learn={learn} /> : null}
           <Glossary items={glossaryItems(overview.data?.settings)} />
         </main>

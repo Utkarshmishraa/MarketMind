@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const F = require(path.join(__dirname, '../orchestrator/dashboard/desk-format.js'));
+const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
 
 test('an informational UNAVAILABLE check keeps a PASS verdict', () => {
   const g = F.gateVerdict({verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS'},

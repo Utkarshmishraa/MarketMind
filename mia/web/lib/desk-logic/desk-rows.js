@@ -4,8 +4,8 @@
 // buildDesk (the lanes and their rows), decidedEntriesToday and FOLDED_BY_DEFAULT, with everything they use.
 // desk-model.js reads these bindings from here (never a copy) and re-exports them, so its API is unchanged; the framed
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
-(function (root) {
-  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
+(function () {
+  const F = require('./desk-format.js');
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -120,8 +120,9 @@
   // (config/risk.yaml entry.max_premium_chase_percent, carried in the check's `limit`; never a number of our own).
   // T-1288: a row the gate never judges (APPROACHING notice, WATCHLIST) carries the server's display-only quote
   // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
-  const QUOTE_BUDGET_S = 60;   // the server's quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS default): a quote older than this is no longer usable as live
-  function premiumFacts(item, now) {
+  // T-1524: limitS = the monitor answer's quote stale limit (config.quote_stale_seconds, ideas.yaml); no copy of it here.
+  // Unknown limit: only the server's own STALE state shows an age.
+  function premiumFacts(item, now, limitS) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
     // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
     // wins over a gate quote, which can only be NO_QUOTE then
@@ -140,8 +141,8 @@
     const reason = disp && disp.state !== 'LIVE' && !(closed && num(live)) ? String(disp.reason || '') : '';
     // T-1445 (owner 23 Oct: "we dont want timer running everywhere"): a fresh quote shows NO age; the age (coarse, minutes, no
     // seconds) shows only once the quote is older than its stale budget, as STALE. The exact time is the tooltip (asOfText).
-    const showAge = !closed && (stale || (num(ageS) && ageS > QUOTE_BUDGET_S));
-    const ageText = num(ageS) ? `${Math.max(1, Math.round(ageS / 60))} min` : 'age UNKNOWN';
+    const showAge = !closed && (stale || (num(ageS) && num(limitS) && ageS > limitS));
+    const ageText = num(ageS) ? F.coarseDuration(ageS) : 'age UNKNOWN';
     const closedAt = closed && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? F.stampAt(q.as_of, now) : 'time UNKNOWN';
     const text = closed
       ? (num(live) ? `last premium ₹${price(live)} at ${closedAt} (market closed)${num(vsEntry) ? ` · ${toEntryText(vsEntry)}` : ''}` : `market closed · ${reason.replace(/^market closed:\s*/, '') || 'no last premium stored'}`)
@@ -259,43 +260,30 @@
   // MIA's own levels; the owner's GTT triggers ride along as "your GTT", never as SL / T1
   // T-1311 follow-up: THE levels of an open position, from the monitor's one level block. mia = MIA's own SL and targets
   // (level_sources.mia; the row's current_stop is MIA's stop too); yours = your GTT stop / target and your own stop
-  // (level_sources.yours), for reference only, never SL or T1. A row without level_sources (an older answer) reads
-  // current_stop / targets (MIA's) and the covering GTT triggers.
+  // (level_sources.yours), for reference only, never SL or T1. T-1529: the Tracker always sends level_sources
+  // (personal_trades.py, passed through by monitor.py); a row without it has NO known levels: `unavailable`, shown as
+  // "levels UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels (the old fallback).
+  const LEVELS_UNAVAILABLE = 'levels UNAVAILABLE (no level block from the Tracker)';
   function positionLevels(r) {
     const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
     const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
-    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : null;
-    const stop = mia ? (num(mia.stop) ? mia.stop : null) : num(r?.current_stop) ? r.current_stop : num(r?.stop) ? r.stop : null;
-    const targets = (mia ? mia.targets || [] : r?.targets || []).filter(num);
-    let gtt;
-    if (yours) gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
-    else {
-      const g = r && r.broker_gtt && r.broker_gtt.status === 'AVAILABLE' ? r.broker_gtt.triggers || [] : [];
-      const at = label => g.find(t => t.label === label && t.covers_position);
-      gtt = {stop: at('STOP_TRIGGER')?.trigger ?? null, target: at('TARGET_TRIGGER')?.trigger ?? null, ownStop: null};
-    }
+    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : {};
+    const stop = mia && num(mia.stop) ? mia.stop : null;
+    const targets = ((mia && mia.targets) || []).filter(num);
+    const gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
     const gttParts = [num(gtt.stop) ? `SL ${price(gtt.stop)}` : '', num(gtt.target) ? `T ${price(gtt.target)}` : ''].filter(Boolean);
     const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
-    return {stop, targets, yours: gtt, yoursText};
+    return {stop, targets, yours: gtt, yoursText, unavailable: !mia};
   }
-  // T-1327 follow-up: the price word of a position from its source. KITE_WS_TICK = live; KITE_WS_TICK_LAST = the stream's
-  // last trade (no trade since; the Tracker's own label); KITE_REST_POSITIONS = the positions snapshot (delayed). Before,
-  // everything not live said "delayed (Kite snapshot)", so the stream's last trade read as a snapshot.
-  const LAST_TRADE_WORDS = 'last trade · Kite stream (no trade since)';
+  // T-1720 (T-1523): the price word of a position is the Tracker's one price-state word (live_ticks.position_price
+  // `state`; the 1 s feed's price_state, which wins as the newer answer): live / last trade / delayed / market closed.
+  // Trades and the quick view show the same word; nothing is worded here from the source.
   function positionPriceWord(r) {
     const block = r && r.price && typeof r.price === 'object' ? r.price : {};
-    const source = r?.price_source || block.source || null;
-    // after the close the Tracker's own label is the last price and its time ("last price 15:29 (market closed)"):
-    // never "live" (live 23 Oct 17:07: the quick view said "9.30 live · Kite stream · Closed")
-    const label = r?.price_label || block.label || '';
-    if (/\(market closed\)$/.test(label)) return label;
-    if (source === 'KITE_WS_TICK') return 'live';
-    if (source === 'KITE_WS_TICK_LAST') return r.price_label || (block.source === source && block.label) || LAST_TRADE_WORDS;
-    if (source === 'KITE_REST_POSITIONS') return 'delayed (Kite snapshot)';
-    return r?.price_delayed ? 'delayed' : r?.price_live ? 'live' : '';
+    return String(r?.price_state || block.state || '');
   }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
-  const staleWord = ageS => (num(ageS) ? `STALE · ${Math.max(1, Math.round(ageS / 60))} min` : 'STALE');
+  const staleWord = F.staleAge;
   function positionRow(r, cfg, now, phase, linkedIdea) {
     linkedIdea = linkedIdea || r.idea || null;
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
@@ -304,7 +292,7 @@
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
     const priceWord = positionPriceWord(r);
-    const priceTail = `${closed && !/\(market closed\)$/.test(priceWord) ? ' · market closed' : closed ? '' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
+    const priceTail = closed ? ' · market closed' : `${stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
@@ -316,18 +304,27 @@
       side: [r.side, r.option_type].filter(Boolean).join(' ') || '',
       // T-1311 rule (owner 22 Oct ~14:50: "sl should stay unfined across"): SL is MIA's own stop; a stop read from the
       // broker GTT is the owner's, so the row shows it only as "your GTT"
-      lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
-        `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.yoursText]),
+      lvl: levels.unavailable ? levelsLine([`avg ${price(r.avg_price)}`, LEVELS_UNAVAILABLE])
+        : levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
+          `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.yoursText]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),
-      noStop: !num(stopNow)});
+      noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable});
   }
+  const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
+  // T-1184 (owner 24 Oct, spec 7.1): an alert about the owner's own position: a PERSONAL_TRADE event, one naming a
+  // Tracker position id, or an idea alert the feed stamped held_link_id (the owner had entered that idea at the event
+  // time, alert_budget.mark_held_ideas). Category TRADE alone is not enough: it also carries the Orchestrator's own
+  // decision deliveries (orchestrator/api.py deliver_outbox) and approved-idea monitoring events, which are MIA's ideas,
+  // not the owner's trades (batch 2 review #7). Personal Trades lists these (components/personal/trade-alerts.js).
+  const isPersonalAlert = g => { const a = (g && g.latest) || {}; return String(a.category || '').toUpperCase() === 'PERSONAL_TRADE' || Boolean(a.position_id) || Boolean(a.held_link_id); };
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
     return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
-      sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'TRACKED · BUY NOW', tone: 'dec'}, tier: 'info',
+      // T-1184 (owner 24 Oct, spec 7.3): approving means "MarketMind monitors this alert", never "you bought it"
+      sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · monitoring since ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: MONITORING, tone: 'dec'}, tier: 'info',
       lvl: levelsLine([num(idea.entry) && `E ${price(idea.entry)}`, num(idea.stop) && `SL ${price(idea.stop)}`, num((idea.targets || [])[0]) && `T1 ${price(idea.targets[0])}`]) || 'levels —'});
   }
   // audit 9 Oct: a notice event (risk.yaml idea_gate.not_approvable_events, APPROACHING) or a card the server says is a
@@ -350,7 +347,7 @@
     if (prem && prem.closed) return prem.text;   // Closed-market fix: the last premium and its time (market closed)
     if (!prem || !num(prem.live)) return `no live quote${prem && prem.reason ? ` (${prem.reason})` : ''}`;
     // T-1445: no ticking age on a fresh quote; STALE + whole minutes once it is older than its budget
-    const age = prem.showAge && num(prem.ageS) ? `${Math.max(1, Math.round(prem.ageS / 60))} min` : '';
+    const age = prem.showAge && num(prem.ageS) ? F.coarseDuration(prem.ageS) : '';
     return [price(prem.live), age ? `STALE ${age}` : '', prem.basis].filter(Boolean).join(' · ');
   }
   function toEntryText(vsEntry) {
@@ -391,7 +388,16 @@
     const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
     const asOf = g.as_of || h.as_of || cell.to_session || null;
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
-    return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}`;
+    return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
+  }
+  // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
+  // shrunk peer cell, in today's regime; backtest_gate.py hold_figures source / peer_source / regime_key), not the
+  // family total the Backtest page shows over every cell. The line names which, so the two never read as one fact.
+  function holdScope(g) {
+    const regime = typeof g.regime_key === 'string' && g.regime_key ? g.regime_key.split('|').map(s => s.toLowerCase().replace(/_/g, ' ')).join(', ') : null;
+    const cell = g.source === 'SYMBOL' ? `${g.symbol || 'this symbol'}'s own trades` : g.source === 'PEER' ? `similar stocks' trades${typeof g.peer_source === 'string' && /=([^ ]+)/.test(g.peer_source) ? ` (${/=([^ ]+)/.exec(g.peer_source)[1]})` : ''}` : null;
+    if (!cell && !regime) return '';
+    return ` · ${cell || 'the deciding cell'}${regime ? ` in today's regime (${regime})` : ''}, not the family total on the Backtest page`;
   }
   // T-1578 (approvals study 24 Oct: every held card read "Not approvable (backtest gate allow_override is off)", which was
   // false): the server's approval state decides (router.approval_decision: OVERRIDE naming the hold and its figures,
@@ -461,7 +467,7 @@
         : {mode: 'approve', reason: `Risk gate BLOCK shown only (gate not enforced).${exitWarn}`, short: 'risk gate BLOCK (not enforced)'};
     } else if (gate && gate.text === 'UNAVAILABLE') { chip = {text: 'UNAVAILABLE', tone: 'act'}; approval = {mode: 'approve', reason: `${gate.unavailable} risk check(s) could not run; the verdict is not PASS.`, short: `${gate.unavailable} check(s) could not run: not PASS`}; }
     else { chip = {text: 'DECIDE', tone: 'dec'}; approval = {mode: 'approve', reason: ''}; }
-    const prem = premiumFacts(item, ctx.now);
+    const prem = premiumFacts(item, ctx.now, ctx.quoteLimit);
     const flags = [];
     if (prem.chase) flags.push(num(prem.vsEntry) ? `CHASE ${distText(Math.abs(prem.vsEntry))}% past` : 'CHASE');
     const exp = expiryFacts(lv.c?.expiry, ctx.phase, ctx.now);
@@ -543,7 +549,7 @@
       const side = idx ? '' : ideaSideOf(item, null).label;
       // T-1348 audit: the live premium (item.quote_display: LIVE / STALE with its age, or why there is none) and the
       // event's spot labelled with its time and age (no live underlying is on this answer, so the distance is from it)
-      const prem = c ? premiumFacts(item, ctx.now) : null;
+      const prem = c ? premiumFacts(item, ctx.now, ctx.quoteLimit) : null;
       const sym = pay.symbol || c?.underlying || 'spot';
       const idea = pay.idea_id ? (src.ideas || []).find(x => x && x.idea_id === pay.idea_id) || null : null;
       const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now), window: entryWindowText(ctx.limits?.staged),
@@ -969,7 +975,7 @@
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
     const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
-      quoteFeed: m.quote_feed || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
+      quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
@@ -1145,12 +1151,11 @@
     return null;
   }
   // ── after the close: "what happened, what to learn" (Teaching pattern 5; Main.dc.html D1 / D3) ──────────────────────
-  // Only checks the product can measure from the user's own fills and the rules the existing endpoints carry. A check
-  // whose input is not in the data says UNAVAILABLE with the reason; nothing is guessed, nothing is advice, no generic tip.
-  // Inputs (all optional): src.monitor (closed_today, alerts, queue), src.seen (Map position key -> the last /monitor
-  // active[] row this page saw while the trade was open: stop, current stop, link, idea, early-exit evidence),
-  // src.ideas (/ideas: event times), src.outcomes (/session-outcomes: the linked idea's paper excursion),
-  // src.alertHistory (/alerts/history items), src.history (today's decided inbox items).
+  // T-1525: the rule checks (KEPT / BROKEN / N/A / UNAVAILABLE) are the Tracker's (closed_today item `review`, built once
+  // in trade_tracker/personal_trades.py closed_rule_review) and rendered by F.reviewLines; this page judges no rule.
+  // The fact lines around them (result, exit and the alert that came before it) come from the same endpoints as before.
+  // Inputs (all optional): src.monitor (closed_today, alerts), src.seen (Map position key -> the last /monitor active[]
+  // row this page saw while the trade was open: link, idea), src.ideas (/ideas: event times), src.alertHistory.
   const HHMM_RE = /^\d{2}:\d{2}$/;
   function rulesFromItems(items, fno) {   // the risk gate's own limits, as stamped on today's checks (never a number of ours)
     const out = {openFrom: null, lastEntry: null, chase: null};
@@ -1170,25 +1175,13 @@
     const m = s.monitor || {};
     const seen = s.seen && typeof s.seen.get === 'function' ? (s.seen.get(String(c.key)) || null) : null;
     const sign = String(c.side || seen?.side || 'BUY').toUpperCase() === 'SELL' ? -1 : 1;
-    const qty = num(c.quantity) ? Math.abs(c.quantity) : num(seen?.quantity) ? Math.abs(seen.quantity) : null;
     const entry = num(c.avg_price) ? c.avg_price : null, exit = num(c.exit_price) ? c.exit_price : null;
-    const stop0 = seen && num(seen.stop) ? seen.stop : null;
-    const stopEnd = seen ? (num(seen.current_stop) ? seen.current_stop : stop0) : null;
     const opened = c.opened_at || seen?.opened_at || null, closedAt = c.closed_at || null;
-    const NOT_SEEN = 'this page did not see the trade while it was open, and the closed-trade data carries no stop';
-    const U = why => `UNAVAILABLE: ${why}`;
-    const lines = [], broken = [], kept = [], unchecked = [];
-    const rule = (name, label, status, text, extra) => {
-      (status === 'broken' ? broken : status === 'kept' ? kept : status === 'unavailable' ? unchecked : []).push(extra || name);
-      lines.push(kv(label, status === 'unavailable' ? U(text) : text, status === 'broken' ? 'crit' : status === 'kept' ? 'ok' : ''));
-    };
+    const lines = [];
     // what happened
     const pts = num(entry) && num(exit) ? (exit - entry) * sign : null;
-    const riskPts = num(entry) && num(stop0) ? (entry - stop0) * sign : null;
-    const tradeR = num(pts) && num(riskPts) && riskPts > 0 ? pts / riskPts : null;
-    lines.push(kv('Result', `${num(c.pnl) ? signedMoney(c.pnl) : '—'} gross (your fills)${num(pts) ? ` · ${signedNum(pts)} pts` : ''} · `
-      + `${num(tradeR) ? `trade R ${rText(tradeR).replace(' R', '')} gross` : `trade R ${U(seen ? 'no stop at entry' : 'the stop at entry is unknown')}`}`
-      + ` · net ${U('charges are not in the closed-trade data')}`, num(c.pnl) ? (c.pnl >= 0 ? 'up' : 'down') : ''));
+    lines.push(kv('Result', `${num(c.pnl) ? signedMoney(c.pnl) : '—'} gross (your fills)${num(pts) ? ` · ${signedNum(pts)} pts` : ''}`
+      + `${num(c.net_since_entry) ? ` · ${signedMoney(c.net_since_entry)} net` : ''}`, num(c.pnl) ? (c.pnl >= 0 ? 'up' : 'down') : ''));
     const sym = c.tradingsymbol || seen?.tradingsymbol || null;
     const closeTs = tsOf(closedAt) || Infinity;
     const exitAlerts = [...(s.alertHistory || []), ...(m.alerts || [])]
@@ -1197,61 +1190,21 @@
       .sort((a, b) => tsOf(b.event_at) - tsOf(a.event_at));
     const ex = exitAlerts[0] || null;
     lines.push(kv('Exit', `${num(exit) ? price(exit) : '—'} at ${hhmm(closedAt)}${ex ? ` · after ${words(ex.event_type).toLowerCase()} (${hhmm(ex.event_at)})` : ' · no exit alert recorded before the close'}`));
+    // alert time vs the fill (linked trades only)
     const idea = seen?.idea || null;
     const ideaId = seen?.link?.idea_id || idea?.idea_id || null;
-    const oc = ideaId ? ((s.outcomes?.items || []).find(x => x.idea_id === ideaId) || null) : null;
-    lines.push(kv('MAE / MFE', `${U('the Tracker does not send excursions for your fills')}${oc && (num(oc.mae_r) || num(oc.mfe_r)) ? ` · linked idea (paper): worst ${num(oc.mae_r) ? oc.mae_r.toFixed(2) : '—'} R, best ${num(oc.mfe_r) ? oc.mfe_r.toFixed(2) : '—'} R` : ''}`));
-    // the rules
-    if (!seen) rule('stop at entry', 'Stop set at entry', 'unavailable', NOT_SEEN);
-    else if (num(stop0)) rule('stop at entry', 'Stop set at entry', 'kept', `yes · ${price(stop0)}`);
-    else rule('stop at entry', 'Stop set at entry', 'broken', 'no stop was set while the trade was open');
-    const fno = (c.exchange || seen?.exchange || 'NFO') !== 'NSE';
-    const rules = rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.hard_to_exit || []), ...(m.queue?.held || []), ...(s.history || [])], fno);
-    const tIn = opened ? hhmm(opened) : null;
-    if (!tIn) rule('entry window', 'Entry inside the window', 'unavailable', 'no entry time (carried from an earlier session)');
-    else if (!rules.lastEntry) rule('entry window', 'Entry before the last-entry time', 'unavailable', `entry ${tIn}; the last-entry limit is not in today's risk-gate checks`);
-    else {
-      // T-874: no opening no-trade window any more (the owner's rule is removed); the last entry is the sourced boundary
-      const ok = tIn < rules.lastEntry && (!rules.openFrom || tIn >= rules.openFrom);
-      rule('entry window', `Entry before ${rules.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate last_entry_time: the spot freezes at the continuous close)`);
-    }
-    if (!ideaId || !num(idea?.entry)) lines.push(kv('Chase limit', 'N/A: personal trade, no MIA entry to compare'));
-    else if (rules.chase === null || !num(entry)) rule('chase limit', 'Chase limit', 'unavailable', 'the chase limit is not in today\'s risk-gate checks');
-    else {
-      const pct = (entry - idea.entry) / idea.entry * 100 * sign;
-      rule('chase limit', `Entry vs chase limit ${rules.chase}%`, pct > rules.chase ? 'broken' : 'kept', `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(1)}% vs idea entry ${price(idea.entry)} · ${pct > rules.chase ? 'broken' : 'within'}`);
-    }
-    let slip = null;
-    if (!num(exit)) rule('stop', 'Exit at the stop', 'unavailable', 'no exit price');
-    else if (!num(stopEnd)) rule('stop', 'Exit at the stop', 'unavailable', seen ? 'no stop was set' : NOT_SEEN);
-    else {
-      const past = (stopEnd - exit) * sign;
-      if (past > 0) {
-        slip = {pts: past, rupees: num(qty) ? past * qty : null, r: num(riskPts) && riskPts > 0 ? past / riskPts : null};
-        rule('stop', 'Exit at the stop', 'broken', `${price(past)} pts past the stop ${price(stopEnd)}${num(slip.rupees) ? ` = ${money(slip.rupees)}` : ''}${num(slip.r) ? ` = ${slip.r.toFixed(2)} trade R` : ''}`);
-      } else rule('stop', 'Exit at the stop', 'kept', `exit ${price(exit)} not past the stop ${price(stopEnd)}`);
-    }
-    const ee = seen?.early_exit || {};
-    const planExit = [...(ee.active || []), ...(ee.history || [])].map(e => e?.evidence?.last_exit_ist).find(t => HHMM_RE.test(String(t || ''))) || null;
-    if (!closedAt) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'no close time');
-    else if (!planExit) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'the plan exit time (exit-time settings) is not in the data this page has');
-    else rule('plan exit', `Exit before ${planExit}`, hhmm(closedAt) <= planExit ? 'kept' : 'broken', `${hhmm(closedAt) <= planExit ? 'yes' : 'no'} · ${hhmm(closedAt)}`);
-    // alert time vs the fill (linked trades only)
     if (!ideaId) lines.push(kv('Alert vs your entry', 'no MIA alert: personal trade'));
     else {
       const full = (s.ideas || []).find(i => i.idea_id === ideaId);
       const ev = (full?.events || []).find(e => ['ACTIVATED', 'NEW_IDEA'].includes(e.type)) || (full?.events || [])[0] || null;
       const lag = ev && opened ? Math.round((tsOf(opened) - tsOf(ev.at)) / 60000) : null;
-      lines.push(kv('Alert vs your entry', ev ? `alert ${hhmm(ev.at)} · your fill ${hhmm(opened)}${num(lag) ? ` (${lag >= 0 ? '+' : '−'}${Math.abs(lag)} min)` : ''}` : U('the idea\'s alert time is not in the /ideas data this page has')));
+      lines.push(kv('Alert vs your entry', ev ? `alert ${hhmm(ev.at)} · your fill ${hhmm(opened)}${num(lag) ? ` (${lag >= 0 ? '+' : '−'}${Math.abs(lag)} min)` : ''}` : 'UNAVAILABLE: the idea\'s alert time is not in the /ideas data this page has'));
     }
-    lines.push(kv('After your exit', U('prices after the exit are not in the data this page has (the chart is reference only, on demand)')));
-    lines.push(kv('Rules broken', broken.length ? broken.join(', ') : `none${unchecked.length ? ` (${unchecked.length} not checked: UNAVAILABLE)` : ''}`, broken.length ? 'crit' : ''));
-    const toLearn = broken.length
-      ? `${broken.length === 1 ? 'One rule' : `${broken.length} rules`} broken: ${broken.join(' and ')}.${slip && num(slip.r) ? ` The slip past the stop cost ${slip.r.toFixed(2)} trade R.` : slip && num(slip.rupees) ? ` The slip past the stop cost ${money(slip.rupees)}.` : ''}`
-      : unchecked.length ? `Nothing broken among the ${kept.length} rule${kept.length === 1 ? '' : 's'} that could be checked; ${unchecked.length} could not be checked (UNAVAILABLE).` : 'Nothing broken.';
-    lines.push(kv('To learn', toLearn, broken.length ? 'act' : ''));
-    const badge = broken.length ? {text: 'RULES BROKEN', tone: 'act'} : unchecked.length ? {text: 'PARTLY CHECKED', tone: 'mute'} : {text: 'RULES KEPT', tone: 'info'};
-    return {lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, seen: Boolean(seen), note: 'From your own rules and fills, not advice.', now: o.now};
+    // the rules: the Tracker's review, rendered
+    const rv = F.reviewLines(c.review);
+    lines.push(...rv.lines);
+    return {lines, broken: rv.broken, unchecked: rv.unchecked, toLearn: rv.toLearn, badge: rv.badge, available: rv.available,
+      seen: Boolean(seen), note: 'From your own rules and fills (the Tracker\'s rule review), not advice.', now: o.now};
   }
   const kv = (k, v, tone) => ({k, v, tone: tone || ''});
   // "lapsed: lapsed: end of session" -> "lapsed: end of session"
@@ -1266,13 +1219,12 @@
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
   const api = Object.freeze({stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
-    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, QUOTE_BUDGET_S, premiumFacts,
+    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) root.MIA_DESK_ROWS = api;
-})(typeof window !== 'undefined' ? window : null);
+    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
+  module.exports = api;
+})();

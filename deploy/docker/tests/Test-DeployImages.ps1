@@ -215,6 +215,18 @@ $plan = Get-MmRestartPlan -Services $all -Prefix $prodName -Tag 'prod' -ComposeA
 Check "restart plan: recreate web (image), trades (config), jobs (not running): $($plan.Recreate -join ',')" ((@($plan.Recreate) -join ',') -eq (@($all | Where-Object { $_ -in @('web', 'trades', 'jobs') }) -join ','))
 Check "restart plan: every other service kept running: $($plan.Keep -join ',')" ((@($plan.Keep) -join ',') -eq (@($all | Where-Object { $_ -notin @('web', 'trades', 'jobs') }) -join ','))
 Check 'restart plan: the deploy''s own build stamp is restored after the hash runs' ($env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
+# T-1707 follow-up (24 Oct): the deploy line names each recreated service's reason; the old line ended every planned
+# deploy with "(-RestartAll recreates every service)", read as if -RestartAll had been passed
+Check "restart plan: reasons web=new image, trades=compose config changed, jobs=not running" ($plan.Why['web'] -eq 'new image' -and $plan.Why['trades'] -eq 'compose config changed' -and $plan.Why['jobs'] -eq 'not running')
+$line = Format-MmRestartLine -Plan $plan
+Check "restart line names the reasons and the kept services: $line" ($line -like 'T-1707: recreate web (new image), trades (compose config changed), jobs (not running); kept running (same image and config): *decisions*' -and $line -notmatch 'RestartAll' -and $line -notmatch 'Every image is new')
+$allNew = @{ Recreate = @('web', 'server', 'decisions'); Keep = @(); Why = @{ web = 'new image'; server = 'new image'; decisions = 'new image' } }
+$line = Format-MmRestartLine -Plan $allNew
+Check "restart line: every image new says why (shared mia/ tree, board, web stamp): $line" ($line -match 'kept running \(same image and config\): none\.' -and $line -match 'Every image is new: each Python image holds all of mia/ and docs/BOARD\.md')
+$runDocker = Get-Content -LiteralPath (Join-Path $dockerDir 'Run-Docker.ps1') -Raw
+Check 'Run-Docker prints the plan through Format-MmRestartLine and -RestartAll only when given' ($runDocker -match 'Write-Host \(Format-MmRestartLine -Plan \$restart\)' -and $runDocker -notmatch '\(-RestartAll recreates every service\)' -and $runDocker -match "T-1707: -RestartAll given: every service is recreated")
+$mm = Get-Content -LiteralPath (Join-Path (Split-Path $dockerDir -Parent | Split-Path -Parent) 'scripts\mm.ps1') -Raw
+Check 'mm deploy passes -RestartAll only when the owner typed it' (([regex]::Matches($mm, "'-RestartAll'")).Count -eq 3 -and $mm -match "if \(\`$RestartAll\) \{ \`$a \+= '-RestartAll' \}" -and $mm -match "\`$restartAll = @\(\`$opt\.Rest\) -contains '-RestartAll'")
 $global:Hashes = @{}
 $plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
 Check 'restart plan: a config hash compose cannot give = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'decisions')

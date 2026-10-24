@@ -7,7 +7,7 @@
 //   window.MIA_DESK_QUICK_VIEW.framed()           -> true when the Desk runs inside the shell (a parent window exists)
 //   window.MIA_DESK_QUICK_VIEW.contractOf(row)    -> the message's contract for a Desk row (desk-model baseRow), or null
 //   window.MIA_DESK_QUICK_VIEW.request(row, node) -> posts the request; `node` gets focus back when the shell closes it
-(function (root) {
+(function () {
   'use strict';
   const OPEN = 'desk-quick-view', CLOSED = 'shell-quick-view-closed';
   const text = (v, n) => (v === null || v === undefined ? null : String(v).slice(0, n) || null);
@@ -44,6 +44,5 @@
     return {framed, contractOf, request, get opener() { return opener; }};
   }
 
-  if (typeof module === 'object' && module.exports) { module.exports = {create, contractOf, OPEN, CLOSED}; return; }
-  root.MIA_DESK_QUICK_VIEW = create({win: root});
-})(typeof window !== 'undefined' ? window : globalThis);
+  module.exports = {create, contractOf, OPEN, CLOSED};
+})();

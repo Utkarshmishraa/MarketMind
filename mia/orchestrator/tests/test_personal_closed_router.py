@@ -11,6 +11,8 @@ from orchestrator.personal_closed_router import build_router
 BODY = {"as_of": "2026-10-08T06:00:00+00:00", "items": [
     {"id": "6403088057399cfd", "status": "CLOSED", "tradingsymbol": "NIFTY26O1322550PE", "closed_at": "2026-10-08T05:59:47+00:00",
      "anchor_entry": 192.0, "levels": {"stop": 139.0}, "risk_inputs": {"charges": 295.02}, "user_plan": None,
+     "review": {"checks": [{"id": "plan", "label": "Exit before the plan time 15:15", "status": "KEPT", "detail": "exit 11:29"}],
+                "broken": [], "verdict": "PARTLY_CHECKED", "learn": "Nothing broken."},
      "account": {"secret": "never passed on"}},
     {"id": "open1", "status": "OPEN", "closed_at": None},
     {"id": "old", "status": "CLOSED", "closed_at": "2026-10-07T09:00:00+00:00"}]}
@@ -25,13 +27,14 @@ def client(body=BODY, reason=None):
     return TestClient(app)
 
 
-def test_closed_legs_of_the_day_only_listed_fields_and_plan_exit_from_config():
+def test_closed_legs_of_the_day_only_listed_fields_and_the_trackers_review_as_is():
     d = client().get("/api/orchestrator/personal/closed").json()
     assert d["available"] is True and d["date"] == "2026-10-08" and [i["id"] for i in d["items"]] == ["6403088057399cfd"]
     item = d["items"][0]
     assert item["levels"]["stop"] == 139.0 and item["anchor_entry"] == 192.0 and item["risk_inputs"]["charges"] == 295.02
     assert "account" not in item
-    assert d["plan_exit"]["last_exit_ist"] == "15:15" and d["plan_exit"]["source"].startswith("config/early_exit.yaml")
+    # T-1525: the Tracker's rule review is passed through unchanged; the route adds no plan exit of its own
+    assert item["review"] == BODY["items"][0]["review"] and "plan_exit" not in d
     assert [i["id"] for i in client().get("/api/orchestrator/personal/closed?date=2026-10-07").json()["items"]] == ["old"]
 
 

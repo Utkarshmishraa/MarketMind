@@ -4,7 +4,7 @@
 // the Market & status panel at the top of the right rail, on every page, never scrolling: session + time left, SHADOW ·
 // Kite · data age, the open-risk line (never a P&L figure; click -> Trades) and NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP and
 // India VIX (last, change %, direction cue, age) from the shell's ONE /api/market/indices poll. The clock is in the
-// header, not repeated here. "?" opens the full words of each part (mode, Kite, Kite stream, data source, system health).
+// header, not repeated here. "?" opens the full words of each part (mode, Kite, Kite stream, data age, system health).
 import Link from 'next/link';
 import {useRef, useState} from 'react';
 import {useDismiss} from '../ui/Popover';
@@ -71,7 +71,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
           <p><b>Mode.</b> {v.status.mode.full}. {WHY.mode}</p>
           <p><b>Kite.</b> {v.status.kite.full}. {learn ? `${WHY.kite} ${quoteWhy(ctx?.staleSeconds ?? null)}` : ''}</p>
           <p data-chip="ws"><b>Kite stream.</b> {v.status.ws.title}</p>
-          <p><b>Data.</b> {v.status.data.full || 'All data families read from Kite.'}{learn ? ` ${WHY.data}` : ''}</p>
+          <p><b>Data.</b> {v.status.data.full || 'Market data from Kite.'}{learn ? ` ${WHY.data}` : ''}</p>
           <p data-testid="market-why-system"><b>System.</b> <Link href="/system" prefetch={false}>{sys.text}</Link></p>
           {learn && v.session.phase ? <p><b>Session.</b> {phaseWhy(v.session.phase, ctx)}</p> : null}
         </div>

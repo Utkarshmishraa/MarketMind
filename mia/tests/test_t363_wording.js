@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const root = path.join(__dirname, '..', 'orchestrator');
-const dashDir = path.join(root, 'dashboard');
+const dashDir = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 const files = [...fs.readdirSync(dashDir).filter(f => /\.(js|json|html|css)$/.test(f)).map(f => path.join(dashDir, f)),
   path.join(root, 'ideas', 'messages.py')];
 const FORBIDDEN = [

@@ -13,7 +13,7 @@ from orchestrator.ideas import monitor
 from orchestrator.tests.test_monitor_links import (CFG, DAY, at, build, contract, env, make_idea,  # noqa: F401
                                                     position)
 
-DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
+DASHBOARD = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 
 def inbox_row(store, event_id, hm, event_type, category="OPTION_IDEA", payload=None):
     when = at(hm).isoformat()

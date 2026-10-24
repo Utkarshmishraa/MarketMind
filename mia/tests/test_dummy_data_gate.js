@@ -6,9 +6,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const F = require('../orchestrator/dashboard/desk-format.js');
+const F = require('../web/lib/desk-logic/desk-format.js');
 
-const DIR = path.join(__dirname, '..', 'orchestrator', 'dashboard');
+const DIR = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 const src = name => fs.readFileSync(path.join(DIR, name), 'utf8');
 
 const LIVE = {enabled: true, active: false, available: false, market_live: true, reason: 'MARKET_SESSION_LIVE',
@@ -39,11 +39,7 @@ test('fails closed: no status, a broken body or an older server that is merely e
 });
 
 test('Review: the gate, never "enabled" alone', () => {
-  const rv = src('desk-review.js');
-  // T-1607: one TEST runs view for both Desks (desk-review.js testRunsView): Show TEST data follows the gate
-  assert.match(rv, /show: \{disabled: !gate\.available,/);
-  assert.match(rv, /showBtn\.disabled = v\.show\.disabled;/);
-  const R = require('../orchestrator/dashboard/desk-review.js');
+  const R = require('../web/lib/desk-logic/desk-review.js');
   assert.equal(R.testRunsView(LIVE, false).show.disabled, true);
   assert.match(R.testRunsView(LIVE, false).show.title, /market session is live/);
   assert.equal(R.testRunsView(CLOSED, false).show.disabled, false);

@@ -69,7 +69,7 @@ export function ContractQuickView({contract}) {
       <p className={styles.name} title={view.symbol}>{view.title}</p>
       <div className={styles.price} data-testid="quick-view-ltp" data-state={view.ltp.state} title={view.ltp.exact || undefined}>
         <b className={styles.ltp}>{view.ltp.text}</b>
-        <span className={styles.source} data-testid="quick-view-ltp-source">{view.ltp.source}</span>
+        <span className={styles.source} data-testid="quick-view-ltp-source" title={view.ltp.title}>{view.ltp.source}</span>
         {view.ltp.chip ? <span className="ui-age" data-state={view.ltp.state} data-testid="quick-view-ltp-age">{view.ltp.chip}</span> : null}
       </div>
       <div className={styles.chart} data-testid="quick-view-chart" data-state={chart.loading ? 'loading' : chart.error ? 'error' : candles.length ? 'ok' : 'empty'}>

@@ -22,8 +22,9 @@ describe('T-959 client age wording', () => {
 
   it.each([
     [45, '45 s'],
-    [100, '2 min'],
-    [7000, '1 h 57 min'],
+    [100, '1 min'],   // T-1524: whole minutes floored (lib/ui-core/age.js rule); was rounded to 2 min
+    [179, '2 min'],
+    [7000, '1 h 56 min'],
     [90000, '16 Oct'],
   ])('formats %i seconds consistently', (seconds, expected) => {
     expect(ageLabel(seconds, Date.parse('2026-10-17T12:00:00Z'))).toBe(expected);
