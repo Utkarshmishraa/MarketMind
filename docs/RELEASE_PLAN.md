@@ -1,4 +1,11 @@
-# Next release plan (written 24 Oct 2026, for the release after PR #91)
+# Next release plan — batch 1 of 4–5 (written 24 Oct 2026, for the release after PR #91)
+
+Owner, 24 Oct: "i want 50 task batch to be done so in 4-5 batches we finish everything". Batch 1 runs on 10 parallel
+agents with disjoint file areas: A1 React Desk default (+ T-1710 plan), A2 decisions list reads, A3 System reads +
+T-1669, A4 market-data reads + T-968, A5 server reads, A6 web shell/Charts/front door, A7 gate guards/incremental/timing,
+A8 deploy evidence/regen/smoke/rollback watch, A9 machine health + security, A10 old code out + cited rules.
+Added from the board for this batch: T-1627 (front door 503), T-1614 (option tick floor), T-1642 (Muhurat MIS), T-1538
+(docs follow Docker). Held for batch 2 (they touch the Desk while A1 rebuilds it): T-966, T-1524, T-1528, T-1710.
 
 Owner, 24 Oct: "choose 50 tickets". This release's focus: performance, latency, lag bugs, and keeping the machine and
 the process from piling up. Claude does the heavy work; Codex takes the three minor fixes marked (Codex).
