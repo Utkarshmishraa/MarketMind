@@ -54,7 +54,7 @@ from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
 from replay_lab.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, widen_embargo)
-from strategy_lab.stats import deflated_sharpe_from_returns
+from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
 
@@ -110,6 +110,27 @@ def session_r(rows: list[dict]) -> list[float] | None:
     return [sum(v) / len(v) for _, v in sorted(by.items())]
 
 
+def month_r(rows: list[dict], sessions: list[str]) -> dict[str, float] | None:
+    """T-1262: per calendar month of ``sessions``, the mean session R over every session of that month (a session
+    without a trade of the cell counts 0): one trial's row of the CSCV performance matrix. None as session_r."""
+    by = session_r(rows)
+    if by is None:
+        return None
+    per_session = dict(zip(sorted({r["session"] for r in rows}), by))
+    months: dict[str, list[float]] = defaultdict(list)
+    for s in sessions:
+        months[s[:7]].append(per_session.get(s, 0.0))
+    return {m: round(sum(v) / len(v), 6) for m, v in sorted(months.items())}
+
+
+def _pbo(month_rows: list[dict], max_groups: int, months: list[str]) -> dict:
+    """The PBO block of one certification run (report only; it gates nothing): CSCV over this run's development
+    months, every trial (ledger + this run) whose per-month row covers them."""
+    matrix = {f"t{i}": row for i, row in enumerate(month_rows) if row}
+    out = pbo_cscv(matrix, max_groups, months)
+    return {**out, "unit": "per-month mean session R", "note": "report only: never a gate"}
+
+
 def trial_sharpe(development: dict | None) -> float | None:
     """Per-session Sharpe of one trial from its stored development summary: SR = t / sqrt(sessions) (the t statistic
     is mean / (sd / sqrt(sessions)) over session mean R). None when the trial has no t statistic."""
@@ -130,7 +151,7 @@ def _variance(values: list[float]) -> float | None:
 def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, library: dict, config_version: str,
             recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None,
             prior_trials: int = 0, spent: Callable[[tuple, list[str]], set[str]] | None = None,
-            prior_trial_sharpes: list[float] | None = None) -> dict:
+            prior_trial_sharpes: list[float] | None = None, prior_trial_months: list[dict] | None = None) -> dict:
     """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (any config
     version, or None); ``spent(key, sessions)`` which of ``sessions`` the cell's holdout already spent (any config
     version; default: all of them once ``recorded`` finds a record). ``prior_trials`` / ``prior_trial_sharpes`` come
@@ -152,7 +173,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     min_train = int(split.get("walk_forward_min_train", 10))
     folds_memo: dict[int, list[str]] = {}
     families, classes = library.get("families") or {}, library.get("classes") or {}
-    results, dev_ok, p_values, dev_series = [], {}, {}, {}
+    results, dev_ok, p_values, dev_series, dev_months = [], {}, {}, {}, {}
     for key, rows in sorted(candidate_cells(trades, gate, library).items()):
         family, side, market, layer = key
         fam = families.get(family) or {}
@@ -199,6 +220,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         reasons = threshold_reasons(metrics, gate, min_trades)
         p_values[key] = metrics.get("p_value")
         dev_series[key] = session_r(dev_rows)
+        dev_months[key] = month_r(dev_rows, dev)
         if reasons:
             entry.update(status="DEVELOPMENT_FAIL", reasons=[f"{c}: {d}" for c, d in reasons])
         else:
@@ -246,12 +268,17 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     trial_rows = [{"evaluated_at": stamp, "config_version": config_version,
                    "family": row["family"], "side": row["side"], "market_regime": row["market_regime"],
                    "layer": row["layer"], "status": row["status"], "trial_number": int(prior_trials) + index + 1,
-                   "development": row.get("development")}
+                   "development": row.get("development"),
+                   "month_r": dev_months.get((row["family"], row["side"], row["market_regime"], row["layer"]))}
                   for index, row in enumerate(trial_results)]
+    groups = (validation.get("backtest_gate") or {}).get("pbo_max_groups")
+    pbo = (_pbo(list(prior_trial_months or []) + [r["month_r"] for r in trial_rows], int(groups),
+                sorted({s[:7] for s in dev})) if groups else
+           {"state": "UNAVAILABLE", "reason": "validation.yaml backtest_gate.pbo_max_groups is not set"})
     return {"records": records, "cells": results, "trials": cumulative_trials, "fdr_trials": len(p_values),
             "prior_trials": int(prior_trials), "run_trials": len(trial_results),
             "trial_sharpe_variance": sharpe_variance, "trial_sharpes": len(sharpes),
-            "trial_ledger": trial_rows,
+            "trial_ledger": trial_rows, "pbo": pbo,
             "split_rule": split_result["rule"],
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
@@ -434,7 +461,8 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
                              lambda key: store.first_certification(*key), repeat, prior_trials=len(prior),
                              spent=lambda key, sessions: store.spent_holdout(*key, sessions),
                              prior_trial_sharpes=[s for s in (trial_sharpe(r.get("development")) for r in prior)
-                                                  if s is not None])
+                                                  if s is not None],
+                             prior_trial_months=[r.get("month_r") for r in prior])
             for record in result["records"]:
                 store.record_certification(record)
             _ledger_append(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
@@ -471,6 +499,10 @@ def format_report(report: dict) -> str:
     elif cert:
         lines.append(f"  certification: {cert.get('recorded', 0)} recorded; cumulative trials {cert.get('trials')} "
                      f"across runs (this run {cert.get('run_trials')}, FDR over {cert.get('fdr_trials')} cells)")
+        pbo = cert.get("pbo") or {}
+        lines.append(f"  overfitting check (PBO, report only): {pbo.get('pbo')} over {pbo.get('trials')} trials, "
+                     f"{pbo.get('splits')} splits" if pbo.get("state") == "OK"
+                     else f"  overfitting check (PBO, report only): unavailable ({pbo.get('reason')})")
         for c in cert.get("cells") or []:
             lines.append(f"    {c['family']:<19} {c['side']:<4} {c['market_regime']:<22} {c['layer']:<17} {c['status']}"
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
