@@ -99,12 +99,12 @@ test('the browser smoke, ported: My trades newest first and stable across a re-r
   await expect.poll(() => mine.first().textContent(), {timeout: 15_000}).not.toBe(before);   // the re-read landed (a new LTP)
   expect(await keys()).toEqual(['pos:p-new', 'pos:p-mid', 'pos:p-old']);   // order stable across the re-read
   expect(await mine.evaluateAll(ns => ns.every(n => (n as HTMLElement).dataset.smokeId !== undefined))).toBe(true);   // same nodes
-  await expect(page.locator('[data-testid="desk-row"] button, [data-testid="desk-row"] [role="button"]').filter({hasText: /Approve|Track this trade/})).toHaveCount(0);
+  await expect(page.locator('[data-testid="desk-row"] button, [data-testid="desk-row"] [role="button"]').filter({hasText: /Approve|Monitor this idea/})).toHaveCount(0);
   for (const key of ['q:q-stop', 'q:q-watch']) {   // a lifecycle notice and a watch row are never approvable
     const r = row(page, key);
     if (!(await r.count())) continue;
     await r.click();
-    await expect(page.getByTestId('case-decision').getByRole('button', {name: 'Track this trade'})).toHaveCount(0);
+    await expect(page.getByTestId('case-decision').getByRole('button', {name: 'Monitor this idea'})).toHaveCount(0);
   }
 });
 

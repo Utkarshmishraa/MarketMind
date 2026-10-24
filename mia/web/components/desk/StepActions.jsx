@@ -1,6 +1,6 @@
 'use client';
 // T-1574: one case step's buttons (desk-model.js caseSteps `actions`), wired to the old Desk's endpoints through
-// useDeskActions: Track this trade / Reject (recorded only), Track anyway with a written reason (the server checks it),
+// useDeskActions: Monitor this idea / Reject (recorded only, T-1184), Monitor anyway with a written reason (the server checks it),
 // Acknowledge / Snooze, I took this (link the position you bought in Kite) / Skip, Track with this plan, Open the idea.
 // Nothing here places, modifies or cancels an order.
 import {useState} from 'react';
@@ -20,7 +20,7 @@ export default function StepActions({step, row, actions, monitor, onOpenIdea}) {
   const group = id => (row.alerts || []).find(g => g.id === id);
   const button = act => {
     switch (act.id) {
-      case 'approve': return <button type="button" className={`ui-btn ${styles.pri}`} title={act.title} onClick={() => actions.decide(act.item, 'approve', '')}>{act.label || 'Track this trade'}</button>;
+      case 'approve': return <button type="button" className={`ui-btn ${styles.pri}`} title={act.title} onClick={() => actions.decide(act.item, 'approve', '')}>{act.label || 'Monitor this idea'}</button>;
       case 'reject': return <button type="button" className={`ui-btn ${styles.neg}`} onClick={() => actions.decide(act.item, 'reject', '')}>Reject</button>;
       case 'override': return <button type="button" className={`ui-btn ${styles.pri}`} title={act.title} onClick={() => setReason(r => (r === null ? '' : r))}>{act.label}</button>;
       case 'ack': return <button type="button" className="ui-btn" onClick={() => actions.ack(group(act.group), row)}>{act.label}</button>;

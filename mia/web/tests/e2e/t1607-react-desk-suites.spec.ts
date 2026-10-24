@@ -41,7 +41,7 @@ test('desk-chase-warning: an entry card shows the chase in rupees per lot, the s
     'reward:risk from here 0.25 to T1, 0.76 to T2 (MIA\'s stop)', 'Advisory — nothing is blocked']) await expect(note(page)).toContainText(want);
   expect(await note(page).textContent()).not.toMatch(/points?\b/i);   // rupees, not points
   // a label only: the decision is still offered (never a gate, D-006)
-  await expect(page.locator('[data-testid="case-decision"] button', {hasText: /^(Track this trade|Approve)$/})).toHaveCount(1);
+  await expect(page.locator('[data-testid="case-decision"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(1);
   const r = await note(page).boundingBox();
   expect(r && r.y >= 0 && r.y + r.height <= 768, `note on screen: ${JSON.stringify(r)}`).toBe(true);
 });
@@ -479,18 +479,18 @@ test('desk-reramp: option quotes unavailable and positions unknown are one line 
   await expect(page.locator('[data-testid="desk-list"] section[data-lane="active"]')).toContainText('Never read this as "no positions"');
 });
 
-test('desk-reramp R11: a decision is recorded only (Track this trade posts once); no P&L, R or budget; no order button; a acknowledges', async ({page}) => {
+test('desk-reramp R11: a decision is recorded only (Monitor this idea posts once); no P&L, R or budget; no order button; a acknowledges', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
   await selectNew(page, 'q:25100');
   const before = fx.posts.filter(x => x.path.endsWith('/25100/approve')).length;
-  await page.locator('[data-testid="case-decision"] button', {hasText: /^Track this trade$/}).click();
+  await page.locator('[data-testid="case-decision"] button', {hasText: /^Monitor this idea$/}).click();
   await expect.poll(() => fx.posts.filter(x => x.path.endsWith('/25100/approve')).length).toBe(before + 1);
   for (const key of ['q:25200', 'pick:1', 'obs:o1']) {
     const row = page.locator(`[data-testid="desk-row"][data-key="${key}"]`);
     if (!(await row.count())) continue;   // Watching rows live in Review › Watching (T-1348)
     await selectNew(page, key);
-    await expect(page.locator('[data-testid="desk-case"] button', {hasText: /^Track this trade$|^Reject$/})).toHaveCount(0);
+    await expect(page.locator('[data-testid="desk-case"] button', {hasText: /^Monitor this idea$|^Reject$/})).toHaveCount(0);
   }
   await selectNew(page, 'pos:p3');
   const text = await page.getByTestId('react-desk').innerText();
@@ -545,7 +545,7 @@ test('desk-v2 T-863: an approaching idea is ONE waiting row naming the level it 
   } finally { await fetch(`${fx.base}/__fixture/t612?on=0`); }
 });
 
-test('desk-v2 T-590: snooze, acknowledge and skip show at once (a failed acknowledge rolls back); Track this trade waits for the server', async ({page}) => {
+test('desk-v2 T-590: snooze, acknowledge and skip show at once (a failed acknowledge rolls back); Monitor this idea waits for the server', async ({page}) => {
   await fetch(`${fx.base}/__fixture/acks`);   // the fixture's default acks: another test on this worker may have acknowledged al-crit (the old case's resetAcks)
   await openNew(page, fx);
   await readyNew(page);
@@ -593,7 +593,7 @@ test('desk-v2 T-590: snooze, acknowledge and skip show at once (a failed acknowl
     skip.release();
 
     await selectNew(page, 'q:25100');
-    await page.locator('[data-testid="case-decision"] button', {hasText: /^Track this trade$/}).click();
+    await page.locator('[data-testid="case-decision"] button', {hasText: /^Monitor this idea$/}).click();
     await approve.arrived; await frame();
     expect(await page.getByTestId('case-decision').textContent()).not.toMatch(/✓|APPROVED/);   // a decision waits for the server
     approve.release();

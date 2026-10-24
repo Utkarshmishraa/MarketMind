@@ -261,7 +261,7 @@
     "Live / Test data toggle | Desk | Live | TEST data on the list column's tools line",
     "Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert) | Desk | My trades (open positions; no P&L on the desk, T-612) + case file box 6",
     "Closed today | Desk | Review › Your closed trades (closed trades left the desk, T-612)",
-    "Approved, waiting (I took this / Skip) | Desk | Decide now, phase TRACKED · BUY NOW; step 6",
+    "Approved, waiting (I took this / Skip) | Desk | Ready to take, chip MONITORING; step 6",
     "Approval queue rows, chips, Blocked, Held, show more | Desk | Ready to take (chips; \"+N more (older)\"), Take with care (hard to exit, backtest says this loses: approve with a written reason), Watch only (T-1580)",
     "Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override) | Desk | case header and steps 2-5; side card market context",
     "TEST backlog in the queue | Desk | TEST data mode (hatched rows, never approvable)",

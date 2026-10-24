@@ -321,11 +321,16 @@
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),
       noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable});
   }
+  const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
+  // T-1184 (owner 24 Oct, spec 7.1): an alert about the owner's own position (the Tracker's PERSONAL_TRADE / TRADE
+  // events, or one naming a position): Personal Trades lists them (components/personal/trade-alerts.js)
+  const isPersonalAlert = g => { const a = (g && g.latest) || {}; return ['PERSONAL_TRADE', 'TRADE'].includes(String(a.category || '').toUpperCase()) || Boolean(a.position_id); };
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
     return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
-      sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'TRACKED · BUY NOW', tone: 'dec'}, tier: 'info',
+      // T-1184 (owner 24 Oct, spec 7.3): approving means "MarketMind monitors this alert", never "you bought it"
+      sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · monitoring since ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: MONITORING, tone: 'dec'}, tier: 'info',
       lvl: levelsLine([num(idea.entry) && `E ${price(idea.entry)}`, num(idea.stop) && `SL ${price(idea.stop)}`, num((idea.targets || [])[0]) && `T1 ${price(idea.targets[0])}`]) || 'levels —'});
   }
   // audit 9 Oct: a notice event (risk.yaml idea_gate.not_approvable_events, APPROACHING) or a card the server says is a
@@ -1270,6 +1275,6 @@
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    LEVELS_UNAVAILABLE, productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
+    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
   module.exports = api;
 })();

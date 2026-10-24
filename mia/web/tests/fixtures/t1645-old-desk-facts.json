@@ -9,7 +9,7 @@
  ],
  "list": [
   "active: SIMULATED NIFTY 13th w OCT 25550 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25500 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25450 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25400 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25350 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25300 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25250 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25200 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25150 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25100 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25050 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25000 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00",
-  "decide: SIMULATED NIFTY OCT 25300 CE / BUY CE · bullish · triggered 10:50 IST · approved 11:10 · lapses 12:00 · 30 min left / E 90.00 · SL 70.00 · T1 110.00 ; NIFTY OCT 25100 CE · exp 27th Oct / 101.50 · ask · triggered 11:25 IST / E 100.00 · SL 80.00 · T1 130.00 ; NIFTY OCT 25150 CE · exp 27th Oct / 112.00 · ask · triggered 11:15 IST / E 100.00 · SL 80.00 · T1 130.00",
+  "decide: SIMULATED NIFTY OCT 25300 CE / BUY CE · bullish · triggered 10:50 IST · monitoring since 11:10 · lapses 12:00 · 30 min left / E 90.00 · SL 70.00 · T1 110.00 ; NIFTY OCT 25100 CE · exp 27th Oct / 101.50 · ask · triggered 11:25 IST / E 100.00 · SL 80.00 · T1 130.00 ; NIFTY OCT 25150 CE · exp 27th Oct / 112.00 · ask · triggered 11:15 IST / E 100.00 · SL 80.00 · T1 130.00",
   "care: NIFTY OCT 25250 CE · exp 27th Oct / 101.50 · ask · triggered 11:18 IST / E 100.00 · SL 80.00 · T1 130.00",
   "entry: NIFTY levels / above 25,300.00 · below 25,000.00 · watching since 08:10 IST / ",
   "watch: NIFTY OCT 25200 CE · exp 27th Oct / 104.00 · ask · triggered 11:20 IST / E 100.00 · SL 80.00 · T1 130.00"
@@ -163,7 +163,7 @@
   "wait:w1": {
    "head": [
     "SIMULATED NIFTY OCT 25300 CE",
-    "TRACKED · BUY NOW"
+    "MONITORING"
    ],
    "ticketLevels": [
     "ENTRY ≥ 90.00 price",

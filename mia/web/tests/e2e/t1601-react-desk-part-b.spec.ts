@@ -55,7 +55,7 @@ test('TEST data: Live | TEST switch, a TEST DATA line, replayed rows never appro
   await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] > [class*="lanehead"]')).toContainText('TEST of today');
   await selectNew(page, 'q:T1');
   await expect(page.locator('[data-testid="desk-case"]')).toContainText('TEST');
-  await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Track this trade|Approve)$/})).toHaveCount(0);   // never approvable
+  await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(0);   // never approvable
   // its chart: the drawer chart on the recorded session (mode=replay), labelled TEST DATA, never the live quick view
   await page.locator('[data-testid="desk-case"] [data-quick-view="desk"]').click();
   const drawer = page.locator(`${DRAWER}[data-drawer="desk-chart"]`);
@@ -118,14 +118,14 @@ test.describe('phone', () => {
     await expect(page.getByTestId('desk-case')).toBeVisible();
     await expect(page.getByTestId('desk-list')).toHaveCount(0);   // the case replaces the list
     await expect(page.locator('[data-testid="desk-case"] [data-field="instrument"]')).toBeVisible();
-    await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Approve|Track this trade|Reject|Acknowledge|Snooze)/})).toHaveCount(0);
+    await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Approve|Monitor this idea|Reject|Acknowledge|Snooze)/})).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'no sideways scroll').toBeLessThanOrEqual(1);
     await page.getByTestId('desk-phone-back').click();
     await expect(page.getByTestId('desk-list')).toBeVisible();
     await tabs.getByRole('button', {name: /^Ideas \d+$/}).click();
     await page.locator('[data-testid="desk-row"][data-key="q:25100"]').click();
     await expect(page.getByTestId('desk-case')).toHaveAttribute('data-case', 'q:25100');
-    await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Approve|Track this trade|Reject)/})).toHaveCount(0);
+    await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Approve|Monitor this idea|Reject)/})).toHaveCount(0);
     await page.keyboard.press('Escape');   // Esc goes back to the list too
     await expect(page.getByTestId('desk-list')).toBeVisible();
     await expect(tabs.getByRole('button', {name: /^Ideas \d+$/})).toHaveAttribute('aria-pressed', 'true');

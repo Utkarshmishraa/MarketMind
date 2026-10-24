@@ -20,6 +20,8 @@ import {PageLayout, useGridCols} from '@/components/ui';
 import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../ui/use-now';
+import {useMonitorFeed} from '../alerts-global/monitor-feed';
+import {tradeAlertsView} from './trade-alerts';
 import {
   ageText, closedSummary, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
@@ -161,6 +163,22 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   </>;
 }
 
+/** T-1184: today's alerts on your own trades (moved off the Desk). The shell's one alerts feed; acknowledge in the Alert box. */
+function TradeAlerts({now}) {
+  const v = tradeAlertsView(useMonitorFeed(), now);
+  return <section className={styles.alerts} aria-label="Alerts on your trades today" data-testid="pt-alerts" data-state={v.state}>
+    <h3 className={styles.laneHead}>Alerts on your trades today</h3>
+    {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
+      : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: UNAVAILABLE ({v.reason}). Never read this as "no alert".</p>
+        : !v.rows.length ? <p className={styles.dim} data-testid="pt-alerts-empty">No alert on your trades today.</p>
+          : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
+            <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
+    {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
+    {v.reason && v.state === 'ok' ? <p className={styles.dim}>{v.reason}</p> : null}
+    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about MIA&apos;s ideas stay on the Desk.</p>
+  </section>;
+}
+
 /** The list column of Today or History. */
 function TradesList(props) {
   const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern} = props;
@@ -185,6 +203,7 @@ function TradesList(props) {
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
     {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
     {tab === 'today' ? <>
+      <TradeAlerts now={ctx.now} />
       {loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
         <Section title="Open now · money at risk first" testid="lane-open" rows={riskFirst(pick(lanes.open), ctx)} {...sel}
           empty={!lanes.carried.length && !errors.positions && !positionsNotice ? 'No open positions. Nothing open right now, or Kite is not logged in on the live machine.' : ''} />
