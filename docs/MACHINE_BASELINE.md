@@ -9,10 +9,11 @@ files are named only by path. Commands to re-read every value are at the end.
 
 | Item | Value |
 |---|---|
-| Live app | http://127.0.0.1:4000, running c899f2c4 (deployed 24 Oct 11:52 IST, post-deploy check passed) |
+| Live app | http://127.0.0.1:4000, running addc0ba2 (deployed 24 Oct 12:44 IST, lean gate + post-deploy check passed; checked in Chrome) |
 | Local copy | http://localhost:3000 (`scripts\mm.ps1 dev up`, own containers `marketmind-dev-*`, never logs in to Kite) |
 | Tailscale | https://utkarsh-1.tailfa041a.ts.net/ → proxy http://127.0.0.1:4000 (tailnet only) |
 | `main` | 9a47277d (release PR Utkarshmishraa/MarketMind#91 merged 24 Oct 12:24 IST) |
+| Data snapshot | a fresh known-good snapshot of all data was taken on demand 24 Oct ~13:05 IST (`local-data\snapshots`, restore drill included; `nightly.jsonl` has the result line) |
 | GitHub branches | `main` and `develop` only |
 
 ## Windows host
