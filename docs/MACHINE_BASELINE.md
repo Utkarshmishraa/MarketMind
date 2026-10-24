@@ -106,6 +106,23 @@ Removed 24 Oct: "WSL cache drop" (folded into the watchdog) and "session latency
 Largest Windows users on a normal day: vmmemWSL 4–7 GB, Claude app 2.5–4.5 GB (grows with a long session),
 ChatGPT ~2 GB, Windows services ~4 GB.
 
+## Performance snapshot — working well, Sat 24 Oct 13:03 IST
+
+Taken while 10 build agents and an on-demand data snapshot were running (so this is a busy-but-healthy reading, not idle).
+
+| Measure | Value |
+|---|---|
+| Windows memory | 18.1 of 31.4 GB in use = 58 %; committed 24.2 GB |
+| CPU | 23 % average over 6 s |
+| Disks | C: 444 of 660 GB free; D: 155 of 293 GB free |
+| vmmemWSL (Linux VM) | 5.7 GB; inside: 3.8 GB used, 1.7 GB cache, 8.5 GB free; load 2.3 / 2.2 / 3.5 |
+| Kernel pools | non-paged 1.26 GB, paged 1.84 GB (non-paged ~1 GB is normal here; watch if it keeps rising) |
+| Largest Windows users | vmmemWSL 5.7 GB, Claude app 2.5 GB, Windows services 1.4 GB, Chrome 0.8 GB, Defender 0.5 GB |
+| Live containers | decisions 412 MB, server 243 MB, market-data 193 MB, ai 193 MB, live-signals 151 MB, web 101 MB, trades 67 MB, jobs 24 MB (all well under their limits, CPU near 0 off-market) |
+| Live pages (server answer) | Options 15 ms, Development 15 ms, System 36 ms; in Chrome the Options page loads in 0.3 s with 211 KB |
+| Live reads | Options signals 35-55 ms, chart history 140-320 ms, Desk inbox 160 ms warm |
+| Lean release gate | 6.5 min, peak ~67 % Windows memory (old gate 7-9 min, 76 %) |
+
 ## Re-read every value
 
 ```powershell
