@@ -20,8 +20,11 @@ def at(day: str, hm: str) -> datetime:
 
 
 class Cal:
-    def is_trading_day(self, day):
+    def may_be_session(self, day):
         return True
+
+    def session_span(self, day):
+        return None
 
 
 def _marker(root: Path, body) -> None:

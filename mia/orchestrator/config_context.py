@@ -15,7 +15,8 @@ parses nothing:
                 (risk.yaml), ban-list slots (batches.yaml loop) and the NSE ban list's evening cutoff
                 (market_events.yaml). Schedule anchors ('INDEX.close') are resolved for today's era here.
   insight       the Market insight page's context (market_context.yaml through the Orchestrator card's own reader,
-                risk.yaml option floors, the holiday list and today's era times)
+                risk.yaml option floors, the schedule reader's day answers (T-1652: a served special session such as
+                Muhurat is OPEN, a holiday HOLIDAY; never the raw holiday list) and today's era times)
 
 A file or key that cannot be read is null (the page shows UNAVAILABLE) and named in ``problems``; nothing here falls
 back to a number written in code. Machine role and the Kite redirect come from the web server's environment, not from
@@ -26,7 +27,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -48,7 +48,6 @@ FILES = {"risk": "risk.yaml", "ideas": "ideas.yaml", "earlyExit": "early_exit.ya
 FIXTURE = Path(__file__).resolve().parents[1] / "web" / "tests" / "fixtures" / "config-context.json"
 FIXTURE_DAY = date(2026, 10, 23)
 FIXTURE_LOADED_AT = "2026-10-23T06:30:00+00:00"
-_ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _num(value: Any) -> int | float | None:
@@ -129,9 +128,7 @@ def _era_times(sched: market_schedule.Schedule, day: date) -> dict:
             "expiry_instant": body.get("index_option_expiry_instant"), "source": "mia/config/session_schedule.yaml"}
 
 
-def _insight(market: dict, risk: dict | None, calendar: dict | None, era: dict, problems: list[str]) -> dict:
-    holidays = calendar.get("holidays") if isinstance(calendar, dict) else None
-    holidays = [h for h in holidays if isinstance(h, str) and _ISO_DAY.match(h)] if isinstance(holidays, list) else None
+def _insight(market: dict, risk: dict | None, session_days: dict | None, era: dict, problems: list[str]) -> dict:
     live = market.get("live_sources")
     quality = _get(risk, "option_quality") or {}
     body = {
@@ -143,22 +140,20 @@ def _insight(market: dict, risk: dict | None, calendar: dict | None, era: dict, 
         "option_quality": {key: _num(quality.get(key)) for key in
                            ("max_bid_ask_spread_percent", "min_option_volume", "min_option_oi")}
                           | {"source": "mia/config/risk.yaml option_quality (UNVALIDATED)"},
-        "holidays": holidays,
-        "holidays_year": _num(_get(calendar, "year")),
-        "holidays_verified_on": _text(_get(calendar, "verified_on")),
-        "holiday_source": "mia/config/market_calendar.json",
+        "session_days": session_days,
+        "holiday_source": "mia/market_schedule.py day answers (session_schedule.yaml + market_calendar.json)",
         "schedule": era,
     }
     own: list[str] = []
     if body["stale_after_seconds"] is None:
         own.append("stale_after_seconds not readable in market_context.yaml")
-    if holidays is None:
-        own.append("holidays not readable in market_calendar.json")
+    if not session_days:
+        own.append("session days not readable (session_schedule.yaml / market_calendar.json)")
     if not era["index_frozen"]:
         own.append("index frozen window not readable in session_schedule.yaml")
     if body["option_quality"]["max_bid_ask_spread_percent"] is None:
         own.append("option_quality not readable in risk.yaml")
-    body["problems"] = [p for p in problems if p.split(" ")[0] in ("market_context.yaml", "risk.yaml", "market_calendar.json")] + own
+    body["problems"] = [p for p in problems if p.split(" ")[0] in ("market_context.yaml", "risk.yaml", "market_calendar.json", "session_schedule.yaml")] + own
     return body
 
 
@@ -205,7 +200,7 @@ def build_context(config_dir: Path | None = None, today: date | None = None, loa
                   "lastEntry": last_entry},
         "staleSeconds": _num(_get(ideas, "monitoring", "quote_stale_seconds")),
         "facts": facts,
-        "insight": _insight(market, risk, calendar, _era_times(sched, day), problems),
+        "insight": _insight(market, risk, sched.session_days()["days"] or None, _era_times(sched, day), problems),
         "problems": problems,
         "loadedAt": loaded_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }

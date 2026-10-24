@@ -284,6 +284,21 @@ describe('3. Calendar, expiries and events', () => {
     const c = calendarCheck({ config, routine: R('08:52:00', '2026-10-13'), facts: FACTS, plan: null, planError: 'x' });
     expect(c.lines[0]).toBe('NIFTY EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry 1) · plan exit 15:15 (early_exit.yaml) · Zerodha MIS 15:26 (broker_rules.yaml) · F&O close 15:40');
   });
+  // T-1652: the MIS square-off follows the server schedule reader's day answer, not the raw regular-day broker_rules.yaml
+  // value. The 8 Nov expiry is a SIMULATED contract (whether an expiry can fall on a Muhurat session is an open rule
+  // question, not decided here); 9 Nov is a regular Monday.
+  it('expiry on a served special session: Zerodha MIS UNAVAILABLE (no cited notice); regular Monday keeps 15:26', () => {
+    const facts = day => ({ ...FACTS, symbols: { NIFTY: { ...FACTS.symbols.NIFTY, expiries: [day, '2026-11-17'], nearest_expiry: day } } });
+    const at = (day, hms) => calendarCheck({ config, routine: R(hms, day), facts: facts(day), plan: null, planError: 'x' });
+    expect(at('2026-11-07', '10:00:00').state).toBe('N/A');                     // Sat 7 Nov: a weekend
+    for (const hms of ['14:30:00', '16:00:00']) {                                 // Sun 8 Nov, Muhurat (NSE/FAOP/76940)
+      const c = at('2026-11-08', hms);
+      expect(c.state).toBe('PASS');
+      expect(c.lines[0]).toMatch(/^NIFTY EXPIRES TODAY .* Zerodha MIS UNAVAILABLE \(Zerodha has not published MIS square-off times for Diwali Muhurat trading\) · F&O close 15:40$/);
+      expect(c.lines[0]).not.toMatch(/15:26/);
+    }
+    expect(at('2026-11-09', '10:00:00').lines[0]).toMatch(/Zerodha MIS 15:26 \(broker_rules.yaml\) · F&O close 15:40$/);
+  });
   it('facts unreadable: UNKNOWN with expiries UNAVAILABLE; a year without a verified calendar FAILs closed', () => {
     expect(calendarCheck({ config, routine: R('08:52:00'), facts: null, factsError: 'HTTP 503' }).state).toBe('UNKNOWN');
     // T-1641: an unverified year means the server reader answers no day of it (session_days), not a client-side rule

@@ -181,6 +181,7 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => body({})));
     expect(await insightContext()).toEqual(real.insight);
     expect(real.insight.stale_source).toMatch(/market_context\.yaml/);
+    expect(real.insight.session_days).toMatchObject({ '2026-10-20': 'HOLIDAY', '2026-11-08': 'OPEN' });   // T-1652: the reader's answers
     expect(real.insight.schedule).toMatchObject({ index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30' });
     vi.stubGlobal('fetch', vi.fn(async () => body({ insight: null })));
     await expect(insightContext()).rejects.toThrow('Insight context unreadable');
@@ -218,15 +219,34 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
 });
 
 describe('expiry with the holiday shift, from the exchange calendar', () => {
-  const H = F.CONTEXT_CONFIG.holidays;
+  const H = F.CONTEXT_CONFIG.session_days;   // T-1652: the server schedule reader's day answers (session_days.json)
   it('moves a series to the previous trading day when the next day is a holiday (Mon 19 Oct, 20 Oct holiday)', () => {
-    const e = expiryInfo({ expiry: '2026-10-19', today: '2026-10-14', holidays: H, holidaysYear: 2026 });
+    const e = expiryInfo({ expiry: '2026-10-19', today: '2026-10-14', sessionDays: H });
     expect(e).toMatchObject({ label: 'Mon 19 Oct', shift: { holiday: '2026-10-20', label: 'Tue 20 Oct' }, sessionsLeft: 4, isExpiryDay: false });
-    expect(expiryInfo({ expiry: '2026-10-13', today: '2026-10-08', holidays: H, holidaysYear: 2026 })).toMatchObject({ label: 'Tue 13 Oct', shift: null, sessionsLeft: 4 });
-    expect(expiryInfo({ expiry: '2027-01-05', today: '2026-12-30', holidays: H, holidaysYear: 2026 })).toMatchObject({ sessionsLeft: null, holidaysKnown: false });
+    expect(expiryInfo({ expiry: '2026-10-13', today: '2026-10-08', sessionDays: H })).toMatchObject({ label: 'Tue 13 Oct', shift: null, sessionsLeft: 4 });
+    expect(expiryInfo({ expiry: '2027-01-05', today: '2026-12-30', sessionDays: H })).toMatchObject({ sessionsLeft: null, holidaysKnown: false });
     expect(expiryInfo({ expiry: null }).known).toBe(false);
     expect(tradingSessions('2026-10-01', '2026-10-06', H)).toBe(3);         // 2 Oct holiday, weekend skipped
     expect(previousTradingDay('2026-10-05', H)).toBe('2026-10-01');
+  });
+
+  // T-1652: Diwali Muhurat Sun 8 Nov 2026 (NSE/FAOP/76940) is a session in the reader's answers; Sat 7 Nov is not.
+  // Old behaviour: a weekday rule here skipped every Sunday, so Mon 9 Nov's previous session was Fri 6 Nov and the
+  // sessions-left count from Sat 7 Nov to Mon 9 Nov missed the Muhurat session.
+  it('counts the Muhurat Sunday as a session and shifts the 9 Nov series for the 10 Nov holiday', () => {
+    expect(H['2026-11-08']).toBe('OPEN');
+    expect(previousTradingDay('2026-11-09', H)).toBe('2026-11-08');
+    expect(previousTradingDay('2026-11-08', H)).toBe('2026-11-06');
+    expect(tradingSessions('2026-11-07', '2026-11-09', H)).toBe(2);         // Sun 8 (Muhurat) + Mon 9
+    expect(expiryInfo({ expiry: '2026-11-09', today: '2026-11-07', sessionDays: H })).toMatchObject({
+      label: 'Mon 9 Nov', shift: { holiday: '2026-11-10', label: 'Tue 10 Nov' }, sessionsLeft: 2, isExpiryDay: false });
+    expect(expiryInfo({ expiry: '2026-11-09', today: '2026-11-08', sessionDays: H })).toMatchObject({ sessionsLeft: 2 });
+    expect(expiryInfo({ expiry: '2026-11-09', today: '2026-11-09', sessionDays: H })).toMatchObject({ sessionsLeft: 1, isExpiryDay: true });
+    // a Sunday next to an expiry is a weekend, never a holiday shift
+    expect(expiryInfo({ expiry: '2026-11-06', today: '2026-11-02', sessionDays: H }).shift).toBeNull();
+    // a day the reader does not cover is unknown, never guessed from the weekday
+    expect(previousTradingDay('2027-01-04', H)).toBeNull();
+    expect(tradingSessions('2026-12-30', '2027-01-05', H)).toBeNull();
   });
 
   it('the band and Q3 show the shifted date, the holiday and the sessions left', () => {
@@ -235,7 +255,7 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
     expect(t).toContain('Expiry Mon 19 Oct');
     expect(t).toContain('Holiday shift: Tue 20 Oct is an exchange holiday');
     expect(t).toContain('4 trading sessions incl. today');
-    expect(t).toContain('because Tue 20 Oct is an exchange holiday (mia/config/market_calendar.json)');
+    expect(t).toContain('because Tue 20 Oct is an exchange holiday (mia/config/session_days.json)');
   });
 
   it('expiry day: settles on the index close, IV and theta unstable, no automatic series switch', () => {

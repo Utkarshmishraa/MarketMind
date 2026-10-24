@@ -48,6 +48,26 @@ describe('batch health (T-216)', () => {
     expect(incident.summary).not.toMatch(/attempt 2|produced nothing|job exited/);
   });
 
+  it('T-1659: says the plain cause the service gives instead of an exit code or a bare alert kind', () => {
+    const [down, version, replay] = batchAlertLines({alerts: [
+      {severity: 'WARNING', kind: 'BATCH_JOB_FAILED', job: 'backtest_fetch', at: '2026-10-23T21:26:00Z',
+        reason: 'market-data was not running (stopped or restarting) (exit code 1: httpx.ConnectError: [Errno -2] Name or service not known)',
+        plain_reason: 'market-data was not running (stopped or restarting): its address could not be found',
+        failure_class: 'DEPENDENCY_DOWN', next_attempt_at: '2026-10-23T21:41:00Z'},
+      {severity: 'WARNING', kind: 'BACKTEST_VERSION_MISMATCH', job: 'backtest_run', at: '2026-10-24T03:26:00Z', reason: 'BLIND',
+        plain_reason: 'rebuilding for the new version: 97 of 219 symbols (started 24 Oct 08:40 IST)'},
+      {severity: 'INCIDENT', kind: 'BATCH_JOB_FAILED', job: 'paper_replay', at: '2026-10-23T11:15:30Z', reason: 'exit code 2: CONFIG: ...',
+        plain_reason: 'a study file it needs (docs/reviews/2026-10/t857-preregistration.md) was missing in that version; fixed since: the running version (build 3431cf51) has it'},
+    ]});
+    expect(down.severity).toBe('WARNING');
+    expect(down.summary).toBe('Backtest Fetch: market-data was not running (stopped or restarting): its address could not be found; reported 24 Oct 2026, 02:56 IST; next try 03:11.');
+    expect(version.summary).toContain('Backtest Run: rebuilding for the new version: 97 of 219 symbols');
+    expect(version.summary).not.toContain('no further reason recorded');
+    expect(replay.summary).toContain('Paper Replay: a study file it needs');
+    expect(replay.summary).toContain('fixed since: the running version (build 3431cf51) has it');
+    expect(`${down.summary}${replay.summary}`).not.toMatch(/exit code/);
+  });
+
   it('points to the Batch-page ban-list panel only when today\'s list is missing', () => {
     expect(banListHint(HEALTH)).toContain('Load F&O ban list');
     expect(banListHint(HEALTH)).not.toContain('curl');

@@ -52,6 +52,9 @@ def test_payload_carries_the_config_files_values():
     era = sched.era_for(DAY)
     assert insight["schedule"]["era"] == era.id
     assert insight["schedule"]["index_frozen"] == ms.era_json(era)["segments"]["INDEX"]["frozen"]
+    # T-1652: the Insight counts sessions from the reader's day answers (Muhurat Sun 8 Nov is a session, 20 Oct a holiday)
+    assert insight["session_days"] == sched.session_days()["days"]
+    assert insight["session_days"]["2026-11-08"] == "OPEN" and insight["session_days"]["2026-10-20"] == "HOLIDAY"
     assert insight["problems"] == []
 
 

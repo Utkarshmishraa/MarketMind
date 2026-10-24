@@ -35,9 +35,12 @@ export const dayLabel = iso => (iso ? `${DAY_NAMES[weekdayOf(iso)]} ${String(Num
 
 // ── schedule era and day status: the server reader's answer (schedule.session_days, T-1641) ───────────────────────
 
+/** The served special session on `iso` (its own era, e.g. Muhurat Sun 8 Nov 2026), or null: the server reader's answer. */
+export const specialSession = (schedule, iso) => schedule?.session_days?.special?.[iso] || null;
+
 /** The era whose windows apply on `iso`: a served special session's own era, else the effective-dated era. */
 export function eraFor(schedule, iso) {
-  const special = schedule?.session_days?.special?.[iso];
+  const special = specialSession(schedule, iso);
   if (special) return special;
   const eras = Array.isArray(schedule?.eras) ? schedule.eras : [];
   return eras.find(e => e && typeof e.valid_from === 'string' && e.valid_from <= iso && (!e.valid_to || iso <= e.valid_to)) || null;

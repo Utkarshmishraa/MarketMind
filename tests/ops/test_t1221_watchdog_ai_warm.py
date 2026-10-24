@@ -34,9 +34,8 @@ def test_outside_hours_never_warms():
 
 def test_holiday_and_weekend_never_warm():
     assert wd.ai_warm_decision(at("2026-11-10", "10:00"), AI, [], day_open=False)["reason"] == "not a trading day"
-    # the calendar does not cover the day (None): weekday rule, so a Saturday stays off and a Monday warms
-    assert wd.ai_warm_decision(at("2026-10-24", "10:00"), AI, [], day_open=None)["reason"] == "not a trading day"
-    assert wd.ai_warm_decision(at("2026-10-26", "10:00"), AI, [], day_open=None)["action"] == "warm"
+    # T-1652: no weekday rule of its own; an uncovered day is the reader's may_be_session answer (warm_step)
+    assert wd.ai_warm_decision(at("2026-10-24", "10:00"), AI, [], day_open=False)["reason"] == "not a trading day"
 
 
 def test_container_down_or_ollama_down_does_nothing():
@@ -67,8 +66,11 @@ class Cal:
     def __init__(self, open_days):
         self.open_days = open_days
 
-    def is_trading_day(self, day):
+    def may_be_session(self, day):
         return day.isoformat() in self.open_days
+
+    def session_span(self, day):
+        return None
 
 
 NO_MARKER = ROOT / "tests" / "ops" / "no-such-data-root"   # never the live local-data (T-1271 marker)
