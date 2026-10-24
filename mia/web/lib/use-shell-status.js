@@ -74,7 +74,7 @@ const known = (q, select) => (q.isError ? null : q.data === undefined ? undefine
 export function useShellStatus(path = '') {
   const includeOverview = needsSettingsOverview(path);
   // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
-  const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: fetchConfigContext,
+  const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(),
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});

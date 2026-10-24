@@ -35,7 +35,7 @@ export function usePortfolio() {
   });
   const session = useQuery({
     queryKey: QUERY_KEYS.configContext,   // the shell's config/context read: one request for both (T-1208)
-    queryFn: fetchConfigContext,
+    queryFn: () => fetchConfigContext(),
     staleTime: 5 * IDLE_POLL_MS,
     ...POLL_DEFAULTS,
   });

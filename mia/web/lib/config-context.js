@@ -10,7 +10,7 @@ import {getJson} from './get-json';
 export const CONFIG_CONTEXT_PATH = '/api/orchestrator/config-context';
 
 /** The payload; THROWS when it cannot be read (T-1431: a failed read keeps the last good answer and is read again). */
-export async function fetchConfigContext({timeoutMs = 15000} = {}) {   // also a React Query queryFn
+export async function fetchConfigContext({timeoutMs = 15000} = {}) {
   // a kept answer at most 0.8 of the shell's 10 s re-read period old (the SHARE_OF_PERIOD rule)
   const body = await getJson(`${orchestratorBaseUrl()}${CONFIG_CONTEXT_PATH}`, {timeoutMs, maxAgeMs: 8_000});
   if (!body || typeof body !== 'object') throw new Error('config context unreadable');
