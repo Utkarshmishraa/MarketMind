@@ -69,6 +69,7 @@ JOB_WORDS = {
     "signal_outcomes": "how the observed signals played out",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles",
+    "settle_reconcile": "held minute bars compared with Kite's later candles (settle check)",
     "vix_history": "India VIX day + 5-minute bars",
     "session_options": "1-minute bars of the ideas' option contracts",
     "backtest_tail": "the day's session into the backtest history, by 17:00",
