@@ -12,7 +12,7 @@ WHAT="${1:-all}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 case "$WHAT" in client|python|ops|all) ;; *) echo "usage: precheck.sh client|python|ops|all" >&2; exit 2 ;; esac
 # T-1494: the client checks (next build + Playwright) are refused in the change freeze, like the gate; python and ops
-# stay allowed (GATE_IN_SESSION=1 + GATE_IN_SESSION_REASON overrides, logged)
+# stay allowed (no override, T-1773: urgent fixes use scripts/mm.ps1 hotfix)
 if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "precheck $WHAT" || exit 2
 fi
