@@ -37,10 +37,16 @@ export function freezeBoundWords(value) {
   const at = `the ${SEGMENT_WORDS[m[1]]} ${m[2]}`;
   return m[3] && Number(m[4]) ? `${Number(m[4])} min ${m[3] === '-' ? 'before' : 'after'} ${at}` : at;
 }
-export function releaseRule(rows) {
+/** The freeze window in words ("from X to Y") from the registry rows, or null when a bound is missing or unreadable.
+ * The ONE reader of ops.freeze_start / ops.freeze_end in the web app (the glossary and the Development handoff, T-1826). */
+export function freezeWindowWords(rows) {
   const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
   const start = freezeBoundWords(byId['ops.freeze_start']?.value), end = freezeBoundWords(byId['ops.freeze_end']?.value);
-  const freeze = start && end ? `No changes from ${start} to ${end} on trading days`
+  return start && end ? `from ${start} to ${end}` : null;
+}
+export function releaseRule(rows) {
+  const window = freezeWindowWords(rows);
+  const freeze = window ? `No changes ${window} on trading days`
     : 'No changes during the trading-day freeze (freeze times not available: settings registry unreadable)';
   return {
     term: 'Release window',
