@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
+import {boxOf, expectInside, expectNoOverlap, expectSameSize, viewport} from './support/layout-relations';
 
 // T-532 (T-529 audit V1/V2/V3): Personal trades at 1366x768 and 1920x1080 with SIMULATED Tracker payloads only.
 // Every backend request is answered here (a catch-all refuses anything unmocked), so no live personal P&L is read or
@@ -176,13 +177,10 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
   await expect(strip).toBeVisible({timeout: 30_000});
   await expect(page.locator('[data-kpi="open"] .ui-kpi-value')).toHaveText('…');
   for (const id of ['net', 'wonlost', 'open', 'broken', 'giveback']) await expect(page.locator(`[data-kpi="${id}"]`)).not.toContainText('Not available');
-  const placeholder = await strip.boundingBox();
-  expect(placeholder && placeholder.width > 0 && placeholder.height > 0).toBe(true);
+  const placeholder = await boxOf(strip, 'the loading Today strip');
   releasePositions();
   await expect(page.locator('[data-kpi="open"] .ui-kpi-value')).toHaveText('2trades', {timeout: 30_000});
-  const finalBox = await strip.boundingBox();
-  expect(placeholder && finalBox && Math.abs(placeholder.width - finalBox.width) <= 1 && Math.abs(placeholder.height - finalBox.height) <= 1,
-    `loading strip ${JSON.stringify(placeholder)} must reserve the final Today strip ${JSON.stringify(finalBox)}`).toBe(true);
+  expectSameSize(placeholder, await boxOf(strip, 'the final Today strip'), 'the loading strip reserves the final Today strip');
   await expect(strip.locator('[data-kpi]')).toHaveCount(6);
 });
 
@@ -397,10 +395,9 @@ test('T-532 at 1280: selected trade details and ladder fit side by side', async 
   const now = page.locator('[data-card="now"]'), targets = page.locator('[data-card="targets"]');
   await expect(now).toBeInViewport({ratio: 1});
   await expect(targets).toBeInViewport({ratio: 1});
-  const n = await now.boundingBox(), t = await targets.boundingBox();
   // T-1441: "Targets & stop" is the first card (top of the first column); Now sits beside or below it, never over it
-  expect(n && t && (n.x >= t.x + t.width - 1 || n.y >= t.y + t.height - 1), 'the Now card does not overlap the Targets & stop card').toBeTruthy();
-  expect(t && t.x + t.width <= 1280, 'the ladder remains inside the viewport').toBeTruthy();
+  await expectNoOverlap(now, targets, 'the Now card does not overlap the Targets & stop card');
+  await expectInside(targets, viewport(page), 'the ladder remains inside the viewport', 'x');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'there is no horizontal page scroll').toBe(true);
   await expect(row.getByTestId('row-underlying-spot')).toContainText('Spot ₹22,550.25');
 });

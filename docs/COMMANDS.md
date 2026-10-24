@@ -146,8 +146,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
 # GATE_IN_SESSION_REASON="why" (logged in local-data/gate-logs/in-session.tsv). Single test files are never refused.
 # T-1521: the window is deploy/ops.conf FREEZE_START/FREEZE_END only (edit it there; every checker moves with it), and
-# release-gate.sh asks the guard at its top, so the pre-push hook, the collaboration release and a direct call refuse too;
-# deploy/docker/run-docker.sh build/up/rollback/down as well. MM_NOW=<ISO time> fixes the clock for a test.
+# release-gate.sh asks the guard at its top, so the pre-push hook, the collaboration release and a direct call refuse too.
+# T-1527: deploy/docker/run-docker.sh is only the gate's `context` command (its Linux deploy commands are deleted). MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
 # work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
 # T-1704: step 0 = scripts/guards.sh on the commit (tests/guards.txt); a failing guard stops the gate before any suite,

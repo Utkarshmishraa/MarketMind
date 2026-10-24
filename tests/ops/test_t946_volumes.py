@@ -24,7 +24,6 @@ VOLUMES = {v["key"]: v for v in SPEC["volumes"]}
 KEPT = {b["host_dir"] for b in SPEC["kept_binds"]}
 DATA_ROOT = "${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/"
 PS_RUNNER = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
-SH_RUNNER = (DOCKER / "run-docker.sh").read_text(encoding="utf-8")
 
 
 def _code(name: str) -> str:
@@ -122,18 +121,6 @@ def test_windows_runner_creates_exactly_the_bind_folders_and_prepares_the_volume
     assert up.index("Initialize-MmDataVolumes") < up.index("$dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')")
 
 
-def test_linux_runner_lists_the_same_volumes_and_prepares_them_before_every_start():
-    entries = re.search(r"DATA_VOLUMES=\(([^)]*)\)", SH_RUNNER).group(1).split()
-    parsed = {e.split(":")[0]: (e.split(":")[1], e.split(":")[2]) for e in entries}
-    assert parsed == {k: (v["owner"].split(":")[0], v["host_dir"]) for k, v in VOLUMES.items()}
-    up = SH_RUNNER.split("    build|up)", 1)[1].split(";;", 1)[0]
-    rollback = SH_RUNNER.split("    rollback)", 1)[1].split(";;", 1)[0]
-    for block in (up, rollback):
-        assert block.index("prepare_volumes") < block.index("up --detach --no-build --remove-orphans")
-    # = compose's default prefix (T-1575: production's name from deploy/docker/environments.json)
-    assert 'PROJECT="$(prod_env name)"' in SH_RUNNER and 'name="$PROJECT-$key"' in SH_RUNNER
-
-
 def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():
     code = _code("DataVolumes.ps1")
     init = code[code.index("function Initialize-MmDataVolumes"):code.index("function Get-MmVolumeTool")]
@@ -148,7 +135,6 @@ def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():
     assert migrate.index("python /tool/volume_copy.py") < migrate.index("state = 'verified'")
     assert "if ($allOk -and -not $DryRun) {" in migrate[migrate.index("python /tool/volume_copy.py"):migrate.index("state = 'verified'")]
     assert "volume rm" not in code and "down -v" not in code and "--volumes" not in code
-    assert "die \"T-946: empty volumes while their host folders hold data" in SH_RUNNER
 
 
 def test_snapshot_reads_the_volumes_and_the_host_written_morning_check():

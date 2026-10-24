@@ -460,10 +460,11 @@ try {
                 # T-1707: recreate only the services whose image or compose config changed; the others keep running
                 $restart = Get-MmRestartPlan -Services $upServices -Prefix $Project -Tag $env:MARKETMIND_IMAGE_TAG -ComposeArgs $dockerArgs
                 $RestartedServices = $restart.Recreate
-                Write-Host "T-1707: recreate $(if ($restart.Recreate) { $restart.Recreate -join ', ' } else { 'nothing' }); unchanged, kept running: $(if ($restart.Keep) { $restart.Keep -join ', ' } else { 'none' }) (-RestartAll recreates every service)." -ForegroundColor Cyan
+                Write-Host (Format-MmRestartLine -Plan $restart) -ForegroundColor Cyan
                 if ($restart.Recreate) { $dockerArgs += @('up', '--detach', '--no-build', '--no-deps', '--remove-orphans') + $restart.Recreate }
                 else { $skipCompose = $true }
             } else {
+                if ($Stack -eq 'prod') { Write-Host 'T-1707: -RestartAll given: every service is recreated.' -ForegroundColor Cyan }
                 $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
             }
         }

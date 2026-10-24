@@ -1625,6 +1625,14 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
             "lapsed_links": lapsed_links}
 
 
+def held_floor(day: date) -> str:
+    """T-1736: the lowest stored event / arrival time string of ``day`` (IST): its IST midnight as a UTC time without
+    offset ('2026-10-23T18:30:00' for 24 Oct). Rows are stored with +05:30 (event_at) or +00:00 (received_at); a time of
+    ``day`` in either form sorts at or after it, an earlier IST day's +05:30 time before 18:30 sorts before it."""
+    midnight = datetime.combine(day, datetime.min.time(), IST).astimezone(timezone.utc)
+    return midnight.strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: str | None, tracker_reason: str | None,
                     state: dict) -> dict:
     """Queue split, alerts feed, alert load control and the version hash, after the queue rows were annotated."""
@@ -1682,10 +1690,12 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     stage_timing.lap("build.finish.queue", t)
     t = stage_timing.clock()
     # T-1703: held cards never lapse, so every build decoded every held row ever stored (639 on 24 Oct, growing each
-    # session) to keep today's. The read now starts at the day before today's IST date (a stored time of today in any
-    # UTC offset sorts after it); today's rows are still picked exactly by the IST-date test below.
+    # session) to keep today's. T-1736: the read starts at today's IST midnight (held_floor), not at the whole day
+    # before it: every build still decoded the previous session's held rows only to drop them (live copy, Sat 24 Oct:
+    # build.finish.held 20-25 ms of a 35-40 ms warm build, 69-83 ms cold). Today's rows are still picked exactly by
+    # the IST-date test below.
     held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000,
-                                                  not_before=(today - timedelta(days=1)).isoformat())
+                                                  not_before=held_floor(today))
                    if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
                   key=newest, reverse=True)
     stage_timing.lap("build.finish.held", t)

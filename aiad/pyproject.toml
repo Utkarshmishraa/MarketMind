@@ -22,6 +22,8 @@ where = ["src"]
 testpaths = ["tests"]
 # Fixture repos contain deliberately failing tests; they are run only by the bug-fix trial.
 norecursedirs = ["tests/fixtures", ".venv", "node_modules"]
+# T-1733: the T-1709 marker (tests/ops/test_t1709_timing_marker.py); unregistered it warned 'unknown mark'
+markers = ["timing: asserts wall-clock time; the release gate runs the file in its serial phase"]
 
 [tool.ruff]
 # Fixture repos are deliberately buggy or minimal; linters must not rewrite them.

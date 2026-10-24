@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {expectBelow} from './support/layout-relations';
 
 // Owner 20 Oct: "f and ban update is at the bottom, change that". Loading today's F&O ban list is a morning action like
 // the Kite login, so on System it sits right under the Kite login card, above the services and nightly jobs (it was
@@ -31,7 +32,7 @@ test('the F&O ban list loader sits under the Kite login, above services and nigh
   await expect(ban).toBeVisible();
   await expect(jobs).toBeVisible();
   const top = async (l: typeof ban) => (await l.boundingBox())!.y;
-  expect(await top(ban), 'ban list below the Kite login').toBeGreaterThan(await top(kite));
+  await expectBelow(ban, kite, 'ban list below the Kite login');
   expect(await ban.evaluate(el => el.previousElementSibling?.getAttribute('data-system-section')), 'right under the Kite login').toBe('kite');
   expect(await top(ban) + 40, 'visible on the first screen, not after scrolling').toBeLessThan(768);
   expect(await jobs.locator('details[aria-label="Load F&O ban list"]').count(), 'not inside the jobs card').toBe(0);

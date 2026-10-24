@@ -1,6 +1,6 @@
 'use client';
 // T-1574: the Desk's writes, the SAME endpoints and bodies as the old Desk (desk-v2.js decide / doAck / doSnooze /
-// postLink / adopt): Track this trade / Reject record a decision (POST /inbox/{event_id}/approve|reject), acknowledge and
+// postLink / adopt): Monitor this idea / Reject record a decision (POST /inbox/{event_id}/approve|reject), acknowledge and
 // snooze mark an alert, "I took this" / Skip / Track with this plan are bookkeeping links, a process note is the user's
 // own review record (T-1657). Every write is one click (one
 // request per item at a time: a double click never sends a second POST). Nothing here places, modifies or cancels an

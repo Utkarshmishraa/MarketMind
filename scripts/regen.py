@@ -5,8 +5,8 @@ ui-tokens.css). Generated files are never edited by hand: change the source, the
     python scripts/regen.py --all       run every generator (writes its outputs)
     python scripts/regen.py --check     exit 1 when any generated file differs from a fresh generation (writes nothing)
     python scripts/regen.py --staged    the pre-commit hook (.githooks/pre-commit): for every generator with a staged
-                                        source or a staged output, regenerate when stale, `git add` its outputs and
-                                        print what it did; exit 1 when a generator fails
+                                        source or a staged output, regenerate FROM THE STAGED FILES when stale, stage
+                                        its outputs and print what it did; exit 1 when a generator fails
     python scripts/regen.py --list      the generators with their sources and outputs
 
 Generators (each script stays the one owner of its rendering; this file only knows how to call it):
@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,10 +105,6 @@ def _run(root: Path, g: Generator, args: list[str]) -> subprocess.CompletedProce
                           env=strip_git_env())
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, env=strip_git_env())
-
-
 def run_all(root: Path, gens: list[Generator]) -> int:
     bad = 0
     for g in gens:
@@ -131,33 +130,121 @@ def run_check(root: Path, gens: list[Generator]) -> int:
     return 0
 
 
+def _git_env() -> dict:
+    """git's environment without redirects, except the index a pre-commit hook was given: `git commit -a` or
+    `git commit <paths>` hands the hook a temporary index (GIT_INDEX_FILE), and that index is what gets committed."""
+    env = strip_git_env()
+    index = os.environ.get("GIT_INDEX_FILE")
+    if index:
+        env["GIT_INDEX_FILE"] = str(Path(index).resolve())
+    return env
+
+
+def _git(root: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, env=_git_env(), input=stdin)
+
+
+def _files(base: Path, entries: list[str]) -> set[str]:
+    """The files under ``entries`` (files, or folders ending in /) that exist below ``base``, as repository paths."""
+    found = set()
+    for e in entries:
+        target = base / e
+        if e.endswith("/"):
+            if target.is_dir():
+                found |= {_rel(base, f) for f in target.rglob("*") if f.is_file()}
+        elif target.is_file():
+            found.add(e)
+    return found
+
+
+def _stage_from(root: Path, snap: Path, g: Generator) -> tuple[list[str], str | None]:
+    """Stage the outputs ``g`` rendered in the snapshot: a changed or new file goes into the index as a blob, a file
+    the generator no longer writes leaves it. Returns (the changed paths, an error or None)."""
+    listed = _git(root, "ls-files", "-s", "--", *g.outputs)
+    if listed.returncode:
+        return [], listed.stderr.strip()
+    staged = {}
+    for line in listed.stdout.splitlines():
+        meta, path = line.split("\t", 1)
+        mode, sha, _stage = meta.split()
+        staged[path] = (mode, sha)
+    rendered = _files(snap, g.outputs)
+    new = sorted(rendered - set(staged))
+    if new:   # an ignored file the generator happens to write (a cache) is not an output to commit
+        rendered -= set(_git(root, "check-ignore", "--no-index", "--stdin", stdin="\n".join(new) + "\n").stdout.split())
+    changed = []
+    for path in sorted(rendered):
+        blob = _git(root, "hash-object", "-w", f"--path={path}", "--", str(snap / path))
+        if blob.returncode:
+            return changed, blob.stderr.strip()
+        mode, sha = staged.get(path, ("100644", ""))
+        if sha == blob.stdout.strip():
+            continue
+        r = _git(root, "update-index", "--add", "--cacheinfo", f"{mode},{blob.stdout.strip()},{path}")
+        if r.returncode:
+            return changed, r.stderr.strip()
+        changed.append(path)
+    for path in sorted(set(staged) - rendered):
+        r = _git(root, "update-index", "--force-remove", "--", path)
+        if r.returncode:
+            return changed, r.stderr.strip()
+        changed.append(path)
+    return changed, None
+
+
 def run_staged(root: Path, gens: list[Generator]) -> int:
+    """Regenerate from what is STAGED, never from the working tree (T-1734): the index is checked out into a throwaway
+    snapshot, each triggered generator runs there and its outputs go straight into the index, so an unstaged edit of a
+    source never leaks into a committed output. The working tree's copies are refreshed only for a generator whose
+    sources and outputs have no unstaged edits; otherwise the tree keeps the user's work and the hook says so."""
     diff = _git(root, "diff", "--cached", "--name-only", "--no-renames")
     if diff.returncode:
         print(f"regen: cannot list the staged files: {diff.stderr.strip()}", file=sys.stderr)
         return 1
-    staged = [p.strip() for p in diff.stdout.splitlines() if p.strip()]
-    bad = 0
-    for g, why in triggered(staged, gens):
-        if _run(root, g, g.check).returncode == 0:
-            print(f"regen: {g.name}: up to date ({', '.join(why[:3])}{' ...' if len(why) > 3 else ''} staged)")
-            continue
-        r = _run(root, g, g.write)
-        if r.returncode:
-            print(f"regen: {g.name} FAILED, nothing committed: {(r.stdout + r.stderr).strip()[-1500:]}")
-            bad += 1
-            continue
-        # the outputs the generator rewrote: they now differ from what was staged (a hand edit or a stale rendering)
-        rewritten = [p for p in _git(root, "diff", "--name-only", "--", *g.outputs).stdout.split()]
-        rewritten += [p for p in _git(root, "ls-files", "--others", "--exclude-standard", "--", *g.outputs).stdout.split()]
-        add = _git(root, "add", "-A", "--", *g.outputs)
-        if add.returncode:
-            print(f"regen: {g.name}: git add failed: {add.stderr.strip()}")
-            bad += 1
-            continue
-        print(f"regen: {g.name}: {', '.join(why[:3])}{' ...' if len(why) > 3 else ''} staged -> regenerated and staged "
-              f"{', '.join(rewritten) or '(nothing differed)'}")
-    return 1 if bad else 0
+    hits = triggered([p.strip() for p in diff.stdout.splitlines() if p.strip()], gens)
+    if not hits:
+        return 0
+    snap = Path(tempfile.mkdtemp(prefix="regen-staged-"))
+    try:
+        # core.longpaths: the snapshot sits under %TEMP% on Windows, where a few repository files pass 260 characters
+        out = _git(root, "-c", "core.longpaths=true", "checkout-index", "--all", "--force", f"--prefix={snap.as_posix()}/")
+        if out.returncode:
+            print(f"regen: cannot check out the staged files: {out.stderr.strip()}", file=sys.stderr)
+            return 1
+        bad = 0
+        for g, why in hits:
+            trigger = f"{', '.join(why[:3])}{' ...' if len(why) > 3 else ''} staged"
+            if _run(snap, g, g.check).returncode == 0:
+                print(f"regen: {g.name}: up to date ({trigger})")
+                continue
+            tree_clean = (_git(root, "diff", "--quiet", "--", *g.sources, *g.outputs).returncode == 0
+                          and not _git(root, "ls-files", "--others", "--exclude-standard", "--", *g.outputs).stdout.strip())
+            r = _run(snap, g, g.write)
+            if r.returncode:
+                print(f"regen: {g.name} FAILED, nothing committed: {(r.stdout + r.stderr).strip()[-1500:]}")
+                bad += 1
+                continue
+            changed, error = _stage_from(root, snap, g)
+            if error:
+                print(f"regen: {g.name}: staging the outputs failed: {error}")
+                bad += 1
+                continue
+            note = ""
+            if tree_clean:
+                for path in changed:
+                    src, dst = snap / path, root / path
+                    if src.is_file():
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(src, dst)
+                    elif dst.is_file():
+                        dst.unlink()
+            elif changed:
+                note = (" (unstaged edits to its sources or outputs stay in the working tree, whose copies were left as"
+                        " they are: run  python scripts/regen.py --all  after the commit)")
+            print(f"regen: {g.name}: {trigger} -> regenerated and staged {', '.join(changed) or '(nothing differed)'}{note}")
+        return 1 if bad else 0
+    finally:
+        shutil.rmtree(snap)
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:

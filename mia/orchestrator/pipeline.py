@@ -13,7 +13,7 @@ import market_rates
 
 from orchestrator.breadth import compute_breadth
 from orchestrator import bar_source
-from orchestrator.candles import CandleManager, fetch_zerodha_batch_quotes, fetch_zerodha_candles
+from orchestrator.candles import CandleManager, fetch_zerodha_batch_quotes
 from orchestrator.config import Settings, current_kite_credentials
 from orchestrator.providers import ProviderError
 from orchestrator.direction import determine_direction
@@ -96,12 +96,10 @@ async def refresh_closed(candle_manager: CandleManager, interval: str, history_m
     else:
         start = now - timedelta(minutes=history_minutes)
 
-    async def history(token: int, interval_: str, start_: datetime, end_: datetime):
-        return await fetch_zerodha_candles(client=http_client, instrument_token=token, interval=interval_,
-                                           from_dt=start_, to_dt=end_, strict=True)
-
-    candles = await bar_source.read_candles(_nifty_token(), interval, start, now, history=history,
-                                            engine=bar_source.default_engine(), client=http_client)
+    candles = await bar_source.read_candles(_nifty_token(), interval, start, now,
+                                            history=bar_source.insight_history(http_client),
+                                            engine=bar_source.default_engine(), client=http_client,
+                                            caller="nifty_pipeline")
     candle_manager.update(candles, interval)
     return len(candles)
 
@@ -148,10 +146,7 @@ async def refill_session_gaps(candle_manager: CandleManager, session_open: datet
         result["failed"] = f"refill of {key.isoformat()} failed {failures} time(s), back-off"
         result["retry_in_s"] = round(next_try - clock(), 1)
         return result
-    async def history(token: int, interval_: str, start_: datetime, end_: datetime):
-        return await fetch_zerodha_candles(client=http_client, instrument_token=token, interval=interval_,
-                                           from_dt=start_, to_dt=end_, strict=True)
-
+    history = bar_source.insight_history(http_client)
     try:   # the one bar path with the engine left out: the engine's answer is what left the gap
         # 22 Oct live: a single missing bucket asked Kite for from == to and got nothing (0 of 1); the window must cover
         # the whole last bucket, so it ends where that 5-minute bar ends (the forming bar is filtered out below)

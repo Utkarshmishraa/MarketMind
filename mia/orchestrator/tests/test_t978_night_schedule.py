@@ -129,7 +129,9 @@ def test_an_expired_kite_token_in_a_morning_catch_up_says_so(tmp_path):
     s = night_settings(tmp_path)
     _, outcomes, _ = runner(s, Exec([(77, "exit code 77")]), at(FRI, "07:00")).run()
     assert outcomes[0].status == FAILED and "06:00 IST" in outcomes[0].reason
-    assert outcomes[0].failure_class == "TRANSIENT" and outcomes[0].next_attempt_at   # tried again later, not stopped
+    # T-1746: LOGIN_NEEDED, run again at the next pass before the 08:45 hold (no timer), not stopped
+    assert outcomes[0].failure_class == "LOGIN_NEEDED" and outcomes[0].next_attempt_at is None
+    assert not outcomes[0].stopped and outcomes[0].retry_until == at(FRI, "08:45").isoformat()
 
 def test_the_chain_re_plans_so_the_run_follows_the_fetch_in_one_pass(tmp_path):
     s = night_settings(tmp_path, [night("fetch", "01:30"), night("run", "02:00"), night("certify", "02:00")])

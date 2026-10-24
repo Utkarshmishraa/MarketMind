@@ -28,7 +28,6 @@ ALLOWED = {   # path relative to mia/ -> (count, reason)
     "orchestrator/nifty_context.py": (1, "RULE: notice time for the INDEX frozen window (comment names the schedule source)"),
     "signal_engine/bars.py": (1, "ANCHOR: 09:15 bucket anchor of every schedule era"),
     "signal_engine/scanner.py": (1, "ANCHOR: same anchor as bars.py"),
-    "insight_data/chain.py": (1, "ANCHOR: history fetch range start"),
     "insight_data/options.py": (1, "FALLBACK: expiry instant when the schedule has no row (index options settle at the close)"),
     "batch_scheduler/jobs.py": (2, "DEFAULT: live_window_start_ist setting default"),
     "data_quality/validate.py": (1, "ANCHOR: candle bucket anchor for validation"),

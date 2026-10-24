@@ -56,3 +56,72 @@ def test_the_snapshot_leaves_the_cache_out(tmp_path):
     m = sn.snapshot(tmp_path / "data", tmp_path / "snap")
     assert [e["path"] for e in m["files"]] == ["insight-data-state/snapshots.db"]
     assert m["excluded_files"] == sorted(sn.SKIPPED_FILES)
+
+
+# ---- T-1558 follow-up (24 Oct): the two volume copies left the cache in -----------------------------------------------
+# Root cause: the after-close copy runs the snapshot on ONE volume mounted at /src, so a file's path was
+# "history_days.sqlite3", never the registry's "insight-data-state/history_days.sqlite3", and the cache was copied every
+# day; the hourly safety copy (deploy/docker/volume_copy.py) backed up every SQLite file, the cache included (up to 256 MB
+# per in-session hour). Both now read the one list (snapshot.SKIPPED_FILES).
+import sqlite3   # noqa: E402
+import sys   # noqa: E402
+from datetime import datetime, timezone   # noqa: E402
+
+VC = _load("t1558_volume_copy", ROOT / "deploy" / "docker" / "volume_copy.py")
+CACHE = "insight-data-state/history_days.sqlite3"
+
+
+def _db(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (x)")
+    conn.execute("INSERT INTO t VALUES (1)")
+    conn.commit()
+    conn.close()
+
+
+def test_the_after_close_copy_of_one_volume_leaves_the_cache_out(tmp_path):
+    assert CACHE in sn.SKIPPED_FILES
+    vol = tmp_path / "src"
+    _db(vol / "history_days.sqlite3")
+    _db(vol / "snapshots.db")
+    m = sn.snapshot(vol, tmp_path / "snap", volume="insight-data-state")
+    assert [e["path"] for e in m["files"]] == ["snapshots.db"]
+    other = sn.snapshot(vol, tmp_path / "snap2", volume="replay-data")   # the same name on another volume is data
+    assert sorted(e["path"] for e in other["files"]) == ["history_days.sqlite3", "snapshots.db"]
+
+
+def test_the_snapshot_cli_takes_the_volume(tmp_path):
+    vol = tmp_path / "src"
+    _db(vol / "history_days.sqlite3")
+    _db(vol / "snapshots.db")
+    assert sn.main(["snapshot", "--source", str(vol), "--volume", "insight-data-state", "--dest", str(tmp_path / "o")]) == 0
+    files = [e["path"] for e in json.loads((tmp_path / "o" / "manifest.json").read_text(encoding="utf-8"))["files"]]
+    assert files == ["snapshots.db"]
+
+
+def test_volume_copy_passes_the_volume_to_every_after_close_snapshot():
+    ps = (ROOT / "deploy" / "docker" / "Volume-Copy.ps1").read_text(encoding="utf-8-sig")
+    calls = [line for line in ps.splitlines() if "@args1 snapshot " in line]
+    assert calls and all("--source /src --volume $v.Key " in line for line in calls), calls
+
+
+def test_the_hourly_safety_copy_leaves_the_cache_out(tmp_path):
+    root = tmp_path / "v"
+    _db(root / "insight-data-state" / "history_days.sqlite3")
+    _db(root / "insight-data-state" / "snapshots.db")
+    _db(root / "replay-data" / "history_days.sqlite3")
+    now = datetime(2026, 10, 22, 6, 0, tzinfo=timezone.utc)
+    code, report = VC.safety(root, tmp_path / "safety", since=0, now=now, skip_files=frozenset(sn.SKIPPED_FILES))
+    assert code == 0 and report["ok"], report
+    out = tmp_path / "safety" / "20261022-1130"
+    assert not (out / CACHE).exists() and (out / "insight-data-state" / "snapshots.db").is_file()
+    assert (out / "replay-data" / "history_days.sqlite3").is_file()
+    assert report["skipped_caches"] == sorted(sn.SKIPPED_FILES)
+
+
+def test_the_safety_cli_reads_the_one_list(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "mia"))
+    monkeypatch.delitem(sys.modules, "data_backup.snapshot", raising=False)
+    assert VC.cache_skips() == frozenset(sn.SKIPPED_FILES)
+    assert "skip_files=cache_skips()" in (ROOT / "deploy" / "docker" / "volume_copy.py").read_text(encoding="utf-8")

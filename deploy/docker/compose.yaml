@@ -294,6 +294,9 @@ services:
       # T-1420: 16 worker threads each kept their own glibc arena, so memory a read freed was never given back; 2 arenas
       # measured 180 -> 155 MiB resident offline
       MALLOC_ARENA_MAX: "2"
+      # T-1176: the live service has read engine bars first since 21 Oct; keep that behaviour (history-only would add
+      # Kite history calls). Set 'measure' for one session to compare, the code default is kite_history.
+      ORCHESTRATOR_UNDERLYING_BARS: engine
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
       AI_BASE_URL: http://server:8000
       SERVER_INTERNAL_URL: http://server:8000
