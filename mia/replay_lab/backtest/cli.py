@@ -14,8 +14,12 @@ itself cleanly, resumable, instead of being killed): the multi-night T-225 backf
 that label the evening's session, which run before it.
 `run --gate` also writes the T-225 regime-matched cell cache (gate.sqlite3); it does not gate anything (Batch 2).
 
-Exit codes: 0 done (a fetch stopped by the blackout / runtime cap is resumable and still 0), 1 error,
-2 Kite session expired (fetch) or no data root.
+`fetch --session YYYY-MM-DD` (the nightly batch passes its session) records that session as missed when the run stops
+for a dead Kite login or a down market-data (T-1739), in <data root>/backtest/fetch_progress.json "missed".
+
+Exit codes: 0 done (a fetch stopped by the blackout / runtime cap is resumable and still 0), 1 error (also: market-data
+not reachable or not serving history, the run stopped at once; its last stderr line names the error), 2 no data root,
+77 Kite login not valid (the first login answer stops the run: replay_lab.kite_session.EXIT_KITE_SESSION).
 """
 from __future__ import annotations
 
@@ -192,13 +196,21 @@ def compute_line(summary: dict) -> str:
 
 
 def _report_fetch(summary: dict, config: dict, args) -> int:
-    """Exit code and batch result for one fetch run: SESSION_EXPIRED is the single clear exit-77 reason; a run that
-    stopped at its budget is a normal resumable night (exit 0); a run inside the blackout deferred itself."""
+    """Exit code and batch result for one fetch run: SESSION_EXPIRED is the single clear exit-77 reason; SOURCE_DOWN
+    (T-1739: market-data not reachable / not serving history) is a failed night, exit 1, its error as the last stderr
+    line (the batch runner reads a connection error naming market-data as DEPENDENCY_DOWN and tries again while the
+    night window lasts); a run that stopped at its budget is a normal resumable night (exit 0); a run inside the
+    blackout deferred itself."""
     from batch_scheduler.result import report
     if summary.get("status") == "SESSION_EXPIRED":
         from replay_lab.kite_session import EXIT_KITE_SESSION
         print(summary.get("detail"), file=sys.stderr, flush=True)
         return EXIT_KITE_SESSION
+    if summary.get("status") == "SOURCE_DOWN":
+        print(f"backtest fetch stopped after {summary.get('requests', 0)} request(s); session "
+              f"{summary.get('session') or 'not given'} recorded as missed", file=sys.stderr, flush=True)
+        print(summary.get("detail"), file=sys.stderr, flush=True)
+        return 1
     if summary.get("status") == "BLACKOUT":
         report(0, 0, None, detail=summary.get("detail") or "inside the Kite blackout", deferred=True)
         print(summary.get("detail"), flush=True)
@@ -247,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--plan", action="store_true", help="print the fetch plan (requests, time, disk); no request")
     f.add_argument("--budget-minutes", type=float, default=None,
                    help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")
+    f.add_argument("--session", help="the batch session (YYYY-MM-DD) to record as missed when the run stops early")
     r = sub.add_parser("run", help="replay the idea families and write trades + statistics")
     r.add_argument("--symbols", nargs="*")
     r.add_argument("--intervals", nargs="*", choices=["5minute", "minute"])
@@ -283,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
             config = {**config, "fetch": {**(config.get("fetch") or {}), "max_runtime_minutes": args.budget_minutes}}
         telemetry = configure("BACKTEST")
         try:
-            summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only))
+            summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only, session=args.session))
         finally:
             telemetry.close()
         print(json.dumps(summary, indent=1))
@@ -301,6 +314,10 @@ def main(argv: list[str] | None = None) -> int:
             print("a backtest run is already in progress: not starting a second one (it writes the same cache)")
             return 0
         started = clock.monotonic()
+        # T-1738: which session each data layer holds, read BEFORE the replay (the data this run uses); written for
+        # the gate run below so the Backtest page states the data dates, never the run's finish time
+        from replay_lab.backtest import coverage
+        data_coverage = coverage.build(root, config)
         regime_rows: list[dict] = []
         not_evaluated: list[dict] = []
         data = config.get("data") or {}
@@ -324,7 +341,8 @@ def main(argv: list[str] | None = None) -> int:
                 "lots": (config.get("engine") or {}).get("lots", 1), "symbols": args.symbols or "ALL",
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
                 # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
-                "not_evaluated": engine.not_evaluated_summary(not_evaluated)}
+                "not_evaluated": engine.not_evaluated_summary(not_evaluated),
+                "data_coverage": data_coverage}
         result = stats.build(trades, config, meta)
         stats.write(result, root / data.get("stats_file", "backtest/stats.json"))
         print(report(result))
@@ -340,6 +358,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if args.gate:
             print(write_gate_cache(trades, regime_rows, config, root, args.as_of))
+            coverage.write(data_coverage, coverage.path(root, config))
+            print(f"data coverage: as of {data_coverage['as_of_session']}, newest session "
+                  f"{data_coverage['newest_session']}", flush=True)
         return 0
 
     if args.command == "report":

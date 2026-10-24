@@ -12,6 +12,14 @@ Desk and the Operations page treat old results as current:
 - state CURRENT (covered_through >= expected_session), STALE (older, with the plain sentence "Backtest results are
   from <date>; last night's run did not finish") or UNAVAILABLE (no gate cache / unreadable: never shown as current).
 
+T-1738 (audit 24 Oct, docs/designs/backtest-data-freshness.md P1): the run date alone said "current through Fri 23 Oct"
+while the index 5-minute bars and the option ladder stopped at Thu 22 Oct. The gate run now leaves a record of which
+session each data layer holds (replay_lab.backtest.coverage, ``data_coverage``). ``covered_through`` is then the
+older of the run rule and the newest session the data holds, and a run whose layers do not all hold that session (or
+whose newest session is short) is PARTIAL (stale) with one plain line, e.g. "Fri 23 Oct for stock daily bars; index
+5-minute bars and option prices only to Thu 22 Oct". A run without the record keeps the run rule, saying so. Gates
+warn, the owner decides: no verdict changes here.
+
 Read-only: it opens the gate cache read-only and the scheduler state file; it never runs a job or changes a verdict.
 """
 from __future__ import annotations
@@ -21,7 +29,7 @@ import time as clock
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
-CURRENT, STALE, UNAVAILABLE, NOT_SCHEDULED = "CURRENT", "STALE", "UNAVAILABLE", "NOT_SCHEDULED"
+CURRENT, STALE, UNAVAILABLE, NOT_SCHEDULED, PARTIAL = "CURRENT", "STALE", "UNAVAILABLE", "NOT_SCHEDULED", "PARTIAL"
 RUN_JOB = "backtest_run"
 NIGHT_JOBS = ("backtest_fetch", "backtest_run", "backtest_certify")
 _CACHE_SECONDS = 60
@@ -29,8 +37,8 @@ _cache: dict = {"at": 0.0, "value": None}
 _lock = threading.Lock()
 
 
-def day_text(day: date) -> str:
-    return f"{day:%a} {day.day} {day:%b %Y}"
+def day_text(day: date, year: bool = True) -> str:
+    return f"{day:%a} {day.day} {day:%b %Y}" if year else f"{day:%a} {day.day} {day:%b}"
 
 
 def expected_session(settings, now: datetime, is_trading_day: Callable[[date], bool]) -> date | None:
@@ -47,6 +55,59 @@ def expected_session(settings, now: datetime, is_trading_day: Callable[[date], b
                 return day
         day -= timedelta(days=1)
     return None
+
+
+def _join(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _short_day(iso: str) -> str:
+    return day_text(date.fromisoformat(iso), year=False)
+
+
+def data_line(record: dict | None) -> tuple[str | None, list[dict]]:
+    """(plain line, the layers that are behind or short) from a gate run's data coverage record; (None, []) when every
+    layer holds the newest session in full."""
+    layers = (record or {}).get("layers") or {}
+    newest = (record or {}).get("newest_session")
+    if not newest:
+        return None, []
+    held: dict[str, list[str]] = {}
+    lagging, short = [], []
+    for name, layer in layers.items():
+        as_of = layer.get("as_of_session")
+        if not as_of:
+            continue
+        held.setdefault(as_of, []).append(layer.get("label") or name)
+        partial = [r for r in (layer.get("partial") or {}).get("series") or [] if r.get("session") == newest]
+        if as_of < newest or partial:
+            lagging.append({"layer": name, "label": layer.get("label") or name, "as_of_session": as_of,
+                            "short_session": newest if partial else None, "short_series": partial})
+        if partial:
+            first = partial[0]
+            more = f" and {len(partial) - 1} more" if len(partial) > 1 else ""
+            short.append(f"{layer.get('label') or name} of {_short_day(newest)} are short ({first['symbol']} "
+                         f"{first['bars']} of {first['expected']} bars{more})")
+    if not lagging:
+        return None, []
+    parts = []
+    if held.get(newest):
+        parts.append(f"{_short_day(newest)} for {_join(held[newest])}")
+    for day in sorted((d for d in held if d < newest), reverse=True):
+        parts.append(f"{_join(held[day])} only to {_short_day(day)}")
+    return "; ".join(parts + short), lagging
+
+
+def coverage_for(run: dict | None, record: dict | None) -> dict | None:
+    """The coverage record if it was written by ``run`` (written after that gate run started), else None."""
+    if not run or not record or not record.get("written_at") or not run.get("started_at"):
+        return None
+    try:
+        written = datetime.fromisoformat(str(record["written_at"]).replace("Z", "+00:00"))
+        started = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return record if written >= started else None
 
 
 def _night_detail(state: dict, session: date | None) -> str | None:
@@ -66,15 +127,33 @@ def _night_detail(state: dict, session: date | None) -> str | None:
 
 
 def assess(*, now: datetime, expected: date | None, latest_complete: dict | None, latest_any: dict | None,
-           state: dict | None = None, cache_error: str | None = None) -> dict:
-    """Pure verdict from the gate cache's newest runs and the scheduler state."""
+           state: dict | None = None, cache_error: str | None = None, coverage: dict | None = None) -> dict:
+    """Pure verdict from the gate cache's newest runs, the data coverage record of the newest complete run (T-1738)
+    and the scheduler state."""
     from orchestrator.ideas.backtest_gate import covered_through
     covered = covered_through(latest_complete) if latest_complete else None
+    record = coverage_for(latest_complete, coverage)
+    data_newest = (record or {}).get("newest_session")
+    run_covered = covered
+    if covered and data_newest and data_newest < covered:
+        covered = data_newest            # the run cannot cover a session its data does not hold
+    line, lagging = data_line(record)
     detail = _night_detail(state or {}, expected)
     base = {"observed_at": now.isoformat(), "expected_session": expected.isoformat() if expected else None,
-            "covered_through": covered, "run_finished_at": (latest_complete or {}).get("finished_at"),
+            "covered_through": covered, "run_covered_through": run_covered,
+            "run_finished_at": (latest_complete or {}).get("finished_at"),
             "run_id": (latest_complete or {}).get("run_id"), "night_jobs": detail,
-            "source": "gate cache (backtest_run --gate) + batch scheduler state"}
+            "data_coverage": ({"newest_session": data_newest, "as_of_session": record.get("as_of_session"),
+                               "line": line, "behind": lagging,
+                               "layers": {k: {"label": v.get("label"), "as_of_session": v.get("as_of_session"),
+                                              "newest_session": v.get("newest_session"),
+                                              "behind": (v.get("behind") or {}).get("count"),
+                                              "partial": (v.get("partial") or {}).get("count"),
+                                              "sources": {n: src.get("newest_session")
+                                                          for n, src in (v.get("sources") or {}).items()}}
+                                          for k, v in (record.get("layers") or {}).items()}}
+                              if record else None),
+            "source": "gate cache (backtest_run --gate) + data coverage record + batch scheduler state"}
     if latest_any and latest_any.get("status") == "RUNNING":
         base["running_since"] = latest_any.get("started_at")
     if cache_error or not covered:
@@ -82,10 +161,21 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
         return {**base, "state": UNAVAILABLE, "stale": True,
                 "message": f"Backtest results unavailable: {why}. Backtest evidence on ideas is not current."}
     if expected is None or covered >= expected.isoformat():
+        if line:
+            message = f"Backtest results are partial: {line}."
+            if detail:
+                message += f" Night jobs: {detail}."
+            return {**base, "state": PARTIAL, "stale": True, "message": message}
+        unrecorded = "" if record else " Which session each data layer holds was not recorded by this run."
+        through = day_text(date.fromisoformat(covered))
         return {**base, "state": CURRENT, "stale": False,
-                "message": f"Backtest results are current (through {day_text(date.fromisoformat(covered))})."}
-    message = (f"Backtest results are from {day_text(date.fromisoformat(covered))}; last night's run did not finish "
-               f"(expected results through {day_text(expected)}).")
+                "message": f"Backtest results are current (through {through}).{unrecorded}"}
+    if run_covered and expected and run_covered >= expected.isoformat():
+        message = (f"Backtest results hold data only to {day_text(date.fromisoformat(covered))}: the data for "
+                   f"{day_text(expected)} did not reach the backtest" + (f" ({line})." if line else "."))
+    else:
+        message = (f"Backtest results are from {day_text(date.fromisoformat(covered))}; last night's run did not finish "
+                   f"(expected results through {day_text(expected)}).")
     if base.get("running_since"):
         message += " A backtest run is in progress now."
     if detail:
@@ -107,7 +197,7 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
         is_trading_day = ExchangeCalendar(settings.calendar_file).is_trading_day
     if state is None:
         state = StateStore(settings.state_file).load(quarantine=False)
-    latest_complete = latest_any = None
+    latest_complete = latest_any = coverage = None
     cache_error = None
     try:
         from replay_lab.backtest import data_root, gate_store, load_config
@@ -119,10 +209,12 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
         else:
             reader = gate_store.GateStore(path, read_only=True)
             latest_complete, latest_any = reader.latest_run("COMPLETE"), reader.latest_run(None)
+            from replay_lab.backtest import coverage as data_coverage
+            coverage = data_coverage.read(data_coverage.path(root, config))
     except Exception as exc:  # noqa: BLE001 - unreadable cache: UNAVAILABLE with the reason, never "current"
         cache_error = f"gate cache unreadable ({type(exc).__name__})"
     return assess(now=now, expected=expected_session(settings, now, is_trading_day), latest_complete=latest_complete,
-                  latest_any=latest_any, state=state, cache_error=cache_error)
+                  latest_any=latest_any, state=state, cache_error=cache_error, coverage=coverage)
 
 
 def version_status() -> dict:

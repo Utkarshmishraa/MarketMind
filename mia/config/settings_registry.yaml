@@ -3635,6 +3635,8 @@ settings:
     - fetch
     - --budget-minutes
     - '75'
+    - --session
+    - '{session}'
     schedule:
       at_ist: '01:30'
       for: previous_session
