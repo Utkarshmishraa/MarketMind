@@ -439,10 +439,10 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 |---|---|---|
 | `PERSONAL_TRADES_ENABLED` [true] | Tracker | Turns the poller on or off |
 | `PERSONAL_TRADES_POLL_SECONDS` [3] | Tracker | Poll interval |
-| `SERVER_API_BASE_URL` [http://127.0.0.1:8000] | Tracker | Server base URL (local only) |
-| `ORCHESTRATOR_API_BASE_URL` [http://127.0.0.1:8001] | Tracker | Orchestrator base URL (local only) |
+| `SERVER_API_BASE_URL` [code default http://127.0.0.1:8000; Docker `http://server:8000`] | Tracker | Server base URL (service name inside the stack) |
+| `ORCHESTRATOR_API_BASE_URL` [code default http://127.0.0.1:8001; Docker `http://decisions:8001`] | Tracker | Orchestrator base URL (service name inside the stack) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
-| `SIGNAL_ENGINE_URL` [http://127.0.0.1:8005] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
+| `SIGNAL_ENGINE_URL` [code default http://127.0.0.1:8005; Docker `http://live-signals:8005`] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
 | `PERSONAL_BUDGET_REFRESH_SECONDS` [60] | Tracker | How often 1R and the daily budget setting are re-read from the Orchestrator risk budget |
 | `PERSONAL_QUOTE_MAX_AGE_SECONDS` [180] | Tracker | No price alert from a quote older than this (or off-session) |
 | `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the DAILY_BUDGET_LOW and DAILY_BUDGET_USED information alerts (name kept) |

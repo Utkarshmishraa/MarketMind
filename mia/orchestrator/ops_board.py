@@ -1,6 +1,7 @@
 """T-1216: ``GET /api/operations/board``, the AI admin board's one read model (decisions owns operations telemetry).
 
-One cached (``OPS_BOARD_CACHE_SECONDS``, default 10 s), single-flight aggregation of what the Orchestrator already
+One cached (``OPS_BOARD_CACHE_SECONDS``, default 10 s; an older board is served while one background compute replaces
+it, T-1678), single-flight aggregation of what the Orchestrator already
 holds: the platform-health model (``/api/system/status``), the Operations collector's last-hour summary
 (``/api/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
 24 h sparkline through ``market_observability.ops_minutes.minute_stats``). Functions are called directly, never over
@@ -495,8 +496,16 @@ class _Timed:
 
     async def _refresh_now(self) -> None:
         async with self._lock:
-            value = await self.fn()
+            try:
+                value = await self.fn()
+            except Exception as exc:  # noqa: BLE001 - the held value stays (its age says how old); the next read retries
+                _log.warning("ops_board_refresh_failed error=%s", type(exc).__name__)
+                return
             self._cached = (self._monotonic(), value)
+
+    @property
+    def refreshing(self) -> bool:
+        return self._refresh is not None and not self._refresh.done()
 
     async def get(self) -> dict:
         if self._cached and self._monotonic() - self._cached[0] < self.ttl:
@@ -535,26 +544,19 @@ class OpsBoard:
         self.aiad_cfg, self.server_base, self.http_get = aiad_cfg, server_base, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
-        self._lock = asyncio.Lock()
-        self._cached: tuple[float, dict] | None = None
         self._history: tuple[float, dict] | None = None
         self.computations = 0
+        # T-1678 (live 24 Oct: board 0.36-2 s; the System page polls every 15 s, past the 10 s cache, so every poll
+        # waited for a full recompute): the board is a _Timed read like the AI sections. Only the very first read
+        # waits; after it an expired board is served at once (refreshing: true, cache_age_seconds says how old) while
+        # ONE background compute replaces it.
+        self.board = _Timed(self._compute, self.ttl, monotonic)
         self.ai = _Timed(self._read_ai, AI_CACHE_SECONDS, monotonic)
         self.helped = _Timed(self._read_helped, AI_CACHE_SECONDS, monotonic)
 
     async def get(self) -> dict[str, Any]:
-        cached = self._cached
-        if cached and self._monotonic() - cached[0] < self.ttl:
-            return self._serve(cached, refreshing=False)
-        if self._lock.locked() and cached:
-            return self._serve(cached, refreshing=True)       # never queue behind a slow refresh
-        async with self._lock:
-            cached = self._cached
-            if cached and self._monotonic() - cached[0] < self.ttl:
-                return self._serve(cached, refreshing=False)
-            board = await self._compute()
-            self._cached = (self._monotonic(), board)
-            return self._serve(self._cached, refreshing=False)
+        await self.board.get()
+        return self._serve(self.board._cached, refreshing=self.board.refreshing)
 
     def _serve(self, cached: tuple[float, dict], *, refreshing: bool) -> dict[str, Any]:
         mark, board = cached

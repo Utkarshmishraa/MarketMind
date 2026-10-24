@@ -34,7 +34,7 @@ describe('dayDiscipline (pure)', () => {
   it('unknown figures are UNAVAILABLE with the reason', () => {
     const d = dayDiscipline({ entries_today: 4, give_back_reason: 'a closed leg has no fills (realised unknown)',
       entries_advisory: { limit: 10, reached: false, text: null } });
-    expect(d.giveBack).toMatchObject({ state: 'unavailable', text: 'UNAVAILABLE', sub: 'a closed leg has no fills (realised unknown)' });
+    expect(d.giveBack).toMatchObject({ state: 'unavailable', text: 'Not available', sub: 'a closed leg has no fills (realised unknown)' });
     expect(d.entries.value).toBe(4);
     expect(dayDiscipline(null).giveBack.state).toBe('unavailable');
   });

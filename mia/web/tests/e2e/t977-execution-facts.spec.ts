@@ -108,6 +108,6 @@ test('T-977 a trade without order records says why instead of inventing facts', 
   const bare = {...LEG, execution: {status: 'UNAVAILABLE', reason: 'no order record for this leg\'s fills', entries: [], exits: [], lesson: null}};
   await open(page, {items: [bare], totals: null, execution_summary: {...SUMMARY, text: 'No exit in this period has an order record yet.'}});
   await openReview(page);
-  await expect(page.getByTestId('execution-unavailable')).toHaveText('Execution facts: UNAVAILABLE (no order record for this leg\'s fills).', {timeout: 30_000});
+  await expect(page.getByTestId('execution-unavailable')).toHaveText('Execution facts: not available (no order record for this leg\'s fills).', {timeout: 30_000});
   await expect(page.getByTestId('execution-lesson')).toHaveCount(0);
 });

@@ -175,6 +175,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
+                # T-1716: quote reads, the shared batches that met them, their Kite calls, names that joined a call
+                "kite_quote_batches": dict(getattr(data.kite, "quote_batches", {}) or {}),
                 # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
                 "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending

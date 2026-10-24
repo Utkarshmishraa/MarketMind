@@ -339,8 +339,26 @@ def test_desk_checks_are_reported_with_one_id_and_clear_when_the_condition_clear
         service.report_derived_in(conn, stale, T0 + timedelta(seconds=30))
         (row,) = [r for r in _alerts(store, conn) if r["kind"] == "QUOTE_STALE"]
         assert row["alert_id"] == preview[0]["alert_id"] and row["data_age_s"] == 200.0 and row["fire_no"] == 1
-        service.report_derived_in(conn, [], T0 + timedelta(seconds=60))
+        fresh = [{"position_id": "P-SIM-9", "quote_stale": False, "quote_age_seconds": 2, "tradingsymbol": "X"}]
+        service.report_derived_in(conn, fresh, T0 + timedelta(seconds=60))
         assert service.get(conn, row["alert_id"])["resolve_reason"] == "CONDITION_CLEARED"
+
+
+def test_t1471_a_check_whose_position_closed_resolves_position_closed_and_unread_positions_clear_nothing(store):
+    """T-1471: old code logged CONDITION_CLEARED for every open Desk check that did not hold, also when its position
+    had closed (absent from the Tracker's list) and when the positions could not be read at all."""
+    stale = [{"position_id": "P-SIM-7", "quote_stale": True, "quote_age_seconds": 200, "tradingsymbol": "X"},
+             {"position_id": "P-SIM-8", "quote_stale": True, "quote_age_seconds": 200, "tradingsymbol": "Y"}]
+    with store.connect() as conn:
+        service.report_derived_in(conn, stale, T0)
+        ids = {r["position_id"]: r["alert_id"] for r in _alerts(store, conn) if r["kind"] == "QUOTE_STALE"}
+        assert set(ids) == {"P-SIM-7", "P-SIM-8"}
+        # positions unreadable (None): the condition is unknown, nothing is resolved
+        assert service.report_derived_in(conn, None, T0 + timedelta(seconds=30)) == {}
+        assert all(service.get(conn, a)["state"] == "FIRING" for a in ids.values())
+        # P-SIM-7 closed (gone from the list), P-SIM-8 closing: both end POSITION_CLOSED
+        service.report_derived_in(conn, [{**stale[1], "closing": True}], T0 + timedelta(seconds=60))
+        assert [service.get(conn, ids[p])["resolve_reason"] for p in ("P-SIM-7", "P-SIM-8")] == ["POSITION_CLOSED"] * 2
 
 
 def test_server_approach_rules_match_the_desk(store):

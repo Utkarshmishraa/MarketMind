@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import inspect
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -17,6 +17,9 @@ CFG = mc.load_config()
 IN_SESSION = datetime(2026, 10, 6, 5, 0, tzinfo=timezone.utc)      # Tue 10:30 IST
 AFTER_CLOSE = datetime(2026, 10, 6, 14, 30, tzinfo=timezone.utc)   # Tue 20:00 IST
 BEFORE_OPEN = datetime(2026, 10, 6, 3, 0, tzinfo=timezone.utc)     # Tue 08:30 IST
+WARM_START = datetime(2026, 10, 6, 3, 10, tzinfo=timezone.utc)     # Tue 08:40 IST (09:15 open - warm_lead_minutes 35)
+JUST_BEFORE_WARM = datetime(2026, 10, 6, 3, 9, 59, tzinfo=timezone.utc)   # Tue 08:39:59 IST
+HOLIDAY_0845 = datetime(2026, 10, 2, 3, 15, tzinfo=timezone.utc)   # Fri 2 Oct 2026 (Gandhi Jayanti) 08:45 IST
 WEEKEND = datetime(2026, 10, 10, 5, 0, tzinfo=timezone.utc)        # Sat 10:30 IST
 
 
@@ -52,7 +55,7 @@ def test_market_context_warm_session_rule_from_market_schedule():
     sched = market_schedule.load()
     assert sched.is_trading_day(IN_SESSION.date()) is True, "fixture day must be a verified trading day"
     assert mc.in_session(IN_SESSION, sched) is True
-    for closed in (AFTER_CLOSE, BEFORE_OPEN, WEEKEND):
+    for closed in (AFTER_CLOSE, BEFORE_OPEN, WEEKEND, WARM_START):
         assert mc.in_session(closed, sched) is False, closed
     assert mc.warm_symbols() == ("NIFTY", "BANKNIFTY")
 
@@ -161,3 +164,34 @@ def test_readers_queued_behind_a_failed_refresh_share_its_answer_not_one_fetch_e
     assert first["available"] is True
     assert len(analytics_reads(seen)) == 2                   # the first fetch + ONE failed refresh (old code: 1 + 3)
     assert all(a["available"] is True and a["cached"] is True and a["refresh_failed"] for a in answers)
+
+
+def test_t1717_warm_up_starts_before_the_open_on_trading_days_only():
+    """T-1717 (24 Oct: the cold start 08:45-09:15 cost 2.6-3.5 s every day). Old code: the first pass waited for the
+    09:15 trading window, so every Desk open between 08:45 and 09:15 hit a cold Insight. Now the warm-up starts
+    warm_lead_minutes (settings registry, 35) before the window the session schedule gives: 08:40 IST."""
+    sched = market_schedule.load()
+    assert CFG["warm_lead_minutes"] == 35
+    window = sched.trading_window(WARM_START.date())
+    lead = CFG["warm_lead_minutes"]
+    assert sched.at(WARM_START.date(), window[0]) - WARM_START == timedelta(minutes=lead)
+    assert mc.in_session(WARM_START, sched, lead) is True
+    assert mc.in_session(JUST_BEFORE_WARM, sched, lead) is False
+    assert mc.in_session(AFTER_CLOSE, sched, lead) is False
+    assert sched.is_trading_day(HOLIDAY_0845.date()) is False, "fixture day must be an exchange holiday"
+    assert mc.in_session(HOLIDAY_0845, sched, lead) is False
+    assert mc.in_session(WEEKEND.replace(hour=3, minute=15), sched, lead) is False
+
+    seen: list[str] = []
+    svc = service(seen)
+
+    async def scenario():
+        assert await mc.warm_once(svc, now=JUST_BEFORE_WARM) == []
+        assert await mc.warm_once(svc, now=HOLIDAY_0845) == []
+        assert seen == [], "no Insight (hence no Kite) call before 08:40 or on a holiday"
+        assert await mc.warm_once(svc, now=WARM_START) == ["NIFTY", "BANKNIFTY"]
+        before = len(seen)
+        nifty = await svc.get("NIFTY")       # the first Desk open at 08:45 is served from the warm cache
+        assert nifty["available"] and len(seen) == before
+
+    asyncio.run(scenario())

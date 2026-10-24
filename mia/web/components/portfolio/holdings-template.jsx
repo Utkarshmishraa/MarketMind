@@ -34,7 +34,7 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, cash, cashAt, ca
   const k = kite || {valued: [], allocation: []};
   return [
     {id: 'value', label: 'Holdings value', ...base, loading, value: rupees(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
-      change: kite ? 'last price' : '', help: 'What your Kite holdings are worth at the last price (quantity x last price).', source: 'GET /api/zerodha/holdings rows: sum(quantity x ltp)',
+      change: kite ? 'last price' : '', help: 'What your Kite holdings are worth at the last price (quantity x last price).', source: 'Kite holdings: sum of quantity x last price',
       detail: k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null},
     {id: 'pnl', label: 'Total P&L', ...base, loading, value: rupees(k.pnl, {sign: true}), reason: why || (k.pnl === null && kite ? 'Kite sent no P&L for these holdings' : undefined),
       change: pct(k.pnlPct), changeValue: k.pnl ?? undefined, changeKind: 'money', numeric: k.pnl, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
@@ -48,11 +48,11 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, cash, cashAt, ca
       help: 'How many holdings Kite reports.', source: 'Kite holdings rows', detail: broker ? <p>{broker.title}: {broker.detail}</p> : null},
     {id: 'cash', label: 'Cash', asOf: cashAt || null, staleAfterS: 900, closed, loading: !cashReason && cash === undefined,
       value: showRupees === false ? null : isNum(cash) ? kpiMoney(cash) : null, reason: showRupees === false ? HIDDEN : cashReason || undefined, change: 'Kite',
-      help: 'Cash in your Kite account now (read-only margins).', source: 'GET /api/orchestrator/risk-day account.live_cash'},
+      help: 'Cash in your Kite account now (read-only margins).', source: 'Orchestrator day risk: Kite cash'},
     {id: 'imported', label: 'Imported list', asOf: null, loading: importedState === 'loading', value: importedState === 'error' ? null : String(imported),
       reason: importedState === 'error' ? 'the imported holdings could not be loaded' : undefined, unit: imported === 1 ? 'stock' : 'stocks',
       change: imported ? (showRupees === false || !isNum(importedPnl) ? '' : kpiMoney(importedPnl, {sign: true})) : 'none',
-      help: 'Holdings you uploaded or added yourself (separate from Kite).', source: 'GET /api/zerodha/holdings/manual rows'},
+      help: 'Holdings you uploaded or added yourself (separate from Kite).', source: 'Holdings you uploaded or added'},
   ];
 }
 
@@ -60,7 +60,7 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, cash, cashAt, ca
 export function holdingCards(kite, {showRupees, kiteAt}) {
   const rows = [...(kite?.valued || [])].sort((a, b) => (b.marketValue ?? -1) - (a.marketValue ?? -1));
   return rows.slice(0, MAX_HOLDING_CARDS).map((r, i) => {
-    const name = r.symbol || r.tradingsymbol || 'UNKNOWN';
+    const name = r.symbol || r.tradingsymbol || 'Symbol not known';
     return {id: `h-${name}-${i}`, title: name, asOf: kiteAt || undefined, staleAfterS: 300,
       body: <div data-testid="kite-holding-tile">
         <p className="ui-kpi-value ui-tone" data-tone={r.pnlDirection === 'up' ? 'ok' : r.pnlDirection === 'down' ? 'crit' : 'info'}>{showRupees ? (r.pnl == null ? '—' : fmtRupees(r.pnl)) : r.dayChangeText}</p>

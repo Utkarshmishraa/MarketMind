@@ -44,22 +44,14 @@ def side_charges(price: float, quantity: float, costs: dict | None, side: str, e
     return option_charges.one_order(price, quantity, costs, side, exchange, symbol)
 
 
-def fallback_slippage(price: float, quantity: float, costs: dict | None, spread: float | None = None) -> float | None:
-    """Exit slippage for one side: half the live spread when quoted, else costs.yaml's labelled fallback percent
-    (UNCALIBRATED), never less than one tick. None when the costs block is missing."""
-    slip = (costs or {}).get("slippage") if isinstance((costs or {}).get("slippage"), dict) else None
-    if slip is None or _num(price) is None or _num(quantity) is None:
+def fallback_slippage(price: float, quantity: float, costs: dict | None, spread: float | None = None,
+                      tick: float | None = None) -> float | None:
+    """Exit slippage for one side (option_charges.slippage_per_unit, T-1614: never less than one tick of the contract,
+    ``tick`` = its own tick_size when known). None when the costs block is missing."""
+    if _num(quantity) is None:
         return None
-    tick, pct = _num(slip.get("min_rupees_per_unit_per_side")), _num(slip.get("fallback_pct_of_premium_per_side"))
-    if tick is None:
-        return None
-    if _num(spread) is not None and spread >= 0 and slip.get("use_half_spread_when_quoted", True):
-        per_unit = max(spread / 2.0, tick)
-    elif pct is not None:
-        per_unit = max(price * pct / 100.0, tick)
-    else:
-        return None
-    return round(per_unit * quantity, 2)
+    per_unit = option_charges.slippage_per_unit(price, spread, costs, tick)
+    return None if per_unit is None else round(per_unit * quantity, 2)
 
 
 def leg_at_stop(leg: dict, costs: dict | None) -> dict:

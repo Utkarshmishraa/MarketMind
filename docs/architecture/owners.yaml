@@ -532,6 +532,9 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/tools/stop_slippage_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/target_exit_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/user_conditions_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/studies/idea_rules_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/studies/live_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/studies/opening_window_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/vix_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/signal_engine/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
     - {path: mia/signal_engine/user_rules/parity.py, imports: orchestrator, reason: *LS, ticket: T-1250}

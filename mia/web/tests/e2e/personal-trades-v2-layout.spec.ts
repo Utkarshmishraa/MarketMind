@@ -303,7 +303,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     const selected = page.locator('[data-testid="trade-row"][aria-current="true"]');
     await expect(selected).toContainText('22550 PE');
     await expect(selected.getByTestId('row-underlying-spot')).toHaveText(/Spot ₹22,550\.25 · 1 min$/);
-    await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveText(/Spot UNAVAILABLE · quote missing$/);
+    await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveText(/Spot not available · quote missing$/);
     await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveAttribute('title', /Signal Engine quote has not been captured/);
     await expect(rows.first()).toBeInViewport({ratio: 1});
     await expect(rows.nth(1)).toBeInViewport({ratio: 1});

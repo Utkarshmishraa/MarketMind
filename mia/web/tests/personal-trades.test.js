@@ -229,8 +229,8 @@ describe('T-400 risk now (design 9.2, T-885 facts only)', () => {
   });
   it('says UNKNOWN when there is no stop, never ₹0', () => {
     const none = { ltp: 121.5, risk_now: { stop: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, reason: 'no stop', text: 'UNKNOWN: no stop set' } };
-    expect(riskNowLine(none)).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });
-    expect(riskNowLine({})).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });
+    expect(riskNowLine(none)).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });   // the Tracker's text; the trade file says it in words (T-1506)
+    expect(riskNowLine({})).toMatchObject({ text: 'Not known: no stop set', unknown: true });
     const noR = riskNowLine({ risk_now: { ...OPEN_93.risk_now, risk_at_stop_r: null } });
     expect(noR.text).toBe('Risk at stop 96.00: ₹1,653.89 (incl. charges and slippage)');
   });

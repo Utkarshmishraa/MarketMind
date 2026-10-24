@@ -16,7 +16,7 @@ export const WHY = {
   earlyExit: 'An early-exit warning from the Tracker fired on this position (see the events).',
   stopSet: 'A stop is recorded and nothing needs attention now. This is the Tracker\'s state, not advice to hold.',
   ruleBroken: 'At least one rule the product can measure from your fills and config was broken. The review names each rule and its cost.',
-  keptRules: 'Every rule the product could measure held. Rules it cannot measure yet are listed as UNAVAILABLE.',
+  keptRules: 'Every rule the product could measure held. Rules it cannot measure yet are listed as not checked.',
   reviewReady: 'This trade closed today and its review is ready. It never opens by itself.',
 };
 
@@ -31,21 +31,21 @@ export const LEARN = {
 };
 
 export const GLOSSARY = [
-  ['trade R', 'A result divided by this trade\'s own risk: |entry − stop recorded at entry| × quantity.', 'Used to review a trade. A later stop move never changes it.', 'Tracker r_basis; T-400'],
-  ['Kite cash and lots', 'Kite cash is your account cash as Kite last reported it, with its age.', 'Lots the cash allows = Kite cash ÷ the cash one lot needs. A fact, not a size instruction.', 'Kite margins (read-only); T-882'],
-  ['Fills basis', 'Entry, exit and P&L come from your executed fills, first in first out. Kite\'s day-average price is never used.', 'Gross until the close; net = gross − charges.', 'T-253; fills_basis.py'],
+  ['trade R', 'A result divided by this trade\'s own risk: |entry − stop recorded at entry| × quantity.', 'Used to review a trade. A later stop move never changes it.', 'Tracker R basis'],
+  ['Kite cash and lots', 'Kite cash is your account cash as Kite last reported it, with its age.', 'Lots the cash allows = Kite cash ÷ the cash one lot needs. A fact, not a size instruction.', 'Kite margins (read-only)'],
+  ['Fills basis', 'Entry, exit and P&L come from your executed fills, first in first out. Kite\'s day-average price is never used.', 'Gross until the close; net = gross − charges.', 'fill matching (fills_basis.py)'],
   ['Charges', 'Brokerage ₹20 per executed order + GST, STT 0.15% on the sell, exchange, SEBI and stamp duty.', 'Charged per order, so a partial exit pays brokerage again.', 'costs.yaml (zerodha.com/charges)'],
-  ['Stop and trail', 'The MIA rule stop (and its trail) and your own stop. Risk now uses the farther of the two from price; trade R uses the stop recorded at entry.', 'The MIA rule stop is preferred for trade R when both existed at entry.', 'Tracker stop_for_risk; T-400'],
+  ['Stop and trail', 'The MIA rule stop (and its trail) and your own stop. Risk now uses the farther of the two from price; trade R uses the stop recorded at entry.', 'The MIA rule stop is preferred for trade R when both existed at entry.', 'Tracker stop used for risk'],
   ['Partial exit', 'Part of the position sold while the rest stays open. A leg runs flat to flat, so the realised part sits inside an open leg.', 'Realised today includes it; each exit order pays brokerage.', 'fills_basis.py'],
-  ['Plan exit and MIS square-off', 'Plan exit 15:15 is your policy time. Zerodha squares off MIS F&O at its MIS time; NRML is not squared off. F&O trades to 15:40.', 'From early_exit.yaml, broker_rules.yaml and the session schedule.', 'D-001; broker_rules.yaml (Zerodha support)'],
+  ['Plan exit and MIS square-off', 'Plan exit 15:15 is your policy time. Zerodha squares off MIS F&O at its MIS time; NRML is not squared off. F&O trades to 15:40.', 'From early_exit.yaml, broker_rules.yaml and the session schedule.', 'broker_rules.yaml (Zerodha support)'],
   ['Exit slip', 'How far past the stop the exit filled: points, rupees and trade R.', 'A 1-2 point slip on a 16-point NIFTY ATM stop is 0.06-0.13 trade R.', 'Tracker exit_slip'],
   ['n and interval', 'How many trades a figure rests on, and its 95% range.', 'A rate needs n ≥ 20 before it is a headline.', 'analytics.py'],
-  ['What to fix', 'Measured behaviour checks (revenge, averaging down, late day...) with their rule, n and rupee impact.', 'A check below its minimum sample says "not enough data".', 'analytics.py; T-353'],
-  ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'risk-day open_risk; T-400'],
+  ['What to fix', 'Measured behaviour checks (revenge, averaging down, late day...) with their rule, n and rupee impact.', 'A check below its minimum sample says "not enough data".', 'trade analytics'],
+  ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'Orchestrator day risk: open risk'],
 ];
 
 export const TOUR = [
-  ['Strip', 'Today in one line: realised (incl. partial exits), open P&L with the Kite age, the loss if every stop fills (UNAVAILABLE while a position has no stop) and the trade count.'],
+  ['Strip', 'Today in one line: realised (incl. partial exits), open P&L with the Kite age, the loss if every stop fills (not available while a position has no stop) and the trade count.'],
   ['List', 'Open now, closed today and earlier trades. Filters keep their lane headers. The chip says why a row needs you.'],
   ['Trade file', 'One trade, one file: the same seven steps as the Orchestrator desk where they apply. N/A steps keep their place.'],
   ['Review', 'Step 7 of a closed trade: what happened and what to learn, from your own rules and fills.'],

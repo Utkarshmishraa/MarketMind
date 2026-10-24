@@ -49,7 +49,10 @@ def test_market_instrument_and_nse_quote_routes_share_insight_kite_client(tmp_pa
 
     quotes = client.get("/api/market/quotes", params=[("symbols", "NSE:EXAMPLE"), ("symbols", "NSE:MISSING")])
     assert quotes.status_code == 200
-    assert quotes.json() == {"quotes": {"NSE:EXAMPLE": {"last_price": 105.0,
+    body = quotes.json()
+    age = body["quotes"]["NSE:EXAMPLE"].pop("cache_age_seconds")   # T-1716: how old the held REST read is
+    assert isinstance(age, float) and 0.0 <= age < 5.0
+    assert body == {"quotes": {"NSE:EXAMPLE": {"last_price": 105.0,
             "timestamp": "2026-10-09 15:30:00", "ohlc": {"close": 100.0}, "feed": "KITE_REST"}},
         "feeds": {"NSE:EXAMPLE": "KITE_REST"}, "pending": ["NSE:MISSING"],   # T-1148: who answered, what Kite lacked
         "provider": "KITE", "mode": "MONITOR_ONLY"}

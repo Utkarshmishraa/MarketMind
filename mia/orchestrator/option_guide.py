@@ -370,8 +370,9 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     theta_trd = None if years_trading is None else (now_price - value(spot, years_trading)) * lot
     theta_cost = theta_trd if theta_trd is not None else theta_cal
     risk_reprice = max(0.0, ask - at_stop) * lot
-    slip_floor = _num((cfg["costs"].get("slippage") or {}).get("min_rupees_per_unit_per_side"))
-    slippage = None if slip_floor is None else max((leg["ask"] - leg["bid"]) / 2.0, slip_floor) * lot
+    # T-1614: the one slippage helper (half the quoted spread, at least one tick; a chain leg carries no tick_size)
+    per_unit = option_charges.slippage_per_unit(ask, leg["ask"] - leg["bid"], cfg["costs"])
+    slippage = None if per_unit is None else per_unit * lot
     costs = round_trip_costs(ask, max(at_stop, 0.0), lot, cfg["costs"], symbol=symbol)   # SENSEX/BANKEX: BSE rate
     break_even = _break_even_premium(ask, lot, cfg["costs"], symbol=symbol)
     base = max(risk_delta, risk_reprice)

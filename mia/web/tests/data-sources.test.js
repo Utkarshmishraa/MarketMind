@@ -69,7 +69,7 @@ describe('T-192 /api/data-sources route', () => {
     expect(Object.keys(route)).toEqual(['GET']);
   });
 
-  it('passes the service error through and reports an unreachable service as 502', async () => {
+  it('passes the service error through and reports an unreachable service as 503 + Retry-After (T-1627)', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: false, status: 503, json: async () => ({ detail: 'Kite session expired', status: 'UNHEALTHY', provider: 'KITE' }),
     }));
@@ -77,6 +77,9 @@ describe('T-192 /api/data-sources route', () => {
     expect(refused.status).toBe(503);
     expect((await refused.json()).detail).toMatch(/expired/);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-    expect((await GET()).status).toBe(502);
+    const down = await GET();
+    expect(down.status).toBe(503);
+    expect(down.headers.get('retry-after')).toBe('5');
+    expect((await down.json()).detail).toBe('The market-data service is not answering (it may be restarting). Retrying in 5 s.');
   });
 });

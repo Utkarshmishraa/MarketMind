@@ -584,8 +584,14 @@ def _open_desk_checks(conn: sqlite3.Connection, now: datetime) -> frozenset[str]
 
 def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None, bus=None) -> dict:
     """Worker pass: report every Desk check that holds now, and clear each open Desk-check alert whose condition no
-    longer holds (or whose position is gone). Returns decision counts."""
+    longer holds (or whose position is gone). Returns decision counts.
+    T-1471: the resolve reason says why it ended: POSITION_CLOSED when its position is no longer open (absent from
+    ``active`` or closing), CONDITION_CLEARED only when the position is still open and the check no longer holds.
+    ``active`` None = the positions could not be read: nothing is reported or cleared (the condition is unknown; the
+    open alert ends at its TTL and MONITORING_FAILED says why), never a fake "closed" or "cleared"."""
     from orchestrator.alerts.facts import DESK_CHECK, derived
+    if active is None:
+        return {}
     now = now or _now()
     cfg = load_config()
     counts: dict[str, int] = {}
@@ -597,10 +603,12 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
         live.add(fact.alert_id)
         out = report_in(conn, fact, now, bus, cfg)
         counts[out["decision"]] = counts.get(out["decision"], 0) + 1
+    still_open = {str(r.get("position_id") or r.get("key") or "") for r in active if not r.get("closing")}
     for row in _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN"
                                    f" ('FIRING','ACKED')", (DESK_CHECK,))):
         if row["alert_id"] not in live:
-            _resolve(conn, row["alert_id"], now, "CONDITION_CLEARED", DESK_CHECK)
+            reason = "CONDITION_CLEARED" if row.get("position_id") in still_open else "POSITION_CLOSED"
+            _resolve(conn, row["alert_id"], now, reason, DESK_CHECK)
             counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
     return counts
 

@@ -1,4 +1,5 @@
 import { serverBackend } from '@/lib/front-door.cjs';
+import { RETRY_AFTER_S } from '@/lib/server/backend-unavailable.cjs';
 import { insightRelayPath } from '@/components/market-insight/lib/relay-paths.js';
 import {
   insightRelayBadBodyDto,
@@ -19,7 +20,8 @@ export function createMarketInsightRelayService({ backendUrl = () => serverBacke
           cache: 'no-store', signal: AbortSignal.timeout(20000), headers: { accept: 'application/json' },
         });
       } catch {
-        return { status: 502, body: insightRelayUnavailableDto(), headers: { 'Cache-Control': 'no-store' } };
+        // T-1627: the service did not answer (restarting or down): 503 + Retry-After, not a bad-gateway 502
+        return { status: 503, body: insightRelayUnavailableDto(), headers: { 'Cache-Control': 'no-store', 'Retry-After': String(RETRY_AFTER_S) } };
       }
 
       const body = await response.json().catch(() => null);

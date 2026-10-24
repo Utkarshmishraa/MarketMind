@@ -6,7 +6,7 @@ export const WHY = {
   breadth: 'Advancing vs declining NIFTY 50 companies that have a quote, with how many were quoted. One breadth figure for the whole app.',
   sectors: 'Equal-weighted average move of the priced companies in each sector of the selected index.',
   day: 'From your Trade Tracker (Kite fills): realised net = closed legs after charges; open = gross, before the exit charges.',
-  budget: 'Open risk at the stops = the loss if every open stop fills, measured from your entry, charges and slippage included. A fact: nothing is blocked. If any open position has no stop the figure is UNAVAILABLE.',
+  budget: 'Open risk at the stops = the loss if every open stop fills, measured from your entry, charges and slippage included. A fact: nothing is blocked. If any open position has no stop the figure is not available.',
   needs: 'Counts from the desk: unacknowledged CRITICAL alerts on trades you hold, and entry ideas waiting for your decision. Decisions happen on the desk, not here.',
 };
 
@@ -14,7 +14,7 @@ export const GLOSSARY = [
   ['India VIX', 'Expected NIFTY volatility over the next 30 days, from option prices. Context only; it has no value before the F&O open.'],
   ['Breadth', 'How many companies are up vs down. Always read it with its n ("49 quoted"): a count of 20 says less than a count of 50.'],
   ['Previous close', 'The official closing price of the last session. Every "change" on this page is measured from it unless it says "from open".'],
-  ['Gap', 'Today\'s open vs the previous close. It exists only once pre-open prices are discovered; before that it is UNAVAILABLE, never a guess.'],
+  ['Gap', 'Today\'s open vs the previous close. It exists only once pre-open prices are discovered; before that it is not available, never a guess.'],
   ['From open', 'Last price vs today\'s open. On a gap day it shows where the market went after the open, which the change vs previous close hides.'],
   ['Day range', 'The bar spans today\'s low to high. Marks: previous close (grey), open (outline), last (solid).'],
   ['Frozen / auction', 'From the closing auction start every F&O stock\'s continuous price stops; the index stops with them. The official close comes after the auction. Options keep trading.'],

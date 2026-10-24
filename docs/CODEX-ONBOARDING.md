@@ -26,7 +26,7 @@ Plumbing: logs only via `market_observability`; SQLite only via `connect_db()` /
 rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need the user.
 
 ## 2. What changed 7–8 Oct (git log since 7 Oct)
-- **v2 pages** behind switches: desk `127.0.0.1:8001/?desk=v2`, `?dash=v2`, `?mi=v2`, `?pt=v2`, `?session=v2`, `?settings=v2`, `?shell=v2`, `?chart=v2`. User **accepted** 8 Oct ~22:00: Personal trades, Market insight, Dashboard, Session, Settings, App shell, Live chart v2 (T-391/392/394/395/396/397/398).
+- **v2 pages** behind switches (history: the direct Desk address :8001 is retired, T-771; the Desk opens inside the app at http://127.0.0.1:4000): `?desk=v2`, `?dash=v2`, `?mi=v2`, `?pt=v2`, `?session=v2`, `?settings=v2`, `?shell=v2`, `?chart=v2`. User **accepted** 8 Oct ~22:00: Personal trades, Market insight, Dashboard, Session, Settings, App shell, Live chart v2 (T-391/392/394/395/396/397/398).
 - Orchestrator tab is named **Desk**; `/fno /signals /analysis` redirect to the Dashboard.
 - **Desk sounds:** siren/coins/chime with 5 s coalescing; new-idea chime only for index ideas + the day's top-6 scan, **none after 14:45**; exit/stop sounds always. 15:45 read-only "Today's summary"; counting basis on the day block (trade = completed leg, entry = leg opened today).
 - **F&O count limits off** (gates still decide; `fno_count_limits` switch keeps old values for rollback).
