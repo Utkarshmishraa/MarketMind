@@ -391,7 +391,16 @@
     const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
     const asOf = g.as_of || h.as_of || cell.to_session || null;
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
-    return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}`;
+    return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
+  }
+  // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
+  // shrunk peer cell, in today's regime; backtest_gate.py hold_figures source / peer_source / regime_key), not the
+  // family total the Backtest page shows over every cell. The line names which, so the two never read as one fact.
+  function holdScope(g) {
+    const regime = typeof g.regime_key === 'string' && g.regime_key ? g.regime_key.split('|').map(s => s.toLowerCase().replace(/_/g, ' ')).join(', ') : null;
+    const cell = g.source === 'SYMBOL' ? `${g.symbol || 'this symbol'}'s own trades` : g.source === 'PEER' ? `similar stocks' trades${typeof g.peer_source === 'string' && /=([^ ]+)/.test(g.peer_source) ? ` (${/=([^ ]+)/.exec(g.peer_source)[1]})` : ''}` : null;
+    if (!cell && !regime) return '';
+    return ` · ${cell || 'the deciding cell'}${regime ? ` in today's regime (${regime})` : ''}, not the family total on the Backtest page`;
   }
   // T-1578 (approvals study 24 Oct: every held card read "Not approvable (backtest gate allow_override is off)", which was
   // false): the server's approval state decides (router.approval_decision: OVERRIDE naming the hold and its figures,

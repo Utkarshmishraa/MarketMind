@@ -87,6 +87,9 @@ export function paperKpi(paper, errors = {}) {
     help: `${help} ${enough} of ${cells.length} families have enough; the minimum applies to each family result.${enough ? '' : ' Too few to judge.'}`, source};
 }
 
+/** T-1478: what a family card's figure covers (the server's `cells` count; unknown stays unsaid as a number). */
+export const familyScope = f => `family total over ${num(f?.cells) !== null ? `${Number(f.cells).toLocaleString('en-IN')} cells` : 'every cell'} (all regimes and symbols)`;
+
 /** One card per family and side: rupees per trade after costs first (the answer), trades and Target 1 rate. */
 export function familyCards(families, istStamp) {
   const view = familiesView(families, istStamp);
@@ -98,7 +101,8 @@ export function familyCards(families, istStamp) {
     return {id: `fam-${r.key}`, family: r.family, title: `${r.name} · ${r.side}`, value: v === null ? 'Not tested' : `${rupees(v)}`,
       // T-1535: money wears the direction colours (gain up / loss down) with its sign; the chip stays neutral, never red
       tone: v === null ? 'none' : v > 0 ? 'gain' : v < 0 ? 'loss' : 'none', word: resultWord(v),
-      line: `per trade after costs · ${r.trades} trades · Target 1 hit ${r.t1}`, sessions: r.sessions, verdict: r.verdict,
+      // T-1478: the family total over every cell (all regimes and symbols), so it never reads as a Desk card's own cell
+      line: `per trade after costs · ${r.trades} trades · Target 1 hit ${r.t1} · ${familyScope(f)}`, sessions: r.sessions, verdict: r.verdict,
       // spec 6.7: no "Unproven" next to a figure; the holdout verdict in plain words
       certWord: r.certification === 'NOT_CERTIFIED' ? 'not certified yet' : r.verdict,
       certification: r.certification, examples: r.examples, examplesLabel: r.examplesLabel, row: r};

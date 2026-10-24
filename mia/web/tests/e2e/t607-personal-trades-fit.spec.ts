@@ -143,7 +143,7 @@ for (const [width, height] of SIZES) {
     await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
     await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1);
     await expect(page.getByTestId('history-link')).toContainText('History (9)');
-    await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('₹2,931');
+    await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,931');   // T-1478: signed, as on the Dashboard
     await expect(page.locator('[data-card="now"]')).toContainText('−₹165.00');
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);

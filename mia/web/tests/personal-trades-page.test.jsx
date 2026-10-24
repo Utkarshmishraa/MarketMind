@@ -24,6 +24,7 @@ import Performance from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
 import { tradesKpis } from '../components/personal/trades-kpis.jsx';
+import { dashboardKpis } from '../components/dashboard/template.js';
 import { readDataset } from '../hooks/query-core';
 
 // T-391 Personal trades. Config is the Orchestrator's config/context answer over MIA's REAL files (market_calendar.json,
@@ -206,6 +207,16 @@ describe('partial exits', () => {
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null}
       viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
     expect(text(html).match(/No trades closed today/g) || []).toHaveLength(1);   // the Closed today section, once
+  });
+  it('T-1478: Net today is signed like the Dashboard "My day, net" for the same figure (was ₹1,924 vs +₹1,924)', () => {
+    const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
+    const strip = {...stripFigures({day: DAY, positions: [], riskDay: null, now: NOW})};
+    for (const v of [1924, -1924]) {
+      const net = tradesKpis({day: {...DAY, trades: 2}, strip: {...strip, realised: {value: v}}, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
+      const dash = dashboardKpis({yourDay: {net: v, trades: 2, wins: 1}}).find(k => k.id === 'day');
+      expect(net.value).toBe(v > 0 ? '+₹1,924' : '−₹1,924');
+      expect(net.value).toBe(dash.value);
+    }
   });
 });
 

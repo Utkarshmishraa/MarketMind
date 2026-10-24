@@ -7,7 +7,8 @@ import {isNum} from '@/lib/personal-trades';
 import {allRows, matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
-const money = v => (num(v) === null ? null : kpiMoney(num(v)));
+// T-1478: a day's net is signed, the same rule as the Dashboard "My day, net" tile for the same figure (+₹1,924, never ₹1,924)
+const money = v => (num(v) === null ? null : kpiMoney(num(v), {sign: true}));
 
 /** The loss streak from GET /api/orchestrator/risk-day `pattern` (advisory facts, D-006) and the owner's warn level. */
 export function lossStreak(riskDay) {

@@ -611,3 +611,16 @@ test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', (
   // no figures anywhere: says so with the reason
   assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
 });
+
+// T-1478: Desk "n 29279 · −₹355/lot" vs Backtest "−₹360, 55,320 trades" for Staged breakdown PE were two facts read as
+// one: the held card shows the verdict's deciding cell (this symbol or its peers, today's regime; hold_figures source /
+// regime_key), the Backtest page the family over every cell. The line now names its cell. SIMULATED figures.
+test('T-1478 the held card names the cell its backtest figures come from, never reads as the family total', () => {
+  const figures = {family: 'STAGED_BREAKDOWN', side: 'PE', n: 29279, t1_rate: 0.55, break_even_t1_rate: 0.6, expectancy: -355, stressed_expectancy: -420,
+    as_of: '2026-10-22', regime_key: 'RANGE|NORMAL_VOL|ALIGNED'};
+  const peer = M.backtestHoldLine({payload: {backtest_hold: {figures: {...figures, source: 'PEER', peer_source: 'PEER:sector=METALS (n 29279)'}}}});
+  assert.match(peer, /· as of 2026-10-22 · similar stocks' trades \(METALS\) in today's regime \(range, normal vol, aligned\), not the family total on the Backtest page$/);
+  const own = M.backtestHoldLine({payload: {backtest_hold: {figures: {...figures, source: 'SYMBOL', symbol: 'SBICARD'}}}});
+  assert.match(own, /· SBICARD's own trades in today's regime \(range, normal vol, aligned\), not the family total/);
+  assert.doesNotMatch(own, /RANGE\|/);   // the regime in words, never the raw key
+});

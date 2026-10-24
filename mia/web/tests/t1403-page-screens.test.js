@@ -106,6 +106,11 @@ describe('Backtest', () => {
     expect(resultWord(-1)).toBe('Lost money in testing');
     expect(shortDay('2026-10-21')).toBe('21 Oct');
   });
+  it('T-1478: a family card says it is the family total over every cell, never one Desk card\'s cell', () => {
+    const {cards} = familyCards({...body, families: [{...body.families[0], cells: 50}, {...body.families[1], cells: undefined}]}, () => '22 Oct');
+    expect(cards[0].line).toMatch(/ · family total over 50 cells \(all regimes and symbols\)$/);
+    expect(cards[1].line).toMatch(/ · family total over every cell \(all regimes and symbols\)$/);
+  });
 });
 
 describe('News', () => {
@@ -145,6 +150,11 @@ describe('Charts', () => {
     expect(v.volume).toMatchObject({value: '30', unit: 'contracts'});
     expect(v.candle).toMatchObject({value: '09:25', unit: 'IST'});
     expect(sessionOf(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
+  });
+  it('T-1478: the Price now change names its basis (from the open), never a bare % beside the strip\'s prev-close %', () => {
+    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
+    expect(v.price.change).toBe('+3.0 % from open');
+    expect(v.price.help).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
   });
   it('no trade: the levels say so; an index has no volume; a stop already passed is red', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
