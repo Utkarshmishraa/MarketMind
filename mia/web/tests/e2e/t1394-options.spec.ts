@@ -246,12 +246,16 @@ test('Options explains an empty OI change chart in plain words', async ({page}) 
   const question = page.locator('.ui-drawer[data-open="true"] [data-question="q1"]');
   await expect(question).toContainText('Change in open interest is not available: no strike data in this snapshot.');
   await expect(question).not.toContainText('UNAVAILABLE');
+});
+
 test('Options explains when the open-interest snapshot has no strike data', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json({...F.OI, strike_comparison: []})));
   await openOptions(page);
   await expect(page.getByTestId('mi-ladder')).toContainText('No strike data in this open-interest snapshot.');
+});
+
 test('Options explains frozen index values in plain words', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
