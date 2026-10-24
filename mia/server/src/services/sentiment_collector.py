@@ -48,7 +48,10 @@ def analyse_recent_headlines(hours: int = 24) -> dict:
     Persists individual scored events to sentiment_events and returns an
     aggregate market sentiment summary.
     """
+    from src.services import news_events
+
     ensure_wealth_schema()
+    freshness = news_events.current()   # T-1259: market_events are projected from AIAD news; never waits
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
 
     with connect_db() as conn:
@@ -65,7 +68,7 @@ def analyse_recent_headlines(hours: int = 24) -> dict:
 
     if not rows:
         return {"count": 0, "positiveCount": 0, "negativeCount": 0,
-                "neutralCount": 0, "avgCompound": 0.0, "overallLabel": "neutral"}
+                "neutralCount": 0, "avgCompound": 0.0, "overallLabel": "neutral", "freshness": freshness}
 
     now_iso    = datetime.now(timezone.utc).isoformat()
     sentiments = []
@@ -105,6 +108,7 @@ def analyse_recent_headlines(hours: int = 24) -> dict:
         "avgCompound":    round(avg_compound, 4),
         "overallLabel":   _label(avg_compound),
         "analysedAt":     now_iso,
+        "freshness":      freshness,
     }
 
 

@@ -1918,6 +1918,8 @@ def run_ticker_scan(
 
         with connect_db(_db_path(), timeout=30) as conn:
             _scanner_state["phase"] = "preloading_context"
+            from src.services import news_events
+            news_events.refresh()   # T-1259: the next scan reads events projected from AIAD news (never waits)
             latest_events = _latest_event_map(conn)
             stock_objects = _latest_stock_object_map(conn)
 
