@@ -235,14 +235,18 @@ def test_partial_history_reports_which_component_is_missing(tmp_path):
     assert p["strikes"][0]["indicators"]["ind2"]["state"] == "INSUFFICIENT_DATA"
 
 
-def test_open_market_fresh_snapshot_is_live_and_old_one_is_closed(tmp_path, monkeypatch):
-    from insight_data import chain as chain_mod
-    monkeypatch.setattr(chain_mod, "market_session", lambda now=None: {"is_market_open": True})
+def test_open_market_fresh_snapshot_is_live_and_old_one_is_stale_not_closed(tmp_path):
+    """T-1767 G3 item 3: in session an old snapshot is KITE_STALE (old code: KITE_CLOSED "Kite is closed" while the
+    market was open); CLOSED only in a quiet spell (market_schedule.quiet_since). Mon 5 Oct 2026 is a session day."""
     store = build_store(tmp_path, 150)
     last = DAY + timedelta(minutes=149)
     assert model(store, now=last + timedelta(seconds=30))["source"] == "KITE_LIVE"
     stale = model(store, now=last + timedelta(minutes=10))
-    assert stale["source"] == "KITE_CLOSED" and stale["data_age_seconds"] == 600
+    assert stale["source"] == "KITE_STALE" and stale["data_age_seconds"] == 600 and "Not live" in stale["note"]
+    assert api.decision_payload(stale, CFG)["operational_state"] == "STALE"
+    closed = model(store, now=datetime(2026, 10, 5, 15, 41, tzinfo=IST))      # after the F&O close: quiet
+    assert closed["source"] == "KITE_CLOSED" and "Kite is closed" in closed["note"]
+    assert api.decision_payload(closed, CFG)["operational_state"] == "MARKET_CLOSED"
 
 
 def test_missing_expiry_and_missing_symbol(tmp_path):
@@ -289,6 +293,8 @@ def test_routes_answer_200_with_computed_json(tmp_path, monkeypatch):
     from insight_data.chain import InsightData
     from insight_data.tests.test_insight_data import FakeKite
     monkeypatch.setattr(api, "market_session", lambda now=None: {"is_market_open": False})
+    # fixed clock (T-1767): the label reads market_schedule.quiet_since of the read time; here a quiet spell
+    monkeypatch.setattr(sg.market_schedule, "quiet_since", lambda now, schedule=None: LATE - timedelta(hours=7))
     app = create_app(data=InsightData(FakeKite(), ttl=0), store=build_store(tmp_path, 150), record=False)
     client = TestClient(app)
     for path in ("/api/confluence/NIFTY?range=2", "/api/signals/decision/NIFTY", "/api/signals/smart-money/NIFTY"):

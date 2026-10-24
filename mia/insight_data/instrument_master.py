@@ -105,14 +105,13 @@ class InstrumentMaster:
 
 
 def compress_old_dumps(cache_dir: Path, exchange: str, keep: Path) -> None:
-    """Keep every complete daily dump (point-in-time evidence): compress all but the current one; drop a stale
-    same-day 'early' copy once the complete list exists. Never deletes a complete day."""
+    """Keep every complete daily dump (point-in-time evidence): compress all but the current one; drop a leftover
+    'early' copy (T-1767 G3 #6: none is written any more, the list is a session day's). Never deletes a complete day."""
     for old in cache_dir.glob(f"instruments-{exchange}-*.csv"):
         if old == keep:
             continue
         if old.name.endswith("-early.csv"):
-            if keep.name == old.name.replace("-early.csv", ".csv"):
-                old.unlink(missing_ok=True)       # superseded by the complete list of the same day
+            old.unlink(missing_ok=True)           # a pre-open copy of an old calendar-day key, never complete
             continue
         target = old.with_suffix(".csv.gz")
         if not target.exists():

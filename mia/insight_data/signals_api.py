@@ -206,7 +206,8 @@ def decision_payload(model: dict, cfg: dict) -> dict:
             "not a probability.")
     return {"success": True, "symbol": model["symbol"], "spot_price": model["spot"], "atm_strike": model["atm"],
             "confluence_score": model["score"], "direction": model["direction"],
-            "operational_state": "MARKET_CLOSED" if closed else "ACTIVE" if model["agreement_index"] >= cfg["regime"]["buyer_min_certainty_pct"] else "WATCH",
+            "operational_state": "MARKET_CLOSED" if closed else "STALE" if model.get("source") == "KITE_STALE"
+            else "ACTIVE" if model["agreement_index"] >= cfg["regime"]["buyer_min_certainty_pct"] else "WATCH",
             "active_regime": regime, "agreement_index": model["agreement_index"], "agreement_note": AGREEMENT_NOTE,
             # Compatibility alias for the unmodified read-only Insight frontend, which still reads this key and prints
             # "certainty". It carries the SAME agreement index, never a certainty or probability.

@@ -264,6 +264,14 @@ def label_indices(payload: dict, now: datetime, refresh_error: str | None = None
             "judged_at": now.isoformat()}
 
 
+def last_session_boundary(now: datetime) -> date:
+    """G3 item 5: the day before which a session counts as COMPLETED for ``last_sessions``: in a quiet spell
+    (market_schedule.quiet_since) the day after the close that began it, so Friday evening's last session is Friday
+    (before: Thursday until midnight); while prices can move, or on an unverified day (fail closed), today IST."""
+    since = market_schedule.quiet_since(now)
+    return since.date() + timedelta(days=1) if since is not None else now.astimezone(IST).date()
+
+
 def last_session_move(candles: list, today: date) -> tuple[dict | None, str | None]:
     """T-1086: (move, None) for the latest completed session before ``today`` from Kite daily candles
     ([timestamp, open, high, low, close, volume, ...]); (None, reason) when fewer than two completed closes exist.
@@ -341,6 +349,7 @@ class InsightData:
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
         self._optquote_wanted: dict[str, tuple[float, dict]] = {}   # T-1295: symbol -> (last asked, instrument row)
+        self._optquote_wall: dict[str, datetime] = {}   # G3 #4: IST wall time each cached option-quote body was fetched
         self._engine_down_until = 0.0                          # T-1314: monotonic time before which the engine is skipped
         # T-1314: tokens -> {token: tick} from the signal engine; None (REST only) when no acceptable engine URL is set
         self.engine_ticks = self._engine_ticks if engine_base() else None
@@ -480,12 +489,13 @@ class InsightData:
 
     async def last_sessions(self, now: datetime | None = None, wait: float = LAST_SESSION_WAIT) -> dict[str, dict]:
         """T-1086: per index symbol {"last_session": {...} | None, "last_session_reason": str | None}: the move of the
-        latest COMPLETED session (before today, IST) from the two most recent Kite daily candle closes. Before the open
-        Kite's quote has last_price == ohlc.close, so the live change reads 0.00; this carries the previous move.
+        latest COMPLETED session (before last_session_boundary) from the two most recent Kite daily candle closes.
+        Before the open Kite's quote has last_price == ohlc.close, so the live change reads 0.00; this carries the
+        previous move.
         Load bound: one daily-candle call per index per IST day (through the shared Kite client and its T-1173 candle
         cache), run as ONE background task; a request waits at most ``wait`` seconds for it, never queues on Kite. A
         failed symbol is retried after LAST_SESSION_RETRY seconds, not on every request. Unknown = None with a reason."""
-        today = (now or datetime.now(IST)).astimezone(IST).date()
+        today = last_session_boundary((now or datetime.now(IST)).astimezone(IST))
         day = today.isoformat()
         if self._last_session_day != day:
             self._last_session_day, self._last_session_rows, self._last_session_failed = day, {}, {}
@@ -633,7 +643,10 @@ class InsightData:
         mismatch = {k: {"kite": v, "config": cfg.get(k)} for k, v in (("lot_size", min(lots) if lots else None),
                                                                         ("strike_step", step))
                     if v is not None and cfg.get(k) is not None and float(cfg.get(k)) != float(v)}
+        listed = (getattr(self.kite, "instruments_list", None) or {}).get("NFO") or {}
         return {"symbol": symbol.upper(), "source": "KITE", "fetched_at": getattr(self.kite, "instruments_fetched_at", None),
+                # G3 #6: the session day of the Kite list these facts come from, and why an older day's list is served
+                "list_day": listed.get("day"), "list_fallback_reason": listed.get("fallback_reason"),
                 "lot_size": min(lots) if len(lots) == 1 else (sorted(lots) if lots else None),
                 "strike_step": step, "tick_size": min(ticks) if ticks else None,
                 "expiries": [e.isoformat() for e in expiries[:8]], "nearest_expiry": expiries[0].isoformat(),
@@ -805,6 +818,7 @@ class InsightData:
             else:
                 valid[symbol] = inst
         started = time.monotonic()
+        since = market_schedule.quiet_since(datetime.now(IST))   # G3 #4: one schedule read per request
         live = await self._ws_option_quotes(valid)          # T-1314: live ticks first; REST only for the rest
         rest = {s: inst for s, inst in valid.items() if s not in live}
         asked = time.monotonic()
@@ -812,13 +826,18 @@ class InsightData:
             self._optquote_wanted[symbol] = (asked, inst)   # T-1295: the next fetch refreshes it, whoever starts it
         deadline = started + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))   # the engine read counts too
         while True:
-            misses = [s for s in rest if self._fresh_quote(s) is None]
+            misses = [s for s in rest if self._fresh_quote(s, since) is None]
             if not misses:
                 break
+            # G3 #4: a failed Kite fetch is raised only when a miss has no recent body to answer with (before: raised
+            # even when every miss still had its last quote, e.g. logged out after the close)
+            servable = all(self._recent_quote(s, since) for s in misses)
             task, mine = self._optquote_task, False
             if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
                 failed = self._optquote_failed
                 if failed and time.monotonic() - failed[0] < self._optquote_ttl():
+                    if servable:
+                        break
                     raise failed[1]
                 task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses))
                 task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
@@ -830,7 +849,7 @@ class InsightData:
             if not done:
                 break
             if mine:
-                if task.exception() is not None:
+                if task.exception() is not None and not servable:
                     raise task.exception()
                 break
         quotes, missing, pending = {}, [], []
@@ -838,11 +857,11 @@ class InsightData:
             if s in live:
                 quotes[s] = live[s]
                 continue
-            body = self._fresh_quote(s)
+            body = self._fresh_quote(s, since)
             if body is None:
                 # T-792: while the refetch is in flight, answer with the last quote (its timestamp is the truth; the
                 # orchestrator rejects one older than its max age) instead of 'pending' on every TTL boundary.
-                body = self._recent_quote(s) or None
+                body = self._recent_quote(s, since)
             if body:
                 quotes[s] = body
             elif body is None:
@@ -1026,9 +1045,9 @@ class InsightData:
         OPTION_QUOTE_SERVE_STALE seconds that is not fresh (another caller's miss, or an expired body being served
         stale), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in that window are
         forgotten, so a card that left the queue costs nothing."""
-        now = time.monotonic()
+        now, since = time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
         self._optquote_wanted = {s: v for s, v in self._optquote_wanted.items() if now - v[0] < OPTION_QUOTE_SERVE_STALE}
-        others = sorted((s for s in self._optquote_wanted if s not in first and self._fresh_quote(s) is None),
+        others = sorted((s for s in self._optquote_wanted if s not in first and self._fresh_quote(s, since) is None),
                         key=lambda s: self._optquote_wanted[s][0], reverse=True)
         head = [s for s in first if s in self._optquote_wanted][:OPTION_QUOTE_FETCH_MAX]
         return head + others[:OPTION_QUOTE_FETCH_MAX - len(head)]
@@ -1049,11 +1068,12 @@ class InsightData:
             self._optquote_failed = (time.monotonic(), KiteError(f"Kite option quote failed ({type(exc).__name__})"))
             raise self._optquote_failed[1] from exc
         self._optquote_failed = None
-        now = time.monotonic()
+        now, wall = time.monotonic(), datetime.now(IST)
         for s in symbols:
             q = dict(raw.get(f"NFO:{s}") or {})
             body = {**self._option_quote_body(s, insts[s], q, depth=True), "feed": FEED_REST} if q else {}
             self._cache[f"optquote:{s}"] = (now, body)
+            self._optquote_wall[s] = wall
             tape = getattr(self, "tape", None)
             if body and tape is not None:
                 tape.record(body)
@@ -1061,15 +1081,25 @@ class InsightData:
     def _optquote_ttl(self) -> float:
         return max(self.ttl, OPTION_QUOTE_TTL)
 
-    def _recent_quote(self, symbol: str):
-        """An expired quote body still within OPTION_QUOTE_SERVE_STALE seconds (never a 'missing' {} marker)."""
+    def _held_quote(self, symbol: str, in_session: float, since: datetime | None):
+        """The cached body while younger than ``serve_window`` (G3 #4, the one quiet-market rule of the chain, the index
+        list and /quotes): a body fetched after the close that began the current quiet spell holds the last values Kite
+        serves until the next pre-open, so it is held whatever its age and never refetched (before: Kite was asked every
+        OPTION_QUOTE_TTL s all night, readers waited up to OPTION_QUOTE_WAIT s, and a logged-out Kite turned Friday's
+        last quote into an error). The body keeps Kite's own timestamp and its KITE_CLOSED label."""
         hit = self._cache.get(f"optquote:{symbol}")
-        return hit[1] if hit and hit[1] and time.monotonic() - hit[0] < OPTION_QUOTE_SERVE_STALE else None
+        if hit and time.monotonic() - hit[0] < serve_window(self._optquote_wall.get(symbol), in_session, since):
+            return hit[1]
+        return None
 
-    def _fresh_quote(self, symbol: str):
+    def _recent_quote(self, symbol: str, since: datetime | None = None):
+        """An expired quote body still within OPTION_QUOTE_SERVE_STALE seconds, or held after the close (never a
+        'missing' {} marker)."""
+        return self._held_quote(symbol, OPTION_QUOTE_SERVE_STALE, since) or None
+
+    def _fresh_quote(self, symbol: str, since: datetime | None = None):
         """The cached body, {} for a contract Kite has no quote for, None when not cached (or expired)."""
-        hit = self._cache.get(f"optquote:{symbol}")
-        return hit[1] if hit and time.monotonic() - hit[0] < self._optquote_ttl() else None
+        return self._held_quote(symbol, self._optquote_ttl(), since)
 
     def _option_quote_body(self, symbol: str, inst: dict, q: dict, depth: bool = False) -> dict:
         """The served option-quote body. ``depth`` (T-1618, REST path only): carry Kite's five-level market depth so the
