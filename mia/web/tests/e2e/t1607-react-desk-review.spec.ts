@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {type DeskFixture, T0, openNew, readyNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, T0, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (9): the last Review sections of the old Desk in the React Desk (/orchestrator?desk=new), on the shared
 // desk-review.js views: TEST runs (run the replay, its report, Show TEST data on the desk), Day replay (a session from
@@ -12,6 +12,7 @@ import {type DeskFixture, T0, openNew, readyNew, startDeskFixture} from './suppo
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 async function section(page: Page, id: string) {

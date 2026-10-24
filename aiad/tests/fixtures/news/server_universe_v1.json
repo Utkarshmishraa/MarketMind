@@ -1,0 +1,437 @@
+{
+ "_comment": "SIMULATED: market_config._build_from_nifty500(rows) output (the cache keys AIAD reads). Regenerate only by running the builder; mia/server/tests/test_t1631_name_keywords.py checks it matches.",
+ "rows": [
+  {
+   "symbol": "INDIANB",
+   "name": "Indian Bank",
+   "industry": ""
+  },
+  {
+   "symbol": "BANKBARODA",
+   "name": "Bank of Baroda",
+   "industry": ""
+  },
+  {
+   "symbol": "MAHABANK",
+   "name": "Bank of Maharashtra",
+   "industry": ""
+  },
+  {
+   "symbol": "BATAINDIA",
+   "name": "Bata India Limited",
+   "industry": ""
+  },
+  {
+   "symbol": "MARUTI",
+   "name": "Maruti Suzuki India Limited",
+   "industry": ""
+  },
+  {
+   "symbol": "TATASTEEL",
+   "name": "Tata Steel Limited",
+   "industry": ""
+  },
+  {
+   "symbol": "INFY",
+   "name": "Infosys Limited",
+   "industry": ""
+  }
+ ],
+ "keyword_ticker_map": [
+  [
+   "maruti suzuki india limited",
+   "MARUTI"
+  ],
+  [
+   "bank of maharashtra",
+   "MAHABANK"
+  ],
+  [
+   "reliance industries",
+   "RELIANCE"
+  ],
+  [
+   "state bank of india",
+   "SBIN"
+  ],
+  [
+   "bata india limited",
+   "BATAINDIA"
+  ],
+  [
+   "tata steel limited",
+   "TATASTEEL"
+  ],
+  [
+   "hindustan unilever",
+   "HINDUNILVR"
+  ],
+  [
+   "adani enterprises",
+   "ADANIENT"
+  ],
+  [
+   "godrej properties",
+   "GODREJPROP"
+  ],
+  [
+   "avenue supermarts",
+   "DMART"
+  ],
+  [
+   "bank maharashtra",
+   "MAHABANK"
+  ],
+  [
+   "apollo hospitals",
+   "APOLLOHOSP"
+  ],
+  [
+   "infosys limited",
+   "INFY"
+  ],
+  [
+   "bank of baroda",
+   "BANKBARODA"
+  ],
+  [
+   "maruti suzuki",
+   "MARUTI"
+  ],
+  [
+   "indusind bank",
+   "INDUSINDBK"
+  ],
+  [
+   "tech mahindra",
+   "TECHM"
+  ],
+  [
+   "bharti airtel",
+   "BHARTIARTL"
+  ],
+  [
+   "bajaj finance",
+   "BAJFINANCE"
+  ],
+  [
+   "eicher motors",
+   "EICHERMOT"
+  ],
+  [
+   "hero motocorp",
+   "HEROMOTOCO"
+  ],
+  [
+   "asian paints",
+   "ASIANPAINT"
+  ],
+  [
+   "nestle india",
+   "NESTLEIND"
+  ],
+  [
+   "nifty midcap",
+   "NIFTYMID"
+  ],
+  [
+   "dollar index",
+   "DXY"
+  ],
+  [
+   "indian bank",
+   "INDIANB"
+  ],
+  [
+   "bank baroda",
+   "BANKBARODA"
+  ],
+  [
+   "ltimindtree",
+   "LTIM"
+  ],
+  [
+   "adani ports",
+   "ADANIPORTS"
+  ],
+  [
+   "adani power",
+   "ADANIPOWER"
+  ],
+  [
+   "tata motors",
+   "TATAMOTORS"
+  ],
+  [
+   "tata steel",
+   "TATASTEEL"
+  ],
+  [
+   "icici bank",
+   "ICICIBANK"
+  ],
+  [
+   "kotak bank",
+   "KOTAKBANK"
+  ],
+  [
+   "power grid",
+   "POWERGRID"
+  ],
+  [
+   "coal india",
+   "COALINDIA"
+  ],
+  [
+   "bajaj auto",
+   "BAJAJ-AUTO"
+  ],
+  [
+   "sun pharma",
+   "SUNPHARMA"
+  ],
+  [
+   "divis labs",
+   "DIVISLAB"
+  ],
+  [
+   "bank nifty",
+   "NIFTYBANK"
+  ],
+  [
+   "hdfc bank",
+   "HDFCBANK"
+  ],
+  [
+   "axis bank",
+   "AXISBANK"
+  ],
+  [
+   "ultratech",
+   "ULTRACEMCO"
+  ],
+  [
+   "jsw steel",
+   "JSWSTEEL"
+  ],
+  [
+   "britannia",
+   "BRITANNIA"
+  ],
+  [
+   "india vix",
+   "INDIAVIX"
+  ],
+  [
+   "dow jones",
+   "DJI"
+  ],
+  [
+   "reliance",
+   "RELIANCE"
+  ],
+  [
+   "mahindra",
+   "M&M"
+  ],
+  [
+   "dr reddy",
+   "DRREDDY"
+  ],
+  [
+   "hindalco",
+   "HINDALCO"
+  ],
+  [
+   "pidilite",
+   "PIDILITIND"
+  ],
+  [
+   "nifty 50",
+   "NIFTY50"
+  ],
+  [
+   "infosys",
+   "INFY"
+  ],
+  [
+   "hcltech",
+   "HCLTECH"
+  ],
+  [
+   "s&p 500",
+   "SPX"
+  ],
+  [
+   "maruti",
+   "MARUTI"
+  ],
+  [
+   "grasim",
+   "GRASIM"
+  ],
+  [
+   "zomato",
+   "ZOMATO"
+  ],
+  [
+   "sensex",
+   "SENSEX"
+  ],
+  [
+   "nasdaq",
+   "NDX"
+  ],
+  [
+   "silver",
+   "XAGUSD"
+  ],
+  [
+   "copper",
+   "COPPER"
+  ],
+  [
+   "wipro",
+   "WIPRO"
+  ],
+  [
+   "cipla",
+   "CIPLA"
+  ],
+  [
+   "titan",
+   "TITAN"
+  ],
+  [
+   "dmart",
+   "DMART"
+  ],
+  [
+   "nykaa",
+   "FSN"
+  ],
+  [
+   "paytm",
+   "PAYTM"
+  ],
+  [
+   "irctc",
+   "IRCTC"
+  ],
+  [
+   "nifty",
+   "NIFTY50"
+  ],
+  [
+   "brent",
+   "BRENT"
+  ],
+  [
+   "bata",
+   "BATAINDIA"
+  ],
+  [
+   "ntpc",
+   "NTPC"
+  ],
+  [
+   "ongc",
+   "ONGC"
+  ],
+  [
+   "irfc",
+   "IRFC"
+  ],
+  [
+   "gold",
+   "XAUUSD"
+  ],
+  [
+   "sbi",
+   "SBIN"
+  ],
+  [
+   "tcs",
+   "TCS"
+  ],
+  [
+   "l&t",
+   "LT"
+  ],
+  [
+   "m&m",
+   "M&M"
+  ],
+  [
+   "itc",
+   "ITC"
+  ],
+  [
+   "dlf",
+   "DLF"
+  ],
+  [
+   "vix",
+   "VIX"
+  ],
+  [
+   "wti",
+   "WTI"
+  ],
+  [
+   "fed",
+   "DXY"
+  ],
+  [
+   "lt",
+   "LT"
+  ]
+ ],
+ "india_feed_queries": [
+  "adani enterprises news",
+  "auto sector india stocks",
+  "bajaj finance news",
+  "bank nifty",
+  "bank of baroda news",
+  "bank of baroda stock nse",
+  "bank of maharashtra news",
+  "bank of maharashtra stock nse",
+  "banking sector india stocks",
+  "bata india limited news",
+  "bata india limited stock nse",
+  "bharti airtel news",
+  "bse sensex",
+  "defence stocks india",
+  "dii flows india",
+  "fii flows india",
+  "hdfc bank news",
+  "icici bank news",
+  "india budget",
+  "india cpi inflation",
+  "india earnings season",
+  "india gdp",
+  "india ipo market",
+  "india results today",
+  "india stock market",
+  "indian bank news",
+  "indian bank stock nse",
+  "infosys limited news",
+  "infosys limited stock nse",
+  "infosys news",
+  "it sector india stocks",
+  "maruti suzuki india limited news",
+  "maruti suzuki india limited stock nse",
+  "nifty 50",
+  "nse india",
+  "pharma sector india stocks",
+  "railway stocks india",
+  "rbi monetary policy",
+  "reliance industries news",
+  "sbi news",
+  "sun pharma news",
+  "tata motors news",
+  "tata steel limited news",
+  "tata steel limited stock nse",
+  "tcs news"
+ ]
+}

@@ -6,14 +6,14 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import AiLabel from '@/components/ui/AiLabel';
 import {markdownBlocks} from '@/lib/ui-core/fact-format.js';
-import {AI, F} from './desk-core';
+import {AI, F, deskUrl} from './desk-core';
 import styles from './Desk.module.css';
 
 /** One AI-note queue for the page (the old Desk's createCore and reader); re-renders its readers on every change. */
 export function useAiCore() {
   const [, setTick] = useState(0);
   const ref = useRef(null);
-  if (!ref.current) ref.current = AI.createCore({fetchJson: AI.aiFetchJson, now: () => Date.now(), isCritical: () => false, setTimer: (fn, ms) => setTimeout(fn, ms), onChange: () => setTick(t => t + 1)});
+  if (!ref.current) ref.current = AI.createCore({fetchJson: (url, init) => AI.aiFetchJson(deskUrl(url), init), now: () => Date.now(), isCritical: () => false, setTimer: (fn, ms) => setTimeout(fn, ms), onChange: () => setTick(t => t + 1)});
   return ref.current;
 }
 

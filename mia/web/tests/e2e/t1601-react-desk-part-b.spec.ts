@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1601 (part B): the old Desk's chart overlay, TEST replay mode, alert cap / flood line, phone layout and sound, ported to
 // the React Desk (/orchestrator?desk=new), checked on the old Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with
@@ -11,6 +11,7 @@ import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixtu
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 const DRAWER = '.ui-drawer[data-open="true"]';

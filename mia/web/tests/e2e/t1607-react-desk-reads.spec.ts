@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {type DeskFixture, T0, openNew, readyNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, T0, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (2): the React Desk reads through the app's ONE client data layer and keeps the last answer through a failed
 // refresh, as the old Desk does (desk-v2.js sub: data.monitor stays, "Orchestrator DOWN · rows as of HH:MM · retrying";
@@ -11,6 +11,7 @@ import {type DeskFixture, T0, openNew, readyNew, startDeskFixture} from './suppo
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 test('a failed refresh keeps the last rows marked "Orchestrator DOWN · rows as of", and the NIFTY side says "last answer (refresh failed)"', async ({page}) => {
@@ -26,8 +27,8 @@ test('a failed refresh keeps the last rows marked "Orchestrator DOWN · rows as 
   await expect(page.getByTestId('desk-monitor-down')).toHaveCount(0);
 
   // the Orchestrator stops answering /monitor and /desk/watch; the shell's Refresh re-reads (a later clock: no cached answer)
-  await page.route('**/api/orchestrator/monitor?*', route => route.fulfill({status: 503, contentType: 'application/json', body: '{"detail":"down"}'}));
-  await page.route('**/api/orchestrator/desk/watch', route => route.fulfill({status: 503, contentType: 'application/json', body: '{"detail":"down"}'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor?*', route => route.fulfill({status: 503, contentType: 'application/json', body: '{"detail":"down"}'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/desk/watch', route => route.fulfill({status: 503, contentType: 'application/json', body: '{"detail":"down"}'}));
   await page.clock.setFixedTime(new Date(T0 + 60_000));
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'spec', at: Date.now()}})));
 
