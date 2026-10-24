@@ -10,7 +10,6 @@ import json
 import logging
 import os
 import re
-import time as _time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -687,7 +686,7 @@ class PremarketPlanService:
 
     async def plan(self) -> dict:
         hit = self._cached
-        age = _time.monotonic() - hit[0] if hit else None
+        age = clk.monotonic() - hit[0] if hit else None
         if hit and self.cache_seconds <= age < self.serve_while_rebuilding_seconds:
             loop = asyncio.get_running_loop()
             if self._rebuild is None or self._rebuild.done() or self._rebuild.get_loop() is not loop:
@@ -698,7 +697,7 @@ class PremarketPlanService:
 
     async def _build(self) -> dict:
         async with self._lock:
-            if self._cached and _time.monotonic() - self._cached[0] < self.cache_seconds:
+            if self._cached and clk.monotonic() - self._cached[0] < self.cache_seconds:
                 return self._cached[1]
             names = [n for n in self.sources if n != "static"]
             values = dict(zip(names, await asyncio.gather(*(self._one(n) for n in names))))
@@ -721,5 +720,5 @@ class PremarketPlanService:
             inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"),
                        today_outcomes=out.get("today_body"), today_outcomes_date=out.get("today_date"))
             plan = build_plan(inp, self.clock())
-            self._cached = (_time.monotonic(), plan)
+            self._cached = (clk.monotonic(), plan)
             return plan

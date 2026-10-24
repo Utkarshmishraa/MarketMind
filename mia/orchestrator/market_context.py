@@ -17,7 +17,6 @@ import logging
 import math
 import os
 import re
-import time
 import weakref
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -509,15 +508,15 @@ class MarketContext:
         async with self._lock(symbol):
             hit = self._cache.get(symbol)
             ttl = float(self.cfg["cache_seconds"])
-            if hit and (time.monotonic() - hit[0] < ttl or self._settled(hit[1])):
+            if hit and (clk.monotonic() - hit[0] < ttl or self._settled(hit[1])):
                 return hit[1]
             failed = self._failed.get(symbol)
-            if failed and time.monotonic() - failed[0] < ttl:
+            if failed and clk.monotonic() - failed[0] < ttl:
                 # T-1734: a reader of the shared failed answer gets the true age of its last good answer, not the
                 # age it had when the fetch failed
-                return {**failed[1], "cache_age_seconds": max(0, int(time.monotonic() - failed[2]))}
+                return {**failed[1], "cache_age_seconds": max(0, int(clk.monotonic() - failed[2]))}
             data = await self._fetch(symbol)
-            fetched_at = time.monotonic()
+            fetched_at = clk.monotonic()
             if data.get("available") is True:
                 self._cache[symbol] = (fetched_at, data)
                 self._last_good[symbol] = (fetched_at, data)
@@ -531,8 +530,8 @@ class MarketContext:
             data, failed = dict(cached_data), data.get("reason")
             data["cached"] = True
             data["refresh_failed"] = failed or "UNKNOWN"
-            data["cache_age_seconds"] = max(0, int(time.monotonic() - good_at))
-            self._failed[symbol] = (time.monotonic(), data, good_at)
+            data["cache_age_seconds"] = max(0, int(clk.monotonic() - good_at))
+            self._failed[symbol] = (clk.monotonic(), data, good_at)
             return data
 
     @staticmethod
@@ -569,7 +568,7 @@ class MarketContext:
         if not _SYMBOL.match(symbol or ""):
             return {"symbol": symbol, "available": False, "reason": "INVALID_SYMBOL"}
         hit = self._cache.get(symbol)
-        age = time.monotonic() - hit[0] if hit else None
+        age = clk.monotonic() - hit[0] if hit else None
         keep = float(self.cfg.get("serve_while_refreshing_seconds") or 0)
         settled = hit is not None and self._settled(hit[1])   # last close data: no read before the next pre-open
         fresh = hit is not None and (age < float(self.cfg["cache_seconds"]) or settled)
@@ -661,7 +660,7 @@ async def warm_worker(service: MarketContext | None = None, symbols=None, sleep=
     session only, the shared cache is refreshed, so a Desk read finds an answer younger than
     serve_while_refreshing_seconds and is served at once with its real age. Cancellation ends it at the next await."""
     svc = service or shared()
-    sleep = sleep or asyncio.sleep
+    sleep = sleep or clk.sleep   # the clock seam (a sandbox run moves simulated time)
     while True:
         try:
             await warm_once(svc, symbols, clock() if clock else None, schedule)

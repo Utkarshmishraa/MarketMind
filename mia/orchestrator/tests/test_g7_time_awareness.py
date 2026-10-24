@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import time
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -82,7 +81,7 @@ def test_a_settled_answer_is_served_from_the_cache_without_a_new_insight_read():
 
     async def run():
         first = await svc.get("NIFTY")
-        svc._cache["NIFTY"] = (time.monotonic() - 600, svc._cache["NIFTY"][1])   # far past cache_seconds
+        svc._cache["NIFTY"] = (clk.monotonic() - 600, svc._cache["NIFTY"][1])    # far past cache_seconds
         again = await svc.get("NIFTY")
         quick = await svc.get("NIFTY", wait=False)
         return first, again, quick
