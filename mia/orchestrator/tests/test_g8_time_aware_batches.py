@@ -46,8 +46,8 @@ def test_an_unknown_weekday_defers_the_night_chain_instead_of_running_it_into_th
 def test_unknown_days_keep_both_night_holds_and_say_why(tmp_path):
     s = settings_for(tmp_path, [night_job()])
     r = runner(s, Exec(), ist(MON_4_JAN, 8, 50))
-    assert r.calendar.answer(MON_4_JAN) is None
-    held = night_hold_reason(s, ist(MON_4_JAN, 8, 50), r.calendar.answer)
+    assert r.calendar.is_trading_day(MON_4_JAN) is None
+    held = night_hold_reason(s, ist(MON_4_JAN, 8, 50), r.calendar.is_trading_day)
     assert held and "not verified" in held
     assert r.seconds_to_night_hold(ist(MON_4_JAN, 8, 50)) == 0.0          # old: None (no hold within 4 days)
     # the night before an UNKNOWN day: the next hold is known (old: None, so the night job had no stop time)

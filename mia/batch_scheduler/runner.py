@@ -246,7 +246,7 @@ class Runner:
                  dependency_probe: Callable[[str], bool | None] = retry_policy.probe):
         self.settings = settings
         self.calendar = ExchangeCalendar(settings.calendar_file)
-        self.schedule = self.calendar.engine.schedule   # the same schedule + calendar the trading-day answer uses
+        self.schedule = self.calendar.schedule   # the same schedule + calendar the trading-day answer uses
         self.state = StateStore(settings.state_file)
         self.executor, self.module_check, self.sleep, self.clock = executor, module_check, sleep, clock
         self.emit = emit or _log_event
@@ -330,13 +330,13 @@ class Runner:
         """The live window of ``now``'s day in words (pre-open to F&O close), or why it is held all day."""
         day = now.astimezone(IST).date()
         era = self.schedule.era_for(day)
-        if self.calendar.answer(day) is not True or era is None:
+        if self.calendar.is_trading_day(day) is not True or era is None:
             return "trading day not verified: held all day"
         return f"{market_schedule.session_span(era.segments)[0]:%H:%M}-{self.settings.live_end_on(day):%H:%M} IST"
 
     def seconds_to_night_hold(self, now: datetime) -> float | None:
         """T-978: seconds until the next night hold begins (None if none within 4 days); 0 while one is on."""
-        is_trading = self.calendar.answer   # G8 #9: tri-state; UNKNOWN keeps the holds on
+        is_trading = self.calendar.is_trading_day   # G8 #9: tri-state; UNKNOWN keeps the holds on
         if night_hold_reason(self.settings, now, is_trading):
             return 0.0
         starts = night_hold_starts(self.settings, now, now + timedelta(days=4), is_trading)
@@ -409,7 +409,7 @@ class Runner:
             return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
                            started.isoformat(), self.clock().isoformat(), **keep)
         if guard_live and job.previous_session:
-            wait = night_start_decision(self.settings, job, session, started, self.calendar.answer)
+            wait = night_start_decision(self.settings, job, session, started, self.calendar.is_trading_day)
             if wait:
                 # T-978: catch-up rule; DEFERRED is not final and not an incident (the freshness check says it).
                 why = f"night job not started: {wait}; {night_resume_text(job)}"

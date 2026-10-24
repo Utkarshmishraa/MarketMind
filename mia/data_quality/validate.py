@@ -12,11 +12,12 @@ SEGMENT_FOR_KIND = {"STOCK": "CM_CAS", "INDEX": "INDEX"}     # F&O stocks and NS
 
 def _continuous_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:
     """[open, close) of the continuous session for ``day`` from the single effective-dated schedule (D-003; G8 #6:
-    the day's own era, so Muhurat's 14:20 open is not ~305 "missing" bars from 09:15); None when no verified era
-    covers the day (callers must then say UNVERIFIED, never guess 09:15 / 15:30)."""
+    the day's own era, so Muhurat's 14:20 open is not ~305 "missing" bars from 09:15). Recorded history is judged by
+    the times of the date's era (``any_day``: the bars prove the session even in a year whose holiday list is not
+    verified); None when no era covers the date (callers must then say UNVERIFIED, never guess 09:15 / 15:30)."""
     import market_schedule
     try:
-        return market_schedule.load().window(day, SEGMENT_FOR_KIND.get(kind, "CM_CAS"))
+        return market_schedule.load().window(day, SEGMENT_FOR_KIND.get(kind, "CM_CAS"), any_day=True)
     except Exception:
         return None
 
