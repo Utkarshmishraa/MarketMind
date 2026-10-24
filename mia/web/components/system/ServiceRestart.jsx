@@ -74,6 +74,7 @@ function RestartBody({panel}) {
       <ul className={styles.causes} data-testid="restart-cause">{panel.cause.map(c => <li key={c}>{c}</li>)}</ul></> : null}
     <h4 className={styles.sub}>What a restart does and costs</h4>
     <p className={styles.line} data-testid="restart-cost">{panel.cost}</p>
+    {panel.freeze === 'no freeze today' ? <p className={styles.line} data-testid="restart-freeze">No freeze today.</p> : null}
     {panel.result ? <p className={styles.line} role="status" data-tone={panel.result.tone} data-outcome={panel.result.outcome}
       data-testid="restart-result">{panel.result.text}</p> : null}
     <h4 className={styles.sub}>By hand (PowerShell on the PC)</h4>

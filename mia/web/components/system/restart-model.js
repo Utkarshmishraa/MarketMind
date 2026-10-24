@@ -66,7 +66,7 @@ export function restartPanel(svc, state, {now = Date.now(), stateError = false} 
     name, cause,
     cost: row?.cost || 'The restart cost is not published (the watchdog has not reported this service).',
     command: row?.command || `docker restart marketmind-prod-${name}`,
-    guarded: Boolean(row?.session_guarded), inSession: Boolean(rules.in_session_now), freeze: rules.freeze_ist || '08:15-15:45',
+    guarded: Boolean(row?.session_guarded), inSession: Boolean(rules.in_session_now), freeze: rules.freeze_ist || 'no freeze today',
     budget: rules.budget_per_hour ?? null,
     available: !unavailable && !pending, unavailable: pending ? null : unavailable, pending: Boolean(pending), result,
   };
