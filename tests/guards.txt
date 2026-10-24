@@ -1,0 +1,62 @@
+# T-1704: the guard manifest. Every repo-wide check (a test that walks the repository, itself or through the code index
+# tests/ops/architecture/index.py) is listed here, so ONE command runs all of them on any tree in about a minute:
+#   bash scripts/guards.sh <repo dir> [label]          (WSL; a git-archive copy, never a Windows worktree in place)
+#   scripts\mm.ps1 guards [worktree|sha]               (PowerShell: git archive into /dev/shm, then guards.sh)
+# The dev gate's architecture lane and the release gate's step 0 run this list and stop on a failure; agents hand back
+# only with "GUARDS PASSED <sha>". tests/ops/test_t1704_guard_manifest.py fails when a repo-walking test is missing here
+# (it finds them with tests/ops/architecture/source_scan.py repo_wide), when an entry does not exist, or when an entry
+# is listed twice. One repo-relative file, directory or glob pattern per line (each must match); '#' starts a comment.
+
+# the code index guards (ownership, imports, UI maths, citations, clock seam, store mounts; T-1233..T-1241, T-1706)
+tests/ops/architecture
+
+# settings registry and test-limit keys (T-1241 lane, T-400)
+mia/orchestrator/tests/test_settings_registry.py
+mia/orchestrator/tests/test_settings_enforcement.py
+mia/orchestrator/tests/test_t400_no_test_limits.py
+
+# the manifest, the timing marker check and the gate cache inputs check (T-1704, T-1709, T-1708)
+tests/ops/test_t1704_guard_manifest.py
+tests/ops/test_t1709_timing_marker.py
+tests/ops/test_t1708_gate_cache.py
+
+# repo-walking guards in the orchestrator and server suites
+mia/orchestrator/tests/test_no_date_today.py
+mia/orchestrator/tests/test_t1152_t1155_certification.py
+mia/orchestrator/tests/test_t1200_retired_name_gone.py
+mia/orchestrator/tests/test_t1343_alert_review.py
+mia/orchestrator/tests/test_t1381_shared_tls_clients.py
+mia/orchestrator/tests/test_t1522_one_reward_risk.py
+mia/orchestrator/tests/test_t360_session_schedule.py
+mia/orchestrator/tests/test_t492_session_time_literals.py
+mia/orchestrator/tests/test_t905_index_names.py
+mia/orchestrator/tests/test_t911_alert_service.py
+mia/orchestrator/tests/test_t955_option_charges.py
+mia/orchestrator/tests/test_t956_trading_day.py
+mia/orchestrator/tests/test_t967_atm_callers.py
+mia/server/tests/test_t957_regime_from_orchestrator.py
+mia/server/tests/test_t963_instrument_list_policy.py
+mia/server/tests/test_t965_index_data_owner.py
+
+# repo-walking guards in tests/ops
+tests/ops/test_app_mvc_migration_inventory.py
+tests/ops/test_client_image_copies_desk_modules.py
+tests/ops/test_compose_env_contract.py
+tests/ops/test_docker_compose_contract.py
+tests/ops/test_release_suite_collection.py
+tests/ops/test_t1050_one_palette.py
+tests/ops/test_t1176_one_history_gateway.py
+tests/ops/test_t1180_no_new_domain_copies.py
+tests/ops/test_t1182_no_desk_forwarding.py
+tests/ops/test_t1200_no_a*.py   # the retired-name guard, by pattern: the manifest must not carry the retired name
+tests/ops/test_t1204_no_systemctl_in_dev_files.py
+tests/ops/test_t1272_no_control_chars_in_deploy_scripts.py
+tests/ops/test_t1443_windows_tar_by_path.py
+tests/ops/test_t1468_native_exit_code.py
+tests/ops/test_t1530_one_set_per_concept.py
+tests/ops/test_t1531_precheck_is_the_gate.py
+tests/ops/test_t1532_watchdog_per_tick.py
+tests/ops/test_t1575_routes_and_environments.py
+tests/ops/test_t1599_no_cors_middleware.py
+tests/ops/test_t1607_strict_exports.py
+tests/ops/test_user_strategies_no_live_path.py

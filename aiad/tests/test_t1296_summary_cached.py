@@ -15,6 +15,8 @@ from aiad.hardware import admission
 from aiad.security.clients import create_client
 from aiad.storage.db import connect, migrate
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 SLOW_SECONDS = 3.0   # a busy GPU probe; the summary must not wait for it
 
 

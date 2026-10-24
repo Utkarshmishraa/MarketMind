@@ -7,6 +7,9 @@ from datetime import datetime
 
 from insight_data import chain as chain_mod
 from insight_data.chain import FEED_REST, FEED_WS, InsightData, engine_base, tick_quote
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 try:
     from .test_option_quote import NOW, StockKite

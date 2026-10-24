@@ -19,6 +19,8 @@ import pytest
 
 from orchestrator import loopback_url
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]   # mia/orchestrator
 # relative path -> (number of AsyncClient(...) calls still allowed, reason)
 ALLOWED = {

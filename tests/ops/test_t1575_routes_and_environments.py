@@ -14,6 +14,8 @@ from pathlib import Path
 
 import yaml
 
+from architecture.source_scan import code_lines
+
 ROOT = Path(__file__).resolve().parents[2]
 ENVS = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]
 ROUTES = json.loads((ROOT / "mia" / "web" / "lib" / "front-door-routes.json").read_text(encoding="utf-8"))
@@ -26,7 +28,6 @@ APP_ADDRESS = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\]):(?:3000|3017|3100|
 STACK_NAME = re.compile(r"""['"]marketmind-(?:prod|dev|local)['"]""")
 CODE_GLOBS = ["deploy/docker/*.ps1", "deploy/docker/*.sh", "deploy/docker/*.py", "scripts/*.ps1", "scripts/*.sh",
               "scripts/*.py", "scripts/*.cjs"]
-COMMENT = re.compile(r"^\s*(#|//|\*|<#|\.SYNOPSIS)")
 # Live docs a person follows to open or run the app (history, reviews, designs and the board are records, not guides).
 LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
              "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
@@ -73,16 +74,11 @@ def test_no_script_writes_an_app_address_or_stack_name_by_hand():
         for path in sorted(ROOT.glob(pattern)):
             if path.name.endswith((".test.cjs",)) or "/tests/" in path.as_posix():
                 continue
-            in_help = False
-            for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-                if "<#" in line:
-                    in_help = True
-                if in_help or COMMENT.match(line):
-                    in_help = in_help and "#>" not in line
-                    continue
-                code = re.split(r"\s#\s|\s//\s", line, maxsplit=1)[0]   # trailing comments
+            text = path.read_text(encoding="utf-8-sig")
+            # T-1706: code only (the one comment stripper: # / <# #> / // / /* */ per language, ticket ids blanked)
+            for number, code in code_lines(path, text=text):
                 if APP_ADDRESS.search(code) or STACK_NAME.search(code):
-                    offenders.append(f"{path.relative_to(ROOT).as_posix()}:{number}: {line.strip()[:120]}")
+                    offenders.append(f"{path.relative_to(ROOT).as_posix()}:{number}: {code.strip()[:120]}")
     assert not offenders, "read deploy/docker/environments.json instead:\n" + "\n".join(offenders)
 
 

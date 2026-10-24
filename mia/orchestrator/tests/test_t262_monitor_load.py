@@ -25,6 +25,8 @@ from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, approve, at, make_idea, position
 from orchestrator.tests.test_runtime import make_settings
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 MONITOR = "/api/orchestrator/monitor"
 # T-826: the HTTP body adds the shared quote-feed state (from Insight /health) to the build_monitor result
 QUOTE_FEED = {"state": "OK", "token_state": "VALID", "detail": "SIMULATED quote feed", "login": None}

@@ -15,6 +15,9 @@ from pathlib import Path
 
 from orchestrator.tests.test_t566_inbox_diet import seed
 from orchestrator.tests.test_t602_monitor_diet import PENDING_ROWS, realistic  # noqa: F401  (pytest fixture)
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
 API_P95_MS = BUDGET["apiP95Ms"]["decisions"]

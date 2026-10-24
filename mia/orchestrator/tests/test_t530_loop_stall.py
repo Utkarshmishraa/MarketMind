@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 HOLD_SECONDS = 3.0
 MAX_GAP_SECONDS = 1.0
 

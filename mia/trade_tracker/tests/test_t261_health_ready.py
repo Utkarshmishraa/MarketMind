@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from trade_tracker.api import create_app
 from trade_tracker.storage import TradeRepository
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 
 @pytest.fixture
 def app(tmp_path, monkeypatch):

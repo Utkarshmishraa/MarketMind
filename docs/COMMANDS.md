@@ -18,6 +18,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | Command | Does |
 |---|---|
 | `gate` | the one lean release gate on HEAD, once per release (refused 08:15-15:45 IST on trading days; tiers: `docs/PROCESS.md` 5b) |
+| `guards [worktree\|sha]` | T-1704: the guard manifest `tests/guards.txt` (every repo-wide check: the architecture guards, the settings registry, T-400, T-1530 and every test that walks the repository) on one commit, about 15-45 s: Windows git makes a `core.eol=lf` archive of the commit (a worktree folder = its committed HEAD; default this checkout's HEAD), WSL unpacks it into `/dev/shm` and runs `scripts/guards.sh` (6 pytest processes, the collection's count must add up). Ends `GUARDS PASSED <sha8>`: the line every agent hands back with. Linux copy you already have: `bash scripts/guards.sh <dir> [label]`. Any time |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
 | `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours). T-1488: refused unless `local-data\gate-logs\<sha8>\gate-<sha8>.log` says `RELEASE GATE PASSED` with `EXIT=0` (one service: or a passed `hotfix` check of that SHA and service); `-NoGate '<reason>'` (off-market, targeted tests only) deploys anyway and the record keeps the reason. Every deploy path (deploy, rollback, hotfix, and `Run-Docker.ps1` run directly) adds a `local-data\deploy-smoke\deploy-log.tsv` row: time, sha, services, outcome, smoke folder, lane, evidence. Stubbed test: `deploy/docker/tests/Test-DeployEvidence.ps1` |
@@ -99,7 +100,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # spec mia/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1565_list_deltas.py orchestrator/tests/test_t1564_read_etags.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && for f in tests/test_t586_desk_push.js tests/test_t1565_desk_delta.js tests/test_desk_poll.js; do /opt/node/bin/node --test $f || exit 1; done'
-# Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241, also run by every develop push)
+# Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241). T-1704: every develop push and the
+# release gate's step 0 run the whole guard manifest instead (tests/guards.txt): `scripts\mm.ps1 guards [worktree|sha]`
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
 python scripts/owners_table.py --write
@@ -148,6 +150,14 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # deploy/docker/run-docker.sh build/up/rollback/down as well. MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
 # work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
+# T-1704: step 0 = scripts/guards.sh on the commit (tests/guards.txt); a failing guard stops the gate before any suite,
+# and the suites leave those files out (each test runs once). T-1709: the serial timing phase = the test files marked
+# `pytestmark = pytest.mark.timing` (tests/ops/test_t1709_timing_marker.py flags an elapsed-time upper bound without it).
+# T-1708: incremental: a suite that passed is skipped while its inputs (git tree ids: the whole tree for Python / ops /
+# smoke, scripts/gate-cache.sh FRONT_INPUTS for the browser jobs), interpreters + packages, command and UTC day are the
+# same ("Cache: on/off" line; stamps in ~/.cache/marketmind-gate/stamps). Off (everything runs) with GATE_NO_CACHE=1,
+# when no full uncached gate passed in 7 days, or after a compose / Dockerfile / dependency-manifest change. Run
+# GATE_NO_CACHE=1 weekly and before a compose or dependency change: GATE_NO_CACHE=1 bash scripts/run-gate.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/run-gate.sh
 # T-375 mutation floor (informational, out of the gate since 24 Oct 2026): run by hand when the test suite's strength is
 # in question (~2 min, 2 workers; prints "mutation floor: <score>")

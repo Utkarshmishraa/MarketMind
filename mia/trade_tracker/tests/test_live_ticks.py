@@ -13,6 +13,8 @@ import pytest
 from trade_tracker import live_ticks, personal_trades
 from trade_tracker.live_ticks import REST_SOURCE, WS_SOURCE, LiveTick, TickFeed
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 try:
     from .test_personal_trades import NOW, Upstream, run, setup, sync, types   # noqa: F401 - the shared fixture
 except ImportError:                                                             # pragma: no cover

@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 ROOT = Path(__file__).resolve().parents[2]
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 REAPER = ROOT / "scripts" / "agent-scratch-cleanup.sh"

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# T-1704: run the guard manifest (tests/guards.txt: every repo-wide check) on one tree, in about a minute or less.
+#
+#   bash scripts/guards.sh <repo dir> [label]
+#
+# <repo dir> is a Linux copy of a commit (git -c core.eol=lf archive ... | tar -x), never a Windows worktree in place
+# (docs/COMMANDS.md Known problem 19). `scripts\mm.ps1 guards [worktree|sha]` makes that copy and calls this. The dev
+# gate's architecture lane and the release gate's step 0 call it on their own exports.
+#
+# The tree's OWN manifest and helpers run (its tests/guards.txt, its scripts/gate_shards.py), so a commit is checked by
+# the rules it carries. The manifest is collected ONCE; scripts/gate_shards.py deals the collected files into
+# GUARDS_JOBS (6) pytest processes balanced by earlier runs' per-file seconds, and the sum of the processes' tests must
+# equal the collection's count (a dropped test fails). Ends "GUARDS PASSED <label>" (exit 0) or "GUARDS FAILED <label>"
+# (exit 1); a missing manifest or a manifest entry that matches nothing is exit 2 / a failure, never a silent pass.
+# env: MIA_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only)
+set -uo pipefail
+
+# --tar <archive.tar> [label]: `mm guards` hands an LF git archive made on Windows; it is unpacked into /dev/shm (RAM),
+# checked, and removed again
+if [ "${1:-}" = --tar ]; then
+  archive="${2:-}"; label="${3:-}"
+  [ -f "$archive" ] || { echo "usage: guards.sh --tar <archive.tar> [label]   (no file '$archive')"; exit 2; }
+  shm="$(mktemp -d "${GUARDS_SHM:-/dev/shm}/mm-guards.XXXXXX")" || { echo "GUARDS FAILED $label: no work dir"; exit 1; }
+  if ! tar -x -C "$shm" -f "$archive"; then rm -rf "$shm"; echo "GUARDS FAILED $label: cannot unpack $archive"; exit 1; fi
+  mkdir -p "$shm.tmp"
+  TMPDIR="$shm.tmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}"
+  rc=$?
+  rm -rf "$shm" "$shm.tmp"
+  exit "$rc"
+fi
+
+DIR="${1:-}"
+if [ -z "$DIR" ] || [ ! -f "$DIR/tests/guards.txt" ]; then
+  echo "usage: guards.sh <repo dir> [label]   (no tests/guards.txt under '${DIR}')"; exit 2
+fi
+DIR="$(cd "$DIR" && pwd)"
+LABEL="${2:-$DIR}"
+MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+JOBS="${GUARDS_JOBS:-6}"
+CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
+SHARDS_PY="$DIR/scripts/gate_shards.py"
+W="$(mktemp -d "${TMPDIR:-/tmp}/guards.XXXXXX")" || { echo "GUARDS FAILED $LABEL: no temp dir"; exit 1; }
+trap 'rm -rf "$W"' EXIT
+started=$(date +%s)
+
+# the one manifest reader (tests/ops/architecture/source_scan.py manifest_entries): files, directories, glob patterns
+mapfile -t entries < <("$MIA_PY" "$DIR/tests/ops/architecture/source_scan.py" guards "$DIR" 2>"$W/manifest.err")
+if [ -s "$W/manifest.err" ] || [ "${#entries[@]}" = 0 ]; then
+  cat "$W/manifest.err"; echo "[FAIL] tests/guards.txt: a bad entry or no guard listed"; echo "GUARDS FAILED $LABEL: tests/guards.txt"; exit 1
+fi
+
+pyt() { (cd "$DIR" && PYTHONDONTWRITEBYTECODE=1 "$MIA_PY" -m pytest -q -p no:cacheprovider "$@"); }
+pyt "${entries[@]}" --collect-only >"$W/collect.log" 2>&1
+if [ $? != 0 ] || ! "$MIA_PY" "$SHARDS_PY" plan --collect-log "$W/collect.log" --shards "$JOBS" --out-prefix "$W/shard" \
+     --weights "$CACHE/durations-guards.json" >>"$W/collect.log" 2>&1; then
+  echo "[FAIL] guards — collection failed"; tail -30 "$W/collect.log"; echo "GUARDS FAILED $LABEL: collection"; exit 1
+fi
+pids=(); n=0
+for k in $(seq 1 "$JOBS"); do
+  mapfile -t files <"$W/shard.$k"
+  [ "${#files[@]}" -gt 0 ] || { echo 5 >"$W/s$k.code"; : >"$W/s$k.log"; continue; }
+  mkdir -p "$W/tmp$k"
+  ( TMPDIR="$W/tmp$k" pyt "${files[@]}" --junitxml="$W/s$k.xml" >"$W/s$k.log" 2>&1; echo $? >"$W/s$k.code" ) &
+  pids+=("$!"); n=$((n + 1))
+done
+wait "${pids[@]}" 2>/dev/null
+codes=""; logs=()
+for k in $(seq 1 "$JOBS"); do codes="$codes${codes:+,}$(cat "$W/s$k.code" 2>/dev/null || echo 3)"; logs+=("$W/s$k.log"); done
+"$MIA_PY" "$SHARDS_PY" summarize --expected "$W/shard.expected" --codes "$codes" --out "$W/summary.log" "${logs[@]}"
+rc=$?
+mkdir -p "$CACHE" 2>/dev/null && "$MIA_PY" "$SHARDS_PY" durations --cache "$CACHE/durations-guards.json" \
+  --files-prefix "$W/shard" --shards "$JOBS" "$W"/s*.xml >/dev/null 2>&1   # balancing data for the next run only
+secs=$(( $(date +%s) - started ))
+summary="$(tail -1 "$W/summary.log")"
+if [ "$rc" = 0 ]; then
+  echo "[PASS] guards — ${#entries[@]} manifest entries: $summary"
+  echo "GUARDS PASSED $LABEL (${secs} s)"
+  exit 0
+fi
+echo "[FAIL] guards — $summary"
+grep -hE '^(FAILED|ERROR) ' "${logs[@]}" | head -40
+grep -hE -B2 -A25 '^_{5,} .* _{5,}$' "${logs[@]}" | head -120
+echo "GUARDS FAILED $LABEL (${secs} s)"
+exit 1
