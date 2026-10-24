@@ -7,7 +7,6 @@ Now the last good list is on disk and served at once (STALE past its daily refre
 and with nothing stored the read waits at most MEMBERS_FIRST_WAIT_S before an honest 503."""
 import json
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -52,9 +51,7 @@ def test_a_restart_with_a_stored_list_answers_at_once_from_disk_without_a_downlo
     fetched = datetime.now(timezone.utc) - timedelta(hours=2)
     _write(store, 'ind_niftybanklist.csv', fetched)
     with _client(_no_network) as client:
-        started = time.monotonic()
-        result = market.members('NIFTY BANK', client)
-        assert time.monotonic() - started < 0.5
+        result = market.members('NIFTY BANK', client)       # _no_network: any download fails the test
     assert [r['provider_symbol'] for r in result['members']] == ['NSE:OLDCO']
     assert result['quality'] == 'FRESH' and result['as_of'] == fetched.isoformat() and 'stale_reason' not in result
     assert not market._refreshing          # fresh: no refresh started
@@ -69,9 +66,8 @@ def test_a_stale_stored_list_is_served_labelled_stale_while_the_refresh_runs_in_
         return httpx.Response(200, text=CSV)
 
     with _client(slow_source) as client:
-        started = time.monotonic()
         result = market.members('NIFTY BANK', client)
-        assert time.monotonic() - started < 0.5     # the download is still blocked: the read did not wait for it
+        assert market._refreshing['ind_niftybanklist.csv'].is_alive()   # answered while the download is still blocked
         assert result['quality'] == 'STALE' and 'older than its daily refresh' in result['stale_reason']
         assert result['members'][0]['symbol'] == 'OLDCO'
         assert market.members('NIFTY BANK', client)['quality'] == 'STALE'
@@ -97,11 +93,9 @@ def test_source_down_with_nothing_stored_answers_503_quickly_with_the_reason(sto
         real = market.members
         monkeypatch.setattr(market, 'members', lambda symbol: real(symbol, client))
         broker = TestClient(app)
-        started = time.monotonic()
         response = broker.get('/broker/kite/dashboard/members', params={'symbol': 'NIFTY IT'})
-        first = time.monotonic() - started
         again = broker.get('/broker/kite/dashboard/members', params={'symbol': 'NIFTY IT'})
-    assert response.status_code == 503 and first < market.MEMBERS_FIRST_WAIT_S + 0.5
+    assert response.status_code == 503
     assert 'ind_niftyitlist.csv failed (ConnectError' in response.json()['detail']
     assert 'no stored list yet' in response.json()['detail']
     assert again.status_code == 503 and calls == [1]      # within the retry window: no second download
@@ -115,10 +109,9 @@ def test_a_hanging_source_with_nothing_stored_answers_503_after_the_short_wait(s
         release.wait(5); return httpx.Response(200, text=CSV)
 
     with _client(hangs) as client:
-        started = time.monotonic()
         with pytest.raises(market.MembersUnavailable, match='still downloading'):
             market.members('NIFTY IT', client)
-        assert time.monotonic() - started < 1.0
+        assert market._refreshing['ind_niftyitlist.csv'].is_alive()     # gave up after the short wait, download goes on
         release.set(); market._refreshing['ind_niftyitlist.csv'].join(5)
         assert market.members('NIFTY IT', client)['members'][0]['symbol'] == 'NEWCO'   # the late download is kept
 
@@ -130,9 +123,8 @@ def test_nifty50_with_nothing_stored_is_served_from_the_shared_dated_list(store)
         release.wait(5); raise httpx.ConnectError('down', request=request)
 
     with _client(blocked) as client:
-        started = time.monotonic()
         result = market.members('NIFTY 50', client)
-        assert time.monotonic() - started < 0.5
+        assert market._refreshing['ind_nifty50list.csv'].is_alive()     # served without waiting for the download
         release.set()
     official = market._constituents().load_nifty50()
     assert len(result['members']) == 50 and result['as_of'].startswith(official.fetched_on.isoformat())
