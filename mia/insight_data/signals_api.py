@@ -335,3 +335,29 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
     from insight_data import atm_api, history_api
     atm_api.install(app, model_for, cfg)
     history_api.install(app, store, cfg)
+
+    async def warm(symbols=atm_api.SYMBOLS, show: int = 2) -> list[str]:
+        """T-1670: fill the closed-market model cache for what the Options page opens first, so its first read after a
+        deploy or restart is not the ~1.1 s computation. The page's atm-signals read computes atm_api.SYMBOLS at
+        show 2, and its default index (NIFTY, web InsightScreen) reads decision / smart-money / confluence(range 2)
+        with the same key. Goes through model_for itself (same cache, same in-flight sharing; no second compute path).
+        Market closed only: the model then comes from the recorded snapshots alone (no Kite read, no login), and with
+        the market open the 3-second cache would expire before any reader. Returns the symbols warmed."""
+        if market_session()["is_market_open"]:
+            log.info("insight signals warm-up skipped: market open (3-second live cache; nothing to keep)",
+                     extra={"log_event": "insight_signal_warm_skipped", "log_fields": {"reason": "market_open"}})
+            return []
+        done, started = [], time.monotonic()
+        for symbol in symbols:
+            try:
+                await model_for(symbol, show)
+                done.append(symbol)
+            except Exception as exc:    # one symbol's failure must not stop the others or the service; logged, not hidden
+                log.warning("insight signals warm-up failed for %s (%s): the first read computes it instead", symbol,
+                            type(exc).__name__, extra={"log_event": "insight_signal_warm_failed",
+                                                       "log_fields": {"symbol": symbol, "error": type(exc).__name__}})
+        log.info("insight signals warm-up done", extra={"log_event": "insight_signal_warm_done", "log_fields": {
+            "symbols": ",".join(done), "duration_ms": round((time.monotonic() - started) * 1000)}})
+        return done
+
+    app.state.warm_signals = warm

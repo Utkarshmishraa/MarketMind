@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import re
 from pathlib import Path
@@ -33,6 +34,7 @@ _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
 KITE_LOGIN_RETRY_AFTER_S = int(LOGIN_BACKOFF_DEFAULT_S)
 UNAVAILABLE_HEADER = "X-MarketMind-Unavailable"
+log = logging.getLogger(__name__)
 
 
 def _error_headers(status: str) -> dict[str, str] | None:
@@ -86,10 +88,23 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         # T-1086: the last completed sessions' daily candles reach the disk cache before Kite's token expires, without
         # waiting for a reader (live Sat 24 Oct: nothing held them, so the off-market index cards had no answer)
         held = asyncio.create_task(last_sessions_held()) if record else None
+
+        async def signals_warmed():
+            CALLER.set("insight-signal-warm")
+            try:
+                await _app.state.warm_signals()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:    # never stops the service; logged with its reason, the first read computes instead
+                log.warning("insight signals warm-up stopped (%s)", type(exc).__name__,
+                            extra={"log_event": "insight_signal_warm_failed", "log_fields": {"error": type(exc).__name__}})
+        # T-1670: the Options page's first read after a deploy/restart is served from a warmed model (background task:
+        # start-up and /health never wait for it)
+        warmed = _app.state.signal_warm_task = asyncio.create_task(signals_warmed())
         try:
             yield
         finally:
-            for running in (task, held):
+            for running in (task, held, warmed):
                 if running:
                     running.cancel()
 
