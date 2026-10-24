@@ -63,6 +63,10 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await expect(ema.getByTestId('live-line')).toHaveText('7 decided of 30 needed: no rate shown yet');
     await expect(ema.getByTestId('shadow-line')).toContainText('6 of 15 reached 1R before the stop');
 
+    const positional = section.locator('[data-family="POSITIONAL_FOLLOWUP"]');
+    await expect(positional.getByTestId('backtest-line')).toContainText('Not available');
+    await expect(positional.getByTestId('backtest-line')).not.toContainText('UNAVAILABLE');
+
     await expect(section.locator('[data-family="S01_ORB"]').getByTestId('shadow-line'))
       .toContainText("research ledger: the signal engine's research ledger is not readable from this service");
     await expect(section.locator('[data-family="POSITIONAL_FOLLOWUP"] [role="status"][data-state="UNAVAILABLE"]').first())
