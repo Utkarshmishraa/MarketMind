@@ -7,13 +7,11 @@
 //   - the Kite stream (WS) as the signal engine reports it     dataset shellStream  GET /api/shell/stream
 //   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
-//   - the mode (SHADOW, forwarding) on System / Settings       GET /api/orchestrator/settings-overview
 //   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/orchestrator/config-context (T-1208; on start and on visibility)
 //   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
 import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
-import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
 import {quoteStaleLimit} from './ui-core/age.js';
 import {useQuery} from '@tanstack/react-query';
@@ -24,11 +22,6 @@ import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
-const routePath = (path = '') => String(path).split('?')[0];
-export const needsSettingsOverview = (path = '') => {
-  const route = routePath(path);
-  return route === '/system' || route.startsWith('/system/') || route === '/settings' || route.startsWith('/settings/');
-};
 // T-1399 (T-1394 section 2.1): the shell owns the ONE /api/market/indices poll of the app (the Market & status panel
 // reads it on every page; pages read the same cache entry): 15 s while the market is in its session or pre-open, 60 s
 // outside (the cadence the Dashboard used). Unknown session (first load, server unreachable) polls at the fast rate.
@@ -50,10 +43,6 @@ export function kiteBooleans(body) {
     connectedSince: typeof body.connectedSince === 'string' && Number.isFinite(Date.parse(body.connectedSince)) ? body.connectedSince : null};
 }
 
-export async function fetchOverview() {
-  try { return await loadSettingsOverview(); } catch { return null; }
-}
-
 /** T-1208: this web server's own facts (machine role from its environment, read-only flag); THROWS when unreadable. */
 export async function fetchShellMachine() {
   const body = await getJson(SHELL_MACHINE_PATH, {timeoutMs: 15000, maxAgeMs: 8_000});
@@ -70,16 +59,14 @@ const selectionOf = (body) => (body && typeof body === 'object' ? body.selection
 // a failed read is "not known" at once (the strip says UNVERIFIED), never the last good answer
 const known = (q, select) => (q.isError ? null : q.data === undefined ? undefined : select(q.data));
 
-/** The strip's one status source. */
-export function useShellStatus(path = '') {
-  const includeOverview = needsSettingsOverview(path);
+/** The strip's one status source. T-1283: the trading mode is the readiness read's on every page (one source; System and
+ * Settings read the 370 KB settings overview only for their own settings drawer, no longer for the pill). */
+export function useShellStatus() {
   // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
   const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(),
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
-  const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview, queryFn: fetchOverview,
-    enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const operationsQuery = useOpsBoard();
   const sessionQ = useDataset('sessionMode');
   const kiteQ = useDataset('kiteStatus');
@@ -124,7 +111,7 @@ export function useShellStatus(path = '') {
     stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
-    context: contextQuery.data, machine: machineQuery.data, overview: overviewQuery.data,
+    context: contextQuery.data, machine: machineQuery.data,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
-    overviewNotRequested: !includeOverview, busy, reload};
+    busy, reload};
 }

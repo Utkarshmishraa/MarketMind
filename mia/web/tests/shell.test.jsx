@@ -11,8 +11,8 @@ import Shell from '../components/shell/Shell.jsx';
 import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { countdown, dataSourcePill, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
+import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { configContext } from './support/config-context.js';
 
@@ -45,11 +45,7 @@ describe('T-931 / T-1399 shared IST clock formatting', () => {
 });
 
 describe('T-1266 / T-1399 shared shell reads', () => {
-  it('loads settings overview only on System/Settings routes; ONE indices poll at the session cadence; shared keys', () => {
-    expect(needsSettingsOverview('/system')).toBe(true);
-    expect(needsSettingsOverview('/settings')).toBe(true);
-    expect(needsSettingsOverview('/system?view=accounts')).toBe(true);
-    expect(needsSettingsOverview('/dashboard')).toBe(false);
+  it('ONE indices poll at the session cadence; shared keys', () => {
     expect(shellIndicesPollMs(undefined)).toBe(INDICES_SESSION_MS);   // not known yet: the fast rate
     expect(shellIndicesPollMs(server('LIVE', 'ACTIVE'))).toBe(SHELL_POLL_MS);
     expect(shellIndicesPollMs(server('PRE_OPEN', 'PRE_MARKET'))).toBe(SHELL_POLL_MS);
@@ -162,7 +158,6 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
     expect(dataSourcePill({ indices: 'REPLAY' }).short).toBe('Data: not Kite');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
-    expect(modeView(null).short).toBe('Mode not reported');
   });
 
   it('page name rule: in-page titles hidden except on the Kite callback page', () => {
@@ -308,13 +303,10 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(dataSourcePill(null)).toBeNull();
   });
 
-  it('the mode pill reads the settings overview and always says no orders', () => {
-    const overview = { settings: [{ id: 'rules.trading_mode', display: 'SHADOW' }] };
-    expect(modeView(overview)).toMatchObject({ text: 'SHADOW · no orders', short: 'SHADOW', tone: 'info' });
-    expect(modeView(overview).phone).toBe('SHADOW');
-    expect(modeView(null).text).toBe('Mode not reported · no orders');
-    for (const view of [modeView(overview), modeView(null)]) expect(`${view.text} ${view.short} ${view.phone}`).not.toMatch(/forwarding|fwd/i);   // T-1183
-    expect(modeView({settings: [{id: 'rules.trading_mode', value: 'LIVE'}]}).short).not.toContain('?');
+  it('T-1283 the mode pill reads the readiness check and always says no orders, never forwarding', () => {
+    const view = readinessModeView({checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]});
+    expect(view).toMatchObject({text: 'SHADOW \u00b7 no orders', short: 'SHADOW', phone: 'SHADOW', tone: 'info'});
+    expect(`${view.text} ${view.short} ${view.phone}`).not.toMatch(/forwarding|fwd/i);   // T-1183
   });
 });
 
@@ -328,13 +320,13 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(live.tone).toBe('ok');
   });
 
-  it('T-1266 / T-1291 the mode comes from the readiness read on pages without the settings overview', () => {
-    expect(statusView({overviewNotRequested: true, today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
-    expect(statusView({overviewNotRequested: true}, now, null).mode.text).toBe('Mode …');
+  it('T-1266 / T-1291 / T-1283 the mode comes from the readiness read on every page', () => {
+    expect(statusView({today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
+    expect(statusView({}, now, null).mode.text).toBe('Mode …');
     const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
-    expect(statusView({overviewNotRequested: true, today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
+    expect(statusView({today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
     const paper = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
-    expect(statusView({overviewNotRequested: true, today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
+    expect(statusView({today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
   });
 
   it('Kite in one word with its full text; logged out is red; WS folds into Data', () => {

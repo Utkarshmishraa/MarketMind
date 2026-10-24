@@ -97,10 +97,6 @@ export async function getDetail(id) {
   return aiFetch('/news/' + encodeURIComponent(id));
 }
 
-export async function getDevelopmentBoard() {
-  return aiFetch('/development/board');
-}
-
 export async function getBatchOverview() {
   return aiFetch('/operations/batches');
 }

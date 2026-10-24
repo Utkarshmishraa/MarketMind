@@ -9,8 +9,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {getDevelopmentBoard} from '@/lib/api-client';
-import {boardView, STAGES, VIEW, AREAS, GOALS} from '@/lib/dev-board-view';
+import {boardView, searchText, STAGES, VIEW, AREAS, GOALS} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -42,6 +41,9 @@ export const VIEWS = [
   {id: 'architecture', label: 'Architecture', title: 'Target and current architecture diagrams'},
 ];
 const VIEW_IDS = new Set(VIEWS.map(v => v.id));
+// T-1283: the board with lean rows (app/api/development/board); a ticket's details and the search over them on demand
+export const BOARD_URL = '/api/development/board';
+const SEARCH_WAIT_MS = 250;   // the search asks the board once typing pauses this long
 const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.id, s.label]));
 
 function savedTime(value){const date=value?new Date(value):null;return date&&Number.isFinite(date.getTime())?`${istDateTime(date,true)} IST`:'Unavailable';}
@@ -152,9 +154,18 @@ function Goals({view, onOpen}) {
   </div>;
 }
 
-function List({view, onOpen, filters, setFilters}) {
+/** T-1283: on a lean board the details are searched by the board read (?q=); until it answers, the row's own words. */
+function useSearchIds(query, lean) {
+  const [asked, setAsked] = useState('');
+  useEffect(() => { const t = setTimeout(() => setAsked(query.toLowerCase()), SEARCH_WAIT_MS); return () => clearTimeout(t); }, [query]);
+  const read = useLiveQuery({key: ['next', BOARD_URL, 'q', asked], url: `${BOARD_URL}?q=${encodeURIComponent(asked)}`, enabled: Boolean(lean && asked)});
+  return lean && asked && asked === query.toLowerCase() && Array.isArray(read.data?.ids) ? new Set(read.data.ids) : null;
+}
+
+function List({view, onOpen, filters, setFilters, lean}) {
   const {owner, category, stage, area, goal, query} = filters;
   const set = key => event => setFilters(f => ({...f, [key]: event.target.value}));
+  const ids = useSearchIds(query, lean);
   const rows = useMemo(() => view.rows.filter(row => {
     const r = row.raw;
     if (owner !== 'All' && !(r.owner || '').includes(owner)) return false;
@@ -165,8 +176,8 @@ function List({view, onOpen, filters, setFilters}) {
     if (stage !== 'All' && row.stage !== stage) return false;
     if (area !== 'All' && row.area !== area) return false;
     if (goal !== 'All' && row.goal !== goal) return false;
-    return `${r.id} ${r.title} ${row.title} ${r.scope} ${r.reported_status}`.toLowerCase().includes(query.toLowerCase());
-  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1))), [view, owner, category, stage, area, goal, query]);
+    return !query || (ids ? ids.has(r.id) : searchText(r).includes(query.toLowerCase()));
+  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1))), [view, owner, category, stage, area, goal, query, ids]);
   return <div className={styles.listView} data-testid="dev-list">
     <div className={styles.toolbar}>
       <input aria-label="Search tasks" placeholder="Search words or a ticket number" value={query} onChange={set('query')} />
@@ -206,8 +217,8 @@ const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', 
 export default function DevelopmentBoard({initialView = 'overview'}){
   const [view,setView]=useState(VIEW_IDS.has(initialView)?initialView:'overview'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
   const [filters,setFilters]=useState(NO_FILTERS);
-  const read=useLiveQuery({key:['server','/development/board'],queryFn:getDevelopmentBoard,intervalMs:30000});
-  const data=read.data, refreshing=read.isFetching, fetchedAt=read.updatedAt;
+  const read=useLiveQuery({key:['next',BOARD_URL],url:BOARD_URL,intervalMs:30000});
+  const data=read.data, refreshing=read.isFetching, fetchedAt=read.updatedAt, lean=data?.lean===true;
   const now=useAgeNow();
   const error=read.error?'Development board unavailable. It is local-only and may be disabled by the development board setting.':'';
   const board=useMemo(()=>data&&now!==null?boardView(data.items,now):null,[data,now]);
@@ -222,7 +233,11 @@ export default function DevelopmentBoard({initialView = 'overview'}){
   const close=()=>{setSelected(null);writeAddress(view,null);};
   const onStage=stage=>{setFilters({...NO_FILTERS,stage});setView('list');writeAddress('list',null);};
   const selectedRow=board?.rows.find(row=>row.id===selected);
-  async function copyHandoff(){if(!selectedRow)return;const r=selectedRow.raw;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No worktrees, no broker orders, no deploys ${HANDOFF_FREEZE} IST on trading days.`);setCopied(true);}catch{setCopied(false);}}
+  // T-1283: a lean row has no details; the open ticket reads its full row once (a full board row already has them)
+  const detailRead=useLiveQuery({key:['next',BOARD_URL,'ticket',selected||''],url:`${BOARD_URL}?ticket=${encodeURIComponent(selected||'')}`,enabled:Boolean(lean&&selectedRow?.raw.has_details)});
+  const full=!selectedRow?null:!lean||!selectedRow.raw.has_details?selectedRow.raw:detailRead.data?.item||null;
+  const scopeText=full?(full.scope||'See linked tracker section; scope must be claimed before implementation.'):detailRead.error?`Details unavailable (${detailRead.error}).`:'Reading the details…';
+  async function copyHandoff(){if(!full)return;const r=full;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No worktrees, no broker orders, no deploys ${HANDOFF_FREEZE} IST on trading days.`);setCopied(true);}catch{setCopied(false);}}
   const waiting=board?.waiting.length||0, stuck=board?board.flow.reduce((n,s)=>n+s.stuck,0):0;
   return <main className={styles.page} data-development-board data-view={view}>
     <PageHeader title="Development board" purpose="What the build work means for you: what waits on you, what changed, what comes in the next release and what is being built. Read-only; the task database is the source."
@@ -233,7 +248,7 @@ export default function DevelopmentBoard({initialView = 'overview'}){
       {VIEWS.map(item=><button key={item.id} type="button" role="tab" aria-selected={view===item.id} data-dev-view-tab={item.id} title={item.title} onClick={()=>openView(item.id)}>{item.label}{item.id==='overview'&&waiting>0?<b className={styles.badge} aria-label={`${waiting} waiting on you`}>{waiting}</b>:null}</button>)}
     </div>
     <div className={styles.scroll} role="tabpanel" aria-label={VIEWS.find(v=>v.id===view).label} aria-busy={refreshing}>
-      {view==='architecture'?<Architecture/>:board?(view==='goals'?<Goals view={board} onOpen={open}/>:view==='list'?<List view={board} onOpen={open} filters={filters} setFilters={setFilters}/>:<Overview view={board} onOpen={open} onStage={onStage}/>)
+      {view==='architecture'?<Architecture/>:board?(view==='goals'?<Goals view={board} onOpen={open}/>:view==='list'?<List view={board} onOpen={open} filters={filters} setFilters={setFilters} lean={lean}/>:<Overview view={board} onOpen={open} onStage={onStage}/>)
         :<p className={styles.empty}>{error?'No board snapshot loaded. Refresh to retry.':'Reading the board…'}</p>}
     </div>
     <footer className={styles.footer}><span>Source: {data?.source||'docs/BOARD.md'} · Saved {savedTime(data?.updated_at)}</span><span>{error&&data?'Retained snapshot · ':''}Last read {savedTime(fetchedAt)} · checks every 30 s while visible</span></footer>
@@ -242,8 +257,8 @@ export default function DevelopmentBoard({initialView = 'overview'}){
       {selectedRow?<section className={styles.task} data-testid="dev-task">
       <p className={styles.meaning}>{selectedRow.stage?STAGE_LABEL[selectedRow.stage]:'Reference'} · {selectedRow.goal} · {selectedRow.area} · {selectedRow.dateNote}{selectedRow.stuck?` · ${selectedRow.blocked?'blocked':'stuck'}`:''} · ticket {selectedRow.id}</p>
       <dl><dt>Where it stands</dt><dd>{selectedRow.status||'No status written'}</dd><dt>Owner</dt><dd>{selectedRow.raw.owner}</dd><dt>Reviewer</dt><dd>{selectedRow.raw.reviewer}</dd>
-        <dt>Files, acceptance and dependencies</dt><dd>{selectedRow.raw.scope||'See linked tracker section; scope must be claimed before implementation.'}</dd><dt>Section</dt><dd>{selectedRow.raw.section}</dd></dl>
-      <button type="button" className="ui-btn" onClick={copyHandoff}>{copied?'Copied':'Copy agent handoff'}</button></section>:null}
+        <dt>Files, acceptance and dependencies</dt><dd data-testid="dev-task-scope">{scopeText}</dd><dt>Section</dt><dd>{selectedRow.raw.section}</dd></dl>
+      <button type="button" className="ui-btn" onClick={copyHandoff} disabled={!full}>{copied?'Copied':'Copy agent handoff'}</button></section>:null}
     </DrawerEntry>
   </main>;
 }

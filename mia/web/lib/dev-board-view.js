@@ -125,11 +125,13 @@ function firstMatch(rules, title, details, pick) {
   }
   return pick(rules[rules.length - 1]);
 }
-export const areaOf = row => firstMatch(AREAS, row.title, row.scope, r => r[0]);
-export const goalOf = row => firstMatch(GOALS, row.title, row.scope, r => r[0]);
+// T-1283: a lean row (leanItem below) carries what the details decided, computed once from the full row
+export const areaOf = row => row.derived ? row.derived.area : firstMatch(AREAS, row.title, row.scope, r => r[0]);
+export const goalOf = row => row.derived ? row.derived.goal : firstMatch(GOALS, row.title, row.scope, r => r[0]);
 
 /** The lead's recommendation written in the ticket ("Recommend: renew now"), or its options; '' when none. */
 export function recommendation(row) {
+  if (row.derived) return row.derived.recommendation;
   const text = [row.title, row.scope, row.reported_status].filter(Boolean).join(' \n ');
   const rec = text.match(/\brecommend(?:ation|ed|s)?\b\s*[:,-]?\s*([^.;|\n]+)/i);
   if (rec) return capital(plainTitle(rec[1]));
@@ -143,11 +145,29 @@ const ownerIsUser = row => /^user\b/i.test(String(row.owner || '').trim());
 const waitsOnOwner = row => /\b(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)\b|\bneeds (the )?(owner|user)\b|\bawaiting (the )?(owner|user)\b/i.test(String(row.reported_status || ''));
 const looksLive = row => /\b(deployed|live)\b/i.test(row.reported_status || '') && !/next release|not (yet )?deployed|undeployed|before deploy/i.test(row.reported_status || '');
 
+/** The latest day a ticket's own words name (the age fallback when no stage date is recorded). */
+const textDay = (row, now) => latestDate([row.title, row.reported_status, row.scope].join(' \n '), now);
+
+/** The words the All tickets search looks in (one rule for the page's own filter and the board read's ?q= search). */
+export const searchText = row => `${row.id} ${row.title} ${plainTitle(row.title)} ${row.scope || ''} ${row.reported_status}`.toLowerCase();
+
+/**
+ * T-1283 (the Development page moved 463 KB in its first 10 s, 1.1 of the board's 1.7 MB being the tickets' details):
+ * the list row without its `scope`. What the view derives from the details (area, goal, the lead's recommendation and
+ * the latest day the text names) is computed here from the FULL row and carried in `derived`, so boardView reads the
+ * same panels, groups and ages from a lean row; the ticket drawer and the search read the details on demand
+ * (app/api/development/board: ?ticket=, ?q=). `now` is the reading time (the day cap of latestDate).
+ */
+export function leanItem(row, now) {
+  const {scope, ...rest} = row;
+  return {...rest, has_details: Boolean(scope), derived: {area: areaOf(row), goal: goalOf(row), recommendation: recommendation(row), text_day: textDay(row, now)}};
+}
+
 /** One row with everything the view shows (stage, ages, area, goal, plain words). */
 export function viewRow(row, now) {
   const stage = STAGE_OF[row.state] || null;
   const recorded = stage ? recordedDay((row.dates || {})[STAGE_DATE[stage]]) : null;
-  const day = recorded ?? latestDate([row.title, row.reported_status, row.scope].join(' \n '), now);
+  const day = recorded ?? (row.derived ? row.derived.text_day : textDay(row, now));
   const dateSource = recorded !== null ? 'recorded' : day !== null ? 'ticket text' : null;
   const days = daysSince(day, now);
   const stageLabel = (STAGES.find(s => s.id === stage) || {}).label;

@@ -69,6 +69,7 @@ CORS and no service address ever appears in a page. The web server also checks t
 | `/api/service-write/[backend]/[...path]` | server, decisions, trades | NEEDED: every browser write; middleware.js sends it here and the web server adds the service token |
 | `/api/broker/kite/credentials` | server | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
 | `/api/broker/kite/login` | server | NEEDED: redirect to Kite with a login URL the server builds |
+| `/api/development/board` (GET) | server :8000 | NEEDED (T-1283): the Development page's board with lean rows; a ticket's details (`?ticket=`) and the search (`?q=`) on demand |
 | `/api/data-sources` (GET) | market-data :8004 | NEEDED: the status bar's data source (T-1166 retires the whole selector) |
 | `/api/data-sources` (POST) | market-data | DEAD (no caller since T-1198), **removed** |
 | `/api/market-insight/[...path]` | market-data | NEEDED: an allow-list of read paths only |

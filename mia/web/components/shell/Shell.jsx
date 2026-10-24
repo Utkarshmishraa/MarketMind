@@ -57,7 +57,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [trusted, setTrusted] = useState(null);   // null until known: no Log out flash on this PC
   const local = localProp ?? trusted;
   const [density, setDensity] = useState('comfort');
-  const status = useShellStatus(pathname);
+  const status = useShellStatus();
   // open risk for the Market panel: the risk-day dataset (one key and one read for the browser, shared with Trades)
   const riskQuery = useDataset('riskDay');
   const risk = {data: riskQuery.data ?? null, loading: riskQuery.isPending, error: riskQuery.error ? riskQuery.error.message : ''};

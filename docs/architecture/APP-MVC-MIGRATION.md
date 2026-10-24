@@ -9,7 +9,7 @@ Baseline: 12 October 2026, source tree used for the Docker MVC work cycle. The r
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 15 | — | web client views (T-1398: + /ui-fixture, the one-layout component check page on FIXTURE data; T-1403: + /news, - /ai and /ai/news, now redirects) |
-| Web Next.js API | 0 pages | 11 across 8 route modules | Same-origin controllers; Server, Orchestrator, Tracker, or Insight Data owns the use case |
+| Web Next.js API | 0 pages | 12 across 9 route modules | Same-origin controllers; Server, Orchestrator, Tracker, or Insight Data owns the use case |
 | Server FastAPI | — | 130 declarations | Server |
 | Orchestrator FastAPI | — | 152 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 26 declarations | Tracker |
