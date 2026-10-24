@@ -936,8 +936,8 @@ def main(argv=None) -> int:
     parser.add_argument("--json", default=None, help="also write the tag rows to this JSON file")
     args = parser.parse_args(argv)
     session = date.fromisoformat(args.session)
-    db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-              or Path(__file__).resolve().parent / "data" / "orchestrator.sqlite3")
+    from orchestrator.config import trading_db_path
+    db = Path(args.db) if args.db else trading_db_path()
     if not db.is_file():
         print(f"CONFIG: idea database not found: {db}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR

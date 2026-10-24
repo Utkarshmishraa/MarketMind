@@ -24,6 +24,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mia"))
 
 from orchestrator import settings_overview as so  # noqa: E402
+from orchestrator.config import trading_db_path  # noqa: E402  T-1251: the decisions store's place, from its owner
 
 GROUPS = ("limits", "rules", "engine", "alerts", "data", "ops", "safety")
 # T-887: no 1R, daily budget, trades-per-day or opening-window tile (personal rules removed, T-882 / T-874)
@@ -32,8 +33,7 @@ LABELS = {"capital_base": "Capital base", "last_entry": "Last entry time", "engi
 
 
 def data_dir() -> Path:
-    configured = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-    return Path(configured).parent if configured else ROOT / "mia" / "orchestrator" / "data"
+    return trading_db_path().parent
 
 
 def overview(group: str | None = None, only_changed: bool = False, environ: dict | None = None) -> dict:
@@ -56,7 +56,7 @@ def live_budget(now=None) -> dict | None:
     """T-400: today's computed risk budget from the stored Kite start-of-day cash (the Orchestrator's capital snapshot,
     read through Repository.connect). None when no Orchestrator database exists here. Never calls Kite."""
     from datetime import datetime, timezone
-    path = Path(os.getenv("ORCHESTRATOR_DB_PATH", "").strip() or data_dir() / "orchestrator.sqlite3")
+    path = trading_db_path()
     if not path.is_file():
         return None
     try:

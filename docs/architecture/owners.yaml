@@ -210,7 +210,6 @@ domains:
           - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/settings_overview.py, store: orchestrator.sqlite3, reason: "settings CLI locates the decisions store for the overview", ticket: T-1251}
 
   - id: alerts
     domain: "Alerts, acks, in-app notifications"
