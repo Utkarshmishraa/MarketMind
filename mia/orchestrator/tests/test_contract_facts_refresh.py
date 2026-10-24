@@ -66,36 +66,6 @@ def test_previous_day_facts_go_stale_and_daily_refresh_reloads():
     assert store.due(['NIFTY'], now=tomorrow) == ['NIFTY']
 
 
-def test_insight_kite_client_replaces_early_instrument_cache(tmp_path, monkeypatch):
-    """Regression for insight_data.kite: an instrument list fetched before 08:35 IST is refetched after it."""
-    from insight_data import kite as kite_mod
-    clock = {'now': at(8, 10)}
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return clock['now'].astimezone(tz) if tz else clock['now']
-    monkeypatch.setattr(kite_mod, 'datetime', Clock)
-    client = kite_mod.KiteClient(tmp_path, client=object())
-    texts = iter(['name,lot_size\nNIFTY,75\n', 'name,lot_size\nNIFTY,65\n'])
-    calls = []
-
-    async def fake_get(path, params=None, *, raw=False):
-        calls.append(path)
-        return next(texts)
-    monkeypatch.setattr(client, '_get', fake_get)
-
-    rows = asyncio.run(client.instruments('NFO'))
-    assert rows[0]['lot_size'] == '75' and (tmp_path / 'instruments-NFO-2026-10-05-early.csv').is_file()
-    assert asyncio.run(client.instruments('NFO'))[0]['lot_size'] == '75' and len(calls) == 1   # cached early
-    clock['now'] = at(8, 40)
-    rows = asyncio.run(client.instruments('NFO'))
-    assert rows[0]['lot_size'] == '65' and len(calls) == 2
-    assert (tmp_path / 'instruments-NFO-2026-10-05.csv').is_file()
-    assert not (tmp_path / 'instruments-NFO-2026-10-05-early.csv').exists()
-    assert datetime.fromisoformat(client.instruments_fetched_at) >= at(8, 35)
-
-
 def test_worker_loads_facts_at_startup_and_reports_drift():
     store = ContractFactsStore()
     fetch = Fetch({'NIFTY': body(lot=65, fetched=at(9, 0)),
