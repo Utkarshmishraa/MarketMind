@@ -12,17 +12,22 @@ whether it includes pledged collateral, the base is `opening_balance - collatera
 
 Storage: one row per IST date through `Repository.connect()` (WAL + busy_timeout). Without a bound repository (tests,
 scripts) the first read of the day is held in memory for the process.
+
+Time-aware (owner 24 Oct 2026, audit G6 #7): a row is stored only on a day the session schedule says is a trading day
+(market_schedule.is_trading_day True), and the worker asks Kite for margins only from that day's pre-open; before it
+and on a weekend / holiday / UNKNOWN day no margins read is made at all. Off a trading day the base shown is the last
+trading day's stored row, labelled with its day (the start-of-day cash cannot change while the market is shut).
 """
 from __future__ import annotations
 
 import json
 import threading
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time
 from typing import Any
 
+from orchestrator.clock import IST
 from orchestrator.numeric import finite_number as _num
 
-IST = timezone(timedelta(hours=5, minutes=30))
 SOURCE = "KITE_MARGINS"
 SOURCE_UNVERIFIED = "KITE_MARGINS (collateral relation unverified)"
 SOURCE_CAPPED = "KITE_CAPPED_BY_SETTING"
@@ -73,6 +78,33 @@ def preopen_start(day: date) -> time | None:
     return window[0] if window else None
 
 
+def day_answer(day: date) -> bool | None:
+    """The one trading-day answer (market_schedule): True OPEN, False weekend / holiday / pending special, None UNKNOWN."""
+    import market_schedule
+    return market_schedule.load().is_trading_day(day)
+
+
+def read_due(now: datetime) -> bool:
+    """True when a margins read can give today's first read: a trading day, at or after its pre-open. Every other
+    moment (before the pre-open, a weekend, a holiday, an UNKNOWN day: fail closed) needs no Kite call."""
+    local = now.astimezone(IST)
+    if day_answer(local.date()) is not True:
+        return False
+    start = preopen_start(local.date())
+    return start is not None and local.time() >= start
+
+
+def seconds_to_preopen(now: datetime) -> float | None:
+    """Seconds from ``now`` to today's pre-open when today is a trading day and it has not begun yet, else None."""
+    local = now.astimezone(IST)
+    if day_answer(local.date()) is not True:
+        return None
+    start = preopen_start(local.date())
+    if start is None or local.time() >= start:
+        return None
+    return (datetime.combine(local.date(), start, IST) - local).total_seconds()
+
+
 def initialize(repository=None) -> None:
     """T-948: create the table at Orchestrator startup (api.py lifespan); a read never creates it."""
     repository = repository if repository is not None else _repo
@@ -96,6 +128,41 @@ def _get(day: str) -> dict | None:
     return json.loads(row["payload"]) if row else None
 
 
+_LAST_SESSION_ROWS = 10   # stored rows searched (newest first) for the last trading day's row on a closed day
+
+
+def _last_session_row(day: str) -> dict | None:
+    """The newest stored row of a TRADING day before ``day`` (a row stored on a weekend by an older build is skipped)."""
+    if _repo is None:
+        days = sorted((d for d in _memory if d < day), reverse=True)[:_LAST_SESSION_ROWS]
+        rows = [_memory[d] for d in days]
+    else:
+        import sqlite3
+        try:
+            with _repo.connect(busy_ms=500) as conn:
+                found = conn.execute("SELECT payload FROM capital_snapshots WHERE day<? ORDER BY day DESC LIMIT ?",
+                                     (day, _LAST_SESSION_ROWS)).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return None
+        rows = [json.loads(r["payload"]) for r in found]
+    for row in rows:
+        if day_answer(date.fromisoformat(row["day"])) is True:
+            return row
+    return None
+
+
+def _day_row(now: datetime) -> dict | None:
+    """The row the base is read from: today's on a trading day; on a closed day (False) the last trading day's;
+    on an UNKNOWN day none (fail closed)."""
+    today = now.astimezone(IST).date()
+    answer = day_answer(today)
+    if answer is True:
+        return _get(today.isoformat())
+    return _last_session_row(today.isoformat()) if answer is False else None
+
+
 def _put_first(day: str, payload: dict) -> dict:
     """Insert the day's row unless one exists (the first successful read wins); returns the stored row."""
     if _repo is None:
@@ -110,12 +177,12 @@ def _put_first(day: str, payload: dict) -> dict:
 
 
 def _first_read(margins: dict | None, now: datetime) -> dict | None:
-    """The row this read would store as the day's first read (usable opening balance, at or after the pre-open)."""
+    """The row this read would store as the day's first read (usable opening balance, on a trading day at or after its
+    pre-open)."""
     local = now.astimezone(IST)
     if margins is None or _num(margins.get("opening_balance")) is None:
         return None
-    start = preopen_start(local.date())
-    if start is None or local.time() < start:
+    if not read_due(now):
         return None
     return {"day": local.date().isoformat(), "first_read_at": local.isoformat(timespec="seconds"),
             "fetched_at": margins.get("fetched_at"), "opening_balance": margins.get("opening_balance"),
@@ -137,7 +204,7 @@ def record(margins: dict | None, now: datetime) -> dict | None:
         _put_first(day, payload)
         _stored_days.add(day)
     try:
-        return _get(day)
+        return _day_row(now)
     except Exception:  # noqa: BLE001 - an unreadable store is "not read yet", never a number
         return None
 
@@ -146,7 +213,7 @@ def view(margins: dict | None, now: datetime) -> dict | None:
     """READ path (T-948: a GET never writes): today's stored row, or, before the worker has stored one, the row this
     read would store (the same first-read rule, kept in memory only). None when neither exists."""
     try:
-        row = _get(now.astimezone(IST).date().isoformat())
+        row = _day_row(now)
     except Exception:  # noqa: BLE001 - an unreadable store is "not read yet", never a number
         row = None
     return row if row is not None else _first_read(margins, now)
@@ -176,14 +243,22 @@ def capital(cfg: dict, margins: dict | None, margins_reason: str | None, now: da
             out["unavailable"]["live_cash"] = "Kite live_balance missing or not a usable number"
     else:
         out["unavailable"]["live_cash"] = margins_reason or "Kite margins unavailable"
+    local = now.astimezone(IST)
     if row is None:
-        local = now.astimezone(IST)
         start = preopen_start(local.date())
         why = margins_reason or "Kite margins not read yet today"
-        if margins is not None and start is not None and local.time() < start:
+        answer = day_answer(local.date())
+        if answer is None:
+            why = "the market calendar cannot say whether today is a trading day: no capital base (fail closed)"
+        elif answer is False:
+            why = "market closed today and no trading day's start-of-day cash is stored yet"
+        elif margins is not None and start is not None and local.time() < start:
             why = f"Kite margins are read from the pre-open ({start.strftime('%H:%M')} IST); not read yet today"
         out["unavailable"]["base"] = why
         return out
+    if row.get("day") != local.date().isoformat():
+        out["notes"].append(f"Market closed today: the base is the start-of-day cash of the last trading day "
+                            f"({row.get('day')}).")
     opening, collateral = _num(row.get("opening_balance")), _num(row.get("collateral"))
     out.update(as_of=row.get("first_read_at"), kite_fetched_at=row.get("fetched_at"), opening_balance=opening,
                collateral=collateral)

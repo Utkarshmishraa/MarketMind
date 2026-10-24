@@ -326,6 +326,8 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     port = ports.quotes()
     if port is not None:
         return await _from_port(port, symbols, contracts)
+    if quiet_since(clk.now()) is not None:   # G6 #8: no price can move, so nothing is fetched (no Kite, no Insight)
+        return await _closed_answers(symbols, wait)
     if not wait:   # display reads (exit values, display quotes): a QUIET stream contract is answered, no REST (T-1148)
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory, display=True)
     if _BUILD_READ.get():   # T-1501 / T-1148: a Desk build, see build_read
@@ -340,6 +342,29 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     for quote, _reason in snapshot.values():   # T-827: tape what the gate used (WebSocket or REST) for the REPLAY
         if quote:
             _TAPE.record(quote)
+    return snapshot
+
+
+def quiet_since(now: datetime) -> datetime | None:
+    """THE quiet-market answer (market_schedule.quiet_since): the F&O close that began the current quiet spell, or None
+    while prices can move or the calendar cannot say (fail closed: the in-session rules apply)."""
+    import market_schedule
+    return market_schedule.quiet_since(now)
+
+
+CLOSED_NO_QUOTE = "market closed: no stored quote for this contract (nothing is fetched while closed)"
+
+
+async def _closed_answers(symbols: list[str], wait: bool) -> dict:
+    """G6 #8 (time-awareness audit, owner 24 Oct 2026; 22 Oct 06:12-06:45 night ideas_quote_batch incidents): while the
+    market is quiet every quote read is answered from the last stored quote of each contract (the live quote this
+    process kept, else the recorded tape) with no network call; quote_freshness labels one that was fresh at the close
+    as the closing value (never "N s old") and read_state still refuses it as a fresh read, so no gate uses it. A
+    contract with nothing stored is (None, CLOSED_NO_QUOTE). The waiting read keeps them for the cards (_READ)."""
+    stored = await last_stored_quotes(symbols, clk.now()) if symbols else {}
+    snapshot = {s: (stored[s], None) if s in stored else (None, CLOSED_NO_QUOTE) for s in symbols}
+    if wait:
+        _READ.set(snapshot)
     return snapshot
 
 
@@ -821,14 +846,30 @@ def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) 
     HH:MM". read_state still refuses it (STREAM_QUIET is a NOT_FRESH_READS read), so no gate or approval uses it."""
     stamp = _stamp(quote.get("timestamp"))
     age = round(max(0.0, (now - stamp).total_seconds()), 1) if stamp is not None else None
-    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    limit = _age_limit(max_age_s)
     if quote.get("source") not in _LIVE:
         return f"not a live feed (source {quote.get('source')})", age, stamp
     if age is None:
         return "the quote has no valid timestamp", None, None
-    if age > limit and not stream_quiet(quote):
+    if age > limit and not stream_quiet(quote) and closed_at(quote, now, max_age_s) is None:
         return f"the quote is {age:.0f}s old (limit {limit:.0f}s)", age, stamp
     return None, age, stamp
+
+
+def _age_limit(max_age_s: float | None = None) -> float:
+    """The live-quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS, default 60 s) unless the caller passes its own."""
+    return _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+
+
+def closed_at(quote: dict, now: datetime, max_age_s: float | None = None) -> datetime | None:
+    """G6 #8: the close that began the quiet spell when ``quote`` is the contract's closing value: the market is quiet
+    at ``now`` (quiet_since) and the quote was within IDEAS_QUOTE_MAX_AGE_SECONDS of fresh at that close, so no later
+    price exists. None otherwise (in session, or a quote already old at the close: that one is stale)."""
+    stamp = _stamp(quote.get("timestamp")) if isinstance(quote, dict) else None
+    if stamp is None:
+        return None
+    since = quiet_since(now)
+    return since if since is not None and (since - stamp).total_seconds() <= _age_limit(max_age_s) else None
 
 
 def read_state(answer, now: datetime, max_age_s: float | None = None) -> tuple[bool, str | None, float | None]:
@@ -841,6 +882,8 @@ def read_state(answer, now: datetime, max_age_s: float | None = None) -> tuple[b
     stale, age, _at = quote_freshness(quote, now, max_age_s)
     if stale:
         return False, stale, age
+    if closed_at(quote, now, max_age_s) is not None and age > _age_limit(max_age_s):
+        return False, "market closed: the closing quote is not a fresh read", age
     read = (quote.get("cache_read") or {}).get("read") if isinstance(quote.get("cache_read"), dict) else None
     if read in NOT_FRESH_READS:
         return False, f"{read} copy of an earlier read (a fresh read is being fetched)", age
@@ -879,6 +922,8 @@ def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = 
         out.update(as_of=stamp.isoformat(), age_s=round((now - stamp).total_seconds(), 1), source=quote.get("source"))
     if stream_quiet(quote):   # T-1148: the stream's last book, no update since: its time is the last update's
         out["label"] = quote["stream"].get("label")
+    elif leg is not None and not stale and closed_at(quote, now, max_age_s) is not None:
+        out["label"] = "market closed: last close"   # G6 #8: the closing book, never "N s old"
     if out["price"] is not None and qty is not None:
         out["value"] = round(out["price"] * abs(qty), 2)
     if out["price"] is not None and ltp:
@@ -921,6 +966,9 @@ def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict
         out["reason"] = "the quote has no bid, ask or last price"
     elif stale:
         out.update(state="STALE", reason=stale)
+    elif (not stream_quiet(quote) and not read_state(answer, now, max_age_s)[0]
+          and closed_at(quote, now, max_age_s) is not None):
+        out.update(state=MARKET_CLOSED, reason="market closed: last close")   # G6 #8: the closing book
     elif stream_quiet(quote):
         # T-1148 (owner 24 Oct; T-1327 rule): connected, held, no trade or book update since: the last price stands,
         # labelled "last trade HH:MM", never STALE. as_of = when the stream vouched for it (this read), so a reader's age

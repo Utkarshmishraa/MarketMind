@@ -264,3 +264,48 @@ def test_contract_facts_route_and_startup_worker(tmp_path, monkeypatch):
     assert started, 'contract facts worker must start with the app'
     assert body_['source'] == 'KITE' and body_['symbols']['NIFTY']['state'] == 'FRESH'
     assert body_['symbols']['NIFTY']['lot_size'] == 65 and 'BANKNIFTY' in body_['symbols']
+
+
+# -- G6 #11 (time-awareness audit, owner 24 Oct 2026): facts keyed by the session day, not the calendar day ----------
+FRI = datetime(2026, 10, 23, tzinfo=IST)
+WEEKLY = ('2026-10-27', '2026-11-03')
+
+
+def _friday_store():
+    store = ContractFactsStore()
+    asyncio.run(store.refresh(Fetch({'NIFTY': body(fetched=at(9, 0, FRI), expiries=WEEKLY)}), ['NIFTY'],
+                              now=at(9, 0, FRI)))
+    return store
+
+
+def test_fridays_facts_stay_fresh_all_weekend_and_to_mondays_ready_time():
+    store = _friday_store()
+    for when in (at(0, 1, FRI + timedelta(days=1)), at(14, 0, FRI + timedelta(days=2)),
+                 at(8, 34, FRI + timedelta(days=3))):     # Sat 00:01 (old: STALE), Sun 14:00, Mon 08:34
+        assert store.lot_size('NIFTY', now=when) == (65, None), when
+        assert store.due(['NIFTY'], now=when) == []
+    monday = at(8, 35, FRI + timedelta(days=3))
+    assert store.lot_size('NIFTY', now=monday) == (None, 'CONTRACT_FACTS_STALE')
+    assert store.due(['NIFTY'], now=monday) == ['NIFTY']
+
+
+def test_a_failed_weekend_load_is_not_retried_every_two_minutes():
+    store = ContractFactsStore()
+    down = Fetch({'NIFTY': RuntimeError('Kite session expired')})
+    now = at(10, 0, FRI + timedelta(days=1))
+    while now < at(0, 0, FRI + timedelta(days=3)):           # Sat 10:00 -> Mon 00:00, the worker's 60 s poll
+        due = store.due(['NIFTY'], now=now)
+        if due:
+            asyncio.run(store.refresh(down, due, now=now))
+        now += timedelta(seconds=60)
+    # old: one Insight instrument call every 120 s all weekend (1,140 here); now the one after the restart
+    assert len(down.calls) == 1
+    assert store.due(['NIFTY'], now=at(8, 34, FRI + timedelta(days=3))) == []      # no newer list before Monday's
+    assert store.due(['NIFTY'], now=at(8, 35, FRI + timedelta(days=3))) == ['NIFTY']   # ready time, then retries
+
+
+def test_an_unknown_day_fails_closed():
+    store = ContractFactsStore()
+    jan = datetime(2027, 1, 4, 10, 0, tzinfo=IST)               # no verified 2027 calendar: UNKNOWN
+    asyncio.run(store.refresh(Fetch({'NIFTY': body(fetched=jan, expiries=('2027-01-05',))}), ['NIFTY'], now=jan))
+    assert store.lot_size('NIFTY', now=jan) == (None, 'CONTRACT_FACTS_DAY_UNKNOWN')

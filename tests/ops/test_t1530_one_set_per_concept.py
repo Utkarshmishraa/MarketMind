@@ -131,10 +131,10 @@ HHMM_KNOWN: dict[str, str] = {}
 # with a check of its own output, not in bulk.
 IST_CONSTANT_KNOWN = {
     "mia/orchestrator/alert_budget.py", "mia/orchestrator/alerts/model.py", "mia/orchestrator/ban_list.py",
-    "mia/orchestrator/budget_report.py", "mia/orchestrator/candles.py", "mia/orchestrator/capital_snapshot.py",
+    "mia/orchestrator/budget_report.py", "mia/orchestrator/candles.py",
     "mia/orchestrator/config_snapshot.py", "mia/orchestrator/data_integrity.py", "mia/orchestrator/desk_ai_router.py",
     "mia/orchestrator/desk_watch.py", "mia/orchestrator/forecast.py", "mia/orchestrator/guardrails.py",
-    "mia/orchestrator/http_perf.py", "mia/orchestrator/ideas/series.py", "mia/orchestrator/instruments.py",
+    "mia/orchestrator/http_perf.py", "mia/orchestrator/ideas/series.py",
     "mia/orchestrator/nifty_context.py", "mia/orchestrator/observed_signals.py",
     "mia/orchestrator/option_guide.py", "mia/orchestrator/personal_closed_router.py",
     "mia/orchestrator/personal_day_review.py", "mia/orchestrator/providers.py", "mia/orchestrator/replay.py",

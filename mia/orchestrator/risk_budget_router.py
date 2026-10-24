@@ -12,12 +12,12 @@ import asyncio
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Query
 
-from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
+from orchestrator import capital_snapshot, clock as clk, daily_budget, risk_budget as rb
 from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:
     """(risk_budget config, budget body) from today's frozen Kite base and this read's live cash. Read only (T-948): the
     day's first read is stored by snapshot_worker; before it has, the base shown is the read the worker will store."""
     cfg = rb.load_config()
-    now = now or datetime.now(timezone.utc)
+    now = now or clk.now()
     margins, reason = await fetch_margins(cfg)
     # T-530 (9 Oct stalls): the snapshot SQLite read runs in a worker thread, never on the event loop.
     cap = await asyncio.to_thread(capital_snapshot.capital, cfg, margins, reason, now)
@@ -66,15 +66,18 @@ async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:
 
 
 SNAPSHOT_RETRY_S = 60.0    # until today's first read is stored
-SNAPSHOT_IDLE_S = 300.0    # once it is (the next IST day needs a new one)
+SNAPSHOT_IDLE_S = 300.0    # once it is, and between checks while no read is due (the next IST day needs a new one)
 
 
 async def snapshot_once(now: datetime | None = None) -> bool:
     """T-948: the WRITER of the day's capital snapshot (the first usable Kite margins read at or after the pre-open),
-    moved off GET /risk-budget. Returns True when today's row is stored. A stored day costs no margins read."""
-    now = now or datetime.now(timezone.utc)
+    moved off GET /risk-budget. Returns True when today's row is stored. A stored day costs no margins read, and so
+    does every moment no read is due (G6 #7: before the pre-open, a weekend, a holiday, an UNKNOWN day)."""
+    now = now or clk.now()
     if capital_snapshot.stored_today(now):
         return True
+    if not capital_snapshot.read_due(now):
+        return False
     margins, _reason = await fetch_margins(rb.load_config())
     if margins is None:
         return False
@@ -82,16 +85,29 @@ async def snapshot_once(now: datetime | None = None) -> bool:
     return capital_snapshot.stored_today(now)
 
 
+def snapshot_wait(now: datetime, done: bool) -> float:
+    """Seconds to the next snapshot pass: a minute while a read is due and not stored; to today's pre-open (at most
+    SNAPSHOT_IDLE_S) before it; SNAPSHOT_IDLE_S once stored or while the market is shut (those checks call nothing)."""
+    if done:
+        return SNAPSHOT_IDLE_S
+    if capital_snapshot.read_due(now):
+        return SNAPSHOT_RETRY_S
+    to_preopen = capital_snapshot.seconds_to_preopen(now)
+    return SNAPSHOT_IDLE_S if to_preopen is None else max(1.0, min(SNAPSHOT_IDLE_S, to_preopen))
+
+
 async def snapshot_worker(sleep=None) -> None:
-    """Supervised loop (api.py lifespan): snapshot_once every minute until stored, then every five minutes."""
-    sleep = sleep or asyncio.sleep
+    """Supervised loop (api.py lifespan): snapshot_once every minute from the pre-open until stored, then every five
+    minutes; off a trading day and before the pre-open it checks the clock only (snapshot_wait)."""
+    sleep = sleep or clk.sleep
     while True:
         try:
             done = await snapshot_once()
+            wait = snapshot_wait(clk.now(), done)
         except Exception:  # noqa: BLE001 - one failed pass never stops the loop; unknown stays unknown
             log.warning("capital_snapshot_pass_failed", exc_info=True)
-            done = False
-        await sleep(SNAPSHOT_IDLE_S if done else SNAPSHOT_RETRY_S)
+            wait = SNAPSHOT_RETRY_S
+        await sleep(wait)
 
 
 def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
@@ -144,7 +160,7 @@ async def loss_pattern(tracker_url: str | None, now: datetime | None = None) -> 
     """T-1320 / T-1321: today's ADVISORY loss pattern from the user's own trades (never blocks, D-006)."""
     from orchestrator import guardrails
     body, reason = await fetch_positions(tracker_url)
-    return guardrails.day_pattern(guardrails.load(), body, now or datetime.now(timezone.utc), reason)
+    return guardrails.day_pattern(guardrails.load(), body, now or clk.now(), reason)
 
 
 async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[list[dict] | None, str | None]:
@@ -197,7 +213,7 @@ def day_block(budget: dict, legs: list[dict] | None, reason: str | None, costs: 
             if generic in used_reason:
                 used_reason = used_reason.replace(generic, f"realised P&L unknown on {label} ({detail.strip()})")
         out["unavailable"]["used"] = used_reason
-    out["as_of"] = datetime.now(timezone.utc).isoformat()
+    out["as_of"] = clk.now().isoformat()
     out["sources"] = {"one_r": "removed (T-882): no personal risk percent",
                       "legs": "Trade Tracker personal positions (fills basis, today IST)",
                       "charges": "fills (actual) and config/costs.yaml (modelled exit at the stop)"}
