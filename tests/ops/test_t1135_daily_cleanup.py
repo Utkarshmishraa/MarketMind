@@ -56,3 +56,16 @@ def test_build_cache_prune_uses_the_docker_29_flag_and_reports_failure():
     cache = (ROOT / "deploy" / "docker" / "BuildCache.ps1").read_text(encoding="utf-8-sig")
     assert "@('--max-used-space', \"${KeepGB}gb\")" in cache and "--keep-storage" not in SCRIPT + cache
     assert "WARN: build cache prune failed" in cache and "Invoke-MmBuildCacheTrim -KeepGB $KeepCacheGB" in SCRIPT
+
+
+def test_t1083_the_cleanup_records_dockers_numbers_read_only():
+    """T-1083: the daily cleanup (16:30 + 23:30) already trims the build cache, images and leftovers; what was missing
+    is the record of Docker's state for the morning: build cache, images, volumes, VM memory and the disk file's gap
+    (deploy/docker/tests/Test-DockerFootprint.ps1 tests the numbers)."""
+    assert "$docker = Get-MmDockerFootprint -Image 'marketmind/decisions:prod'" in SCRIPT
+    assert "docker = $docker;" in SCRIPT and SCRIPT.index("# 7. T-1083") < SCRIPT.index("$after = @{C = FreeGB 'C'")
+    helper = (ROOT / "deploy" / "docker" / "DockerFootprint.ps1").read_text(encoding="utf-8-sig")
+    code = " ".join(l for l in helper[helper.index("#>"):].splitlines() if not l.lstrip().startswith("#"))
+    for forbidden in ("prune", " rm ", "rmi", "Optimize-VHD", "diskpart", "wsl --shutdown", "Remove-Item", "--privileged"):
+        assert forbidden not in code, forbidden                     # measures only; compaction stays an owner step
+    assert "docker run --rm --network none $Image cat /proc/meminfo" in helper

@@ -1140,14 +1140,40 @@ settings:
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
   label: Slippage assumed
-  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium).
+  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium), never less than one tick of the contract.
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf
+    title: 'NSE/FAOP/70382 (23 Sep 2025) Revision in tick size of Stock Options in F&O Segment: underlying below Rs 250 tick 0.01, Rs 250 or above 0.05, from 3 Nov 2025, reviewed monthly'
+    retrieved: '2026-10-24'
+  note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.paper_cost_bases
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/paper_ledger.yaml
+    path: cost_bases
+  default:
+  - version: paper_costs/2
+    from_session: '2026-10-26'
+    fallback_pct_of_premium_per_side: 0.9
+  label: 'Paper trades: spread fallback per side'
+  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. The backtest library still uses costs.yaml.'
+  unit: list
+  range: 'percent of premium per side, 0.1-3'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Prices PAPER / SIMULATED ledger rows, the paper replay and the held track only (orchestrator/paper_ledger.py cost_base, option_costs); nothing is approved, sized, blocked or placed by it.'
+  decided_by: USER
+  how_to_change: 'Owner decision (it changes paper P&L): add a new cost_bases entry with a later from_session, never edit a past one.'
+  note: 'T-1593 (owner approved 24 Oct 2026 ~13:20 IST). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: median spread 1.86 % (Rs 169 per lot) on stock-option entry cards over 5 taped sessions 16-23 Oct, 2 of them a roll week; the paper ledger read 0.21-0.28 R per trade too good below 500 lots OI. Evidence: local-data/perf/liquidity-calibration-2026-10-24.md section 3 and proposal item 5. Re-measure after 5 near-month sessions from 28 Oct.'
 - id: rules.nifty_weekly_enabled
   group: rules
   source:
@@ -4983,6 +5009,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1023 (18 Oct 2026): design or operations value, a list of source labels, not a number about the market; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: data.context_warm_lead
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: warm_lead_minutes
+  default: 35
+  label: 'Market context: warm-up start before the open'
+  meaning: 'On trading days the Orchestrator starts refreshing NIFTY + BANKNIFTY market context this many minutes before the trading window opens (the window comes from the one session schedule, market_schedule: 09:15 - 35 = 08:40 IST), so the first Desk open after 08:45 is served from a warm cache. Nothing is read on weekends, holidays or unknown days.'
+  unit: minutes
+  range: 0-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/orchestrator/market_context.py warm_once -> in_session(lead_minutes); test mia/orchestrator/tests/test_t968_market_context_warm.py'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1717 (24 Oct 2026): a timing of a cache warm-up, not a market rule; measured motive: the cold start 08:45-09:15 cost 2.6-3.5 s every day (T-1134 analysis). Validation does not apply.'
 - id: data.insight_signals_components
   group: data
   source:
@@ -6596,7 +6640,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
-  - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_API_DAY_SECONDS", "SLOW_CACHE_SECONDS"],
+  - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -6618,8 +6662,6 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: mia/orchestrator/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/batch_health.py, class: OPERATIONS, names: ["_MINUTE_HISTORY_CACHE_SECONDS"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: mia/orchestrator/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
@@ -6638,7 +6680,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: mia/orchestrator/http_perf.py, class: OPERATIONS, names: ["DELTA_KEEP", "READ_REVALIDATE_SECONDS", "_DELTA_QUERIES_MAX", "_READ_MEMO_MAX"],
+  - {file: mia/orchestrator/http_perf.py, class: OPERATIONS, names: ["DELTA_KEEP", "READ_REVALIDATE_SECONDS", "_ANSWER_MEMO_MAX", "_DELTA_QUERIES_MAX", "_READ_MEMO_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/backtest_gate.py, class: PROTOCOL, names: ["DIRECTION", "SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -6658,7 +6700,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
+  - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "IDEAS_LIST_CACHE_SECONDS", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "OPTION_LANE_CHUNK", "STOP_WATCH_REPORT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

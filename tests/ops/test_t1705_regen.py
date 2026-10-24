@@ -33,7 +33,8 @@ def _names(hits):
 
 def test_every_generator_is_known_with_sources_and_outputs():
     gens = {g.name: g for g in regen.generators(ROOT)}
-    assert set(gens) == {"ui_tokens", "owners_table", "architecture", "board"}
+    assert set(gens) == {"ui_tokens", "owners_table", "batches_table", "architecture", "board"}
+    assert gens["batches_table"].outputs == ["docs/BATCHES_AND_CALENDAR.md"]   # T-1538
     assert {WEB_CSS, DESK_CSS, "mia/web/lib/ui-layout.js"} <= set(gens["ui_tokens"].outputs)
     assert "mia/config/ui/" in gens["ui_tokens"].sources
     assert gens["owners_table"].outputs == ["docs/ARCHITECTURE.md"]
@@ -47,6 +48,7 @@ def test_staged_paths_pick_their_generators():
     assert _names(regen.triggered(["docs/architecture/owners.yaml"], gens)) == ["architecture", "owners_table"]
     assert _names(regen.triggered(["docs/architecture/diagrams/services.svg"], gens)) == ["architecture"]
     assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board"]
+    assert "batches_table" in _names(regen.triggered(["mia/config/batches.yaml"], gens))
     assert regen.triggered(["mia/orchestrator/api.py", "README.md"], gens) == []
 
 

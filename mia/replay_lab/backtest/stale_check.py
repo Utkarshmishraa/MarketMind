@@ -40,7 +40,7 @@ def status(now: datetime | None = None) -> dict:
     bt = load_config()
     root = data_root(bt)
     path = gate_store.store_path(root, bt) if root is not None else None
-    version = gate_store.gate_config_version()
+    version = gate_store.current_version()   # T-1686: hashed again only when an input file changed
     rebuild = rebuild_progress(root, now) if root is not None else None
     if path is None or not path.is_file():
         return {"state": "STALE", "version": version, "built_for": None, "reason": "no backtest cache yet",
@@ -54,7 +54,7 @@ def status(now: datetime | None = None) -> dict:
         stored = json.loads(run.get("inputs_json") or "null")
     except ValueError:
         stored = None
-    changed = gate_store.changed_inputs(stored, gate_store.version_inputs())
+    changed = gate_store.changed_inputs(stored, gate_store.current_inputs())
     if changed:
         why = "changed since the stored run: " + ", ".join(changed)
     elif changed is None:

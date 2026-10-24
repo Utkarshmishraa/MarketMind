@@ -102,6 +102,28 @@ def contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None,
     return result
 
 
+def prime_kept(contracts: Iterable[dict | None], today: date) -> None:
+    """T-1680: read the kept VALID checks of these contracts for ``today`` in ONE store read, so the contract_check calls
+    that follow (a list of hundreds of ideas) answer from the store's memo instead of one SQLite read each. Read only;
+    the answers are exactly the per-contract ones."""
+    memory = _memory
+    if memory is None or not hasattr(memory, "last_valid_contracts"):
+        return
+    pairs = set()
+    for contract in contracts:
+        if isinstance(contract, dict):
+            symbol, token = contract.get("tradingsymbol"), _token(contract.get("instrument_token"))
+            if symbol and token is not None:
+                pairs.add((symbol, token))
+    if not pairs:
+        return
+    try:
+        memory.last_valid_contracts(sorted(pairs), today)
+    except Exception as exc:  # noqa: BLE001 - a display aid; each check then reads its own row as before
+        import logging
+        logging.getLogger(__name__).warning("contract_memory_prime_failed error=%s", type(exc).__name__)
+
+
 def _contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None, today: date) -> dict | None:
     if not contract:
         return None

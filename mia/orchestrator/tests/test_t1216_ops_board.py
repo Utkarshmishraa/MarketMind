@@ -172,9 +172,11 @@ async def test_an_expired_ai_read_is_served_while_one_background_read_refreshes(
     started = asyncio.get_running_loop().time()
     again = await board.get()
     assert asyncio.get_running_loop().time() - started < 1.0 and again["ai"]["state"] == "UNAVAILABLE"
+    await board.board._refresh   # T-1678: the expired board itself is rebuilt in the background; let it finish
     await board.get()
     clock[0] += 11
     await board.get()
+    await board.board._refresh
     assert len([u for u in calls if u.endswith("/v1/operations/summary")]) == 2   # one refresh in flight, not one per board
     gate.set()
     await asyncio.sleep(0)
@@ -213,9 +215,41 @@ async def test_cache_and_single_flight(store):
     await board.get()
     assert board.computations == 1                  # inside the 10 s TTL
     clock[0] = 11.0
-    await board.get()
+    stale = await board.get()                       # T-1678: the expired board at once, one refresh behind it
+    assert stale["refreshing"] is True and stale["computed_at"] == results[0]["computed_at"]
+    await board.board._refresh
     assert board.computations == 2
     assert len(calls) == 2                          # AI result cached for AI_CACHE_SECONDS (30 s): one read each
+
+
+@pytest.mark.asyncio
+async def test_t1678_an_expired_board_never_waits_for_its_recompute(store):
+    """T-1678 (live 24 Oct: GET /api/operations/board 0.36-2 s). Root cause: the System page polls every 15 s and the
+    board cache is 10 s, so every poll found the board expired and waited for a full recompute (status model, summary,
+    probe, history, jobs). Old code: the read after the TTL awaited _compute. Now only the very first read waits; an
+    expired board is served at once, marked refreshing, while ONE background compute replaces it."""
+    clock = [0.0]
+    gate = asyncio.Event()
+    reads = []
+
+    async def status_get():   # every status read after the first waits: a slow recompute
+        reads.append(1)
+        if len(reads) > 1:
+            await gate.wait()
+        return STATUS
+    board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
+                               aiad_cfg=lambda: ("http://ai:8766", "t"), server_base="http://server:8000",
+                               http_get=ai_down, ttl=10.0, monotonic=lambda: clock[0], now=lambda: NOW)
+    first = await board.get()
+    clock[0] = 11.0
+    served = await asyncio.wait_for(asyncio.gather(*(board.get() for _ in range(3))), timeout=1.0)
+    assert all(b["refreshing"] is True and b["computed_at"] == first["computed_at"] for b in served)
+    assert served[0]["cache_age_seconds"] == 11.0
+    gate.set()
+    await board.board._refresh
+    assert board.computations == 2                  # one background compute for the three reads
+    fresh = await board.get()
+    assert fresh["refreshing"] is False and fresh["cache_age_seconds"] == 0.0
 
 
 def test_t1333_a_docker_restart_is_counted_though_the_pid_stays_1(tmp_path):

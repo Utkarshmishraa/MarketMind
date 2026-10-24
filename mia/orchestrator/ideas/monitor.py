@@ -1532,8 +1532,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         if getattr(store, "mode", "LIVE") == "LIVE":
             stage_timing.timed("build.read.early_exit", early_exit.annotate_positions, store, active, by_id, now,
                                persist=persist_early_exit)
-            if writes:
-                _report_desk_checks(store, active, now)
+            if writes:   # T-1471: positions unread (no Tracker body) = None, so no open check is called closed
+                _report_desk_checks(store, active if body is not None else None, now)
         t = stage_timing.clock()
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}
@@ -1647,7 +1647,11 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     items = sorted((i for i in pending if in_items(i)), key=newest, reverse=True)
     stage_timing.lap("build.finish.queue", t)
     t = stage_timing.clock()
-    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
+    # T-1703: held cards never lapse, so every build decoded every held row ever stored (639 on 24 Oct, growing each
+    # session) to keep today's. The read now starts at the day before today's IST date (a stored time of today in any
+    # UTC offset sorts after it); today's rows are still picked exactly by the IST-date test below.
+    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000,
+                                                  not_before=(today - timedelta(days=1)).isoformat())
                    if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
                   key=newest, reverse=True)
     stage_timing.lap("build.finish.held", t)

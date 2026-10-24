@@ -23,6 +23,8 @@ from typing import Any, Iterator
 
 import yaml
 
+from config_cache import memo_by_stat, parse_yaml
+
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 # T-1358 (found 22 Oct: daytime deploys of live plumbing left 119 of 222 entry checks without a backtest figure, so
 # enforce_negative held nothing): the implementation fingerprint is EXACTLY the code the backtest build and the
@@ -44,6 +46,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # strategies.py); certify calls only strategy_lab/stats.py
 )
 IMPLEMENTATION_FILES = (
+    "config_cache.py",   # T-1669: load_params and the version read their YAML through the parse-once cache
     "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/strikes.py", "market_rates.py",
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
@@ -67,7 +70,8 @@ STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 # fingerprinted (how the strategy library is read and which settings feed the version); the store class, the example
 # trades and the run bookkeeping change no result.
 VERSIONED_HERE = ("IMPLEMENTATION_FILES", "VERSIONED_CONFIG", "STATUSES", "VERSIONED_HERE", "load_strategies",
-                  "_verdict_inputs", "implementation_version", "gate_config_version", "_versioned_source")
+                  "_verdict_inputs", "implementation_version", "gate_config_version", "_versioned_source",
+                  "_versioned_source_of", "_blocks_source")   # T-1669: the AST walk and the risk/backtest parse
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
                 "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r",
@@ -89,6 +93,7 @@ CREATE TABLE IF NOT EXISTS cells (
     shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
     PRIMARY KEY (symbol, family, side, regime_key, layer, config_version));
 CREATE INDEX IF NOT EXISTS cells_family ON cells (family, side, regime_key, layer, config_version);
+CREATE INDEX IF NOT EXISTS cells_version_scope ON cells (config_version, scope);
 CREATE TABLE IF NOT EXISTS certifications (
     family TEXT NOT NULL, side TEXT NOT NULL, market_regime TEXT NOT NULL, layer TEXT NOT NULL,
     config_version TEXT NOT NULL, dev_json TEXT, holdout_json TEXT, verdict TEXT, evaluated_at TEXT NOT NULL,
@@ -189,9 +194,23 @@ def implementation_version(source_root: Path | None = None) -> str:
     return digest.hexdigest()
 
 
+_VERSIONED_SOURCE: dict[bytes, bytes] = {}   # T-1669: sha256 of gate_store.py's bytes -> its versioned source
+
+
 def _versioned_source(raw: bytes) -> bytes:
     """The source of the VERSIONED_HERE top-level definitions of gate_store.py, in VERSIONED_HERE order (comments
-    outside them, the store class and the example-trade picker are left out). A definition that disappears is an error."""
+    outside them, the store class and the example-trade picker are left out). A definition that disappears is an error.
+    T-1669: the AST walk (~40-55 ms) runs once per distinct content; the bytes are still read and hashed every call."""
+    key = sha256(raw).digest()
+    hit = _VERSIONED_SOURCE.get(key)
+    if hit is None:
+        hit = _versioned_source_of(raw)
+        _VERSIONED_SOURCE.clear()          # one content is current; an edited file replaces it
+        _VERSIONED_SOURCE[key] = hit
+    return hit
+
+
+def _versioned_source_of(raw: bytes) -> bytes:
     import ast
     text = raw.decode("utf-8").replace("\r\n", "\n")   # a Windows checkout and the image hash the same
     found: dict[str, str] = {}
@@ -207,6 +226,15 @@ def _versioned_source(raw: bytes) -> bytes:
     return "\n".join(found[n] for n in VERSIONED_HERE).encode("utf-8")
 
 
+def _blocks_source(folder: Path) -> tuple[dict, dict]:
+    """risk.yaml and backtest.yaml as parsed mappings ({} when missing); T-1669: parsed once per file content
+    (config_cache), the bytes still read on every call."""
+    out = []
+    for path in (folder / "risk.yaml", folder / "backtest.yaml"):
+        out.append((parse_yaml(path.read_bytes(), str(path)) or {}) if path.is_file() else {})
+    return out[0], out[1]
+
+
 def gate_config_version(config_dir: Path | None = None, source_root: Path | None = None) -> str:
     """Hash of every input that changes a cell or a gate verdict (see the module docstring)."""
     folder = Path(config_dir or CONFIG_DIR)
@@ -219,9 +247,7 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
             from orchestrator.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
             raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)   # T-1353 / T-1354: routing only
         digest.update(raw)
-    risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
-    risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
-    backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
+    risk, backtest = _blocks_source(folder)
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
               "backtest.gate_cache": backtest.get("gate_cache")}
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
@@ -243,9 +269,7 @@ def version_inputs(config_dir: Path | None = None, source_root: Path | None = No
         if name == "ideas.yaml" and path.is_file():
             raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)
         out[f"config/{name}"] = short(raw)
-    risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
-    risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
-    backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
+    risk, backtest = _blocks_source(folder)
     out["config/risk.yaml (backtest_gate)"] = short(json.dumps(_verdict_inputs(risk.get("backtest_gate")),
                                                                sort_keys=True, default=str).encode())
     out["config/backtest.yaml (engine, gate_cache)"] = short(json.dumps(
@@ -261,6 +285,27 @@ def changed_inputs(stored: dict | None, current: dict) -> list[str] | None:
     if not isinstance(stored, dict) or not stored:
         return None
     return sorted(name for name in set(stored) | set(current) if stored.get(name) != current.get(name))
+
+
+def _input_paths(config_dir: Path | None, source_root: Path | None) -> list[Path]:
+    folder, root = Path(config_dir or CONFIG_DIR), Path(source_root or Path(__file__).resolve().parents[2])
+    return [folder / n for n in VERSIONED_CONFIG] + [root / n for n in IMPLEMENTATION_FILES]
+
+
+def current_version(config_dir: Path | None = None, source_root: Path | None = None) -> str:
+    """T-1669: gate_config_version() for the live readers (Backtest page, settings overview, batch health, stale check),
+    hashed again only when one of its input files changed size or mtime (config_cache.memo_by_stat). The full hash
+    reads ~50 files and took 56-97 ms per read in the decisions container. Same value; any edit re-hashes."""
+    compute = gate_config_version   # looked up per call and part of the key: a patched one never reads the memo
+    return memo_by_stat(("gate_config_version", compute, str(config_dir), str(source_root)),
+                        _input_paths(config_dir, source_root), lambda: compute(config_dir, source_root))
+
+
+def current_inputs(config_dir: Path | None = None, source_root: Path | None = None) -> dict[str, str]:
+    """T-1669: version_inputs() memoised like current_version (a copy per call; the stored dict is never handed out)."""
+    compute = version_inputs
+    return dict(memo_by_stat(("version_inputs", compute, str(config_dir), str(source_root)),
+                             _input_paths(config_dir, source_root), lambda: compute(config_dir, source_root)))
 
 
 # ── store ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -368,13 +413,14 @@ class GateStore:
                                (symbol, family, side, regime_key, layer, config_version)).fetchone()
         return dict(row) if row else None
 
-    def cells(self, config_version: str | None = None) -> list[dict]:
+    def cells(self, config_version: str | None = None, scope: str | None = None) -> list[dict]:
+        """Every cell (of ``config_version`` / of one ``scope`` when given). T-1683: the Backtest page needs only the
+        UNIVERSE cells of one version (192 of ~29 000 rows); index cells_version_scope serves that lookup."""
+        where = [(c, v) for c, v in (("config_version", config_version), ("scope", scope)) if v is not None]
+        sql = ("SELECT * FROM cells" + (" WHERE " + " AND ".join(f"{c} = ?" for c, _ in where) if where else "")
+               + " ORDER BY family, side, regime_key, layer, symbol")
         with self.connect() as conn:
-            if config_version is None:
-                rows = conn.execute("SELECT * FROM cells ORDER BY family, side, regime_key, layer, symbol").fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM cells WHERE config_version = ? "
-                                    "ORDER BY family, side, regime_key, layer, symbol", (config_version,)).fetchall()
+            rows = conn.execute(sql, tuple(v for _, v in where)).fetchall()
         return [dict(r) for r in rows]
 
     def regime(self, session: str) -> dict | None:

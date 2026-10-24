@@ -1,0 +1,27 @@
+# T-1083: the Docker numbers the daily cleanup records (build cache, images, volumes, VM memory, disk file vs data).
+# Fixture lines only (the 24 Oct 12:44 measurement of this PC); no docker runs.
+# Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-DockerFootprint.ps1
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\DockerFootprint.ps1')
+$failures = @()
+function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { $script:failures += $Message } }
+
+$df = @('Images|7.982GB|3.01GB (37%)', 'Containers|872.4kB|0B (0%)', 'Local Volumes|11.93GB|3.712GB (31%)', 'Build Cache|2.79GB|0B')
+$mem = @('MemTotal:       14680064 kB', 'MemFree:         1048576 kB', 'MemAvailable:    9437184 kB')
+$f = Get-MmDockerFootprint -DfLines $df -MemInfo $mem -VhdxBytes 61.9e9
+Check ($f.build_cache_gb -eq 2.79 -and $f.images_gb -eq 7.98 -and $f.images_reclaimable_gb -eq 3.01 -and $f.volumes_gb -eq 11.93) "df: $($f | ConvertTo-Json -Compress)"
+Check ($f.held_gb -eq 22.7) "held: $($f.held_gb)"
+Check ($f.vhdx_gb -eq 61.9 -and $f.vhdx_slack_gb -eq 39.2) "vhdx: $($f.vhdx_gb) slack $($f.vhdx_slack_gb)"
+Check ($f.vm_mem_total_gb -eq 14 -and $f.vm_mem_available_gb -eq 9) "memory: $($f.vm_mem_total_gb) / $($f.vm_mem_available_gb)"
+Check ($f.line -match 'owner step' -and $f.line -match 'VM memory 9 of 14 GB') "line: $($f.line)"
+Check ((ConvertTo-MmGB '872.4kB') -eq 0) 'kB rounds to 0 GB'
+Check ($null -eq (ConvertTo-MmGB 'n/a')) 'unknown size -> $null, never 0'
+
+# no memory reading: the numbers are missing (null), not invented
+$g = Get-MmDockerFootprint -DfLines $df -MemInfo @() -VhdxBytes 1e9
+Check ($g.vhdx_slack_gb -eq 0) "a disk file smaller than its data never shows negative slack: $($g.vhdx_slack_gb)"
+Check ($null -eq $g.vm_mem_total_gb -and $g.line -notmatch 'VM memory') "no meminfo: $($g.line)"
+
+if ($failures) { $failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }; exit 1 }
+Write-Host 'PASS: the daily cleanup records Docker build cache, images, volumes, VM memory and the disk-file gap'
+exit 0

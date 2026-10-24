@@ -202,9 +202,9 @@ def set_card_annotator(fn) -> None:
 async def record_new_card_verdicts(store, now: datetime | None = None, limit: int = VERDICTS_PER_PASS) -> int:
     """T-1579 (worker pass only, never a GET; early_exit.run_once): the entry cards of today that are pending or held
     and have no idea_card_verdicts row get one, judged as the Desk judges them (the registered annotation: live quote,
-    risk gate, approval). A held option card is not quoted by that annotation (only pending cards are), so its quote is
-    read here with the same component (liquidity.option_quote, risk.yaml option_quality). At most ``limit`` cards per
-    pass, oldest first. Returns rows written; never raises into the pass."""
+    risk gate, approval; since T-1605 that annotation quotes held option cards too, so the row stores exactly the quote
+    the card showed and no second quote is read here, T-1629). At most ``limit`` cards per pass, oldest first. Returns
+    rows written; never raises into the pass."""
     import asyncio
     annotate = _annotator["fn"]
     if annotate is None:
@@ -231,16 +231,6 @@ async def record_new_card_verdicts(store, now: datetime | None = None, limit: in
         if not items:
             return 0
         await annotate(items)
-        held = [i for i in items if i.get("status") == "HELD_BACKTEST" and not isinstance(i.get("liquidity"), dict)
-                and ((i.get("payload") or {}).get("contract") or i.get("category") == "OPTION_IDEA")]
-        if held:
-            from orchestrator.ideas import liquidity, risk_gate
-            risk, _version = await asyncio.to_thread(risk_gate.load_config)
-            for item in held:
-                pay = item.get("payload") or {}
-                contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else None
-                item["liquidity"] = await liquidity.option_quote(pay.get("symbol") or item.get("symbol"), contract,
-                                                                 risk.get("option_quality") or {})
         written = 0
         for item in items:
             written += bool(await asyncio.to_thread(record_card_verdict, store, item, at))
