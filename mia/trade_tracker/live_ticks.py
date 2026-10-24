@@ -33,6 +33,11 @@ from trade_tracker.price_freshness import tick_is_live
 log = logging.getLogger(__name__)
 UTC = timezone.utc
 WS_SOURCE, REST_SOURCE = "KITE_WS_TICK", "KITE_REST_POSITIONS"
+# T-1523: THE price-state word every reader shows (Desk, Trades, quick view): one word per state, sent with the price, so
+# no reader keeps its own wording of a source code. "live" = a fresh stream tick; "last trade" = the stream's last trade
+# of a contract with no trade since; "delayed" = an old tick the stream cannot vouch for, or the REST snapshot;
+# "market closed" = outside the session (the last price and its time).
+PRICE_STATES = ("live", "last trade", "delayed", "market closed")
 WS_LAST_SOURCE = "KITE_WS_TICK_LAST"   # the stream's last tick of a contract that has not traded within the quote age
 # Code review 23 Oct #1: a stored stream tick the stream can no longer vouch for (stream down, contract not held, or not
 # from today's session): a delayed price with its own tick age, never "no trade since"
@@ -429,14 +434,16 @@ class LivePriceMixin:
         too_old = age is None or age > limit
         stale = bool(open_ and source != WS_SOURCE and (sync_old or (source != WS_LAST_SOURCE and too_old)))
         if not open_ and market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
+            word = "market closed"
             label = f"last price {at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'} (market closed)"
         else:
+            word = "live" if source == WS_SOURCE else "last trade" if source == WS_LAST_SOURCE else "delayed"
             label = ("live · Kite stream" if source == WS_SOURCE else
                      f"last trade {when} · Kite stream (no trade since)" if source == WS_LAST_SOURCE else
                      f"delayed · last Kite stream tick {when} ({why})" if source == WS_OLD_SOURCE else
                      f"delayed · Kite positions snapshot read {when}")
         return {"ltp": ltp, "price_at": at.isoformat() if at else None, "source": source, "age_seconds": age,
-                "delayed": source != WS_SOURCE, "stale": stale, "label": label}
+                "delayed": source != WS_SOURCE, "stale": stale, "label": label, "state": word}
 
     def live_prices(self, now: datetime | None = None) -> dict:
         """Open positions' price, its source and age, P&L at that price, and the alert sequence (a new number means a
@@ -455,6 +462,7 @@ class LivePriceMixin:
                           "tradingsymbol": pos.get("tradingsymbol"), "exchange": pos.get("exchange"), "ltp": ltp,
                           "price_at": price["price_at"], "source": price["source"], "age_seconds": price["age_seconds"],
                           "delayed": price["delayed"], "stale": price["stale"], "price_label": price["label"],
+                          "price_state": price["state"],
                           "unrealised": un, "pnl": un,
                           "leg_pnl": None if un is None or pos.get("realised") is None
                           else round(pos["realised"] + un, 2)})

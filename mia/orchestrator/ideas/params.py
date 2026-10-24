@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-import yaml
+from config_cache import parse_yaml
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
 # Top-level blocks the option lifecycle reads; copied into `staged` because the staged engine (and its callers)
@@ -42,11 +42,16 @@ def versioned_bytes(raw: bytes, exclude: tuple[str, ...] = UNVERSIONED_BLOCKS) -
     return "".join(out).encode("utf-8")
 
 
+def config_version(raw: bytes) -> str:
+    """The idea config version of ideas.yaml's bytes (every idea's provenance); no YAML parse (T-1669)."""
+    return sha256(versioned_bytes(raw)).hexdigest()[:12]
+
+
 def load_params(path: Path | None = None) -> dict[str, Any]:
     source = Path(path or DEFAULT_PATH)
     raw = source.read_bytes()
-    params = yaml.safe_load(raw) or {}
-    params["config_version"] = sha256(versioned_bytes(raw)).hexdigest()[:12]
+    params = parse_yaml(raw, str(source)) or {}   # T-1669: parsed once per content (config_cache), a copy per call
+    params["config_version"] = config_version(raw)
     if isinstance(params.get("staged"), dict):
         for key in SHARED_WITH_STAGED:
             if key in params:

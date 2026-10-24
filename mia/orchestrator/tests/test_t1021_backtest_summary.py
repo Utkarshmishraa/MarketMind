@@ -51,7 +51,7 @@ def test_a_readable_cache_gives_the_run_and_the_family_rows(monkeypatch):
             return {"run_id": "r1", "started_at": "2026-10-18T19:31:00Z", "finished_at": "2026-10-18T19:50:00Z",
                     "trials": 12, "cells": 2, "status": "COMPLETE"}
 
-        def cells(self, version):
+        def cells(self, version, scope=None):
             assert version == "v7"
             return [cell("UNIVERSE", "staged", "CE", 5, -0.1, 0.5)]
 
@@ -95,7 +95,7 @@ def test_t1063_after_a_version_change_the_last_results_show_labelled_as_an_older
         def latest_run(self, status):
             return {"run_id": "r1", "finished_at": "2026-10-17T19:31:17Z", "status": "COMPLETE", "config_version": "old"}
 
-        def cells(self, version):
+        def cells(self, version, scope=None):
             return [cell("UNIVERSE", "staged", "CE", 10, 0.1, 0.5)] if version == "old" else []
 
         def certifications(self):

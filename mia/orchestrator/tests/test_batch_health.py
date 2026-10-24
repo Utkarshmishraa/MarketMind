@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import date, datetime, timezone
 
 import httpx
@@ -151,22 +152,31 @@ def test_minute_history_coverage_is_unavailable_when_archive_has_no_files(tmp_pa
     assert batch_health.minute_history_coverage(date(2026, 10, 12), data_dir=tmp_path)["state"] == "UNAVAILABLE"
 
 
-def test_default_minute_history_coverage_caches_cold_windows_volume_scan(monkeypatch, tmp_path):
+def test_minute_history_scan_runs_again_only_when_an_archive_file_changes(monkeypatch, tmp_path):
+    """T-1686: the head/tail scan of the Windows-backed archive (189 ms cold live) ran again after every 60 s; it now
+    runs once per state of the files (added, removed, size or mtime), so a repeat read scans nothing."""
+    import os
     from datetime import date
 
-    key = (str(tmp_path), "2026-10-12")
-    with batch_health._minute_history_cache_lock:
-        batch_health._minute_history_cache.pop(key, None)
+    (tmp_path / "NIFTY_50.json").write_text("{}", encoding="utf-8")
     monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path))
     calls = []
     result = {"session": "2026-10-12", "state": "SYNCED", "files_with_session": 235, "files_total": 235}
-    monkeypatch.setattr(batch_health, "_scan_minute_history_coverage", lambda target, path: calls.append((target, path)) or result)
-
+    monkeypatch.setattr(batch_health, "_scan_minute_history_coverage",
+                        lambda target, files: calls.append((target, [f.name for f in files])) or result)
     first = batch_health.minute_history_coverage(date(2026, 10, 12))
+    clock = [1_000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    clock[0] += 3_600   # an hour later, nothing changed: no second scan (the old 60 s window scanned again here)
     second = batch_health.minute_history_coverage(date(2026, 10, 12))
-
-    assert first == second == result
-    assert calls == [("2026-10-12", tmp_path)]
+    assert first == second == result and calls == [("2026-10-12", ["NIFTY_50.json"])]
+    (tmp_path / "RELIANCE.json").write_text("{}", encoding="utf-8")         # a new file: scanned again
+    batch_health.minute_history_coverage(date(2026, 10, 12))
+    stat = (tmp_path / "NIFTY_50.json").stat()
+    os.utime(tmp_path / "NIFTY_50.json", ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))   # rewritten
+    batch_health.minute_history_coverage(date(2026, 10, 12))
+    assert [c[1] for c in calls] == [["NIFTY_50.json"], ["NIFTY_50.json", "RELIANCE.json"],
+                                     ["NIFTY_50.json", "RELIANCE.json"]]
 
 
 def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypatch, tmp_path):

@@ -1532,8 +1532,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         if getattr(store, "mode", "LIVE") == "LIVE":
             stage_timing.timed("build.read.early_exit", early_exit.annotate_positions, store, active, by_id, now,
                                persist=persist_early_exit)
-            if writes:
-                _report_desk_checks(store, active, now)
+            if writes:   # T-1471: positions unread (no Tracker body) = None, so no open check is called closed
+                _report_desk_checks(store, active if body is not None else None, now)
         t = stage_timing.clock()
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}

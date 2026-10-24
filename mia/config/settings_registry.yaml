@@ -1140,13 +1140,18 @@ settings:
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
   label: Slippage assumed
-  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium).
+  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium), never less than one tick of the contract.
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf
+    title: 'NSE/FAOP/70382 (23 Sep 2025) Revision in tick size of Stock Options in F&O Segment: underlying below Rs 250 tick 0.01, Rs 250 or above 0.05, from 3 Nov 2025, reviewed monthly'
+    retrieved: '2026-10-24'
+  note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.paper_cost_bases
   group: rules
@@ -6635,7 +6640,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
-  - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_API_DAY_SECONDS", "SLOW_CACHE_SECONDS"],
+  - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -6656,8 +6661,6 @@ code_constants:
   - {file: mia/orchestrator/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: mia/orchestrator/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/batch_health.py, class: OPERATIONS, names: ["_MINUTE_HISTORY_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
