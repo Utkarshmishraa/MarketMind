@@ -22,10 +22,23 @@ from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, call
 from insight_data.options import IST
 from insight_data.providers import KITE, DATA_TYPES, KiteProvider, ProviderError, SelectionStore, SourceRouter
 from insight_data.snapshots import Recorder, SnapshotStore
+from market_contracts.kite_session import KITE_LOGIN_TAG, LOGIN_BACKOFF_DEFAULT_S
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
                 "UNSUPPORTED": 409, "PENDING": 503}
 _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
+# Live 24 Oct: with Kite logged out, callers polled the same 503 every few seconds. A Kite-login answer is one clear
+# state: 503 + the reason, Retry-After (the callers back off for it) and UNAVAILABLE_HEADER, which the request telemetry
+# records so the Operations 5xx rate counts it as "waiting for a Kite login", not as a market-data fault.
+KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
+KITE_LOGIN_RETRY_AFTER_S = int(LOGIN_BACKOFF_DEFAULT_S)
+UNAVAILABLE_HEADER = "X-MarketMind-Unavailable"
+
+
+def _error_headers(status: str) -> dict[str, str] | None:
+    if status in KITE_LOGIN_STATES:
+        return {"Retry-After": str(KITE_LOGIN_RETRY_AFTER_S), UNAVAILABLE_HEADER: KITE_LOGIN_TAG}
+    return None
 
 
 class _CallerTag:
@@ -92,12 +105,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.exception_handler(KiteError)
     async def kite_error(_request, exc: KiteError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
                             content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
 
     @app.exception_handler(ProviderError)
     async def provider_error(_request, exc: ProviderError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
                             content={"detail": str(exc), "status": exc.status, "provider": exc.provider})
 
     @app.get("/api/sources")
@@ -140,6 +153,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
+                # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
+                "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
                 "quotes_answered_by": dict(getattr(data, "quote_counts", {}) or {})}
 

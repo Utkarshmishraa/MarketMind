@@ -7,7 +7,8 @@ container gets the Docker socket. Each run:
 1. Reads every container of the Compose project (`docker inspect`). A container whose health check has said
    ``unhealthy`` for READY_FAIL_LIMIT consecutive runs is restarted, at most RESTART_BUDGET times per container per
    rolling hour; past the budget it is handed to a human (incident, no restart). Docker itself restarts a container
-   that EXITED (restart: unless-stopped), so the watchdog only reports those.
+   that CRASHED (restart: unless-stopped), so the watchdog only reports those; one that stays exited under that policy
+   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action).
 2. Before restarting the Orchestrator it sends SIGUSR1 (all-thread stack dump, T-793) and saves the last minutes of
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
@@ -139,9 +140,43 @@ def containers(inspect: list[dict]) -> list[dict]:
         if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
             continue
         state = c.get("State") or {}
-        rows.append({"name": str(c.get("Name", "")).lstrip("/"), "service": labels.get("com.docker.compose.service", ""),
-                     "status": state.get("Status"), "health": (state.get("Health") or {}).get("Status")})
+        row = {"name": str(c.get("Name", "")).lstrip("/"), "service": labels.get("com.docker.compose.service", ""),
+               "status": state.get("Status"), "health": (state.get("Health") or {}).get("Status")}
+        if state.get("Status") != "running":   # 24 Oct live check: why it is not running (intended stop vs crash), from Docker
+            row.update(exit_code=state.get("ExitCode"), oom_killed=bool(state.get("OOMKilled")),
+                       finished_at=state.get("FinishedAt") or "",
+                       restart_policy=((c.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") or "")
+        rows.append(row)
     return rows
+
+
+# 24 Oct live check (23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs of "container exited (Docker restarts it)" for web, trades,
+# live-signals, server, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
+# Every service runs with restart: unless-stopped (compose.yaml), so a CRASHED container is restarted by Docker itself
+# (status "restarting", or running again with a higher RestartCount: lifecycle_actions). One that stays "exited" under
+# that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
+SELF_RESTART_POLICIES = ("unless-stopped", "always")
+STOPPED_ACTION = "stopped"
+
+
+def not_running_action(svc: str, row: dict) -> dict:
+    """The watchdog's reading of one container that is not running, from Docker's own state fields."""
+    status, code = row.get("status"), row.get("exit_code")
+    exit_text = f"exit code {code}" if code is not None else "exit code unknown"
+    if row.get("oom_killed"):
+        return {"service": svc, "action": "report",
+                "reason": f"container {status}: killed for running out of memory ({exit_text})"}
+    if status == "restarting":
+        return {"service": svc, "action": "report",
+                "reason": f"container crashed and Docker is restarting it (last {exit_text})"}
+    if status == "exited" and row.get("restart_policy") in SELF_RESTART_POLICIES:
+        when = f", stopped at {row['finished_at']}" if row.get("finished_at") else ""
+        return {"service": svc, "action": STOPPED_ACTION,
+                "reason": f"container stopped on purpose ({exit_text}{when}): Docker does not restart a stopped "
+                          "container; a deploy or `docker start` starts it again"}
+    policy = row.get("restart_policy") or "unknown"
+    return {"service": svc, "action": "report",
+            "reason": f"container {status} ({exit_text}) and Docker will not restart it (restart policy {policy})"}
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -162,7 +197,7 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
             fails.pop(svc, None)
             if svc in on_demand:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
                 continue
-            actions.append({"service": svc, "action": "report", "reason": f"container {row['status']} (Docker restarts it)"})
+            actions.append(not_running_action(svc, row))
             continue
         if row["health"] != "unhealthy":
             fails.pop(svc, None)
@@ -776,7 +811,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
                   "reason": f"owner restart {result['outcome']} (request {result.get('id') or '?'}): {result['reason']}"
                             + (f"; asked because: {result['reason_given']}" if result.get("reason_given") else "")}
     interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
-    seen = {a.get("service"): a.get("reason") for a in actions if a.get("action") in ("report", "handover", "restart", "wait")}
+    seen = {a.get("service"): a.get("reason") for a in actions if a.get("action") in ("report", "handover", "restart", "wait", STOPPED_ACTION)}
     body = {
         "schema": "mm.owner_restarts.v1", "checked_at": at.isoformat(), "interval_seconds": interval,
         "services": [{"name": s["name"], "capture": s["capture"], "tier": s["tier"], "cost": s.get("restart", ""),
@@ -990,7 +1025,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
                                     budget=_int(conf, "RESTART_BUDGET", 3), on_demand=on_demand_services(data_root))
         if paused:   # a deploy is recreating containers: a stopped or created one is that deploy, not a crash
             for a in actions:
-                if a["action"] == "report" and a["reason"].startswith("container "):
+                if a["action"] in ("report", STOPPED_ACTION) and a["reason"].startswith("container "):
                     a.update(action="deploying", reason=a["reason"].split(" (", 1)[0] + " during a deploy (maintenance flag)")
         if os.name == "nt":   # the forwarded ports are only seen from the Windows side
             already = {a.get("name") for a in actions}
@@ -1073,7 +1108,9 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
     """T-1276: the last run's summary for the decisions service's Watchdog card (orchestrator system_status
     watchdog_source reads <state>/status.json, mounted read-only). Pure; names services only, no log text."""
     at = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    failing = sorted({a["service"] for a in report.get("actions") or [] if a.get("action") in ("report", "handover", "restart")})
+    # a service stopped on purpose is still not running: named here (System shows it down), but never an incident row
+    failing = sorted({a["service"] for a in report.get("actions") or []
+                      if a.get("action") in ("report", "handover", "restart", STOPPED_ACTION)})
     code = exit_code(report)
     level = "warn" if failing and code == 0 else PLATFORM_WORDS.get(code, "warn")   # a reported container is not ok
     return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,

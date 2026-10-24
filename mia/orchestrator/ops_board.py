@@ -27,7 +27,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
-from market_observability.ops_minutes import minute_stats
+from market_observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
 from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
 
@@ -74,6 +74,9 @@ DECISION_FRESHNESS_BUDGET_SECONDS = _env_float("OPS_BOARD_DECISION_FRESHNESS_SEC
 AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
 AI_CACHE_SECONDS = _env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
 SPARKLINE_HOURS = 24
+# a service that starts after another one's health check (trades after decisions) shows its restart one probe report
+# (~60 s) later: restart reports this close are one stack-wide event (restart_history)
+STACK_RESTART_WINDOW_S = _env_float("OPS_BOARD_STACK_RESTART_WINDOW_SECONDS", 180.0)
 
 # card id -> (label, telemetry service, probe name in the 60 s Operations report)
 CARDS: tuple[tuple[str, str, str, str | None], ...] = (
@@ -129,7 +132,8 @@ def _worst(*states: str | None) -> str:
 # ── history (thread; cached HISTORY_CACHE_SECONDS) ─────────────────────────────────────────────────────────────
 
 def _http_rows(conn: sqlite3.Connection, lo: str, hi: str) -> list[tuple]:
-    sql = ("SELECT service, json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.status') "
+    sql = ("SELECT service, json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.status'), "
+           "json_extract(payload,'$.data.sampled'), json_extract(payload,'$.data.unavailable') "
            "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 LIMIT ?")
     args = (lo, hi, BASELINE_ROWS_PER_WINDOW)
@@ -147,17 +151,19 @@ def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any
     pooled: dict[str, dict[str, list]] = {}
     for day in range(1, BASELINE_DAYS + 1):
         hi = now - timedelta(days=day)
-        for service, duration, status in _http_rows(conn, _stamp(hi - timedelta(hours=1)), _stamp(hi)):
-            row = pooled.setdefault(service, {"durations": [], "statuses": []})
+        for service, duration, status, sampled, unavailable in _http_rows(conn, _stamp(hi - timedelta(hours=1)),
+                                                                          _stamp(hi)):
+            row = pooled.setdefault(service, {"durations": [], "rows": 0, "requests": 0.0, "errors": 0})
             if isinstance(duration, (int, float)):
                 row["durations"].append(float(duration))
-            row["statuses"].append(status if isinstance(status, (int, float)) else 0)
+            row["rows"] += 1
+            row["requests"] += request_weight(sampled)          # the same reading as Operations.summary
+            row["errors"] += counts_as_server_error(status, unavailable)
     out = {}
     for service, row in pooled.items():
-        n = len(row["statuses"])
-        errors = sum(s >= 500 for s in row["statuses"])
+        n, requests = row["rows"], row["requests"]
         out[service] = {"sample_size": n, "p95_ms": nearest_rank(row["durations"], 0.95),
-                        "rate_5xx": round(errors / n, 4) if n else None}
+                        "rate_5xx": round(row["errors"] / requests, 4) if requests else None}
     return out
 
 
@@ -189,12 +195,17 @@ def restart_history(conn: sqlite3.Connection, now: datetime) -> tuple[dict[str, 
     Live 23 Oct (System 'trades restarted 13 times in 24 h'): every one of the 13 was the whole stack restarting - three
     deploys, a rollback, compose recreations and Docker restarts - with Docker's RestartCount 0, no OOM kill and the
     process at ~80 MB of its 192 MiB limit. A restart seen by the same probe report for two or more services is a STACK
-    restart (deploy / Docker), counted apart; ``own`` holds only the restarts of that service alone."""
+    restart (deploy / Docker), counted apart; ``own`` holds only the restarts of that service alone.
+
+    Live 24 Oct (ops board 'trades restarts 9'): 8 of the 9 were deploys / compose recreations. trades starts after
+    decisions is healthy (compose depends_on), so the report that saw the others restart saw trades UNAVAILABLE, and the
+    NEXT report (~60 s later) showed trades' restart alone. Restart reports less than STACK_RESTART_WINDOW_S apart are
+    therefore one event: two or more services restarting in it make it a STACK restart for every one of them."""
     rows = conn.execute("SELECT captured_at, payload FROM operational_reports WHERE captured_at >= ? "
                         "ORDER BY captured_at", (_iso(now - timedelta(hours=24)),)).fetchall()
     last: dict[str, Any] = {}
     names: set[str] = set()
-    seen: list[set[str]] = []        # per report: the services whose restart it shows
+    seen: list[tuple[datetime | None, set[str]]] = []   # per report: when, and the services whose restart it shows
     for row in rows:
         try:
             report = json.loads(row[1])
@@ -215,14 +226,31 @@ def restart_history(conn: sqlite3.Connection, now: datetime) -> tuple[dict[str, 
             last[name] = (pid, cpu)
             names.add(name)
         if restarted:
-            seen.append(restarted)
+            seen.append((_parse_iso(row[0]), restarted))
     own = {name: 0 for name in names}
     stack = {name: 0 for name in names}
-    for restarted in seen:
-        bucket = stack if len(restarted) >= 2 else own
-        for name in restarted:
-            bucket[name] += 1
+    groups: list[list[set[str]]] = []
+    last_at: datetime | None = None
+    for at, restarted in seen:   # reports closer than the window join the previous event (single linkage)
+        if groups and at is not None and last_at is not None and (at - last_at).total_seconds() <= STACK_RESTART_WINDOW_S:
+            groups[-1].append(restarted)
+        else:
+            groups.append([restarted])
+        last_at = at
+    for group in groups:
+        bucket = stack if len(set().union(*group)) >= 2 else own
+        for restarted in group:
+            for name in restarted:
+                bucket[name] += 1
     return own, stack
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
@@ -313,6 +341,12 @@ def jobs_state(now: datetime) -> dict[str, Any]:
 
 # ── degradation ───────────────────────────────────────────────────────────────────────────────────────────────
 
+def _requests(current: dict[str, Any]) -> float:
+    """The window's request count: sample-weighted (Operations.summary 'requests'), else the recorded rows."""
+    value = current.get("requests")
+    return float(value) if isinstance(value, (int, float)) else float(current.get("sample_size") or 0)
+
+
 def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
                 freshness: dict[str, Any] | None = None) -> dict[str, Any]:
     reasons = []
@@ -325,7 +359,8 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
                 and p95 > DEGRADING_RATIO * bp95:
             reasons.append(f"p95 {p95:g} ms is over {DEGRADING_RATIO:g}x the {BASELINE_DAYS}-day same-hour "
                            f"baseline ({bp95:g} ms)")
-        rate = (int(current.get("errors") or 0) / n) if n else 0.0
+        requests = _requests(current)
+        rate = (int(current.get("errors") or 0) / requests) if requests else 0.0
         brate = base.get("rate_5xx") or 0.0
         if rate > DEGRADING_RATIO * max(brate, ERROR_RATE_FLOOR):
             reasons.append(f"5xx rate {rate:.2%} is over {DEGRADING_RATIO:g}x the baseline "
@@ -385,8 +420,10 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "health": _worst(*[h for h in health_parts if h]) if any(health_parts) else UNAVAILABLE,
         "degrading": deg["degrading"], "degrading_reasons": deg["reasons"],
         "p50_ms": current.get("p50_ms"), "p95_ms": current.get("p95_ms"),
-        "rate_5xx": round(int(current.get("errors") or 0) / n, 4) if n else None,
-        "throughput_per_min": round(n / 60, 2) if n else 0.0,
+        "rate_5xx": round(int(current.get("errors") or 0) / _requests(current), 4) if _requests(current) else None,
+        # answers the service tagged as an expected state (market-data: Kite not logged in), not counted as 5xx
+        "unavailable_answers": int(current.get("unavailable") or 0),
+        "throughput_per_min": round(_requests(current) / 60, 2) if n else 0.0,
         "freshness": freshness,
         "cpu_percent": (probed or {}).get("cpu_percent_one_core"),
         "rss_bytes": runtime.get("working_set_bytes"),

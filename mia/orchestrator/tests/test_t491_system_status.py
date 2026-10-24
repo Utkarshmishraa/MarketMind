@@ -323,8 +323,10 @@ def test_http_errors_source_reports_the_5xx_share_and_no_traffic_is_not_ok():
     assert out["status"] == "WARN" and out["rate_5xx"] == 0.01 and out["errors_5xx"] == 2
     # services are sorted by name (ORCHESTRATOR before SERVER since the rename of the old first-sorting service)
     assert [s["service"] for s in out["services"]] == ["ORCHESTRATOR", "SERVER"]
-    assert out["services"][0] == {"service": "ORCHESTRATOR", "requests": 200, "errors_5xx": 2, "rate_5xx": 0.01}
-    assert out["services"][1] == {"service": "SERVER", "requests": 0, "errors_5xx": 0, "rate_5xx": None}
+    assert out["services"][0] == {"service": "ORCHESTRATOR", "requests": 200, "errors_5xx": 2, "unavailable_answers": 0,
+                                  "rate_5xx": 0.01}
+    assert out["services"][1] == {"service": "SERVER", "requests": 0, "errors_5xx": 0, "unavailable_answers": 0,
+                                  "rate_5xx": None}
     empty = ss.http_errors_source(lambda: {"request_metrics": {}}, clock.now)()
     assert empty["status"] == "UNAVAILABLE"
 

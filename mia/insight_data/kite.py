@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import csv
+import hashlib
 import io
 import os
 import re
@@ -23,6 +24,14 @@ QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
 QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
 IST = timezone(timedelta(hours=5, minutes=30))
 INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
+# Live 24 Oct (Saturday, Kite logged out): every market-data read still sent the rejected token to Kite - 338 calls in
+# 34 min, each answered 403 after a 2-5 s wait for its limiter slot, so ~80 % of market-data's answers were slow 503s.
+# A token Kite rejected (403 TokenException) is not sent again: the same token is answered TOKEN_EXPIRED at once, with
+# no Kite call and no limiter slot. A new token (the server writes it on login) is tried at once; the same token is
+# re-tried at most once per this many seconds (a rejected Kite token never becomes valid again; this only bounds a
+# wrong reading).
+REJECTED_TOKEN_RECHECK_S = float(os.getenv("KITE_REJECTED_TOKEN_RECHECK_SECONDS", "") or 300)
+SESSION_EXPIRED = "Kite session expired: log in again from MIA Settings"
 
 # T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
 # CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
@@ -36,6 +45,15 @@ def caller_tag(value: str | None) -> str:
     """A header value as a caller tag: lower-case [a-z0-9._-], at most 40 chars; anything else is "unknown"."""
     tag = (value or "").strip().lower()
     return tag if _CALLER_RE.fullmatch(tag) else "unknown"
+
+
+def _error_type(response) -> str | None:
+    """Kite's ``error_type`` of an error answer (TokenException, PermissionException, ...), None when unreadable."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("error_type") if isinstance(body, dict) else None
 
 
 class KiteError(RuntimeError):
@@ -83,6 +101,8 @@ class KiteClient:
         self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
+        self._rejected: tuple[str, float] | None = None   # (token fingerprint, monotonic time Kite rejected it)
+        self.rejected_skips = 0                           # reads answered TOKEN_EXPIRED without calling Kite
         from insight_data.history_days import HistoryDays
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
         # one Kite call per missing range, identical misses in flight share it.
@@ -104,6 +124,12 @@ class KiteClient:
         api_key, token = credentials()
         if not api_key or not token:
             raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
+        fingerprint = hashlib.sha256(token.encode()).hexdigest()[:16]   # compared in memory only, never logged
+        rejected = self._rejected
+        if rejected and rejected[0] == fingerprint and time.monotonic() - rejected[1] < REJECTED_TOKEN_RECHECK_S:
+            self.rejected_skips += 1
+            self.last_error = SESSION_EXPIRED
+            raise KiteError(SESSION_EXPIRED, "TOKEN_EXPIRED")
         import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: mia/config/kite_limits.yaml)
         family = kite_limiter.family_for_path(path)
         # T-1520: one queue per endpoint class; the queue covers the slot grant only. Spacing is the shared limiter's
@@ -122,12 +148,14 @@ class KiteClient:
             raise KiteError(self.last_error, "DISCONNECTED") from exc
         self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000)
         if r.status_code == 403:
-            self.last_error = "Kite session expired: log in again from MIA Settings"
+            self.last_error = SESSION_EXPIRED
+            if _error_type(r) == "TokenException":   # the token itself (a PermissionException is one endpoint's refusal)
+                self._rejected = (fingerprint, time.monotonic())
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
         if r.status_code != 200:
             self.last_error = f"Kite returned HTTP {r.status_code}"
             raise KiteError(self.last_error)
-        self.last_error, self.last_ok_at = None, time.time()
+        self.last_error, self.last_ok_at, self._rejected = None, time.time(), None
         if raw:
             return r.text
         body = r.json()

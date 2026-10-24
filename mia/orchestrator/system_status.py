@@ -437,8 +437,12 @@ def http_errors_source(summary: Callable[[], dict], now: Callable[[], datetime])
             return unavailable("the Operations summary has no request metrics")
         services = []
         for name, m in sorted(metrics.items()):
-            n, errors = int(m.get("sample_size") or 0), int(m.get("errors") or 0)
+            # requests: sample-weighted (successful GETs are recorded at a fraction, errors always); errors_5xx: server
+            # faults only, an expected-state answer (market-data while Kite is logged out) is unavailable_answers
+            n = round(float(m.get("requests") if m.get("requests") is not None else m.get("sample_size") or 0))
+            errors = int(m.get("errors") or 0)
             services.append({"service": name, "requests": n, "errors_5xx": errors,
+                             "unavailable_answers": int(m.get("unavailable") or 0),
                              "rate_5xx": round(errors / n, 4) if n else None})
         total = sum(s["requests"] for s in services)
         errors = sum(s["errors_5xx"] for s in services)

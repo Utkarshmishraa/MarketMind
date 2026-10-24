@@ -63,7 +63,42 @@ def test_the_restart_budget_hands_over_to_a_human_and_resets_after_an_hour():
 def test_a_recovered_or_exited_container_resets_its_count_and_exited_is_only_reported():
     state = {"fails": {"server": 2, "web": 1}}
     actions, new = wd.decide(wd.containers([row("server"), row("web", status="exited", health=None)]), state, 1.0)
-    assert new["fails"] == {} and actions == [{"service": "web", "action": "report", "reason": "container exited (Docker restarts it)"}]
+    assert new["fails"] == {} and actions == [{"service": "web", "action": "report",
+                                         "reason": "container exited (exit code unknown) and Docker will not restart it "
+                                                   "(restart policy unknown)"}]
+
+
+def docker_row(service, status, exit_code=0, oom=False, policy="unless-stopped", finished="2026-10-23T19:27:40Z"):
+    r = row(service, status=status, health=None)
+    r["State"].update(ExitCode=exit_code, OOMKilled=oom, FinishedAt=finished)
+    r["HostConfig"] = {"RestartPolicy": {"Name": policy, "MaximumRetryCount": 0}}
+    return r
+
+
+def test_live_23_oct_an_intended_stop_is_not_read_as_a_crash():
+    """Live 23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs said "container exited (Docker restarts it)" for six services the
+    owner had stopped; Docker restarted none of them. Under restart: unless-stopped Docker restarts a crash itself, so a
+    container that stays exited was stopped on purpose: action 'stopped', never an incident row, still shown as not
+    running on System. Fails on the old code (action 'report' -> an incident row every run)."""
+    rows = wd.containers([docker_row("trades", "exited", exit_code=0), docker_row("web", "exited", exit_code=137)])
+    actions, _ = wd.decide(rows, {}, 1.0)
+    assert [a["action"] for a in actions] == ["stopped", "stopped"]
+    assert actions[0]["reason"].startswith("container stopped on purpose (exit code 0, stopped at 2026-10-23T19:27:40Z)")
+    assert "stopped" not in wd.INCIDENT_ACTIONS
+    report = {"at": "20261023T192843Z", "actions": actions, "disk": {"level": "ok"}}
+    assert json.loads(wd.incident_key(report))[0] == []                    # nothing that makes an incident
+    assert wd.status_body(report, interval_seconds=60)["required_failing"] == "trades web"
+
+
+def test_a_crash_is_still_reported_with_its_exit_code():
+    rows = wd.containers([docker_row("trades", "restarting", exit_code=1),
+                          docker_row("server", "exited", exit_code=137, oom=True),
+                          docker_row("jobs", "exited", exit_code=2, policy="no")])
+    actions, _ = wd.decide(rows, {}, 1.0)
+    assert [a["action"] for a in actions] == ["report", "report", "report"]
+    assert actions[0]["reason"] == "container crashed and Docker is restarting it (last exit code 1)"
+    assert actions[1]["reason"] == "container exited: killed for running out of memory (exit code 137)"
+    assert actions[2]["reason"] == ("container exited (exit code 2) and Docker will not restart it (restart policy no)")
 
 
 def test_disk_levels_follow_ops_conf_thresholds():

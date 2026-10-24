@@ -135,7 +135,8 @@ def quotes(symbols,client=None):
     owned=client is None; client=client or httpx.Client(timeout=8)
     try:
         response=client.get(f'{_marketdata_base_url()}/api/market/quotes',
-                            params=[('symbols',symbol) for symbol in symbols]);response.raise_for_status()
+                            params=[('symbols',symbol) for symbol in symbols],
+                            headers={'X-MarketMind-Caller':'server-dashboard'});response.raise_for_status()   # 24 Oct: was 'unknown' in market-data's Kite use
         payload=response.json()
         if payload.get('provider')!='KITE' or not isinstance(payload.get('quotes'),dict):
             raise ValueError('Market data service returned an invalid quote payload')

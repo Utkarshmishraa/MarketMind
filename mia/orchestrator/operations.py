@@ -20,6 +20,7 @@ from starlette.requests import ClientDisconnect
 
 from market_observability.archive import archive_operations, archive_table_days
 from market_observability.client import sanitize
+from market_observability.ops_minutes import counts_as_server_error, request_weight
 from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
 from market_observability.settings import get as get_setting
@@ -341,17 +342,24 @@ class Operations:
             self.writer.flush()
         with self.store.connect() as conn:
             rows = conn.execute("SELECT service, json_extract(payload,'$.data.duration_ms') AS duration_ms,"
-                " json_extract(payload,'$.data.status') AS status FROM operational_events"
+                " json_extract(payload,'$.data.status') AS status, json_extract(payload,'$.data.sampled') AS sampled,"
+                " json_extract(payload,'$.data.unavailable') AS unavailable FROM operational_events"
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
                 " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000").fetchall()
             latest = conn.execute('SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1').fetchone()
         groups = {}
         for row in rows:
-            groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0})
+            groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0,
+                                                          'sampled': row['sampled'], 'unavailable': row['unavailable']})
         metrics = {}
         for name, items in groups.items():
             durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
-            metrics[name] = {'sample_size': len(items), 'errors': sum(i.get('status', 0) >= 500 for i in items),
+            # errors: server faults only (an answer tagged unavailable, e.g. market-data while Kite is logged out, is
+            # counted apart); requests: the recorded rows weighted by their sampling (ops_minutes.request_weight)
+            metrics[name] = {'sample_size': len(items),
+                'requests': round(sum(request_weight(i.get('sampled')) for i in items), 1),
+                'errors': sum(counts_as_server_error(i.get('status'), i.get('unavailable')) for i in items),
+                'unavailable': sum(bool(i.get('unavailable')) for i in items),
                 'p50_ms': nearest_rank(durations, .50), 'p95_ms': nearest_rank(durations, .95), 'p99_ms': nearest_rank(durations, .99)}
         market_data_requests = _kite_usage()
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
