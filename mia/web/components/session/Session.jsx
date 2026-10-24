@@ -331,7 +331,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       <div className={styles.stack}>
         <section className={styles.card} aria-label="Account facts today" data-block="risk">
           <h2 className={styles.h}>Account facts today <span className={styles.from}>read-only · from Kite and your open positions</span></h2>
-          <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{r.v}</dd></div>)}</dl>
+          <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{W(r.v)}</dd></div>)}</dl>
           <p className={styles.note}>Facts only, read by the Orchestrator: no personal limits; nothing here blocks a trade.</p>
           {learn ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN.risk}</p> : null}
         </section>
