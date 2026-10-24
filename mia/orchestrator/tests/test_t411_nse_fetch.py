@@ -1,4 +1,4 @@
-"""T-411 / T-396: NSE downloads and the ban-list timer.
+"""T-411 / T-396: NSE downloads and the ban-list slots.
 
 Measured 8 Oct 2026 from the live machine's WSL (curl, one request each): NSE's www host resets a request whose
 User-Agent carries the identifying "MarketMind-MIA/1.0 (personal research tool ...)" tokens, on the home-page
@@ -7,13 +7,12 @@ nsearchives had the same block (fixed in 0ad0325, confirmed by the 17:30 timer r
 """
 from __future__ import annotations
 
-import re
 from datetime import datetime, timezone
-from pathlib import Path
 
 import httpx
 import pytest
 
+from batch_scheduler.jobs import load_loop_schedule
 from market_events import sources as src
 
 FETCHED = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
@@ -74,23 +73,18 @@ def test_is_nse_host(host, nse):
     assert src.is_nse_host(host) is nse
 
 
-# ---------------------------------------------------------------- the timer covers the pre-open
-TIMER = Path(__file__).resolve().parents[2] / "deploy" / "systemd" / "mia-ban-list.timer"
-
-
+# ---------------------------------------------------------------- the ban-list slots cover the pre-open
 def _slots() -> list[tuple[int, int]]:
-    text = TIMER.read_text(encoding="utf-8")
-    return [(int(h), int(m)) for h, m in re.findall(r"^OnCalendar=Mon\.\.Fri (\d\d):(\d\d) Asia/Kolkata$", text, re.M)]
+    """T-1203: the one schedule is mia/config/batches.yaml loop.ban_list_slots_ist (the jobs container); the old
+    mia-ban-list.timer is deleted."""
+    return [(slot.hour, slot.minute) for slot in load_loop_schedule().ban_slots]
 
 
-def test_ban_timer_retries_through_the_morning_and_finishes_before_the_preopen():
+def test_ban_slots_retry_through_the_morning_and_finish_before_the_preopen():
     """8 Oct: 08:05 and 08:40 both failed and the next automatic try was 17:30 (for tomorrow). The morning now starts
-    at 07:30, retries at least every 20 minutes, and the last slot plus the random delay ends before 09:00."""
-    text = TIMER.read_text(encoding="utf-8")
-    delay = int(re.search(r"^RandomizedDelaySec=(\d+)$", text, re.M).group(1))
+    at 07:30, retries at least every 20 minutes, and the last slot ends before 09:00 with a minute to spare."""
     morning = sorted(h * 60 + m for h, m in _slots() if h < 9)
     assert morning[0] <= 7 * 60 + 30 and len(morning) >= 5
     assert all(b - a <= 20 for a, b in zip(morning, morning[1:]))
-    assert morning[-1] * 60 + delay < 9 * 3600
+    assert morning[-1] + 1 < 9 * 60
     assert any(h >= 17 for h, _ in _slots())                              # the evening list for the next day
-    assert "Persistent=true" in text

@@ -3,7 +3,7 @@
 // mia/orchestrator/ops_board.py). Pure (unit-tested in tests/t1403-ai-screens.test.ts). Formatting and colour rules only:
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';
-import {AI_OFF_TEXT, fmtAge, fmtBytes, fmtCount, fmtIst} from './model';
+import {AI_OFF_TEXT, aiStatus, fmtAge, fmtBytes, fmtCount, fmtIst, type AiStatusView} from './model';
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
@@ -163,14 +163,17 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
 }
 
 /** News › Knowledge KPIs (spec 6.9): Documents, Added today, Last update, Answers that pass, Explaining ideas, Your ratings. */
-export function knowledgeKpis(ai: OpsBoardAi | undefined | null): AiKpi[] {
+/** T-1632: a slow status read says 'AI busy · status N s old' (the News rule, model.aiStatus), not the board's slow text. */
+const busyText = (status: AiStatusView) => (status.kind === 'busy' ? status.text : '');
+
+export function knowledgeKpis(ai: OpsBoardAi | undefined | null, status: AiStatusView = aiStatus(ai)): AiKpi[] {
   const on = aiIsOn(ai);
   const k = rec(ai?.knowledge);
   const useful = rec(ai?.usefulness), validation = rec(useful.validation), ratings = rec(useful.ratings);
   const explain = rec(list(validation.by_task).map(rec).find((r) => r.task === 'market-explain-decision'));
   const base = {asOf: str(ai?.fetched_at), staleAfterS: AI_STALE_AFTER_S};
   if (!on || !Object.keys(k).length) {
-    const why = on ? 'AIAD sent no knowledge summary' : undefined;
+    const why = on ? 'AIAD sent no knowledge summary' : busyText(status) || undefined;
     const off = (id: string, label: string, help: string, source: string): AiKpi => ({...offKpi(id, label, help, source, ai), ...(why ? {reason: why, loading: false} : {})});
     return [
       off('docs', 'Documents', 'Documents the local AI can search', 'ai.knowledge.documents'),
@@ -223,11 +226,11 @@ export function gpuName(name: unknown): string {
   return String(name ?? '').replace(/^\s*(NVIDIA|AMD|Intel\(R\))\s+(GeForce\s+|Radeon\s+)?/i, '').trim();
 }
 
-export function knowledgeCards(ai: OpsBoardAi | undefined | null): AiCardSpec[] {
+export function knowledgeCards(ai: OpsBoardAi | undefined | null, status: AiStatusView = aiStatus(ai)): AiCardSpec[] {
   const on = aiIsOn(ai);
   const k = rec(ai?.knowledge);
   const validation = rec(rec(ai?.usefulness).validation);
-  const why = !ai ? 'the operations board has not answered yet' : !on ? (ai.message || AI_OFF_TEXT) : !Object.keys(k).length ? 'AIAD sent no knowledge summary' : '';
+  const why = !ai ? 'the operations board has not answered yet' : !on ? (busyText(status) || ai.message || AI_OFF_TEXT) : !Object.keys(k).length ? 'AIAD sent no knowledge summary' : '';
   const read: AiCardSpec = why ? {id: 'read', title: 'What it has read', state: 'na', reason: why}
     : {id: 'read', title: 'What it has read', rows: list(k.source_types).map((t) => {
       const r = rec(t);
