@@ -287,7 +287,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
   add({id: 'rules.risk_gate_details', key: 'fo_ban', label: 'F&O ban', group: 'Idea gate', check: 'fo_ban',
     value: () => gateValue(g => `NSE ban list · exempt: ${(list(g.ban_exempt_underlyings) || []).join(', ') || 'none listed'}`),
     meaning: 'A banned underlying fails; an unloaded list counts as not available (fails closed).', source: 'risk.yaml idea_gate (fo_ban, non_overridable_checks)'});
-  add({id: 'rules.min_days_to_expiry_option', label: 'Days to expiry', group: 'Idea gate',
+  add({id: 'rules.min_days_to_expiry_option', label: 'Calendar days to expiry (minimum)', group: 'Idea gate',   // T-1450: it counts calendar days
     value: r => (num(r.value) !== null ? `${r.value} day${r.value === 1 ? '' : 's'} minimum` : shown(r)), rec: () => 'calendar days',
     meaning: 'No fresh entry on the expiring contract; an expired contract always fails.', source: 'risk.yaml option_quality.min_days_to_expiry'});
   add({id: 'rules.risk_gate_details', key: 'market_session', label: 'Market session', group: 'Idea gate', check: 'market_session',

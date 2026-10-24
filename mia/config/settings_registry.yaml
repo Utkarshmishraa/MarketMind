@@ -729,7 +729,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
+  note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study. T-1450: the volume ratio at_volume_ratio (3.0, time-of-day relative volume since T-876) is UNCALIBRATED: carried over from the old prior-bar ratio, no past-data calibration on the new baseline yet; changed only through a recorded replay study.'
 - id: rules.staged_stock_min_sessions_to_expiry
   group: rules
   source:
@@ -858,7 +858,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry.'
+  note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry. T-1450: the volume ratio min_bar_volume_ratio (3.0, time-of-day relative volume since T-876) is UNCALIBRATED: carried over from the old prior-bar ratio, no past-data calibration on the new baseline yet; changed only through a recorded replay study.'
 - id: rules.intraday_option_min_sessions_to_expiry
   group: rules
   source:

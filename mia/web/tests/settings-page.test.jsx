@@ -164,6 +164,8 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(by.market_session).toMatchObject({ value: 'F&O 09:15-15:40' });
     expect(by.market_session.chip.code).toBe('NEVER');
     expect(by['rules.min_days_to_expiry_option'].value).toBe('1 day minimum');
+    // T-1450 (left from T-878): the check counts calendar days, and the label says so (old: 'Days to expiry')
+    expect(by['rules.min_days_to_expiry_option'].label).toBe('Calendar days to expiry (minimum)');
     expect(by['rules.min_option_volume'].value).toBe('100 contracts');
     expect(by['rules.min_option_oi'].value).toBe('500 contracts');
     expect(by['rules.risk_gate_mode'].value).toBe('enforce');

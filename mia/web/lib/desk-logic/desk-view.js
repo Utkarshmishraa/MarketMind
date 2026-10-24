@@ -350,7 +350,7 @@
     const carry=carryIdea?M.carryFacts(carryIdea,(src&&src.sessionDays)||null,now):null;
     if(carry){
       tags.push({text:'CARRIED OVERNIGHT',tone:'act',tip:carry.notes.join(' ')});
-      if(carry.dteText)tags.push({text:carry.dte===null?'DTE UNKNOWN':`${carry.dte} trading day${carry.dte===1?'':'s'} to expiry`,tone:carry.dteLow?'crit':'mute'});
+      if(carry.dteText)tags.push({text:carry.dte===null?'Trading days to expiry not known':`${carry.dte} trading day${carry.dte===1?'':'s'} to expiry`,tone:carry.dteLow?'crit':'mute'});
     }
     const warns=[...chips,...tags.filter(t=>!(exp&&t.text===exp.text)).map(t=>({...t,rank:WARN_RANK(t.text)}))]
       .map((w,i)=>({...w,i})).sort((a,b)=>a.rank-b.rank||a.i-b.i);

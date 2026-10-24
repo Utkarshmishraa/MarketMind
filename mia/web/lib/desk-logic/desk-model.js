@@ -139,7 +139,8 @@
       const bits = [tf.plan_exit_at ? `plan exit ${hhmm(tf.plan_exit_at)}${num(tf.minutes_to_plan_exit) ? ` (${tf.minutes_to_plan_exit} min)` : ''}` : `plan exit UNAVAILABLE (${un.plan_exit || 'unknown'})`,
         tf.mis_square_off_at ? `Zerodha MIS square-off ${tf.mis_square_off_at} (MIS only)` : null,
         tf.fo_close_at ? `F&O close ${tf.fo_close_at}` : null,
-        num(tf.dte_calendar) ? `DTE ${tf.dte_calendar} (calendar)${num(tf.dte_trading) ? ` · ${tf.dte_trading} trading` : ''}` : `DTE UNAVAILABLE (${un.expiry || 'unknown'})`,
+        // T-1450 (left from T-878): days to expiry in words, calendar and trading days named
+        num(tf.dte_calendar) ? `${tf.dte_calendar} calendar day${tf.dte_calendar === 1 ? '' : 's'} to expiry${num(tf.dte_trading) ? ` (${tf.dte_trading} trading day${tf.dte_trading === 1 ? '' : 's'})` : ''}` : `days to expiry not available (${un.expiry || 'unknown'})`,
         tf.expires_today ? 'EXPIRES TODAY' : null].filter(Boolean);
       out.push(kv('Time', bits.join(' · '), tf.expires_today ? 'act' : ''));
       out.push(kv('Theta', num(tf.theta_to_plan_exit_rupees_per_lot)
@@ -1062,10 +1063,10 @@
       }
     }
     const expiry = String(idea.contract?.expiry || '').slice(0, 10);
-    if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry UNKNOWN: no expiry on the contract';
-    else if (!c) out.dteText = `Trading days to expiry UNKNOWN: the exchange calendar is not loaded (expiry ${expiry})`;
+    if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry not known: no expiry on the contract';
+    else if (!c) out.dteText = `Trading days to expiry not known: the exchange calendar is not loaded (expiry ${expiry})`;
     else if (expiry < today) out.dteText = `Contract expired on ${expiry}`;
-    else if (tradingDaysBetween(today, expiry, c) === null) out.dteText = `Trading days to expiry UNKNOWN: the exchange calendar does not cover the days to ${expiry}`;
+    else if (tradingDaysBetween(today, expiry, c) === null) out.dteText = `Trading days to expiry not known: the exchange calendar does not cover the days to ${expiry}`;
     else {
       out.dte = tradingDaysBetween(today, expiry, c);
       out.dteLow = out.dte <= 2;
