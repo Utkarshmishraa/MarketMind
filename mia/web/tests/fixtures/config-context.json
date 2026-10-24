@@ -1,0 +1,1230 @@
+{
+ "schema": "mm.config_context.v1",
+ "day": "2026-10-23",
+ "schedule": {
+  "schema_version": 1,
+  "exchange": "NSE",
+  "timezone": "Asia/Kolkata",
+  "holiday_calendar": "market_calendar.json",
+  "holiday_sources": [
+   "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf",
+   "https://www.nseindia.com/api/holiday-master?type=trading"
+  ],
+  "eras": [
+   {
+    "id": "NSE-PRE-CAS",
+    "valid_from": "2000-01-01",
+    "valid_to": "2026-08-02",
+    "verified_on": "2026-10-06",
+    "verified_by": "T-360 (sources read in W4-EXPERT-decisions.md section 0, 6 Oct 2026)",
+    "circulars": [
+     "NSE/CMTR/74466",
+     "NSE/FAOP/74467"
+    ],
+    "sources": [
+     "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip",
+     "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
+    ],
+    "notes": "Schedule before the Closing Auction Session: all equity and derivatives continuous 09:15-15:30; close = VWAP of the last 30 minutes (the change circulars describe this as the existing method).",
+    "index_option_expiry_instant": "15:30",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "FO": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "INDEX_FROM_CONSTITUENT_CLOSES"
+     }
+    }
+   },
+   {
+    "id": "NSE-CAS-2026-08",
+    "valid_from": "2026-08-03",
+    "valid_to": "2026-09-06",
+    "verified_on": "2026-10-06",
+    "verified_by": "T-360 (sources read in W4-EXPERT-decisions.md section 0 and X-data-temporal-crossexam.md, 6 Oct 2026)",
+    "circulars": [
+     "NSE/CMTR/74466",
+     "NSE/FAOP/74467",
+     "NSE/CMTR/73362"
+    ],
+    "sources": [
+     "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip",
+     "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip",
+     "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
+    ],
+    "notes": "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. F&O futures pre-open of this era: order entry 09:00-09:08 (NSE/FAOP/73928 consolidated circular of 28 Apr 2026, sec. 1.1). T-1543 (23 Oct 2026): the modified pre-open from 7 Sep 2026 is era NSE-CAS-2026-09 below.",
+    "index_option_expiry_instant": "15:30",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:15"
+      ],
+      "auction": [
+       "15:15",
+       "15:35"
+      ],
+      "auction_phases": {
+       "reference_price": [
+        "15:15",
+        "15:20"
+       ],
+       "order_entry": [
+        "15:20",
+        "15:25"
+       ],
+       "limit_only_random_close": [
+        "15:25",
+        "15:30"
+       ],
+       "matching": [
+        "15:30",
+        "15:35"
+       ]
+      },
+      "postclose": [
+       "15:50",
+       "16:00"
+      ],
+      "official_close_known_at": "15:35",
+      "close_method": "CAS_EQUILIBRIUM_PRICE"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "FO": {
+      "preopen": [
+       "09:00",
+       "09:08"
+      ],
+      "continuous": [
+       "09:15",
+       "15:40"
+      ],
+      "trade_modification_end": "16:15",
+      "official_close_known_at": "15:40",
+      "close_method": "VWAP_15:10-15:40"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:15"
+      ],
+      "frozen": [
+       "15:15",
+       "15:35"
+      ],
+      "official_close_known_at": "15:35",
+      "close_method": "INDEX_FROM_CAS_CLOSES"
+     }
+    }
+   },
+   {
+    "id": "NSE-CAS-2026-09",
+    "valid_from": "2026-09-07",
+    "valid_to": null,
+    "verified_on": "2026-10-23",
+    "verified_by": "T-1543 (rules research local-data/plugin-reviews/rules-research-2026-10-23.md, owner approved 23 Oct 2026 23:25)",
+    "circulars": [
+     "NSE/CMTR/74466",
+     "NSE/FAOP/74467",
+     "NSE/CMTR/73362",
+     "NSE/FAOP/74970",
+     "NSE/FAOP/76186"
+    ],
+    "sources": [
+     "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip",
+     "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip",
+     "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf",
+     "https://nsearchives.nseindia.com/content/circulars/FAOP76186.pdf"
+    ],
+    "notes": "Modified pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970); everything else as era NSE-CAS-2026-08. F&O futures pre-open: 09:00-09:05 limit and market orders, 09:05-09:10 limit orders only, order entry closes at a random time 09:08-09:10, matching to 09:12, buffer 09:12-09:15. Options have no pre-open (they open at 09:15).",
+    "index_option_expiry_instant": "15:30",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:15"
+      ],
+      "auction": [
+       "15:15",
+       "15:35"
+      ],
+      "auction_phases": {
+       "reference_price": [
+        "15:15",
+        "15:20"
+       ],
+       "order_entry": [
+        "15:20",
+        "15:25"
+       ],
+       "limit_only_random_close": [
+        "15:25",
+        "15:30"
+       ],
+       "matching": [
+        "15:30",
+        "15:35"
+       ]
+      },
+      "postclose": [
+       "15:50",
+       "16:00"
+      ],
+      "official_close_known_at": "15:35",
+      "close_method": "CAS_EQUILIBRIUM_PRICE"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "FO": {
+      "preopen": [
+       "09:00",
+       "09:10"
+      ],
+      "preopen_phases": {
+       "order_entry": [
+        "09:00",
+        "09:05"
+       ],
+       "limit_only": [
+        "09:05",
+        "09:10"
+       ],
+       "random_close": [
+        "09:08",
+        "09:10"
+       ],
+       "matching": [
+        "09:10",
+        "09:12"
+       ],
+       "buffer": [
+        "09:12",
+        "09:15"
+       ]
+      },
+      "continuous": [
+       "09:15",
+       "15:40"
+      ],
+      "trade_modification_end": "16:15",
+      "official_close_known_at": "15:40",
+      "close_method": "VWAP_15:10-15:40"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:15"
+      ],
+      "frozen": [
+       "15:15",
+       "15:35"
+      ],
+      "official_close_known_at": "15:35",
+      "close_method": "INDEX_FROM_CAS_CLOSES"
+     }
+    }
+   }
+  ],
+  "special_sessions": [
+   {
+    "id": "NSE-MUHURAT-2026",
+    "date": "2026-11-08",
+    "name": "Diwali Muhurat trading",
+    "session_span": [
+     "14:05",
+     "15:50"
+    ],
+    "verified_on": "2026-10-24",
+    "circulars": [
+     "NSE/FAOP/76940",
+     "NSE/CMTR/76941"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP76940.pdf",
+      "title": "NSE/FAOP/76940, 19 Oct 2026: Muhurat Trading session on account of Diwali (F&O)",
+      "retrieved": "2026-10-24"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf",
+      "title": "NSE/CMTR/76941, 19 Oct 2026: Muhurat Trading session on account of Diwali (Capital Market)",
+      "retrieved": "2026-10-24"
+     }
+    ],
+    "notes": "All trades settle as normal obligations. Block deal session 13:50-14:05; CM trade modification to 16:15.",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "14:05",
+       "14:20"
+      ],
+      "preopen_phases": {
+       "order_entry": [
+        "14:05",
+        "14:10"
+       ],
+       "limit_only": [
+        "14:10",
+        "14:15"
+       ],
+       "random_close": [
+        "14:13",
+        "14:15"
+       ],
+       "matching": [
+        "14:15",
+        "14:17"
+       ],
+       "buffer": [
+        "14:17",
+        "14:20"
+       ]
+      },
+      "continuous": [
+       "14:20",
+       "15:15"
+      ],
+      "auction": [
+       "15:15",
+       "15:35"
+      ],
+      "auction_phases": {
+       "reference_price": [
+        "15:15",
+        "15:20"
+       ],
+       "order_entry": [
+        "15:20",
+        "15:25"
+       ],
+       "limit_only_random_close": [
+        "15:25",
+        "15:30"
+       ],
+       "matching": [
+        "15:30",
+        "15:35"
+       ]
+      },
+      "postclose": [
+       "15:50",
+       "16:00"
+      ],
+      "official_close_known_at": "15:35",
+      "close_method": "CAS_EQUILIBRIUM_PRICE"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "14:05",
+       "14:20"
+      ],
+      "continuous": [
+       "14:20",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "FO": {
+      "preopen": [
+       "14:05",
+       "14:15"
+      ],
+      "preopen_phases": {
+       "order_entry": [
+        "14:05",
+        "14:10"
+       ],
+       "limit_only": [
+        "14:10",
+        "14:15"
+       ],
+       "random_close": [
+        "14:13",
+        "14:15"
+       ],
+       "matching": [
+        "14:15",
+        "14:17"
+       ],
+       "buffer": [
+        "14:17",
+        "14:20"
+       ]
+      },
+      "continuous": [
+       "14:20",
+       "15:40"
+      ],
+      "trade_modification_end": "15:50"
+     },
+     "INDEX": {
+      "continuous": [
+       "14:20",
+       "15:15"
+      ],
+      "frozen": [
+       "15:15",
+       "15:35"
+      ]
+     }
+    }
+   },
+   {
+    "id": "NSE-BUDGET-2026",
+    "date": "2026-02-01",
+    "name": "Union Budget live trading session",
+    "session_span": [
+     "09:00",
+     "16:15"
+    ],
+    "verified_on": "2026-10-24",
+    "circulars": [
+     "NSE/FAOP/72352",
+     "NSE/CMTR/72349"
+    ],
+    "evidence": [
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/FAOP72352.pdf",
+      "title": "NSE/FAOP/72352, 16 Jan 2026: Live Trading Session on February 01, 2026 - Presentation of Union Budget",
+      "retrieved": "2026-10-24"
+     },
+     {
+      "url": "https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf",
+      "title": "NSE/CMTR/72349, 16 Jan 2026: Live Trading Session on February 01, 2026 - Presentation of Union Budget (CM)",
+      "retrieved": "2026-10-24"
+     }
+    ],
+    "notes": "Standard timings of era NSE-PRE-CAS (pre-open 09:00-09:08 with a random close in the last minute, normal market 09:15-15:30, F&O trade modification to 16:15). Past day: replays and session counts treat it as a session (T-1613).",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     },
+     "FO": {
+      "preopen": [
+       "09:00",
+       "09:08"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "trade_modification_end": "16:15"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ]
+     }
+    }
+   }
+  ],
+  "session_days": {
+   "days": {
+    "2026-01-01": "OPEN",
+    "2026-01-02": "OPEN",
+    "2026-01-03": "WEEKEND",
+    "2026-01-04": "WEEKEND",
+    "2026-01-05": "OPEN",
+    "2026-01-06": "OPEN",
+    "2026-01-07": "OPEN",
+    "2026-01-08": "OPEN",
+    "2026-01-09": "OPEN",
+    "2026-01-10": "WEEKEND",
+    "2026-01-11": "WEEKEND",
+    "2026-01-12": "OPEN",
+    "2026-01-13": "OPEN",
+    "2026-01-14": "OPEN",
+    "2026-01-15": "HOLIDAY",
+    "2026-01-16": "OPEN",
+    "2026-01-17": "WEEKEND",
+    "2026-01-18": "WEEKEND",
+    "2026-01-19": "OPEN",
+    "2026-01-20": "OPEN",
+    "2026-01-21": "OPEN",
+    "2026-01-22": "OPEN",
+    "2026-01-23": "OPEN",
+    "2026-01-24": "WEEKEND",
+    "2026-01-25": "WEEKEND",
+    "2026-01-26": "HOLIDAY",
+    "2026-01-27": "OPEN",
+    "2026-01-28": "OPEN",
+    "2026-01-29": "OPEN",
+    "2026-01-30": "OPEN",
+    "2026-01-31": "WEEKEND",
+    "2026-02-01": "OPEN",
+    "2026-02-02": "OPEN",
+    "2026-02-03": "OPEN",
+    "2026-02-04": "OPEN",
+    "2026-02-05": "OPEN",
+    "2026-02-06": "OPEN",
+    "2026-02-07": "WEEKEND",
+    "2026-02-08": "WEEKEND",
+    "2026-02-09": "OPEN",
+    "2026-02-10": "OPEN",
+    "2026-02-11": "OPEN",
+    "2026-02-12": "OPEN",
+    "2026-02-13": "OPEN",
+    "2026-02-14": "WEEKEND",
+    "2026-02-15": "WEEKEND",
+    "2026-02-16": "OPEN",
+    "2026-02-17": "OPEN",
+    "2026-02-18": "OPEN",
+    "2026-02-19": "OPEN",
+    "2026-02-20": "OPEN",
+    "2026-02-21": "WEEKEND",
+    "2026-02-22": "WEEKEND",
+    "2026-02-23": "OPEN",
+    "2026-02-24": "OPEN",
+    "2026-02-25": "OPEN",
+    "2026-02-26": "OPEN",
+    "2026-02-27": "OPEN",
+    "2026-02-28": "WEEKEND",
+    "2026-03-01": "WEEKEND",
+    "2026-03-02": "OPEN",
+    "2026-03-03": "HOLIDAY",
+    "2026-03-04": "OPEN",
+    "2026-03-05": "OPEN",
+    "2026-03-06": "OPEN",
+    "2026-03-07": "WEEKEND",
+    "2026-03-08": "WEEKEND",
+    "2026-03-09": "OPEN",
+    "2026-03-10": "OPEN",
+    "2026-03-11": "OPEN",
+    "2026-03-12": "OPEN",
+    "2026-03-13": "OPEN",
+    "2026-03-14": "WEEKEND",
+    "2026-03-15": "WEEKEND",
+    "2026-03-16": "OPEN",
+    "2026-03-17": "OPEN",
+    "2026-03-18": "OPEN",
+    "2026-03-19": "OPEN",
+    "2026-03-20": "OPEN",
+    "2026-03-21": "WEEKEND",
+    "2026-03-22": "WEEKEND",
+    "2026-03-23": "OPEN",
+    "2026-03-24": "OPEN",
+    "2026-03-25": "OPEN",
+    "2026-03-26": "HOLIDAY",
+    "2026-03-27": "OPEN",
+    "2026-03-28": "WEEKEND",
+    "2026-03-29": "WEEKEND",
+    "2026-03-30": "OPEN",
+    "2026-03-31": "HOLIDAY",
+    "2026-04-01": "OPEN",
+    "2026-04-02": "OPEN",
+    "2026-04-03": "HOLIDAY",
+    "2026-04-04": "WEEKEND",
+    "2026-04-05": "WEEKEND",
+    "2026-04-06": "OPEN",
+    "2026-04-07": "OPEN",
+    "2026-04-08": "OPEN",
+    "2026-04-09": "OPEN",
+    "2026-04-10": "OPEN",
+    "2026-04-11": "WEEKEND",
+    "2026-04-12": "WEEKEND",
+    "2026-04-13": "OPEN",
+    "2026-04-14": "HOLIDAY",
+    "2026-04-15": "OPEN",
+    "2026-04-16": "OPEN",
+    "2026-04-17": "OPEN",
+    "2026-04-18": "WEEKEND",
+    "2026-04-19": "WEEKEND",
+    "2026-04-20": "OPEN",
+    "2026-04-21": "OPEN",
+    "2026-04-22": "OPEN",
+    "2026-04-23": "OPEN",
+    "2026-04-24": "OPEN",
+    "2026-04-25": "WEEKEND",
+    "2026-04-26": "WEEKEND",
+    "2026-04-27": "OPEN",
+    "2026-04-28": "OPEN",
+    "2026-04-29": "OPEN",
+    "2026-04-30": "OPEN",
+    "2026-05-01": "HOLIDAY",
+    "2026-05-02": "WEEKEND",
+    "2026-05-03": "WEEKEND",
+    "2026-05-04": "OPEN",
+    "2026-05-05": "OPEN",
+    "2026-05-06": "OPEN",
+    "2026-05-07": "OPEN",
+    "2026-05-08": "OPEN",
+    "2026-05-09": "WEEKEND",
+    "2026-05-10": "WEEKEND",
+    "2026-05-11": "OPEN",
+    "2026-05-12": "OPEN",
+    "2026-05-13": "OPEN",
+    "2026-05-14": "OPEN",
+    "2026-05-15": "OPEN",
+    "2026-05-16": "WEEKEND",
+    "2026-05-17": "WEEKEND",
+    "2026-05-18": "OPEN",
+    "2026-05-19": "OPEN",
+    "2026-05-20": "OPEN",
+    "2026-05-21": "OPEN",
+    "2026-05-22": "OPEN",
+    "2026-05-23": "WEEKEND",
+    "2026-05-24": "WEEKEND",
+    "2026-05-25": "OPEN",
+    "2026-05-26": "OPEN",
+    "2026-05-27": "OPEN",
+    "2026-05-28": "HOLIDAY",
+    "2026-05-29": "OPEN",
+    "2026-05-30": "WEEKEND",
+    "2026-05-31": "WEEKEND",
+    "2026-06-01": "OPEN",
+    "2026-06-02": "OPEN",
+    "2026-06-03": "OPEN",
+    "2026-06-04": "OPEN",
+    "2026-06-05": "OPEN",
+    "2026-06-06": "WEEKEND",
+    "2026-06-07": "WEEKEND",
+    "2026-06-08": "OPEN",
+    "2026-06-09": "OPEN",
+    "2026-06-10": "OPEN",
+    "2026-06-11": "OPEN",
+    "2026-06-12": "OPEN",
+    "2026-06-13": "WEEKEND",
+    "2026-06-14": "WEEKEND",
+    "2026-06-15": "OPEN",
+    "2026-06-16": "OPEN",
+    "2026-06-17": "OPEN",
+    "2026-06-18": "OPEN",
+    "2026-06-19": "OPEN",
+    "2026-06-20": "WEEKEND",
+    "2026-06-21": "WEEKEND",
+    "2026-06-22": "OPEN",
+    "2026-06-23": "OPEN",
+    "2026-06-24": "OPEN",
+    "2026-06-25": "OPEN",
+    "2026-06-26": "HOLIDAY",
+    "2026-06-27": "WEEKEND",
+    "2026-06-28": "WEEKEND",
+    "2026-06-29": "OPEN",
+    "2026-06-30": "OPEN",
+    "2026-07-01": "OPEN",
+    "2026-07-02": "OPEN",
+    "2026-07-03": "OPEN",
+    "2026-07-04": "WEEKEND",
+    "2026-07-05": "WEEKEND",
+    "2026-07-06": "OPEN",
+    "2026-07-07": "OPEN",
+    "2026-07-08": "OPEN",
+    "2026-07-09": "OPEN",
+    "2026-07-10": "OPEN",
+    "2026-07-11": "WEEKEND",
+    "2026-07-12": "WEEKEND",
+    "2026-07-13": "OPEN",
+    "2026-07-14": "OPEN",
+    "2026-07-15": "OPEN",
+    "2026-07-16": "OPEN",
+    "2026-07-17": "OPEN",
+    "2026-07-18": "WEEKEND",
+    "2026-07-19": "WEEKEND",
+    "2026-07-20": "OPEN",
+    "2026-07-21": "OPEN",
+    "2026-07-22": "OPEN",
+    "2026-07-23": "OPEN",
+    "2026-07-24": "OPEN",
+    "2026-07-25": "WEEKEND",
+    "2026-07-26": "WEEKEND",
+    "2026-07-27": "OPEN",
+    "2026-07-28": "OPEN",
+    "2026-07-29": "OPEN",
+    "2026-07-30": "OPEN",
+    "2026-07-31": "OPEN",
+    "2026-08-01": "WEEKEND",
+    "2026-08-02": "WEEKEND",
+    "2026-08-03": "OPEN",
+    "2026-08-04": "OPEN",
+    "2026-08-05": "OPEN",
+    "2026-08-06": "OPEN",
+    "2026-08-07": "OPEN",
+    "2026-08-08": "WEEKEND",
+    "2026-08-09": "WEEKEND",
+    "2026-08-10": "OPEN",
+    "2026-08-11": "OPEN",
+    "2026-08-12": "OPEN",
+    "2026-08-13": "OPEN",
+    "2026-08-14": "OPEN",
+    "2026-08-15": "WEEKEND",
+    "2026-08-16": "WEEKEND",
+    "2026-08-17": "OPEN",
+    "2026-08-18": "OPEN",
+    "2026-08-19": "OPEN",
+    "2026-08-20": "OPEN",
+    "2026-08-21": "OPEN",
+    "2026-08-22": "WEEKEND",
+    "2026-08-23": "WEEKEND",
+    "2026-08-24": "OPEN",
+    "2026-08-25": "OPEN",
+    "2026-08-26": "OPEN",
+    "2026-08-27": "OPEN",
+    "2026-08-28": "OPEN",
+    "2026-08-29": "WEEKEND",
+    "2026-08-30": "WEEKEND",
+    "2026-08-31": "OPEN",
+    "2026-09-01": "OPEN",
+    "2026-09-02": "OPEN",
+    "2026-09-03": "OPEN",
+    "2026-09-04": "OPEN",
+    "2026-09-05": "WEEKEND",
+    "2026-09-06": "WEEKEND",
+    "2026-09-07": "OPEN",
+    "2026-09-08": "OPEN",
+    "2026-09-09": "OPEN",
+    "2026-09-10": "OPEN",
+    "2026-09-11": "OPEN",
+    "2026-09-12": "WEEKEND",
+    "2026-09-13": "WEEKEND",
+    "2026-09-14": "HOLIDAY",
+    "2026-09-15": "OPEN",
+    "2026-09-16": "OPEN",
+    "2026-09-17": "OPEN",
+    "2026-09-18": "OPEN",
+    "2026-09-19": "WEEKEND",
+    "2026-09-20": "WEEKEND",
+    "2026-09-21": "OPEN",
+    "2026-09-22": "OPEN",
+    "2026-09-23": "OPEN",
+    "2026-09-24": "OPEN",
+    "2026-09-25": "OPEN",
+    "2026-09-26": "WEEKEND",
+    "2026-09-27": "WEEKEND",
+    "2026-09-28": "OPEN",
+    "2026-09-29": "OPEN",
+    "2026-09-30": "OPEN",
+    "2026-10-01": "OPEN",
+    "2026-10-02": "HOLIDAY",
+    "2026-10-03": "WEEKEND",
+    "2026-10-04": "WEEKEND",
+    "2026-10-05": "OPEN",
+    "2026-10-06": "OPEN",
+    "2026-10-07": "OPEN",
+    "2026-10-08": "OPEN",
+    "2026-10-09": "OPEN",
+    "2026-10-10": "WEEKEND",
+    "2026-10-11": "WEEKEND",
+    "2026-10-12": "OPEN",
+    "2026-10-13": "OPEN",
+    "2026-10-14": "OPEN",
+    "2026-10-15": "OPEN",
+    "2026-10-16": "OPEN",
+    "2026-10-17": "WEEKEND",
+    "2026-10-18": "WEEKEND",
+    "2026-10-19": "OPEN",
+    "2026-10-20": "HOLIDAY",
+    "2026-10-21": "OPEN",
+    "2026-10-22": "OPEN",
+    "2026-10-23": "OPEN",
+    "2026-10-24": "WEEKEND",
+    "2026-10-25": "WEEKEND",
+    "2026-10-26": "OPEN",
+    "2026-10-27": "OPEN",
+    "2026-10-28": "OPEN",
+    "2026-10-29": "OPEN",
+    "2026-10-30": "OPEN",
+    "2026-10-31": "WEEKEND",
+    "2026-11-01": "WEEKEND",
+    "2026-11-02": "OPEN",
+    "2026-11-03": "OPEN",
+    "2026-11-04": "OPEN",
+    "2026-11-05": "OPEN",
+    "2026-11-06": "OPEN",
+    "2026-11-07": "WEEKEND",
+    "2026-11-08": "OPEN",
+    "2026-11-09": "OPEN",
+    "2026-11-10": "HOLIDAY",
+    "2026-11-11": "OPEN",
+    "2026-11-12": "OPEN",
+    "2026-11-13": "OPEN",
+    "2026-11-14": "WEEKEND",
+    "2026-11-15": "WEEKEND",
+    "2026-11-16": "OPEN",
+    "2026-11-17": "OPEN",
+    "2026-11-18": "OPEN",
+    "2026-11-19": "OPEN",
+    "2026-11-20": "OPEN",
+    "2026-11-21": "WEEKEND",
+    "2026-11-22": "WEEKEND",
+    "2026-11-23": "OPEN",
+    "2026-11-24": "HOLIDAY",
+    "2026-11-25": "OPEN",
+    "2026-11-26": "OPEN",
+    "2026-11-27": "OPEN",
+    "2026-11-28": "WEEKEND",
+    "2026-11-29": "WEEKEND",
+    "2026-11-30": "OPEN",
+    "2026-12-01": "OPEN",
+    "2026-12-02": "OPEN",
+    "2026-12-03": "OPEN",
+    "2026-12-04": "OPEN",
+    "2026-12-05": "WEEKEND",
+    "2026-12-06": "WEEKEND",
+    "2026-12-07": "OPEN",
+    "2026-12-08": "OPEN",
+    "2026-12-09": "OPEN",
+    "2026-12-10": "OPEN",
+    "2026-12-11": "OPEN",
+    "2026-12-12": "WEEKEND",
+    "2026-12-13": "WEEKEND",
+    "2026-12-14": "OPEN",
+    "2026-12-15": "OPEN",
+    "2026-12-16": "OPEN",
+    "2026-12-17": "OPEN",
+    "2026-12-18": "OPEN",
+    "2026-12-19": "WEEKEND",
+    "2026-12-20": "WEEKEND",
+    "2026-12-21": "OPEN",
+    "2026-12-22": "OPEN",
+    "2026-12-23": "OPEN",
+    "2026-12-24": "OPEN",
+    "2026-12-25": "HOLIDAY",
+    "2026-12-26": "WEEKEND",
+    "2026-12-27": "WEEKEND",
+    "2026-12-28": "OPEN",
+    "2026-12-29": "OPEN",
+    "2026-12-30": "OPEN",
+    "2026-12-31": "OPEN"
+   },
+   "special": {
+    "2026-02-01": {
+     "id": "NSE-BUDGET-2026",
+     "valid_from": "2026-02-01",
+     "valid_to": "2026-02-01",
+     "verified_on": "2026-10-24",
+     "sources": [
+      "https://nsearchives.nseindia.com/content/circulars/FAOP72352.pdf",
+      "https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf"
+     ],
+     "circulars": [
+      "NSE/FAOP/72352",
+      "NSE/CMTR/72349"
+     ],
+     "index_option_expiry_instant": "15:30",
+     "segments": {
+      "CM_CAS": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "preopen": [
+        "09:00",
+        "09:15"
+       ],
+       "close_method": "VWAP_LAST_30_MIN",
+       "official_close_known_at": "15:30"
+      },
+      "CM_NONCAS": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "preopen": [
+        "09:00",
+        "09:15"
+       ],
+       "close_method": "VWAP_LAST_30_MIN",
+       "official_close_known_at": "15:30"
+      },
+      "FO": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "preopen": [
+        "09:00",
+        "09:08"
+       ],
+       "trade_modification_end": "16:15",
+       "close_method": "VWAP_LAST_30_MIN",
+       "official_close_known_at": "15:30"
+      },
+      "INDEX": {
+       "continuous": [
+        "09:15",
+        "15:30"
+       ],
+       "close_method": "INDEX_FROM_CONSTITUENT_CLOSES",
+       "official_close_known_at": "15:30"
+      }
+     },
+     "special": true,
+     "name": "Union Budget live trading session",
+     "session_span": [
+      "09:00",
+      "16:15"
+     ]
+    },
+    "2026-11-08": {
+     "id": "NSE-MUHURAT-2026",
+     "valid_from": "2026-11-08",
+     "valid_to": "2026-11-08",
+     "verified_on": "2026-10-24",
+     "sources": [
+      "https://nsearchives.nseindia.com/content/circulars/FAOP76940.pdf",
+      "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf"
+     ],
+     "circulars": [
+      "NSE/FAOP/76940",
+      "NSE/CMTR/76941"
+     ],
+     "index_option_expiry_instant": "15:30",
+     "segments": {
+      "CM_CAS": {
+       "continuous": [
+        "14:20",
+        "15:15"
+       ],
+       "preopen": [
+        "14:05",
+        "14:20"
+       ],
+       "auction": [
+        "15:15",
+        "15:35"
+       ],
+       "postclose": [
+        "15:50",
+        "16:00"
+       ],
+       "official_close_known_at": "15:35",
+       "close_method": "CAS_EQUILIBRIUM_PRICE",
+       "auction_phases": {
+        "reference_price": [
+         "15:15",
+         "15:20"
+        ],
+        "order_entry": [
+         "15:20",
+         "15:25"
+        ],
+        "limit_only_random_close": [
+         "15:25",
+         "15:30"
+        ],
+        "matching": [
+         "15:30",
+         "15:35"
+        ]
+       },
+       "preopen_phases": {
+        "order_entry": [
+         "14:05",
+         "14:10"
+        ],
+        "limit_only": [
+         "14:10",
+         "14:15"
+        ],
+        "random_close": [
+         "14:13",
+         "14:15"
+        ],
+        "matching": [
+         "14:15",
+         "14:17"
+        ],
+        "buffer": [
+         "14:17",
+         "14:20"
+        ]
+       }
+      },
+      "CM_NONCAS": {
+       "continuous": [
+        "14:20",
+        "15:30"
+       ],
+       "preopen": [
+        "14:05",
+        "14:20"
+       ],
+       "official_close_known_at": "15:30",
+       "close_method": "VWAP_LAST_30_MIN"
+      },
+      "FO": {
+       "continuous": [
+        "14:20",
+        "15:40"
+       ],
+       "preopen": [
+        "14:05",
+        "14:15"
+       ],
+       "trade_modification_end": "15:50",
+       "close_method": "VWAP_15:10-15:40",
+       "preopen_phases": {
+        "order_entry": [
+         "14:05",
+         "14:10"
+        ],
+        "limit_only": [
+         "14:10",
+         "14:15"
+        ],
+        "random_close": [
+         "14:13",
+         "14:15"
+        ],
+        "matching": [
+         "14:15",
+         "14:17"
+        ],
+        "buffer": [
+         "14:17",
+         "14:20"
+        ]
+       },
+       "official_close_known_at": "15:40"
+      },
+      "INDEX": {
+       "continuous": [
+        "14:20",
+        "15:15"
+       ],
+       "frozen": [
+        "15:15",
+        "15:35"
+       ],
+       "close_method": "INDEX_FROM_CAS_CLOSES",
+       "official_close_known_at": "15:35"
+      }
+     },
+     "special": true,
+     "name": "Diwali Muhurat trading",
+     "session_span": [
+      "14:05",
+      "15:50"
+     ]
+    }
+   }
+  }
+ },
+ "calendar": {
+  "schema_version": 1,
+  "exchange": "NSE",
+  "segment": "EQUITY_DERIVATIVES",
+  "year": 2026,
+  "verified_on": "2026-10-24",
+  "sources": [
+   "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf",
+   "https://nsearchives.nseindia.com/content/circulars/FAOP72262.pdf",
+   "https://www.nseindia.com/resources/exchange-communication-holidays?apiversion=v2"
+  ],
+  "evidence": [
+   {
+    "url": "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf",
+    "title": "NSE/FAOP/71777, 12 Dec 2025: Trading holidays for the calendar year 2026 (F&O); Muhurat on Sun 8 Nov 2026, timings to be notified",
+    "retrieved": "2026-10-23"
+   },
+   {
+    "url": "https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf",
+    "title": "NSE/CMTR/71775, 12 Dec 2025: Trading holidays for the calendar year 2026 (Capital Market)",
+    "retrieved": "2026-10-23"
+   },
+   {
+    "url": "https://nsearchives.nseindia.com/content/circulars/FAOP72262.pdf",
+    "title": "NSE/FAOP/72262, 12 Jan 2026: Trading holiday on Thu 15 Jan 2026 (Municipal Corporation Election in Maharashtra), F&O, in partial modification of NSE/FAOP/71777",
+    "retrieved": "2026-10-24"
+   },
+   {
+    "url": "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf",
+    "title": "NSE/CMTR/72260, 12 Jan 2026: Trading holiday on 15 Jan 2026 in the Capital Market segment",
+    "retrieved": "2026-10-24"
+   }
+  ],
+  "holidays": [
+   "2026-01-15",
+   "2026-01-26",
+   "2026-03-03",
+   "2026-03-26",
+   "2026-03-31",
+   "2026-04-03",
+   "2026-04-14",
+   "2026-05-01",
+   "2026-05-28",
+   "2026-06-26",
+   "2026-09-14",
+   "2026-10-02",
+   "2026-10-20",
+   "2026-11-10",
+   "2026-11-24",
+   "2026-12-25"
+  ],
+  "special_sessions_pending_times": [],
+  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349) are served from session_schedule.yaml special_sessions with their own windows (mia/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
+ },
+ "rules": {
+  "openingMinutes": null,
+  "lastEntry": "INDEX.close"
+ },
+ "staleSeconds": 120,
+ "facts": {
+  "minDaysToExpiry": 1,
+  "banExempt": [
+   "NIFTY",
+   "BANKNIFTY",
+   "FINNIFTY",
+   "MIDCPNIFTY",
+   "NIFTYNXT50",
+   "SENSEX",
+   "BANKEX"
+  ],
+  "planExit": "15:15",
+  "planExitReminderMin": 20,
+  "misFo": "15:26",
+  "squareOffCharge": 50,
+  "squareOffGstPct": 18,
+  "marketOpen": "09:15",
+  "lastEntry": "15:15",
+  "chasePct": 10.0,
+  "banSlots": [
+   "07:30",
+   "07:50",
+   "08:05",
+   "08:20",
+   "08:40",
+   "08:55",
+   "17:30",
+   "19:00",
+   "21:30"
+  ],
+  "banEveningCutoff": "16:00"
+ },
+ "insight": {
+  "stale_after_seconds": 180,
+  "stale_source": "mia/config/market_context.yaml stale_after_seconds (shared with the Orchestrator market-context card)",
+  "live_sources": [
+   "KITE_LIVE",
+   "NSE_LIVE",
+   "FYERS_LIVE"
+  ],
+  "near_wall_pct": 0.3,
+  "atm_strikes_each_side": 2,
+  "option_quality": {
+   "max_bid_ask_spread_percent": 2.0,
+   "min_option_volume": 100,
+   "min_option_oi": 250,
+   "source": "mia/config/risk.yaml option_quality (UNVALIDATED)"
+  },
+  "holidays": [
+   "2026-01-15",
+   "2026-01-26",
+   "2026-03-03",
+   "2026-03-26",
+   "2026-03-31",
+   "2026-04-03",
+   "2026-04-14",
+   "2026-05-01",
+   "2026-05-28",
+   "2026-06-26",
+   "2026-09-14",
+   "2026-10-02",
+   "2026-10-20",
+   "2026-11-10",
+   "2026-11-24",
+   "2026-12-25"
+  ],
+  "holidays_year": 2026,
+  "holidays_verified_on": "2026-10-24",
+  "holiday_source": "mia/config/market_calendar.json",
+  "schedule": {
+   "era": "NSE-CAS-2026-09",
+   "index_frozen": [
+    "15:15",
+    "15:35"
+   ],
+   "fo_continuous": [
+    "09:15",
+    "15:40"
+   ],
+   "expiry_instant": "15:30",
+   "source": "mia/config/session_schedule.yaml"
+  },
+  "problems": []
+ },
+ "problems": [],
+ "loadedAt": "2026-10-23T06:30:00+00:00"
+}

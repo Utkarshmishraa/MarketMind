@@ -106,6 +106,10 @@ python scripts/owners_table.py --write
 # Regenerate mia/config/session_days.json (the web client's day answers, T-1641) after editing session_schedule.yaml or
 # market_calendar.json (Git Bash; `check` to compare; orchestrator/tests/test_t1641_special_sessions_everywhere.py guards it)
 python mia/market_schedule.py write
+# Regenerate mia/web/tests/fixtures/config-context.json (T-1208: the Orchestrator's config/context payload for the client
+# unit tests and e2e mocks) after editing any mia/config file it reads (Windows `python`, from mia/; `check` to compare;
+# orchestrator/tests/test_t1208_config_context.py guards it)
+cd mia && python -m orchestrator.config_context write
 # T-1611 current-architecture drawings (SVG + architecture.json in mia/web/public/architecture/current and
 # docs/architecture/diagrams), generated from compose / environments / services / data-volumes, storage_stores.json,
 # batches.yaml, kite_limits.yaml, front-door-routes.json, owners.yaml: regenerate after editing any of them (Windows
