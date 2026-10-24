@@ -72,5 +72,5 @@ for (const instant of ['2026-11-08T14:30:00+05:30', '2026-11-08T16:00:00+05:30']
 
 test('T-1652 checks, Mon 9 Nov expiry: the regular Zerodha MIS 15:26', async ({page}) => {
   const cal = await checksAt(page, '2026-11-09T10:00:00+05:30', '2026-11-09');
-  await expect(cal).toContainText('Zerodha MIS 15:26 (broker_rules.yaml)');
+  await expect(cal).toContainText('Zerodha MIS 15:26 (broker rules)');   // the page words config file names plainly
 });
