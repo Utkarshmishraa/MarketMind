@@ -3,7 +3,8 @@
 // Old code: Trades read prices every 1 s and positions every 5 s whenever a position was open, at any hour, and no poll
 // (shell, Desk, Market insight) looked at the phase. Request counts on a fixed, installed clock: night = the slow cadence,
 // session = the normal one, a phase change and a tab coming back re-read at once. SIMULATED backends only.
-import {test, expect, type Page, type Request} from './support/test';
+import type {Request} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
 import {mockTrades} from './support/trades-fixtures';
 
 const pathOf = (url: string) => new URL(url).pathname.replace(/^\/mia-backend\/(orchestrator|server|tracker)/, '');
