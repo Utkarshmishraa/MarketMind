@@ -1,5 +1,5 @@
 {
-  "_doc": "T-1575 (owner 24 Oct: remove proxies that are not needed, one route table): the ONE list of every way a browser request reaches a MarketMind service. The web app is the single front door: the services sit on Docker's internal network (no published port), and the service token that writes need is attached by the web server, never by the browser. Readers: lib/front-door.cjs (next.config.js rewrites and redirects, middleware.js, lib/service-write-routes.js, the route handlers' service origins), lib/orchestrator-routes.cjs (the framed Desk) and the guards mia/web/tests/t1575-front-door.test.js and tests/ops/test_t1575_routes_and_environments.py (no route outside this list; a removed route stays removed). Doc: docs/architecture/routes-and-environments.md.",
+  "_doc": "T-1575 (owner 24 Oct: remove proxies that are not needed, one route table): the ONE list of every way a browser request reaches a MarketMind service. The web app is the single front door: the services sit on Docker's internal network (no published port), and the service token that writes need is attached by the web server, never by the browser. Readers: lib/front-door.cjs (next.config.js rewrites and redirects, middleware.js, lib/service-write-routes.js, the route handlers' service origins), and the guards mia/web/tests/t1575-front-door.test.js and tests/ops/test_t1575_routes_and_environments.py (no route outside this list; a removed route stays removed). Doc: docs/architecture/routes-and-environments.md.",
   "services": {
     "server": {"compose": "server", "port": 8000, "port_env": "AI_PORT", "url_env": ["SERVER_INTERNAL_URL"]},
     "orchestrator": {"compose": "decisions", "port": 8001, "port_env": "ORCHESTRATOR_PORT", "url_env": ["ORCHESTRATOR_INTERNAL_URL"]},
@@ -30,10 +30,6 @@
     {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"},
     {"path": "/api/zerodha/prices/stream", "services": ["server"], "why": "the live-price event stream (SSE), passed through unbuffered"}
   ],
-  "same_origin_api": {
-    "why": "T-1645: the old framed Desk (/orchestrator-ui and its root files) is deleted; these same-origin API prefixes are still proxied to decisions for any read or write that names them without the /mia-backend/orchestrator prefix (to be checked and removed separately)",
-    "api_prefixes": ["/api/orchestrator", "/api/operations", "/api/market", "/api/providers"]
-  },
   "redirects": [
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
@@ -47,6 +43,7 @@
     {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
     {"path": "/api/data-sources", "why": "T-1166: Kite is the one market-data provider, so the data-source selector (this relay and market-data's /api/sources) is deleted; payloads still name their provider and source"},
     {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"},
-    {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"}
+    {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"},
+    {"path": "/api/orchestrator/*, /api/operations/*, /api/market/*, /api/providers/* (bare, without /mia-backend/orchestrator)", "why": "T-1757: the old same_origin_api rewrites; every browser read and write to decisions uses /mia-backend/orchestrator (the Paper ledger was the last bare caller)"}
   ]
 }

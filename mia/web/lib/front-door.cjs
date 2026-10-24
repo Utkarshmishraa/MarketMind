@@ -5,7 +5,6 @@ const ROUTES = require('./front-door-routes.json');
 const SERVICES = ROUTES.services;
 const PROXIES = ROUTES.proxies;
 const HANDLERS = ROUTES.handlers;
-const SAME_ORIGIN_API = ROUTES.same_origin_api;
 const REDIRECTS = ROUTES.redirects;
 const SERVER_API = ROUTES.server_api;
 const escape = (text) => String(text).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -64,16 +63,13 @@ function proxyTarget(pathname) {
   return null;
 }
 
-/** The same-origin API prefixes still proxied to decisions (T-1645: the framed Desk's page and root files are gone). */
-const DESK_API_PATH = new RegExp(`^(?:${SAME_ORIGIN_API.api_prefixes.map(escape).join('|')})(?:/|$)`);
-
-/** Every proxied path: middleware.js rewrites its Origin to the backend's loopback origin and drops a browser token. */
+/** Every proxied path (the /mia-backend/<name> prefixes only; T-1757 deleted the bare same-origin API rewrites):
+ *  middleware.js rewrites its Origin to the backend's loopback origin and drops a browser token. */
 function isProxiedPath(pathname) {
-  const path = String(pathname || '');
-  return PROXY_PATH.test(path) || DESK_API_PATH.test(path);
+  return PROXY_PATH.test(String(pathname || ''));
 }
 
 module.exports = {
-  ROUTES, SERVICES, PROXIES, HANDLERS, SAME_ORIGIN_API, REDIRECTS, SERVER_API,
-  serverBackend, proxyPrefix, serverApiPath, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath, DESK_API_PATH,
+  ROUTES, SERVICES, PROXIES, HANDLERS, REDIRECTS, SERVER_API,
+  serverBackend, proxyPrefix, serverApiPath, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath,
 };
