@@ -18,7 +18,7 @@ def _index_minutes(day: date) -> tuple[int, int] | None:
     """(open, close) of the published index's continuous session in minutes after midnight IST (T-360 schedule):
     09:15-15:30 before 3 Aug 2026, 09:15-15:15 since (the index is frozen during the closing auction and its 15:29 bar
     carries the official close published after 15:30: never replayed as known, D-X2)."""
-    w = market_schedule.load().window(day, "INDEX")
+    w = market_schedule.load().window(day, "INDEX", any_day=True)   # F1: replay of recorded candles
     return (w[0].hour * 60 + w[0].minute, w[1].hour * 60 + w[1].minute) if w else None
 
 

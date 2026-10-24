@@ -111,7 +111,7 @@ def trading_day(day: date) -> tuple[bool | None, str]:
     unreadable or unverified calendar answers None, which every caller treats as a (possibly) trading day: fail
     closed. Shared by the ban-list state check (ban_list_router) and today's picks."""
     try:
-        answer = _exchange_calendar().answer(day)   # T-956: market_schedule's one answer (pending special: False)
+        answer = _exchange_calendar().is_trading_day(day)   # T-956: market_schedule's tri-state (pending special: False)
         if answer is None:
             return None, f"not verified for {day.year}"
         return answer, ""

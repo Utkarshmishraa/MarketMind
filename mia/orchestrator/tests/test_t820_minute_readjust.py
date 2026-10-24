@@ -17,9 +17,10 @@ def candles(day: date, price: float, n: int = 375) -> list:
 
 
 def sessions(first: date, n: int) -> list[date]:
+    import market_schedule
     out, d = [], first
     while len(out) < n:
-        if d.weekday() < 5:
+        if market_schedule.load().is_trading_day(d):   # F1: bars only on verified sessions (Mon 14 Sep 2026 is a holiday)
             out.append(d)
         d += timedelta(days=1)
     return out

@@ -171,20 +171,27 @@ class MarketSessionEngine:
         )
 
     def is_market_open_today(self, date: date | None = None) -> bool:
+        """F2 (24 Oct 2026): True only on a VERIFIED trading day (``trading_day(d) is True``), for "do the session's
+        work" questions (scan the close, refill today's bars). UNKNOWN and SPECIAL_PENDING are False here, so this is
+        never the answer for a HOLD or GUARD (a heavy job, the Kite blackout): those read the tri-state
+        ``trading_day`` / ``market_schedule.Schedule.is_trading_day`` and hold unless it is False (fail closed)."""
         d = date if date is not None else self._now_ist().date()
-        return self.schedule.is_trading_day(d) is True     # T-956: UNKNOWN and SPECIAL_PENDING are not open
+        return self.trading_day(d) is True     # T-956: UNKNOWN and SPECIAL_PENDING are not open
 
     def _scheduled(self, d: date, t: time | None) -> datetime:
         if t is None:
-            raise ValueError(f'no session schedule row covers {d.isoformat()}')
+            raise ValueError(f'no session on {d.isoformat()} (not a verified trading day or no schedule row)')
         return datetime.combine(d, t, IST).astimezone(UTC)
 
-    def session_open_time(self, date: date | None = None) -> datetime:
+    def session_open_time(self, date: date | None = None, *, any_day: bool = False) -> datetime:
+        """Continuous open of the published index on ``date``; ValueError when the day has no session (F1).
+        ``any_day``: the era's open of the date whether or not it trades (market_schedule ``era_of``)."""
         d = date if date is not None else self._now_ist().date()
-        return self._scheduled(d, self.schedule.open_time(d, _DECISION_SEGMENT))
+        return self._scheduled(d, self.schedule.open_time(d, _DECISION_SEGMENT, any_day=any_day))
 
     def session_close_time(self, date: date | None = None, segment: str = _DECISION_SEGMENT) -> datetime:
-        """Continuous close of ``segment`` (default: the published index the decisions use) from the schedule."""
+        """Continuous close of ``segment`` (default: the published index the decisions use) from the schedule;
+        ValueError when the day has no session (F1)."""
         d = date if date is not None else self._now_ist().date()
         return self._scheduled(d, self.schedule.close_time(d, segment))
 

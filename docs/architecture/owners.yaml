@@ -460,7 +460,6 @@ domains:
 
 import_boundaries:   # (importing file, imported service package) pairs allowed today; shrink-only (T-1250)
   exceptions:
-    - {path: mia/batch_scheduler/jobs.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/batch_scheduler/loop.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/batch_scheduler/store_move.py, imports: orchestrator, reason: "the one-time copy finds the paper ledger's OLD place by the side-store naming rule (orchestrator.side_stores.side_path) instead of a copy of it", ticket: T-1640}
     - {path: mia/data_quality/reconcile_day.py, imports: signal_engine, reason: *JS, ticket: T-1250}

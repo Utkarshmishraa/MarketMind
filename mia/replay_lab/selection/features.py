@@ -57,7 +57,7 @@ def _segment(config: dict) -> str:
 
 def _session_open(session: date, config: dict) -> datetime:
     """T-492: continuous-session open of ``session`` from config/session_schedule.yaml (was selection.yaml 09:15)."""
-    opened = market_schedule.session_open_at(session, _segment(config))
+    opened = market_schedule.session_open_at(session, _segment(config), any_day=True)   # F1: recorded session
     if opened is None:
         raise market_schedule.ScheduleError(f"no session schedule row covers {session.isoformat()}")
     return opened.astimezone(IST)
@@ -66,7 +66,7 @@ def _session_open(session: date, config: dict) -> datetime:
 def _session_minutes(session: date, config: dict) -> int:
     """T-492: continuous-session length of ``session`` from the schedule (pre-CAS 375, CAS era from 3 Aug 2026 360
     for CM_CAS; NSE/CMTR/74466). Was the fixed selection.yaml value 375 for every era."""
-    minutes = market_schedule.load().session_minutes(session, _segment(config))
+    minutes = market_schedule.load().session_minutes(session, _segment(config), any_day=True)
     if minutes is None:
         raise market_schedule.ScheduleError(f"no session schedule row covers {session.isoformat()}")
     return minutes

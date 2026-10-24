@@ -73,7 +73,7 @@ def test_every_era_names_its_primary_sources_and_dates_are_quoted():
 
 def test_eras_before_and_after_3_aug_2026():
     s = ms.load()
-    assert s.era_for(date(2026, 8, 2)).id == "NSE-PRE-CAS" and s.era_for(date(2026, 8, 3)).id == "NSE-CAS-2026-08"
+    assert s.era_of(date(2026, 8, 2)).id == "NSE-PRE-CAS" and s.era_for(date(2026, 8, 3)).id == "NSE-CAS-2026-08"
     # pre-CAS: everything 09:15-15:30
     for seg in ("CM_CAS", "CM_NONCAS", "FO", "INDEX"):
         assert s.window(PRE, seg) == (time(9, 15), time(15, 30)) and s.session_minutes(PRE, seg) == 375

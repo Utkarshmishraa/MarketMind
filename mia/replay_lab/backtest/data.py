@@ -241,7 +241,7 @@ def full_session_bars(session: date, interval: str, index: bool = False) -> int 
     if interval == "day":
         return 1
     step = INTERVAL_MINUTES.get(interval)
-    minutes = market_schedule.load().session_minutes(session, "CM_NONCAS" if index else "CM_CAS") if step else None
+    minutes = market_schedule.load().session_minutes(session, "CM_NONCAS" if index else "CM_CAS", any_day=True) if step else None
     return math.ceil(minutes / step) if minutes else None
 
 

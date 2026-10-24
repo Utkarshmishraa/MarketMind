@@ -30,7 +30,7 @@ OLD_DAY, NEW_DAY, TODAY = date(2026, 9, 4), date(2026, 9, 7), date(2026, 10, 6)
 def test_the_modified_fo_preopen_is_a_new_era_from_7_sep_2026():
     s = ms.load()
     assert s.era_for(OLD_DAY).id == "NSE-CAS-2026-08" and s.era_for(NEW_DAY).id == "NSE-CAS-2026-09"
-    assert s.era_for(date(2026, 9, 6)).id == "NSE-CAS-2026-08" and s.era_for(TODAY).id == "NSE-CAS-2026-09"
+    assert s.era_of(date(2026, 9, 6)).id == "NSE-CAS-2026-08" and s.era_for(TODAY).id == "NSE-CAS-2026-09"
     assert s.window(OLD_DAY, "FO", "preopen") == (time(9, 0), time(9, 8))      # old era keeps its own split
     # the order-entry window ends at the latest random close (09:10), not 09:08 (fails on the old value)
     assert s.window(TODAY, "FO", "preopen") == (time(9, 0), time(9, 10))

@@ -27,7 +27,7 @@ import market_schedule
 def session_close_at(session: date) -> datetime:
     """When the day's official close of an F&O stock is known, from config/session_schedule.yaml (T-360): 15:30 before
     3 Aug 2026, 15:35 (end of the closing-auction matching) from then on. Session-close exits use that close price."""
-    known = market_schedule.load().official_close_known_at(session, "CM_CAS")
+    known = market_schedule.load().official_close_known_at(session, "CM_CAS", any_day=True)   # F1: the bars' session
     if known is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()}")
     return datetime.combine(session, known, IST)
