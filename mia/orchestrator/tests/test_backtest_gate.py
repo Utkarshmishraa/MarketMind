@@ -36,7 +36,28 @@ ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "shadow"}
 # T-878: the drawdown threshold is risk.yaml max_drawdown_r (in R, the trade's own risk), read as is; the T-400
 # computed-daily-budget fixture is gone with the personal daily budget (T-882).
 GATE = ANNOTATE_GATE
-LIBRARY = gate_store.load_strategies()
+# T-943: the committed library marks every option family UNPROVEN (never certified, HOLD UNPROVEN_FAMILY), so with it no
+# option idea can be ELIGIBLE. The ELIGIBLE / certification paths below run on a TEST library (test data only): the
+# committed one with the two intraday option families PUBLISHED_PRIOR. test_committed_option_families_are_unproven
+# checks the committed file.
+TEST_PUBLISHED = ("INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN")
+_COMMITTED_LOAD = gate_store.load_strategies
+
+
+def published_library(path=None) -> dict:
+    library = copy.deepcopy(_COMMITTED_LOAD(path))
+    for name in TEST_PUBLISHED:
+        library["families"][name]["status"] = "PUBLISHED_PRIOR"
+    return library
+
+
+@pytest.fixture(autouse=True)
+def published_families(monkeypatch):
+    """Every gate test (and every module importing this fixture) reads the TEST library on the live path too."""
+    monkeypatch.setattr(gate_store, "load_strategies", published_library)
+
+
+LIBRARY = published_library()
 BT = backtest_config()
 CONFIG = {"gate": GATE, "library": LIBRARY, "peer": BT["gate_cache"]["peer"],
           "ci_level": BT["gate_cache"]["bootstrap"]["ci_level"]}
@@ -450,3 +471,25 @@ def test_gate_track_record_is_reproducible():
     months = {m["month"] for m in first["months"]}
     assert counted == sum(1 for t in rows if t["session"][:7] in months) and len(months) == 3
     assert json.dumps(first, sort_keys=True)
+
+
+def test_committed_option_families_are_unproven():
+    """T-943 (T-877): the intraday option and stock pullback mappings are not shown to hold, so the committed library
+    marks them UNPROVEN: the gate holds them as UNPROVEN_FAMILY and certification never looks at their holdout. Their
+    class / mapping keys stay (rule_version hashes them; a status is not a rule), so the rule versions are unchanged."""
+    library = _COMMITTED_LOAD()
+    families = library["families"]
+    for name in ("INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN", "PULLBACK"):
+        assert families[name]["status"] == "UNPROVEN", name
+    assert families["INTRADAY_BREAKOUT"]["class"] == families["INTRADAY_BREAKDOWN"]["class"] == "S5_ORB"
+    committed = {**CONFIG, "library": library}
+    out = verdict(config=committed)
+    assert out["verdict"] == "HOLD" and out["code"] == "UNPROVEN_FAMILY"
+    # enforce_negative (T-1357) still holds a negative-expectancy entry of an UNPROVEN family: the figure is computed
+    negative = verdict(bun=bundle(own=good_cell(expectancy=-200.0, ci_low=-400.0, stressed_expectancy=-300.0)),
+                       config=committed)
+    assert negative["code"] == "UNPROVEN_FAMILY" and backtest_gate.negative_expectancy(negative) == -200.0
+    rows = [dict(t, family="INTRADAY_BREAKDOWN") for t in trades()]
+    result = certify(rows, GATE, BT["gate_cache"], load_validation(), library, "v1", lambda k: None)
+    assert result["records"] == [] and {c["status"] for c in result["cells"]} == {"UNPROVEN_FAMILY"}
+
