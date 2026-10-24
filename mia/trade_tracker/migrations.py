@@ -7,6 +7,7 @@ applies each one in its own transaction and refuses a database newer than this c
 from __future__ import annotations
 
 from market_observability.sqlite_migrations import Migration
+from trade_tracker.trade_advice import migrate_payload_advice
 
 MIGRATIONS = (
     # The owner's own Kite orders (read-only copy of GET /orders and GET /orders/:id), one row per order and one row per
@@ -41,4 +42,7 @@ MIGRATIONS = (
         "action TEXT NOT NULL CHECK (action IN ('LINK','UNLINK')), idea_id TEXT, recorded_at TEXT NOT NULL)",
         "CREATE INDEX IF NOT EXISTS idx_personal_idea_link_latest ON personal_idea_link_events(position_id, recorded_at)",
     )),
+    # T-1185 slice 1: a trade's advisory levels (rule levels, levels at entry, trailed stop, trail state, your plan) in
+    # their own versioned table, copied from every stored payload (the payloads stay as they are)
+    Migration(3, "advisory trade levels apart from fill facts (T-1185)", apply=migrate_payload_advice),
 )
