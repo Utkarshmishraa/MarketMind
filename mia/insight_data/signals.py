@@ -50,6 +50,7 @@ from pathlib import Path
 
 import yaml
 
+import market_schedule
 from insight_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE, _norm_cdf,
                                   bs_price, buildup, wall_summary, years_to_expiry)
 
@@ -630,13 +631,21 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
         return _insufficient(symbol, "latest snapshot has no option rows or only one strike",
                              **{k: v for k, v in meta.items() if k != "symbol"})
 
-    # source label: live only when Kite is open and the data is fresh
-    fresh = (now - last.at).total_seconds() <= float(cfg["stale_after_seconds"])
-    source = "KITE_LIVE" if market_session(now)["is_market_open"] and fresh else "KITE_CLOSED"
-    n_used = len(today_heads) + 1 if first else 1
-    note = None
-    if source == "KITE_CLOSED":
+    # source label (G3 item 3, as label_chain): CLOSED only in a quiet spell (market_schedule.quiet_since, the one
+    # quiet-market rule); LIVE while the F&O session is open and the snapshot is fresh; otherwise STALE (before: an old
+    # snapshot in session, or the pre-open, said "Kite is closed").
+    age = (now - last.at).total_seconds()
+    fresh = age <= float(cfg["stale_after_seconds"])
+    if market_schedule.quiet_since(now) is not None:
+        source = "KITE_CLOSED"
         note = f"Kite is closed: computed from the last recorded session ({session_day}, last snapshot {last.at:%H:%M})"
+    elif market_session(now)["is_market_open"] and fresh:
+        source, note = "KITE_LIVE", None
+    else:
+        source = "KITE_STALE"
+        note = (f"Not live: the last recorded snapshot ({last.at:%H:%M}) is {age:.0f} s old "
+                f"(limit {float(cfg['stale_after_seconds']):.0f} s)")
+    n_used = len(today_heads) + 1 if first else 1
     meta.update({"source": source, "note": note, "data_age_seconds": round((now - last.at).total_seconds())})
 
     n = int(cfg["analysis_steps"])

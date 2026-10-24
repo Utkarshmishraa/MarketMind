@@ -92,7 +92,7 @@ try {
     if (-not $CalendarFile) { $CalendarFile = Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json' }
     $hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
     if ($hold.Held) {
-        $reason = "started at $($hold.Clock) IST on trading day $($hold.Day), inside the 08:45-15:45 hold; nothing deleted, the next night's run cleans up"
+        $reason = "started at $($hold.Clock) IST on trading day $($hold.Day), inside the $($hold.Start)-$($hold.End) hold; nothing deleted, the next night's run cleans up"
         Add-Content -LiteralPath $log -Value ([ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'skipped'; reason = $reason; clock_ist = $hold.ClockIst; calendar = $hold.Calendar } | ConvertTo-Json -Compress) -Encoding utf8
         Write-Host "Snapshot retention skipped: $reason"
         exit 0

@@ -193,7 +193,7 @@ def worker_alerts(events: list[dict] | None) -> list[dict]:
 
 
 def build_snapshot(*, settings, state: dict, events_config: dict, source_status: list[dict],
-                   ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool],
+                   ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool | None],
                    today: date, observed_at: datetime, incidents: list[dict] | None = None,
                    ban_fallback: Callable[[date], dict | None] | None = None,
                    backtest_results: dict | None = None, worker_events: list[dict] | None = None,
@@ -232,8 +232,8 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                        "message": f"{source['source']} is {source.get('status')} ({source.get('error') or 'no error text'}); "
                                   f"last good download {source.get('last_success_at') or 'never'}."})
     route = _ban_route(events_config)
-    trading = is_trading_day(today)
-    loaded = ban_loaded(today) if trading else None
+    trading = is_trading_day(today)   # G7 / audit F2: tri-state (None = calendar cannot verify today), shown as is
+    loaded = ban_loaded(today) if trading is not False else None
     ban = {"session": today.isoformat(), "trading_day": trading, "loaded": loaded, "manual_load": None, "fallback": None}
     if trading and not loaded:
         ban["manual_load"] = {"method": "POST", "path": route,
@@ -261,6 +261,13 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                        "message": f"Today's ({today.isoformat()}) F&O ban list was not loaded by the nightly job, so "
                                   f"ban status is unknown. Paste the NSE list into the \"Load F&O ban list\" panel on the "
                                   f"Batch page (the retry timer also keeps trying)."})
+    if trading is None:
+        alerts.append({"severity": WARNING, "kind": "CALENDAR_UNVERIFIED", "job": events_jobs[0] if events_jobs else None,
+                       "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
+                       "reason": "exchange calendar cannot verify today",
+                       "message": f"The exchange calendar cannot verify {today.isoformat()} (no verified holiday list or "
+                                  f"schedule row): unknown whether it is a trading day, so batch and ban-list "
+                                  f"expectations for it are unknown, not 'none expected'."})
     if backtest_results is not None and backtest_results.get("stale"):
         # T-978: the night backtest run did not finish (laptop asleep, failed, deferred): old results are never shown
         # as current (orchestrator/backtest_freshness.py). A WARNING: the shadow gate blocks nothing.
@@ -289,10 +296,10 @@ def scheduler_jobs(now: datetime) -> dict:
     from batch_scheduler.jobs import ExchangeCalendar, load_loop_schedule, load_settings
     from batch_scheduler.runner import StateStore, advisory_jobs
     settings = load_settings()
-    loop = load_loop_schedule()
+    day = load_loop_schedule().on(now.astimezone(IST).date())   # G8: the hold resolved in that day's era
     return {"rows": _jobs(settings, StateStore(settings.state_file).load(quarantine=False)), "now": now,
-            "hold": (loop.day_hold_start, loop.batch_slots[0]) if loop.batch_slots else None,
-            "trading_day": ExchangeCalendar(settings.calendar_file).is_trading_day(now.astimezone(IST).date()),
+            "hold": (day.day_hold_start, day.batch_slots[0]) if day.batch_slots else None,
+            "trading_day": ExchangeCalendar(settings.calendar_file).is_trading_day(now.astimezone(IST).date()),   # None = UNKNOWN
             "advisory": advisory_jobs()}
 
 

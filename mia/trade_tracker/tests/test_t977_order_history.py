@@ -168,6 +168,25 @@ def test_no_kite_read_outside_the_session_and_after_the_close_only_the_tape(worl
     assert fake.calls and all(path == oh.TAPE_BOOK for _, path in fake.calls)   # no Kite read after the close
 
 
+def test_day_volume_is_final_only_after_the_cm_post_close_session(world):
+    """Time-awareness audit G5 #3: at 15:45 (after the 15:40 F&O close, inside the CM post-close session to 16:00) the
+    tape volume is stored as "so far"; it becomes final only at bars_final_at (16:00 + settle = 16:05). Before: final
+    from 15:41, so the post-close session's volume never reached the stored figure."""
+    repo, fake, recorder, _ = world
+    asyncio.run(recorder.poll_once(ist("12:10:00")))
+    out = asyncio.run(recorder.poll_once(ist("15:45:00")))
+    assert out["status"] == "AFTER_CLOSE"
+    with repo.connect() as conn:
+        rows = [json.loads(r[0] or "null") or {} for r in conn.execute("SELECT day_liquidity FROM broker_orders")]
+    assert rows and not any(r.get("final") for r in rows)
+    fake.after_close = True
+    out = asyncio.run(recorder.poll_once(ist("16:05:00")))
+    assert out["day_liquidity_updated"] == 3
+    with repo.connect() as conn:
+        rows = [json.loads(r[0]) for r in conn.execute("SELECT day_liquidity FROM broker_orders")]
+    assert all(r.get("final") for r in rows)
+
+
 def test_execution_facts_and_lesson_of_the_iex_like_exit(world):
     repo, fake, recorder, tracker = world
     asyncio.run(recorder.poll_once(ist("12:10:00")))

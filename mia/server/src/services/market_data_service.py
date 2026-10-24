@@ -3,7 +3,8 @@ Fetches OHLCV data from the shared candle provider layer and computes
 deterministic technical indicators.
 
 Results are cached in-memory for 5 minutes (configurable via MARKET_DATA_CACHE_TTL_SECONDS)
-so that parallel scan workers don't re-fetch within the same cycle.
+so that parallel scan workers don't re-fetch within the same cycle; off-market a result computed after the day bars
+became final (market_schedule.bars_final_at) is kept until the next pre-open.
 """
 from __future__ import annotations
 
@@ -63,9 +64,12 @@ def _cache_get(symbol: str) -> dict | None:
     if not entry:
         return None
     fetched_at, result = entry
-    if time.time() - fetched_at > _CACHE_TTL:
-        return None
-    return result
+    if time.time() - fetched_at <= _CACHE_TTL:
+        return result
+    # Off-market (market_schedule): a result computed on final day bars holds until the next pre-open.
+    from src.services import market_state_service as ms
+    final = ms.settled_at(day_bars=True)
+    return result if final is not None and fetched_at >= final.timestamp() else None
 
 
 def _cache_set(symbol: str, result: dict) -> None:

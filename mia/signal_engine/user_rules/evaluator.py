@@ -40,7 +40,7 @@ def resolve_at(text: str, day: date, schedule) -> Optional[datetime]:
 
 
 def session_bounds(day: date, segment: str, schedule) -> Optional[tuple]:
-    w = schedule.window(day, segment)
+    w = schedule.window(day, segment, any_day=True)   # F1: the bars being evaluated prove the session
     return (datetime.combine(day, w[0], IST), datetime.combine(day, w[1], IST)) if w else None
 
 

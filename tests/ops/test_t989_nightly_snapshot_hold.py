@@ -30,21 +30,23 @@ def test_the_market_hours_hold_runs_before_any_snapshot_work():
     assert "if ($hold.Held)" in block
     assert "event = 'skipped'" in block and "Add-Content -LiteralPath $log" in block and "exit 0" in block
     rule = _hold_rule()
-    # [08:45, 15:45) by default; T-946 lets a caller pass another window (-Start/-End), the snapshot passes none
-    assert "[string]$Start = '08:45', [string]$End = '15:45'" in rule
-    assert "-ge [TimeSpan]$Start" in rule and "-lt [TimeSpan]$End" in rule
+    # [08:45, 15:45) on a regular day by default, as schedule anchors (G9: Muhurat 13:50-15:50); T-946 lets a caller
+    # pass another window (-Start/-End), the snapshot passes none
+    assert "[string]$Start = 'CM_CAS.open-30m'" in rule and "[string]$End = 'FO.close+5m'" in rule
     assert "-Start" not in block and "-End" not in block
-    assert "AddMinutes(330)" in rule                                           # IST = UTC+05:30, no DST
 
 
-def test_trading_days_come_from_the_market_calendar_and_fail_safe():
+def test_trading_days_come_from_the_one_hold_rule_and_fail_safe():
+    """G9: the day is the session schedule's answer (scripts/market_hours_guard.py --json -> mm_policy.day_window),
+    never a weekday rule, holiday list, YAML parse or UTC+05:30 arithmetic of this file's own."""
     code = _code()
     assert "mia\config\market_calendar.json" in code
     assert (ROOT / "mia" / "config" / "market_calendar.json").is_file()
     rule = _hold_rule()
-    assert "$calendar.holidays" in rule and "[int]$calendar.year -ne $ist.Year" in rule
-    assert rule.count("every weekday counts") == 2            # other year and unreadable calendar: weekdays count
-    assert "Saturday" in rule and "Sunday" in rule
+    assert "market_hours_guard.py" in rule and "'--json'" in rule and "ConvertFrom-Json" in rule
+    for own in ("AddMinutes(330)", "Saturday", "Sunday", "$calendar.holidays", "session_span:", "DayOfWeek"):
+        assert own not in rule, own
+    assert "everything is held" in rule                       # no Python answers: fail safe
 
 
 def test_the_backup_cleanup_uses_the_same_rule_before_it_deletes_anything():

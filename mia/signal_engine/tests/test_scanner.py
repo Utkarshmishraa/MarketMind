@@ -222,7 +222,9 @@ def sessions_volume(days, per_min=100):
     return out
 
 
-PREV_DAYS = [date(2026, 9, 28) + timedelta(days=i) for i in range(0, 7) if (date(2026, 9, 28) + timedelta(days=i)).weekday() < 5]
+# the five NSE sessions before DAY: Fri 2 Oct 2026 is a holiday (Gandhi Jayanti), which the profile now drops (G4: each
+# session's open comes from the schedule; a holiday has none), so a weekday-only list would hold 4 sessions, not 5
+PREV_DAYS = [date(2026, 9, 28), date(2026, 9, 29), date(2026, 9, 30), date(2026, 10, 1), date(2026, 10, 5)]
 
 
 def test_rel_volume_with_enough_history():

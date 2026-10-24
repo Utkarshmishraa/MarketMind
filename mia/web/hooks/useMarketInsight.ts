@@ -4,12 +4,14 @@
 // reads are GETs through this app's read-only relay (components/market-insight/lib/api.js -> app/api/market-insight);
 // the browser never addresses :8004 or a broker (the page's config context is the Orchestrator's config/context read). Nothing here writes, sizes, approves or orders.
 //
-// Cadence is unchanged from the usePoll version: a poll skips while the tab is hidden; `intervalMs` 0 reads once.
+// Cadence: a poll skips while the tab is hidden; `intervalMs` 0 reads once; off-market every poll slows to the one slow
+// cadence (lib/poll-cadence, the shell's session/mode answer; time-awareness G10 #10).
 // A failed refresh keeps the last data with the reason (pollState). T-1139 no-flicker: an index price or a strike list
 // that comes back empty keeps the last good value of the SAME key (structuralSharing gets only this key's previous data,
 // so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
 // with another symbol's rows or its own old answer.
-import {liveQueryOptions, useLiveQuery} from '@/lib/use-live-query';
+import {useQuery} from '@tanstack/react-query';
+import {liveQueryOptions, liveResult} from '@/lib/use-live-query';
 import {insightApi as relayApi} from '@/components/market-insight/lib/api';
 import {keepLastList} from '@/components/market-insight/model';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
@@ -38,7 +40,7 @@ export async function insightContext() {
 /** One Insight read. No AbortSignal is passed: the relay reads are small and every key is shared. */
 export function insightQuery(path: string, params: Params, load: () => Promise<unknown>, {intervalMs = 5000, enabled = true, keep}: {intervalMs?: number; enabled?: boolean; keep?: Keep} = {}) {
   return liveQueryOptions({
-    key: QUERY_KEYS.insight(path, params), queryFn: load, intervalMs, enabled,
+    key: QUERY_KEYS.insight(path, params), queryFn: load, intervalMs, enabled, market: true,   // time-awareness G10 #10
     staleTime: intervalMs > 0 ? 0 : 60_000,
     // T-1145: a key nobody reads is dropped at once, so going back to an index reads it afresh and the ladder says
     // "loading <index>…" over the last drawn rows, instead of showing that index's old answer as if it were current.
@@ -89,9 +91,7 @@ export const INSIGHT_QUERIES = {
 /** One endpoint as the view reads it: {data, error, loading, at, reload}. A switched-off read (drawer closed, no strike,
  * HISTORICAL mode) shows nothing, never a cached answer that is no longer refreshed. */
 export function useInsight<T = unknown>(options: ReturnType<typeof insightQuery>) {
-  const read = useLiveQuery({key: options.queryKey, queryFn: options.queryFn, enabled: options.enabled,
-    intervalMs: typeof options.refetchInterval === 'number' ? options.refetchInterval : 0, structuralSharing: options.structuralSharing,
-    gcTime: options.gcTime, staleTime: options.staleTime});
+  const read = liveResult(useQuery(options as any));
   const state = {data: read.data as T | null, error: read.error, loading: !read.data && !read.error,
     at: read.updatedAt, reload: read.refetch};
   return options.enabled === false ? {...state, data: null, error: '', loading: false} : state;

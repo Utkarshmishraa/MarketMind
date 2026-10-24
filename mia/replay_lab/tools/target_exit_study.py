@@ -57,7 +57,7 @@ def fo_session(day: date) -> tuple[time, time, int]:
     """(open, close, minutes) of the F&O session on ``day`` from config/session_schedule.yaml (T-360: no hard-coded close)."""
     import market_schedule
     sched = market_schedule.load()
-    o, c = sched.open_time(day, "FO"), sched.close_time(day, "FO")
+    o, c = sched.open_time(day, "FO", any_day=True), sched.close_time(day, "FO", any_day=True)   # F1: recorded days
     if o is None or c is None:
         raise market_schedule.ScheduleError(f"no F&O session window for {day}")
     return o, c, int((datetime.combine(day, c) - datetime.combine(day, o)).total_seconds() // 60)

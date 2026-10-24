@@ -245,7 +245,7 @@ def tape_window(day: date, schedule=None) -> Optional[Tuple[dtime, dtime]]:
     answer = sched.is_trading_day(day)
     if answer is False or (answer is None and not sched.may_be_session(day)):
         return None
-    era = sched.era_for(day)
+    era = sched.era_of(day)
     if era is None:
         return None
     windows = [w for seg in era.segments.values() for w in seg.values()

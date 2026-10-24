@@ -24,9 +24,15 @@ try {
         $h = Get-ChangeFreezeHold -Now $c[0]
         Check ($h.Held -eq $c[1]) "repository ops.conf at $($c[0]): held must be $($c[1]) (got $($h.Held))"
     }
+    # G9: ops.conf holds schedule anchors (CM_CAS.open-60m, FO.close+5m); the hold names the window resolved for the day
     $h = Get-ChangeFreezeHold -Now '2026-10-23T12:00:00+05:30'
-    $conf = Read-MmOpsConf -Path (Join-Path $root 'deploy\ops.conf')
-    Check ($h.Start -eq $conf['FREEZE_START'] -and $h.End -eq $conf['FREEZE_END']) "the hold names the ops.conf window (got $($h.Start)-$($h.End))"
+    Check ($h.Start -eq '08:15' -and $h.End -eq '15:45') "a regular day's freeze is 08:15-15:45 (got $($h.Start)-$($h.End))"
+    # Muhurat Sun 8 Nov 2026 (14:20 open): the same 60 min lead, 13:20, to the session's 15:50 end
+    foreach ($c in @(@('2026-11-08T13:19:00+05:30', $false), @('2026-11-08T13:20:00+05:30', $true), @('2026-11-08T15:49:00+05:30', $true),
+                     @('2026-11-08T15:50:00+05:30', $false), @('2026-11-07T14:30:00+05:30', $false))) {
+        $h = Get-ChangeFreezeHold -Now $c[0]
+        Check ($h.Held -eq $c[1]) "Muhurat weekend at $($c[0]): held must be $($c[1]) (got $($h.Held), $($h.Start)-$($h.End))"
+    }
 
     # editing ops.conf moves the hold (no copy of the window anywhere else)
     $moved = Join-Path $tmp 'moved.conf'

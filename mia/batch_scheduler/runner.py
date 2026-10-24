@@ -43,10 +43,11 @@ import time as _time
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator
 
+import market_schedule
 from batch_scheduler import result as job_result
 from batch_scheduler import retry_policy
 from batch_scheduler.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
@@ -245,6 +246,7 @@ class Runner:
                  dependency_probe: Callable[[str], bool | None] = retry_policy.probe):
         self.settings = settings
         self.calendar = ExchangeCalendar(settings.calendar_file)
+        self.schedule = self.calendar.schedule   # the same schedule + calendar the trading-day answer uses
         self.state = StateStore(settings.state_file)
         self.executor, self.module_check, self.sleep, self.clock = executor, module_check, sleep, clock
         self.emit = emit or _log_event
@@ -301,28 +303,40 @@ class Runner:
 
     # ------------------------------------------------------------------ execution
     def in_live_window(self, now: datetime) -> bool:
-        """R-095: True while the live NSE session is open (trading day, inside the configured IST window)."""
-        local = now.astimezone(IST)
-        return (self.calendar.is_trading_day(local.date())
-                and self.settings.live_window_start <= local.time() < self.settings.live_end_on(local.date()))
+        """R-095 / G8 #9: True while prices can move: market_schedule.quiet_since is None from the earliest pre-open of a
+        trading day (09:00; Muhurat 14:05) to its F&O close, and on any UNKNOWN / unverified day (fail closed: no
+        Kite-heavy job runs on a day the calendar cannot answer)."""
+        return market_schedule.quiet_since(now, self.schedule) is None
 
     def seconds_to_live_window(self, now: datetime) -> float | None:
-        """T-374 (M-007): seconds until the next live-session window opens (None if none within 4 days). 0 while open."""
+        """T-374 (M-007): seconds until the live window next opens (None if not within 4 days); 0 while open. The window
+        can only open at a day's start (an UNKNOWN day) or at a trading day's earliest pre-open; each candidate is
+        checked with the same quiet_since rule as in_live_window."""
         if self.in_live_window(now):
             return 0.0
         local = now.astimezone(IST)
         for ahead in range(0, 5):
             day = local.date() + timedelta(days=ahead)
-            if not self.calendar.is_trading_day(day):
-                continue
-            opens = datetime.combine(day, self.settings.live_window_start, IST)
-            if opens > now:
-                return (opens - now).total_seconds()
+            candidates = [datetime.combine(day, time.min, IST)]
+            era = self.schedule.era_for(day)
+            if era is not None:
+                candidates.append(datetime.combine(day, market_schedule.session_span(era.segments)[0], IST))
+            for opens in candidates:
+                if opens > now and self.in_live_window(opens):
+                    return (opens - now).total_seconds()
         return None
+
+    def live_opens_text(self, now: datetime) -> str:
+        """The live window of ``now``'s day in words (pre-open to F&O close), or why it is held all day."""
+        day = now.astimezone(IST).date()
+        era = self.schedule.era_for(day)
+        if self.calendar.is_trading_day(day) is not True or era is None:
+            return "trading day not verified: held all day"
+        return f"{market_schedule.session_span(era.segments)[0]:%H:%M}-{self.settings.live_end_on(day):%H:%M} IST"
 
     def seconds_to_night_hold(self, now: datetime) -> float | None:
         """T-978: seconds until the next night hold begins (None if none within 4 days); 0 while one is on."""
-        is_trading = self.calendar.is_trading_day
+        is_trading = self.calendar.is_trading_day   # G8 #9: tri-state; UNKNOWN keeps the holds on
         if night_hold_reason(self.settings, now, is_trading):
             return 0.0
         starts = night_hold_starts(self.settings, now, now + timedelta(days=4), is_trading)
@@ -387,9 +401,8 @@ class Runner:
         if (guard_live or hold_heavy) and job.kite_heavy and self.in_live_window(started):
             # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
             # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
-            why = (f"live session open ({self.settings.live_window_start:%H:%M}-"
-                   f"{self.settings.live_end_on(started.astimezone(IST).date()):%H:%M} "
-                   "IST): Kite history job deferred until after the close")
+            why = (f"live session open ({self.live_opens_text(started)}): "
+                   "Kite history job deferred until after the close")
             if hold_heavy:
                 why += ("; forced run refused: a heavy job in market hours slows the Desk (22 Oct backtest: monitor p50 7 s, "
                         "inbox p95 126 s). Add --allow-market-hours to run it anyway (logged)")
@@ -453,7 +466,7 @@ class Runner:
                 else:
                     os.environ[job_result.ENV] = previous_env
             if capped and code is None and reason and reason.startswith("timed out"):
-                status, reason = DEFERRED, "stopped at the live-session open (09:15 IST): Kite-heavy job resumes after the close"
+                status, reason = DEFERRED, "stopped at the live-session open: Kite-heavy job resumes after the close"
                 break
             if night_capped and code is None and reason and reason.startswith("timed out"):
                 status, reason = DEFERRED, f"night job stopped at the market-day hold; {night_resume_text(job)}"

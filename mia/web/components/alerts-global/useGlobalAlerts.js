@@ -16,12 +16,12 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {canonicalKey, getDataHub, PUSH_SAFETY_MS} from '@/lib/data-hub';
+import {canonicalKey, getDataHub} from '@/lib/data-hub';
 import {datasetUrl, readDataset} from '@/hooks/query-core';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskInPage, onDeskInPage} from './desk-presence';
-import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, PREFS_KEY, ackBody, bannerItems,
+import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY_PATH, FIRED_KEY, PREFS_KEY, ackBody, bannerItems,
   bannerLine, criticalAlertKeys, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 
@@ -241,7 +241,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       // polls only while the event stream is down (with push, the event above wakes it)
       const hidden = document.hidden;
       const due = coord.shouldPoll(hidden) && (!hidden || !pushWorks());
-      if (due && now - s.lastPoll >= (pushWorks() ? PUSH_SAFETY_MS : ALERTS_POLL_MS)) poll();
+      if (due && now - s.lastPoll >= alertsPollMs(pushWorks())) poll();
       for (const [id, rep] of s.repeats) {   // the bounded repeats of a CRITICAL event (alerts-fx repeat rule)
         if (!coord.shellPlays() || readDaySet(storage(), ACKED_KEY, today()).has(id) || s.serverAcked.has(id)) { s.repeats.delete(id); continue; }
         if (now >= rep.next && rep.plays < rep.eff.repeat.times) {

@@ -33,7 +33,7 @@ export const QUICK_VIEW_POLL_MS = 60_000;
 export function quickViewHistoryQuery(contract) {
   const symbol = contract?.symbol || '';
   const exchange = HISTORY_EXCHANGES.includes(contract?.exchange) ? contract.exchange : null;
-  return liveQueryOptions({key: ['quick-view-history', symbol, exchange], enabled: Boolean(symbol), intervalMs: QUICK_VIEW_POLL_MS,
+  return liveQueryOptions({key: ['quick-view-history', symbol, exchange], enabled: Boolean(symbol), intervalMs: QUICK_VIEW_POLL_MS, market: true,
     queryFn: async ({signal}) => {
       const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest({symbol, exchange}, {timeframe: QUICK_VIEW_TIMEFRAME, range: QUICK_VIEW_RANGE})}`,
         signal, HISTORY_TIMEOUT_MS);
@@ -43,7 +43,7 @@ export function quickViewHistoryQuery(contract) {
 
 /** The live ideas of today's session (the Charts page's read and shape). */
 export function quickViewIdeasQuery(session) {
-  return liveQueryOptions({key: ['quick-view-ideas', session], intervalMs: QUICK_VIEW_POLL_MS,
+  return liveQueryOptions({key: ['quick-view-ideas', session], intervalMs: QUICK_VIEW_POLL_MS, market: true,
     queryFn: ({signal}) => getJson(`${orchestratorBaseUrl()}/api/orchestrator/ideas?mode=live&limit=100&session=${encodeURIComponent(session)}`, signal)
       .then(b => (Array.isArray(b) ? b : (b?.ideas || b?.items || [])))});
 }

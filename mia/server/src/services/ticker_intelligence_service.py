@@ -2400,9 +2400,14 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
             if row:
                 snapshot_json, analyzed_at, db_exchange = row
                 if snapshot_json and analyzed_at:
+                    from src.services import market_state_service as ms
                     analyzed_dt = datetime.fromisoformat(analyzed_at.replace("Z", "+00:00"))
+                    if analyzed_dt.tzinfo is None:
+                        analyzed_dt = analyzed_dt.replace(tzinfo=timezone.utc)
                     age_seconds = (datetime.now(timezone.utc) - analyzed_dt).total_seconds()
-                    if age_seconds < 300:  # 5-minute snapshot TTL
+                    # off-market a snapshot made on final bars stays valid until the next pre-open (nothing can move)
+                    final = ms.settled_at(day_bars=True)
+                    if age_seconds < 300 or (final is not None and analyzed_dt >= final):  # 5-minute TTL in session
                         try:
                             cached = json.loads(snapshot_json)
                             cached["_snapshotAge"] = round(age_seconds)
@@ -3175,33 +3180,51 @@ def _scanner_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _scanner_should_run(now: datetime, first: bool, post_close_done: object) -> tuple[bool, object]:
-    """Session-aware gate: run at startup, during trading-day sessions, and once after each close.
-    Returns (run, post_close_done) where the marker is the IST date of the last post-close run."""
-    from src.services.market_state_service import scan_phase
-    phase = scan_phase(now)
-    ist_day = (now.astimezone(timezone(timedelta(hours=5, minutes=30)))).date()
-    if phase == "post_close":
-        if post_close_done == ist_day:
-            return False, post_close_done
-        return True, ist_day
-    return (first or phase == "session"), post_close_done
+def _last_scan_finished() -> datetime | None:
+    """When the newest stored scan run finished (UTC), or None (no run yet / unreadable)."""
+    try:
+        with connect_db(_db_path(), timeout=1) as conn:
+            row = conn.execute("SELECT finished_at FROM ticker_scan_runs ORDER BY id DESC LIMIT 1").fetchone()
+        stamp = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00")) if row and row[0] else None
+    except (sqlite3.Error, ValueError):
+        return None
+    return stamp.replace(tzinfo=timezone.utc) if stamp is not None and stamp.tzinfo is None else stamp
+
+
+def _scanner_should_run(now: datetime, first: bool, done_for: object,
+                        last_scan_at: datetime | None = None) -> tuple[bool, object]:
+    """Session-aware gate (market_schedule): every interval in a trading-day session; off-market ONE scan on final
+    bars per quiet spell, at ``bars_final_at(day_bars=True)`` (the close's day bar has settled), not at the first
+    post-close minute and not again after a restart when the stored scan is already newer than that instant; nothing
+    while the close's day bar is still settling; pre-open or an unverified day: the startup scan only.
+    Returns (run, done_for): done_for is the bars-final instant already scanned for (one attempt each)."""
+    from src.services import market_state_service as ms
+    if ms.scan_phase(now) == "session":
+        return True, done_for
+    final = ms.settled_at(now, day_bars=True)
+    if final is not None:
+        if done_for == final or (last_scan_at is not None and last_scan_at >= final):
+            return False, final
+        return True, final
+    if ms.quiet_since(now) is not None:
+        return False, done_for          # closed, the day bar not settled yet: wait for it
+    return first, done_for
 
 
 def _scanner_loop() -> None:
-    """Background loop: deep scan at startup and in market sessions (every interval), once after the close,
-    nothing on weekends, holidays, overnight or pre-open."""
+    """Background loop: deep scan in market sessions (every interval), once per quiet spell on final bars, at startup
+    only when no scan on final bars exists; nothing else on weekends, holidays, overnight or pre-open."""
     first = True
-    post_close_done: object = None
+    done_for: object = None
     while True:
-        run, post_close_done = _scanner_should_run(_scanner_now(), first, post_close_done)
+        run, done_for = _scanner_should_run(_scanner_now(), first, done_for, _last_scan_finished())
+        first = False
         if not run:
             wait_seconds = _SCAN_IDLE_SLEEP_SECONDS
             _scanner_state["phase"] = "idle"
             _scanner_state["nextRunAt"] = datetime.fromtimestamp(time.time() + wait_seconds, tz=timezone.utc).isoformat()
             time.sleep(wait_seconds)
             continue
-        first = False
         completed = False
         try:
             result = run_ticker_scan(force_universe_refresh=False)

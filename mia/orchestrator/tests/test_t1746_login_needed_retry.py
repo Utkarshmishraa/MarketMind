@@ -17,7 +17,7 @@ from batch_scheduler.runner import FAILED, SUCCESS, Runner
 from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 from replay_lab.kite_session import EXIT_KITE_SESSION
 
-BLACKOUT = {"start": "08:45", "end": "15:45", "weekdays": [0, 1, 2, 3, 4]}
+BLACKOUT = {"start": "08:45", "end": "15:45"}
 FRI, SAT, SUN, MON = (date(2026, 10, d) for d in (16, 17, 18, 19))
 DEAD = (EXIT_KITE_SESSION, f"exit code {EXIT_KITE_SESSION}")
 

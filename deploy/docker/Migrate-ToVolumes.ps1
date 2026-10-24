@@ -65,7 +65,7 @@ if ($Only.Count -gt 0) {
     if ($unknown) { throw "T-946: unknown volume key(s): $($unknown -join ', ') (known: $($volumes.Key -join ', '))" }
     $volumes = @($volumes | Where-Object { $_.Key -in $Only })
 }
-$stamp = (Get-Date).ToUniversalTime().AddMinutes(330).ToString('yyyyMMdd-HHmmss')
+$stamp = (ConvertTo-IstTime).ToString('yyyyMMdd-HHmmss')   # G9: IST from the system zone (MarketHoursHold.ps1)
 $reportDir = Join-Path $repoRoot "local-data\volume-migration\$stamp$(if ($DryRun) { '-dry-run' })"
 New-Item -ItemType Directory -Path $reportDir -Force | Out-Null
 $report = [ordered]@{ at_ist = $hold.ClockIst; dry_run = [bool]$DryRun; force_recopy = [bool]$ForceRecopy; ref = $Ref; image = $Image

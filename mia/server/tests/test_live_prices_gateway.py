@@ -48,6 +48,7 @@ class OrchestratorQuoteGatewayTests(unittest.TestCase):
                 "volume": 1000,
                 "net_change": None,
                 "change": None,
+                "as_of": None,   # G1: the quote's own exchange time (this fixture sends none)
             },
         )
         self.assertEqual(errors, [])

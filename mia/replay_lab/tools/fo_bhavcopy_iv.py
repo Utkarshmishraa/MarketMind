@@ -16,7 +16,7 @@ import csv
 import io
 import json
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 INDICES = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(args.out) if args.out else (Path(data) if data else LAB / "data") / "iv_series"
     rows = daily_iv(read_rows(Path(args.file)))
     print(json.dumps({"indices": [r["index"] for r in rows], "added": append_series(rows, out),
-                      "at": datetime.now().isoformat(timespec="seconds")}))
+                      "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}))
     return 0 if rows else 1
 
 

@@ -1,6 +1,6 @@
 import {test, expect, type Locator, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
-import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {NOW, mockTrades} from './support/trades-fixtures';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -43,7 +43,8 @@ async function expectClosesBothWays(page: Page, button: Locator, note: () => Loc
 test('Dashboard "Events today (i)": Esc and a click outside close it, focus returns, it floats above the Sectors card', async ({page}) => {
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
-  await page.setViewportSize({width: 1366, height: 768});
+  // T-1765: with the heatmap centred, Levels to watch is listed under More at 1366; it is tested where it is drawn
+  await page.setViewportSize(ALL_CARDS_VIEWPORT);
   await page.goto('/dashboard');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   const levels = page.locator('[data-card="plan"]');

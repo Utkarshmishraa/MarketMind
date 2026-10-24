@@ -6,6 +6,7 @@
 // the position hint, the source and age line with STALE and why. "Context: loading…" until Insight answers and
 // "Context: not available" (the reason as its tooltip) when it does not within the wait. INFORMATION ONLY, UNCALIBRATED:
 // no decision, alert, approval or order.
+import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
@@ -19,7 +20,7 @@ export default function MarketContextCard({row}) {
   const spec = CTX.rowSpec(row, M);
   const url = spec ? deskUrl(CTX.urlFor(spec)) : null;
   const q = useQuery({queryKey: [DESK_KEY, 'market-context', url], enabled: Boolean(url), queryFn: () => getJson(url),
-    refetchInterval: CTX.POLL_MS, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false});
+    refetchInterval: () => sessionPeriod(CTX.POLL_MS), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
   const [waited, setWaited] = useState(false);
   useEffect(() => { setWaited(false); if (!url) return undefined; const t = setTimeout(() => setWaited(true), CTX.CONTEXT_WAIT_MS); return () => clearTimeout(t); }, [url]);
   const data = CTX.usable(q.data) ? q.data : null;

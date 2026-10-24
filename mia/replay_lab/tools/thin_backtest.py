@@ -115,7 +115,7 @@ def exit_time(session: str, exit_at, exit_detected_at) -> tuple[datetime | None,
     detected = _at(exit_detected_at)
     if detected is not None:
         local = detected.astimezone(IST)
-        close = market_schedule.load().close_time(local.date(), "FO")
+        close = market_schedule.load().close_time(local.date(), "FO", any_day=True)   # F1: a recorded session
         if local.date().isoformat() == session and close is not None and local.time() <= close:
             return detected, "DETECTED"
     return _at(exit_at), "BAR"

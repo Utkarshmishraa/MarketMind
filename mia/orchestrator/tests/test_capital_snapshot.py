@@ -137,3 +137,35 @@ def test_t948_a_read_shows_the_first_read_it_would_store_but_stores_nothing(stor
     cs.record(margins(), datetime(2026, 10, 8, 9, 6, tzinfo=IST))
     later = cs.capital(CFG, margins(opening=350000.0), None, datetime(2026, 10, 8, 11, 0, tzinfo=IST))
     assert later["base"] == 300000.0 and later["as_of"].startswith("2026-10-08T09:06")   # the stored first read
+
+
+# -- G6 #7 (time-awareness audit, owner 24 Oct 2026): margins only on a trading day from its pre-open ----------------
+def test_g6_a_weekend_read_stores_no_row_and_shows_the_last_trading_days_base():
+    cs.capital(CFG, margins(), None, datetime(2026, 10, 23, 9, 2, tzinfo=IST), persist=True)        # Fri, trading
+    sat = cs.capital(CFG, margins(opening=999999.0), None, datetime(2026, 10, 24, 9, 30, tzinfo=IST), persist=True)
+    assert cs._get("2026-10-24") is None                     # the old code stored a bogus Saturday "first read" here
+    assert sat["base"] == 300000.0 and sat["as_of"].startswith("2026-10-23")
+    assert any("last trading day (2026-10-23)" in n for n in sat["notes"])
+
+
+def test_g6_a_row_stored_on_a_weekend_by_an_older_build_is_never_the_base():
+    cs.capital(CFG, margins(opening=250000.0), None, datetime(2026, 10, 23, 9, 2, tzinfo=IST), persist=True)
+    cs._put_first("2026-10-24", {"day": "2026-10-24", "first_read_at": "2026-10-24T09:00:00+05:30",
+                                 "fetched_at": None, "opening_balance": 999999.0, "collateral": 0.0})
+    sun = cs.capital(CFG, None, "logged out", datetime(2026, 10, 25, 11, 0, tzinfo=IST))
+    assert sun["base"] == 250000.0 and sun["as_of"].startswith("2026-10-23")
+
+
+def test_g6_no_margins_read_is_due_before_the_preopen_or_off_a_trading_day():
+    assert cs.read_due(datetime(2026, 10, 23, 8, 59, tzinfo=IST)) is False      # Fri before the 09:00 pre-open
+    assert cs.read_due(datetime(2026, 10, 23, 9, 0, tzinfo=IST)) is True
+    assert cs.read_due(datetime(2026, 10, 24, 9, 30, tzinfo=IST)) is False      # Saturday
+    assert cs.read_due(datetime(2027, 1, 4, 9, 30, tzinfo=IST)) is False        # UNKNOWN (no 2027 calendar): closed
+    assert cs.seconds_to_preopen(datetime(2026, 10, 23, 8, 0, tzinfo=IST)) == 3600.0
+    assert cs.seconds_to_preopen(datetime(2026, 10, 24, 8, 0, tzinfo=IST)) is None
+
+
+def test_g6_an_unknown_day_has_no_base_fail_closed():
+    cs.capital(CFG, margins(), None, datetime(2026, 12, 31, 9, 2, tzinfo=IST), persist=True)
+    cap = cs.capital(CFG, margins(), None, datetime(2027, 1, 4, 9, 30, tzinfo=IST), persist=True)
+    assert cap["base"] is None and "cannot say" in cap["unavailable"]["base"]

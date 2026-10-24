@@ -37,7 +37,7 @@ function usePaneHistory({identity, range, timeframe, historyStart, enabled}) {
   // T-1510 (live f314c097: the NIFTY pane said "timed out", its read answered 503): a failed read is retried twice with
   // the Charts back-off (5 s, 10 s) before the pane says so, and the pane offers Retry; the last good candles stay drawn.
   const q = useQuery({...liveQueryOptions({key: ['paired-pane-history', symbol, exchange, range, timeframe, historyStart], enabled: Boolean(enabled && symbol),
-    intervalMs: 60_000, queryFn: async ({signal}) => {
+    intervalMs: 60_000, market: true, queryFn: async ({signal}) => {
       const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range})}`, signal, HISTORY_TIMEOUT_MS);
       let candles = cleanHistory(body);
       if (Number.isFinite(historyStart) && candles.length && historyStart < candles[0].time) {

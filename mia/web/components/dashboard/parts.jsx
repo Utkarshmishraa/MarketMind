@@ -9,6 +9,7 @@ import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
 import {NOT_AVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
 import {LAST_SESSION_SOURCE} from '@/lib/last-session';
+import {LAYOUT} from '@/lib/ui-layout.js';
 import {GLOSSARY} from './teaching';
 
 export function InfoNote({id, label, text}) {
@@ -243,7 +244,7 @@ export function HeatKey() {
   </p>;
 }
 
-export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
+export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin = LAYOUT.dashboardHeat.default.colMin}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
@@ -251,6 +252,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
+      style={{'--heat-col-min': `${colMin}px`}}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : <p className="ui-state">{universe.status === 'DEGRADED'

@@ -9,7 +9,7 @@
                      (nice 19, idle I/O class, at most one CPU) mounts every data volume READ-ONLY and copies each SQLite
                      database (online backup API, one step: never blocks the writers under WAL) and the live tape/bar
                      files changed today (append-safe) into the Docker volume <prefix>-safety, keeping the newest 3.
-  -Mode after-close  16:10 (one copy a day, owner 24 Oct): refused on a trading day before 15:45 IST; per volume, the snapshot tool of the
+  -Mode after-close  16:10 (one copy a day, owner 24 Oct): refused on a trading day inside the change freeze, skipped on a day without a session; per volume, the snapshot tool of the
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
@@ -53,6 +53,12 @@ if ($Mode -eq 'safety') {
     if ($freeze.Held -and -not $Force) {
         Write-Host "T-946: after-close copy refused at $($freeze.Clock) IST on trading day $($freeze.Day): it runs after $($freeze.End) IST." -ForegroundColor Yellow
         exit 3
+    }
+    if (-not $freeze.TradingDay -and -not $Force) {
+        # G9: no session today (weekend, holiday): the volumes hold the last session's copy already; a second identical
+        # copy would only push the older day out of keep_days
+        Write-Host "T-946: after-close copy skipped on $($freeze.Day): not a session day ($($freeze.Calendar))." -ForegroundColor Yellow
+        exit 0
     }
 }
 

@@ -218,7 +218,7 @@ async def run_analysis(
 
     # VWAP uses today's session candles only (09:15 IST onward)
     sess = MarketSessionEngine()
-    session_open_utc = sess.session_open_time()
+    session_open_utc = sess.session_open_time(any_day=True)   # F1: the era's open; off-day no candle is after it
     # T-1130: a missing closed bucket of today's session is refilled from Kite history before anything reads the bars
     refill: dict[str, Any] | None = None
     if sess.is_market_open_today() and now >= session_open_utc:

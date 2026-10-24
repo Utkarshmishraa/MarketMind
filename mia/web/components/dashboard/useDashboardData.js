@@ -40,7 +40,7 @@ export function scanStatusError(error) {
 }
 
 export function useScanStatus(getStatus) {
-  const read = useLiveQuery({key: ['server', '/api/tickers/scan/status'], queryFn: getStatus, intervalMs: 10_000});
+  const read = useLiveQuery({key: ['server', '/api/tickers/scan/status'], queryFn: getStatus, intervalMs: 10_000, market: true});
   return {...read, error: read.error ? scanStatusError(new Error(read.error)) : '', at: read.updatedAt, reload: read.refetch};
 }
 
@@ -84,7 +84,7 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
   const previous = useRef(null);
   const retry = useRef({key: '', tries: 0});
   const name = (providerSymbol || '').replace(/^NSE:/, '');
-  const read = useLiveQuery({key: ['dashboard-universe', providerSymbol], enabled: Boolean(providerSymbol), intervalMs: interval,
+  const read = useLiveQuery({key: ['dashboard-universe', providerSymbol], enabled: Boolean(providerSymbol), intervalMs: interval, market: true,
     queryFn: async () => {
     // T-1328: no quote of the index itself here (nothing showed it; it cost one more Kite quote per poll and its failure
     // marked the whole map DEGRADED). The index level is the shell's one /api/market/indices read.

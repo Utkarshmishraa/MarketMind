@@ -77,6 +77,64 @@ def bars_final_at(now: datetime | None = None, *, day_bars: bool = False) -> dat
     return _schedule_module().bars_final_at(now or datetime.now(timezone.utc), _schedule(), day_bars=day_bars)
 
 
+def settled_at(now: datetime | None = None, *, day_bars: bool = False) -> datetime | None:
+    """``bars_final_at`` once it has passed: the instant the quiet spell's bars became final, or None while prices can
+    move, while the close's bars are still settling (``bars_final_at`` is then a future instant) or the calendar
+    cannot say. The one "are the bars final NOW" answer of the server."""
+    now = now or datetime.now(timezone.utc)
+    final = bars_final_at(now, day_bars=day_bars)
+    return final if final is not None and final <= now else None
+
+
+def ist_now(now: datetime | None = None) -> datetime:
+    """``now`` (default: the wall clock) in IST. Containers run on UTC, so a bare ``date.today()`` is the previous IST
+    day between 00:00 and 05:30 IST; every server date that means "the market's day" comes from here."""
+    return (now or datetime.now(timezone.utc)).astimezone(_IST)
+
+
+def ist_today(now: datetime | None = None) -> date:
+    return ist_now(now).date()
+
+
+def quiet_since(now: datetime | None = None) -> datetime | None:
+    """market_schedule.quiet_since on the server's calendar: the F&O close that began the current quiet spell (no price
+    can move between it and ``now``), or None while prices can move / the calendar cannot say."""
+    return _schedule_module().quiet_since(now or datetime.now(timezone.utc), _schedule())
+
+
+def previous_session(day: date, *, inclusive: bool = False) -> date:
+    """market_schedule.previous_session on the server's calendar (weekends, holidays skipped; Muhurat counts)."""
+    return _schedule_module().previous_session(day, schedule=_schedule(), inclusive=inclusive)
+
+
+def count_sessions(start: date, end: date) -> int:
+    """Sessions in [start, end] by market_schedule's session-COUNT rule (``may_be_session``: weekends and verified
+    holidays skipped, Muhurat counted, an unverified weekday counted). Never an "is the market open" answer."""
+    sched, count, day = _schedule(), 0, start
+    while day <= end:
+        count += bool(sched.may_be_session(day))
+        day += timedelta(days=1)
+    return count
+
+
+def session_open_at(day: date, segment: str = "CM_CAS") -> datetime | None:
+    """IST datetime of ``segment``'s continuous open on ``day`` (Muhurat 8 Nov 2026: 14:20); None when no era."""
+    return _schedule_module().session_open_at(day, segment, _schedule())
+
+
+def day_bar_final_at(day: date) -> datetime | None:
+    """When ``day``'s day candle became final: the end of its last trading phase plus the bar settle (the instant
+    ``bars_final_at(..., day_bars=True)`` gives for that day). None when no schedule era covers the day."""
+    mod, sched = _schedule_module(), _schedule()
+    end = sched.day_bar_end(day)
+    return sched.at(day, end) + timedelta(seconds=mod.BAR_SETTLE_SECONDS) if end is not None else None
+
+
+def resolve_time(value: str, day: date) -> dtime | None:
+    """A schedule anchor such as 'FO.close' or 'CM_CAS.open-25m' resolved for ``day``; None when no era."""
+    return _schedule_module().resolve_time(value, day, _schedule())
+
+
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:
     """Return {"isOpen": bool, "session": str, "istTime": iso, "reason": str}."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
@@ -132,11 +190,13 @@ def demo_data_allowed(now: datetime | None = None) -> tuple[bool, str]:
     state = get_market_state(now)
     # 9 Oct 2026 (live): the exchange pre-open (09:00-09:15 IST) is part of the session for this rule, as the
     # Orchestrator's TEST-mode switch already treats it; demo values were served at 09:07 on the demo day.
+    # The pre-open start comes from the schedule (CM pre-open; Muhurat 8 Nov 2026: 14:05); no row: fail closed.
     pre_open = False
     if state["session"] == "pre_market":
         try:
-            t = datetime.fromisoformat(state["istTime"]).time()
-            pre_open = t >= dtime(9, 0)
+            at = datetime.fromisoformat(state["istTime"])
+            window = _schedule().window(at.date(), "CM_CAS", "preopen")
+            pre_open = window is None or at.time().replace(tzinfo=None) >= window[0]
         except (TypeError, ValueError):
             pre_open = True   # unreadable clock: fail closed
     if state["isOpen"] or state["session"] == "unverified" or pre_open:

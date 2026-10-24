@@ -103,7 +103,7 @@ def _build_body(
     if json_mode:
         body["format"] = "json"
     if keep_alive is None:
-        # Bounded, never -1 (owner, 21 Oct): until the window end inside the market window, else the idle value.
+        # Bounded, never -1 (owner, 21 Oct): to the told session end (aiad.core.warm, G9), else the idle value.
         from aiad.core.warm import session_keep_alive
         keep_alive = session_keep_alive()
     body["keep_alive"] = keep_alive

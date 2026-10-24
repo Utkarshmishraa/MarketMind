@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 from datetime import date
-from datetime import date as _date, timedelta as _td
+from datetime import timedelta as _td
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
@@ -245,7 +245,8 @@ def kite_diagnostics() -> dict:
         "X-Kite-Version": "3",
     }
 
-    _today = _date.today()
+    from src.services.market_state_service import ist_today
+    _today = ist_today()   # the IST day (containers run on UTC)
     _hist_from = (_today - _td(days=30)).isoformat()
     _hist_to = (_today - _td(days=1)).isoformat()
     probes = [

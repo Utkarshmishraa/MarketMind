@@ -120,7 +120,7 @@ def _clock(value: Any, day: date, sched: market_schedule.Schedule) -> str | None
 
 
 def _era_times(sched: market_schedule.Schedule, day: date) -> dict:
-    era = sched.era_for(day)
+    era = sched.era_of(day)
     body = market_schedule.era_json(era) if era else {}
     segments = body.get("segments") or {}
     return {"era": body.get("id"), "index_frozen": (segments.get("INDEX") or {}).get("frozen"),

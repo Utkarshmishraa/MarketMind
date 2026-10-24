@@ -65,8 +65,8 @@ export const KITE_HOLDINGS = [
 ];
 
 /** The shell plus every Trades and Holdings read. `onRequest` sees each backend request (to count reads). */
-export async function mockTrades(page: Page, o: {positions?: unknown; trades?: unknown; riskDay?: unknown; holdings?: unknown; onRequest?: (r: Request) => void} = {}) {
-  await mockShell(page, {riskDay: o.riskDay === undefined ? RISK_DAY_T : o.riskDay, onRequest: o.onRequest});
+export async function mockTrades(page: Page, o: {positions?: unknown; trades?: unknown; riskDay?: unknown; holdings?: unknown; session?: Record<string, unknown> | null; onRequest?: (r: Request) => void} = {}) {
+  await mockShell(page, {riskDay: o.riskDay === undefined ? RISK_DAY_T : o.riskDay, session: o.session, onRequest: o.onRequest});
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/tracker/personal/positions*', r => r.fulfill(json(o.positions === undefined ? POSITIONS : o.positions)));
   await page.route('**/api/tracker/personal/trades*', r => r.fulfill(json(o.trades === undefined ? TRADES : o.trades)));

@@ -1,7 +1,33 @@
 // Dashboard fixtures shared by t552 and t1181 (moved out of t552: a spec must not import another spec).
 // SIMULATED payloads only; a catch-all refuses anything unmocked.
-import type {Page} from '@playwright/test';
+import {expect, type Page} from '@playwright/test';
 import {BASE_URL} from './env';
+
+// T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
+// beside the centred heatmap a desktop grid has room for a few side cards; the rest are listed under "More" (one click,
+// never lost). Specs check a moved card as listed there and test its internals where it is drawn: the narrow 2-column
+// window, where the heatmap cannot be centred and the cards keep the old reading order (t1643).
+export const ALL_CARDS_VIEWPORT = {width: 851, height: 900} as const;
+const CARD_TITLES: Record<string, RegExp> = {n50: /NIFTY 50 today/, bank: /NIFTY BANK today/, breadth: /Breadth/,
+  sectors: /Sectors · /, moves: /Biggest moves/, news: /Market news/, heat: /heatmap/, plan: /Levels to watch/};
+async function moreList(page: Page) {
+  const more = page.locator('[data-card="more"] .ui-card-more-list');
+  return (await more.count()) ? more.innerText() : '';
+}
+/** Each card is drawn on the grid or listed under More. */
+export async function expectDrawnOrInMore(page: Page, ids: string[]) {
+  const drawn = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+  const more = await moreList(page);
+  for (const id of ids) expect(drawn.includes(id) || CARD_TITLES[id].test(more), `${id} is drawn or listed under More (${drawn.join(', ')} | ${more})`).toBe(true);
+}
+/** Each card is off the grid and listed under More. */
+export async function expectInMore(page: Page, ids: string[]) {
+  const more = await moreList(page);
+  for (const id of ids) {
+    await expect(page.locator(`.ui-grid > [data-card="${id}"]`), `${id} moved off the grid`).toHaveCount(0);
+    expect(more, `${id} is listed under More`).toMatch(CARD_TITLES[id]);
+  }
+}
 
 export const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
 export const BRIEF_AT = '2026-10-08T09:09:00+05:30';

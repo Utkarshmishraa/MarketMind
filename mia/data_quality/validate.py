@@ -7,18 +7,28 @@ from datetime import datetime, time, timedelta
 from typing import Iterable, Optional, Sequence
 
 QUALITY_STATES = ("VALID", "DELAYED", "INCOMPLETE", "SUSPECT", "UNAVAILABLE")
-SESSION_OPEN = time(9, 15)
 SEGMENT_FOR_KIND = {"STOCK": "CM_CAS", "INDEX": "INDEX"}     # F&O stocks and NSE indices (config/session_schedule.yaml)
 
 
-def session_close(day, kind: str = "STOCK") -> Optional[time]:
-    """Continuous-session close for ``day`` from the single effective-dated schedule (D-003); None when no verified
-    era covers the day (callers must then say UNVERIFIED, never guess 15:30)."""
+def _continuous_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:
+    """[open, close) of the continuous session for ``day`` from the single effective-dated schedule (D-003; G8 #6:
+    the day's own era, so Muhurat's 14:20 open is not ~305 "missing" bars from 09:15). Recorded history is judged by
+    the times of the date's era (``any_day``: the bars prove the session even in a year whose holiday list is not
+    verified); None when no era covers the date (callers must then say UNVERIFIED, never guess 09:15 / 15:30)."""
     import market_schedule
     try:
-        return market_schedule.load().close_time(day, SEGMENT_FOR_KIND.get(kind, "CM_CAS"))
+        return market_schedule.load().window(day, SEGMENT_FOR_KIND.get(kind, "CM_CAS"), any_day=True)
     except Exception:
         return None
+
+
+def session_close(day, kind: str = "STOCK") -> Optional[time]:
+    window = _continuous_window(day, kind)
+    return window[1] if window else None
+
+
+def _minute(t: time) -> int:
+    return t.hour * 60 + t.minute
 
 
 @dataclass(frozen=True)
@@ -54,14 +64,15 @@ def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, ki
         reasons.append("zero daily volume on a stock")
     if interval_minutes < 1440:
         t = ts.time()
-        end = close if close is not None else session_close(ts.date(), kind)
-        if end is None:
+        window = _continuous_window(ts.date(), kind)
+        end = close if close is not None else (window[1] if window else None)
+        if window is None or end is None:
             reasons.append("no verified session schedule for this day")
-        elif t < SESSION_OPEN or t >= end:
-            reasons.append(f"outside the session ({t.strftime('%H:%M')})")
-        minutes = (ts.hour * 60 + ts.minute) - (9 * 60 + 15)
-        if minutes % interval_minutes or ts.second:
-            reasons.append("timestamp not aligned to the interval")
+        else:
+            if t < window[0] or t >= end:
+                reasons.append(f"outside the session ({t.strftime('%H:%M')})")
+            if (_minute(t) - _minute(window[0])) % interval_minutes or ts.second:
+                reasons.append("timestamp not aligned to the interval")
     if prev_close and _finite_positive(prev_close) and abs(c / prev_close - 1) * 100 > max_jump_pct:
         reasons.append(f"close moved {abs(c / prev_close - 1) * 100:.1f}% from the previous close")
     return BarQuality("SUSPECT" if reasons else "VALID", tuple(reasons))
@@ -131,12 +142,12 @@ def series_report(timestamps: Iterable[datetime], *, interval_minutes: int = 1, 
         by_day.setdefault(ts.date(), set()).add(ts.hour * 60 + ts.minute)
     sessions = {}
     for day, minutes in sorted(by_day.items()):
-        end = session_close(day, kind)
-        if end is None:
+        window = _continuous_window(day, kind)
+        if window is None:
             sessions[day.isoformat()] = {"bars": len(minutes), "missing": None, "state": "UNAVAILABLE",
                                          "first_missing": ["no verified session schedule"]}
             continue
-        expected = range(9 * 60 + 15, end.hour * 60 + end.minute, interval_minutes)
+        expected = range(_minute(window[0]), _minute(window[1]), interval_minutes)
         missing = [m for m in expected if m not in minutes]
         sessions[day.isoformat()] = {"bars": len(minutes), "missing": len(missing),
                                      "state": "INCOMPLETE" if missing else "VALID",

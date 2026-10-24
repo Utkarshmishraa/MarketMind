@@ -8,7 +8,7 @@
 # area runs: the service's selected pytest files (+ contract tests; TIMING files one per process afterwards), desk JS
 # node tests, web: the reached vitest files and e2e specs on a production build, and the ops guards.
 # Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
-# in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after 15:45 IST.
+# in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after the change freeze.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
@@ -26,6 +26,8 @@ WORK="$(mktemp -d /dev/shm/hotfix.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
 T0=$(date +%s)
 LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)
 say() { echo "$*" | tee -a "$LOG"; }
+# G9: today's freeze end from the one hold rule (a special session's end included), never a typed time
+freeze_end() { python3 "$REPO/scripts/market_hours_guard.py" --json | python3 -c 'import json,sys; e=json.load(sys.stdin)["end"]; print(f"{e} IST" if e else "the change-freeze end")'; }
 
 "${G[@]}" diff --name-only "$BASE" "$SHA" >"$OUT/changed.txt"
 "${G[@]}" diff "$BASE" "$SHA" >"$WORK/diff.txt"
@@ -37,7 +39,7 @@ pc=$?
 row() { printf '%s\t%s\t%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "${SHA:0:8}" "$SERVICE" "${BASE:0:8}" "$1" "$(( $(date +%s) - T0 ))" "$OUT" \
           >>"$REPO/local-data/deploy-smoke/hotfix/log.tsv"; }
 if [ "$pc" = 3 ]; then
-  say "[hotfix-check] REFUSED: this change waits for 15:45 IST and the full gate:"; sed 's/^REFUSED\t/  - /' "$OUT/plan.txt" | tee -a "$LOG"
+  say "[hotfix-check] REFUSED: this change waits for the freeze end ($(freeze_end)) and the full gate:"; sed 's/^REFUSED\t/  - /' "$OUT/plan.txt" | tee -a "$LOG"
   row REFUSED; exit 3
 elif [ "$pc" != 0 ]; then say "[hotfix-check] planning failed:"; tee -a "$LOG" <"$OUT/plan.txt"; row ERROR; exit 2; fi
 get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
@@ -84,7 +86,7 @@ secs=$(( $(date +%s) - T0 ))
 failed=(); mapfile -t failed <"$FAILED"
 if [ "${#failed[@]}" = 0 ]; then
   say "HOTFIX CHECK PASSED for ${SHA:0:8} ($SERVICE) in ${secs} s — deploying only $SERVICE. Evidence: $OUT"
-  say "REMINDER: this was a reduced gate. After 15:45 IST run the FULL gate on ${SHA:0:8} (scripts/mm.ps1 gate) before it reaches main."
+  say "REMINDER: this was a reduced gate. After the freeze end ($(freeze_end)) run the FULL gate on ${SHA:0:8} (scripts/mm.ps1 gate) before it reaches main."
   row PASSED; exit 0
 fi
 say "HOTFIX CHECK FAILED for ${SHA:0:8} ($SERVICE): ${failed[*]} — nothing deployed. Evidence: $OUT"

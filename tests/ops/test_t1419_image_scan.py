@@ -47,5 +47,5 @@ def test_market_hours_and_a_running_gate_are_skipped():
 def test_installer_registers_a_weekly_sunday_10_00_task_and_has_whatif():
     assert "[CmdletBinding(SupportsShouldProcess)]" in INSTALL
     assert "[string]$At = '10:00', [string]$Day = 'Sunday'" in INSTALL
-    assert "New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At" in INSTALL and "Scan-Images.ps1" in INSTALL
+    assert "New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At (ConvertTo-HostTriggerTime -Clock $At -SameDay)" in INSTALL and "Scan-Images.ps1" in INSTALL
     assert "deploy\docker\Install-ImageScan.ps1" in COMMANDS and "deploy\docker\Scan-Images.ps1" in COMMANDS

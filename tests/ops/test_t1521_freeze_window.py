@@ -43,7 +43,7 @@ def _env(**extra):
 def _repo(tmp_path: Path, conf: str | None = None) -> Path:
     root = tmp_path / "repo"
     for rel in ("scripts/release-gate.sh", "scripts/market_hours_guard.py", "scripts/mm_policy.py",
-                "mia/config/market_calendar.json"):
+                "mia/market_schedule.py", "mia/config/session_schedule.yaml", "mia/config/market_calendar.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
     (root / "deploy").mkdir()
@@ -66,14 +66,17 @@ def test_freeze_window_parser_keeps_the_bash_rules(tmp_path):
 
 @pytest.mark.parametrize("text, window", [
     ("FREEZE_START=13:00\nFREEZE_END=\"14:00\"  # quoted\n", ("13:00", "14:00")),
+    ("FREEZE_START=CM_CAS.open-60m\nFREEZE_END=FO.close+5m\n", ("08:15", "15:45")),   # G9: anchors for the day
     ("FREEZE_START=8:15\nFREEZE_END=15:45\n", policy.FREEZE_FAIL_SAFE),        # not HH:MM
     ("FREEZE_START=15:45\nFREEZE_END=08:15\n", policy.FREEZE_FAIL_SAFE),       # start after end
+    ("FREEZE_START=CM_CAS.opening-60m\nFREEZE_END=FO.close\n", policy.FREEZE_FAIL_SAFE),   # not an anchor
     ("# no window\n", policy.FREEZE_FAIL_SAFE),                                # missing: no default copy anywhere
 ])
 def test_freeze_window_from_ops_conf_or_the_whole_trading_day(tmp_path, text, window):
     f = tmp_path / "ops.conf"
     f.write_text(text, encoding="utf-8")
-    assert policy.freeze_window(policy.load_conf(f)) == window
+    answer = policy.freeze_at(datetime.fromisoformat(NOON), policy.load_conf(f), root=ROOT)
+    assert (answer["start"], answer["end"]) == window
     assert policy.FREEZE_FAIL_SAFE == ("00:00", "23:59")
     assert "FREEZE_START" not in policy.DEFAULTS and "FREEZE_END" not in policy.DEFAULTS   # the stale 08:30 default
 

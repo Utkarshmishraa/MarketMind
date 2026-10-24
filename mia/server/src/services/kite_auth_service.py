@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import threading
 import time as _time
@@ -31,13 +32,83 @@ _ENV_LOCAL = Path(os.environ.get(
 )).expanduser()
 
 # Token validity cache — avoid hammering the Kite API on every status call.
-# TTL of 5 minutes: fresh enough for the UI, cheap enough to not rate-limit.
+# A VALID answer is re-checked after 5 minutes; a REJECTED token is remembered until the credentials change (G1,
+# time-awareness audit 24 Oct 2026: a token Kite rejected never becomes valid again, so re-asking every 5 min was
+# 12 calls/h logged out for nothing).
 _TOKEN_VALIDITY_CACHE: dict = {"valid": None, "at": 0.0}
 _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
 _TOKEN_VALIDITY_TTL = 300  # seconds
 # F7 (committee 5 Oct): True when the LAST live check could not reach Kite (network error, 5xx, 429). That is "not
 # verified", not "expired": a short Kite outage must not tell the user to log in again.
 _VERIFY_STATE: dict = {"unreachable": False}
+
+# G1 failure memory (time-awareness audit, 24 Oct 2026): the first retry after a failed Kite read waits this long and
+# every further failure doubles it up to the cap (OPERATIONS values, not market facts).
+BACKOFF_FIRST_SECONDS = 30.0
+BACKOFF_CAP_SECONDS = 900.0
+_FAILURE_KEYS_MAX = 64
+
+
+class FailureMemory:
+    """THE failure memory of the server's Kite account readers (token check, holdings sync, fill capture, holdings
+    day-close read): no hammering when logged out or when Kite is unreachable.
+
+    ``key`` is the credential fingerprint (``current_fingerprint()``), optionally with a reader suffix.
+    ``rejected(key)``: Kite rejected these credentials (HTTP 403 / TokenException): blocked until the credentials
+    change (a new login is a new key). ``failed(key)``: any other failure: retry after ``first`` seconds, doubling up
+    to ``cap``. ``succeeded(key)`` clears it. ``retry_in(key)``: seconds to wait before the next call (0 = may call
+    now, ``math.inf`` = blocked until the credentials change). ``detail(key)``: what the failing reader stored."""
+
+    def __init__(self, first: float = BACKOFF_FIRST_SECONDS, cap: float = BACKOFF_CAP_SECONDS, clock=None):
+        self.first, self.cap = float(first), float(cap)
+        self.clock = clock or _time.monotonic
+        self._lock = threading.Lock()
+        self._state: dict[str, dict] = {}
+
+    def retry_in(self, key: str) -> float:
+        with self._lock:
+            entry = self._state.get(key)
+            return 0.0 if entry is None else max(0.0, entry["until"] - self.clock())
+
+    def _put(self, key: str, delay: float, detail: object) -> None:
+        if key not in self._state and len(self._state) >= _FAILURE_KEYS_MAX:
+            self._state.pop(next(iter(self._state)))   # old credentials' memory never grows without bound
+        until = math.inf if delay == math.inf else self.clock() + delay
+        self._state[key] = {"delay": delay, "until": until, "detail": detail}
+
+    def failed(self, key: str, detail: object = None) -> float:
+        with self._lock:
+            previous = (self._state.get(key) or {}).get("delay", 0.0)
+            delay = self.first if previous in (0.0, math.inf) else min(self.cap, previous * 2)
+            self._put(key, delay, detail)
+            return delay
+
+    def rejected(self, key: str, detail: object = None) -> None:
+        with self._lock:
+            self._put(key, math.inf, detail)
+
+    def succeeded(self, key: str) -> None:
+        with self._lock:
+            self._state.pop(key, None)
+
+    def detail(self, key: str) -> object:
+        with self._lock:
+            entry = self._state.get(key)
+            return entry["detail"] if entry else None
+
+    def clear(self) -> None:
+        with self._lock:
+            self._state.clear()
+
+
+_VERIFY_FAILURES = FailureMemory()
+
+
+def current_fingerprint() -> str:
+    """Fingerprint (sha256) of the stored API key + access token, '' when either is missing. Never the values."""
+    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
+    access_token = (_read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")).strip()
+    return _credential_fingerprint(api_key, access_token)
 
 
 # ---------------------------------------------------------------------------
@@ -56,8 +127,8 @@ def verify_token() -> bool:
     fingerprint = _credential_fingerprint(api_key, access_token)
     if (
         _TOKEN_VALIDITY_CACHE["valid"] is not None
-        and (now - _TOKEN_VALIDITY_CACHE["at"]) < _TOKEN_VALIDITY_TTL
         and _TOKEN_VALIDITY_CACHE.get("fingerprint") == fingerprint
+        and (_TOKEN_VALIDITY_CACHE["valid"] is False or (now - _TOKEN_VALIDITY_CACHE["at"]) < _TOKEN_VALIDITY_TTL)
     ):
         _VERIFY_STATE["unreachable"] = False
         return bool(_TOKEN_VALIDITY_CACHE["valid"])
@@ -68,6 +139,9 @@ def verify_token() -> bool:
         _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
         return False
 
+    if _VERIFY_FAILURES.retry_in(fingerprint) > 0:   # Kite was unreachable a moment ago: back off, still "unverified"
+        _VERIFY_STATE["unreachable"] = True
+        return False
     try:
         resp = httpx.get(
             _KITE_PROFILE_URL,
@@ -79,13 +153,16 @@ def verify_token() -> bool:
         )
         if resp.status_code >= 500 or resp.status_code == 429:
             _VERIFY_STATE["unreachable"] = True      # Kite itself is failing: not an answer about the token
+            _VERIFY_FAILURES.failed(fingerprint)
             return False
         valid = resp.status_code == 200 and resp.json().get("status") == "success"
     except Exception:
-        # Network failure: don't cache (token might still be valid)
+        # Network failure: not an answer about the token (never cached as invalid), but backed off
         _VERIFY_STATE["unreachable"] = True
+        _VERIFY_FAILURES.failed(fingerprint)
         return False
     _VERIFY_STATE["unreachable"] = False
+    _VERIFY_FAILURES.succeeded(fingerprint)
 
     _TOKEN_VALIDITY_CACHE["valid"] = valid
     _TOKEN_VALIDITY_CACHE["at"] = _time.time()
@@ -98,6 +175,7 @@ def _invalidate_token_cache() -> None:
     _TOKEN_VALIDITY_CACHE["valid"] = None
     _TOKEN_VALIDITY_CACHE["at"] = 0.0
     _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
+    _VERIFY_FAILURES.clear()
 
 
 def get_login_url(api_key: str) -> str:
@@ -107,7 +185,11 @@ def get_login_url(api_key: str) -> str:
 
 def early_login_warning(now=None) -> str:
     """F1 follow-up (committee 5 Oct): Zerodha resets every access token at about 06:00 IST, so a login made between
-    00:00 and 06:00 stops working within hours. Returns the warning text, or '' outside that window."""
+    00:00 and 06:00 stops working within hours. Returns the warning text, or '' outside that window.
+
+    The 06:00 is a broker fact, not a market-session time, so it is not read from market_schedule: Kite Connect v3
+    "User" docs, https://kite.trade/docs/connect/v3/user/ (retrieved 24 Oct 2026): the access token "will expire at
+    6 AM on the next day (regulatory requirement)"."""
     from datetime import datetime, timedelta, timezone
     ist = timezone(timedelta(hours=5, minutes=30))
     stamp = (now or datetime.now(ist)).astimezone(ist)

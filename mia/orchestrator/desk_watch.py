@@ -44,9 +44,7 @@ from typing import Any, Callable, Iterable
 import yaml
 
 from config_cache import load_yaml
-from orchestrator.clock import ist_hhmm
-
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST, ist_hhmm   # the one IST zone (was a second fixed-offset constant here)
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
 CALLS, PUTS, NONE = "CALLS", "PUTS", "NONE"
 SIDE_WORDS = {CALLS: "calls side", PUTS: "puts side", NONE: "no clear side"}
@@ -339,7 +337,9 @@ def insight_checks(side: str, ctx: dict | None, strike: float | None, near_wall_
         out["reason"] = f"Market Insight unavailable ({ctx.get('reason') or 'no answer'})"
         return out
     out["as_of"] = ctx.get("as_of")
-    if ctx.get("stale") or not ctx.get("live"):
+    if ctx.get("market_closed"):   # G7 #14: off-market the last close data is used, labelled (market_context.freshness)
+        out["closed_label"] = ctx.get("closed_label")
+    elif ctx.get("stale") or not ctx.get("live"):
         out["reason"] = (f"Market Insight is {'stale' if ctx.get('stale') else 'not live'} "
                          f"(source {ctx.get('source')}, {ctx.get('age_seconds')} s old): not used")
         return out
@@ -462,7 +462,9 @@ def index_why_none(prev: Any, bars: Iterable[Any] | None, now: datetime, gap_lev
         return {**base, "state": UNAVAILABLE, "reason": f"no closed {symbol} 1-minute bar today yet"}
     hi_trig, lo_trig = float(prev.high), float(prev.low)
     if gap_level == "opening_range":
-        opening = [b for b in closed if b.ts.astimezone(IST).time() < time(9, 45)]
+        from orchestrator.ideas.staged import opening_range_end   # the rule's one opening-range definition
+        end = opening_range_end(today)
+        opening = [b for b in closed if end is not None and b.ts < end]
         if opening and closed[0].open > hi_trig:
             hi_trig = max(b.high for b in opening)
         if opening and closed[0].open < lo_trig:

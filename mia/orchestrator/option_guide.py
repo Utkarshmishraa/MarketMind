@@ -239,7 +239,7 @@ def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], sched
     total, day = 0.0, s.date()
     while day <= e.date():
         if is_trading_day(day, holiday_set):
-            opens, ends = sched.open_time(day, "FO"), sched.index_option_expiry_instant(day)
+            opens, ends = sched.open_time(day, "FO", any_day=True), sched.index_option_expiry_instant(day)
             if opens is None or ends is None:
                 return None
             lo = max(s, datetime.combine(day, opens, IST))

@@ -3,12 +3,19 @@ import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-form
 // the Orchestrator /monitor payload. T-1181: every alert RULE (classify, plan, banner, sound, mute) lives in the Desk's
 // alerts-fx.js, imported through ./fx; this file only adapts its output to the shell banner and stores nothing secret.
 import fx from './fx';
+import deskPoll from '@/lib/desk-logic/desk-poll.js';
+import {sessionPeriod} from '@/lib/poll-cadence';
 
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/orchestrator/alerts/acks';
 export const ACK_PATH = '/api/orchestrator/alerts/ack';
 export const DAY_POLICY_PATH = '/api/orchestrator/desk/day-policy';
 export const ALERTS_POLL_MS = 15000;
+/** The alerts poll period now: PUSH_SAFETY_MS while the event stream is open, else ALERTS_POLL_MS; off-market (the shell's
+ *  session/mode answer, lib/poll-cadence) at least PUSH_SAFETY_MS, a hidden tab included (time-awareness G10 #10: a hidden
+ *  tab polled every 15 s all night while the stream was down). The poll footer's stale mark uses the same period. */
+export const alertsPollMs = (pushOpen = false, session = undefined) =>
+  sessionPeriod(pushOpen ? deskPoll.PUSH_SAFETY_MS : ALERTS_POLL_MS, session, deskPoll.PUSH_SAFETY_MS);
 export const FIRED_KEY = 'mm-alert-fired';   // ids an owner tab (or the desk) already handled, per IST day, same origin
 export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser, per IST day (server acks are read too)
 export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)

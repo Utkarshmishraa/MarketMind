@@ -716,9 +716,11 @@ def compute_levels(candles: list[dict], daily: list[dict], interval: str) -> dic
         out["pdh"], out["pdl"], out["pdc"] = max(c["high"] for c in p), min(c["low"] for c in p), p[-1]["close"]
     minutes = INTERVAL_MINUTES.get(interval, 375)
     if minutes <= 15:
+        from src.services import market_state_service as ms
         today = [c for c in candles if _session(c) == last_session]
-        open_ts = int(datetime.combine(last_session, datetime.min.time(), IST).timestamp()) + (9 * 60 + 15) * 60
-        orb = [c for c in today if open_ts <= c["time"] < open_ts + 15 * 60]
+        opened = ms.session_open_at(last_session, "CM_CAS")   # the day's own open (Muhurat 8 Nov 2026: 14:20)
+        open_ts = int(opened.timestamp()) if opened else None
+        orb = [c for c in today if open_ts is not None and open_ts <= c["time"] < open_ts + 15 * 60]
         if orb:
             out["or_high"], out["or_low"], out["or_session"] = max(c["high"] for c in orb), min(c["low"] for c in orb), last_session.isoformat()
     days = sorted(sessions)
@@ -748,8 +750,10 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
     span = days or RANGE_DAYS.get(range_key or "1D", 1)
     to_dt = datetime.fromtimestamp(before - 1, timezone.utc) if before else now
     from_dt = to_dt - timedelta(days=span)
-    if range_key == "1D" and not before:   # weekends/holidays: the last session, not an empty day
-        from_dt = to_dt - timedelta(days=4)
+    if range_key == "1D" and not before:   # weekends/holidays/pre-open: the last session, not an empty day
+        from src.services import market_state_service as ms
+        since = ms.previous_session(ms.ist_today(to_dt))   # the session before today; today's bars follow it
+        from_dt = datetime.combine(since, datetime.min.time(), IST).astimezone(timezone.utc)
     data = await get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, now=now, **deps)
     candles = data["candles"]
     if range_key == "1D" and not before and candles:

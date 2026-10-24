@@ -210,7 +210,7 @@ def schedule():
 @functools.lru_cache(maxsize=None)
 def index_window(day: date) -> tuple[datetime, datetime] | None:
     """[open, close) of the INDEX segment's continuous session on ``day`` (config/session_schedule.yaml, T-360)."""
-    w = schedule().window(day, "INDEX")
+    w = schedule().window(day, "INDEX", any_day=True)   # F1: recorded bars prove the session
     return (datetime.combine(day, w[0], IST), datetime.combine(day, w[1], IST)) if w else None
 
 
@@ -237,7 +237,8 @@ def rules() -> dict:
     risk = _yaml("risk.yaml")
     # T-873 / T-874: anchors ('INDEX.close') resolved for today's schedule era; the opening no-trade window is removed
     import market_schedule
-    today = date.today()
+    from market_contracts.session_date import ist_today
+    today = ist_today()   # F4: the IST day
     return {"no_trade_min": int(_find(risk, "opening_session_no_trade_minutes") or 0),
             "last_entry": market_schedule.resolve_time(_find(risk, "last_new_entry_time_ist"), today),
             "last_exit": market_schedule.resolve_time(_find(_yaml("early_exit.yaml"), "last_exit_ist"), today),

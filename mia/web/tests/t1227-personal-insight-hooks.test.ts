@@ -1,6 +1,7 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {environmentManager, focusManager, QueryClient, QueryObserver} from '@tanstack/react-query';
 import {datasetKey, datasetQuery, QUERY_KEYS, pollState} from '../hooks/query-core';
+import {publishShellSession} from '../lib/shell-session';
 import {kitePositionsQuery, personalTradesQuery, rangeProblem} from '../hooks/usePersonalTrades';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {personalLanes, personalPositions, personalScreen} from '../components/personal/page-model.js';
@@ -50,13 +51,17 @@ afterEach(() => {
 });
 
 describe('Personal trades hooks', () => {
-  it('positions poll 5 s while the session is open and every read bypasses the 15 s GET cache', async () => {
+  it('positions poll 15 s while the session is open (G10 lead decision: the load as before) and every read reaches the Tracker', async () => {
     answers['/personal/positions'] = [{items: [], sync: {market: 'OPEN'}}];
+    publishShellSession({mode: 'LIVE'});   // in session per the shell's one session/mode answer (time-awareness G10)
+    onTestFinished(() => publishShellSession(null));
     watch(datasetQuery('personalPositions'));
     await vi.advanceTimersByTimeAsync(10);
     expect(calls('/personal/positions?status=all')).toBe(1);
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(calls('/personal/positions?status=all')).toBe(2);   // within 15 s: reached the Tracker, not the cache
+    expect(calls('/personal/positions?status=all')).toBe(1);   // not every 5 s any more
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls('/personal/positions?status=all')).toBe(2);   // at 15 s: reached the Tracker, not the 15 s GET cache
   });
   it('a failed refresh keeps the last rows and reports the Tracker reason', async () => {
     answers['/personal/positions'] = [{items: [{id: 'p1', status: 'CLOSED', quantity: 0}], sync: {market: 'CLOSED'}}, json({detail: 'Tracker busy'}, 503)];

@@ -195,7 +195,7 @@ def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypa
             assert start == date(2026, 10, 12) and count == 1 and trading_only is True
             return [date(2026, 10, 12)]
 
-        def is_trading_day(self, _day):
+        def is_trading_day(self, _day):   # tri-state (G0/G7: batch health shows UNKNOWN as unknown)
             return True
 
     class State:

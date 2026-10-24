@@ -18,18 +18,38 @@ from pathlib import Path
 import httpx
 
 from src.services import broker_config_service
+from src.services import kite_auth_service
+from src.services import market_state_service
 from src.services import mcp_sse_client
 
 # Throttle: don't sync more than once every 60 seconds to prevent every page load
-# from hitting Kite/MCP and causing timeouts.
+# from hitting Kite/MCP and causing timeouts. G1 (time-awareness audit, 24 Oct 2026): off-market (the session's bars
+# are final, market_schedule.bars_final_at) one successful sync serves the whole quiet spell; a failed sync is
+# remembered per credentials (FailureMemory): logged out = no further Kite/MCP call until a new login.
 _SYNC_CACHE: dict = {"result": None, "at": 0.0}
 _SYNC_TTL_SECONDS = 60
+_FAILURES = kite_auth_service.FailureMemory()
+# the portfolio socket's push period: in session (prices move) and off-market (nothing can change)
+PUSH_SESSION_SECONDS = 5.0
+PUSH_QUIET_SECONDS = 60.0
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def push_period(now: datetime | None = None) -> float:
+    """Seconds between /ws/portfolio pushes: PUSH_QUIET_SECONDS once the session's bars are final
+    (market_schedule.bars_final_at, the one quiet-market rule), else PUSH_SESSION_SECONDS (also on a day the calendar
+    cannot verify: fail closed = keep the session cadence, never claim the market is shut)."""
+    return PUSH_QUIET_SECONDS if market_state_service.settled_at(now or _now()) is not None else PUSH_SESSION_SECONDS
 
 
 def _try_kite_api_direct() -> tuple[list | None, str]:
     """
     GET /portfolio/holdings with the stored session (env, then .env.local), read-only.
-    Returns (holdings_list, "kite_api") on success, or (None, "none") on failure.
+    Returns (holdings_list, "kite_api") on success, (None, "rejected") when Kite rejected the session (HTTP 403),
+    or (None, "none") on any other failure.
     """
     # T-1520: through the server's one Kite REST reader (broker_positions._get_json: the shared kite_limiter budget,
     # single flight, read counters). This call used to go straight to Kite with no rate budget at all.
@@ -42,6 +62,8 @@ def _try_kite_api_direct() -> tuple[list | None, str]:
         with httpx.Client(timeout=15) as client:
             data = bp._get_json(client, "/portfolio/holdings", headers)
         return (data if isinstance(data, list) else []), "kite_api"
+    except bp.KiteSessionInvalid:
+        return None, "rejected"
     except Exception:
         return None, "none"
 
@@ -144,7 +166,7 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
     return out
 
 
-def sync_holdings(account_id: str | None = None) -> dict:
+def sync_holdings(account_id: str | None = None, now: datetime | None = None) -> dict:
     """
     Fetch live holdings from the active broker and overwrite holdings_snapshot.json.
 
@@ -152,13 +174,20 @@ def sync_holdings(account_id: str | None = None) -> dict:
       1. Kite REST API (fast, 10s timeout — always tried first when credentials exist)
       2. Kite MCP SSE  (fallback when REST fails or no credentials)
 
-    Results are TTL-cached for 60 s so every page load doesn't trigger a sync.
+    Results are TTL-cached for 60 s so every page load doesn't trigger a sync; off-market one sync per quiet spell
+    (G1). A failure is remembered per credentials and returned (``cached`` True, ``retryInSeconds``) without a new
+    Kite/MCP call until its back-off ends (a rejected session: until the credentials change).
     Returns dict with keys: synced, symbols, broker, account, syncedAt, error.
     """
-    # TTL cache — return last good result if it's fresh enough
-    now = time.time()
-    if _SYNC_CACHE["result"] and (now - _SYNC_CACHE["at"]) < _SYNC_TTL_SECONDS:
-        return _SYNC_CACHE["result"]
+    wall = now or _now()
+    fingerprint = kite_auth_service.current_fingerprint()
+    final = market_state_service.settled_at(wall)
+    cached = _SYNC_CACHE["result"]
+    if cached and _SYNC_CACHE.get("fingerprint", fingerprint) == fingerprint:
+        if (time.time() - _SYNC_CACHE["at"]) < _SYNC_TTL_SECONDS:
+            return cached
+        if final is not None and _SYNC_CACHE.get("final_for") == final:
+            return cached     # off-market: the holdings read after this spell's close stands until the next pre-open
 
     # Resolve target account
     accounts = broker_config_service.list_accounts()
@@ -189,6 +218,11 @@ def sync_holdings(account_id: str | None = None) -> dict:
     broker = acc["broker"]
     raw = None
     source = "none"
+    memory_key = f"{fingerprint}|holdings|{acc.get('id', '')}"
+    wait = _FAILURES.retry_in(memory_key)
+    remembered = _FAILURES.detail(memory_key)
+    if wait > 0 and isinstance(remembered, dict):
+        return {**remembered, "cached": True, "retryInSeconds": None if wait == float("inf") else round(wait)}
 
     # --- Kite REST first (fast, no 30s MCP wait) when credentials available ---
     if broker == "zerodha":
@@ -202,10 +236,11 @@ def sync_holdings(account_id: str | None = None) -> dict:
             source = "mcp"
 
     if raw is None:
-        from src.services.kite_auth_service import _read_env, get_status
+        rejected = source == "rejected" and not mcp_server
+        from src.services.kite_auth_service import get_status
         kite = get_status()
         error_code = None
-        if kite["connected"]:
+        if kite["connected"] or source == "rejected":
             err_msg = (
                 "Kite API call failed — your access token may have expired. "
                 "Go to Settings → Zerodha API Connection and reconnect to refresh the token."
@@ -218,11 +253,13 @@ def sync_holdings(account_id: str | None = None) -> dict:
                 "VS Code has an active Kite session, (2) connect via Kite API in Settings → "
                 "Zerodha API Connection, or (3) use Manual Holdings Import."
             )
-        return {
+        failure = {
             "synced": 0, "symbols": [], "broker": broker, "source": "none",
             "account": acc.get("nickname", ""), "syncedAt": "",
             "error": err_msg, "errorCode": error_code,
         }
+        (_FAILURES.rejected if rejected else _FAILURES.failed)(memory_key, failure)
+        return failure
 
     holdings_list: list = raw if isinstance(raw, list) else raw.get("holdings", raw.get("data", []))
     # Pre-normalized dicts (from live Kite API fallback) skip re-normalization
@@ -270,9 +307,12 @@ def sync_holdings(account_id: str | None = None) -> dict:
         "error": None,
     }
 
-    # Cache the successful result
+    # Cache the successful result (with the quiet spell it was read in: off-market it serves the whole spell)
+    _FAILURES.succeeded(memory_key)
     _SYNC_CACHE["result"] = result
     _SYNC_CACHE["at"] = time.time()
+    _SYNC_CACHE["fingerprint"] = fingerprint
+    _SYNC_CACHE["final_for"] = final
 
     return result
 

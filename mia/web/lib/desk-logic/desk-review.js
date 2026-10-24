@@ -481,7 +481,7 @@
   }
 
   // Paper ideas (GET /ideas, /ideas/top, /ideas/stock-profiles). st = {segment, untracked, shorts, history, ideas, top,
-  // profiles: Map, err}; M = the Desk model (displayName, carryFacts); cal = the NSE calendar of the day policy.
+  // profiles: Map, err}; M = the Desk model (displayName, carryFacts); cal = the served session days (schedule.session_days.days).
   const paperSegment = i => i.segment || (i.kind === 'OPTION' ? 'FNO' : 'STOCK');
   const paperTriggered = i => (i.events || []).some(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
   const paperShortStock = i => i.kind !== 'OPTION' && String(i.side || '').toUpperCase() === 'SELL';
@@ -613,11 +613,11 @@
     fail: m => `Kite replay unavailable: ${m}`,
     failBox: m => `No replay chart: the historical candles come from Kite and Kite is not available (${m}). Log in from MIA Settings → Connect Zerodha, then press Load. Recorded sessions can still be reviewed under Triggered → Replay.`,
   });
-  /** The weekday before `nowMs` (UTC date), the session the Day replay offers first (YYYY-MM-DD). */
-  function replayDefaultDate(nowMs) {
-    const d = new Date(nowMs - 86400000);
-    while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1);
-    return d.toISOString().slice(0, 10);
+  /** The session before today (IST) that the Day replay offers first (YYYY-MM-DD), from the served session days
+   *  (schedule.session_days.days); '' when they cannot say (the trader picks). Time-awareness G10 #3: was the UTC date of
+   *  `now - 24 h` with a weekday skip (before 05:30 IST "yesterday" was two days back; holidays were offered). */
+  function replayDefaultDate(nowMs, days) {
+    return F.servedSession(days, F.todayIst(nowMs), -1).day || '';
   }
   /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from the 09:15 IST open. */
   function replayBars(timeline, pos, minutes) {

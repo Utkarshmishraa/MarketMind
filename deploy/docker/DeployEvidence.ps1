@@ -10,7 +10,7 @@
              (scripts/hotfix-check.sh); log.tsv lists every check, one row each
     good     a commit whose live smoke passed: local-data\deploy-smoke\last-good.txt or good-history.txt (a rollback target)
 
-  In the change freeze (08:15-15:45 IST on a trading day) one service may be restarted only with hotfix evidence for that
+  In the change freeze (08:15-15:45 IST on a regular trading day; MarketHoursHold.ps1) one service may be restarted only with hotfix evidence for that
   SHA and service (scripts/mm.ps1 hotfix) or as a rollback to a good commit; -AllowInSession needs a reason, which the
   deploy record keeps. Root cause (23 Oct, engineering review): fee655e6 was REFUSED by the hotfix lane at 10:56 and went
   live at 11:06 through Run-Docker.ps1 -Service, which in session only printed a yellow notice, with no gate log.
@@ -18,6 +18,7 @@
   The record: local-data\deploy-smoke\deploy-log.tsv, one row per deploy attempt, from every deploy path (mm deploy,
   rollback, hotfix, and Run-Docker.ps1 run directly): time, sha, services, outcome, smoke folder, lane, evidence.
 #>
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # G9: Get-ChangeFreezeHold, today's freeze end in a refusal
 
 function Resolve-MmFullSha {
     # the full commit id of a ref, or '' when it is not a commit of this repository
@@ -236,7 +237,7 @@ function Get-MmInSessionDecision {
         return @{ Allowed = $true; Lane = 'rollback'; Evidence = 'good-history'; Message = '' }
     }
     $why = if ($HotfixEvidence) { "the hotfix evidence $HotfixEvidence did not pass for $($FullSha.Substring(0, 8)) ($($Service[0]))" } else { 'no hotfix evidence' }
-    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($Service[0]) refused ${When}: $why. Use $lane, or wait for 15:45 IST" }
+    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($Service[0]) refused ${When}: $why. Use $lane, or wait for the change-freeze end ($((Get-ChangeFreezeHold).End) IST)" }
 }
 
 function Get-MmDeployEvidence {

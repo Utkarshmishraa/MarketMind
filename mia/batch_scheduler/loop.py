@@ -6,11 +6,11 @@ Every time it uses comes from the `loop:` section of config/batches.yaml (the on
 invalid schedule refuses startup); the night passes are the night jobs' own at_ist times. On any host (the Windows
 laptop and the Linux cloud VM):
 
-- batches: ``python -m batch_scheduler.cli run`` at the batch slots (Mon-Fri IST), at the night slots (every day) and
+- batches: ``python -m batch_scheduler.cli run`` at the batch slots (session days), at the night slots (every day) and
   once ``start_delay_minutes`` after the loop starts. The runner itself decides what is due, catches up missed
   sessions, defers Kite-heavy jobs inside the live window and applies the T-978 night rules (night jobs never start in
   the 08:45-15:45 weekday hold or just before the open; a missed night waits for the next night window); running it
-  only at these times keeps failed jobs from being retried every few minutes. On a weekday a start inside the day hold
+  only at these times keeps failed jobs from being retried every few minutes. On a session day a start inside the day hold
   (day_hold_start_ist until the first batch slot) does NOT catch up at once, because a long catch-up would compete
   with the live session for CPU and Kite limits; the first slot runs it. T-978: a start before the hold (the laptop
   slept through the night) catches up after the delay, so the night jobs can still finish before the hold; evening and
@@ -18,11 +18,18 @@ laptop and the Linux cloud VM):
   the day hold (the runner would only defer the night jobs there);
 - T-930 retries: a job that failed transiently records when it may run again (``next_attempt_at``, 15 min then
   60 min after the failure); the loop starts one batch pass when that time has passed, so the "will try again at"
-  time on the Operations page is real. Not on a trading day between retry_hold_start_ist and the first slot;
-- ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (Mon-Fri IST);
+  time on the Operations page is real. Not on a session day between retry_hold_start_ist and the first slot;
+- G8 (audit item 4): a job waiting for a Kite login (LOGIN_NEEDED, inside its window) runs again at once when the
+  login file changes (its modification time only; the file is never read), not only at the next fixed slot;
+- ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (session days);
   slots missed while the container was down run once on start;
-- recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on Mon-Fri, restarted after a
-  crash at most ``max_starts`` times a day, never started after its stop time.
+- recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on verified trading days only
+  (G8 #20: never on a holiday or an UNKNOWN day), the window from the day's era (start CM_CAS.open-25m, stop the F&O
+  close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time.
+
+Day rules (G8 #20, market_schedule only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
+served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
+verified weekday holiday is not one, so its catch-up is not held all day.
 
 Every action is a child process, so a failing job cannot take the loop down. ``due_actions`` is pure (fixed clock in
 tests). The loop writes a heartbeat file for the container health check. It never places, modifies or cancels orders.
@@ -45,23 +52,28 @@ from batch_scheduler.jobs import load_loop_schedule
 IST = ZoneInfo("Asia/Kolkata")
 # T-1162: config/batches.yaml `loop:` is the only schedule (ConfigError here = the container refuses to start).
 SCHEDULE = load_loop_schedule()
-BATCH_SLOTS = SCHEDULE.batch_slots                # Mon-Fri
 NIGHT_SLOTS = SCHEDULE.night_slots                # every day: the night jobs' at_ist (T-978)
-DAY_HOLD_START = SCHEDULE.day_hold_start          # T-978: weekday hold until the first batch slot
 BATCH_START_DELAY_MINUTES = SCHEDULE.start_delay_minutes
-BAN_SLOTS = SCHEDULE.ban_slots                    # Mon-Fri
-RECORDER_START = SCHEDULE.recorder_start
-RECORDER_STOP = SCHEDULE.recorder_stop
-RETRY_HOLD_START = SCHEDULE.retry_hold_start      # T-930
+BAN_SLOTS = SCHEDULE.ban_slots                    # session days
 RECORDER_MAX_STARTS = SCHEDULE.recorder_max_starts
 HEARTBEAT = Path(os.getenv("SCHEDULER_HEARTBEAT", "/tmp/scheduler-heartbeat"))
 ORCHESTRATOR_URL = os.getenv("SCHEDULER_ORCHESTRATOR_URL", "http://decisions:8001")
+# G8 item 4: the Kite login file shared with market-data (compose SERVER_KITE_ENV_FILE). Only its modification time is
+# read (os.stat); the content is a secret and is never opened here.
+LOGIN_FILE = os.getenv("SERVER_KITE_ENV_FILE", "").strip()
 
 BATCH = ("batch", [sys.executable, "-m", "batch_scheduler.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
-RECORDER = ("recorder", [sys.executable, "-m", "replay_lab.tools.live_session_recorder", "--stop",
-                         RECORDER_STOP.strftime("%H:%M"), "--url", ORCHESTRATOR_URL])
+
+
+def recorder_command(day: date) -> list[str] | None:
+    """The recorder for ``day``, stopping at that day's resolved stop (the F&O close of its era); None without one."""
+    window = SCHEDULE.on(day).recorder
+    if window is None:
+        return None
+    return [sys.executable, "-m", "replay_lab.tools.live_session_recorder", "--date", day.isoformat(),
+            "--stop", window[1].strftime("%H:%M"), "--url", ORCHESTRATOR_URL]
 
 
 @dataclass
@@ -73,12 +85,39 @@ class LoopState:
     recorder_starts: dict[date, int] = field(default_factory=dict)
     recorder_running: bool = False
     retries_done: set[str] = field(default_factory=set)     # T-930: next_attempt_at values a pass was started for
+    login_stamp: int | None = None                          # G8: the login file's mtime when last seen
 
 
-def _weekday(day: date) -> bool:
-    """Mon-Fri, or a served special session on an otherwise closed day (T-1613: Muhurat Sun 8 Nov 2026 gets the day
-    hold, the after-close batch slots, the ban list and the recorder like a weekday session)."""
-    return day.weekday() < 5 or market_schedule.load().special_session(day) is not None
+def session_day(day: date) -> bool:
+    """The loop's holds, batch slots and ban list (G8 #20): ``may_be_session`` - a trading day, a served special session
+    (T-1613: Muhurat Sun 8 Nov 2026) or an UNKNOWN weekday (holds stay on). A verified holiday or weekend: False."""
+    return market_schedule.load().may_be_session(day)
+
+
+def recording_day(day: date) -> bool:
+    """The recorder (G8 #20): only a verified trading day (a holiday or UNKNOWN day records no fake session log)."""
+    return market_schedule.load().is_trading_day(day) is True
+
+
+def login_stamp(path: str = LOGIN_FILE) -> int | None:
+    """The login file's modification time (ns), or None when unset / missing. Never reads the file."""
+    try:
+        return os.stat(path).st_mtime_ns if path else None
+    except OSError:
+        return None
+
+
+def login_waiting(state_file: Path, now: datetime) -> bool:
+    """G8 item 4: True while some (job, session) failed on a dead Kite login and its window is still open
+    (``retry_until`` in the future), read-only. Unreadable state = False (the slots still run)."""
+    try:
+        data = json.loads(Path(state_file).read_text(encoding="utf-8"))
+        return any(rec.get("failure_class") == "LOGIN_NEEDED" and rec.get("status") in ("FAILED", "TIMEOUT")
+                   and rec.get("retry_until") and datetime.fromisoformat(rec["retry_until"]) > now
+                   for sessions in (data.get("jobs") or {}).values() for rec in (sessions or {}).values()
+                   if isinstance(rec, dict))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def earliest_retry(state_file: Path) -> datetime | None:
@@ -96,22 +135,29 @@ def earliest_retry(state_file: Path) -> datetime | None:
 
 
 def day_held(now: datetime) -> bool:
-    """T-978: weekday 08:45 until the first after-close slot: no on-start catch-up and no missed night slot."""
+    """T-978: on a session day from the day-hold start (CM_CAS.open-30m: 08:45, Muhurat 13:50) until the first
+    after-close slot: no on-start catch-up and no missed night slot."""
     local = now.astimezone(IST)
-    return _weekday(local.date()) and DAY_HOLD_START <= local.time() < BATCH_SLOTS[0]
+    times = SCHEDULE.on(local.date())
+    return (session_day(local.date()) and bool(times.batch_slots)
+            and times.day_hold_start <= local.time() < times.batch_slots[0])
 
 
-def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None) -> list[str]:
+def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None,
+                login: tuple[int | None, bool] = (None, False)) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry_at`` is the
-    earliest back-off retry recorded by the runner (T-930)."""
+    earliest back-off retry recorded by the runner (T-930). ``login`` = (login file stamp, a job waits for a login):
+    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
+    times = SCHEDULE.on(today)
+    open_day = session_day(today)
     actions: list[str] = []
     if state.started_at is None:
         state.started_at = now
         # Slots before the start are covered by the on-start run.
-        state.batch_slots_done.update((today, slot) for slot in BATCH_SLOTS + NIGHT_SLOTS if slot <= clock)
-    batch_slots = [slot for slot in BATCH_SLOTS if _weekday(today) and slot <= clock
+        state.batch_slots_done.update((today, slot) for slot in times.batch_slots + NIGHT_SLOTS if slot <= clock)
+    batch_slots = [slot for slot in times.batch_slots if open_day and slot <= clock
                    and (today, slot) not in state.batch_slots_done]
     night_slots = [slot for slot in NIGHT_SLOTS if slot <= clock and (today, slot) not in state.batch_slots_done]
     if night_slots and day_held(now):
@@ -122,22 +168,30 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
     batch_slots += night_slots
     on_start = (not state.batch_on_start_done and not day_held(now)
                 and (now - state.started_at).total_seconds() >= BATCH_START_DELAY_MINUTES * 60)
-    held = _weekday(today) and RETRY_HOLD_START <= clock < BATCH_SLOTS[0]
+    first = times.batch_slots[0] if times.batch_slots else None
+    held = open_day and (first is None or times.retry_hold_start <= clock < first)
     retry = (retry_at is not None and retry_at <= now and not held
              and retry_at.isoformat() not in state.retries_done)
     if retry:
         state.retries_done.add(retry_at.isoformat())
-    if batch_slots or on_start or retry:
+    stamp, waiting = login
+    relogin = False
+    if stamp is not None and stamp != state.login_stamp:
+        relogin = state.login_stamp is not None and waiting and not day_held(now)
+        state.login_stamp = stamp
+    if batch_slots or on_start or retry or relogin:
         actions.append("batch")
         state.batch_on_start_done = True
         state.batch_slots_done.update((today, slot) for slot in batch_slots)
-    if _weekday(today):
+    if open_day:
         passed = [slot for slot in BAN_SLOTS if slot <= clock and (today, slot) not in state.ban_slots_done]
         if passed:                               # one run covers every slot missed so far today
             actions.append("ban_list")
             state.ban_slots_done.update((today, slot) for slot in passed)
+    if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
-        if RECORDER_START <= clock < RECORDER_STOP and not state.recorder_running and starts < RECORDER_MAX_STARTS:
+        start, stop = times.recorder
+        if start <= clock < stop and not state.recorder_running and starts < RECORDER_MAX_STARTS:
             actions.append("recorder")
             state.recorder_starts[today], state.recorder_running = starts + 1, True
     return actions
@@ -148,7 +202,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, RECORDER))
+    commands = dict((BATCH, BAN))
     running: dict[str, subprocess.Popen] = {}
     try:
         from batch_scheduler.jobs import load_settings
@@ -194,13 +248,18 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
             del running[name]
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window
+    now = datetime.now(IST)
     retry_at = earliest_retry(state_file) if state_file else None
-    for name in due_actions(datetime.now(IST), state, retry_at):
+    login = (login_stamp(), login_waiting(state_file, now) if state_file else False)
+    for name in due_actions(now, state, retry_at, login):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running")
             continue
+        command = recorder_command(now.date()) if name == "recorder" else commands[name]
+        if command is None:
+            continue
         _emit("scheduler_action_started", action=name)
-        running[name] = subprocess.Popen(commands[name])
+        running[name] = subprocess.Popen(command)
     HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
 
 

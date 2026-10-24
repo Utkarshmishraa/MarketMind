@@ -2872,11 +2872,11 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: FREEZE_START
-  default: 08:15
+  default: CM_CAS.open-60m
   label: Change freeze starts
-  meaning: No changes or restarts from this time on a trading day (IST).
-  unit: IST HH:MM
-  range: 08:00-09:15
+  meaning: 'No changes or restarts from this time on a trading day (IST). G9 (24 Oct 2026): a schedule anchor resolved for each day by mia/market_schedule.py resolve_time through the one hold rule (scripts/mm_policy.py day_window): 60 min before the cash open, 08:15 on a regular day, 13:20 on Muhurat Sun 8 Nov 2026.'
+  unit: schedule anchor (SEGMENT.open|close-Nm) or IST HH:MM
+  range: CM_CAS.open-120m to CM_CAS.open
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -2889,11 +2889,11 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: FREEZE_END
-  default: '15:45'
+  default: FO.close+5m
   label: Change freeze ends
-  meaning: Changes may resume after this time on a trading day (IST).
-  unit: IST HH:MM
-  range: 15:30-16:30
+  meaning: 'Changes may resume after this time on a trading day (IST). G9 (24 Oct 2026): a schedule anchor resolved for each day (5 min after the F&O close, 15:45 on a regular day); a special session is held to its whole span (Muhurat Sun 8 Nov 2026: 15:50).'
+  unit: schedule anchor (SEGMENT.open|close+Nm) or IST HH:MM
+  range: FO.close to FO.close+60m
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -3005,19 +3005,19 @@ settings:
     file: mia/config/batches.yaml
     path: loop
   default:
-    batch_slots_ist: ['16:00', '16:20', '16:45', '20:00']
-    day_hold_start_ist: '08:45'
-    retry_hold_start_ist: '08:15'
+    batch_slots_ist: [CM_NONCAS.close+30m, CM_NONCAS.close+50m, CM_NONCAS.close+75m, '20:00']
+    day_hold_start_ist: CM_CAS.open-30m
+    retry_hold_start_ist: CM_CAS.open-60m
     start_delay_minutes: 5
     ban_list_slots_ist: ['07:30', '07:50', '08:05', '08:20', '08:40', '08:55', '17:30', '19:00', '21:30']
     recorder:
-      start_ist: '08:50'
-      stop_ist: '15:35'
+      start_ist: CM_CAS.open-25m
+      stop_ist: FO.close
       max_starts: 5
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on weekdays (IST). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. The F&O ban list is downloaded at its slots. The live-session recorder runs inside its window and is restarted after a crash at most max_starts times a day.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days 16:00, 16:20, 16:45; hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day.
   unit: IST times
-  range: HH:MM (invalid values stop the container from starting)
+  range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -3037,7 +3037,6 @@ settings:
     recovery_sessions: 20
     retry_delay_seconds: 60
     state_retention_days: 120
-    live_window_start_ist: '09:15'
     live_window_end_ist: FO.close
     retry_backoff_minutes:
     - 15
@@ -3047,7 +3046,7 @@ settings:
     dependency_wait_minutes: 10
     dependency_retry_minutes: 15
   label: Heavy Kite batch jobs wait for the close
-  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 weekday Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
+  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while prices can move (from the pre-open to the F&O close of a trading day, and all day on a day the calendar cannot verify), so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open on any day that is or may be a session, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
   unit: IST time window
   range: market hours
   risk_class: OPERATIONS
@@ -3451,6 +3450,27 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+  - name: backtest_tail
+    module: replay_lab.backtest.cli
+    depends_on:
+    - market-data
+    args:
+    - fetch
+    - --tail
+    - --session
+    - '{session}'
+    - --finish-by
+    - '17:00'
+    schedule:
+      after_close_minutes: 35
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: minute_history
     depends_on:
     - market-data
@@ -3509,27 +3529,6 @@ settings:
     timeout_seconds: 3600
     max_retries: 1
     kite_heavy: true
-    require_output: true
-  - name: backtest_tail
-    module: replay_lab.backtest.cli
-    depends_on:
-    - market-data
-    args:
-    - fetch
-    - --tail
-    - --session
-    - '{session}'
-    - --finish-by
-    - '17:00'
-    schedule:
-      after_close_minutes: 35
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600
-    max_retries: 0
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
     require_output: true
   - name: traded_contracts
     module: replay_lab.tools.fetch_traded_contracts
@@ -4332,12 +4331,12 @@ settings:
     file: mia/config/backtest.yaml
     path: fetch.blackout_ist
   default:
-    start: 08:45
-    end: '15:45'
+    start: CM_CAS.open-30m
+    end: FO.close+5m
   label: History download blackout
-  meaning: No history downloads between these IST times on weekdays.
+  meaning: No history downloads between these times (08:45-15:45 IST on a regular day; schedule anchors, so a special session such as Muhurat gets its own window) on any day that is or may be a session; a holiday has none.
   unit: block
-  range: IST HH:MM
+  range: IST HH:MM or a schedule anchor
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -6589,6 +6588,10 @@ code_constants:
      meaning: "max entry age default; mirrors settings registry rules.max_entry_age"}
   - {file: mia/orchestrator/ideas/staged.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE option tick used to round staged option levels (the instrument master refines it)"}
+  - {file: mia/orchestrator/ideas/staged.py, name: OPENING_RANGE_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "staged gap-level opening range: CM_CAS open + 30 min (09:45 on a regular session; was a time(9, 45) literal)"}
+  - {file: mia/orchestrator/ideas/staged.py, name: SESSION_HIGH_SKIP_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "staged plan_idea session premium high ignores the first 5 minutes after the CM_CAS open (was a time(9, 20) literal)"}
   - {file: mia/orchestrator/ideas/vix_context.py, name: KITE_TOKEN, class: MARKET_FACT, value: 264969, status: UNVALIDATED,
      meaning: "Kite instrument token of INDIA VIX"}
   - {file: mia/orchestrator/ideas/vix_context.py, name: MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
@@ -6708,6 +6711,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/capital_snapshot.py, class: OPERATIONS, names: ["_LAST_SESSION_ROWS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
@@ -6832,7 +6837,7 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: mia/signal_engine/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/signal_engine/collector.py, class: OPERATIONS, names: ["BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "ORDER_UPDATES_KEPT", "WATCH_LEASE_S"],
+  - {file: mia/signal_engine/collector.py, class: OPERATIONS, names: ["BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "ORDER_UPDATES_KEPT", "STREAM_LEAD_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

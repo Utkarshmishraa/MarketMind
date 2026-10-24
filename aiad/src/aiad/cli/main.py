@@ -651,10 +651,13 @@ def init() -> None:
 @app.command()
 def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (after the close)"),
          model: str = typer.Option(None, help="model tag; default: the one AIAD would pick"),
+         until: str = typer.Option(None, "--until", help="end HH:MM IST of today's session window (the host "
+                                                          "watchdog passes it; without it: the end already told today, "
+                                                          "else the idle keep-alive)"),
          endpoint: str = DEFAULT_ENDPOINT) -> None:
-    """Load the local model for the whole market session (08:55 timer) or unload it (16:00 timer)."""
+    """Load the local model to the end of today's session window (the host watchdog) or unload it."""
     from aiad.core.warm import warm as warm_model
-    result = warm_model(endpoint, unload=unload, model=model)
+    result = warm_model(endpoint, unload=unload, model=model, until=until)
     adm = result.get("admission")
     shown = {k: v for k, v in result.items() if k != "admission"}
     if adm:   # T-221: the planner's verdict for the warmed model, readable in the timer's journal

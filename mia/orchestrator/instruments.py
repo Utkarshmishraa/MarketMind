@@ -5,11 +5,12 @@ import logging
 import math
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, time as dtime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
 from orchestrator import clock as clk
+from orchestrator.clock import IST
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -199,10 +200,18 @@ def get_registry() -> InstrumentRegistry:
 # Insight data service at /api/instruments/{symbol}. config/instruments.yaml values are compared against them
 # (config drift) but never used to size a position. Facts are loaded at start-up and again each trading day;
 # a copy whose Kite list predates KITE_FACTS_READY is "early" and is replaced once that time has passed.
+#
+# G6 #11 (time-awareness audit, owner 24 Oct 2026): freshness is keyed by the SESSION day, not the calendar day. The
+# facts must come from a Kite list fetched after the ready time of the latest trading day that has reached it
+# (today's once a trading day passes KITE_FACTS_READY, else the previous session's, market_schedule). So Friday's
+# list stays fresh all weekend, on a holiday and from midnight to 08:35 of the next session (contracts cannot change
+# while nothing trades); the nearest expiry is still checked. An UNKNOWN day (no verified calendar) fails closed.
 
 _log = logging.getLogger(__name__)
-IST = timezone(timedelta(hours=5, minutes=30))
-KITE_FACTS_READY = dtime(8, 35)   # same boundary as insight_data.kite.INSTRUMENTS_READY (Kite's daily dump)
+# Kite fact, not a session time: Kite Connect generates the instrument dump "once everyday"
+# (https://kite.trade/docs/connect/v3/market-quotes/#instrument-list, retrieved 2026-10-24); the ready time itself is
+# UNVALIDATED (observed ~08:30 IST), the same boundary as insight_data.kite.INSTRUMENTS_READY.
+KITE_FACTS_READY = dtime(8, 35)
 
 FactsFetch = Callable[[str], Awaitable[Mapping[str, Any]]]
 
@@ -316,8 +325,17 @@ class ContractFactsStore:
         self.retry_seconds = retry_seconds
 
     @staticmethod
-    def _boundary(now_ist: datetime) -> datetime:
-        return now_ist.replace(hour=KITE_FACTS_READY.hour, minute=KITE_FACTS_READY.minute, second=0, microsecond=0)
+    def _boundary(now_ist: datetime) -> datetime | None:
+        """KITE_FACTS_READY of the latest trading day that has reached it at ``now_ist`` (session-day key): today's on
+        a trading day from KITE_FACTS_READY, else the previous session's. None when today is UNKNOWN (fail closed)."""
+        import market_schedule
+        today = now_ist.date()
+        answer = market_schedule.load().is_trading_day(today)
+        if answer is None:
+            return None
+        if not (answer and now_ist.time().replace(tzinfo=None) >= KITE_FACTS_READY):
+            today = market_schedule.previous_session(today)
+        return datetime.combine(today, KITE_FACTS_READY, IST)
 
     def put(self, facts: ContractFacts) -> None:
         self._facts[facts.symbol] = facts
@@ -325,18 +343,22 @@ class ContractFactsStore:
 
     def fresh(self, symbol: str, *, now: datetime | None = None) -> tuple[ContractFacts | None, str | None]:
         """(facts, None) when usable now, else (None, reason). Reasons: CONTRACT_FACTS_MISSING,
-        CONTRACT_FACTS_STALE (previous day or nearest expiry passed), CONTRACT_FACTS_EARLY (pre-08:35 list
-        still in use after 08:35)."""
+        CONTRACT_FACTS_DAY_UNKNOWN (the calendar cannot say whether today trades: fail closed), CONTRACT_FACTS_STALE
+        (nearest expiry passed, or the list predates the previous session's ready time), CONTRACT_FACTS_EARLY (on a
+        trading day after its ready time, a list fetched earlier that day still in use)."""
         facts = self._facts.get(symbol.upper())
         if facts is None:
             return None, "CONTRACT_FACTS_MISSING"
         now_ist = _aware(now or clk.now()).astimezone(IST)
         as_of = facts.as_of.astimezone(IST)
-        if as_of.date() != now_ist.date() or date.fromisoformat(facts.nearest_expiry) < now_ist.date():
-            return None, "CONTRACT_FACTS_STALE"
         boundary = self._boundary(now_ist)
-        if now_ist >= boundary and as_of < boundary:
-            return None, "CONTRACT_FACTS_EARLY"
+        if boundary is None:
+            return None, "CONTRACT_FACTS_DAY_UNKNOWN"
+        if date.fromisoformat(facts.nearest_expiry) < now_ist.date():
+            return None, "CONTRACT_FACTS_STALE"
+        if as_of < boundary:
+            early = boundary.date() == now_ist.date() and as_of.date() == now_ist.date()
+            return None, "CONTRACT_FACTS_EARLY" if early else "CONTRACT_FACTS_STALE"
         return facts, None
 
     def lot_size(self, symbol: str, *, now: datetime | None = None) -> tuple[int | None, str | None]:
@@ -350,17 +372,22 @@ class ContractFactsStore:
 
     def due(self, symbols: Iterable[str], *, now: datetime | None = None) -> list[str]:
         """Symbols needing a (re)load: not fresh, and not attempted within retry_seconds — except that an
-        attempt made before today's 08:35 boundary never delays the post-08:35 replacement."""
+        attempt made before the current ready boundary never delays its replacement. G6 #11: retries every
+        retry_seconds only on a trading day after its ready time; otherwise (weekend, holiday, UNKNOWN, a trading
+        day before KITE_FACTS_READY) a failed load is tried once per boundary: no newer Kite list can exist before the
+        next ready time, so a weekend reload after a token lapse no longer polls Insight every two minutes."""
         now = _aware(now or clk.now())
-        boundary = self._boundary(now.astimezone(IST))
+        now_ist = now.astimezone(IST)
+        boundary = self._boundary(now_ist)
+        trading = boundary is not None and boundary.date() == now_ist.date()
         out = []
         for symbol in symbols:
             symbol = symbol.upper()
             if self.fresh(symbol, now=now)[0] is not None:
                 continue
             last = self._attempted.get(symbol)
-            if (last is None or (now - last).total_seconds() >= self.retry_seconds
-                    or (now >= boundary and last < boundary)):
+            if (last is None or (boundary is not None and last < boundary)
+                    or (trading and (now - last).total_seconds() >= self.retry_seconds)):
                 out.append(symbol)
         return out
 

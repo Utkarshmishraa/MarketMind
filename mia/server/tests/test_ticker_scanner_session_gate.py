@@ -55,24 +55,28 @@ def test_pending_special_session_is_not_a_trading_day(tmp_path, monkeypatch):
 
 
 def test_gate_startup_session_and_one_post_close_run():
+    """The holiday startup scan runs when no scan on final bars exists; the post-close scan waits for the day bar to
+    settle (CM post-close 15:50-16:00 plus the bar settle), then runs once per quiet spell."""
     run, mark = tis._scanner_should_run(ist(2026, 10, 20, 11), True, None)
-    assert run is True                                          # startup run even on a holiday
-    assert tis._scanner_should_run(ist(2026, 10, 20, 11, 2), False, None)[0] is False
+    assert run is True                                          # startup run on a holiday: no scan stored yet
+    assert tis._scanner_should_run(ist(2026, 10, 20, 11, 2), False, mark)[0] is False
     assert tis._scanner_should_run(ist(2026, 10, 6, 10), False, None)[0] is True
     assert tis._scanner_should_run(ist(2026, 10, 6, 15, 32), False, None) == (True, None)   # CAS era: still in session
-    run, mark = tis._scanner_should_run(ist(2026, 10, 6, 15, 42), False, None)            # after the 15:40 F&O close
-    assert run is True and mark == date(2026, 10, 6)
-    assert tis._scanner_should_run(ist(2026, 10, 6, 15, 50), False, mark)[0] is False
+    assert tis._scanner_should_run(ist(2026, 10, 6, 15, 42), False, None)[0] is False      # day bar not final yet
+    run, mark = tis._scanner_should_run(ist(2026, 10, 6, 16, 6), False, None)              # day bar settled
+    assert run is True and mark == ist(2026, 10, 6, 16, 5)
+    assert tis._scanner_should_run(ist(2026, 10, 6, 16, 50), False, mark)[0] is False
     assert tis._scanner_should_run(ist(2026, 10, 7, 8, 0), False, mark)[0] is False
-    run, mark = tis._scanner_should_run(ist(2026, 7, 28, 15, 32), False, None)            # pre-CAS era: close 15:30
-    assert run is True and mark == date(2026, 7, 28)
-    assert tis._scanner_should_run(ist(2026, 7, 28, 15, 40), False, mark)[0] is False
+    run, mark = tis._scanner_should_run(ist(2026, 7, 28, 16, 6), False, None)              # pre-CAS era
+    assert run is True
+    assert tis._scanner_should_run(ist(2026, 7, 28, 16, 40), False, mark)[0] is False
 
 
 def test_loop_with_fake_clock(monkeypatch):
     clock = {"t": ist(2026, 10, 20, 11)}                        # holiday
     runs, sleeps = [], []
     monkeypatch.setattr(tis, "_scanner_now", lambda: clock["t"])
+    monkeypatch.setattr(tis, "_last_scan_finished", lambda: None)   # no scan stored yet
     monkeypatch.setattr(tis, "run_ticker_scan", lambda **k: runs.append(clock["t"]) or {"completed": True})
 
     class Stop(Exception):

@@ -294,7 +294,6 @@ domains:
           - {path: mia/signal_engine/collector.py, reason: *T904, ticket: T-904}
           - {path: mia/signal_engine/service.py, reason: *T904, ticket: T-904}
           - {path: mia/trade_tracker/personal_trades.py, reason: *T904, ticket: T-904}
-          - {path: scripts/mm_policy.py, reason: *T904, ticket: T-904}
           - {path: mia/web/components/market-insight/model.js, reason: *T904, ticket: T-904}
           - {path: mia/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: mia/web/components/session/model.js, reason: *T904, ticket: T-904}
@@ -460,7 +459,6 @@ domains:
 
 import_boundaries:   # (importing file, imported service package) pairs allowed today; shrink-only (T-1250)
   exceptions:
-    - {path: mia/batch_scheduler/jobs.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/batch_scheduler/loop.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/batch_scheduler/store_move.py, imports: orchestrator, reason: "the one-time copy finds the paper ledger's OLD place by the side-store naming rule (orchestrator.side_stores.side_path) instead of a copy of it", ticket: T-1640}
     - {path: mia/data_quality/reconcile_day.py, imports: signal_engine, reason: *JS, ticket: T-1250}

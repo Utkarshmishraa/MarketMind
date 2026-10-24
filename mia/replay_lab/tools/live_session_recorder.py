@@ -1,11 +1,13 @@
 """Live-session recorder (T-001) — polls the Orchestrator inbox during a trading session and logs
 event delivery timing and lag to replay_lab/data/live_sessions/<date>/session_log.jsonl.
 
-Run before 09:15 IST and leave running until after 15:30 IST.
+The jobs container starts it on verified trading days only (batch_scheduler.loop); it also refuses by itself to
+record a day market_schedule does not call a trading day (a holiday or an UNKNOWN day has no session to log, G8 #20).
+By default it stops at the day's F&O close (STOP_SPEC, resolved in the day's era: 15:40 now, Muhurat too).
 
     python -m replay_lab.tools.live_session_recorder            # auto-detects today's date
     python -m replay_lab.tools.live_session_recorder --date 2026-10-05
-    python -m replay_lab.tools.live_session_recorder --date 2026-10-05 --stop 15:35
+    python -m replay_lab.tools.live_session_recorder --date 2026-10-05 --stop 15:40
 
 After the session completes, archive the day's 1-minute bars:
 
@@ -18,13 +20,17 @@ import asyncio
 import json
 import os
 import sys
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time
 from pathlib import Path
 
 import httpx
 
+import market_schedule
+from market_schedule import IST
+
 ROOT = Path(__file__).resolve().parents[1]
-IST = timezone(timedelta(hours=5, minutes=30))
+STOP_SPEC = "FO.close"   # G8 #20: the last trading phase of the day (was a fixed 15:35, before the 15:40 F&O close)
+EXIT_NOT_A_SESSION = 0   # nothing to record is not a failure (the loop must not restart it)
 
 
 def _now_ist() -> datetime:
@@ -183,19 +189,37 @@ def _count_by(events: list[dict], key: str) -> dict[str, int]:
     return dict(sorted(counts.items(), key=lambda x: -x[1]))
 
 
-if __name__ == "__main__":
+def plan(session_date: date, stop: str | None) -> tuple[time | None, str | None]:
+    """(stop time, None) to record ``session_date``, or (None, why not). Only a verified trading day is recorded; the
+    default stop is STOP_SPEC in that day's era."""
+    if market_schedule.load().is_trading_day(session_date) is not True:
+        state = market_schedule.load().day_state(session_date)
+        return None, f"{session_date.isoformat()} is not a verified trading day ({state}): nothing to record"
+    stop_time = market_schedule.resolve_time(stop or STOP_SPEC, session_date)
+    if stop_time is None:
+        return None, f"no session schedule row for {session_date.isoformat()}"
+    return stop_time, None
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", default=None, help="Session date YYYY-MM-DD (default: today IST)")
-    parser.add_argument("--stop", default="15:35", help="Stop polling at this time IST (HH:MM)")
+    parser.add_argument("--stop", default=None, help=f"Stop polling at this time IST (HH:MM or anchor; default {STOP_SPEC})")
     parser.add_argument("--url", default="http://127.0.0.1:8001", help="Orchestrator base URL")
     parser.add_argument("--interval", type=int, default=60, help="Poll interval in seconds")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     session_date = date.fromisoformat(args.date) if args.date else _now_ist().date()
-    stop_time = time.fromisoformat(args.stop)
-
+    stop_time, why = plan(session_date, args.stop)
+    if stop_time is None:
+        print(f"[T-001] {why}; no session log written.", flush=True)
+        return EXIT_NOT_A_SESSION
     try:
         asyncio.run(run(session_date, args.url, stop_time, args.interval))
     except KeyboardInterrupt:
         print("\n[T-001] Interrupted by user.", flush=True)
-        sys.exit(0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

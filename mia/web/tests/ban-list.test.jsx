@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import BanListPanel from '../components/BanListPanel.jsx';
 import { loadFnoBanList } from '../lib/api-client.js';
 import { buildBanPayload, defaultBanDate, loadedMessage, parseBanListText } from '../lib/ban-list.js';
+import { configContext } from './support/config-context.js';
 
 // T-216: manual F&O ban-list load. NSE fixture shape measured 5 Oct 2026 (header names the NEXT trading day).
 const NSE_TEXT = 'Securities in Ban For Trade Date 06-OCT-2026:\n1,AMBUJACEM\n2,BANDHANBNK\n3,SAIL\n';
@@ -49,11 +50,17 @@ describe('ban list payload', () => {
     expect(buildBanPayload({ text: 'S AIL!', date: '2026-10-06', noBans: false }).error).toContain('Not a valid symbol');
   });
 
-  it('defaults to the next trading day (weekends skipped, evening rolls over, IST)', () => {
-    expect(defaultBanDate(new Date('2026-10-06T03:00:00Z'))).toBe('2026-10-06');   // Tue 08:30 IST
-    expect(defaultBanDate(new Date('2026-10-05T12:00:00Z'))).toBe('2026-10-06');   // Mon 17:30 IST
-    expect(defaultBanDate(new Date('2026-10-09T12:00:00Z'))).toBe('2026-10-12');   // Fri evening -> Mon
-    expect(defaultBanDate(new Date('2026-10-10T05:00:00Z'))).toBe('2026-10-12');   // Saturday
+  it('defaults to the next trading day from the served exchange days (weekends, holidays, special sessions; IST)', () => {
+    const { schedule } = configContext();   // the Orchestrator's config/context answer over MIA's real files
+    expect(defaultBanDate(new Date('2026-10-06T03:00:00Z'), schedule)).toBe('2026-10-06');   // Tue 08:30 IST
+    expect(defaultBanDate(new Date('2026-10-05T12:00:00Z'), schedule)).toBe('2026-10-06');   // Mon 17:30 IST
+    expect(defaultBanDate(new Date('2026-10-09T12:00:00Z'), schedule)).toBe('2026-10-12');   // Fri evening -> Mon
+    expect(defaultBanDate(new Date('2026-10-10T05:00:00Z'), schedule)).toBe('2026-10-12');   // Saturday
+    // time-awareness G10 #3 (old code: weekday skip only): Mon 19 Oct evening -> Wed 21 Oct (Tue 20 Oct NSE holiday);
+    // Fri 6 Nov evening -> the Muhurat session Sun 8 Nov (NSE/CMTR/76941)
+    expect(defaultBanDate(new Date('2026-10-19T12:00:00Z'), schedule)).toBe('2026-10-21');
+    expect(defaultBanDate(new Date('2026-11-06T12:00:00Z'), schedule)).toBe('2026-11-08');
+    expect(defaultBanDate(new Date('2026-10-06T03:00:00Z'), null)).toBe('');   // calendar unread: the trader picks
   });
 
   it('words the result like the server answered', () => {

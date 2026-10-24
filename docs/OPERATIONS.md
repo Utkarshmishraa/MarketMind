@@ -650,7 +650,7 @@ Environment (defaults in brackets): `ALERT_SNOOZE_MINUTES` [5,15] allowed snooze
 how far back `GET /alerts/acks` reads.
 `GET /api/orchestrator/session/mode` returns `PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY | UNKNOWN` from the exchange
 calendar (`config/market_calendar.json` through `MarketSessionEngine`), never from the browser clock; UNKNOWN when the
-calendar is not verified for today. `SESSION_PRE_OPEN_FROM` [08:00 IST] is when PRE_OPEN starts on a trading day. The
+calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`mia/market_schedule.py`: 09:00-09:15 on a regular day). The
 dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `docs/designs/T-283-hooks.md`.
 
 ## Early-exit warnings before the stop (T-331, R-096)

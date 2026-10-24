@@ -5,9 +5,12 @@
 // Trade Tracker, Orchestrator and Server through this origin; nothing here places, modifies or cancels an order.
 //
 // Cadence (unchanged from the usePoll version, live 8 Oct 2026 "UI shows my trades late"):
-// - positions every 5 s while the session or a position is open, else 15 s (personalPollMs; the positions dataset);
+// - positions every 15 s (in session too, T-1767 G10 lead decision; 5 s only while the phase is unknown and a position is
+//   open; personalPollMs; the positions dataset);
 // - live prices every 1 s while a position is open (LIVE_PRICES_MS; the prices dataset);
 // - Kite positions every 15 s, risk-day every 60 s;
+// - off-market (the shell's session/mode answer, lib/poll-cadence) every read above at most every 15 min (time-awareness
+//   G10 #1: 1 s prices + 5 s positions all night with a carried position were ~4,300 requests an hour per browser);
 // - closed trades every 30 s only while the exchange session is open (PERSONAL_TRADES_SESSION_POLL_MS);
 // - analytics only on the Performance view.
 // Every poll pauses while the tab is hidden and re-reads when it is visible again. A failed refresh keeps the last
@@ -18,6 +21,8 @@ import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {getPersonalAnalytics, getPersonalTrades, importTradebook, setPersonalStop, syncPersonal} from '@/lib/personal-trades';
 import {PERSONAL_TRADES_SESSION_POLL_MS} from '@/lib/personal-poll';
+import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
+import {useShellSession} from '@/lib/shell-session';
 import {hasOpenPosition} from '@/components/personal/live-prices';
 import {datasetKey, datasetQuery, pollState, QUERY_KEYS} from './query-core';
 
@@ -29,7 +34,8 @@ const PERSONAL_POLL = {refetchIntervalInBackground: false, refetchOnWindowFocus:
 // T-796: Kite's own Positions view (read-only), to show its figures beside MIA's legs and reconcile the day total
 export const loadKitePositions = () => getJson(`${serverBaseUrl()}/broker/kite/positions`, {maxAgeMs: 12_000});
 export function kitePositionsQuery() {
-  return {queryKey: QUERY_KEYS.kitePositions, queryFn: loadKitePositions, ...PERSONAL_POLL, refetchInterval: 15_000};
+  return {queryKey: QUERY_KEYS.kitePositions, queryFn: loadKitePositions, ...PERSONAL_POLL,
+    refetchInterval: () => sessionPeriod(15_000)};
 }
 // 8 Oct: each open position's price from the Kite stream tick (or the REST snapshot labelled delayed), with the time this
 // tab received it (the age counts from the price's own tick time; receivedAt only orders a late answer)
@@ -56,7 +62,7 @@ export function usePersonalTrades({plan, range, period}: {plan: {analytics: bool
   const live = pollState<Body>(useQuery(datasetQuery<Body>('personalPrices', {enabled: hasOpenPosition(positions.data), select: withReceivedAt}) as any) as any);
   const riskDay = pollState<Body>(useQuery(datasetQuery<Body>('riskDay', {enabled: plan.riskDay}) as any) as any);
   const kitePositions = pollState<Body>(useQuery(kitePositionsQuery()));
-  const sessionOpen = positions.data?.sync?.market === 'OPEN';
+  const sessionOpen = marketPhase(useShellSession()) === 'session';   // the shell's one session/mode answer
   const tradesQ = useQuery(personalTradesQuery(range, sessionOpen));
   const problem = rangeProblem(range);
   const trades = {...pollState(tradesQ), error: problem || (tradesQ.error ? (tradesQ.error as Error).message || 'unavailable' : '')};

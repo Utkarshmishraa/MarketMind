@@ -6,13 +6,14 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import yaml
 
 from config_cache import load_yaml
 from fastapi import APIRouter
 
+from orchestrator import clock as clk
 from orchestrator import premarket_plan as pp
 from orchestrator.session import IST
 
@@ -36,7 +37,6 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from orchestrator.alert_budget import ALERTS_CONFIG
     from orchestrator.ideas import risk_gate
     from orchestrator.risk_budget_router import current_budget as _budget
-    from orchestrator.session import MarketSessionEngine
     from orchestrator.session_outcomes_router import _costs
 
     mctx = market_context or mc_mod.shared()   # T-966: the one process-wide cache the NIFTY card and watch panel read too
@@ -89,7 +89,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return {"snapshot": snap, "captured_at": await asyncio.to_thread(market_status.captured_at, repo, "regime", "NIFTY")}
 
     async def ban():
-        today = datetime.now(IST).date()
+        today = clk.now(IST).date()
         # user 9 Oct 2026: today's list missing -> the previous trading day's list, labelled (ideas/ban_gate.py)
         from orchestrator.ideas import ban_gate
         status = await asyncio.to_thread(ban_gate.status, ban_list, today)
@@ -98,12 +98,13 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return {"symbols": sorted(status["symbols"]), "label": status.get("label")}
 
     async def outcomes():
-        engine, day = MarketSessionEngine(), datetime.now(IST).date() - timedelta(days=1)
-        for _ in range(10):   # the previous TRADING day (weekend / holiday aware); never today
-            if engine.is_market_open_today(day):
-                break
-            day -= timedelta(days=1)
-        today = datetime.now(IST).date()
+        import market_schedule
+        now = clk.now(IST)
+        # G7 #25: "today" for the evening recap is the last completed session (Friday all weekend: quiet_since), and the
+        # previous session is the one schedule walk (market_schedule.previous_session; a served Muhurat counts)
+        quiet = market_schedule.quiet_since(now)
+        today = quiet.astimezone(IST).date() if quiet is not None else now.date()
+        day = market_schedule.previous_session(now.date())
         costs = _costs()
         body, today_body = await asyncio.gather(session_report(day, costs), session_report(today, costs))
         return {"body": body, "date": day, "today_body": today_body, "today_date": today}
@@ -139,7 +140,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}
 
     async def index_plans():   # T-1448: the day's NIFTY plan by its event id (never the paged inbox feed)
-        return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, datetime.now(IST).date())
+        return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, clk.now(IST).date())
 
     service = pp.PremarketPlanService({"contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,

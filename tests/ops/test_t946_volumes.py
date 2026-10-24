@@ -389,15 +389,16 @@ def test_installer_schedules_both_copies_without_elevation():
     code = _code("Install-VolumeCopies.ps1")
     assert "-Mode $($t.Mode)" in code and "'MarketMind safety copy'" in code and "'MarketMind after-close copy'" in code
     assert "-RepetitionInterval (New-TimeSpan -Minutes ([int]$settings.Safety.interval_minutes))" in code
-    assert "$settings.AfterClose.times_ist | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }" in code
+    assert "$settings.AfterClose.times_ist | ForEach-Object { New-ScheduledTaskTrigger -Daily -At (ConvertTo-HostTriggerTime -Clock $_) }" in code
     assert "MultipleInstances IgnoreNew" in code
     assert "RunLevel Highest" not in code and "-User SYSTEM" not in code
 
 
 def test_the_hold_rule_keeps_its_default_window_for_the_old_callers():
     code = _code("MarketHoursHold.ps1")
-    assert "[string]$Start = '08:45', [string]$End = '15:45'" in code
-    assert "$clock -ge [TimeSpan]$Start -and $clock -lt [TimeSpan]$End" in code
+    # G9: 08:45-15:45 on a regular day as schedule anchors, decided by the one hold rule (market_hours_guard.py --json)
+    assert "[string]$Start = 'CM_CAS.open-30m'" in code and "[string]$End = 'FO.close+5m'" in code
+    assert "Invoke-MmHoldRule -Now $Now -CalendarFile $CalendarFile -Start $Start -End $End" in code
 
 
 def test_docs_name_the_commands_and_where_data_lives():

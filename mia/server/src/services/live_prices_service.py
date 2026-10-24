@@ -19,6 +19,8 @@ from typing import Any
 
 import httpx
 
+from src.services import kite_auth_service, market_state_service
+
 _log = logging.getLogger(__name__)
 
 _ORCHESTRATOR_BASE = (
@@ -32,6 +34,68 @@ _ORCHESTRATOR_BASE = (
 _CANDLE_DIR = Path(__file__).resolve().parents[2] / "data" / "zerodha"
 _HOLDINGS_SNAPSHOT = _CANDLE_DIR / "holdings_snapshot.json"
 
+# G1 (time-awareness audit #23, 24 Oct 2026). Off-market the portfolio socket used to re-parse every holding's 5-year
+# candle file on every tick and showed the offline store's last close (often the day before). Now:
+# * the last close of a candle file is memoised by the file's (mtime, size): parsed again only when the file changes;
+# * once the day's bars are final (market_schedule.bars_final_at(day_bars=True)) ONE Kite quote read per quiet spell
+#   gives the session's own close ("DAY_CLOSE", labelled with its time); it is memoised by that bars_final_at value
+#   (one per quiet spell), and a failed read is remembered per credentials (FailureMemory), never repeated each tick.
+_CANDLE_CLOSE_MEMO: dict[str, tuple[tuple[int, int], tuple[float, str | None]]] = {}
+_DAY_CLOSE: dict = {"final": None, "quotes": {}}
+_DAY_CLOSE_FAILURES = kite_auth_service.FailureMemory()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _candle_close(symbol: str) -> tuple[float, str | None] | None:
+    """(close, date) of the last offline day candle of ``symbol``; the file is parsed only when it changed."""
+    from src.services.offline_data_store import candle_path, load_candles
+    path = candle_path(symbol)
+    try:
+        st = path.stat()
+    except OSError:
+        _CANDLE_CLOSE_MEMO.pop(symbol, None)
+        return None
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _CANDLE_CLOSE_MEMO.get(symbol)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    candles = load_candles(symbol)
+    close = candles[-1].get("close") if candles else None
+    value = (float(close), str(candles[-1].get("date") or "")[:10] or None) if close else None
+    _CANDLE_CLOSE_MEMO[symbol] = (stamp, value)
+    return value
+
+
+def _day_close_quotes(instruments: list[str], final: datetime) -> tuple[dict[str, Any], list[str]]:
+    """The session's own close for ``instruments``: one quote read per quiet spell (``final`` = bars_final_at with
+    day bars), memoised; only instruments not read yet in this spell are asked, and a failed read waits for its
+    back-off (a rejected Kite session: the next login)."""
+    if _DAY_CLOSE["final"] != final:
+        _DAY_CLOSE.update(final=final, quotes={}, asked=set())
+    asked: set = _DAY_CLOSE.setdefault("asked", set())
+    missing = [i for i in instruments if i not in asked]
+    errors: list[str] = []
+    key = kite_auth_service.current_fingerprint() + "|dayclose"
+    if missing:
+        if not kite_auth_service.verify_token():   # logged out (remembered until the next login): no read that Kite would refuse
+            errors.append("day_close_read_needs_kite_login")
+        elif _DAY_CLOSE_FAILURES.retry_in(key) > 0:
+            errors.append("day_close_read_backing_off")
+        else:
+            quotes, quote_errors = _orchestrator_quote(missing, session_end=final)
+            errors.extend(quote_errors)
+            _DAY_CLOSE["quotes"].update(quotes)
+            asked.update(quotes)
+            if any(e.startswith("orchestrator_quote_") for e in quote_errors):   # the read itself failed
+                _DAY_CLOSE_FAILURES.failed(key)
+            else:            # Kite answered: a quote without this session's close stays unanswered for the spell
+                asked.update(missing)
+                _DAY_CLOSE_FAILURES.succeeded(key)
+    return {i: q for i, q in _DAY_CLOSE["quotes"].items() if i in instruments}, errors
+
 
 def _load_snapshot() -> list[dict]:
     if not _HOLDINGS_SNAPSHOT.exists():
@@ -43,10 +107,13 @@ def _load_snapshot() -> list[dict]:
         return []
 
 
-def _orchestrator_quote(instruments: list[str]) -> tuple[dict[str, Any], list[str]]:
+def _orchestrator_quote(instruments: list[str], session_end: datetime | None = None) -> tuple[dict[str, Any], list[str]]:
     """
     Fetch normalized Kite quotes through the Orchestrator gateway.
     Returns {instrument_key: quote_dict} for fresh quotes and safe error codes.
+    ``session_end`` (the day-close read, G1: bars_final_at, IST): off-market every quote is older than the freshness
+    limit (STALE), so a STALE quote whose own exchange time falls on that session's day is the session's close and is
+    accepted, carrying its time as ``as_of``; anything older stays an error.
     """
     results: dict[str, Any] = {}
     errors: list[str] = []
@@ -86,7 +153,7 @@ def _orchestrator_quote(instruments: list[str]) -> tuple[dict[str, Any], list[st
             if not isinstance(instrument, str):
                 errors.append("orchestrator_quote_missing_instrument")
                 continue
-            if quote.get("status") != "VALID":
+            if quote.get("status") != "VALID" and not _same_session(quote, session_end):
                 quote_status = str(quote.get("status") or "invalid").lower()
                 errors.append(
                     f"quote_{quote_status}_for_{quote.get('symbol', 'unknown')}"
@@ -103,8 +170,20 @@ def _orchestrator_quote(instruments: list[str]) -> tuple[dict[str, Any], list[st
                 "volume": quote.get("volume"),
                 "net_change": quote.get("net_change"),
                 "change": quote.get("change"),
+                "as_of": quote.get("timestamp"),
             }
     return results, errors
+
+
+def _same_session(quote: dict, session_end: datetime | None) -> bool:
+    if session_end is None or quote.get("status") != "STALE":
+        return False
+    try:
+        stamp = datetime.fromisoformat(str(quote.get("timestamp")))
+    except ValueError:
+        return False
+    return (stamp.tzinfo is not None and stamp <= session_end
+            and stamp.astimezone(session_end.tzinfo).date() == session_end.date())
 
 
 def _normalize_symbol(raw: str) -> str:
@@ -212,14 +291,13 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
         instruments.extend(cands)
     instruments = list(dict.fromkeys(instruments))
 
-    from src.services import market_state_service
-
     data_mode = market_state_service.resolve_data_mode()
 
     errors: list[str] = []
     quotes: dict[str, Any] = {}
     source = "none"
 
+    day_close = False
     if data_mode["mode"] == "live":
         quotes, quote_errors = _orchestrator_quote(instruments)
         errors.extend(quote_errors)
@@ -228,6 +306,11 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
         else:
             errors.append("orchestrator_returned_no_fresh_quotes")
     else:
+        final = market_state_service.settled_at(_now(), day_bars=True)
+        if data_mode["mode"] == "historical" and final is not None:
+            quotes, close_errors = _day_close_quotes(instruments, final)
+            errors.extend(close_errors)
+            day_close = bool(quotes)   # source stays "historical" (set below); each row says DAY_CLOSE
         # Market closed, or Kite not configured — skip live REST/MCP calls
         # entirely (avoids burning API credits on calls we know won't return
         # fresher data) and serve from the offline candle store / snapshot
@@ -240,20 +323,16 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
     # real (if not live) price instead of falling all the way back to the
     # (potentially much older) snapshot LTP.
     offline_close: dict[str, float] = {}
+    offline_date: dict[str, str | None] = {}
     if data_mode["mode"] != "live":
-        try:
-            from src.services.offline_data_store import (
-                load_candles as _load_offline_candles,
-            )
-
-            for sym in symbol_candidates:
-                candles = _load_offline_candles(sym)
-                if candles:
-                    close = candles[-1].get("close")
-                    if close:
-                        offline_close[sym] = float(close)
-        except Exception:
-            pass
+        for sym in symbol_candidates:
+            try:
+                found = _candle_close(sym)
+            except Exception as exc:   # an unreadable store entry is that symbol's gap, reported, never silent
+                errors.append(f"offline_close_unreadable_for_{sym}_{type(exc).__name__}")
+                continue
+            if found:
+                offline_close[sym], offline_date[sym] = found
 
     prices: list[dict] = []
     for sym, candidates in symbol_candidates.items():
@@ -270,6 +349,7 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
         ohlc = q.get("ohlc", {})
         last_price = float(q.get("last_price", 0) or 0)
         has_live = last_price > 0 and data_mode["mode"] == "live"
+        has_close = last_price > 0 and day_close
         snap_ltp = snapshot_ltp.get(sym, 0.0)
         hist_ltp = offline_close.get(sym, 0.0)
         ltp_diff_pct = (
@@ -278,12 +358,20 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
             else 0.0
         )
         exchange = chosen_key.split(":")[0] if ":" in chosen_key else "NSE"
-        if not has_live:
+        if not has_live and not has_close:
             errors.append(f"no_live_quote_for_{sym}")
-        # Resolution order when live is unavailable: offline last-close (real
-        # historical data) -> snapshot LTP (older cached value) -> 0.
-        displayed_ltp = last_price if has_live else (hist_ltp or snap_ltp)
-        is_historical = (not has_live) and bool(hist_ltp)
+        # Resolution order when live is unavailable: the session's own close (day-close read) -> offline last-close
+        # (real historical data) -> snapshot LTP (older cached value) -> 0.
+        displayed_ltp = last_price if (has_live or has_close) else (hist_ltp or snap_ltp)
+        is_historical = (not has_live) and (has_close or bool(hist_ltp))
+        if has_live:
+            basis, as_of = "LIVE", q.get("as_of")
+        elif has_close:
+            basis, as_of = "DAY_CLOSE", q.get("as_of")
+        elif hist_ltp:
+            basis, as_of = "CANDLE_CLOSE", offline_date.get(sym)
+        else:
+            basis, as_of = ("SNAPSHOT", None) if snap_ltp else ("NONE", None)
         prices.append(
             {
                 "symbol": sym,
@@ -299,6 +387,9 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
                 "ohlcFresh": has_live,
                 "isSnapshot": not has_live,
                 "isHistorical": is_historical,
+                # G1: which price this is and when it was made (labelled last good data, never shown as live)
+                "priceBasis": basis,
+                "priceAsOf": as_of,
                 "netChange": float(q.get("net_change", 0) or 0),
                 "changePercent": float(q.get("change", 0) or 0),
             }

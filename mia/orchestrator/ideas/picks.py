@@ -798,6 +798,18 @@ def _live_from(row: dict) -> dict:
     return {k: row.get(k) for k in ("ltp", "change_pct", "rel_volume", "tags", "tick_age_s", "instrument_token")}
 
 
+def _quiet_hit(evaluated: datetime | None, now: datetime) -> bool:
+    """G6 #4 (time-awareness audit, owner 24 Oct 2026): while the market is quiet (market_schedule.quiet_since) a board
+    evaluated after the close on the same IST day stays the answer: no price, scan or tick can change until the next
+    pre-open, so no /scanner or /indicators read is made (old: up to 15 /indicators calls every 15 s from 15:15 to
+    midnight, ~3,600 engine reads an hour). A new IST day evaluates once (the board's session changes)."""
+    if evaluated is None:
+        return False
+    import market_schedule
+    since = market_schedule.quiet_since(now)
+    return since is not None and evaluated >= since and evaluated.astimezone(IST).date() == now.astimezone(IST).date()
+
+
 class PicksService:
     def __init__(self, live, ideas_service=None, *, picks_path: Path | None = None, risk_path: Path | None = None,
                  ideas_path: Path | None = None, engine_url: str | None = None,
@@ -814,6 +826,8 @@ class PicksService:
         self.cached_at: float = 0.0
         self.projected: dict | None = None   # T-948: a read's evaluation (saved nowhere), cached like the worker's
         self.projected_at: float = 0.0
+        self.cached_now: datetime | None = None      # G6 #4: clock time the cached / projected board was evaluated
+        self.projected_now: datetime | None = None
         self.ready = False
         self.backtest_lookup = None   # tests inject; default = replay_lab.backtest.lookup.backtest_for
 
@@ -927,8 +941,10 @@ class PicksService:
             cfg = load_config(*self.paths)
         except PicksConfigError as exc:
             return self._disabled(exc)
-        for body, at in ((self.cached, self.cached_at), (self.projected, self.projected_at)):
-            if body and loop.time() - at < cfg["evaluate_seconds"]:
+        now = self.clock()
+        for body, at, evaluated in ((self.cached, self.cached_at, self.cached_now),
+                                    (self.projected, self.projected_at, self.projected_now)):
+            if body and (loop.time() - at < cfg["evaluate_seconds"] or _quiet_hit(evaluated, now)):
                 return body
         return await self.evaluate(force=True, persist=False)
 
@@ -943,10 +959,11 @@ class PicksService:
                 cfg = load_config(*self.paths)
             except PicksConfigError as exc:
                 return self._disabled(exc)
-            if not force and self.cached and loop.time() - self.cached_at < cfg["evaluate_seconds"]:
+            now = self.clock()
+            if not force and self.cached and (loop.time() - self.cached_at < cfg["evaluate_seconds"]
+                                              or _quiet_hit(self.cached_now, now)):
                 return self.cached
             self._timeout = cfg["engine_timeout"]
-            now = self.clock()
             local = now.astimezone(IST)
             session = local.date().isoformat()
             if persist:
@@ -1027,9 +1044,9 @@ class PicksService:
                 await asyncio.to_thread(self._link_ideas, state)   # read-only links; saved by the worker's pass
             view = build_view(state, cfg, now=now, session_open=session_open, engine=engine, notes=notes)
             if persist:
-                self.cached, self.cached_at = view, loop.time()
+                self.cached, self.cached_at, self.cached_now = view, loop.time(), now
             else:
-                self.projected, self.projected_at = view, loop.time()
+                self.projected, self.projected_at, self.projected_now = view, loop.time(), now
             return view
 
     async def _lookups(self, cfg: dict, state: dict, sources: dict, symbols: set, live: dict, *, refresh: bool = False) -> None:

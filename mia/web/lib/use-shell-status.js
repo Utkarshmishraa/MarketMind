@@ -15,7 +15,8 @@ import {getJson} from './get-json';
 import {useMiaRefresh} from './mia-refresh';
 import {quoteStaleLimit} from './ui-core/age.js';
 import {useQuery} from '@tanstack/react-query';
-import {QUERY_KEYS, SHELL_MACHINE_PATH, useDataset} from '@/hooks/query-core';
+import {QUERY_KEYS, SHELL_MACHINE_PATH, periodOf, useDataset} from '@/hooks/query-core';
+import {sessionPeriod} from './poll-cadence';
 import {fetchConfigContext} from './config-context';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {shellHealthOf} from './shell-health';
@@ -23,16 +24,10 @@ import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
 // T-1399 (T-1394 section 2.1): the shell owns the ONE /api/market/indices poll of the app (the Market & status panel
-// reads it on every page; pages read the same cache entry): 15 s while the market is in its session or pre-open, 60 s
-// outside (the cadence the Dashboard used). Unknown session (first load, server unreachable) polls at the fast rate.
+// reads it on every page; pages read the same cache entry): 15 s in session or pre-open, off-market the one cadence
+// rule's slow period (lib/poll-cadence; was its own session list and 60 s). Unknown session polls at the fast rate.
 export const INDICES_SESSION_MS = SHELL_POLL_MS;
-export const INDICES_CLOSED_MS = 60_000;
-const SESSION_PARTS = new Set(['PRE_MARKET', 'OPENING', 'ACTIVE', 'LATE_SESSION', 'CLOSING', 'CLOSING_AUCTION']);
-export const shellIndicesPollMs = (session) => {
-  if (!session || typeof session.mode !== 'string') return INDICES_SESSION_MS;
-  if (session.trading_day === false || session.mode === 'HOLIDAY') return INDICES_CLOSED_MS;
-  return SESSION_PARTS.has(String(session.session || '')) ? INDICES_SESSION_MS : INDICES_CLOSED_MS;
-};
+export const shellIndicesPollMs = (session) => sessionPeriod(INDICES_SESSION_MS, session || null);
 
 /** Only the four booleans the strip needs; the rest of the body (key hint etc.) is dropped. null when unreadable. */
 export function kiteBooleans(body) {
@@ -104,7 +99,9 @@ export function useShellStatus() {
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
   // when the strip last heard from the server (an answer or a failure): the clock turns amber when polls stop
   const sessionAt = Math.max(sessionQ.dataUpdatedAt || 0, sessionQ.errorUpdatedAt || 0);
-  return {session, sessionAt: sessionAt || null, kite: known(kiteQ, kiteBooleans),
+  // the status read's period now (the header clock turns amber after 3 missed polls: off-market they are a minute apart)
+  const pollMs = Number(periodOf('sessionMode', undefined)) || SHELL_POLL_MS;
+  return {session, sessionAt: sessionAt || null, pollMs, kite: known(kiteQ, kiteBooleans),
     // the WS line keeps its last answer through a failed read; the readiness checks too (they change slowly)
     stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,

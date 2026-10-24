@@ -44,7 +44,7 @@ def test_ban_list_slots_fetch_on_trading_days_and_skip_closed_days(monkeypatch):
     ban = pytest.importorskip("market_events.ban_retry")
     monkeypatch.delenv("MARKET_EVENTS_BAN_PUSH_URL", raising=False)
     config = {"sources": {"nse_fo_ban": {"evening_cutoff_ist": "16:00"}}}
-    trading = lambda d: mm_policy.is_trading_day(d, CONF)  # noqa: E731
+    trading = mm_policy.session_reader(CONF).may_be_session   # G9: the one session reader
 
     def skip(day, hhmm):
         h, m = (int(x) for x in hhmm.split(":"))
@@ -242,10 +242,12 @@ def last_completed(now: datetime) -> date:
 
 
 @pytest.mark.parametrize("now,expected", [
-    (at(TRADING, 15, 34), date(2026, 10, 5)),       # CAS era: official close known 15:35 (auction matching ends)
-    (at(TRADING, 15, 35), TRADING),                 # at the official close today's scan becomes due
-    (at(PRE_CAS_TRADING, 15, 29), date(2026, 7, 27)),   # pre-CAS era: official close 15:30
-    (at(PRE_CAS_TRADING, 15, 30), PRE_CAS_TRADING),
+    # G7 (#15): today counts once its DAY bar is final (market_schedule.bars_final_at, day bars), not at the close
+    (at(TRADING, 15, 35), date(2026, 10, 5)),       # CAS era: the official close, but the post-close still moves the bar
+    (at(TRADING, 16, 4), date(2026, 10, 5)),        # post-close 15:50-16:00 + the settle
+    (at(TRADING, 16, 5), TRADING),                  # the day bar is final: today's scan becomes due
+    (at(PRE_CAS_TRADING, 15, 34), date(2026, 7, 27)),   # pre-CAS era: close 15:30 + the settle
+    (at(PRE_CAS_TRADING, 15, 35), PRE_CAS_TRADING),
     (at(WEEKEND, 11, 0), date(2026, 10, 9)),        # Saturday -> Friday
     (at(date(2026, 10, 5), 8, 0), date(2026, 10, 1)),   # Mon after a Friday holiday (2 Oct) -> Thu
     (at(HOLIDAY, 16, 0), date(2026, 10, 19)),       # a holiday never counts as a completed session
