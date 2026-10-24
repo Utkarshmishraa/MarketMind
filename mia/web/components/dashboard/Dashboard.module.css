@@ -359,10 +359,12 @@ span.idxSpark { display: none; }
 
 /* T-1402: the Dashboard on the one-layout template: the page fills the shell's content area; the zones size from the tokens. */
 .scope.screen { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-.scope.screen > :global(.ui-page) { flex: 1; min-height: 0; }
+.scope.screen > :global(.ui-page) { flex: 1; min-height: 0; overflow-x: clip; }   /* T-1481: the closed drawer waits off screen to the right (translateX); clipped here, the page never pans sideways */
 /* CLS 0: every card head is as tall as its tallest control from the first paint, so a chip, age or "more" that arrives
    later never pushes the body down; the heatmap index chooser has a fixed width so the choices arriving move nothing. */
 .scope :global(.ui-card-head) { min-height: 30px; }
+/* T-1481: a footer line gives way (ellipsis, full text in its title) so the Glossary button beside it stays on a 390 px screen */
+.footText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: 12px; }
 .heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: 12px; }
 
@@ -390,6 +392,6 @@ p.dim { line-height: 16px; }
 .gloss dd { margin: 0; color: var(--mu); }
 .heatCtl { display: inline-flex; gap: 6px; align-items: center; }
 .scope :global(.ui-card-body) .sectorBars li { min-height: 22px; }
-.scope :global(.ui-card-body) .heatScroll { columns: 220px; height: auto; container-type: normal; }   /* not a size container (the old one-screen rule gave the map 0 height); sector blocks flow in balanced columns; the card body scrolls, never sideways */
+.scope :global(.ui-card-body) .heatScroll { columns: 220px; height: auto; max-height: none; overflow: visible; container-type: normal; }   /* not a size container (the old one-screen rule gave the map 0 height); sector blocks flow in balanced columns; the card body scrolls, never sideways. T-1481: no max-height here: a height-capped column box adds its extra columns sideways (972 px in a 320 px phone card) */
 .scope :global(.ui-card-body) .heatScroll[data-mode='move'] { columns: auto; }
 .scope :global(.ui-card-body) .sector[data-sector] .tile { height: 28px; }

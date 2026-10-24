@@ -72,7 +72,8 @@ TESTS = {
     "orchestrator/tests/test_other.py": "import json\n",
     "orchestrator/tests/test_mod_import.py": "from orchestrator import picks\n",
     "orchestrator/tests/test_contract_validity.py": "import json\n",
-    "orchestrator/tests/test_t262_monitor_load.py": "from orchestrator.risk_gate import x\n",
+    "orchestrator/tests/test_t262_monitor_load.py": "import pytest\nfrom orchestrator.risk_gate import x\n"
+                                                    "pytestmark = pytest.mark.timing\n",
 }
 
 
@@ -97,9 +98,8 @@ def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
     files = {f"mia/{k}": v for k, v in TESTS.items()}
     files.update({"tests/ops/test_t929_gate_selection_guard.py": "", "tests/ops/test_t1253_hotfix_lane.py": "",
                   "tests/ops/test_unrelated.py": ""})
-    gate = "TIMING=(\n  mia/orchestrator/tests/test_t262_monitor_load.py\n)\n"
     res = hp.plan("decisions", ["mia/orchestrator/risk_gate.py"], lambda p: files.get(p, ""),
-                  lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)), "", gate)
+                  lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)), "")
     assert res["run_dir"] == "mia"
     assert "orchestrator/tests/test_t262_monitor_load.py" in res["pytest_timing"]
     assert "orchestrator/tests/test_t262_monitor_load.py" not in res["pytest"]
@@ -107,10 +107,13 @@ def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
     assert res["pages"] == ["/dashboard", "/orchestrator", "/backtesting"]
 
 
-def test_the_plan_reads_the_real_gate_timing_list():
-    assert "mia/orchestrator/tests/test_t530_loop_stall.py" in hp.timing_files(GATE)
+def test_the_plan_reads_the_timing_marker_of_the_real_files():
+    # T-1709: the serial-phase files are the ones marked `pytest.mark.timing` (no hand-kept TIMING list in the gate)
+    real = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("mia/orchestrator/tests/test_t530_loop_stall.py",
+                                                                "mia/orchestrator/tests/test_t413_kite_limiter_shared.py")}
     # T-1541: the limiter test moved to an injected clock and left the timing phase
-    assert "mia/orchestrator/tests/test_t413_kite_limiter_shared.py" not in hp.timing_files(GATE)
+    assert hp.timing_files(real) == {"mia/orchestrator/tests/test_t530_loop_stall.py"}
+    assert "TIMING=(" not in GATE
 
 
 # ---------------------------------------------------------------- web selection

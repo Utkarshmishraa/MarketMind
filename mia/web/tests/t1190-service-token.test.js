@@ -40,7 +40,6 @@ describe('browser writes are routed to the token-attaching proxy', () => {
     expect(serviceWritePath('DELETE', '/mia-backend/server/zerodha/holdings/manual')).toBe('/api/service-write/server/zerodha/holdings/manual');
     expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBe('/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
     expect(serviceWritePath('POST', '/api/operations/events')).toBe('/api/service-write/orchestrator/api/operations/events');
-    expect(serviceWritePath('POST', '/orchestrator-ui/api/orchestrator/alerts/a/ack')).toBe('/api/service-write/orchestrator/api/orchestrator/alerts/a/ack');
     expect(serviceWritePath('GET', '/mia-backend/orchestrator/api/orchestrator/status')).toBeNull();
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
     expect(serviceWritePath('POST', '/api/broker/kite/credentials')).toBeNull();
@@ -104,11 +103,39 @@ describe('the Node proxy attaches the token server-side', () => {
     expect(forward.mock.calls[0].slice(0, 2)).toEqual(['server', 'ai/model/warm']);
   });
 
-  it('answers 502 when the backend cannot be reached', async () => {
-    const reply = await writeProxyController.forward(request('/api/service-write/tracker/api/trades', { method: 'POST' }),
-      { params: { backend: 'tracker', path: ['api', 'trades'] } }, { forward: () => Promise.reject(new Error('down')) });
-    expect(reply.status).toBe(502);
+  const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/tracker/api/trades', { method: 'POST' }),
+    { params: { backend: 'tracker', path: ['api', 'trades'] } }, { forward: () => Promise.reject(error) });
+  const fetchFailed = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+
+  it.each(['ECONNREFUSED', 'ENOTFOUND'])('a write whose connection was never made (%s) answers 503 "not sent" (T-1627)', async (code) => {
+    const reply = await failedWrite(fetchFailed(code));
+    expect(reply.status).toBe(503);
+    expect(reply.headers.get('retry-after')).toBe('5');
+    const body = await reply.json();
+    expect(body.status).toBe('NOT_SENT');
+    expect(body.detail).toMatch(/^The trades service is not answering .*Your change was not sent/);
+    expect(body.detail).not.toMatch(/Retrying/);
   });
+
+  it('review 24 Oct: a write that timed out has an unknown outcome: 504, no Retry-After, check before trying again', async () => {
+    const reply = await failedWrite(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    expect(reply.status).toBe(504);
+    expect(reply.headers.get('retry-after')).toBeNull();
+    const body = await reply.json();
+    expect(body.status).toBe('OUTCOME_UNKNOWN');
+    expect(body.detail).toMatch(/did not answer in time.*may or may not have been applied: check the item before trying again/);
+    expect(body.detail).not.toMatch(/Retrying|not sent/);
+  });
+
+  it.each([['ECONNRESET', fetchFailed('ECONNRESET')], ['UND_ERR_SOCKET', fetchFailed('UND_ERR_SOCKET')], ['no code', new Error('down')]])(
+    'review 24 Oct: a write that failed after the request left (%s) answers 502 outcome unknown', async (_name, error) => {
+      const reply = await failedWrite(error);
+      expect(reply.status).toBe(502);
+      expect(reply.headers.get('retry-after')).toBeNull();
+      const body = await reply.json();
+      expect(body.status).toBe('OUTCOME_UNKNOWN');
+      expect(body.detail).toMatch(/^The trades service dropped the connection before answering\. .*check the item before trying again/);
+    });
 
   it('the broker credentials save carries the token too', async () => {
     const upstream = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });

@@ -567,7 +567,31 @@
     if(phase==='opening'){const t=`${d.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`;out.push({key:'quiet',tone:'info',text:t,title:t});}
     return out;
   }
+  // T-978 / T-1645: the night backtest run did not finish (laptop asleep / failed), so old results are never shown as
+  // current: GET /desk/day-policy backtest_results {stale, covered_through, message}. null while they are current or unknown.
+  // One wording for the React Desk's state line and the framed Desk's strip pill.
+  // T-1645: the framed Desk's other two tools-line pills, one wording for both Desks. The alert load of the last window
+  // (monitor alert_stats): green says nothing, amber / red name the load. The advisory entry count (user 8 Oct, D-006:
+  // a plain fact, nothing blocked), shown only once it is reached. null when there is nothing to say.
+  function alertLoadLine(monitor){
+    const s=monitor&&monitor.alert_stats;
+    if(!s||s.level==='green')return null;
+    return {key:'load',tone:s.level==='amber'?'warn':'bad',text:`Alerts ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m`,
+      title:`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} minutes (${s.level}); flood mode groups ACTION alerts by type above ${s.flood_threshold ?? '?'}`};
+  }
+  function entriesLine(stripFacts){
+    const e=stripFacts&&stripFacts.discipline&&stripFacts.discipline.entries;
+    if(!e||!e.reached)return null;
+    return {key:'entries',tone:'warn',text:e.text,title:e.title};
+  }
+  function backtestLine(dayPolicy){
+    const bt=dayPolicy&&dayPolicy.backtest_results;
+    if(!bt||!bt.stale)return null;
+    const from=/^\d{4}-\d{2}-\d{2}$/.test(bt.covered_through||'')?new Date(`${bt.covered_through}T00:00:00Z`).toLocaleDateString('en-IN',{timeZone:'UTC',day:'numeric',month:'short'}):null;
+    const text=from?`⚠ Backtest results from ${from} · not current`:'⚠ Backtest results unavailable';
+    return {key:'backtest',tone:'warn',text,title:bt.message||text};
+  }
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines});
+    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,backtestLine,alertLoadLine,entriesLine});
 });

@@ -50,16 +50,14 @@ def _registered_ids() -> list[str]:
     table = "\n".join("" if line.lstrip().startswith("#") else line for line in table.splitlines())
     loop_mia = re.search(r"for d in ([^;]+); do\n\s+i=\$\(\(i\+1\)\); \[ -d \"\$WORK/mia/\$d\" \] && pysuite \"mia\$i\"", table)
     loop_sh = re.search(r"for t in ([^;]+); do\n\s+\[ -f \"\$WORK/scripts/\$t\.sh\" \] && job \"\$t\"", table)
-    assert loop_mia and loop_sh
+    assert loop_mia   # no shell-test loop since its last script (the WSL-era installer test) was deleted 24 Oct
     ids = []
     for m in re.finditer(r'(?:^|[;&|{]\s*|\s)(?:job|pysuite) "?([A-Za-z0-9_${}-]+)"?\s', table, re.M):
         raw = m.group(1)
         if raw == "mia$i":
             ids += [f"mia{k}" for k in range(1, len(loop_mia.group(1).split()) + 1)]
         elif raw == "$t":
-            ids += loop_sh.group(1).split()
-        elif raw == "ui-$n":
-            ids += ["ui-desk-v2-a-ui", "ui-desk-reramp-ui"]
+            ids += loop_sh.group(1).split() if loop_sh else []
         elif "$" not in raw:
             ids.append(raw)
     ids += [f"orch-plan", "orch-s1", "orch-s8"]   # pysuite's own shard jobs of the sharded orchestrator suite
@@ -71,7 +69,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     fn = re.search(r"^area_of\(\) \{\n.*?^\}\n", GATE, re.S | re.M)
     assert fn, "release-gate.sh lost area_of"
     ids = _registered_ids()
-    assert {"orch", "server", "aiad", "restart", "replay", "ops", "vitest", "cliente2e", "uiagg", "dockerctx",
+    assert {"orch", "server", "aiad", "restart", "replay", "ops", "vitest", "cliente2e", "dockerctx",
             "winps"} <= set(ids), ids
     script = fn.group(0) + 'for id in "$@"; do echo "$id $(area_of "$id")"; done\n'
     out = subprocess.run([BASH, "-c", script, "x", *ids], capture_output=True, text=True, timeout=30)
@@ -79,7 +77,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     assert [i for i, a in areas.items() if a not in ("client", "python", "ops")] == [], areas
     assert {a for a in areas.values()} == {"client", "python", "ops"}
     # the area split the precheck modes promise (scripts/precheck.sh header)
-    assert areas["vitest"] == areas["cliente2e"] == areas["uiagg"] == areas["ui-desk-v2-a-ui"] == areas["e2enode"] == "client"
+    assert areas["vitest"] == areas["cliente2e"] == areas["e2enode"] == areas["nodetest"] == "client"
     assert areas["orch"] == areas["orch-s1"] == areas["aiad"] == areas["replay"] == areas["restart"] == "python"
     assert areas["ops"] == areas["dockerctx"] == areas["winps"] == "ops"
 
@@ -167,7 +165,7 @@ def test_every_python_test_file_is_under_a_gate_pytest_suite():
 def test_every_shell_and_powershell_test_is_run_by_the_gate():
     loop = re.search(r"for t in ([^;]+); do\n\s+\[ -f \"\$WORK/scripts/\$t\.sh\" \]", GATE)
     shell = [f for f in _git_files() if re.fullmatch(r"scripts/test-[^/]+\.sh", f) and f not in NOT_TESTS]
-    assert sorted(shell) == sorted(f"scripts/{t}.sh" for t in loop.group(1).split()), shell
+    assert sorted(shell) == sorted(f"scripts/{t}.sh" for t in (loop.group(1).split() if loop else [])), shell
     ps = [f for f in _git_files() if re.search(r"(^|/)Test-[^/]+\.ps1$", f)]
     assert ps and all(f.startswith("deploy/docker/tests/") for f in ps), ps
     assert 'for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do' in GATE
@@ -184,12 +182,12 @@ def test_every_node_test_file_is_run_by_the_gate():
     for f in [f for f in files if f.endswith(".test.cjs") and not f.startswith(("mia/web/", "tests/e2e/"))]:
         assert f'"node", "--test", "{f}"' in ops, f"{f}: no gate suite runs it"
     assert [f for f in files if f.endswith(".test.cjs") and f.startswith("tests/e2e/") and f.count("/") != 2] == []
-    # tests/e2e/*.cjs: the *-ui.cjs scripts are the gate's browser panels (glob); every other file is a helper some
-    # file requires or imports, or the browser smoke that run-smoke.sh starts
-    assert 'for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do' in GATE
+    # tests/e2e/*.cjs: every file is a helper some file requires or imports (T-1645: the old Desk's *-ui.cjs browser panels
+    # and its browser smoke are deleted; none may come back unrun)
+    assert not [f for f in files if re.fullmatch(r"tests/e2e/[^/]+-ui\.cjs", f)]
     every = "\n".join((ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files
                       if f.endswith((".cjs", ".js", ".ts", ".sh")) and not f.startswith("tests/e2e/__"))
-    for f in [f for f in files if re.fullmatch(r"tests/e2e/[^/]+\.cjs", f) and not f.endswith(("-ui.cjs", ".test.cjs"))]:
+    for f in [f for f in files if re.fullmatch(r"tests/e2e/[^/]+\.cjs", f) and not f.endswith(".test.cjs")]:
         name = f.rsplit("/", 1)[1]
         assert re.search(rf"require\('\./{re.escape(name)}'\)|/tests/e2e/{re.escape(name)}'|tests/e2e/{re.escape(name)}\b"
                          rf"|\$HERE/{re.escape(name)}", every), f"{f}: neither a gate suite nor used by one"

@@ -63,6 +63,8 @@ export function familiesView(data, istStamp) {
     unavailable: data.state === 'UNAVAILABLE' ? `Backtest results unavailable: ${data.reason}` : null,
     empty: data.state === 'EMPTY',
     older: data.state === 'OLDER_VERSION' ? String(data.older_note || '') : null,
+    // T-1738: the server's plain line naming the data layers that stop before the newest session
+    partial: data.freshness?.state === 'PARTIAL' ? String(data.freshness.data_coverage?.line || data.freshness.message || '') : null,
     basis: data.basis || null,
     rows: families.map(r => {
       const examples = (r.examples?.wins?.length || 0) + (r.examples?.losses?.length || 0);

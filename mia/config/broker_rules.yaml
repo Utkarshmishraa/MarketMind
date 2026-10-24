@@ -18,7 +18,10 @@ zerodha:
   # support page above: none mentions it; the Oct 2025 bulletin 429602 is another year's session and is not used). So
   # on a served special session the MIS square-off is UNAVAILABLE and no cash short is planned (option_guide,
   # cash_short: fail closed). Add a cited entry once Zerodha's 2026 "Muhurat trading session on account of Diwali"
-  # bulletin is out (url, title, retrieved date).
+  # bulletin is out (url, title, retrieved date). Re-checked 24 Oct 2026 (batch A10): bulletin list newest 23 Oct 2026,
+  # no Muhurat notice; bulletin 249809 "Latest Intraday leverages and Square-off timings" (updated 23 Oct 2026,
+  # https://zerodha.com/marketintel/bulletin/249809/latest-intraday-leverages-mis-bo-co) states 15:12 / 15:26 / 15:25,
+  # equal to the values above, and says nothing about special sessions. Still not known for 8 Nov.
   # T-1546 (dated note, no value change): SEBI 15 Oct 2026 CAS review (effective 7 Dec 2026,
   # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-23) moves the CAS to
   # 15:30-15:40 and the F&O close to 15:45; re-check the Zerodha square-off times above before 7 Dec 2026.

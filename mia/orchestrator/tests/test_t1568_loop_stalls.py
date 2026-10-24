@@ -17,6 +17,7 @@ import time
 from datetime import date
 
 import httpx
+import yaml
 
 import market_schedule
 from orchestrator import loop_watchdog, loopback_url
@@ -78,8 +79,8 @@ def test_params_parse_ideas_yaml_once_per_content(monkeypatch, tmp_path):
     source.write_text("config: 1\nstaged: {a: 1}\n", encoding="utf-8")
     monkeypatch.setattr(params_module, "DEFAULT_PATH", source)
     parses = []
-    real = params_module.yaml.safe_load
-    monkeypatch.setattr(params_module.yaml, "safe_load", lambda raw: parses.append(1) or real(raw))
+    real = yaml.safe_load   # T-1669: params parses through config_cache, which calls yaml.safe_load
+    monkeypatch.setattr(yaml, "safe_load", lambda raw: parses.append(1) or real(raw))
     svc = _service([])
     one = svc.params()
     one["staged"]["a"] = 99                  # a caller changing its copy never changes the next caller's
@@ -89,6 +90,16 @@ def test_params_parse_ideas_yaml_once_per_content(monkeypatch, tmp_path):
     assert two["staged"]["a"] == 1 and two["config_version"] == one["config_version"]
     source.write_text("config: 2\nstaged: {a: 2}\n", encoding="utf-8")   # an edit applies on the next call
     assert svc.params()["staged"]["a"] == 2 and len(parses) == 2
+
+
+def test_t1719_params_is_load_params_without_a_second_cache(monkeypatch):
+    """T-1719: IdeasService.params kept its own ideas.yaml cache (bytes + result memo) on top of load_params, which
+    already parses once per content (config_cache, T-1669). Every call now goes to load_params; a reintroduced
+    service-side cache would answer the second call without it."""
+    calls = []
+    monkeypatch.setattr(service_module, "load_params", lambda: calls.append(1) or {"config_version": "x", "n": len(calls)})
+    svc = _service([])
+    assert svc.params()["n"] == 1 and svc.params()["n"] == 2 and len(calls) == 2
 
 
 def test_session_engine_and_plain_load_share_one_schedule_parse(monkeypatch):

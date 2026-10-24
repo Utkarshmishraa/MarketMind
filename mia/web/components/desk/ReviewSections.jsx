@@ -9,6 +9,8 @@ import {useMemo, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import PairedChart from '@/components/chart/PairedChart';
+import {CHART_INDICATORS} from '@/components/chart/catalogue';
+import {paneDrawing} from '@/components/chart/pane-data';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import {useTestMode} from '@/hooks/useTestMode';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
@@ -21,6 +23,8 @@ import {useDeskLive} from './DeskLive';
 import ReviewBlocks from './ReviewBlocks';
 import styles from './Review.module.css';
 
+// the overlays a pane draws (paneDrawing skips volume and Supertrend), with the catalogue's default on / off
+const REPLAY_OVERLAYS = CHART_INDICATORS.filter(d => d.kind === 'overlay' && d.id !== 'volume' && d.id !== 'supertrend');
 const poll = (key, url, ms, extra = {}) => ({queryKey: [DESK_KEY, 'review', key, url], queryFn: () => getJson(url), refetchInterval: ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false, ...extra});
 const failText = e => (e ? e.message || 'network' : '');
 
@@ -208,6 +212,10 @@ function DayReplay({now}) {
   };
   const report = st.report;
   const bars = useMemo(() => (report ? REVIEW.replayBars(report.timeline, pos, tf) : []), [report, pos, tf]);
+  // T-1645: the old replay chart's indicator overlays (dashboard.js MIA_OVERLAYS), from the app's one indicator catalogue
+  // and pane rules (components/chart/catalogue.js, pane-data.js paneDrawing), computed on the replayed bars only
+  const [indOn, setIndOn] = useState(() => Object.fromEntries(REPLAY_OVERLAYS.map(d => [d.id, d.on])));
+  const overlays = useMemo(() => paneDrawing(bars, null, {indOn, index: true}).overlays, [bars, indOn]);
   const download = () => {
     if (!report) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
@@ -226,8 +234,12 @@ function DayReplay({now}) {
     {st.box ? <p className={styles.empty} data-testid="replay-empty">{st.box}</p> : null}
     {report ? <>
       <label className={styles.tools}>Replay time <input type="range" aria-label="Replay time" min={0} max={Math.max(report.timeline.length - 1, 0)} value={pos} onChange={e => setPos(Number(e.target.value))} /></label>
+      <div className={styles.tools} role="group" aria-label="Chart overlays" data-testid="replay-overlays">
+        {REPLAY_OVERLAYS.map(d => <label key={d.id}><input type="checkbox" checked={Boolean(indOn[d.id])} data-overlay={d.id}
+          onChange={e => setIndOn(o => ({...o, [d.id]: e.target.checked}))} /> {d.label}</label>)}
+      </div>
       <PairedChart pair={{mode: 'single', single: {symbol: 'NIFTY 50', exchange: 'NSE', label: 'NIFTY', index: true}}} range="1D" timeframe={tf === 5 ? '5minute' : tf === 15 ? '15minute' : '60minute'}
-        compact paneHeight={300} testId="replay-chart" panes={{single: {key: `replay:${report.session_date}:${tf}`, closed: bars, candles: bars, lines: [], title: '', label: `NIFTY ${report.session_date}`, emptyText: 'No candles.'}}} />
+        compact paneHeight={300} testId="replay-chart" panes={{single: {key: `replay:${report.session_date}:${tf}`, closed: bars, candles: bars, lines: [], overlays, title: '', label: `NIFTY ${report.session_date}`, emptyText: 'No candles.'}}} />
       <p className={styles.note} style={{whiteSpace: 'pre-wrap'}} data-testid="replay-detail">{REVIEW.replayDetail(report.timeline[pos])}</p>
     </> : null}
   </>;

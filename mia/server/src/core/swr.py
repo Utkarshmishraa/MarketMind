@@ -1,0 +1,94 @@
+"""The server's one stale-while-revalidate cache (T-1693/T-1689, 24 Oct 2026).
+
+A read that needs a slow input (AIAD's status, the Session checks, an AIAD news page) used to wait for it whenever its
+short cache had expired, so every page view after a quiet spell paid the slowest source (AIAD status ~0.4 s, an AIAD
+news page ~0.2 s). Here a value younger than ``fresh_seconds`` is served as is; a value younger than
+``stale_seconds`` is served at once while ONE background refresh replaces it; anything older (or nothing yet) is
+loaded while the caller waits, one load per key at a time (concurrent callers share it). Every value carries the
+wall-clock time it was measured, so callers label what they serve with that time, never with "now".
+
+A failed load is not cached: the caller's own fallback (each loader returns its "unavailable" answer instead of
+raising) decides what is shown. Thread based: the server's routes are plain ``def`` (FastAPI's worker threads).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Callable, Generic, Hashable, TypeVar
+
+V = TypeVar("V")
+_log = logging.getLogger(__name__)
+
+
+class Entry(Generic[V]):
+    __slots__ = ("value", "at", "measured_at")
+
+    def __init__(self, value: V, at: float, measured_at: datetime) -> None:
+        self.value, self.at, self.measured_at = value, at, measured_at
+
+
+class SWRCache(Generic[V]):
+    def __init__(self, name: str, load: Callable[[Hashable], V], fresh_seconds: float, stale_seconds: float,
+                 max_keys: int = 32, clock: Callable[[], float] = time.monotonic) -> None:
+        if stale_seconds < fresh_seconds:
+            raise ValueError("stale_seconds must be >= fresh_seconds")
+        self.name, self._load, self.fresh, self.stale, self.max_keys = name, load, fresh_seconds, stale_seconds, max_keys
+        self._clock = clock
+        self._entries: dict[Hashable, Entry[V]] = {}
+        self._refreshing: set[Hashable] = set()
+        self._lock = threading.Lock()
+        self._key_locks: dict[Hashable, threading.Lock] = {}
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def peek(self, key: Hashable = None) -> Entry[V] | None:
+        with self._lock:
+            return self._entries.get(key)
+
+    def _key_lock(self, key: Hashable) -> threading.Lock:
+        with self._lock:
+            return self._key_locks.setdefault(key, threading.Lock())
+
+    def _store(self, key: Hashable, value: V) -> Entry[V]:
+        entry = Entry(value, self._clock(), datetime.now(timezone.utc))
+        with self._lock:
+            self._entries[key] = entry
+            while len(self._entries) > self.max_keys:
+                self._entries.pop(next(iter(self._entries)))
+        return entry
+
+    def _refresh(self, key: Hashable) -> None:
+        try:
+            with self._key_lock(key):
+                self._store(key, self._load(key))
+        except Exception as exc:  # noqa: BLE001 - the served value stays; the next stale read tries again
+            _log.warning("swr_refresh_failed cache=%s error=%s", self.name, type(exc).__name__)
+        finally:
+            with self._lock:
+                self._refreshing.discard(key)
+
+    def get(self, key: Hashable = None) -> Entry[V]:
+        """The entry to serve for ``key`` (see the module doc)."""
+        with self._lock:
+            hit = self._entries.get(key)
+        age = self._clock() - hit.at if hit else None
+        if hit is not None and age < self.fresh:
+            return hit
+        if hit is not None and age < self.stale:
+            with self._lock:
+                start = key not in self._refreshing
+                if start:
+                    self._refreshing.add(key)
+            if start:
+                threading.Thread(target=self._refresh, args=(key,), name=f"swr-{self.name}", daemon=True).start()
+            return hit
+        with self._key_lock(key):   # one load per key; a caller that waited reuses the load it waited for
+            with self._lock:
+                hit = self._entries.get(key)
+            if hit is not None and self._clock() - hit.at < self.fresh:
+                return hit
+            return self._store(key, self._load(key))

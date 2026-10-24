@@ -71,6 +71,12 @@ def scan_phase(now: datetime | None = None) -> str:
     return "session" if minutes <= window[1] else "post_close"
 
 
+def bars_final_at(now: datetime | None = None, *, day_bars: bool = False) -> datetime | None:
+    """market_schedule.bars_final_at (the one quiet-market rule, shared with insight_data) on the server's calendar:
+    when candles read off-market became final, or None while prices can move / the calendar cannot say."""
+    return _schedule_module().bars_final_at(now or datetime.now(timezone.utc), _schedule(), day_bars=day_bars)
+
+
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:
     """Return {"isOpen": bool, "session": str, "istTime": iso, "reason": str}."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)

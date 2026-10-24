@@ -7,6 +7,13 @@ import deskRows from '../../../orchestrator/dashboard/desk-rows.js';
 
 // the reads themselves are the query-core datasets monitorDesk, deskIdeas and deskInbox (the Desk's own URLs)
 
+// T-1698 (live 24 Oct: Charts moved 651 KB in its first 10 s, 112 KB of it GET /inbox?limit=200): the /inbox history
+// (today's decided entries) makes only the rows of the Finished lane (desk-rows.js endedRows -> lane 'ended' -> section
+// SECTION_OF.ended), and that lane starts folded. So Charts reads it when the trader opens the lane (LiveChart). Until
+// then (`history` undefined) the lane is `pending`: it lists the ended ideas the ideas read already gives and its count
+// is not final.
+export const HISTORY_LANE = deskRows.SECTION_OF.ended;
+
 /** One Desk row -> one rail item: an open position opens its Tracker leg; any other row its contract or stock. */
 export function railItem(row) {
   const label = row.name || row.title || row.symbol || '—';
@@ -17,14 +24,16 @@ export function railItem(row) {
 
 /**
  * The Desk's lanes as rail sections, in the Desk's order. `reads`: {monitor, ideas, history (the /inbox answer or its
- * items), session}; `now`: epoch ms. The footer lane (Finished) starts folded, as on the Desk.
+ * items; undefined = not read yet), session}; `now`: epoch ms. The footer lane (Finished) starts folded, as on the Desk.
  */
 export function deskSections(reads, {now} = {}) {
   const r = reads || {};
+  const historyPending = r.history === undefined;
   const at = Number.isFinite(now) ? now : Date.now();
   const history = deskRows.decidedEntriesToday(Array.isArray(r.history) ? r.history : r.history?.items, at);
   const ideas = Array.isArray(r.ideas) ? r.ideas : (r.ideas?.ideas || r.ideas?.items || []);
   const desk = deskRows.buildDesk({monitor: r.monitor || null, ideas, history, session: r.session || null, limits: {}}, {now: at});
   return desk.lanes.map(lane => ({id: `desk-${lane.id}`, lane: lane.id, title: lane.title, empty: lane.empty,
-    open: !deskRows.FOLDED_BY_DEFAULT.includes(lane.id), items: (lane.rows || []).map(railItem)}));
+    open: !deskRows.FOLDED_BY_DEFAULT.includes(lane.id), pending: historyPending && lane.id === HISTORY_LANE,
+    items: (lane.rows || []).map(railItem)}));
 }

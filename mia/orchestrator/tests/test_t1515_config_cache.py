@@ -115,30 +115,19 @@ def test_config_cache_alert_service_and_engine_settings_parse_once_per_content(m
     assert alert_config.load(alerts)["error"] and len(parsed) == 3
 
 
-def test_config_cache_live_gate_version_is_the_full_hash_and_rehashes_on_an_edit(monkeypatch, tmp_path):
-    """T-1515: the gate version (~45 files hashed, the gate source parsed: ~35 ms) ran on every annotated inbox read.
-    live_gate_version gives the same value and hashes again only when an input file's size or mtime changed."""
+def test_t1719_gate_version_has_one_memo_in_gate_store():
+    """T-1719: orchestrator/ideas/backtest_gate.live_gate_version() was a second copy of gate_store.current_version()
+    (own input list, own memo key), so an edited config was hashed twice and the two could drift. The memoised gate
+    version lives only in gate_store; no orchestrator module keeps its own copy."""
+    from pathlib import Path
     from orchestrator.ideas import backtest_gate
     from replay_lab.backtest import gate_store
-    config_cache.clear()
-    calls = []
-    real = gate_store.gate_config_version
-    monkeypatch.setattr(gate_store, "gate_config_version", lambda: calls.append(1) or real())
-    assert backtest_gate.live_gate_version() == real() and backtest_gate.live_gate_version() == real()
-    assert len(calls) == 1
-    folder = tmp_path / "config"
-    folder.mkdir()
-    for name in gate_store.VERSIONED_CONFIG:
-        if (gate_store.CONFIG_DIR / name).is_file():
-            (folder / name).write_bytes((gate_store.CONFIG_DIR / name).read_bytes())
-    monkeypatch.setattr(gate_store, "CONFIG_DIR", folder)
-    backtest_gate.live_gate_version()
-    assert len(calls) == 2   # another input set
-    risk = folder / "risk.yaml"
-    risk.write_bytes(risk.read_bytes() + b"\n# edited\n")
-    backtest_gate.live_gate_version()
-    assert len(calls) == 3, "an edited input must be hashed again"
-    config_cache.clear()
+    assert not hasattr(backtest_gate, "live_gate_version")
+    root = Path(gate_store.__file__).resolve().parents[2]
+    copies = [str(f.relative_to(root)) for f in (root / "orchestrator").rglob("*.py")
+              if "tests" not in f.parts and "memo_by_stat" in f.read_text(encoding="utf-8")
+              and "gate_config_version" in f.read_text(encoding="utf-8")]
+    assert copies == [], f"own memo of the gate version outside gate_store.current_version: {copies}"
 
 
 def test_config_cache_shared_reader_keeps_the_errors_of_a_plain_read(tmp_path):

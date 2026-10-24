@@ -60,7 +60,6 @@ function fakeAudio(withCompressor = true) {
   return {ac, log};
 }
 
-
 test('louder: voices go through master gain -> limiter -> speakers, never straight to the destination; peaks never above 1', () => {
   const {ac, log} = fakeAudio();
   assert.equal(fx.synth(ac, 'siren', 1), true);
@@ -125,65 +124,11 @@ test('approaching chime: coalesced (one chime for two notices in 5 s), 14:45 rul
   assert.doesNotMatch(body, /siren/);
 });
 
-test('wiring: desk-watch is served, allow-listed, proxied and mounted by desk-v2', () => {
-  const root = path.join(__dirname, '..');
-  assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /'desk-ai', 'desk-watch'(, '[a-z-]+')*\}/);   // T-886: later desk scripts (desk-view) may follow
-  assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /desk-watch\.css/);
-  assert.match(fs.readFileSync(path.join(root, 'web/lib/front-door-routes.json'), 'utf8'), /"desk-watch\.js", "desk-watch\.css"/);
-  assert.match(fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8'), /<script src="\/desk-watch\.js"><\/script>/);
-  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /watchSlot\.id = 'dv-watchslot'/);
-  // T-1348 (owner 22 Oct ~15:00): the watchlist panel and "Options to watch" are gone; desk-watch fills the bias chip only
-  assert.doesNotMatch(v2, /dv-watchpanel|watchPanel/);
-  const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
-  assert.doesNotMatch(src, /innerHTML|place_order|modify_order|cancel_order/);
-});
-
 const M = require(path.join(dashboard, 'desk-model.js'));
 test('T-531 D4 / D12 the AI box keeps its short placeholder; desk-watch keeps no watchlist panel code', () => {
   const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
   assert.doesNotMatch(src, /dw-row|paintPanel|trackingView|mia-dw-collapsed|mia-dw-tracked/);
   assert.match(fs.readFileSync(path.join(dashboard, 'desk-ai.js'), 'utf8'), /input\.placeholder = 'Ask about this row or today'/);
-});
-
-test('T-531 D6 / T-1348 cards carry a levels line: avg / SL / T1 for a trade, E / SL / T1 for an idea; the card pitch is one CSS variable', () => {
-  // T-1348 (owner rule 22 Oct ~16:00): the card pitch is a desk-v2.css layout variable, read by desk-v2.js (one place)
-  assert.equal(M.SETTINGS.ROW_HEIGHT_PX, undefined);
-  assert.match(fs.readFileSync(path.join(dashboard, 'desk-v2.css'), 'utf8'), /--dv-row: \d+px;/);
-  const now = Date.parse('2026-10-09T11:30:00+05:30');
-  const q = {items: [], blocked: [], held: [], watch: []};
-  const d = M.buildDesk({monitor: {active: [{key: 'p1', position_id: 'p1', name: 'SIM NIFTY 25000 CE', tradingsymbol: 'NIFTY26O1325000CE', exchange: 'NFO', lots: 1, quantity: 65, avg_price: 150.4,
-    ltp: 152.6, pnl: 143, stop: 98, current_stop: 98, targets: [191, 230], opened_at: '2026-10-09T10:00:00+05:30', quote_age_seconds: 3},
-    {key: 'p2', position_id: 'p2', name: 'SIM NO STOP', tradingsymbol: 'X', avg_price: 10, ltp: 11, targets: [], opened_at: '2026-10-09T10:00:00+05:30'}],
-    waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'Y', approved_at: '2026-10-09T11:10:00+05:30', lapse_at: '2026-10-09T12:00:00+05:30', idea: {name: 'SIM W', entry: 90, stop: 70, targets: [110]}}],
-    queue: q}}, {now});
-  assert.equal(d.byKey.get('pos:p1').lvl, 'avg 150.40 · SL 98.00 · T1 191.00');
-  assert.equal(d.byKey.get('pos:p2').lvl, 'avg 10.00 · NO STOP · T1 —');
-  assert.equal(d.byKey.get('wait:w1').lvl, 'E 90.00 · SL 70.00 · T1 110.00');
-  // T-1574: the card's line 3 is desk-model.js rowView (a held card's backtest numbers first, else the levels)
-  assert.equal(M.rowView(d.byKey.get('pos:p1')).line3, 'avg 150.40 · SL 98.00 · T1 191.00');
-  assert.equal(M.rowView({kind: 'idea', name: 'SIM', src: {}, holdLine: 'HELD figures', lvl: 'E 1'}).line3, 'E 1');   // T-1580: a held card shows its levels; its figures are the tooltip
-  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /setText\(entry\.lvl, v\.line3\)/);
-});
-
-// ── T-541 superseded by T-612 (user 9 Oct ~20:05, Q4: "closed trades removed from the desk") ───────────────────────────
-test('T-612 (Q4, supersedes T-541): closed trades are never desk rows, folded or not; no P&L fold; Review still gets them', () => {
-  const now = Date.parse('2026-10-09T11:30:00+05:30');
-  const closed = [{key: 'x1', name: 'SIM A', tradingsymbol: 'A', closed_at: '2026-10-09T10:40:00+05:30', avg_price: 120, exit_price: 101.5, pnl: -1200},
-    {key: 'x2', name: 'SIM B', tradingsymbol: 'B', closed_at: '2026-10-09T11:00:00+05:30', avg_price: 100, exit_price: 104, pnl: 260}];
-  const q = {items: [], blocked: [], held: [], watch: []};
-  const open = {key: 'p1', position_id: 'p1', name: 'SIM OPEN', tradingsymbol: 'O', avg_price: 10, ltp: 11, stop: 9, targets: [12], opened_at: '2026-10-09T10:00:00+05:30'};
-  const lingering = {...open, key: 'p2', position_id: 'p2', name: 'SIM JUST CLOSED', tradingsymbol: 'J', closing: true};
-  for (const o of [{}, {closedOpen: true}, {closedOpen: false}]) {
-    const d = M.buildDesk({monitor: {active: [open, lingering], queue: q, closed_today: {items: closed}}}, {now, ...o});
-    assert.deepEqual(d.lanes.find(l => l.id === 'active').rows.map(r => r.key), ['pos:p1'], 'only the open position; a closing (lingering) leg leaves too');
-    assert.equal(d.rows.some(r => r.kind === 'closed' || r.kind === 'closedGroup'), false);
-    assert.equal(d.lanes.some(l => l.closedGroup), false);
-    assert.deepEqual(d.closedRows.map(r => r.name), ['SIM A', 'SIM B'], 'Review › Your closed trades still reads them');
-  }
-  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(v2, /CLOSED_PREF|toggleClosed|grp:closed/, 'the closed fold code is gone');
 });
 
 // ── T-540 (T-538 D-A, user 9 Oct): the desk says why there is no index idea today ───────────────────────────────────

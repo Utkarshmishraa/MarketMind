@@ -22,6 +22,8 @@ from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, at, contract
 from orchestrator.tests.test_runtime import make_settings
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 INBOX = "/api/orchestrator/inbox"
 MONITOR = "/api/orchestrator/monitor"
 LAPSED_ROWS, PENDING_ROWS = 190, 60

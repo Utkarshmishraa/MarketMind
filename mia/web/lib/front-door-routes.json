@@ -27,20 +27,13 @@
     {"path": "/api/data-sources", "services": ["insightData"], "why": "GET of market-data's /api/sources (the status bar's data source); market-data has no proxy prefix"},
     {"path": "/api/market-insight/[...path]", "services": ["insightData"], "why": "an allow-list of market-data's read paths (components/market-insight/lib/relay-paths.js)"},
     {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not mia/config)"},
+    {"path": "/api/shell/health", "services": ["orchestrator"], "why": "T-1697: the System pill's lean view of decisions' operations board (overall, incidents today, computed at) on every page"},
     {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"},
     {"path": "/api/zerodha/prices/stream", "services": ["server"], "why": "the live-price event stream (SSE), passed through unbuffered"}
   ],
-  "desk_frame": {
-    "retires_with": "T-1574",
-    "why": "the framed Desk (/orchestrator page) is the Orchestrator's own HTML; its files use absolute paths, so those exact paths are proxied to decisions",
-    "page": "/orchestrator-ui",
-    "api_prefixes": ["/api/orchestrator", "/api/operations", "/api/market", "/api/providers"],
-    "root_files": ["dashboard.css", "dashboard.js", "chart-library.js", "trade-alarm.js", "related-charts.js",
-      "option-alerts.js", "workspace.js", "replay-view.js", "context-panel.js", "alert-acks.js",
-      "alerts-fx.js", "alerts-fx.css", "desk-poll.js", "desk-format.js", "desk-rows.js", "desk-model.js", "desk-view.js", "desk-v2.js", "desk-v2.css",
-      "desk-review.js", "desk-tour.js", "desk-ai.js", "desk-watch.js", "desk-watch.css", "desk-live-prices.js", "desk-quick-view.js",
-      "coach.js", "coach.css", "coach-content.json", "ui-tokens.css", "ui-layout.js", "ui-kpi.js", "ui-grid.js", "ui-drawer.js"],
-    "ui_core_prefix": "/ui-core"
+  "same_origin_api": {
+    "why": "T-1645: the old framed Desk (/orchestrator-ui and its root files) is deleted; these same-origin API prefixes are still proxied to decisions for any read or write that names them without the /mia-backend/orchestrator prefix (to be checked and removed separately)",
+    "api_prefixes": ["/api/orchestrator", "/api/operations", "/api/market", "/api/providers"]
   },
   "redirects": [
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
@@ -54,6 +47,7 @@
     {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of the Orchestrator's config/context answer"},
     {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
     {"path": "POST /api/data-sources", "why": "T-1575: no screen changes the data source; only the GET is used"},
-    {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"}
+    {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"},
+    {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"}
   ]
 }

@@ -17,15 +17,26 @@ function docker {
     $global:LASTEXITCODE = 0
     $last = "$($args[-1])"
     if ($args[0] -eq 'version') { return 'linux/amd64' }
+    if ($args[0] -eq 'compose') {   # T-1707: `compose ... config --hash a,b` -> "<svc> <hash>" with this run's build stamp
+        $i = [array]::IndexOf([string[]]$args, '--hash')
+        # like compose: an unset MARKETMIND_BUILD_SHA is "required variable ... missing" on stderr (a terminating error
+        # under -ErrorAction Stop in Windows PowerShell 5.1, which is how the 24 Oct deploy of 14f9eebe stopped)
+        if (-not $env:MARKETMIND_BUILD_SHA) { Write-Error 'error while interpolating services.web.build.args.MARKETMIND_BUILD_SHA: required variable MARKETMIND_BUILD_SHA is missing a value'; $global:LASTEXITCODE = 1; return }
+        foreach ($s in ("$($args[$i + 1])" -split ',')) { $h = $global:Hashes["$s@$env:MARKETMIND_BUILD_SHA"]; if ($h) { "$s $h" } }
+        return
+    }
     if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') {
         $r = $global:Refs[$last]; if (-not $r) { $global:LASTEXITCODE = 1; return }
+        if ("$($args[3])" -match 'Config\.Env') { return $r.Env }
         if ($args -contains '--platform') { if ($global:NoPlatform) { $global:LASTEXITCODE = 1; return }; return $r.Platform }
         return $r.Id
     }
     if ($args[0] -eq 'inspect') {
         $c = $global:Ctrs[$last]; if (-not $c) { return }
         if ("$($args[2])" -match 'State\.Running') { if ($c.Running) { return $c.Image }; return '' }
-        if ("$($args[2])" -match 'compose\.image') { return $c.Label }
+        if ("$($args[2])" -match 'index \.Config\.Labels') { $global:LASTEXITCODE = 1; return }   # PowerShell 5.1 drops its quotes
+        if ("$($args[2])" -match 'json \.Config\.Labels') { return (@{ 'com.docker.compose.image' = $c.Label; 'com.docker.compose.config-hash' = $c.Hash } | ConvertTo-Json -Compress) }
+        if ("$($args[2])" -match 'Config\.Env') { return $c.Env }
     }
     if ($args[0] -eq 'ps' -and $args[1] -eq '-q') {
         $svc = ("$($args -join ' ')" -replace '.*com\.docker\.compose\.service=(\S+).*', '$1')
@@ -158,6 +169,67 @@ try {
     Check 'cleanup keeps the previous good commit images' ($out -notmatch 'image marketmind/decisions:bbbb2222' -and $out -notmatch 'image marketmind/decisions:eeee5555')
     Check 'cleanup removes an old commit outside the keep set' ($out -match 'image marketmind/decisions:aaaa1111' -and $out -match 'image marketmind/web:ffff6666')
 } finally { Remove-Item -LiteralPath $smoke -Recurse -Force -ErrorAction SilentlyContinue }
+
+# 7. T-1707: the main merge commit reuses the images of the develop commit with the same tree (fixture repository)
+$fx = Join-Path ([IO.Path]::GetTempPath()) "mm-deployimages-tree-$PID"
+New-Item -ItemType Directory -Force -Path $fx | Out-Null
+try {
+    foreach ($k in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name } | Select-Object -Unique)) { [Environment]::SetEnvironmentVariable($k, $null, 'Process') }
+    $g = @('-C', $fx, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false')
+    & git -C $fx init -q 2>$null | Out-Null
+    Set-Content -LiteralPath (Join-Path $fx 'a.txt') -Value 'one' -Encoding ascii
+    & git @g add a.txt; & git @g commit -q -m develop | Out-Null
+    $dev = (& git -C $fx rev-parse HEAD).Trim(); $d8 = $dev.Substring(0, 8)
+    $merge = (& git @g commit-tree "$dev^{tree}" -p $dev -m merge | Out-String).Trim(); $m8 = $merge.Substring(0, 8)
+    Set-Content -LiteralPath (Join-Path $fx 'a.txt') -Value 'two' -Encoding ascii
+    & git @g commit -q -am other | Out-Null
+    $x = (& git -C $fx rev-parse HEAD).Trim(); $x8 = $x.Substring(0, 8)
+    $global:Images = @{}; foreach ($s in $all) { $global:Images["marketmind/${s}:$d8"] = "id-$s-dev"; $global:Images["marketmind/${s}:$x8"] = "id-$s-x" }
+    $global:Listing = @($all | ForEach-Object { "marketmind/${_}:$x8"; "marketmind/${_}:$d8"; "marketmind/${_}:prod" })
+    Check 'old rule: the merge commit has no marketmind/<svc>:<sha8> of its own, so it was rebuilt' (-not (Test-MmShaImages -Services $all -Sha8 $m8))
+    $twin = Find-MmSameTreeSha8 -Services $all -Repo $fx -FullSha $merge
+    Check "same tree: the merge commit finds the develop images ($twin), not the other tree's" ($twin -eq $d8)
+    $global:Calls.Clear()
+    $ok = Restore-MmShaImages -Services $all -Sha8 $m8 -SourceSha8 $twin
+    Check 'same-tree reuse: every image tagged :<merge sha8> and :prod from the develop build, no build' ($ok -and @($all | Where-Object { $global:Images["marketmind/${_}:$m8"] -ne "id-$_-dev" -or $global:Images["marketmind/${_}:prod"] -ne "id-$_-dev" }).Count -eq 0 -and @($global:Calls | Where-Object { $_ -match 'build' }).Count -eq 0)
+    Check 'another tree: no twin (its own tag never counts)' ((Find-MmSameTreeSha8 -Services $all -Repo $fx -FullSha $x) -eq '')
+    $global:Images.Remove("marketmind/jobs:$d8")
+    Check 'a same-tree build missing one image: no twin (the caller builds)' ((Find-MmSameTreeSha8 -Services $all -Repo $fx -FullSha $merge) -eq '')
+    $global:Refs = @{ "marketmind/web:$m8" = @{ Id = 'i'; Platform = 'p'; Env = @('NODE_ENV=production', "MARKETMIND_BUILD_SHA=$d8") } }
+    Check 'the reused web image reports the commit it was built from (its build stamp)' ((Get-MmImageBuildSha "marketmind/web:$m8") -eq $d8)
+} finally { Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue }
+
+# 8. T-1707: a full up recreates only the services whose image content or compose config changed. Old rule: compose saw
+# a new MARKETMIND_BUILD_SHA in every service's environment on every deploy and recreated all of them.
+$global:Refs = @{}; $global:Ctrs = @{}; $global:Hashes = @{}
+foreach ($s in $all) {
+    $global:Refs["marketmind/${s}:prod"] = @{ Id = "idx-$s"; Platform = "plat-$s" }; $global:Refs["idx-$s-run"] = @{ Id = "idx-$s-run"; Platform = "plat-$s" }
+    $global:Ctrs["marketmind-prod-$s"] = @{ Image = "idx-$s-run"; Running = $true; Env = @('MIA_LOG_FORMAT=text', 'MARKETMIND_BUILD_SHA=aaaa1111'); Hash = "h-$s" }
+    $global:Hashes["$s@aaaa1111"] = "h-$s"; $global:Hashes["$s@bbbb2222"] = "h-$s-new-stamp"
+}
+$global:Refs['marketmind/web:prod'] = @{ Id = 'idx-web-new'; Platform = 'plat-web-new' }    # web rebuilt with new content
+$global:Hashes['trades@aaaa1111'] = 'h-trades-config-changed'                               # compose config of trades changed
+$global:Ctrs['marketmind-prod-jobs'].Running = $false                                         # jobs not running
+$env:MARKETMIND_BUILD_SHA = 'bbbb2222'
+$plan = Get-MmRestartPlan -Services $all -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose', '--project-name', $prodName)
+Check "restart plan: recreate web (image), trades (config), jobs (not running): $($plan.Recreate -join ',')" ((@($plan.Recreate) -join ',') -eq (@($all | Where-Object { $_ -in @('web', 'trades', 'jobs') }) -join ','))
+Check "restart plan: every other service kept running: $($plan.Keep -join ',')" ((@($plan.Keep) -join ',') -eq (@($all | Where-Object { $_ -notin @('web', 'trades', 'jobs') }) -join ','))
+Check 'restart plan: the deploy''s own build stamp is restored after the hash runs' ($env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
+$global:Hashes = @{}
+$plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: a config hash compose cannot give = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'decisions')
+$global:Hashes = @{ 'decisions@aaaa1111' = 'h-decisions' }
+$global:Ctrs['marketmind-prod-decisions'].Env = @('MIA_LOG_FORMAT=text')   # 24 Oct: the ai container carries no build stamp
+$env:MARKETMIND_BUILD_SHA = 'bbbb2222'
+$plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: a container with no build stamp is recreated and the deploy stamp survives (deploy of 14f9eebe stopped here)' ((@($plan.Recreate) -join ',') -eq 'decisions' -and $env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
+Remove-Item Env:\MARKETMIND_BUILD_SHA
+
+# 9. T-1707: the one backtest line of the deploy summary
+Check 'backtest line: decisions/jobs not restarted = no' ((Format-MmBacktestLine -Covered $false) -eq 'backtest fingerprint changes: no (neither decisions nor jobs was restarted)')
+Check 'backtest line: stale check exit 3 = yes, with its reason' ((Format-MmBacktestLine -Covered $true -CheckLine 'backtest cache STALE: latest complete run is for version a, this code computes b' -CheckExit 3) -like 'backtest fingerprint changes: yes (backtest cache STALE: *')
+Check 'backtest line: CURRENT = no' ((Format-MmBacktestLine -Covered $true -CheckLine 'backtest cache CURRENT: built for v1' -CheckExit 0) -like 'backtest fingerprint changes: no (*CURRENT*')
+Check 'backtest line: no jobs service = unknown' ((Format-MmBacktestLine -Covered $true -HasJobs $false) -like '*unknown (the jobs service is not running)')
 
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }
 Write-Output 'PASSED'

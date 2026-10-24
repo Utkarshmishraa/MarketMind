@@ -130,6 +130,16 @@ def get_sector_evidence(candles: list[dict], peers: list[dict]) -> dict | None:
 
 
 def get_news_evidence(symbol: str) -> dict | None:
+    """The symbol's news layer from market_events, labelled with how current those events are (T-1259: they are
+    projected from AIAD news by news_events; a reader starts that projection when it is due and never waits)."""
+    from src.services import news_events
+
+    freshness = news_events.current()
+    evidence = _news_evidence_from_events(symbol)
+    return None if evidence is None else {**evidence, "freshness": freshness}
+
+
+def _news_evidence_from_events(symbol: str) -> dict | None:
     try:
         with connect_db() as conn:
             rows = conn.execute(

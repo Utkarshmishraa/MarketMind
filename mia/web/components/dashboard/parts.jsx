@@ -7,7 +7,7 @@ import {IndexDayLine} from './IndexSpark';
 import Popover from '../ui/Popover';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
-import {UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
+import {NOT_AVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
 import {LAST_SESSION_SOURCE} from '@/lib/last-session';
 import {GLOSSARY} from './teaching';
 
@@ -89,7 +89,7 @@ export function BreadthBar({breadth}) {
 }
 
 export function BreadthBody({breadth, frozen}) {
-  if (!isNum(breadth?.advances)) return <p className="ui-state">{UNAVAILABLE}: {breadth?.sub || 'breadth not in the index feed'}</p>;
+  if (!isNum(breadth?.advances)) return <p className="ui-state">{NOT_AVAILABLE}: {breadth?.sub || 'breadth not in the index feed'}</p>;
   return <>
     <BreadthBar breadth={breadth} />
     <p className={styles.line}><span data-dir="up">{breadth.advances} up</span> · <span data-dir="down">{breadth.declines} down</span> · {breadth.sub}</p>
@@ -101,8 +101,8 @@ export function BreadthBody({breadth, frozen}) {
 // ── levels to watch (pre-market plan) and the pre-open facts ──────────────────────────────────────────────────────
 export function LevelsBody({prevRanges, events}) {
   return <dl className={styles.rows}>
-    {prevRanges.map(r => <div key={r.symbol}><dt>{r.name} previous day</dt><dd data-unavailable={r.text.startsWith(UNAVAILABLE) || undefined}>{r.text}</dd></div>)}
-    <div><dt>Events today</dt><dd data-unavailable={events.text.startsWith(UNAVAILABLE) || undefined}>{events.text}
+    {prevRanges.map(r => <div key={r.symbol}><dt>{r.name} previous day</dt><dd data-unavailable={r.text.startsWith(NOT_AVAILABLE) || undefined}>{r.text}</dd></div>)}
+    <div><dt>Events today</dt><dd data-unavailable={events.text.startsWith(NOT_AVAILABLE) || undefined}>{events.text}
       {events.detail && <InfoNote id="events-today" label="Events details" text={events.detail} />}</dd></div>
   </dl>;
 }
@@ -110,9 +110,9 @@ export function LevelsBody({prevRanges, events}) {
 export function PreOpenBody({phaseId, gaps}) {
   return <dl className={styles.rows} data-region="pre">
     {gaps.map(g => <div key={g.symbol}><dt>{phaseId === 'PREOPEN' ? `Indicative pre-open ${g.name} vs previous close` : `Gap ${g.name} (open vs previous close)`}</dt>
-      <dd data-unavailable={g.text.startsWith(UNAVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}
+      <dd data-unavailable={g.text.startsWith(NOT_AVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}
         {g.detail && <InfoNote id={`gap-${g.symbol}`} label={`${g.name} pre-open details`} text={g.detail} />}</dd></div>)}
-    <div><dt>NIFTY futures pre-open</dt><dd data-unavailable>{UNAVAILABLE} · no endpoint provides the F&amp;O pre-open price</dd></div>
+    <div><dt>NIFTY futures pre-open</dt><dd data-unavailable>{NOT_AVAILABLE} · no endpoint provides the F&amp;O pre-open price</dd></div>
     <div><dt>GIFT Nifty</dt><dd data-unavailable>not available from Kite</dd></div>
   </dl>;
 }
@@ -187,7 +187,7 @@ const safeUrl = value => { try { const u = new URL(value); return ['http:', 'htt
 
 export function NewsBody({news, limit = 3, mine = []}) {
   if (news.loading) return <p className="ui-state">Reading the news feed…</p>;
-  if (!news.available) return <p className="ui-state">{UNAVAILABLE}: {news.error || 'news feed not read'}</p>;
+  if (!news.available) return <p className="ui-state">{NOT_AVAILABLE}: {news.error || 'news feed not read'}</p>;
   if (!news.stories.length) return <p className="ui-state">No stories in the last day.</p>;
   const named = new Set(mine);
   return <ul className={styles.news} data-testid="dash-news">

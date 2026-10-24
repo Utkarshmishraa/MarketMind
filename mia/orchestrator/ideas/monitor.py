@@ -245,7 +245,16 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
 def lapse_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None) -> str | None:
     """Why a PENDING item has lapsed at ``now``, or None while it is still actionable. ``contract`` is the
     contract_check result for the item's contract (None = not checked)."""
-    if item.get("status") != PENDING or item.get("category") not in cfg["queue_categories"]:
+    if item.get("status") != PENDING:
+        return None
+    return window_reason(item, idea, now, cfg, contract)
+
+
+def window_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None) -> str | None:
+    """The approval window rule of a queue item whatever its status: why its window has passed at ``now``, or None while
+    it is inside it. ``lapse_reason`` applies it to PENDING rows (and the sweep stores the lapse); T-1731 applies it to
+    HELD_BACKTEST rows at read / approve time only (``held_window_passed``), so a held card keeps its status."""
+    if item.get("category") not in cfg["queue_categories"]:
         return None
     event_type = (item.get("payload") or {}).get("event_type")
     entry_like = item.get("category") == "WATCHLIST" or event_type in cfg["entry_events"]
@@ -347,6 +356,31 @@ def project_lapses(store, items: list[dict], now: datetime | None = None, catalo
                            {"at": at, "from": PENDING, "to": LAPSED, "note": note, "by": "lapse sweep (due, not yet stored)"}]
         item.update(status=LAPSED, decided_at=at, decision_note=note)
         out.append((item["event_id"], reason))
+    return out
+
+
+def held_window_passed(store, items: list[dict], now: datetime | None = None, catalogue_rows=None,
+                       cfg: dict | None = None) -> dict[str, str]:
+    """T-1731 (lead decision, option C of docs/designs/T-1722-held-card-lapse.md): a HELD_BACKTEST card is a pending
+    card without the sound, so it is approvable (with a written reason) only inside the pending card's window. Returns
+    {event_id: plain reason} for every held row in ``items`` whose window has passed at ``now``. Read-only: the row
+    keeps HELD_BACKTEST (the held paper track, day review and alert facts read that status). Live store only.
+    Raises MonitoringConfigError when the rules cannot be read (the caller refuses: fail closed)."""
+    if getattr(store, "mode", "LIVE") != "LIVE":
+        return {}
+    held = [i for i in items if i.get("status") == HELD_BACKTEST]
+    if not held:
+        return {}
+    cfg = cfg or load_monitoring()
+    now = now or clock()
+    today = now.astimezone(IST).date()
+    ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in held)
+    out: dict[str, str] = {}
+    for item in held:
+        reason = window_reason(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg,
+                               _item_contract(item, catalogue_rows, today))
+        if reason:
+            out[item["event_id"]] = f"held card's window passed ({reason})"
     return out
 
 
@@ -1532,8 +1566,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         if getattr(store, "mode", "LIVE") == "LIVE":
             stage_timing.timed("build.read.early_exit", early_exit.annotate_positions, store, active, by_id, now,
                                persist=persist_early_exit)
-            if writes:
-                _report_desk_checks(store, active, now)
+            if writes:   # T-1471: positions unread (no Tracker body) = None, so no open check is called closed
+                _report_desk_checks(store, active if body is not None else None, now)
         t = stage_timing.clock()
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}
@@ -1647,7 +1681,11 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     items = sorted((i for i in pending if in_items(i)), key=newest, reverse=True)
     stage_timing.lap("build.finish.queue", t)
     t = stage_timing.clock()
-    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
+    # T-1703: held cards never lapse, so every build decoded every held row ever stored (639 on 24 Oct, growing each
+    # session) to keep today's. The read now starts at the day before today's IST date (a stored time of today in any
+    # UTC offset sorts after it); today's rows are still picked exactly by the IST-date test below.
+    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000,
+                                                  not_before=(today - timedelta(days=1)).isoformat())
                    if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
                   key=newest, reverse=True)
     stage_timing.lap("build.finish.held", t)

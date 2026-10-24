@@ -74,8 +74,23 @@ MAX_CACHED_ROWS = 80_000          # per symbol+interval file (minute candles: ~ 
 # T-794: when the cache's tail was last refetched from Kite, per (cache dir, symbol, interval). The chart's 52-week /
 # 20-day levels need day candles, and refetching today's day-candle tail on every chart read doubled each read's Kite
 # calls (8-11 s per 1D chart on 15 Oct while the shared historical budget was busy).
-_TAIL_FETCHED: dict[tuple, float] = {}
+# Value: (monotonic time, the request's UTC clock) of the last read that asked insight_data for the tail.
+_TAIL_FETCHED: dict[tuple, tuple[float, datetime]] = {}
 LEVELS_DAY_TAIL_SECONDS = 300.0
+
+
+def tail_is_final(fetched_at: datetime, now: datetime, interval: str) -> bool:
+    """T-1675 (24 Oct, closed market: every Dashboard chart read still asked insight_data for the tail, 0.3-0.8 s of the
+    0.35-1.5 s read): while prices cannot move (market_schedule.quiet_since, the one rule shared with insight_data), a
+    tail read made once the candles settled already holds the session's final candles, so the next read serves the
+    cache and asks nothing. Settled = market_schedule.bars_final_at: the F&O close + BAR_SETTLE_SECONDS (the value
+    insight_data re-reads a just-ended bar after); day candles from the end of the CM post-close session + the same
+    settle (it changes day volume). Review 24 Oct: a read at 15:40:03 used to freeze the 15:39 bar and the day candle
+    until the next session. In session, pre-open, or when the calendar cannot say, the tail is read as before. Held in
+    memory only: the first read after a restart reads the tail once."""
+    from src.services import market_state_service as ms
+    final_at = ms.bars_final_at(now, day_bars=interval == "day")
+    return final_at is not None and fetched_at >= final_at
 _file_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -431,6 +446,22 @@ def load_cache(symbol: str, interval: str, base: Path | None = None) -> list[dic
         return []
 
 
+# T-1675 (24 Oct: the first Dashboard chart read after a restart took 1.5-2 s, parsing the 11 MB NIFTY file): the
+# files the Dashboard opens with are parsed once at start, in a background thread (health answers meanwhile). Disk
+# only: no insight_data or Kite call; a read that comes first simply waits for the same per-file lock.
+WARM_AT_START: tuple[tuple[str, str], ...] = (("NIFTY", "5minute"), ("BANKNIFTY", "5minute"), ("NIFTY", "day"),
+                                              ("BANKNIFTY", "day"))
+
+
+def warm_parsed_caches(pairs: tuple[tuple[str, str], ...] = WARM_AT_START, base: Path | None = None) -> threading.Thread:
+    def run() -> None:
+        for symbol, interval in pairs:
+            load_cache(symbol, interval, base)
+    thread = threading.Thread(target=run, name="chart-cache-warm", daemon=True)
+    thread.start()
+    return thread
+
+
 def save_cache(symbol: str, interval: str, rows: list[dict], base: Path | None = None) -> None:
     p = cache_path(symbol, interval, base)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -490,20 +521,24 @@ def moved_closes(cached: list[dict], fresh: list[dict], tol: float = READJUST_TO
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
                       cache_base: Path | None = None, token: int | None = None, exchange: str = "",
                       instruments_loader: Callable[[str, str, str], dict[int, dict]] | None = None,
-                      tail_fresh_seconds: float = 0.0) -> dict[str, Any]:
+                      tail_fresh_seconds: float = 0.0, now: datetime | None = None) -> dict[str, Any]:
     """Candles for [from, to]: cache first, Kite for the missing parts, cache updated. Never raises on a partial
     failure once some data exists: the payload says ``partial`` and ``error`` instead so the chart still draws.
-    ``exchange`` (NSE/BSE/NFO/BFO, optional) steers the token lookup; F&O contracts resolve from Kite's dump."""
+    ``exchange`` (NSE/BSE/NFO/BFO, optional) steers the token lookup; F&O contracts resolve from Kite's dump.
+    ``now`` (the request's clock, passed by chart_history) enables the closed-market tail rule (tail_is_final)."""
     symbol = symbol.strip().upper()
     exchange = (exchange or "").strip().upper()
     if interval not in INTERVAL_MINUTES:
         raise KiteHistoryError("Unsupported interval", 422)
-    cached = load_cache(symbol, interval, cache_base)
+    cached = await asyncio.to_thread(load_cache, symbol, interval, cache_base)   # T-1675: a cold parse never holds the loop
     windows = missing_windows(cached, interval, from_dt, to_dt)
     tail_key = (str(cache_base or CANDLE_DIR), symbol, interval)
-    if tail_fresh_seconds > 0 and cached and time.monotonic() - _TAIL_FETCHED.get(tail_key, -1e18) < tail_fresh_seconds:
+    fetched_before = _TAIL_FETCHED.get(tail_key)
+    if cached and fetched_before and (
+            (tail_fresh_seconds > 0 and time.monotonic() - fetched_before[0] < tail_fresh_seconds)
+            or (now is not None and tail_is_final(fetched_before[1], now, interval))):
         last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
-        windows = [w for w in windows if w[0] != last]   # the forming tail was refetched moments ago; a head gap is not
+        windows = [w for w in windows if w[0] != last]   # the tail was refetched moments ago / is final; a head gap is not
     fetched = 0
     error = ""
     source = "cache"
@@ -556,8 +591,9 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                         await close()
                 if changed:   # T-1660: an unchanged tail (a closed market's last candle again) rewrites nothing
                     cached = [merged[t] for t in sorted(merged)]
-                    save_cache(symbol, interval, cached, cache_base)
-                _TAIL_FETCHED[tail_key] = time.monotonic()
+                    await asyncio.to_thread(save_cache, symbol, interval, cached, cache_base)
+                if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
+                    _TAIL_FETCHED[tail_key] = (time.monotonic(), now or datetime.now(timezone.utc))
                 source = "kite+cache" if fetched else "cache"
             except KiteHistoryError as exc:
                 if not cached:
@@ -688,7 +724,7 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
     from_dt = to_dt - timedelta(days=span)
     if range_key == "1D" and not before:   # weekends/holidays: the last session, not an empty day
         from_dt = to_dt - timedelta(days=4)
-    data = await get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, **deps)
+    data = await get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, now=now, **deps)
     candles = data["candles"]
     if range_key == "1D" and not before and candles:
         last_session = _session(candles[-1])
@@ -697,12 +733,14 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
     if interval != "day" and candles:
         try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
             daily = (await get_candles(symbol, "day", now - timedelta(days=400), now, exchange=exchange,
-                                       tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, **deps))["candles"]
+                                       tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, now=now, **deps))["candles"]
         except KiteHistoryError:
             daily = None
+    indicators, levels = await asyncio.to_thread(   # T-1675: CPU work off the loop (the server's other reads go on)
+        lambda: (compute_indicators(candles, index=data["is_index"]), compute_levels(candles, daily or [], interval)))
     return {**data, "candles": candles, "range": range_key, "from": from_dt.isoformat(), "to": to_dt.isoformat(),
             "count": len(candles), "has_more": bool(candles),
-            "indicators": compute_indicators(candles, index=data["is_index"]),
-            "levels": compute_levels(candles, daily or [], interval),
+            "indicators": indicators,
+            "levels": levels,
             "limits": {"kite_max_days": KITE_MAX_DAYS, "ranges": RANGE_DAYS, "range_intervals": RANGE_INTERVALS},
             "disclaimer": "Research only. Candles come from Zerodha Kite; levels and indicators are display aids, not signals."}

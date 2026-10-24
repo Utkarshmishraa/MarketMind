@@ -147,7 +147,7 @@ test('Portfolio section tabs expose their content', async ({page}) => {
 });
 
 test('live Orchestrator starts with F&O and lifecycle priority controls', async ({page}, info) => {
-  await page.goto('/orchestrator');
+  await page.goto('/orchestrator?desk=old');
   const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
   await expect(frame.getByRole('heading', {name:'Trade monitor',exact:true})).toBeVisible();
   await expect(frame.locator('.ideas-segments > button').first()).toHaveClass(/segment-fno/);
@@ -189,7 +189,7 @@ test('live Kite replay loads a session chart and supports broader timeframes wit
   // All other write routes remain blocked by the shared guard.
   await page.route('http://127.0.0.1:8001/api/orchestrator/replay/kite', route =>
     route.request().method() === 'POST' ? route.continue() : route.fallback());
-  await page.goto('/orchestrator');
+  await page.goto('/orchestrator?desk=old');
   const frame=page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
   await frame.getByRole('navigation',{name:'Market workspace'}).getByRole('button',{name:'Replay',exact:true}).click();
   await expect(frame.locator('#replay-summary')).toContainText(/\d+ candles/, {timeout:30000});

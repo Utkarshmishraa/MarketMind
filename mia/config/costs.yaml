@@ -71,7 +71,8 @@ slippage:
   # contract specifications; https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip) and of stock options
   # on underlyings at Rs 250 or above; stock options on underlyings below Rs 250 tick at 0.01 since 3 Nov 2025
   # (NSE/FAOP/70382, https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf), both retrieved 2026-10-24.
-  # For those the 0.05 floor overstates the cost (conservative); a per-contract tick floor is a follow-up.
+  # T-1614: the floor is one tick of THE CONTRACT (option_charges.slippage_floor): its own Kite tick_size when the
+  # contract carries one (0.01 for those stock options), else this value.
   min_rupees_per_unit_per_side: 0.05
 
 rounding:

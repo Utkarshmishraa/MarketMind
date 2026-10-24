@@ -18,7 +18,7 @@ PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"SIMULATED" * 30).decode()
 def _client(monkeypatch, tmp_path):
     from src.controllers import session_controller as sc
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
-    monkeypatch.setattr(sc, "_cache", {"at": None, "inputs": None})   # T-451: no 15 s reuse across tests
+    sc._inputs.clear()   # T-451 / T-1693: no reuse of the service checks across tests
     monkeypatch.setattr(sc, "_orchestrator", lambda path: {"/api/orchestrator/status": {"mode": "SHADOW"},
                                                            "/health": {"platform": "healthy", "tracker": "healthy"}}.get(path))
     return TestClient(create_app())

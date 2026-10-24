@@ -682,6 +682,9 @@ class IdeaStore:
                 params = {}
             arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
+        # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
+        # side's post is not live at that post, whichever of the two this call writes first
+        self._ended_now = {i.idea_id: i.events[-1].at for i in ideas if i.status in IDEA_TERMINAL_STATUS and i.events}
         with self.connect() as conn:
             try:
                 provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
@@ -1128,22 +1131,43 @@ class IdeaStore:
         """The kept VALID check of today, or None. T-262: while the catalogue is not loaded, every contract check of one
         /monitor read lands here (600+ calls, a new SQLite connection each); answers are reused for 2 s per contract,
         and a write by this store replaces its own entry at once."""
-        key, mark = (symbol, int(token), session.isoformat()), clk.monotonic()
-        memo = self.__dict__.setdefault("_contract_read", {})
-        hit = memo.get(key)
-        if hit is not None and mark - hit[0] < self._CONTRACT_READ_TTL_S:
-            return dict(hit[1]) if hit[1] else None
-        with self.connect() as conn:
-            row = conn.execute("SELECT reason, checked_at FROM contract_checks WHERE tradingsymbol=? AND instrument_token=?"
-                               " AND session=?", key).fetchone()
-        found = None
-        if row is not None:
-            at = datetime.fromisoformat(row["checked_at"])
-            found = {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": clk.ist_hhmm(at)}
-        if len(memo) > 5000:
-            memo.clear()
-        memo[key] = (mark, found)
+        found = self.last_valid_contracts([(symbol, token)], session).get((symbol, int(token)))
         return dict(found) if found else None
+
+    def last_valid_contracts(self, contracts, session: date) -> dict[tuple[str, int], dict | None]:
+        """T-1680: last_valid_contract for many (symbol, token) pairs of one session in ONE SQLite read (the ideas list
+        checked 400 contracts with a new connection each, ~130 ms a read). Same memo and answers as the single read:
+        {(symbol, token): {reason, at, at_hhmm} | None}."""
+        day, mark = session.isoformat(), clk.monotonic()
+        memo = self.__dict__.setdefault("_contract_read", {})
+        out: dict[tuple[str, int], dict | None] = {}
+        missing: set[tuple[str, int]] = set()
+        for symbol, token in contracts:
+            pair = (symbol, int(token))
+            hit = memo.get((*pair, day))
+            if hit is not None and mark - hit[0] < self._CONTRACT_READ_TTL_S:
+                out[pair] = hit[1]
+            else:
+                missing.add(pair)
+        if missing:
+            symbols = sorted({s for s, _ in missing})
+            rows = []
+            with self.connect() as conn:
+                for start in range(0, len(symbols), 500):
+                    chunk = symbols[start:start + 500]
+                    rows += conn.execute("SELECT tradingsymbol, instrument_token, reason, checked_at FROM contract_checks"
+                                         f" WHERE session=? AND tradingsymbol IN ({','.join('?' * len(chunk))})",
+                                         (day, *chunk)).fetchall()
+            kept = {(r["tradingsymbol"], int(r["instrument_token"])): r for r in rows}
+            if len(memo) + len(missing) > 5000:
+                memo.clear()
+            for pair in missing:
+                row = kept.get(pair)
+                found = None if row is None else {"reason": row["reason"], "at": row["checked_at"],
+                                                  "at_hhmm": clk.ist_hhmm(datetime.fromisoformat(row["checked_at"]))}
+                memo[(*pair, day)] = (mark, found)
+                out[pair] = found
+        return {pair: (dict(found) if found else None) for pair, found in out.items()}
 
     def notify_summary(self, session: date) -> dict:
         """Today's entry ideas shown vs kept out of the inbox, by rule and segment (GET /monitor ``silenced``).
@@ -1274,6 +1298,9 @@ class IdeaStore:
             payload = json.loads(row["payload_json"] or "{}")
             other = da.direction(row["kind"], row["side"], payload.get("contract"))
             if other is None or other != -mine:
+                continue
+            ended = self._ended_now.get(row["idea_id"])
+            if ended is not None and ended <= event.at:   # T-1725: lapsed before this post (same save, written later)
                 continue
             first = conn.execute(f"SELECT MIN(at) AS at FROM idea_events WHERE idea_id=? AND void_reason IS NULL AND type"
                                  f" IN ({','.join('?' * len(da.SINCE_TYPES))})", (row["idea_id"], *da.SINCE_TYPES)).fetchone()

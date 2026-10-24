@@ -805,6 +805,34 @@ def news_ingest() -> None:
     raise typer.Exit(0 if out["status"] in {"OK", "DEGRADED"} else 2)
 
 
+@news_app.command("archive-import")
+def news_archive_import(
+    source: str = typer.Argument("-", help="The server's news_history export (- = stdin)"),
+    verify_only: bool = typer.Option(False, "--verify-only", help="Write nothing; check the copy against the stream"),
+) -> None:
+    """T-1257: copy MIA's stored headlines (server export stream) into this news store, then verify the copy.
+    Idempotent; exit 0 = PASSED, 2 = FAILED, 3 = BUSY (the news writer lease is held; run again)."""
+    import json
+    import socket
+    import sys
+
+    from aiad.news import archive, store
+
+    conn = store.connect(timeout=10.0)
+    try:
+        handle = sys.stdin if source == "-" else open(source, encoding="utf-8")  # noqa: SIM115 - closed below
+        try:
+            out = archive.run(conn, handle, verify_only=verify_only,
+                              holder=f"archive-import:{socket.gethostname()}:{os.getpid()}")
+        finally:
+            if handle is not sys.stdin:
+                handle.close()
+    finally:
+        conn.close()
+    typer.echo(json.dumps(out, indent=1))
+    raise typer.Exit({"PASSED": 0, "BUSY": 3}.get(out["status"], 2))
+
+
 providers_app = typer.Typer(help="Analysis providers: local Qwen and (opt-in per machine) Claude/Codex CLIs")
 app.add_typer(providers_app, name="providers")
 

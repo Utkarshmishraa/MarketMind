@@ -20,6 +20,9 @@ from insight_data.api import create_app
 from insight_data.chain import IST, InsightData
 from insight_data.snapshots import SnapshotStore
 from insight_data.tests.test_t1086_last_session import DAILY
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 SATURDAY = datetime(2026, 10, 24, 6, 30, tzinfo=IST)
 CLOSED = {"session_state": "WEEKEND CLOSED", "is_market_open": False}

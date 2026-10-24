@@ -1487,7 +1487,7 @@
   const API_BASE = '/api/orchestrator';
   const SOURCES = Object.freeze({
     // T-602: view=desk leaves each entry card's evidence out (CASE_DETAIL_KEYS); the case file reads it from
-    // GET /inbox/{event_id} when the card opens. alerts-fx.js and desk-live-prices.js poll this SAME url.
+    // GET /inbox/{event_id} when the card opens. alerts-fx.js polls this SAME url.
     monitor: {url: `${API_BASE}/monitor?mode=live&view=desk`, ms: 15000},
     picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
     plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},

@@ -22,16 +22,113 @@ function Test-MmShaImages {
     return $true
 }
 
+. (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1707: Resolve-MmTree (functions only)
+
 function Restore-MmShaImages {
     # Rollback without a build: retag marketmind/<service>:<sha8> as :<Tag> for every service. Returns $false (and
     # changes nothing) when any commit-tagged image is missing, so the caller builds instead.
-    param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Sha8, [string]$Tag = 'prod')
-    if (-not (Test-MmShaImages -Services $Services -Sha8 $Sha8)) { return $false }
+    # T-1707: -SourceSha8 = another commit with the same tree (Find-MmSameTreeSha8): its images are also tagged :<Sha8>,
+    # so the post-deploy check, the rollback history and the cleanup see this commit's images like built ones.
+    param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Sha8, [string]$Tag = 'prod',
+        [string]$SourceSha8 = '')
+    $from = if ($SourceSha8) { $SourceSha8 } else { $Sha8 }
+    if (-not (Test-MmShaImages -Services $Services -Sha8 $from)) { return $false }
     foreach ($svc in $Services) {
-        & docker tag "marketmind/${svc}:$Sha8" "marketmind/${svc}:$Tag"
-        if ($LASTEXITCODE -ne 0) { throw "T-1416: docker tag marketmind/${svc}:$Sha8 -> :$Tag failed" }
+        foreach ($to in @(@($Sha8, $Tag) | Where-Object { $_ -ne $from } | Select-Object -Unique)) {
+            & docker tag "marketmind/${svc}:$from" "marketmind/${svc}:$to"
+            if ($LASTEXITCODE -ne 0) { throw "T-1416: docker tag marketmind/${svc}:$from -> :$to failed" }
+        }
     }
     return $true
+}
+
+function Find-MmSameTreeSha8 {
+    # T-1707 (architect rec 7): the develop -> main merge commit has the same tree as the develop commit that was gated
+    # and deployed, so its images are already built. Returns the sha8 of another commit whose tree equals this commit's
+    # and whose marketmind/<service>:<sha8> images all exist (newest image first), or ''.
+    param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Repo, [Parameter(Mandatory)] [string]$FullSha)
+    $tree = Resolve-MmTree -Repo $Repo -Ref $FullSha
+    if (-not $tree) { return '' }
+    $own = Get-MmSha8 $FullSha
+    $pattern = "^marketmind/$([regex]::Escape($Services[0])):([0-9a-f]{8})$"
+    $tags = @()
+    foreach ($row in @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null)) {
+        if ("$row".Trim() -match $pattern -and $Matches[1] -ne $own) { $tags += $Matches[1] }
+    }
+    foreach ($t in @($tags | Select-Object -Unique)) {
+        if ((Resolve-MmTree -Repo $Repo -Ref $t) -eq $tree -and (Test-MmShaImages -Services $Services -Sha8 $t)) { return $t }
+    }
+    return ''
+}
+
+function Get-MmImageBuildSha {
+    # T-1707: the commit an image was built from (its MARKETMIND_BUILD_SHA; the web app shows it as the build stamp), or ''
+    param([Parameter(Mandatory)] [string]$Ref)
+    foreach ($line in @(& docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $Ref 2>$null)) {
+        if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=([0-9a-f]{7,40})$') { return $Matches[1] }
+    }
+    return ''
+}
+
+function Get-MmRestartPlan {
+    # T-1707 (architect rec 7): which services a full up must recreate. Recreate = not running, running other image
+    # content than marketmind/<service>:<Tag> (T-1550's content rule), or a compose config that differs from the
+    # container's: compose's own config hash (`docker compose config --hash`), computed with the container's
+    # MARKETMIND_BUILD_SHA, because that commit stamp changes on every deploy and alone made every container restart.
+    # Anything that cannot be compared is recreated. Returns @{ Recreate; Keep } (service names, in the given order).
+    param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Prefix, [string]$Tag = 'prod',
+        [Parameter(Mandatory)] [string[]]$ComposeArgs)
+    $recreate = @(); $candidates = @()
+    foreach ($svc in $Services) {
+        $n = "$Prefix-$svc"
+        $running = "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim()
+        $want = Get-MmImageContentId "marketmind/${svc}:$Tag"
+        if (-not $running -or -not $want -or (Get-MmImageContentId $running) -ne $want) { $recreate += $svc; continue }
+        $candidates += $svc
+    }
+    $keep = @()
+    $byStamp = @{}
+    foreach ($svc in $candidates) {
+        $stamp = ''
+        foreach ($line in @(& docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$Prefix-$svc" 2>$null)) {
+            if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=(.*)$') { $stamp = $Matches[1] }
+        }
+        # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA (the ai service carries none) cannot
+        # be compared - and setting $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required
+        # variable MARKETMIND_BUILD_SHA is missing". Not comparable = recreate (never keep on doubt).
+        if (-not $stamp) { $recreate += $svc; continue }
+        if (-not $byStamp.ContainsKey($stamp)) { $byStamp[$stamp] = @() }
+        $byStamp[$stamp] += $svc
+    }
+    $saved = $env:MARKETMIND_BUILD_SHA
+    $savedPref = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'   # a compose error here means "cannot compare" (recreate), never a failed deploy
+        foreach ($stamp in $byStamp.Keys) {
+            $env:MARKETMIND_BUILD_SHA = $stamp
+            $hash = @{}
+            foreach ($line in @(& docker @ComposeArgs config --hash ($byStamp[$stamp] -join ',') 2>$null)) {
+                $cells = "$line".Trim() -split '\s+'
+                if ($cells.Count -eq 2) { $hash[$cells[0]] = $cells[1] }
+            }
+            foreach ($svc in $byStamp[$stamp]) {
+                $label = Get-MmContainerLabel "$Prefix-$svc" 'com.docker.compose.config-hash'
+                if ($label -and $hash[$svc] -eq $label) { $keep += $svc } else { $recreate += $svc }
+            }
+        }
+    } finally { $env:MARKETMIND_BUILD_SHA = $saved; $ErrorActionPreference = $savedPref }
+    return @{ Recreate = @($Services | Where-Object { $_ -in $recreate }); Keep = @($Services | Where-Object { $_ -in $keep }) }
+}
+
+function Format-MmBacktestLine {
+    # T-1707: the deploy's one summary line on the backtest cache (stale_check's last line and exit code: 3 = the code now
+    # computes another backtest version, so the cache is rebuilt). Covered = the deploy recreated decisions or jobs.
+    param([bool]$Covered, [bool]$HasJobs = $true, [string]$CheckLine = '', [int]$CheckExit = 0)
+    if (-not $Covered) { return 'backtest fingerprint changes: no (neither decisions nor jobs was restarted)' }
+    if (-not $HasJobs) { return 'backtest fingerprint changes: unknown (the jobs service is not running)' }
+    if ($CheckExit -eq 3) { return "backtest fingerprint changes: yes ($("$CheckLine".Trim()))" }
+    if ($CheckExit -eq 0 -and "$CheckLine" -match 'CURRENT') { return "backtest fingerprint changes: no ($("$CheckLine".Trim()))" }
+    return "backtest fingerprint changes: unknown (check exit $CheckExit`: $("$CheckLine".Trim()))"
 }
 
 function Save-MmShaTags {
@@ -58,6 +155,16 @@ function Get-MmImageContentId {
         if ($LASTEXITCODE -eq 0 -and $id) { return $id }
     }
     return "$(& docker image inspect -f '{{.Id}}' $Ref 2>$null)".Trim()
+}
+
+function Get-MmContainerLabel {
+    # one label of a container, or ''. T-1707: read as JSON because PowerShell 5.1 drops the inner double quotes of
+    # '{{index .Config.Labels "com.docker.compose.image"}}' on the way to docker.exe ("function "com" not defined"), so that
+    # template never worked from these scripts (live check 24 Oct on marketmind-prod-decisions)
+    param([Parameter(Mandatory)] [string]$Name, [Parameter(Mandatory)] [string]$Label)
+    $json = "$(& docker inspect -f '{{json .Config.Labels}}' $Name 2>$null)".Trim()
+    if (-not $json -or $json -eq 'null') { return '' }
+    return "$(($json | ConvertFrom-Json).$Label)".Trim()
 }
 
 function Test-MmAiRunning {
@@ -93,7 +200,7 @@ function Get-MmShaMismatch {
         $built = Get-MmImageContentId "marketmind/${svc}:$Sha8"
         if (-not $built) { $bad += "$n`: image marketmind/${svc}:$Sha8 is missing"; continue }
         $have = Get-MmImageContentId $running
-        if (-not $have) { $have = "$(& docker inspect -f '{{index .Config.Labels "com.docker.compose.image"}}' $n 2>$null)".Trim() }
+        if (-not $have) { $have = Get-MmContainerLabel $n 'com.docker.compose.image' }
         if ($have -ne $built) { $bad += "$n does not run marketmind/${svc}:$Sha8" }
     }
     return $bad

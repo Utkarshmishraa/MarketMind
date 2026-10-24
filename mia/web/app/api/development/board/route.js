@@ -2,6 +2,7 @@ import { serverBackend } from '@/lib/front-door.cjs';
 import { NextResponse } from 'next/server';
 import { leanItem, searchText } from '@/lib/dev-board-view';
 import { jsonResponse } from '@/lib/server/json-response.server.js';
+import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 
 // T-1283: the Development page's board read. The server's GET /development/board (the task database's rows, read-only,
 // local-only) is 1.7 MB, 463 KB gzipped, re-read every 30 s; 1.1 MB of it are the tickets' details, which the page shows
@@ -31,7 +32,7 @@ export async function GET(request) {
   try {
     read = await fullBoard();
   } catch {
-    return NextResponse.json({ detail: 'MarketMind server unavailable' }, { status: 502 });
+    return backendUnavailable('server');   // T-1627: 503 + Retry-After
   }
   if (read.error) return read.error;
   const { body } = read;

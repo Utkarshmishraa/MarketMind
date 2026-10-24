@@ -52,7 +52,7 @@
     {"service": "decisions", "route": "/api/orchestrator/monitor", "path": "/mia-backend/orchestrator/api/orchestrator/monitor", "budgetMs": 1000},
     {"service": "decisions", "route": "/api/orchestrator/market-context", "path": "/mia-backend/orchestrator/api/orchestrator/market-context", "budgetMs": 1500},
     {"service": "decisions", "route": "/api/orchestrator/session/mode", "path": "/mia-backend/orchestrator/api/orchestrator/session/mode"},
-    {"service": "server", "route": "/news", "path": "/api/news?limit=20"}
+    {"service": "server", "route": "/news", "path": "/mia-backend/server/news?limit=20"}
   ],
   "capture": {
     "_about": "T-1661 part A, the in-app timing (on only while deploy/ops.conf PERF_CAPTURE_ENABLED=1; retire: docs/SYSTEM_STATUS.md 'Retire the dev perf capture'): the rule numbers of the browser beacon (mia/web/lib/page-timing.js) and of GET /api/operations/slow. Budgets are the shared names above: a page's settled time pages[name].settledMs / defaults.settledMs (null = not budgeted), a browser read reads[name] / reads.default / defaults.readMs, a service route its apiReads budgetMs / apiP95Ms[service] (else defaults.readMs). A view is settled when its last data read finished and no read started for settleQuietMs. Over budget = the sample-weighted nearest-rank p95 of a window above the budget with at least minSamples page views / reads (apiMinSamples requests for a route); INCIDENT = over budget over the last windowMinutes with at least incidentMinSamples (apiIncidentMinSamples). Computed in memory over windowMinutes and windowHours (at most 7 days), never stored; the raw rows stay in the operations log under its own retention.",

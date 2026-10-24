@@ -164,7 +164,6 @@ domains:
           - {path: mia/replay_lab/tools/inspect_history.py, reason: *T958, ticket: T-958}
           - {path: mia/replay_lab/tools/user_conditions_study.py, reason: *T958, ticket: T-958}
           - {path: mia/web/components/chart/indicators.js, reason: "browser copy (T-958 extended); one module per language", ticket: T-958}
-          - {path: mia/orchestrator/dashboard/dashboard.js, reason: "Desk browser copy; moves onto the browser module", ticket: T-958}
 
   - id: option_chain
     domain: "Option chain, OI, PCR, walls, max pain"
@@ -383,7 +382,7 @@ domains:
     owner: {service: web, label: "web (mia/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [mia/web/]}
     store: "-"
     readers: "the owner (browser, phone over Tailscale)"
-    gap: "GAP: the Desk page is still served by decisions (mia/orchestrator/dashboard) until its rebuild in mia/web"
+    gap: "-"   # T-1645: the Desk is the React Desk in mia/web; the old framed Desk page served by decisions is deleted
     # guard: tests/ops/architecture/test_ui_owner.py (no web app, page or HTML route under aiad/; T-1225)
 
   # ---- rules that are not rows of the section 2 table (table: false) ----
@@ -443,15 +442,14 @@ domains:
   - id: monitor_poll
     table: false
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
-    # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list both Desks read: desk-v2.js
-    # and the React Desk under mia/web/components/desk); desk-v2.js polls it from there
+    # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list the React Desk under
+    # mia/web/components/desk reads; T-1645: the old framed Desk is deleted)
     owner: {service: web, modules: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]}
     checks:
       - fact: monitor_url
         allowed: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]
         exceptions:
           - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
-          - {path: mia/orchestrator/dashboard/desk-live-prices.js, reason: "third copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
 
   - id: ui_domain_math
     table: false
@@ -532,6 +530,9 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/tools/stop_slippage_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/target_exit_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/user_conditions_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/studies/idea_rules_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/studies/live_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/studies/opening_window_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/vix_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/signal_engine/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
     - {path: mia/signal_engine/user_rules/parity.py, imports: orchestrator, reason: *LS, ticket: T-1250}

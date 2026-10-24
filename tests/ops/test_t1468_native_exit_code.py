@@ -10,6 +10,8 @@ Guards: no deploy script stops a native command's pipeline early, and Run-Docker
 import re
 from pathlib import Path
 
+from architecture.source_scan import code_lines
+
 ROOT = Path(__file__).resolve().parents[2]
 RUN_DOCKER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
 # `& docker|git|wsl.exe|... <args> | ... Select-Object -First`: the native command still writes when the pipe is cut.
@@ -21,8 +23,9 @@ NATIVE_THEN_FIRST = re.compile(
 def _ps1_lines():
     for folder in ("deploy", "scripts"):
         for ps1 in (ROOT / folder).rglob("*.ps1"):
-            for n, line in enumerate(ps1.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
-                yield ps1, n, line
+            # T-1706: code only (comments and <# #> help blocks dropped by the one source-scanning helper)
+            for n, code in code_lines(ps1, text=ps1.read_text(encoding="utf-8-sig", errors="replace")):
+                yield ps1, n, code
 
 
 def test_the_pattern_matches_the_line_that_broke():
@@ -34,7 +37,7 @@ def test_the_pattern_matches_the_line_that_broke():
 
 def test_no_deploy_script_cuts_a_native_command_pipeline_with_select_first():
     offenders = [f"{p.relative_to(ROOT)}:{n}: {line.strip()}" for p, n, line in _ps1_lines()
-                 if not line.lstrip().startswith("#") and NATIVE_THEN_FIRST.search(line)]
+                 if NATIVE_THEN_FIRST.search(line)]
     assert not offenders, "use @(& cmd ...)[0] instead (T-1468):\n" + "\n".join(offenders)
 
 

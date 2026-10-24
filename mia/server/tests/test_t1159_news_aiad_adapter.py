@@ -20,8 +20,10 @@ FIXTURE = Path(__file__).resolve().parents[3] / "aiad" / "tests" / "fixtures" / 
 def _aiad_not_marked_down():
     """T-1515: each case starts with AIAD not remembered as down (news_reader skips it for a minute after a miss)."""
     news_reader._DOWN.clear()
+    news_reader._PAGES.clear()   # T-1689: nor with a page of an earlier case reused
     yield
     news_reader._DOWN.clear()
+    news_reader._PAGES.clear()
 
 
 class FakeResponse:

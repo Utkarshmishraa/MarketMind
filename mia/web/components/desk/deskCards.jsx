@@ -49,6 +49,8 @@ function stepBody(c, st, row, ctx) {
     {c.face.length ? <FactRows rows={rows(c.face)} label={`${c.title}: facts`} /> : null}
     {c.id === 'decision' && (st.actions || []).length ? <p className={styles.state}>Track this trade / Reject in the case header · recorded only</p> : null}
     {c.id !== 'decision' ? <StepActions step={st} row={row} actions={ctx.actions} monitor={ctx.monitor} onOpenIdea={ctx.openIdea} /> : null}
+    {/* T-1645: the old Desk's Learn mode (desk-v2.js: one explanation line per case step), from the header's one Learn switch */}
+    {ctx.learn && M.STEP_LEARN[c.id] && !st.na ? <p className={styles.learn} data-testid="learn-line">{M.STEP_LEARN[c.id]}</p> : null}
   </div>;
 }
 function stepFull(c) {
@@ -77,7 +79,7 @@ function scoreBody(s) {
   </div>;
 }
 
-/** The case cards (GridCard[]) for one selected row. ctx: {T, steps, glossary, isAcked, actions, monitor, openIdea, aiCore, test, readOnly}. */
+/** The case cards (GridCard[]) for one selected row. ctx: {T, steps, glossary, isAcked, actions, monitor, openIdea, aiCore, test, readOnly, learn}. */
 export function caseCards(row, ctx) {
   const {T, steps} = ctx;
   const out = [];

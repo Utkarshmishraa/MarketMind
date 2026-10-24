@@ -482,6 +482,15 @@ class Schedule:
                 ends.append(seg["auction"][1])
         return min(starts), max(ends)
 
+    def day_bar_end(self, day: date) -> time | None:
+        """End of the last phase that trades on ``day`` over all segments (continuous, closing auction, CM post-close
+        session): until then the day's volume can still change (CAS era: CM post-close 15:50-16:00). None: no era."""
+        era = self.era_for(day)
+        if era is None:
+            return None
+        return max(max(_trading_end(s), s["postclose"][1]) if "postclose" in s else _trading_end(s)
+                   for s in era.segments.values())
+
     def official_close_known_at(self, day: date, segment: str) -> time | None:
         seg = self._seg(day, segment)
         return seg.get("official_close_known_at") if seg else None
@@ -770,6 +779,52 @@ def next_session(day: date, closed=None, schedule: Schedule | None = None) -> da
             return cursor
         cursor += timedelta(days=1)
     return cursor
+
+
+# A bar fetched less than this long after its end may still be corrected by Kite (late ticks): it is re-read after
+# this long (UNCALIBRATED: no Kite document says when a completed intraday bar is final; the T-1173 bound). The one
+# value for insight_data's day pieces (history_days.TODAY_TTL_SECONDS) and the server chart's closed-market tail.
+BAR_SETTLE_SECONDS = 300.0
+
+
+def quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
+    """THE quiet-market rule (T-1690 / T-1716, one function for insight_data and the server): the F&O close (IST) that
+    began the current quiet spell, i.e. no price can move between it and ``now``. None while prices can move: from the
+    earliest pre-open of a trading day (CM pre-open 09:00, quotes move from then) to its F&O close. Fail closed (None)
+    when ``now``'s day or any day walked back to the last session is not verified (UNKNOWN, SPECIAL_PENDING) or has no
+    schedule row: an unverified weekday is never assumed closed or open here."""
+    sched = schedule or load()
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    day, t = ist.date(), ist.time().replace(tzinfo=None)
+    for back in range(_SESSION_SEARCH_DAYS + 1):
+        state = sched.day_state(day)
+        if state == OPEN:
+            era, fo = sched.era_for(day), sched.window(day, "FO")
+            if era is None or fo is None:
+                return None
+            if back > 0 or t >= fo[1]:
+                return sched.at(day, fo[1])
+            if t >= session_span(era.segments)[0]:
+                return None                       # pre-open or session: prices can move
+        elif state not in (WEEKEND, HOLIDAY):
+            return None                           # UNKNOWN / SPECIAL_PENDING: fail closed
+        day -= timedelta(days=1)
+    return None
+
+
+def bars_final_at(now: datetime, schedule: Schedule | None = None, *, day_bars: bool = False) -> datetime | None:
+    """When candles read off-market became final: the close that began the quiet spell (``quiet_since``) plus
+    ``BAR_SETTLE_SECONDS``; for day candles the end of that day's last trading phase (``Schedule.day_bar_end``: the CM
+    post-close session changes day volume) plus the same settle. A read made at or after it holds the values Kite
+    serves until the next pre-open. None while prices can move or the calendar cannot say (fail closed)."""
+    since = quiet_since(now, schedule)
+    if since is None:
+        return None
+    sched = schedule or load()
+    end = sched.day_bar_end(since.date()) if day_bars else since.time().replace(tzinfo=None)
+    if end is None:
+        return None
+    return sched.at(since.date(), end) + timedelta(seconds=BAR_SETTLE_SECONDS)
 
 
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:

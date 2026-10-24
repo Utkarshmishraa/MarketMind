@@ -22,8 +22,9 @@ from orchestrator.providers import ProviderManager
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
-IST = timezone(timedelta(hours=5, minutes=30))
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
+IST = timezone(timedelta(hours=5, minutes=30))
 
 @pytest.fixture
 def app_repo(monkeypatch, tmp_path: Path):
@@ -33,7 +34,6 @@ def app_repo(monkeypatch, tmp_path: Path):
     manager = ProviderManager(settings, repo, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
     return create_app(settings, repo, manager), repo
-
 
 # ---- event loop ------------------------------------------------------------------------------------------
 def test_a_slow_database_read_does_not_block_a_concurrent_health_call(app_repo, monkeypatch):
@@ -63,7 +63,6 @@ def test_a_slow_database_read_does_not_block_a_concurrent_health_call(app_repo, 
     assert code == 200 and slow_took >= 1.5
     assert health_took < 1.0, f"/health waited {health_took:.2f}s behind a slow read: the loop was blocked"
 
-
 # ---- gzip ------------------------------------------------------------------------------------------------
 def _gzip_app():
     app = FastAPI()
@@ -80,7 +79,6 @@ def _gzip_app():
         return StreamingResponse(gen(), media_type="text/event-stream")
     return app
 
-
 def test_json_is_gzipped_and_sse_is_not():
     with TestClient(_gzip_app()) as client:
         big = client.get("/big", headers={"Accept-Encoding": "gzip"})
@@ -89,7 +87,6 @@ def test_json_is_gzipped_and_sse_is_not():
         assert "content-encoding" not in stream.headers and stream.text.startswith("event: decision")
         plain = client.get("/big", headers={"Accept-Encoding": "identity"})
         assert "content-encoding" not in plain.headers
-
 
 def test_the_real_app_compresses_history_but_never_the_decision_stream(app_repo):
     app, repo = app_repo
@@ -100,14 +97,12 @@ def test_the_real_app_compresses_history_but_never_the_decision_stream(app_repo)
         stack = app.middleware_stack
         assert stack is not None
 
-
 # ---- cheap alarm poll ------------------------------------------------------------------------------------
 def _alert(repo, decision_id, at, decision="ALERT_CE"):
     with repo.connect() as conn:
         conn.execute("INSERT INTO decisions (id, created_at, instrument, decision, conflict, data_confidence, payload_json)"
                      " VALUES (?,?,?,?,?,?,?)",
                      (decision_id, at, "NIFTY", decision, 0, "HIGH", json.dumps({"decision_id": decision_id, "decision": decision})))
-
 
 def test_history_latest_returns_only_new_alerts_after_a_cursor(app_repo):
     app, repo = app_repo
@@ -126,15 +121,6 @@ def test_history_latest_returns_only_new_alerts_after_a_cursor(app_repo):
         unchanged = client.get("/api/orchestrator/history/latest?after=a2")
         assert len(unchanged.content) < 200          # a tiny response, not 530 KB
 
-
-def test_the_dashboard_no_longer_polls_history_every_2s_or_posts_refresh_on_a_timer():
-    root = Path(__file__).resolve().parents[1] / "dashboard"
-    alarm = (root / "trade-alarm.js").read_text(encoding="utf-8")
-    assert "setInterval(poll,2000)" not in alarm and "history/latest" in alarm and "limit=200" not in alarm
-    dash = (root / "dashboard.js").read_text(encoding="utf-8")
-    assert "autoRefresh" not in dash and "triggerRefresh" not in dash   # 21 Oct: the old layout's status refresh is removed
-
-
 # ---- chart cache -----------------------------------------------------------------------------------------
 def test_chart_ttl_follows_the_bar_boundary():
     t = datetime(2026, 10, 5, 10, 30, 20, tzinfo=IST)
@@ -146,7 +132,6 @@ def test_chart_ttl_follows_the_bar_boundary():
     assert 23 * 3600 < chart_ttl_seconds("day", after_close) <= 86400    # until tomorrow 15:35
     assert chart_ttl_seconds("day", datetime(2026, 10, 5, 9, 0, tzinfo=IST)) == pytest.approx(6.58 * 3600, abs=60)
 
-
 def test_chart_cache_serves_stale_marked_never_fabricated():
     cache = ChartCache()
     assert cache.stale(("k",), "kite down") is None          # nothing cached: no invented data
@@ -155,7 +140,6 @@ def test_chart_cache_serves_stale_marked_never_fabricated():
     stale = cache.stale(("k",), "HTTPStatusError 429")
     assert stale["stale"] is True and stale["candles"] == [1, 2, 3] and "429" in stale["stale_reason"]
     assert "stale" not in cache.fresh(("k",))
-
 
 def test_watch_chart_hits_kite_once_per_bar_and_serves_stale_on_failure(app_repo, monkeypatch):
     app, repo = app_repo
@@ -201,7 +185,6 @@ def test_watch_chart_hits_kite_once_per_bar_and_serves_stale_on_failure(app_repo
         with pytest.raises(RuntimeError):
             client.get("/api/orchestrator/watch/chart?instrument_token=2&timeframe=5m")
 
-
 # ---- operations summary ----------------------------------------------------------------------------------
 def test_summary_is_computed_in_sql_and_cached(tmp_path, monkeypatch):
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "60")
@@ -222,7 +205,6 @@ def test_summary_is_computed_in_sql_and_cached(tmp_path, monkeypatch):
     assert ops.summary() is summary                       # served from the cache inside the window
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
     assert ops.summary()["request_metrics"]["ORCHESTRATOR"]["sample_size"] == 5
-
 
 # ---- forwarding safety (D5, T-1183: the forwarder is removed) -------------------------------------------------
 def test_old_and_fresh_approvals_are_never_sent_even_with_the_retired_switch_on(app_repo, monkeypatch):

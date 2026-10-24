@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import {test, expect, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
@@ -15,7 +13,6 @@ import * as F from '../market-insight-fixtures.js';
 // price shows no ticking age. Fails on the old app: no quick view existed (no `.ui-drawer[data-drawer="quick-view"]`),
 // the Desk had no way to open one, and a contract name was plain text everywhere but the Charts page.
 
-const REPO = path.resolve(__dirname, '../../../..');
 const QV = '.ui-drawer[data-drawer="quick-view"]';
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 
@@ -174,34 +171,3 @@ test('T-1475 News: a story\'s symbol chip opens that stock\'s quick view (NSE, n
   await expect(chip).toBeFocused();
 });
 
-// The Desk frame: a harness page served at the shell's /orchestrator-ui with the Desk's own desk-quick-view.js from disk.
-const DESK_PAGE = `<!doctype html><html><body><button id="qv" data-quick-view="desk">Quick view</button><button id="other">Other</button>
-<script src="/desk-quick-view.js"></script><script>
-document.getElementById('qv').addEventListener('click', ev => window.MIA_DESK_QUICK_VIEW.request({key: 'pos:O1', symbol: 'KALYANKJILOCT530PESIM',
-  exchange: 'NFO', positionId: 'O1', segment: 'FNO', src: {display_name: 'KALYANKJIL OCT 530 PE (SIMULATED)'}}, ev.currentTarget));
-document.body.dataset.ready = String(window.MIA_DESK_QUICK_VIEW.framed());
-</script></body></html>`;
-
-test('T-1475 Desk in the shell: its Quick view posts to the shell, which opens the same drawer; Esc returns focus into the Desk', async ({page}) => {
-  await page.clock.setFixedTime(NOW);
-  await page.setViewportSize({width: 1366, height: 768});
-  await mockTrades(page, {positions: {...POSITIONS, items: [PRICED_A, OPEN_B]}});
-  await mockQuickReads(page, '2026-10-23', '12:00');
-  await page.route('**/mia-backend/orchestrator/health', r => r.fulfill(json({status: 'ok'})));
-  await page.route('**/orchestrator-ui*', r => r.fulfill({status: 200, contentType: 'text/html', body: DESK_PAGE}));
-  await page.route('**/desk-quick-view.js', r => r.fulfill({status: 200, contentType: 'text/javascript',
-    body: fs.readFileSync(path.join(REPO, 'mia/orchestrator/dashboard/desk-quick-view.js'))}));
-  await page.goto('/orchestrator');
-  const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
-  await expect(frame.locator('body[data-ready="true"]')).toBeAttached({timeout: 40_000});
-  await frame.locator('#qv').click();
-  const drawer = await expectQuickView(page, /KALYANKJIL OCT 530 PE \(SIMULATED\)/);
-  await expect(drawer.getByTestId('quick-view-levels-mia')).toContainText('MIA STOP AT ENTRY 4.05');
-  await expect(drawer.getByTestId('quick-view-levels-yours')).toContainText('YOUR GTT STOP 5.00');
-  await expect(drawer.getByTestId('quick-view-ltp')).toContainText('6.87');
-  await expect(frame.locator('.ui-drawer')).toHaveCount(0);   // no second drawer inside the Desk
-  await expect(page.locator(`${QV} [data-drawer-close]`)).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.locator(QV)).toHaveCount(0);
-  await expect(frame.locator('#qv')).toBeFocused();
-});

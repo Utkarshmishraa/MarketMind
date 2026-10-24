@@ -90,29 +90,6 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   assert.match(v2('Break-even'), /^UNAVAILABLE/);
 });
 
-test('T-400 strip and open trade: realised net · open risk · daily budget used from /risk-day; risk from the entry (review M1)', () => {
-  const f = M.riskDayFacts(riskDay);
-  // T-882: no daily budget used and no R on the strip; open risk at the stops in rupees
-  assert.equal(f.strip, 'Open risk ₹1,724.28');
-  assert.doesNotMatch(f.strip, /budget|\bR\b|%/);
-  assert.doesNotMatch(f.strip + f.text, /−₹1,411/, 'T-612.7 (Q3): no P&L figure on the desk strip');
-  assert.equal(f.ok, true);
-  const missing = M.riskDayFacts({daily_budget: 18000, unavailable: {used: 'no stop set on SIM NIFTY 25000 PE'}});
-  // T-882: "Open risk UNAVAILABLE" with the position named, no number
-  assert.equal(missing.strip, 'Open risk UNAVAILABLE: no stop set on SIM NIFTY 25000 PE');
-  assert.equal(M.riskDayFacts(null).ok, false);
-  assert.equal(M.stripFacts(src(), NOW).riskDay.strip, f.strip);
-  // open trade: from the average entry 120 to the stop 95 (not from the LTP 110), with charges when /risk-day has the leg
-  const s = src();
-  const pos = M.caseSteps(M.buildDesk(s, {now: NOW}).byKey.get('pos:p1'), s, {now: NOW})[3];
-  assert.match(pos.lines[0].v, /^−₹1,724 if the stop 95\.00 fills \(from entry 120\.00, charges and slippage included\)$/);   // T-887: no R vs 1R
-  const s2 = src({riskDay: null});
-  const pos2 = M.caseSteps(M.buildDesk(s2, {now: NOW}).byKey.get('pos:p1'), s2, {now: NOW})[3];
-  assert.match(pos2.lines[0].v, /^−₹1,625 if the stop 95\.00 fills \(from entry 120\.00, gross: charges not included/);   // (95 - 120) x 65
-  const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(ui, /risk-day/); assert.doesNotMatch(ui, /LTP to its current stop/);
-});
-
 test('cap line: today\'s new ideas past the daily cap fold at the bottom of To approve; no cap, TEST or own trades never fold', () => {
   const s = src();
   const lane = d => { const l = d.lanes.find(x => x.id === 'decide'); return {...l, rows: l.rows.filter(r => r.lane === 'approve')}; };   // T-1401: Decide now
@@ -178,23 +155,6 @@ test('after the close: rules kept / broken from fills and rules; missing inputs 
   for (const l of [...rv.lines, ...rv2.lines]) assert.doesNotMatch(l.v, /you should|buy now|book now|STRONG|certain/i);
 });
 
-test('Review view: every old-layout part has a place; sections exist; registered in index.html and both allow-lists', () => {
-  const ids = new Set(R.SECTIONS.map(s => s.id));
-  for (const want of ['outcomes', 'closed', 'alerts', 'replay', 'test', 'diagnostics', 'operations']) assert.ok(ids.has(want), want);
-  for (const [old, where] of R.MAP) assert.ok(where === 'desk' || where === 'shell' || ids.has(where), `${old} -> ${where}`);   // T-1401: 'shell' = the web app's header / Market panel / Alert box
-  for (const id of ['outcomes', 'alerts', 'replay', 'test', 'paper', 'scanner', 'markets', 'diagnostics', 'operations']) assert.ok(R.MAP.some(([, w]) => w === id), `nothing maps to ${id}`);
-  assert.ok(R.MAP.some(([old]) => /CSV/.test(old)), 'CSV export kept');
-  const html = fs.readFileSync(path.join(dash, 'index.html'), 'utf8');
-  assert.ok(html.indexOf('/desk-v2.js') < html.indexOf('/desk-review.js') && html.indexOf('/desk-review.js') < html.indexOf('/desk-tour.js'));
-  const api = fs.readFileSync(path.join(dash, '../api.py'), 'utf8').split('async def operational_script', 2)[1].split('raise HTTPException', 1)[0];
-  assert.ok(api.includes("'desk-review'") && api.includes("'desk-tour'"));
-  const routes = fs.readFileSync(path.join(dash, '../../web/lib/front-door-routes.json'), 'utf8');
-  assert.ok(routes.includes('"desk-review.js"') && routes.includes('"desk-tour.js"'));
-  const rv = fs.readFileSync(path.join(dash, 'desk-review.js'), 'utf8');
-  assert.doesNotMatch(rv, /innerHTML|place_order|modify_order|cancel_order/);
-  assert.match(rv, /alerts\/history\.csv/);
-});
-
 test('T-833 Session outcomes links to the paper ledger page', () => {
   assert.equal(typeof R.paperLedgerHref, 'function');
   assert.equal(R.paperLedgerHref('http://localhost:3000/orchestrator'), 'http://localhost:3000/paper-ledger');
@@ -203,16 +163,3 @@ test('T-833 Session outcomes links to the paper ledger page', () => {
   assert.equal(R.paperLedgerHref('', new URL('https://desk.marketmind.example/')), '/paper-ledger');
 });
 
-test('tour: 4-6 non-modal steps; offered once per version, never by itself during the session; storage guarded', () => {
-  assert.ok(T.STEPS.length >= 4 && T.STEPS.length <= 6);
-  assert.equal(T.decide({seenVersion: null, phaseId: 'closed'}), 'start');
-  assert.equal(T.decide({seenVersion: null, phaseId: 'pre'}), 'start');
-  for (const p of ['opening', 'live', 'last', 'unknown', undefined]) assert.equal(T.decide({seenVersion: null, phaseId: p}), 'chip', String(p));
-  assert.equal(T.decide({seenVersion: T.VERSION, phaseId: 'closed'}), 'none');
-  const js = fs.readFileSync(path.join(dash, 'desk-tour.js'), 'utf8');
-  assert.match(js, /aria-modal', 'false'/);
-  assert.doesNotMatch(js, /dv-overlay|inert|preventDefault\(\)/);       // no overlay, no focus trap, no swallowed click
-  assert.equal((js.match(/root.localStorage/g) || []).length, (js.match(/try \{ (?:return )?root\.localStorage/g) || []).length, 'every storage access is inside try');
-  const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(ui, /MIA_DESK_TOUR\?\.start/);                            // replayable from the ? menu
-});

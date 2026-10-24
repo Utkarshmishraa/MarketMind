@@ -2,6 +2,8 @@ import {test, expect, type Page} from './support/test';
 import {mockBackends, AT} from './support/dashboard-fixtures';
 import * as F from '../market-insight-fixtures.js';
 import {leanItem, searchText} from '../../lib/dev-board-view.js';
+import {SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {AT as CHART_AT, IDEAS as CHART_IDEAS, POSITIONS as CHART_POSITIONS, iso as chartIso, mockBackends as mockChartBackends, mockDeskList} from './support/chart-fixtures';
 
 // T-1283 (pages over the first-load budget, live 24 Oct: Development 778 KB, Options 601 KB in their first 10 s).
 // Behaviour on SIMULATED data with a fixed clock; no screenshots. Fails on the old app:
@@ -84,4 +86,56 @@ test('T-1283 Options: the option chain, smart money and rule decision are read o
   expect(Object.fromEntries(LATER.map(k => [k, reads.get(k)])), 'no re-read within 11 s').toEqual(first);
   await page.clock.runFor(5_000);    // past 15 s: the poll still runs
   await expect.poll(() => LATER.every(k => (reads.get(k) || 0) > (first[k] || 0))).toBe(true);
+});
+
+// T-1697 (every page paid the shared shell: ~176 KB JS, 40 KB CSS and its reads). Fails on the old app: (1) every page
+// loaded one merged stylesheet with the Development board's, System's, Options' and Backtest's styles (Next's CSS
+// chunking); (2) the System pill read the whole operations board on every page.
+test('T-1697 a page loads its own styles only, and the System pill reads the lean board view', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  const css: string[] = [];
+  const reads: string[] = [];
+  page.on('response', async resp => {
+    if (resp.request().resourceType() === 'stylesheet') css.push(await resp.text().catch(() => ''));
+  });
+  page.on('request', req => { const u = new URL(req.url()); if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/mia-backend/')) reads.push(u.pathname); });
+  await mockShell(page);
+  await page.route('**/api/news*', route => route.fulfill({json: {fetchedAt: SHELL_NOW.toISOString(), items: [], total: 0, page: {hasMore: false}}}));
+  await page.goto('/backtesting');
+  const pill = page.getByTestId('market-panel').locator('[data-chip="system"]');
+  await expect(pill).toHaveText('OK');   // from GET /api/shell/health (shell fixture: the lean view of an OK board)
+  await expect.poll(() => css.some(text => /\.Shell_root__/.test(text)), {message: 'the shell styles load'}).toBe(true);
+  // (Backtest's own Paper tab styles, PaperLedger_, belong here)
+  for (const other of ['DevelopmentBoard_', 'Session_', 'MarketInsight_', 'MorningBrief_', 'WorkspaceOperations_']) {
+    expect(css.filter(text => text.includes(`.${other}`)), `no ${other} styles on Backtest`).toEqual([]);
+  }
+  expect(reads).toContain('/api/shell/health');
+  expect(reads.filter(p => p.endsWith('/api/operations/board')), 'the full board is not read by the shell').toEqual([]);
+});
+
+// T-1698 (live 24 Oct: Charts 651 KB in its first 10 s, 112 KB of it GET /inbox?limit=200 for the folded Finished lane):
+// today's decided entries are read when the Finished lane is opened, not on load. Fails on the old app (read on load).
+test('T-1698 Charts reads the Desk history only when the Finished lane is opened', async ({page}) => {
+  await page.clock.setFixedTime(new Date(CHART_AT));
+  await mockChartBackends(page);
+  await mockDeskList(page, {positions: CHART_POSITIONS, ideas: CHART_IDEAS});
+  const inboxReads: string[] = [];
+  const decided = {event_id: 'E-D1', status: 'LAPSED', category: 'OPTION_IDEA', segment: 'FNO', title: 'TCS', received_at: chartIso('10:50:00'),
+    event_at: chartIso('10:50:00'), decided_at: chartIso('11:00:00'), decision_note: 'SIMULATED: approval window passed',
+    payload: {idea_id: 'I-DONE', event_type: 'ACTIVATED', symbol: 'TCS', contract: {tradingsymbol: 'TCS26OCT4000CE', exchange: 'NFO'}}};
+  await page.route('**/api/orchestrator/inbox*', route => { inboxReads.push(route.request().url()); return route.fulfill({json: {items: [decided]}}); });
+  await page.goto('/chart');
+  const rail = page.locator('nav[aria-label="Symbols"]');
+  const finished = rail.locator('details[data-rail="desk-done"]');
+  await expect(rail.locator('details[data-rail="desk-decide"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first()).toBeAttached({timeout: 30_000});
+  await expect(finished).toHaveAttribute('data-pending', 'true');
+  await expect(finished.locator(':scope > summary')).toContainText('0+');   // not a final count before the read
+  expect(inboxReads, 'no history read on load').toEqual([]);
+  await finished.locator(':scope > summary').click();
+  await expect(finished.locator('button').filter({hasText: 'TCS'})).toBeVisible();
+  await expect(finished).not.toHaveAttribute('data-pending', 'true');
+  await expect(finished.locator(':scope > summary')).toContainText(/1$/);   // the final count (the title may add "· newest HH:MM")
+  await expect(finished.locator(':scope > summary')).not.toContainText('+');
+  expect(inboxReads).toHaveLength(1);
+  expect(inboxReads[0]).toContain('/api/orchestrator/inbox?mode=live&limit=200');   // the Desk's own URL (one cache entry)
 });

@@ -33,15 +33,6 @@ test('the full detail form is shown verbatim with its basis', () => {
   assert.equal(a.text, 'Unknown: levels missing'); assert.equal(a.basis, 'unknown: entry or stop missing on this card');
 });
 
-test('no reward:risk calculation remains in the Desk', () => {
-  assert.equal(M.rewardRiskOf, undefined);
-  assert.equal('rr' in M.plainOf(card(['GREY', 'Unknown: levels missing']), null), false);
-  const model = fs.readFileSync(path.join(DASH, 'desk-model.js'), 'utf8');
-  const v2 = fs.readFileSync(path.join(DASH, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(model, /rewardRiskOf|RR_TARGET_WORDS/);
-  assert.doesNotMatch(v2, /money-rr|plainOf\([^)]*limits/);
-});
-
 // T-1522: the card's reward:risk is the server's figure (router reward_risk, the gate's basis); without it the Desk shows
 // none and never measures one to T1 itself. Old code: levelsOfItem fell back to |T1 - entry| / |entry - stop| (0.69).
 test('levelsOfItem shows the server reward:risk only', () => {

@@ -23,12 +23,12 @@ from orchestrator.events import DecisionEvents
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.series import IST
 
-DAY = date(2026, 10, 5)
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
+DAY = date(2026, 10, 5)
 
 def _at(hm: str) -> datetime:
     return datetime.combine(DAY, dtime.fromisoformat(hm), IST)
-
 
 def _idea(idea_id: str) -> Idea:
     contract = {"tradingsymbol": "XSIM26OCT100CE", "instrument_token": 1, "expiry": "2026-10-27", "exchange": "NFO",
@@ -41,7 +41,6 @@ def _idea(idea_id: str) -> Idea:
               underlying_invalidation=None, score=None, condition="above", cycle=1)
     return idea
 
-
 def _parse(frame: str) -> tuple[str, str | None, dict | None]:
     name, ident, data = "message", None, None
     for line in frame.strip().splitlines():
@@ -52,7 +51,6 @@ def _parse(frame: str) -> tuple[str, str | None, dict | None]:
         elif line.startswith("data: "):
             data = json.loads(line[6:])
     return name, ident, data
-
 
 # ------------------------------------------------------------------------------------------------ bus (in-process)
 def test_slow_subscriber_gets_resync_and_never_blocks_the_writer():
@@ -85,7 +83,6 @@ def test_slow_subscriber_gets_resync_and_never_blocks_the_writer():
         assert not bus.listeners
     asyncio.run(run())
 
-
 def test_last_event_id_replays_missed_events_or_resyncs():
     async def run():
         bus = DecisionEvents(ring_size=8)
@@ -117,7 +114,6 @@ def test_last_event_id_replays_missed_events_or_resyncs():
         await other.aclose()
     asyncio.run(run())
 
-
 def test_rolled_back_store_write_announces_nothing(tmp_path):
     from orchestrator.ideas.store import IdeaStore
 
@@ -143,7 +139,6 @@ def test_rolled_back_store_write_announces_nothing(tmp_path):
         assert store.inbox.get("rb1") is None
         await stream.aclose()
     asyncio.run(run())
-
 
 # ------------------------------------------------------------------------------------------------ real app over HTTP
 class _Reader:
@@ -188,7 +183,6 @@ class _Reader:
     def close(self):
         self._client.close()
 
-
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
     import uvicorn
@@ -222,10 +216,8 @@ def server(tmp_path_factory):
     thread.join(timeout=15)
     mp.undo()
 
-
 def _url(base):
     return f"{base}/api/orchestrator/events"
-
 
 def test_creating_an_idea_emits_new_idea_within_one_second(server):
     app, base = server
@@ -245,7 +237,6 @@ def test_creating_an_idea_emits_new_idea_within_one_second(server):
     finally:
         reader.close()
 
-
 def test_an_inbox_decision_emits_inbox_changed(server):
     app, base = server
     store = app.state.ideas_service.store
@@ -260,7 +251,6 @@ def test_an_inbox_decision_emits_inbox_changed(server):
         assert data["status"] == "REJECTED"
     finally:
         reader.close()
-
 
 def test_tracker_event_emits_position_changed_and_alert_raised(server):
     _, base = server
@@ -279,7 +269,6 @@ def test_tracker_event_emits_position_changed_and_alert_raised(server):
                 assert data["ids"] == ["P-SIM-1"]
     finally:
         reader.close()
-
 
 def test_reconnect_with_last_event_id_header_replays_from_the_buffer(server):
     app, base = server
@@ -301,22 +290,3 @@ def test_reconnect_with_last_event_id_header_replays_from_the_buffer(server):
     stats = httpx.get(f"{base}/api/orchestrator/events/stats", timeout=10).json()
     assert stats["replayed"] >= 3 and stats["connects"] >= 2
 
-
-def test_trade_alarm_decision_events_still_arrive_unchanged(server):
-    """trade-alarm.js: new EventSource('/api/orchestrator/events'); addEventListener('decision', JSON.parse(data))."""
-    app, base = server
-    reader = _Reader(_url(base))
-    try:
-        assert reader.headers["content-type"].startswith("text/event-stream")
-        assert "content-encoding" not in reader.headers
-        # T-1651: the web app's Next proxy gzips (and so buffers) any response without no-transform
-        assert "no-transform" in reader.headers["cache-control"]
-        decision = {"decision_id": "t586-d1", "decision": "ALERT_CE", "mode": "PAPER", "risk": {"status": "ALLOWED"},
-                    "trade_setup": {"entry": 1.0}}
-        threading.Thread(target=app.state.decision_events.publish, args=(decision,)).start()
-        _, name, _, data = reader.next(lambda f: f[1] == "decision")
-        assert data == decision
-        _, _, _, hint = reader.next(lambda f: f[1] == "change")
-        assert hint["type"] == "decision_recorded" and hint["ids"] == ["t586-d1"] and hint["decision"] == "ALERT_CE"
-    finally:
-        reader.close()

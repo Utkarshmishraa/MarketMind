@@ -108,6 +108,8 @@ export function BacktestFamilies() {
           full: view.basis ? <p className={own.line}>{view.basis}</p> : null},
         ...(older ? [{id: 'version', title: 'Rules version', state: 'stale', chip: <Chip tone="act">OLDER VERSION</Chip>,
           body: <p className={own.line} data-testid="backtest-older">{view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
+        ...(view.partial ? [{id: 'data-dates', title: 'Data dates', state: 'stale', chip: <Chip tone="act">PARTIAL DATA</Chip>,
+          body: <p className={own.line} data-testid="backtest-partial">Data in these results: {view.partial}.</p>}] : []),
       ];
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea families</h1>

@@ -31,7 +31,7 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_contex
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
 INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
 CALLER = "orchestrator-market-context"   # T-1620: the X-MarketMind-Caller tag of this module's reads
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST   # the one IST zone of the decisions engine (no second constant)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",
                  "LONG_UNWINDING": "Long unwinding", "SHORT_COVERING": "Short covering"}
@@ -42,7 +42,7 @@ BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BU
                 ("PE", "LONG_BUILDUP"): "BEARISH", ("PE", "SHORT_COVERING"): "BEARISH"}
 DEFAULTS: dict[str, Any] = {
     "insight_url": None, "engine_url": None, "timeout_seconds": 10.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
-    "serve_while_refreshing_seconds": 0, "warm_interval_seconds": 60, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
+    "serve_while_refreshing_seconds": 0, "warm_interval_seconds": 60, "warm_lead_minutes": 0, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
     "writer_pressure": {"dominance_pct": 55},
     "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
     "hint": {"aligned_min_score": 2, "conflicting_max_score": -1, "wall_veto": True,
@@ -376,6 +376,7 @@ class MarketContext:
         self._factory = client_factory
         self._cache: dict[str, tuple[float, dict]] = {}
         self._last_good: dict[str, tuple[float, dict]] = {}
+        self._failed: dict[str, tuple[float, dict]] = {}   # T-968: the last failed fetch's answer, shared for cache_seconds
         # per event loop (one shared instance serves every router of the app; a test client runs its own loop)
         self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._refreshing: dict[str, asyncio.Task] = {}   # T-966: the one background refresh per symbol
@@ -466,16 +467,25 @@ class MarketContext:
         return self._locks.setdefault(asyncio.get_running_loop(), {}).setdefault(symbol, asyncio.Lock())
 
     async def _load(self, symbol: str) -> dict:
-        """The cached answer while younger than cache_seconds, else one fetch (concurrent callers share it)."""
+        """The cached answer while younger than cache_seconds, else one fetch (concurrent callers share it).
+        T-968 (19 Oct live: market-context 1.5-6.7 s in session even in use): a failed fetch with a last good answer did
+        not touch the cache, so every reader queued on this lock behind it ran its own fetch in turn (N readers, N
+        sequential fetches of up to timeout_seconds each). The failed fetch's answer is now shared for cache_seconds
+        like a good one, so queued readers and the warm-up get it without fetching again."""
         async with self._lock(symbol):
             hit = self._cache.get(symbol)
-            if hit and time.monotonic() - hit[0] < float(self.cfg["cache_seconds"]):
+            ttl = float(self.cfg["cache_seconds"])
+            if hit and time.monotonic() - hit[0] < ttl:
                 return hit[1]
+            failed = self._failed.get(symbol)
+            if failed and time.monotonic() - failed[0] < ttl:
+                return failed[1]
             data = await self._fetch(symbol)
             fetched_at = time.monotonic()
             if data.get("available") is True:
                 self._cache[symbol] = (fetched_at, data)
                 self._last_good[symbol] = (fetched_at, data)
+                self._failed.pop(symbol, None)
                 return data
             last_good = self._last_good.get(symbol)
             if last_good is None:
@@ -486,6 +496,7 @@ class MarketContext:
             data["cached"] = True
             data["refresh_failed"] = failed or "UNKNOWN"
             data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
+            self._failed[symbol] = (time.monotonic(), data)
             return data
 
     def _refresh_in_background(self, symbol: str) -> None:
@@ -568,17 +579,23 @@ def warm_symbols() -> tuple[str, ...]:
     return tuple(premarket_plan.INDICES)
 
 
-def in_session(now: datetime | None = None, schedule=None) -> bool:
+def in_session(now: datetime | None = None, schedule=None, lead_minutes: float = 0) -> bool:
     """True only on a verified trading day (market_schedule.is_trading_day is True: UNKNOWN / SPECIAL_PENDING fail
-    closed) inside the day's trading window over all segments (CAS era 09:15-15:40 IST). Read-only use of the schedule."""
+    closed) from lead_minutes before the day's trading window opens until it ends (window over all segments, CAS era
+    09:15-15:40 IST, from the one session schedule; T-1717: the warm-up starts warm_lead_minutes early so the first
+    Desk open after 08:45 is served warm). Read-only use of the schedule; no session time is written here."""
     import market_schedule
+    from orchestrator import clock as clk
     sched = schedule or market_schedule.load()
-    now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
+    now_ist = (now or clk.now()).astimezone(IST)
     day = now_ist.date()
     if sched.is_trading_day(day) is not True:
         return False
     window = sched.trading_window(day)
-    return bool(window) and window[0] <= now_ist.time().replace(tzinfo=None) < window[1]
+    if not window:
+        return False
+    start = sched.at(day, window[0]) - timedelta(minutes=float(lead_minutes or 0))
+    return start <= now_ist < sched.at(day, window[1])
 
 
 async def warm_once(service: MarketContext | None = None, symbols=None, now: datetime | None = None, schedule=None) -> list[str]:
@@ -586,9 +603,9 @@ async def warm_once(service: MarketContext | None = None, symbols=None, now: dat
     is loaded through the shared cache one after another (never a burst on Insight's Kite budget): an answer still
     younger than cache_seconds (a Desk read just refreshed it) is kept, and a refresh a reader already started is
     joined through the per-symbol lock, not repeated. Returns the symbols loaded."""
-    if not in_session(now, schedule):
-        return []
     svc = service or shared()
+    if not in_session(now, schedule, svc.cfg.get("warm_lead_minutes") or 0):
+        return []
     done = []
     for symbol in symbols or warm_symbols():
         await svc._load(symbol)       # never raises: upstream trouble keeps the last good answer (T-836)

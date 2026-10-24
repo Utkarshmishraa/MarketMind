@@ -129,7 +129,10 @@ def _event_payload(item: dict, symbol: str, capture_date: str, captured_at: str)
     }
 
 
-def project_market_knowledge_from_snapshot(snapshot: dict) -> dict:
+def project_market_knowledge_from_snapshot(snapshot: dict, index_knowledge: bool = True) -> dict:
+    """Project a news snapshot into market_events / stock_objects. ``index_knowledge`` also publishes the items to
+    AIAD's knowledge store (the rollback server writer's stories); AIAD's own stories (T-1259, news_events) are indexed
+    by AIAD already, so that path passes False."""
     _ensure_db()
     items = snapshot.get("items") or []
     if not items:
@@ -232,7 +235,8 @@ def project_market_knowledge_from_snapshot(snapshot: dict) -> dict:
 
         conn.commit()
 
-    index_market_snapshot(snapshot)
+    if index_knowledge:
+        index_market_snapshot(snapshot)
 
     return {
         "eventsUpserted": events_upserted,

@@ -78,6 +78,71 @@ try {
     Check 'a passed hotfix check does not allow the whole stack' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha $sha).Allowed)
     Check 'an unknown commit: refused' (-not (Get-MmDeployEvidence -LocalData $ld -FullSha '' -Ref 'nope').Allowed)
 
+    # T-1707: gate evidence matched by git tree. A fixture repository (never the real one): develop commit D, the
+    # develop -> main merge commit M with D's tree, and a commit X with another tree.
+    $fx = Join-Path $ld 'repo'
+    New-Item -ItemType Directory -Force -Path $fx | Out-Null
+    # T-1628: no inherited GIT_* variable may point these git runs at the real repository
+    foreach ($k in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name } | Select-Object -Unique)) { [Environment]::SetEnvironmentVariable($k, $null, 'Process') }
+    $g = @('-C', $fx, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false')
+    & git -C $fx init -q 2>$null | Out-Null
+    Set-Content -LiteralPath (Join-Path $fx 'a.txt') -Value 'one' -Encoding ascii
+    & git @g add a.txt; & git @g commit -q -m develop | Out-Null
+    $dev = (& git -C $fx rev-parse HEAD).Trim()
+    $merge = (& git @g commit-tree "$dev^{tree}" -p $dev -m 'Merge pull request: develop' | Out-String).Trim()
+    Set-Content -LiteralPath (Join-Path $fx 'a.txt') -Value 'two' -Encoding ascii
+    & git @g commit -q -am other | Out-Null
+    $x = (& git -C $fx rev-parse HEAD).Trim()
+    Check 'fixture: the merge commit has the develop tree, another commit does not' ((Resolve-MmTree -Repo $fx -Ref $merge) -eq (Resolve-MmTree -Repo $fx -Ref $dev) -and (Resolve-MmTree -Repo $fx -Ref $x) -ne (Resolve-MmTree -Repo $fx -Ref $dev))
+    $tl = Join-Path $ld 'tree-ld'
+    $d8 = $dev.Substring(0, 8)
+    New-Item -ItemType Directory -Force -Path (Join-Path $tl "gate-logs\$d8") | Out-Null
+    # a gate log as run-gate.sh writes it before it records TREE= (the gated commit is resolved in the repository)
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$d8\gate-$d8.log") -Value @("RELEASE GATE PASSED for $d8 - safe to push develop and main.", 'EXIT=0') -Encoding ascii
+    Check 'old rule (no -Repo): the main merge commit of a gated develop is refused' (-not (Get-MmGateEvidence -LocalData $tl -FullSha $merge))
+    $e = Get-MmDeployEvidence -LocalData $tl -FullSha $merge -Repo $fx
+    Check 'the main merge commit with the gated develop tree: allowed on the develop gate log' ($e.Allowed -and $e.Lane -eq 'gate' -and $e.Evidence -like "*gate-$d8.log")
+    Check 'a commit with another tree: still refused' (-not (Get-MmDeployEvidence -LocalData $tl -FullSha $x -Repo $fx).Allowed)
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$d8\gate-$d8.log") -Value @("RELEASE GATE FAILED for $d8", 'EXIT=1') -Encoding ascii
+    Check 'a FAILED gate of the same tree: refused' (-not (Get-MmDeployEvidence -LocalData $tl -FullSha $merge -Repo $fx).Allowed)
+    # a log that records the tree (TREE=<git rev-parse <sha>^{tree}>) for a commit this repository does not have
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$d8\gate-$d8.log") -Value @("TREE=$(Resolve-MmTree -Repo $fx -Ref $dev)", 'RELEASE GATE PASSED for 0123abcd - safe to push develop and main.', 'EXIT=0') -Encoding ascii
+    Check 'TREE= line of a commit not in the repository: matched by tree' ((Get-MmGateEvidence -LocalData $tl -FullSha $merge -Repo $fx) -like "*gate-$d8.log")
+    Set-Content -LiteralPath (Join-Path $tl "gate-logs\$d8\gate-$d8.log") -Value @("TREE=$(Resolve-MmTree -Repo $fx -Ref $x)", "RELEASE GATE PASSED for $d8 - safe to push develop and main.", 'EXIT=0') -Encoding ascii
+    Check 'a TREE= line that contradicts the repository: the repository wins' ((Get-MmGateEvidence -LocalData $tl -FullSha $merge -Repo $fx) -like "*gate-$d8.log" -and -not (Get-MmGateEvidence -LocalData $tl -FullSha $x -Repo $fx))
+
+    # T-1493: the post-deploy decisions watch. Stubbed samples, no HTTP, no Docker, no sleeping.
+    function S([int]$http = 200, [string]$health = 'healthy', [int]$ff = 0, [string]$err = '', [string]$pass = '') { @{ Http = $http; Health = $health; FastFailures = $ff; Error = $err; LastPass = $pass } }
+    function Watch([object[]]$seq) {
+        $global:WatchSeq = $seq; $global:wi = 0; $script:waits = 0   # the last sample repeats
+        $sb = { $s = $global:WatchSeq[[Math]::Min($global:wi, $global:WatchSeq.Count - 1)]; $global:wi++; return $s }
+        return Invoke-MmDecisionsWatch -Seconds 100 -EverySeconds 20 -Sample $sb -Wait { param($n) $script:waits++ }
+    }
+    $v = Watch @((S 200 'healthy' 0 '' 't1'), (S 200 'healthy' 0 '' 't2'))
+    Check "healthy decisions: kept ($($v.Samples.Count) reads, $script:waits waits, none slept)" (-not $v.Rollback -and $v.Samples.Count -eq 5 -and $script:waits -eq 4)
+    $v = Watch @((S 503))
+    Check "ideas status 503 every read: rollback after 3 reads ($($v.Reason))" ($v.Rollback -and $v.Samples.Count -eq 3 -and $v.Reason -like '*503 in 3 reads in a row*')
+    $v = Watch @((S 0 'healthy'))
+    Check 'no answer every read: rollback' ($v.Rollback -and $v.Reason -like '*answered nothing*')
+    $v = Watch @((S 502), (S 502), (S 200), (S 502), (S 502))
+    Check 'errors that never last 3 reads in a row: kept' (-not $v.Rollback)
+    $v = Watch @((S 200 'unhealthy'))
+    Check 'container unhealthy 3 checks in a row: rollback' ($v.Rollback -and $v.Reason -like '*unhealthy in 3 checks*')
+    $v = Watch @((S 200 ''))
+    Check 'container gone: rollback' ($v.Rollback -and $v.Reason -like '*not running*')
+    $v = Watch @((S 200 'starting'))
+    Check 'container still starting: kept' (-not $v.Rollback)
+    $v = Watch @((S 200 'healthy' 1 'KeyError: x'), (S 200 'healthy' 2 "KeyError:`tx"))
+    Check "a repeating fast-pass error (2 in a row): rollback with the error ($($v.Reason))" ($v.Rollback -and $v.Samples.Count -eq 2 -and $v.Reason -eq '2 fast passes in a row failed (KeyError: x)')
+    $v = Watch @((S 200 'healthy' 1 'TimeoutError'), (S 200 'healthy' 0 '' 't9'))
+    Check 'one failed fast pass, then a good one: kept' (-not $v.Rollback)
+    $v = Watch @((S 200 'healthy' 0 '' 't1'))
+    Check 'no new fast pass in the whole window (slowness / off-session): kept, only a note' (-not $v.Rollback -and @($v.Notes).Count -eq 1 -and $v.Notes[0] -like '*not a rollback*')
+    Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt') -Value 'fee655e6' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -Value @('fee655e6', 'bbbbbbbb') -Encoding ascii
+    Remove-MmGoodSha -LocalData $ld -FullSha $sha
+    Check 'a commit the watch rolled back is no rollback target any more' (-not (Test-MmGoodSha -LocalData $ld -FullSha $sha) -and (Test-MmGoodSha -LocalData $ld -FullSha $other) -and -not (Test-Path -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt')))
+
     # T-1488: the one record, every column on one line
     Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'decisions' -Outcome 'DEPLOYED, smoke passed' -Folder 'd:/x' -Lane 'hotfix' -Evidence "a`tb"
     Add-MmDeployRecord -LocalData $ld -Sha 'ffae037f' -Outcome 'ROLLBACK after fee655e6' -Lane 'auto-rollback' -Evidence 'good: last-good.txt'

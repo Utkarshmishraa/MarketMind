@@ -11,7 +11,7 @@ This module is the rule book, pure functions over the changed paths and the expo
   image), and every changed source file must be covered by at least one selected test. Those changes wait for 15:45 IST
   and the full gate.
 * plan(): the checks. Python service: its test files that import or name a changed module, the changed test files, the
-  service's contract tests (wall-clock TIMING files of the release gate run one per process afterwards). Web: the vitest
+  service's contract tests (the timing-marked files, T-1709, run one per process afterwards). Web: the vitest
   files and e2e specs that reach a changed file through the import graph (a spec reaches a component through the page
   route it opens). Always: the ops guards (tests/ops/*guard*.py, this lane's own tests, changed tests/ops files).
 
@@ -22,6 +22,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -290,13 +291,23 @@ def ops_guards(changed: list[str], ops_files: list[str]) -> list[str]:
     return sorted(keep)
 
 
-def timing_files(gate_text: str) -> set[str]:
-    """The release gate's wall-clock-sensitive files (its TIMING list), repo-relative."""
-    m = re.search(r"^TIMING=\(\n(.*?)^\)", gate_text, re.S | re.M)
-    return set(m.group(1).split()) if m else set()
+def _source_scan():
+    """tests/ops/architecture/source_scan.py: the one reader of the timing marker (T-1709)."""
+    spec = importlib.util.spec_from_file_location(
+        "mm_source_scan", Path(__file__).resolve().parents[1] / "tests" / "ops" / "architecture" / "source_scan.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def plan(service: str, changed: list[str], read, listdir, diff: str = "", gate_text: str = "") -> dict:
+def timing_files(tests: dict[str, str]) -> set[str]:
+    """T-1709: the files of `tests` (path -> text) that carry `pytestmark = pytest.mark.timing` (the release gate's
+    wall-clock-sensitive files, run one per process afterwards)."""
+    scan = _source_scan()
+    return {f for f, text in tests.items() if scan.has_timing_marker(text)}
+
+
+def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dict:
     """The whole decision. ``read(path)`` -> text of a repo-relative file (or ''); ``listdir(prefix, suffixes)`` ->
     repo-relative files under prefix. Returns {'refused': [...]} or the checks."""
     refused = refusals(service, changed, diff)
@@ -311,7 +322,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "", gate_t
                  if PurePosixPath(f).name.startswith("test_")}
         chosen, unc = select_python(service, changed, tests)
         uncovered += unc
-        timing = {t[len(run_dir) + 1:] for t in timing_files(gate_text) if t.startswith(run_dir + "/")}
+        timing = timing_files(tests)
         out["run_dir"] = run_dir
         out["pytest"] = [t for t in chosen if t not in timing]
         out["pytest_timing"] = [t for t in chosen if t in timing]
@@ -370,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
-    result = plan(a.service, changed, read, listdir, diff, read("scripts/release-gate.sh"))
+    result = plan(a.service, changed, read, listdir, diff)
     if "refused" in result:
         for r in result["refused"]:
             print(f"REFUSED\t{r}")

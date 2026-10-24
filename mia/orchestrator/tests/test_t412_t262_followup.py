@@ -23,6 +23,8 @@ from orchestrator.ideas.store import IdeaStore
 from orchestrator.session import MarketSessionEngine
 from orchestrator.tests.test_monitor_links import CFG, DAY, Tracker, approve, at, make_idea, position
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 
 @pytest.fixture
 def store(tmp_path):

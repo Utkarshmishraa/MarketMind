@@ -22,7 +22,7 @@
 #      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, GATE_ALLOW_NO_BROWSER.
 #
 # How the parallel run keeps the verdicts of one serial run:
-#  * Two trees of the commit (one extraction, web/ hard-linked): src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
+#  * Two trees of the commit (one extraction, web/ hard-linked): src/ for the Python, node and ops suites, web/ for vitest, the next build
 #    and the client e2e, so tree-walking tests (test_t360, test_t400, ADR-8 imports) never walk a .next that a build is
 #    rewriting.
 #  * Logs and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
@@ -118,25 +118,26 @@ echo "Sizing: $_cpus CPUs, $(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc
 T_START=$(date +%s)
 shopt -s nullglob
 
-# Test files that assert on wall-clock time (repo-relative). Kept out of the parallel phase, run serially at the end.
-TIMING=(
-  mia/orchestrator/tests/test_shutdown.py
-  mia/orchestrator/tests/test_t262_monitor_load.py
-  mia/orchestrator/tests/test_t374_reliability.py
-  mia/orchestrator/tests/test_t412_t262_followup.py
-  mia/orchestrator/tests/test_t530_loop_stall.py
-  mia/orchestrator/tests/test_t566_inbox_diet.py
-  mia/orchestrator/tests/test_ws_a_http.py
-  mia/trade_tracker/tests/test_live_ticks.py
-  mia/trade_tracker/tests/test_t261_health_ready.py
-  mia/signal_engine/tests/test_scanner.py
-  mia/insight_data/tests/test_option_quote.py
-  mia/server/tests/test_v14_session_today_cache.py
-  mia/orchestrator/tests/test_t1515_endpoint_budget.py
-  mia/insight_data/tests/test_t1086_off_market_last_session.py
-)
-# The last two (owner 24 Oct 2026): gate c5fc7ebb failed the T-1515 endpoint budgets and the T-1086 overnight read under
-# parallel load; both assert wall-clock time, so they run in the serial phase like the rest of this list.
+# ---------------------------------------------------------------- step 0: the guard manifest (T-1704)
+# Every repo-wide check (tests/guards.txt) runs first, on this commit's export, with nothing else running; a failure
+# stops the gate here (the suites never start). The same files are left out of the suites below (GUARD_IGNORE), so each
+# runs once per gate. Guards are never taken from the cache (T-1708).
+GUARDS_LOG="$LOGS/guards.log"
+if ! TMPDIR="$TMPS" MIA_PY="$MIA_PY" GATE_CACHE="$GATE_CACHE" bash "$WORK/scripts/guards.sh" "$WORK" "$sha" >"$GUARDS_LOG" 2>&1; then
+  grep -vE '^GUARDS (PASSED|FAILED)' "$GUARDS_LOG" | tail -60
+  echo "[FAIL] guards (step 0) — tests/guards.txt: fix the guard before the suites run (log $GUARDS_LOG)"
+  echo "RELEASE GATE FAILED for $sha: guards — do not push."
+  exit 1
+fi
+grep -E '^\[PASS\] guards' "$GUARDS_LOG"
+mapfile -t GUARD_ENTRIES < <("$MIA_PY" "$WORK/tests/ops/architecture/source_scan.py" guards "$WORK")
+[ "${#GUARD_ENTRIES[@]}" -gt 0 ] || { echo "cannot read tests/guards.txt"; exit 2; }
+
+# Test files that assert on wall-clock time (repo-relative), kept out of the parallel phase and run serially at the end.
+# T-1709: the files that carry `pytestmark = pytest.mark.timing` (the hand-kept list is gone); the meta-check
+# tests/ops/test_t1709_timing_marker.py fails when a file asserts an elapsed wall-clock upper bound without the marker.
+mapfile -t TIMING < <("$MIA_PY" "$WORK/tests/ops/architecture/source_scan.py" timing "$WORK") \
+  && [ "${#TIMING[@]}" -gt 0 ] || { echo "cannot list the timing-marked test files"; exit 2; }
 
 # ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
 # FAILED_FILE is set per job; a failed suite name is appended there.
@@ -203,10 +204,20 @@ run_timing() {   # name, directory, nprefix, prefix..., nfiles, files..., args..
   [ -f "$log.failed" ] && cat "$log.failed" >>"$log"
   echo "$code" >"$log.code"
 }
+is_guard() {   # repo-relative path -> 0 when tests/guards.txt covers it (step 0 ran it)
+  local e
+  for e in "${GUARD_ENTRIES[@]}"; do case "$1" in "$e"|"$e"/*) return 0 ;; esac; done
+  return 1
+}
 timing_files() {   # dir, target -> the TIMING files under dir/target that exist in this commit (relative to dir)
   local base="" f
   [ "$1" = "$WORK" ] || base="${1#$WORK/}/"
-  for f in "${TIMING[@]}"; do case "$f" in "$base$2/"*) [ -f "$WORK/$f" ] && echo "${f#"$base"}";; esac; done
+  for f in "${TIMING[@]}"; do is_guard "$f" && continue; case "$f" in "$base$2/"*) [ -f "$WORK/$f" ] && echo "${f#"$base"}";; esac; done
+}
+guard_ignores() {   # dir, target -> --ignore=<path> for each manifest entry under dir/target (relative to dir)
+  local base="" e
+  [ "$1" = "$WORK" ] || base="${1#$WORK/}/"
+  for e in "${GUARD_ENTRIES[@]}"; do case "$e" in "$base$2/"*) echo "--ignore=${e#"$base"}";; esac; done
 }
 split_verdict() {   # name: combine p1 (parallel, timing files ignored) and p2 (serial timing files) into one line
   local name="$1" log; log="$(logname "$1")"
@@ -267,14 +278,14 @@ shard_agg() {    # id name n split(0|1): the suite's one result, as run (split=0
 # job id weight "deps" label command...   Jobs start in table order (no overtaking) when their deps are done and the
 # weight fits in GATE_JOBS. A job's stdout (its verdict lines) is printed when it finishes.
 ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=() SPLITCMD=() SHARDED=() JNICE=()
-declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS")
+declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS") PYDEF=()
 # T-1531: the area of every job: the one table `--area` (scripts/precheck.sh client|python|ops) selects from, so a
 # precheck runs exactly the gate's suites of that area. client = the browser and JavaScript suites, python = the pytest
 # suites of mia/ and aiad/, ops = tests/ops, the shell tests and the Docker context check. A job with no area here stops the
 # gate (exit 2): it can never drop silently out of a precheck.
 area_of() {
   case "$1" in
-    clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
+    clientbuild|cliente2e|vitest|djs|nodetest|e2enode) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad) echo python ;;
     ops|dockerctx|winps) echo ops ;;
     *) echo none ;;
@@ -295,8 +306,12 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
   area_on "$id" || return 0
   local prefix=("${@:1:$np}"); shift "$np"
   local args=("$@") tf=() ign=() f
+  # T-1704: the manifest's guards ran in step 0; the suite leaves them out (each test runs once per gate)
+  while IFS= read -r f; do [ -n "$f" ] && args+=("$f"); done < <(guard_ignores "$dir" "$target")
   while IFS= read -r f; do [ -n "$f" ] && tf+=("$f") && ign+=("--ignore=$f"); done < <(timing_files "$dir" "$target")
   local ns="${PYSHARDS[$id]:-1}" k deps=""
+  # T-1708: the suite's definition for its cache key (independent of the shard count and of this run's work dir)
+  PYDEF[$id]="$(printf '%q ' "$label" "${dir#"$ROOT"}" "$target" "${prefix[@]}" "${args[@]}" "${tf[@]}" | sed "s#$ROOT#@#g")"
   if [ "$ns" -gt 1 ]; then
     # T-929: collect once with the suite's own command, run the files in ns processes, one aggregate result.
     JNICE[$id-plan]=10
@@ -394,44 +409,8 @@ pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_
 # The ADR-8 import-boundary tests (orchestrator/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
 # separate "-k imports" job ran the same tests a second time (owner 24 Oct 2026: no duplicate gate items).
 
-# --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
-# UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into one "browser panels (e2e)" line.
-# 16 Oct: desk-v2-ui runs ~300 s alone, so the old 300 s cap could kill a passing run under the gate's load, and the
-# retry overwrote the first attempt's log; the first attempt's log and exit code (124 = timeout) are now kept and named.
-PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/web/node_modules/@playwright/test}"
-UI_TIMEOUT_S="${UI_TIMEOUT_S:-420}"
-ui_one() {   # script name, path
-  local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt rc first_rc=""
-  for attempt in 1 2; do
-    (cd "$WORK" && PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" 2>&1 && { ok=1; break; }
-    rc=$?
-    if [ "$attempt" = 1 ]; then first_rc=$rc; cp "$ulog" "$LOGS/e2e-$n.attempt1.log"; fi
-    retried=1
-  done
-  if [ "$ok" = 1 ]; then
-    [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry (attempt 1 exit $first_rc$([ "$first_rc" = 124 ] && echo ': timeout'); log logs/e2e-$n.attempt1.log: $(grep -m1 -E 'Error|rror:' "$LOGS/e2e-$n.attempt1.log" | cut -c1-160))"
-    echo ok >"$RES/ui-$n.status"
-  else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; echo bad >"$RES/ui-$n.status"; fi
-}
-ui_aggregate() {   # script count
-  # T-1561: every registered script must have left an "ok" status; a missing one (none at all included) is a failure
-  local ok=0 s
-  for s in "$RES"/ui-*.status; do [ "$(cat "$s" 2>/dev/null)" = ok ] && ok=$((ok + 1)); done
-  if [ "$1" -gt 0 ] && [ "$ok" = "$1" ]; then echo "[PASS] browser panels (e2e) — $1 scripts"
-  else echo "[FAIL] browser panels (e2e) — $ok of $1 scripts passed"; fail "browser-panels-e2e"; fi
-}
-ui_deps=""
-if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
-  ui_n=0
-  # the desk v2 parts are the longest scripts: register them first. T-883: the one desk-v2-ui.cjs (~210 s alone, ~310 s
-  # under load: the gate's critical path) is now desk-v2-a/b/c-ui.cjs (~70 s each alone), every pre-split case in exactly
-  # one part (tests/ops/test_t883_desk_v2_split_guard.py)
-  for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do
-    n="$(basename "$f" .cjs)"; [ -f "$f" ] || continue; [ -n "${JS[ui-$n]:-}" ] && continue
-    ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"
-  done
-  UI_ON=1
-else UI_ON=0; fi
+# T-1645 (owner 24 Oct 2026): the old framed Desk and its browser panel scripts (gate O-08) are deleted; the
+# React Desk's browser checks are client e2e specs (mia/web/tests/e2e/*react-desk*, t1645-*).
 
 # --- T-979 docker context: begin
 # Owner 24 Oct 2026: the gate no longer builds the 7 images (the deploy builds them again, Run-Docker builds before it
@@ -463,24 +442,17 @@ dashboard_js() {
   [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || fail "dashboard-js"
 }
 job djs 1 "" "dashboard JS syntax" dashboard_js
-if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
+if ls "$WORK"/mia/tests/*.js >/dev/null 2>&1; then
   # T-811: every mia/tests/*.js file (a hand-kept list let date drift and stale fixtures go unseen, T-802 / T-811)
   job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" node --test $(cd "$WORK/mia" && ls tests/*.js)
 fi
 if [ -d "$WORK/tests/ops" ]; then
   pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider
 fi
-# T-255: browser smoke: Orchestrator + Tracker on spare ports, temp databases, SIMULATED fixtures (no Kite).
-smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; fail "browser-smoke"; }
-if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
-  job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
-else job smoke 0 "" "browser smoke" smoke_missing; fi
 # T-1531: the node tests beside the browser scripts (tests/e2e/*.test.cjs: the post-deploy smoke's 5xx and speed-budget
-# checks with a fake app on a local port, the browser-smoke policy); Playwright from the client's node_modules
+# checks with a fake app on a local port); Playwright from the client's node_modules
 e2e_node=("$WORK"/tests/e2e/*.test.cjs)
 [ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
-if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
-else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
 # ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
 # scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
@@ -528,24 +500,16 @@ if [ "$WEB_ON" = 1 ]; then
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
 
 # The order of the failed-suite list in the final line (jobs not listed here follow in start order).
-FAIL_ORDER=(orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
-            smoke uiagg)
+FAIL_ORDER=(orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops)
 
-# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
-# (T-883: now three parts of ~75-110 s),
-# the next build then the client e2e ~200 s, aiad ~90 s, desk-reramp ~45-70 s);
-# everything else keeps its table order behind them. Same jobs, only the start order changes.
-FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui clientbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch aiad ui-desk-reramp-ui)
+# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, the next build
+# then the client e2e ~200 s, aiad ~90 s); everything else keeps its table order behind them. Same jobs, only the start
+# order changes.
+FIRST=(orch-plan clientbuild cliente2e
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch aiad)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.
-# The desk parts A and B hold the 1366 / 1920 cases, whose 4 ms render budget is a CPU-speed budget (T-883: the VM's
-# clocks, wall and thread CPU alike, stretch a 2.6 ms render to 5-7 ms under the gate's load; it failed both attempts of
-# a 17 Oct trial at load average 13). Two slots each keep a core free for them; the assertions are unchanged. Part C's
-# layout-shift (CLS) checks no longer depend on load (T-883: the desk is shown only once its stylesheets have applied),
-# so it takes one slot like the other browser scripts.
-for _p in a b; do [ -n "${JS[ui-desk-v2-$_p-ui]:-}" ] && JW[ui-desk-v2-$_p-ui]=2; done
 # CPU priority (T-929): the browser suites assert render time, layout shift (CLS) and timeouts on a real Chromium and
 # failed under the extra parallel load (17 Oct trials: desk-v2-ui "render median 5 ms > 4", "CLS 0.18 across polls").
 # The throughput-only jobs (the parallel-phase pytest runs) therefore run at nice 10:
@@ -556,6 +520,16 @@ for id in "${FIRST[@]}" "${ORDER[@]}"; do
   [ -n "${JS[$id]:-}" ] && [ -z "${_seen[$id]:-}" ] && { _order+=("$id"); _seen[$id]=1; }
 done
 ORDER=("${_order[@]}")
+# T-1708: suites whose inputs did not change since they passed are taken from their PASS stamps (scripts/gate-cache.sh)
+declare -A CKEY=() CHIT=() CACHED=()
+CACHE_ON=0; CACHE_WHY="scripts/gate-cache.sh missing from this commit"
+if [ -f "$WORK/scripts/gate-cache.sh" ]; then
+  . "$WORK/scripts/gate-cache.sh"
+  gate_cache_init; gate_cache_plan
+fi
+if [ "$CACHE_ON" = 1 ]; then echo "Cache: on — ${#CHIT[@]} of $(gate_cache_units | wc -l) suites unchanged since they passed ($CACHE_WHY; GATE_NO_CACHE=1 runs all)"
+else echo "Cache: off — every suite runs ($CACHE_WHY)"; fi
+
 # T-1406 (22 Oct, 6-CPU WSL: 10m20s, of which the orchestrator shards waited 155-341 s behind a client e2e that needed 3
 # free slots while slots sat idle): the start order follows each job's longest remaining chain (its own seconds plus
 # its longest chain of dependants), measured in the last gate ($GATE_CACHE/job-secs.txt; a job not measured counts
@@ -591,7 +565,7 @@ used=0; running=0
 # T-1561: a job's result is read into memory the moment it finishes (RDONE: it ran to its end and left its marker;
 # RFAIL: the suite names it failed; RVERD: it printed a [PASS]/[FAIL]/[SKIP] line; RFAILLINE: it printed a [FAIL] line).
 # The verdict uses only these, so a result file that vanishes, or never appears, is a failure, never a silent pass.
-declare -A RDONE=() RFAIL=() RVERD=() RFAILLINE=()
+declare -A RDONE=() RFAIL=() RVERD=() RFAILLINE=() RPASS=() RRETRY=()
 start_job() {
   local id="$1"
   mkdir -p "$TMPS/$id"; : >"$RES/$id.failed"
@@ -610,6 +584,8 @@ read_result() {   # id suffix ("" for the job, 2 for its timing-sensitive phase)
     [ -n "$out" ] && printf '%s\n' "$out"
     grep -qE '^\[(PASS|FAIL|SKIP)\]' <<<"$out" && RVERD[$id]=1
     grep -q '^\[FAIL\]' <<<"$out" && RFAILLINE[$id]=1
+    grep -q '^\[PASS\]' <<<"$out" && RPASS[$id]=1          # T-1708: a stamp needs a real [PASS] (not a SKIP)
+    grep -q '^\[RETRY-PASS\]' <<<"$out" && RRETRY[$id]=1   # and no pass-on-retry
     while IFS= read -r n; do [ -n "$n" ] && RFAIL[$id]="${RFAIL[$id]:-}$n"$'\n'; done <"$RES/$id.failed$x"
   else
     echo "[FAIL] ${JL[$id]:-$id} — no result (marker, output or failed list missing or unreadable in $RES)"
@@ -654,6 +630,25 @@ deps_end() {     # id -> the latest expected end of its running dependencies (a 
   done
   echo "$best"
 }
+# T-1708: a cached suite (and its plan / shard jobs) is done before the scheduler starts: its result files say it passed
+# in an earlier gate with the same key, so the fail-closed verdict below counts it like any job that reported
+if [ "${CACHE_ON:-0}" = 1 ]; then
+  for _u in "${!CHIT[@]}"; do
+    _from="$(cat "$CACHE_DIR/k-${CKEY[$_u]}" 2>/dev/null)"
+    while IFS= read -r _j; do
+      [ -n "${JS[$_j]:-}" ] || continue
+      JS[$_j]=done; JT0[$_j]=$(date +%s); JT1[$_j]="${JT0[$_j]}"; CACHED[$_j]=1
+      : >"$RES/$_j.failed"; echo ok >"$RES/$_j.done"; : >"$RES/$_j.out"
+    done < <(gate_cache_subjobs "$_u")
+    case "$_u" in
+      ui-*) echo ok >"$RES/$_u.status"; echo "[CACHED] ${JL[$_u]} — passed in ${_from:-an earlier gate}, inputs unchanged" >"$RES/$_u.out" ;;
+      *) echo "[PASS] ${JL[$_u]} — cached: passed in ${_from:-an earlier gate}, inputs unchanged" >"$RES/$_u.out" ;;
+    esac
+    unset "SPLIT[$_u]"   # its timing-sensitive files passed with it
+    for _j in $(gate_cache_subjobs "$_u"); do [ -n "${JS[$_j]:-}" ] && read_result "$_j" ""; done
+    unset "RPASS[$_u]"   # a cached pass is never re-stamped as this run's own
+  done
+fi
 while :; do
   _rsv=""; _now=$(date +%s); _memlow=0
   if [ "${GATE_MIN_FREE_MB:-0}" -gt 0 ] && [ "$(awk '/^MemAvailable:/ {print int($2 / 1024)}' "${MM_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 999999)" -lt "$GATE_MIN_FREE_MB" ]; then
@@ -732,6 +727,9 @@ done | sort -rn
 # T-1406: this run's seconds per job, for the next gate's start order only (never changes which tests run)
 if [ -n "$_jobsecs" ] && mkdir -p "${_jobsecs%/*}" 2>/dev/null; then
   for id in "${ORDER[@]}"; do
+    if [ -n "${CACHED[$id]:-}" ]; then   # T-1708: a cached job keeps its last measured seconds
+      awk -v j="$id" '$2 == j {print; exit}' "$_jobsecs" 2>/dev/null; continue
+    fi
     [ "${JW[$id]}" != 0 ] && [ -n "${JT0[$id]:-}" ] && [ -n "${JT1[$id]:-}" ] && echo "$(( ${JT1[$id]} - ${JT0[$id]} )) $id"
   done >"$_jobsecs.tmp" 2>/dev/null; [ -s "$_jobsecs.tmp" ] && mv -f "$_jobsecs.tmp" "$_jobsecs" 2>/dev/null
 fi
@@ -779,6 +777,29 @@ if [ -n "${SHARED_GITCFG_SNAPSHOT:-}" ] && ! _gitcfg="$(python3 "$REPO/scripts/g
   echo "[FAIL] shared git config — $_gitcfg"; failed+=("shared-git-config")
 fi
 echo "Jobs reported: $_reported of ${#ORDER[@]} registered ($_suites suites)"
+# T-1708: stamp every suite that ran and passed in THIS run (its own [PASS], no failure in it, its plan, its shards or its
+# timing phase, no pass-on-retry); a browser script, when its status is ok. A whole-gate pass with nothing cached marks
+# the full uncached run that keeps the cache on for GATE_CACHE_MAX_AGE_DAYS.
+if [ -n "${CACHE_DIR:-}" ] && [ -n "${CACHE_ENV:-}" ]; then
+  for _u in "${!CKEY[@]}"; do
+    [ -n "${CACHED[$_u]:-}" ] && continue
+    _ok=1
+    for _j in $(gate_cache_subjobs "$_u"); do
+      { [ -n "${RDONE[$_j]:-}" ] && [ -z "${RFAIL[$_j]:-}" ] && [ -z "${RFAILLINE[$_j]:-}" ] && [ -z "${RRETRY[$_j]:-}" ]; } || _ok=0
+    done
+    [ -n "${SPLIT[$_u]:-}" ] && [ -z "${RDONE[$_u#2]:-}" ] && _ok=0
+    case "$_u" in
+      ui-*) [ "$(cat "$RES/$_u.status" 2>/dev/null)" = ok ] || _ok=0 ;;
+      *) [ -n "${RPASS[$_u]:-}" ] || _ok=0 ;;
+    esac
+    [ "$_ok" = 1 ] && echo "$sha $(date -u '+%F %H:%M') UTC" >"$CACHE_DIR/k-${CKEY[$_u]}"
+  done
+fi
+if [ -n "${CACHE_DIR:-}" ] && [ "${GATE_AREA:-all}" = all ] && [ "${#CACHED[@]}" = 0 ] && [ "${#failed[@]}" -eq 0 ] \
+   && [ "$_reported" = "${#ORDER[@]}" ] && _full="$(git -c safe.directory='*' -C "$REPO" rev-parse "$COMMIT^{commit}" 2>/dev/null)"; then
+  echo "$(date +%s) $_full" >"$CACHE_DIR/uncached-pass"
+fi
+[ -n "${CACHE_DIR:-}" ] && [ "${#CACHED[@]}" -gt 0 ] && echo "Cache: ${#CHIT[@]} suites taken from PASS stamps (inputs unchanged); GATE_NO_CACHE=1 runs everything"
 # T-1531: a run that registered no suite at all is a failure too (an area whose jobs all went missing)
 if [ "$_suites" = 0 ]; then echo "[FAIL] no suite was registered"; failed+=("no-suites"); fi
 if [ "${GATE_AREA:-all}" != all ]; then   # a subset is never a release gate: its own final line, same fail-closed rules

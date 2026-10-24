@@ -17,6 +17,10 @@ from orchestrator import premarket_plan as pp
 from orchestrator.session import IST
 
 OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves the plan (operational, not a market rule)
+# T-1677 (24 Oct: the Dashboard's first plan read after a quiet spell took 0.8-1.7 s): a plan older than 120 s was
+# rebuilt while the read waited (14 sources, two session-outcome builds). Up to PLAN_SERVE_STALE_S old it is served at
+# once with ``rebuilding: true`` and its own ``as_of`` (the page marks it stale) while one background build replaces it.
+PLAN_SERVE_STALE_S = 1800.0
 
 
 def _yaml(path) -> dict:
@@ -140,7 +144,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     service = pp.PremarketPlanService({"contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
-                                     serve_while_rebuilding_seconds=120.0)   # T-966: the Desk polls this every 60 s
+                                     serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S)   # T-966 / T-1677
     router = APIRouter()
 
     @router.get("/api/orchestrator/premarket-plan")

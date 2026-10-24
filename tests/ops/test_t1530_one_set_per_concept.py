@@ -135,7 +135,7 @@ IST_CONSTANT_KNOWN = {
     "mia/orchestrator/config_snapshot.py", "mia/orchestrator/data_integrity.py", "mia/orchestrator/desk_ai_router.py",
     "mia/orchestrator/desk_watch.py", "mia/orchestrator/forecast.py", "mia/orchestrator/guardrails.py",
     "mia/orchestrator/http_perf.py", "mia/orchestrator/ideas/series.py", "mia/orchestrator/instruments.py",
-    "mia/orchestrator/market_context.py", "mia/orchestrator/nifty_context.py", "mia/orchestrator/observed_signals.py",
+    "mia/orchestrator/nifty_context.py", "mia/orchestrator/observed_signals.py",
     "mia/orchestrator/option_guide.py", "mia/orchestrator/personal_closed_router.py",
     "mia/orchestrator/personal_day_review.py", "mia/orchestrator/providers.py", "mia/orchestrator/replay.py",
     "mia/orchestrator/replay_check.py", "mia/orchestrator/risk.py", "mia/orchestrator/session.py",

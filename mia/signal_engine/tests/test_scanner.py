@@ -10,6 +10,8 @@ from signal_engine.types import Bar
 
 from .b_fixtures import make_cfg
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 IST = timezone(timedelta(hours=5, minutes=30))
 DAY = date(2026, 10, 6)
 PREV = date(2026, 10, 5)

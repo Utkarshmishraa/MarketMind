@@ -15,12 +15,15 @@ from pathlib import Path
 
 from orchestrator.tests.test_t566_inbox_diet import seed
 from orchestrator.tests.test_t602_monitor_diet import PENDING_ROWS, realistic  # noqa: F401  (pytest fixture)
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
 API_P95_MS = BUDGET["apiP95Ms"]["decisions"]
 DESK_REFRESH_MS = BUDGET["pages"]["desk"]["refreshP95Ms"]
 API = "/api/orchestrator"
-# The Desk's load reads (mia/orchestrator/dashboard/desk-v2.js URLS), each read once per poll.
+# The Desk's load reads (desk-model.js SOURCES + the shell's alerts view; T-1645: the React Desk), each read once per poll.
 DESK_READS = [
     f"{API}/monitor?mode=live&view=desk", f"{API}/monitor?mode=live&view=alerts", f"{API}/picks",
     f"{API}/observed-signals", f"{API}/premarket-plan", f"{API}/session/mode", f"{API}/risk-budget",

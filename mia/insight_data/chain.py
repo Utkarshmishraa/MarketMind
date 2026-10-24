@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import time
@@ -104,6 +105,15 @@ def market_session(now: datetime | None = None) -> dict:
             "schedule_era": status.era_id, "schedule_reasons": list(status.reasons),
             "current_time_ist": now.strftime("%H:%M:%S"), "current_date_ist": day.isoformat(),
             "timestamp_iso": now.isoformat(), "weekday": now.strftime("%A"), "provider": "KITE"}
+
+
+def serve_window(built: datetime | None, in_session: float, since: datetime | None) -> float:
+    """How old (seconds) a cached Kite answer made at wall time ``built`` may be and still answer a reader at once;
+    ``since`` is market_schedule.quiet_since() of the read (one schedule read per request; the one quiet-market rule
+    of insight_data and the server). T-1690 / T-1701: an answer made after the close that began the current quiet spell holds the values the exchange shows until the next pre-open, so it is
+    served whatever its age (math.inf). In session, pre-open, on an unverified day, or for an answer made before that
+    close: ``in_session``. The one rule of the chain, the index list and /quotes (T-1716)."""
+    return math.inf if built is not None and since is not None and built >= since else in_session
 
 
 def kite_time(value) -> datetime | None:
@@ -314,6 +324,7 @@ class InsightData:
         self.ttl = ttl
         self.symbols, self.constituents = _instrument_config()
         self._cache: dict[str, tuple[float, object]] = {}
+        self._built_wall: dict[str, datetime] = {}           # T-1690: IST wall time each cached build was made
         self._locks: dict[str, asyncio.Lock] = {}
         self._refresh_tasks: dict[str, asyncio.Future] = {}               # T-951: background chain rebuilds
         self._refresh_errors: dict[str, tuple[float, str]] = {}
@@ -329,6 +340,7 @@ class InsightData:
         # T-1148: /quotes for instruments the stream does not answer: the last Kite REST body per name (served, with its
         # own timestamp, while ONE background refresh runs) and the refreshes in flight
         self._rest_bodies: dict[str, tuple[float, dict]] = {}
+        self._rest_wall: dict[str, datetime] = {}   # T-1716: IST wall time each held REST body was fetched
         self._rest_flight: tuple[frozenset, asyncio.Future] | None = None
         self._nse_index_src: object = None
         self._nse_index: dict[str, int] = {}
@@ -354,8 +366,7 @@ class InsightData:
             if hit and time.monotonic() - hit[0] < self.ttl:
                 return hit[1]
             value = await build()
-            self._cache[key] = (time.monotonic(), value)
-            self._refresh_errors.pop(key, None)
+            self._store(key, value)
             return value
 
     def _refresh_in_background(self, key: str, build) -> None:
@@ -378,10 +389,24 @@ class InsightData:
                 except Exception as exc:  # noqa: BLE001 — reported on the served value, never raised into a reader
                     self._refresh_errors[key] = (time.monotonic(), f"{type(exc).__name__}: {exc}"[:200])
                     return
-                self._cache[key] = (time.monotonic(), value)
-                self._refresh_errors.pop(key, None)
+                self._store(key, value)
 
         self._refresh_tasks[key] = asyncio.ensure_future(run())
+
+    def _store(self, key: str, value) -> None:
+        self._cache[key] = (time.monotonic(), value)
+        self._built_wall[key] = datetime.now(IST)
+        self._refresh_errors.pop(key, None)
+
+    def _serve_window(self, key: str, in_session: float) -> float:
+        """How old an expired build may be and still answer a reader at once (one background rebuild replaces it).
+        T-1690 / T-1701 (live Sat 24 Oct: OI analytics NIFTY 2.6 s and the index list ~1 s on every Options or Dashboard
+        open): off-market nothing rebuilds the cache every minute (the recorder runs in session only), so each read past
+        the in-session window waited for a full Kite rebuild of values that cannot change until the next pre-open. A
+        build made after the close that began the current quiet spell is served whatever its age; its labels and ages
+        are still judged on every read from its own Kite timestamps, and the background rebuild is the same one read
+        as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds."""
+        return serve_window(self._built_wall.get(key), in_session, market_schedule.quiet_since(datetime.now(IST)))
 
     def config(self, symbol: str) -> dict:
         cfg = self.symbols.get(symbol.upper())
@@ -400,7 +425,8 @@ class InsightData:
         old is answered at once while ONE background rebuild runs (the chain's T-951 pattern). Each row's age and label
         are judged now from its own Kite timestamp (label_indices), ``as_of`` is the newest row's Kite timestamp and
         ``cache_age_seconds`` / ``served_stale`` / ``refresh_error`` say how old the build is, so stale is never live."""
-        payload = await self._cached("indices", self._build_indices, serve_stale=INDICES_SERVE_STALE)
+        payload = await self._cached("indices", self._build_indices,
+                                     serve_stale=self._serve_window("indices", INDICES_SERVE_STALE))
         hit = self._cache.get("indices")
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is payload else None
         failed = self._refresh_errors.get("indices")
@@ -618,7 +644,8 @@ class InsightData:
         background rebuild runs. Freshness stays the reader's judgement from the chain's own Kite quote ``timestamp``
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
         key = f"chain:{symbol.upper()}:{expiry or ''}"
-        chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry), serve_stale=CHAIN_SERVE_STALE)
+        chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
+                                   serve_stale=self._serve_window(key, CHAIN_SERVE_STALE))
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
         failed = self._refresh_errors.get(key)
@@ -911,11 +938,22 @@ class InsightData:
     async def _rest_quotes(self, names: list[str], wait: float) -> dict[str, dict]:
         """T-1148: the Kite REST bodies of instruments the stream does not answer, never queued behind Kite: the last body
         of each (within OPTION_QUOTE_SERVE_STALE s, its own Kite timestamp) is answered at once while ONE background
-        refresh (kite.quote: shared limiter, its own coalescing) fetches those older than the client's QUOTE_CACHE_TTL.
-        The reader waits for that refresh only when it has nothing at all for some name, and at most ``wait`` s. A failed
-        refresh with nothing to serve raises its KiteError (the route's 503, as before)."""
-        loop, now = asyncio.get_running_loop(), time.monotonic()
-        held = {n: hit for n in names if (hit := self._rest_bodies.get(n)) and now - hit[0] < OPTION_QUOTE_SERVE_STALE}
+        refresh (kite.quote: shared limiter, batched with the other quote reads) fetches those older than the client's
+        QUOTE_CACHE_TTL. The reader waits for that refresh only when it has nothing at all for some name, and at most
+        ``wait`` s. A failed refresh with nothing to serve raises its KiteError (the route's 503, as before).
+        T-1716 (live Sat 24 Oct: the Dashboard's /quotes waited 1.0-2.0 s on most reads off-market; the stream holds no
+        packet from today, so every name goes to REST, and a body older than 60 s counted as nothing held): a body
+        fetched after the close that began the current quiet spell is held whatever its age (serve_window, the T-1690
+        rule), so off-market no reader waits for Kite. ``cache_age_seconds`` on each body says how old the read is; the
+        body keeps Kite's own timestamp, so readers still judge it as old. The background refresh is unchanged."""
+        loop, now, since = asyncio.get_running_loop(), time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
+
+        def held_body(n: str, at: float):
+            hit = self._rest_bodies.get(n)
+            if hit and at - hit[0] < serve_window(self._rest_wall.get(n), OPTION_QUOTE_SERVE_STALE, since):
+                return hit
+            return None
+        held = {n: hit for n in names if (hit := held_body(n, now))}
         due = [n for n in names if n not in held or now - held[n][0] >= QUOTE_CACHE_TTL]
         task = None
         if due:
@@ -931,22 +969,29 @@ class InsightData:
             await asyncio.wait({task}, timeout=wait)
             if task.done() and not task.cancelled() and task.exception() is not None and not held:
                 raise task.exception()
-        out = {}
+        out, at = {}, time.monotonic()
         for n in names:
-            hit = self._rest_bodies.get(n)
-            if hit and time.monotonic() - hit[0] < OPTION_QUOTE_SERVE_STALE:
-                out[n] = {**hit[1], "feed": FEED_REST}
+            hit = held_body(n, at)
+            if hit:
+                out[n] = {**hit[1], "feed": FEED_REST, "cache_age_seconds": round(at - hit[0], 1)}
         return out
 
     async def _fetch_rest(self, names: list[str]) -> None:
         raw = await self.kite.quote(names)
-        stored = time.monotonic()
+        stored, wall = time.monotonic(), datetime.now(IST)
         for n in names:
             if isinstance(raw.get(n), dict):
                 self._rest_bodies[n] = (stored, raw[n])
+                self._rest_wall[n] = wall
         if len(self._rest_bodies) > 2_000:   # bounded: callers asking for a changing set of instruments
+            since = market_schedule.quiet_since(datetime.now(IST))
             self._rest_bodies = {n: hit for n, hit in self._rest_bodies.items()
-                                 if stored - hit[0] < OPTION_QUOTE_SERVE_STALE}
+                                 if stored - hit[0] < serve_window(self._rest_wall.get(n), OPTION_QUOTE_SERVE_STALE,
+                                                                   since)}
+            if len(self._rest_bodies) > 2_000:   # held after the close: the newest 2 000 stay
+                newest = sorted(self._rest_bodies.items(), key=lambda item: item[1][0], reverse=True)[:2_000]
+                self._rest_bodies = dict(newest)
+            self._rest_wall = {n: w for n, w in self._rest_wall.items() if n in self._rest_bodies}
 
     def _optquote_batch(self, first: list[str]) -> list[str]:
         """T-1295: what one fetch refreshes: the starter's misses first, then every other contract asked for within

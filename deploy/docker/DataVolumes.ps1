@@ -30,7 +30,20 @@ function Get-MmDataVolumes {
 function Get-MmVolumeSettings {
     param([string]$ListFile = (Join-Path $PSScriptRoot 'data-volumes.json'))
     $spec = Get-Content -LiteralPath $ListFile -Raw | ConvertFrom-Json
-    [pscustomobject]@{ Safety = $spec.safety; AfterClose = $spec.after_close }
+    [pscustomobject]@{ Safety = $spec.safety; AfterClose = $spec.after_close; BackupKey = $spec.backup_key }
+}
+
+function Get-MmBackupKey {
+    <# T-1449: the backup key of an environment's data folder (data-volumes.json backup_key), for the throwaway snapshot
+       containers: DockerArgs mounts the key file read-only, ToolArgs is data_backup.snapshot's --key-file. $null when
+       the owner has not created the key yet (the copy then stays unencrypted and the caller records it). The key is
+       never read here: only its path is passed on. #>
+    param([Parameter(Mandatory)] [string]$DataRoot, [string]$ListFile = (Join-Path $PSScriptRoot 'data-volumes.json'))
+    $spec = (Get-MmVolumeSettings -ListFile $ListFile).BackupKey
+    $path = Join-Path $DataRoot ([string]$spec.file).Replace('/', '\')
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $mount = [string]$spec.mount
+    [pscustomobject]@{ Path = $path; DockerArgs = @('-v', "$(ConvertTo-MmDockerPath $path):${mount}:ro"); ToolArgs = @('--key-file', $mount) }
 }
 
 function Get-MmVolumeState {

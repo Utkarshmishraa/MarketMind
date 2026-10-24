@@ -4,7 +4,7 @@
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
-import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
+import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 import {isIndexSymbol} from '@/components/chart/model';
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -32,7 +32,7 @@ export function closedSentence(p = {}) {
   const money = isNum(p.net_since_entry) ? pnlWords(p.net_since_entry, 'after charges') : pnlWords(p.gross_since_entry, `before charges · ${plainText(p.gross_since_entry_basis) || 'basis unavailable'}`);
   const r = isNum(p.r_net) ? fmtTradeR(p.r_net) : isNum(p.r_gross) ? `${fmtTradeR(p.r_gross)} before charges` : `trade R ${UNKNOWN}: no stop recorded at entry`;
   const charges = isNum(p.charges_since_entry) ? `${fmtRupees(p.charges_since_entry, {signed: false})} charges (${plainText(p.charges_since_entry_basis) || 'basis unavailable'})`
-    : `charges UNAVAILABLE: ${plainText(p.charges_since_entry_reason) || 'Trade Tracker did not provide a charges reason'}`;
+    : `charges ${UNAVAILABLE}: ${plainText(p.charges_since_entry_reason) || 'Trade Tracker did not provide a charges reason'}`;
   return `${did} — ${money} (${charges}; ${r}).`;
 }
 
@@ -78,26 +78,26 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
     const stop = p.risk_now?.stop;
     const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
     return [
-      card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
-      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
+      card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN_VALUE, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
+      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
         spot: opt ? underlyingLine(p, now) : null},
-      card('stop', 'Stop ₹', brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : isNum(stop) ? fmtPrice(stop) : UNKNOWN,
+      card('stop', 'Stop ₹', brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : isNum(stop) ? fmtPrice(stop) : UNKNOWN_VALUE,
         brokerStops.length ? `broker GTT trigger · limit ${brokerStops.map(t=>fmtPrice(t.price)).join(' / ')} · risk uses ${fmtPrice(stop)}` : isNum(stop) ? `${stopSourceWord(p.risk_now.stop_source)}${moved ? ` · at entry ${fmtPrice(entryStop.stop)}` : ''}` : 'no stop set', brokerStops.length || isNum(stop) ? undefined : 'act', !brokerStops.length && !isNum(stop)),
       card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (${brokerTargets.length ? 'broker GTT trigger' : 'MIA rule'})${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target'),
-      card('pnl', 'P&L now', isNum(pnl) ? fmtRupees(pnl) : UNKNOWN, `before charges${isNum(p.pnl_pct) ? ` · ${fmtPct(p.pnl_pct)}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
-      card('r', 'Trade R now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '') : UNKNOWN, isNum(p.risk_now?.r_multiple_now) ? 'from the stop at entry' : 'no stop recorded at entry', undefined, !isNum(p.risk_now?.r_multiple_now)),
+      card('pnl', 'P&L now', isNum(pnl) ? fmtRupees(pnl) : UNKNOWN_VALUE, `before charges${isNum(p.pnl_pct) ? ` · ${fmtPct(p.pnl_pct)}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
+      card('r', 'Trade R now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '') : UNKNOWN_VALUE, isNum(p.risk_now?.r_multiple_now) ? 'from the stop at entry' : 'no stop recorded at entry', undefined, !isNum(p.risk_now?.r_multiple_now)),
     ];
   }
   const lv = p.levels_at_entry || {};
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const net = isNum(p.net_since_entry);
   return [
-    card('entry', opt ? 'Entry premium ₹' : 'Entry ₹', isNum(p.entry_price) ? fmtPrice(p.entry_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'sold' : 'bought'}${istHM(p.entry_at) ? ` at ${istHM(p.entry_at)}` : ''}`, undefined, !isNum(p.entry_price)),
-    card('exit', opt ? 'Exit premium ₹' : 'Exit ₹', isNum(p.exit_price) ? fmtPrice(p.exit_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'bought back' : 'sold'}${istHM(p.exit_at) ? ` at ${istHM(p.exit_at)}` : ''}`, undefined, !isNum(p.exit_price)),
-    card('stop', 'Stop at entry ₹', entryStop.stop != null ? fmtPrice(entryStop.stop) : UNKNOWN, entryStop.stop != null ? stopSourceWord(entryStop.source) : 'none recorded', entryStop.stop != null ? undefined : 'act', entryStop.stop == null),
+    card('entry', opt ? 'Entry premium ₹' : 'Entry ₹', isNum(p.entry_price) ? fmtPrice(p.entry_price) : UNKNOWN_VALUE, `${sideOf(p) === 'SELL' ? 'sold' : 'bought'}${istHM(p.entry_at) ? ` at ${istHM(p.entry_at)}` : ''}`, undefined, !isNum(p.entry_price)),
+    card('exit', opt ? 'Exit premium ₹' : 'Exit ₹', isNum(p.exit_price) ? fmtPrice(p.exit_price) : UNKNOWN_VALUE, `${sideOf(p) === 'SELL' ? 'bought back' : 'sold'}${istHM(p.exit_at) ? ` at ${istHM(p.exit_at)}` : ''}`, undefined, !isNum(p.exit_price)),
+    card('stop', 'Stop at entry ₹', entryStop.stop != null ? fmtPrice(entryStop.stop) : UNKNOWN_VALUE, entryStop.stop != null ? stopSourceWord(entryStop.source) : 'none recorded', entryStop.stop != null ? undefined : 'act', entryStop.stop == null),
     card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target recorded'),
-    card('pnl', 'P&L', net ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : `UNAVAILABLE${p.gross_since_entry_reason ? ` · ${plainText(p.gross_since_entry_reason)}` : ''}`, net ? `net after ${fmtRupees(p.charges_since_entry, {signed: false})} charges` : `gross · ${plainText(p.gross_since_entry_basis || p.gross_since_entry_reason) || 'basis unavailable'} · charges ${plainText(p.charges_since_entry_reason) || UNKNOWN}`, tone(net ? p.net_since_entry : p.gross_since_entry), !net && !isNum(p.gross_since_entry)),
-    card('r', 'Trade R', isNum(p.r_net) ? fmtTradeR(p.r_net).replace(' trade R', '') : UNKNOWN, isNum(p.r_net) ? 'after charges' : 'no stop recorded at entry', tone(p.r_net), !isNum(p.r_net)),
+    card('pnl', 'P&L', net ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : `${UNAVAILABLE_VALUE}${p.gross_since_entry_reason ? ` · ${plainText(p.gross_since_entry_reason)}` : ''}`, net ? `net after ${fmtRupees(p.charges_since_entry, {signed: false})} charges` : `gross · ${plainText(p.gross_since_entry_basis || p.gross_since_entry_reason) || 'basis unavailable'} · charges ${plainText(p.charges_since_entry_reason) || UNKNOWN}`, tone(net ? p.net_since_entry : p.gross_since_entry), !net && !isNum(p.gross_since_entry)),
+    card('r', 'Trade R', isNum(p.r_net) ? fmtTradeR(p.r_net).replace(' trade R', '') : UNKNOWN_VALUE, isNum(p.r_net) ? 'after charges' : 'no stop recorded at entry', tone(p.r_net), !isNum(p.r_net)),
   ];
 }
 
@@ -173,5 +173,5 @@ export function ruleTally(checks = []) {
   const unchecked = checks.filter(c => c.status !== 'KEPT' && c.status !== 'BROKEN' && c.status !== 'N/A').length;
   const parts = [`You kept ${plural(kept, 'rule')}`];
   parts.push(broken.length ? `broke ${broken.length} (${broken.map(c => c.label.toLowerCase()).join(', ')})` : 'broke none');
-  return `${parts.join(' and ')}${unchecked ? `; ${unchecked} could not be checked (UNAVAILABLE)` : ''}.`;
+  return `${parts.join(' and ')}${unchecked ? `; ${unchecked} could not be checked` : ''}.`;
 }

@@ -18,6 +18,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | Command | Does |
 |---|---|
 | `gate` | the one lean release gate on HEAD, once per release (refused 08:15-15:45 IST on trading days; tiers: `docs/PROCESS.md` 5b) |
+| `guards [worktree\|sha]` | T-1704: the guard manifest `tests/guards.txt` (every repo-wide check: the architecture guards, the settings registry, T-400, T-1530 and every test that walks the repository) on one commit, about 15-45 s: Windows git makes a `core.eol=lf` archive of the commit (a worktree folder = its committed HEAD; default this checkout's HEAD), WSL unpacks it into `/dev/shm` and runs `scripts/guards.sh` (6 pytest processes, the collection's count must add up). Ends `GUARDS PASSED <sha8>`: the line every agent hands back with. Linux copy you already have: `bash scripts/guards.sh <dir> [label]`. Any time |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
 | `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours). T-1488: refused unless `local-data\gate-logs\<sha8>\gate-<sha8>.log` says `RELEASE GATE PASSED` with `EXIT=0` (one service: or a passed `hotfix` check of that SHA and service); `-NoGate '<reason>'` (off-market, targeted tests only) deploys anyway and the record keeps the reason. Every deploy path (deploy, rollback, hotfix, and `Run-Docker.ps1` run directly) adds a `local-data\deploy-smoke\deploy-log.tsv` row: time, sha, services, outcome, smoke folder, lane, evidence. Stubbed test: `deploy/docker/tests/Test-DeployEvidence.ps1` |
@@ -28,7 +29,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `hotfix <sha> <service>` | the always-available light lane (T-1131, T-1253; the old order `<service> <sha>` still works): rules and changed-area selection in `scripts/hotfix_plan.py`, reduced gate `scripts/hotfix-check.sh` at nice 15 / ionice idle / 2 processes (target under 90 s), then only that service, the smoke of that service's pages, automatic rollback. **Refused** (waits for 15:45 + full gate): more than one service, a service other than the named one, `deploy/` / compose / Dockerfile, `package*.json` / `mia/requirements/` / `pyproject.toml`, schema migrations (a `*migrat*` / `.sql` file or CREATE/ALTER/DROP TABLE in the diff), `mia/config/` (risk limits, calendars, settings), shared MIA code, the capture services `live-signals` / `jobs`, a changed source file no test reaches, a web change reaching more than 15 e2e specs. Evidence: `local-data/deploy-smoke/hotfix/<stamp>-<sha8>-<service>/` (`plan.txt`, `gate.log`, `deploy.txt`) and `hotfix/log.tsv`. It prints the reminder: **full gate on the same SHA after 15:45** (`mm gate`). Dry run of the checks only (WSL): `bash scripts/hotfix-check.sh <sha> <service>` |
 | `ai on\|off\|status` | T-1258: depends on this host's ai-mode (`local-data\docker\ai-mode`, set once with `Run-Docker.ps1 -AiMode always\|on-demand`; news writer `-NewsWriter aiad\|server`; unset = on-demand + server; on-demand + aiad is refused). **always** (this PC): `ai` runs with the stack (it writes the news, internet egress via `compose.ai-always.yaml`); `on` / `off` only load or unload the model in Ollama (`ai-router warm [--unload]`), never stop the container; `status` shows the container and whether a model is loaded. **on-demand** (the T-1172 service): `on` / `off` start or stop only `ai` (compose profile `ai`; T-1225: its screens are the web app's AI tab) through `Run-Docker.ps1 -Action ai-on\|ai-off`, from the images the last full deploy built (never a build); `status` shows them. AI off is a normal state (exit 0); trading never waits on it. Any time, also in market hours. A deploy or rollback redeploys AI only if it is running. New 21 Oct: not yet run on the live PC. |
 | (System › Health) **Restart…** on a failing service card | T-1519, not an `mm` verb: the button asks the host watchdog (POST `/api/system/restart` on decisions through the web write proxy, service token; one request file, no Docker in any container); the watchdog runs `docker restart marketmind-prod-<service>` on its next run under its own rules (services.json name; live-signals / jobs / decisions refused 08:15-15:45 IST on trading days without the in-session tick; `OWNER_RESTART_BUDGET` per hour, `deploy/ops.conf`) and writes `local-data\docker\watchdog
-| (HTTP) `GET /ai/model`, `POST /ai/model/warm` | T-1221 / T-1271, the board's Start AI card (`/ai`), not an `mm` verb. Server :8000 relays to AIAD `GET /v1/model` / `POST /v1/model/warm` with the server's AIAD client token (capability `model/warm`). `GET` = model state `loaded\|idle\|loading\|unavailable` + `checked_at` (read-only; AIAD off = `unavailable`, never an error). `POST` (a write: the T-1190 service token, added by the web proxy) starts ONE background load in Ollama (the same load as `ai-router warm`; never starts or stops a container); 202 = started, 429 = one is running or one ran under a minute ago. The server sends MIA's calendar answer for today (`session_day`, `trading_day` from `mia/market_schedule.py`), so on an NSE holiday the model is kept only for the idle keep-alive (`AIAD_KEEP_ALIVE`, 30m), on a session day to the window end (15:45). A start also clears today's `mm ai off` marker. Read from the PC through the web app (T-1575: the server publishes no port): `curl.exe -s http://127.0.0.1:4000/mia-backend/server/ai/model`. Automatic: `deploy/docker/watchdog.py` loads the model 08:55-15:45 IST on trading days (`AI_WARM_WINDOW_IST`, `deploy/ops.conf`) unless `mm ai off` ran today: off writes `local-data\dockeriad-statei-manual-off` (the IST day) and the watchdog leaves the model off for the rest of that day's window; `mm ai on` or Start AI removes it. |
+| (HTTP) `GET /ai/model`, `POST /ai/model/warm` | T-1221 / T-1271, the board's Start AI card (`/ai`), not an `mm` verb. Server :8000 relays to AIAD `GET /v1/model` / `POST /v1/model/warm` with the server's AIAD client token (capability `model/warm`). `GET` = model state `loaded\|idle\|loading\|unavailable` + `checked_at` (read-only; AIAD off = `unavailable`, never an error). `POST` (a write: the T-1190 service token, added by the web proxy) starts ONE background load in Ollama (the same load as `ai-router warm`; never starts or stops a container); 202 = started, 429 = one is running or one ran under a minute ago. The server sends MIA's calendar answer for today (`session_day`, `trading_day` from `mia/market_schedule.py`), so on an NSE holiday the model is kept only for the idle keep-alive (`AIAD_KEEP_ALIVE`, 30m), on a session day to the window end (15:45). A start also clears today's `mm ai off` marker. Read from the PC through the web app (T-1575: the server publishes no port): `curl.exe -s http://127.0.0.1:4000/mia-backend/server/ai/model`. Automatic: `deploy/docker/watchdog.py` loads the model 08:55-15:45 IST on trading days (`AI_WARM_WINDOW_IST`, `deploy/ops.conf`) unless `mm ai off` ran today: off writes `local-data\docker\aiad-state\ai-manual-off` (the IST day) and the watchdog leaves the model off for the rest of that day's window; `mm ai on` or Start AI removes it. |
 
 ### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
 
@@ -53,7 +54,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 17 | A gate "passed" while suites failed (d37fdbf2, 23 Oct) | its work folder in shared `/tmp` was deleted mid-run by another gate / an old shared-tmp cleanup | fixed (T-1561): one gate at a time, own folder under `/var/tmp/marketmind-gate-runs`, missing result = FAIL. Clean up only with `bash scripts/run-gate.sh --cleanup` |
 | 18 | `docker run -v marketmind-dev-...:/v ... ls /v` from Git Bash: `cannot access 'V:/'` (24 Oct, T-1595) | Git Bash (MSYS) rewrites container paths that start with `/` into Windows paths | run `docker run` / `docker exec` with container paths from PowerShell (or `MSYS_NO_PATHCONV=1`); `scripts\dev-replay-day.ps1` is PowerShell |
 | 19 | Every git command on Windows fails "fatal: Invalid path '/mnt'" (25 Oct, twice) | a git command run from WSL inside a Windows worktree (`/mnt/d/MarketMind/.claude/worktrees/...`, e.g. `precheck.sh` run in place or `git worktree repair`) wrote `core.worktree = /mnt/...` into the SHARED `.git/config` | remove that line from `D:\MarketMind\.git\config`; never run git, precheck or the gate from WSL inside a worktree folder: use `scripts/collaboration-wsl-check.sh <objects> <sha> precheck.sh ...` (its own disposable repo) or a `git archive` Linux copy. T-1628: never export `GIT_DIR` / `GIT_WORK_TREE` to make WSL git work there either: test fixtures then re-init the real repo (core.worktree) and write its `[user]`. Ops tests and fixture scripts strip every `GIT_*` (`scripts/git_env.py`), and every gate/precheck ends `[FAIL] shared git config` when the shared config has a core.worktree or another user |
-| 20 | `test_t229_dashboard` LF-endings test fails only in a Linux copy made with Windows `git archive` | Windows git writes CRLF for `text=auto` files in an archive (e.g. `mia/orchestrator/dashboard/index.html`) | make copies with `git -c core.eol=lf archive <sha>`; the gate's own copy (collaboration-wsl-check) is not affected |
+| 20 | `test_t229_dashboard` LF-endings test fails only in a Linux copy made with Windows `git archive` | Windows git writes CRLF for `text=auto` files in an archive (e.g. `mia/orchestrator/dashboard/desk-model.js`) | make copies with `git -c core.eol=lf archive <sha>`; the gate's own copy (collaboration-wsl-check) is not affected |
 | 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 
@@ -99,7 +100,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # spec mia/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1565_list_deltas.py orchestrator/tests/test_t1564_read_etags.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && for f in tests/test_t586_desk_push.js tests/test_t1565_desk_delta.js tests/test_desk_poll.js; do /opt/node/bin/node --test $f || exit 1; done'
-# Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241, also run by every develop push)
+# Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241). T-1704: every develop push and the
+# release gate's step 0 run the whole guard manifest instead (tests/guards.txt): `scripts\mm.ps1 guards [worktree|sha]`
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
 python scripts/owners_table.py --write
@@ -122,10 +124,10 @@ python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
 # Test tiers (owner 24 Oct 2026, docs/PROCESS.md 5b): while developing run ONLY the targeted tests above (one file, one
-# Vitest file, the named Playwright specs, one Desk *-ui.cjs); a push to develop runs scripts/dev-gate.sh (architecture
+# Vitest file, the named Playwright specs); a push to develop runs scripts/dev-gate.sh (architecture
 # lane + syntax); ONE full gate per release. Precheck = one area of that gate (T-1531: `release-gate.sh --area <area>`;
 # all = the full gate), for a release candidate, not every push: client = vitest, next build, client e2e, dashboard JS,
-# node --test (mia/tests, tests/e2e/*.test.cjs), browser smoke, desk panels; python = every mia/ and aiad/ pytest suite
+# node --test (mia/tests, tests/e2e/*.test.cjs); python = every mia/ and aiad/ pytest suite
 # incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests (powershell.exe through WSL interop), the
 # Docker context check; ops/all also run cleanup-check.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/precheck.sh ops
@@ -148,6 +150,14 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # deploy/docker/run-docker.sh build/up/rollback/down as well. MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
 # work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
+# T-1704: step 0 = scripts/guards.sh on the commit (tests/guards.txt); a failing guard stops the gate before any suite,
+# and the suites leave those files out (each test runs once). T-1709: the serial timing phase = the test files marked
+# `pytestmark = pytest.mark.timing` (tests/ops/test_t1709_timing_marker.py flags an elapsed-time upper bound without it).
+# T-1708: incremental: a suite that passed is skipped while its inputs (git tree ids: the whole tree for Python / ops /
+# smoke, scripts/gate-cache.sh FRONT_INPUTS for the browser jobs), interpreters + packages, command and UTC day are the
+# same ("Cache: on/off" line; stamps in ~/.cache/marketmind-gate/stamps). Off (everything runs) with GATE_NO_CACHE=1,
+# when no full uncached gate passed in 7 days, or after a compose / Dockerfile / dependency-manifest change. Run
+# GATE_NO_CACHE=1 weekly and before a compose or dependency change: GATE_NO_CACHE=1 bash scripts/run-gate.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/run-gate.sh
 # T-375 mutation floor (informational, out of the gate since 24 Oct 2026): run by hand when the test suite's strength is
 # in question (~2 min, 2 workers; prints "mutation floor: <score>")
@@ -171,8 +181,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
   Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
   Include `mia/orchestrator/dashboard` in the source copy: the web alert presentation imports its shared JavaScript.
   The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
-- **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/web/node_modules/@playwright/test
-  timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
+- **The Desk's browser checks (T-1645: the React Desk; the old Desk's `tests/e2e/*-ui.cjs` suites are deleted):** the client
+  Playwright specs `mia/web/tests/e2e/*react-desk*.spec.ts` and `t1645-*.spec.ts`, run with the targeted Playwright runner
+  (T-1434 bullet above) on the Desk's SIMULATED fixture `tests/e2e/desk-fixture.cjs`.
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).
@@ -259,6 +270,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolu
 # (once a day at 16:10, newest 2 days; owner 24 Oct). Run it again after a change of data-volumes.json times_ist: it
 # replaces the task's triggers (24 Oct: drops the old 20:30 run)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
+# T-1257 one-time copy of the server's stored headlines into AIAD (after the server+ai images of this release are deployed;
+# outside market hours; from PowerShell through cmd /c - a PowerShell 5.1 pipe re-encodes the stream). Idempotent; never deletes the source.
+#   cmd /c "docker exec marketmind-prod-server python -m src.services.news_history_export | docker exec -i marketmind-prod-ai ai-router news archive-import -"
+#   cmd /c "docker exec marketmind-prod-server python -m src.services.news_history_export | docker exec -i marketmind-prod-ai ai-router news archive-import --verify-only -"
+# Keep the verify JSON (per-date counts, both hashes, parity) as the owner's evidence before the server collector and news.db are retired.
+# T-1449 backup encryption: create the key ONCE (owner; prints only a key id, never the key; never overwrites), then keep
+# a second copy of local-data\docker\secrets\backup-key OFF this PC (without it no backup can be read if the PC dies).
+# Until it exists, snapshots and after-close copies stay unencrypted and say so (warning / incident).
+#   docker run --rm --network none -v D:/MarketMind/local-data/docker/secrets:/k marketmind/decisions:prod python -m data_backup.snapshot keygen --key-file /k/backup-key
 # The external-disk copy: the newest verified backup (nightly snapshot with DRILL_OK, or after-close copy) to another
 # drive, SHA-256 checked there, newest 2 kept (-Keep). Stops nothing. Exit 2 = drive not attached. Double-click
 # Backup-MarketMind-Data.cmd does the same. -Verify <folder> re-checks a copy
@@ -353,7 +373,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
   (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
   read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
 - Read: `GET /api/orchestrator/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
-  `node tests/e2e/desk-alert-review-ui.cjs` (WSL).
+  `mia/web/tests/e2e/t1601-react-desk-context-review.spec.ts` (targeted Playwright runner).
 
 ## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 

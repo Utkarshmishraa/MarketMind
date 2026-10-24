@@ -36,7 +36,7 @@ describe('T-595 Portfolio Kite visuals', () => {
   });
   it('labels missing market values instead of treating them as zero allocation', () => {
     const html = renderToStaticMarkup(<KiteHoldingsVisual rows={[rows[2]]} showRupees />);
-    expect(html).toContain('Allocation UNAVAILABLE');
+    expect(html).toContain('Allocation not available');
     expect(html).toContain('Market value —');
     expect(html).not.toContain('₹0.00');
   });

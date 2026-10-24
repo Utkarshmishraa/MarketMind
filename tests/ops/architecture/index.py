@@ -25,6 +25,8 @@ from pathlib import Path
 
 import yaml
 
+from .source_scan import strip_comments
+
 ROOT = Path(__file__).resolve().parents[3]
 OWNERS = Path("docs/architecture/owners.yaml")
 PY_ROOTS = ("mia", "aiad/src", "scripts")
@@ -57,7 +59,6 @@ WALL_CLOCK_READS = {"datetime.datetime.now", "datetime.datetime.utcnow", "dateti
                     "time.perf_counter_ns", "time.sleep", "asyncio.sleep"}
 # shared helpers that read the wall clock when called with no time argument (a call with one is a conversion)
 WALL_CLOCK_HELPERS = {"market_contracts.session_date.ist_today", "orchestrator.ban_list.ist_today"}
-JS_LINE_COMMENT = re.compile(r"^\s*(//|\*|/\*)|\s//\s.*$")
 
 
 def snake(name: str) -> str:
@@ -321,11 +322,11 @@ def scan_python(rel: str, text: str, service: str | None) -> PyFile:
 
 def scan_js(rel: str, text: str, service: str | None) -> JsFile:
     out = JsFile(rel, service)
+    codes = strip_comments(text, "slash")   # T-1706: the one comment stripper (// and /* */ outside strings)
     for number, line in enumerate(text.splitlines(), 1):
         for match in JS_FUNC.finditer(line):
             out.defs.append((number, match.group(1) or match.group(2)))
-        code = JS_LINE_COMMENT.sub("", line) if not JS_LINE_COMMENT.match(line) else ""
-        if JS_MONITOR.search(code):
+        if JS_MONITOR.search(codes[number - 1]):
             out.monitor.append((number, line.strip()))
     return out
 

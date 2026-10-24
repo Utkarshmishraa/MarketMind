@@ -15,6 +15,9 @@ import time
 from orchestrator import market_context as mc
 from orchestrator import premarket_plan as pp
 from orchestrator import premarket_plan_router
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 
 def _svc(fetch):

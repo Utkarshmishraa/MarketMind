@@ -72,14 +72,3 @@ test('outside the shell (the Desk opened on its own) nothing is posted and no bu
   assert.equal(f.posted.length, 0);
 });
 
-test('the Desk loads the module, draws the button only when framed, and the Orchestrator serves the file', () => {
-  const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
-  assert.ok(html.indexOf('/desk-quick-view.js') > 0 && html.indexOf('/desk-quick-view.js') < html.indexOf('/desk-v2.js'), 'loaded before desk-v2.js');
-  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /QV && QV\.framed\(\) && QV\.contractOf\(row\)/);
-  assert.match(v2, /QV\.request\(row, ev\.currentTarget\)/);
-  const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
-  assert.match(api, /'desk-quick-view'\}/);
-  const routes = require(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'));
-  assert.ok(routes.ROOT_FILES.includes('desk-quick-view.js'));
-});

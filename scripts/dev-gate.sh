@@ -40,10 +40,10 @@ run() {   # name, directory, command...
   else echo "[FAIL] $name"; tail -25 "$log"; failed+=("$name"); fi
 }
 run_sharded() {   # name, directory, tests dir, shards: whole test files split over N pytest processes (20 Oct: a
-  # hotfix's orchestrator check took 488 s in one process); the release gate's TIMING files run one at a time after.
+  # hotfix's orchestrator check took 488 s in one process); the timing-marked files (T-1709) run one at a time after.
   local name="$1" dir="$2" tdir="$3" n="$4" i code=0 f
   local -a timing all shard
-  mapfile -t timing < <(sed -n '/^TIMING=(/,/^)/p' "$REPO/scripts/release-gate.sh" | grep -oE "mia/$tdir/[A-Za-z0-9_./-]+\.py" | sed "s#^mia/##")
+  mapfile -t timing < <("$MIA_PY" "$WORK/tests/ops/architecture/source_scan.py" timing "$WORK" | grep -E "^mia/$tdir/" | sed "s#^mia/##")
   mapfile -t all < <(cd "$dir" && ls "$tdir"/test_*.py | sort)
   local -a rest=(); for f in "${all[@]}"; do [[ " ${timing[*]} " == *" $f "* ]] || rest+=("$f"); done
   for ((i = 0; i < n; i++)); do
@@ -68,13 +68,17 @@ ps_parse() {   # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed): a .ps1 
   powershell.exe -NoProfile -NonInteractive -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$w', [ref]\$null, [ref]\$e); exit [int](\$e.Count -gt 0)" >/dev/null 2>&1
 }
 # Always-run architecture lane (T-1241, owner 22 Oct 2026: "how we can enforce the rules going forward so no future
-# changes can revert it"): the ownership / import / UI-maths / citation guards, the settings-registry tests and (T-1687)
-# the repo-wide one-set-per-concept and test-limit key (T-400) guards run on EVERY develop push, whatever changed and whatever DEV_GATE_TESTS says. Budget ARCH_LANE_BUDGET_S (<= 20 s): over it
-# the lane fails, so it can never quietly grow into a slow gate that people skip.
-ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-20}"
+# changes can revert it"): T-1704: the whole guard manifest tests/guards.txt (the ownership / import / UI-maths /
+# citation guards, the settings-registry tests, the one-set-per-concept and test-limit key guards and every other
+# repo-walking test) runs on EVERY develop push through scripts/guards.sh, whatever changed and whatever DEV_GATE_TESTS
+# says. Budget ARCH_LANE_BUDGET_S (60 s; the manifest took ~20 s on 24 Oct): over it the lane fails, so it can never quietly grow into a slow gate
+# that people skip.
+ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-60}"
 arch_started="$(date +%s)"
-run "architecture lane" "$WORK/mia" "$MIA_PY" -m pytest ../tests/ops/architecture orchestrator/tests/test_settings_registry.py \
-  orchestrator/tests/test_settings_enforcement.py orchestrator/tests/test_t400_no_test_limits.py   ../tests/ops/test_t1530_one_set_per_concept.py -q -p no:cacheprovider
+guards_log="$WORK/guards.log"
+if MIA_PY="$MIA_PY" bash "$WORK/scripts/guards.sh" "$WORK" "${sha:0:8}" >"$guards_log" 2>&1; then
+  echo "[PASS] architecture lane — $(grep -E '^\[PASS\] guards' "$guards_log" | sed 's/^\[PASS\] guards — //')"
+else echo "[FAIL] architecture lane"; tail -60 "$guards_log"; failed+=("architecture lane"); fi
 arch_seconds=$(( $(date +%s) - arch_started ))
 if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
   echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")

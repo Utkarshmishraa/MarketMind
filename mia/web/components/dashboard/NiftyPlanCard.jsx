@@ -22,11 +22,11 @@ export function niftyPlanView(sessionPlan, now) {
   const biasStale = bias?.stale ? (age && age.state === 'stale' ? `STALE · ${durationText(age.seconds)}` : 'STALE') : '';
   const t = sp?.today || null;
   const setAt = t?.set_at_ist ? `set ${t.set_at_ist} IST` : '';
-  const status = !t ? '' : t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'UNAVAILABLE'}`
+  const status = !t ? '' : t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'Not available'}`
     : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open')
       : t.status === 'APPROVED' ? 'approved' : t.status === 'REJECTED' ? 'rejected' : String(t.status || '').toLowerCase();
   const lv = t?.levels || {};
-  const stamp = t?.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)';
+  const stamp = t?.set_at_ist ? `${t.set_at_ist} IST` : 'Not available (set time not recorded)';
   const level = (label, value) => ({label, value, text: levelText(value), source: SOURCE, as_of: stamp, stale: false,
     reason: `${label} not in today's plan`});
   return {
@@ -48,7 +48,7 @@ export function niftyPlanView(sessionPlan, now) {
 export function PlanHistory({history}) {
   if (!history.length) return <p className="ui-state">No earlier NIFTY plans recorded.</p>;
   return <ul className={styles.history} data-testid="nifty-plan-history">{history.map(h => <li key={h.session}>
-    <span>{h.session}</span><span>{h.setAt}</span><strong>above {h.above || 'UNAVAILABLE'} · below {h.below || 'UNAVAILABLE'}</strong><span>{h.status}</span>
+    <span>{h.session}</span><span>{h.setAt}</span><strong>above {h.above || 'Not available'} · below {h.below || 'Not available'}</strong><span>{h.status}</span>
   </li>)}</ul>;
 }
 
@@ -68,7 +68,7 @@ export default function NiftyPlanCard({sessionPlan, full = false}) {
           <Level value={v.above} />{v.upside.length ? <small className={styles.path}>then {v.upside.join(' → ')}</small> : null}
           <Level value={v.below} />{v.downside.length ? <small className={styles.path}>then {v.downside.join(' → ')}</small> : null}
           {v.contracts.map(c => <small key={c.side} className={styles.path}>{c.side}: {c.label ? `${c.label}${c.lot ? ` (lot ${c.lot})` : ''}` : c.reason}</small>)}
-        </> : <p data-testid="nifty-plan-status">UNAVAILABLE ({v.reason ||'no NIFTY plan recorded today'})</p>}
+        </> : <p data-testid="nifty-plan-status">Not available ({v.reason ||'no NIFTY plan recorded today'})</p>}
       </div>
       {full ? <><h3 className={styles.h3}>Last sessions</h3><PlanHistory history={v.history} /></> : null}
       <small className={styles.note}>Levels from the 09:30 plan; context, not a signal · never an order</small>
