@@ -1,3 +1,7 @@
+## Batch 2 (started 24 Oct ~16:10; batch 1 = PR #92)
+
+Ten groups: market-data perf (T-1711/1712/1713); server history + nits (T-1714/1734); orchestrator reads + rule version (T-1736/1723/1729); backtest freshness (T-1740/1746/1741/1743); web shell weight, words, selector (T-1724/1727/1728/1720/1166); Desk follow-ups (T-1745/1524/1528/1529/1184/1281); test quality (T-1732/1733/1496/1498); ops decisions (T-1527/1558 + restart plan); one candle owner behind a switch (T-1176); one fact one builder (T-1525/1478/1635/1595).
+
 # Next release plan — batch 1 of 4–5 (written 24 Oct 2026, for the release after PR #91)
 
 Owner, 24 Oct: "i want 50 task batch to be done so in 4-5 batches we finish everything". Batch 1 runs on 10 parallel
