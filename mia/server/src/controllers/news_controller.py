@@ -28,7 +28,7 @@ from src.services.market_data import (
 from src.services.zerodha_service import get_holdings_readonly, get_portfolio_analysis
 from src.services.holding_analysis_service import get_holding_analysis
 from src.services.candle_sync import sync_symbol
-from src.services.holdings_sync_service import sync_holdings, holdings_sync_status, import_holdings
+from src.services.holdings_sync_service import sync_holdings, holdings_sync_status, import_holdings, push_period
 from src.services.live_prices_service import get_live_prices
 from src.services.portfolio_service import delete_portfolio, import_csv_holdings, list_portfolios
 from src.services.portfolio_decision_service import build_portfolio_holding_decisions
@@ -302,7 +302,9 @@ async def ws_scan_status(websocket: WebSocket):
 @router.websocket("/ws/portfolio")
 async def ws_portfolio(websocket: WebSocket, portfolio: str = "utkarsh"):
     """
-    WebSocket: pushes combined { holdings, prices } state every 5s.
+    WebSocket: pushes combined { holdings, prices } state every 5 s in session and every 60 s once the session's
+    bars are final (holdings_sync_service.push_period, market_schedule's quiet-market rule; G1 time-awareness audit:
+    the 5 s tick asked Kite for holdings ~720 times an hour per tab while logged out).
     Primary real-time channel for client-side state management — holdings and
     live LTP arrive together so the client never renders stale prices against
     a mismatched holdings snapshot.
@@ -340,7 +342,7 @@ async def ws_portfolio(websocket: WebSocket, portfolio: str = "utkarsh"):
                 "prices": prices,
                 "ts": datetime.now(timezone.utc).isoformat(),
             })
-            await asyncio.sleep(5)
+            await asyncio.sleep(push_period())
     except WebSocketDisconnect:
         return
     except Exception:
