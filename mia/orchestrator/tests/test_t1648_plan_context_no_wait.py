@@ -60,8 +60,14 @@ def test_t1648_a_reader_that_cannot_wait_gets_not_read_yet_then_the_answer_and_o
 
 
 def test_t1648_the_last_good_answer_is_served_with_its_own_age_when_nothing_newer_is_held():
+    # in session (Thu 22 Oct 2026 11:00 IST) an hour-old non-live answer is stale; off-market the same session's data
+    # is the last close data (G7, test_g7_time_awareness.py), so the clock is fixed here, never the wall clock
+    from datetime import datetime
+    from orchestrator import clock as clk
+    from orchestrator.clock import IST
+
     async def run():
-        good = {"symbol": "NIFTY", "available": True, "as_of": "2026-10-23T10:00:00+00:00", "live": False}
+        good = {"symbol": "NIFTY", "available": True, "as_of": "2026-10-22T10:00:00+05:30", "live": False}
 
         async def never(symbol):
             await asyncio.sleep(3600)
@@ -73,7 +79,8 @@ def test_t1648_the_last_good_answer_is_served_with_its_own_age_when_nothing_newe
         assert got["stale"] is True and got["age_seconds"] > 0   # its own age: never shown fresher than it is
         svc._refreshing["NIFTY"].cancel()
 
-    asyncio.run(run())
+    with clk.use(clk.ManualClock(datetime(2026, 10, 22, 11, 0, tzinfo=IST))):
+        asyncio.run(run())
 
 
 def test_t1648_the_plan_reads_the_market_context_without_waiting_and_says_not_read_yet_in_words():

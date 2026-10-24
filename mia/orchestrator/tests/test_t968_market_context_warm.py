@@ -139,7 +139,6 @@ def test_readers_queued_behind_a_failed_refresh_share_its_answer_not_one_fetch_e
     """T-968 root cause (19 Oct live: market-context 1.5-6.7 s in session even in use). Old code: once the good answer
     was older than cache_seconds and Insight failed, each reader queued on the symbol lock ran its own fetch in turn
     (three readers: three sequential fetches). Now the failed fetch's answer (the last good one, marked) is shared."""
-    from types import SimpleNamespace
     seen: list[str] = []
     good = insight_handler(seen)
     state = {"down": False, "t": 1000.0}
@@ -150,7 +149,7 @@ def test_readers_queued_behind_a_failed_refresh_share_its_answer_not_one_fetch_e
             return httpx.Response(502)
         return good(request)
 
-    monkeypatch.setattr(mc, "time", SimpleNamespace(monotonic=lambda: state["t"]))
+    monkeypatch.setattr(mc.clk, "monotonic", lambda: state["t"])   # the clock seam (G7)
     svc = mc.MarketContext(CFG, client_factory=lambda timeout: httpx.AsyncClient(
         transport=httpx.MockTransport(handler), timeout=timeout))
 
@@ -169,7 +168,6 @@ def test_readers_queued_behind_a_failed_refresh_share_its_answer_not_one_fetch_e
 def test_t1734_shared_failed_answer_reports_the_true_age_of_its_last_good_answer(monkeypatch):
     """T-1734 (review nit): the shared failed answer kept the cache_age_seconds it had when the fetch failed, so a reader
     served from it seconds later saw a frozen (too young) age. Now each read reports the age at read time."""
-    from types import SimpleNamespace
     seen: list[str] = []
     good = insight_handler(seen)
     state = {"down": False, "t": 1000.0}
@@ -179,7 +177,7 @@ def test_t1734_shared_failed_answer_reports_the_true_age_of_its_last_good_answer
             return httpx.Response(502)
         return good(request)
 
-    monkeypatch.setattr(mc, "time", SimpleNamespace(monotonic=lambda: state["t"]))
+    monkeypatch.setattr(mc.clk, "monotonic", lambda: state["t"])   # the clock seam (G7)
     svc = mc.MarketContext(CFG, client_factory=lambda timeout: httpx.AsyncClient(
         transport=httpx.MockTransport(handler), timeout=timeout))
     ttl = float(CFG["cache_seconds"])

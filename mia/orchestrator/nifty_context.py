@@ -16,18 +16,17 @@ pipeline have no alert path; test_t409_nifty_context.py guards it.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
 import market_schedule
+from orchestrator.clock import IST   # the one IST zone (was a second fixed-offset constant here)
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES
-
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.market_context import closed_market_since
 KIND = "NIFTY_MARKET_CONTEXT"
 OPEN_EXCLUDED = frozenset({"CLOSED", "EXPIRED", "WITHDRAWN"})
 AGREES, DISAGREES, UNAVAILABLE = "AGREES", "DISAGREES", "UNAVAILABLE"
 INSIGHT_LABEL = "Insight (computed from Kite data: not an independent source)"
-PRE_BREAK_NOTICE_AT = time(15, 15)   # INDEX frozen-window start (config/session_schedule.yaml); D-001 note 8 Oct
 LABEL_NOTE = "Context label only: it never approves, ranks, gates or sounds an idea (U1)."
 
 
@@ -126,7 +125,7 @@ def open_staged_nifty(ideas: Iterable[dict], today: date) -> list[dict]:
     return out
 
 
-def label(context: dict | None, idea: dict, *, stale: bool) -> dict:
+def label(context: dict | None, idea: dict, *, stale: bool, closed: bool = False) -> dict:
     """AGREES / DISAGREES / UNAVAILABLE with the reason. Evidence fails closed: no label without a fresh context
     whose blocking integrity checks all passed."""
     side = idea_bias(idea)
@@ -144,18 +143,24 @@ def label(context: dict | None, idea: dict, *, stale: bool) -> dict:
         return {"agreement": UNAVAILABLE, "why": "the idea's direction is unknown"}
     if bias not in ("BULLISH", "BEARISH"):
         return {"agreement": UNAVAILABLE, "why": "the context has no clear direction"}
+    basis = " (market closed: the last session's context)" if closed else ""
     return {"agreement": AGREES if bias == side else DISAGREES,
-            "why": f"context {bias.lower()}, idea {side.lower()}"}
+            "why": f"context {bias.lower()}, idea {side.lower()}{basis}"}
 
 
 def pre_break_notice(now: datetime, open_count: int, schedule: market_schedule.Schedule | None = None) -> dict | None:
-    """U3: from 15:15 IST on the last trading day before a weekend or holiday, when staged NIFTY ideas are open."""
+    """U3: from the INDEX frozen-window start (config/session_schedule.yaml INDEX.frozen: 15:15 IST in the CAS eras;
+    G7: read from the day's schedule, was a 15:15 literal) on the last trading day before a weekend or holiday,
+    when staged NIFTY ideas are open. A day whose era has no frozen window gives no notice (nothing to anchor it to)."""
     if open_count <= 0:
         return None
     sched = schedule or market_schedule.load()
     ist = now.astimezone(IST)
     day = ist.date()
-    if ist.time().replace(tzinfo=None) < PRE_BREAK_NOTICE_AT or sched.is_trading_day(day) is not True:
+    if sched.is_trading_day(day) is not True:
+        return None
+    frozen = sched.window(day, "INDEX", "frozen")
+    if frozen is None or ist.time().replace(tzinfo=None) < frozen[0]:
         return None
     nxt = day + timedelta(days=1)
     upcoming = sched.is_trading_day(nxt)
@@ -166,7 +171,7 @@ def pre_break_notice(now: datetime, open_count: int, schedule: market_schedule.S
         return None
     what = "weekend" if sched.day_state(nxt) == market_schedule.WEEKEND else "holiday"   # T-1641: the reader's answer
     return {"kind": f"PRE_{what.upper()}", "next_non_trading_day": nxt.isoformat(),
-            "text": f"15:15: plan says exit before the {what}. Nothing is closed automatically; a carried result is "
+            "text": f"{frozen[0]:%H:%M}: plan says exit before the {what}. Nothing is closed automatically; a carried result is "
                     f"reported separately ({open_count} staged NIFTY idea(s) open)."}
 
 
@@ -185,23 +190,28 @@ def insight_levels(market_context: dict | None) -> dict:
 def assemble(context: dict | None, ideas: Iterable[dict], insight: dict | None, now: datetime,
              stale_after_seconds: float, schedule: market_schedule.Schedule | None = None) -> dict:
     """What GET /api/orchestrator/nifty-context answers. Read-only."""
-    age = None
+    age, as_of = None, None
     if context and context.get("as_of"):
         try:
-            age = (now - datetime.fromisoformat(context["as_of"])).total_seconds()
+            as_of = datetime.fromisoformat(context["as_of"])
+            age = (now - as_of).total_seconds()
         except (TypeError, ValueError):
-            age = None
-    stale = age is None or age > stale_after_seconds
+            age, as_of = None, None
+    # G7 #14: off-market the last session's context is the last close data (it cannot change before the next
+    # pre-open), not stale; in session the age rule applies
+    closed = as_of is not None and closed_market_since(as_of, now, schedule) is not None
+    stale = not closed and (age is None or age > stale_after_seconds)
     today = now.astimezone(IST).date()
     staged = open_staged_nifty(ideas, today)
     labelled = [{"idea_id": i.get("idea_id"), "status": i.get("status"), "family": i.get("family"),
                  "side": idea_bias(i), "contract": (i.get("contract") or {}).get("label")
                  or (i.get("contract") or {}).get("tradingsymbol"),
                  "opened_session": i.get("opened_session"), "carried": str(i.get("opened_session")) != today.isoformat(),
-                 "context": label(context, i, stale=stale)} for i in staged]
+                 "context": label(context, i, stale=stale, closed=closed)} for i in staged]
     out = dict(context) if context else {"kind": KIND, "available": False, "reason": "NO_CONTEXT_YET",
                                          "information_only": True, "entry_alerts": False}
-    out.update({"age_seconds": round(age, 1) if age is not None else None, "stale": stale,
+    out.update({"age_seconds": round(age, 1) if age is not None else None, "stale": stale, "market_closed": closed,
+                "closed_label": "Market closed: last session's context" if closed else None,
                 "insight": insight_levels(insight), "staged_nifty_ideas": labelled, "label_note": LABEL_NOTE,
                 "pre_break_notice": pre_break_notice(now, len(staged), schedule)})
     return out

@@ -41,15 +41,18 @@ def day_text(day: date, year: bool = True) -> str:
     return f"{day:%a} {day.day} {day:%b %Y}" if year else f"{day:%a} {day.day} {day:%b}"
 
 
-def expected_session(settings, now: datetime, is_trading_day: Callable[[date], bool]) -> date | None:
-    """Newest trading session whose night backtest run should be finished at ``now`` (None: no such job / session)."""
+def expected_session(settings, now: datetime, is_trading_day: Callable[[date], bool | None]) -> date | None:
+    """Newest trading session whose night backtest run should be finished at ``now`` (None: no such job / session).
+    G7 (time-awareness audit F2): ``is_trading_day`` is the tri-state calendar answer (ExchangeCalendar.is_trading_day); a day
+    the calendar cannot verify (None) counts as a possible session (fail closed: a missing run reads not current,
+    never "no batch expected")."""
     from batch_scheduler.jobs import IST
     job = next((j for j in settings.jobs if j.name == RUN_JOB), None)
     if job is None:
         return None
     day = now.astimezone(IST).date()
     for _ in range(30):
-        if is_trading_day(day):
+        if is_trading_day(day) is not False:
             ready = job.due_at(day, settings.close_on(day)) + timedelta(seconds=job.timeout_seconds)
             if ready <= now:
                 return day
@@ -184,7 +187,7 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
 
 
 def current(now: datetime | None = None, *, settings=None, state: dict | None = None,
-            is_trading_day: Callable[[date], bool] | None = None) -> dict:
+            is_trading_day: Callable[[date], bool | None] | None = None) -> dict:
     """Live verdict from the deployed config, gate cache and scheduler state."""
     from batch_scheduler.jobs import ExchangeCalendar, load_settings
     from batch_scheduler.runner import StateStore
