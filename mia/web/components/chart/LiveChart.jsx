@@ -2,7 +2,8 @@
 // T-398 Live chart: chart-first. Symbol rail (My trades, Ideas, Indices, any stock), toolbar
 // (symbol, Premium/Underlying, range, timeframe), one chart instance updated with setData (never recreated), context
 // panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
 import { useDataset } from '@/hooks/query-core';
@@ -21,7 +22,6 @@ import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
 import { coarseDuration } from '@/lib/ui-core/age.js';
-import { createVisibilityPoller } from './poller';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
@@ -97,7 +97,6 @@ export default function LiveChart({ config }) {
   const [paintedKey, setPaintedKey] = useState('');   // T-1648: the key whose candles the chart has drawn (laid out)
   const positionsRead = useDataset('personalPositions');
   const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
-  const [journal, setJournal] = useState(null);
   const ideasRead = useDataset('deskIdeas', { select: itemsOf });
   const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
   const ideasError = ideasRead.error ? 'Idea refresh failed; listed rows may be stale.' : '';
@@ -188,11 +187,16 @@ export default function LiveChart({ config }) {
   // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
   const tradeFills = view.trade ? `${view.trade.quantity}:${view.trade.status}:${(view.trade.fill_list || []).length}` : null;
 
-  // Kite fills for the selected trade (trade journal: the fills the Tracker's legs are built from).
-  useEffect(() => {
-    if (!tradeId) { setJournal(null); return undefined; }
-    return createVisibilityPoller({ intervalMs: 120_000, load: () => getJson(`${SERVER}/broker/kite/trade-journal`).then(setJournal).catch(() => setJournal({ status: 'UNAVAILABLE', items: [] })) });
-  }, [SERVER, tradeId, tradeFills]);
+  // Kite fills for the selected trade (trade journal: the fills the Tracker's legs are built from). T-1405: a React Query
+  // poll (120 s, paused in a hidden tab, re-read when it is shown again); a new fill (tradeFills) is a new key, read at once.
+  const journalRead = useQuery({
+    queryKey: ['chart', 'trade-journal', SERVER, tradeId, tradeFills],
+    queryFn: () => getJson(`${SERVER}/broker/kite/trade-journal`).catch(() => ({ status: 'UNAVAILABLE', items: [] })),
+    enabled: Boolean(tradeId),
+    placeholderData: keepPreviousData,
+    refetchInterval: 120_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false,
+  });
+  const journal = tradeId ? journalRead.data ?? null : null;
 
   // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
   // T-1510: created once the first selection is known, so the page never draws one pane and then splits it into a pair
@@ -390,14 +394,27 @@ export default function LiveChart({ config }) {
     armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
     retryRef.current.failures = 0;
     setRetryAt(null);
-    const stop = createVisibilityPoller({ intervalMs: isIntraday(timeframe) ? 60_000 : 3_600_000,
-      load: () => { if (retryRef.current.timer === null) fetchCandles(); } });
     return () => {
-      stop(); requestRef.current?.abort();
+      requestRef.current?.abort();
       window.clearTimeout(retryRef.current.timer);
       retryRef.current.timer = null;
     };
   }, [ready, selection, key, timeframe, fetchCandles]);
+  // T-1405: the candle poll is a React Query poll (one per chart instance: fetchCandles keeps this chart's own payload,
+  // abort, retry backoff and scrolled-back history). Every run of the effect above (its cleanup aborts the read in
+  // flight) starts a new poll generation, read at once; then every 60 s intraday (1 h daily), paused in a hidden tab
+  // and re-read when it is shown again; never while a retry is scheduled.
+  const chartId = useId();
+  const pollGenRef = useRef(0);
+  const pollGen = useMemo(() => ++pollGenRef.current, [ready, selection, key, timeframe, fetchCandles]); // eslint-disable-line react-hooks/exhaustive-deps
+  useQuery({
+    queryKey: ['chart', 'candle-poll', chartId, key, pollGen],
+    queryFn: async () => { if (retryRef.current.timer === null) await fetchCandles(); return Date.now(); },
+    enabled: Boolean(ready && selection),
+    staleTime: 0, gcTime: 0, retry: false,
+    refetchInterval: isIntraday(timeframe) ? 60_000 : 3_600_000, refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
+  });
 
   const loadOlder = useCallback(async () => {
     const cur = derivedRef.current?.raw;
