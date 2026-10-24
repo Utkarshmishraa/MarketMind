@@ -72,7 +72,7 @@ def cfg_file(tmp_path):
 
 class Harness:
     def __init__(self, tmp_path, cfg_path, *, ban=(), premium=(120.0, None), contracts=None, clock=NOW, loopback=True,
-                 rate=60, ban_loaded=True):
+                 rate=60, ban_loaded=True, submit_allowed=lambda family: (True, "test: certified + approved")):
         self.live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
         self.live.initialize()
         self.premium_calls = 0
@@ -93,7 +93,7 @@ class Harness:
         self.app.include_router(build_router(None, self.service, self.live, now=lambda: clock, catalogue=catalogue,
                                              premium=premium_fn, settings_path=cfg_path,
                                              engine_url="http://engine.invalid", loopback_only=loopback,
-                                             rate_per_minute=rate))
+                                             rate_per_minute=rate, submit_allowed=submit_allowed))
         self.host = "127.0.0.1"
 
     def call(self, method, url, **kw):
@@ -327,3 +327,44 @@ def test_t1110_the_live_signals_container_with_the_service_token_is_accepted(tmp
     assert h.post(payload(), headers={HEADER: "wrong"}).status_code == 403
     assert h.post(payload()).status_code == 403
     assert h.post(payload(), headers={HEADER: token, "Origin": "http://evil.example"}).status_code == 403   # a browser never
+
+
+# --- T-1776: submit needs a certified, owner-approved family; an override to submit alone is refused -----------------
+def test_submit_with_an_uncertified_family_is_observed_and_logged(tmp_path, cfg_file, no_gate_block, caplog):
+    h = Harness(tmp_path, cfg_file("submit"), submit_allowed=lambda family: (False, f"{family} has no CERTIFIED backtest verdict"))
+    with caplog.at_level("WARNING"):
+        body = h.post(payload()).json()
+    assert body["status"] == "observed" and body["idea_id"] is None, body
+    assert body["reason"].startswith("SUBMIT_REFUSED: ") and "no CERTIFIED" in body["reason"]
+    assert body["would_be"]["status"] == "accepted"
+    assert h.inbox() == [] and h.live.ideas(limit=10) == []
+    assert any("signal_submit_refused" in r.getMessage() for r in caplog.records)
+
+
+def test_machine_override_to_submit_alone_is_refused_by_the_real_check(tmp_path, cfg_file, no_gate_block, monkeypatch):
+    # the default check reads the backtest summary; an uncertified (here: no cache) family never reaches the inbox
+    from orchestrator import backtest_summary
+    monkeypatch.setattr(backtest_summary, "build_summary", lambda: {"state": "UNAVAILABLE", "reason": "no backtest cache"})
+    h = Harness(tmp_path, cfg_file("submit"), submit_allowed=None)
+    body = h.post(payload()).json()
+    assert body["status"] == "observed" and "SUBMIT_REFUSED" in body["reason"] and h.inbox() == []
+
+
+@pytest.mark.parametrize("rows,state,ok,why", [
+    ([], "OK", False, "no CERTIFIED"),
+    ([{"family": FAMILY, "certification": "CERTIFIED", "approval": "CERTIFIED_NOT_APPROVED"}], "OK", False, "without an owner approval"),
+    ([{"family": FAMILY, "certification": "CERTIFIED", "approval": "APPROVED"}], "OLDER_VERSION", False, "OLDER_VERSION"),
+    ([{"family": "OTHER", "certification": "CERTIFIED", "approval": "APPROVED"}], "OK", False, "no CERTIFIED"),
+    ([{"family": FAMILY, "certification": "CERTIFIED", "approval": "APPROVED"}], "OK", True, "owner-approved"),
+])
+def test_family_submit_allowed_needs_current_certified_and_approved(rows, state, ok, why):
+    from orchestrator.backtest_summary import family_submit_allowed
+    got, reason = family_submit_allowed(FAMILY, lambda: {"state": state, "families": rows})
+    assert got is ok and why in reason
+
+
+def test_family_submit_allowed_fails_closed_on_a_read_error():
+    from orchestrator.backtest_summary import family_submit_allowed
+    def boom():
+        raise OSError("disk")
+    assert family_submit_allowed(FAMILY, boom) == (False, "backtest summary unreadable (OSError)")

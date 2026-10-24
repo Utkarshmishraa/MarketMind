@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -46,6 +47,7 @@ from orchestrator.ideas.simulate import contract_payload
 FAMILY = "INTRADAY_44EMA_PULLBACK"
 # strategy_lab research strategies: recorded and shown on the observed board only, never an inbox item.
 RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
+_log = logging.getLogger(__name__)   # routed through market_observability by the service setup
 UNPROVEN_LINE = "UNPROVEN: rules not validated on this system (T-246 report pending)"
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
@@ -231,7 +233,8 @@ TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ER
 def build_router(config, service, live, *, now: Callable[[], datetime] | None = None,
                  catalogue: Callable | None = None, premium: Callable | None = None,
                  settings_path: Path | None = None, engine_url: str | None = None,
-                 loopback_only: bool = True, rate_per_minute: int | None = None) -> APIRouter:
+                 loopback_only: bool = True, rate_per_minute: int | None = None,
+                 submit_allowed: Callable[[str], tuple[bool, str]] | None = None) -> APIRouter:
     """``service``: IdeasService (catalogue, history, ban list, session engine); ``live``: the LIVE IdeaStore.
     The keyword hooks exist for tests (clock, instrument catalogue, option premium) and default to the real ones."""
     router = APIRouter()
@@ -243,6 +246,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     limiter = RateLimiter(max(1, per_minute))
     state = {"ready": False}
     write_lock = asyncio.Lock()
+    if submit_allowed is None:
+        from orchestrator.backtest_summary import family_submit_allowed as submit_allowed
+    family_check = submit_allowed
 
     def ensure() -> None:
         if not state["ready"]:
@@ -403,6 +409,12 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             at_now = clock()
             observe = (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
                        or signal.family in RESEARCH_FAMILIES)       # research is never submitted
+            refused = None
+            if not observe:   # T-1776: submit (yaml or machine override) also needs a certified, owner-approved family
+                ok, why_not = await asyncio.to_thread(family_check, signal.family)
+                if not ok:
+                    observe, refused = True, f"SUBMIT_REFUSED: {why_not}; recorded and shown only, no inbox item"
+                    _log.warning("signal_submit_refused family=%s reason=%s", signal.family, why_not)
             try:
                 status, reason, idea = await evaluate(signal, cfg, at_now)
             except Exception as exc:     # an unexpected failure must never create an idea
@@ -411,6 +423,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             if observe:
                 why = ("research strategy (SHADOW): recorded and shown only, no inbox item"
                        if signal.family in RESEARCH_FAMILIES else "observe mode: recorded and shown only, no inbox item")
+                if refused:
+                    why = refused
                 if cfg["error"]:
                     why = "CONFIG_UNREADABLE: observing (fail closed)"
                 await asyncio.to_thread(record, signal, "observed", why, None, would_be, raw)
