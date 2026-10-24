@@ -144,7 +144,8 @@ def test_watchdog_reads_absent_or_stopped_ai_as_off_with_no_action():
 def test_watchdog_still_reports_tier1_and_heals_running_ai():
     rows = wd.containers([row("decisions", status="exited", health=None)])
     assert wd.decide(rows, {}, 1.0)[0] == [{"service": "decisions", "action": "report",
-                                             "reason": "container exited (Docker restarts it)"}]
+                                             "reason": "container exited (exit code unknown) and Docker will not "
+                                                       "restart it (restart policy unknown)"}]
     rows = wd.containers([row("ai", health="unhealthy")])
     actions, _ = wd.decide(rows, {"fails": {"ai": 2}}, 1.0)
     assert actions[0]["action"] == "restart" and wd.ai_state(rows) == "on"
