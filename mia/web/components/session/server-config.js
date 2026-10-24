@@ -1,7 +1,8 @@
 // T-396 (server only; imported by app/system/page.jsx): what the Session and checks page needs from MIA's own files,
 // read at request time. It reuses the Dashboard loader (session schedule, holiday calendar, risk.yaml rules) and adds
 // the few facts the checks label: min_days_to_expiry, the ban-exempt indices, the plan-exit time, the broker's F&O MIS
-// square-off, the ban-list timer slots and which machine this is. Nothing is hard-coded: a file or key that cannot be
+// square-off, the ban-list download slots (batches.yaml loop.ban_list_slots_ist, the jobs scheduler's one schedule,
+// T-1203) and which machine this is. Nothing is hard-coded: a file or key that cannot be
 // read comes back null and the page shows UNAVAILABLE.
 import {readFile} from 'node:fs/promises';
 import os from 'node:os';
@@ -15,16 +16,6 @@ async function text(file) {
 }
 
 export const nestedValue = nestedYamlValue;
-
-/** The OnCalendar clock times of a systemd timer ("Mon..Fri 08:05 Asia/Kolkata" → "08:05"), sorted. */
-export function timerSlots(timerText) {
-  const out = [];
-  for (const line of String(timerText || '').split(/\r?\n/)) {
-    const m = /^\s*OnCalendar=.*?\b(\d{2}:\d{2})\b/.exec(line);
-    if (m) out.push(m[1]);
-  }
-  return out.sort();
-}
 
 /**
  * live | dev | null, with where it came from. Same order as scripts/mm_policy.py machine_role: MARKETMIND_ROLE, then
@@ -43,14 +34,15 @@ export function machineRole({env = process.env, miaConf = null, liveMachines = n
 
 export async function loadSessionConfig(dir = configDir()) {
   const root = path.resolve(dir, '../..');
-  const [base, riskText, exitText, brokerText, timerText, miaConf, liveMachines, eventsText] = await Promise.all([
+  const [base, riskText, exitText, brokerText, batchesText, miaConf, liveMachines, eventsText] = await Promise.all([
     loadDashboardConfig(dir), text(path.join(dir, 'risk.yaml')), text(path.join(dir, 'early_exit.yaml')),
-    text(path.join(dir, 'broker_rules.yaml')), text(path.resolve(dir, '../deploy/systemd/mia-ban-list.timer')),
+    text(path.join(dir, 'broker_rules.yaml')), text(path.join(dir, 'batches.yaml')),
     text('/etc/mia/mia.conf'), text(path.join(root, 'deploy', 'live-machines.txt')),
     text(path.join(dir, 'market_events.yaml')),
   ]);
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const exempt = sectionValue(riskText, 'idea_gate', 'ban_exempt_underlyings');
+  const banSlots = sectionValue(batchesText, 'loop', 'ban_list_slots_ist');
   const lastExit = sectionValue(exitText, 'time_stop', 'last_exit_ist');
   // T-873: the plan exit is a session-schedule anchor ('INDEX.close'), resolved in today's era for the page
   const era = base.schedule ? eraFor(base.schedule, istNow(Date.now())?.date) : null;
@@ -62,7 +54,7 @@ export async function loadSessionConfig(dir = configDir()) {
       banExempt: Array.isArray(exempt) ? exempt.map(String) : null,
       planExit: Number.isFinite(planMinutes) ? hmText(planMinutes) : null,
       misFo: nestedValue(brokerText, 'zerodha', 'mis_square_off_ist', 'fo'),
-      banTimer: timerSlots(timerText),
+      banSlots: Array.isArray(banSlots) ? banSlots.map(String).sort() : null,
       banEveningCutoff: nestedValue(eventsText, 'sources', 'nse_fo_ban', 'evening_cutoff_ist'),
     },
     machine: machineRole({miaConf, liveMachines, hostname: os.hostname()}),

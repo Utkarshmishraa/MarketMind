@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { loadSessionConfig, machineRole, nestedValue, timerSlots } from '../components/session/server-config.js';
+import { loadSessionConfig, machineRole, nestedValue } from '../components/session/server-config.js';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
   readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, tradingDaysTo, validateBanPaste,
@@ -16,7 +16,7 @@ import AfterMount from '../components/ui/AfterMount.jsx';
 const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
 // T-396 Session and checks. Config comes from MIA's REAL files (schedule, calendar, risk.yaml, broker_rules.yaml, the
-// ban-list timer), so a config change moves these tests with it. Endpoint bodies below are SIMULATED.
+// batches.yaml ban-list slots), so a config change moves these tests with it. Endpoint bodies below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
 const config = await loadSessionConfig(CONFIG);
@@ -74,15 +74,18 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.planExit).toBe('15:15');
     expect(config.facts.minDaysToExpiry).toBe(1);
     expect(config.facts.banExempt).toContain('NIFTY');
-    expect(config.facts.banTimer).toEqual(timerSlots(readFileSync(path.resolve(CONFIG, '../deploy/systemd/mia-ban-list.timer'), 'utf8')));
-    expect(config.facts.banTimer.length).toBeGreaterThan(1);
+    // T-1203: the slots come from the jobs scheduler's one schedule, batches.yaml loop.ban_list_slots_ist (the old
+    // mia-ban-list.timer is deleted and was never in the Docker web image, so the page showed no slots there)
+    const loop = readFileSync(path.join(CONFIG, 'batches.yaml'), 'utf8').match(/^\s+ban_list_slots_ist:\s*\[([^\]]*)\]/m)[1];
+    expect(config.facts.banSlots).toEqual(loop.split(',').map(s => s.trim().replace(/"/g, '')).sort());
+    expect(config.facts.banSlots).toContain('07:30');
+    expect(config.facts.banSlots.length).toBeGreaterThan(1);
     expect(config.facts.banEveningCutoff).toBe('16:00');
     expect(config.schedule.eras.length).toBeGreaterThan(0);
     expect(config.calendar.holidays).toContain('2026-10-20');
   });
-  it('nestedValue and timerSlots', () => {
+  it('nestedValue', () => {
     expect(nestedValue('zerodha:\n  mis_square_off_ist:\n    fo: "15:26"   # x\n    cas: "15:12"\n', 'zerodha', 'mis_square_off_ist', 'fo')).toBe('15:26');
-    expect(timerSlots('OnCalendar=Mon..Fri 17:30 Asia/Kolkata\nOnCalendar=Mon..Fri 08:05 Asia/Kolkata')).toEqual(['08:05', '17:30']);
   });
   it('machine role: environment, mia.conf, live-machines list; nothing found is "not set", never guessed', () => {
     expect(machineRole({ env: { MARKETMIND_ROLE: 'dev' } }).role).toBe('dev');
@@ -161,7 +164,7 @@ describe('2. F&O ban list', () => {
   it('missing fails closed at any hour of a trading day (T-396: no UNKNOWN before the first fetch), with attempts, Retry NSE fetch and paste', () => {
     const early = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('07:00:00'), facts });
     expect(early.state).toBe('FAIL');
-    expect(early.detail).toMatch(/next automatic try 07:30/);   // first morning slot of mia-ban-list.timer (T-411, 8 Oct)
+    expect(early.detail).toMatch(/next automatic try 07:30/);   // first morning slot of batches.yaml loop.ban_list_slots_ist (T-411, T-1203)
     const c = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('08:50:00'), facts });
     expect(c.state).toBe('FAIL');
     expect(c.lines.join(' ')).toMatch(/last NSE attempt \d\d:\d\d: UNAVAILABLE \(ReadTimeout\)/);
