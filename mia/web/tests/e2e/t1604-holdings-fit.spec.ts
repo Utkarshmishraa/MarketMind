@@ -59,3 +59,14 @@ test('T-1604 Holdings at 1920x1080 with three holdings: the Kite card keeps thre
   const empty = await emptyAreaRatio(page);
   expect(empty.ratio, `largest empty rectangle ${JSON.stringify(empty.box)}`).toBeLessThanOrEqual(0.10);
 });
+
+test('Kite holding price shows its close basis and timestamp', async ({page}) => {
+  const holdings = KITE_HOLDINGS.map(row => row.symbol === 'RELIANCE'
+    ? {...row, priceBasis: 'close', priceAsOf: '2026-10-23T10:29:00Z'} : row);
+  await mockTrades(page, {holdings});
+  await page.clock.setFixedTime(new Date('2026-10-23T11:00:00Z'));
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/portfolio');
+  const reliance = page.getByTestId('kite-holdings-table').locator('tbody tr').filter({hasText: 'RELIANCE'});
+  await expect(reliance.getByTestId('quote-age')).toHaveText('close 23 Oct, 15:59');
+});
