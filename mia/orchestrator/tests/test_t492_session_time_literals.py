@@ -88,18 +88,11 @@ def literal_counts() -> dict[str, int]:
 
 # path (from the repository root) -> (count today, 'OWNER: reason'); generated from literal_counts() on 24 Oct 2026
 ALLOWED: dict[str, tuple[int, str]] = {
-    "aiad/src/aiad/core/warm.py": (1, "G9: AIAD keep-alive weekday() < 5 fallback (audit #22, G9 item 4)"),
     "deploy/docker/DataVolumes.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
-    "deploy/docker/DeployEvidence.ps1": (1, "G9: printed 15:45 freeze end (audit G9 item 1)"),
     "deploy/docker/Install-DailyCleanup.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "deploy/docker/Install-ImageScan.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "deploy/docker/Install-MorningCheck.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
-    "deploy/docker/MarketHoursHold.ps1": (2, "G9: own hold window 08:45-15:45 defaults (audit #19)"),
     "deploy/docker/Mirror-Archive.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
-    "deploy/docker/Nightly-Snapshot.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
-    "deploy/docker/Snapshot-Retention.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
-    "deploy/docker/watchdog.py": (1, "G9: weekday fallback (audit G9 item 4, watchdog.py:1127)"),
-    "deploy/ops.conf": (2, "G9: FREEZE_START / FREEZE_END (audit #19, G9 item 1)"),
     "mia/config/alerts.yaml": (2, "KEEP: daily summary from 15:45 and watchlist show_from 08:00 display policy times"),
     "mia/config/batches.yaml": (4, "G8: batch slots, day / retry hold, ban-list slots, recorder window (audit G8 item 3)"),
     "mia/config/broker_rules.yaml": (3, "KEEP: Zerodha MIS square-off times (broker facts, cited in the file)"),
@@ -166,9 +159,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "mia/web/lib/ist-format.js": (3, "KEEP: format examples in comments of the one IST formatter"),
     "mia/web/lib/trading-window.js": (1, "KEEP: comment naming the removed literals (the reader is schedule-driven, audit 'already correct')"),
     "scripts/dev-replay-day.ps1": (2, "G9: replay day start / end defaults 09:15 / 15:45"),
-    "scripts/hotfix-check.sh": (2, "G9: printed 15:45 freeze end (audit G9 item 1)"),
-    "scripts/market_hours_guard.py": (1, "G9: own weekday + holiday rule (audit #19)"),
-    "scripts/mm.ps1": (2, "G9: printed 15:45 freeze end (audit G9 item 1)"),
     "scripts/mm_policy.py": (1, "G9: own is_trading_day weekday rule (audit G9 item 1)"),
     "scripts/t1023_calibration_study.py": (3, "G8: offline calibration study session bounds"),
 }
