@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {BRIEF_AT, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, BRIEF_AT, PREMARKET_PLAN, expectInMore, mockBackends} from './support/dashboard-fixtures';
 
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
 const indices = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].map(symbol => ({symbol, name: symbol,
@@ -35,14 +35,18 @@ test('T-1077 pre-open band uses short copy with details in info popups', async (
   // T-1543: F&O order entry ends at the latest random close, 09:10, since 7 Sep 2026 (session_schedule.yaml)
   await expect(preopen).toContainText('Pre-open prices from about 09:10');
   await expect(preopen).not.toContainText('UNAVAILABLE · pre-open prices from about 09:10');
+  await preopen.getByRole('button', {name: 'NIFTY 50 pre-open details'}).click();
+  await expect(preopen.locator('#pre-info-gap-NIFTY')).toContainText('gap is shown after a current-day price arrives');
+  // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
+  // at 1366 Levels to watch is listed under More; its events line and info popup are checked where the card is drawn
+  await expectInMore(page, ['plan']);
+  await page.setViewportSize(ALL_CARDS_VIEWPORT);
   const levels = page.locator('[data-card="plan"]');
   await expect(levels).toContainText('No market events listed for today');
   await expect(levels).not.toContainText('config/event_calendar.yaml');
 
   await levels.getByRole('button', {name: 'Events details'}).click();
   await expect(levels.getByRole('note')).toContainText('Calendar has no events configured');
-  await preopen.getByRole('button', {name: 'NIFTY 50 pre-open details'}).click();
-  await expect(preopen.locator('#pre-info-gap-NIFTY')).toContainText('gap is shown after a current-day price arrives');
 });
 
 test('T-1077 Morning Brief uses trader copy for an empty calendar and keeps source details in the info popup', async ({page}) => {

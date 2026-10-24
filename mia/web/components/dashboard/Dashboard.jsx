@@ -158,18 +158,22 @@ function GlossaryLink() {
   return <button type="button" className="ui-btn" onClick={() => drawer.open({id: 'glossary', title: 'Glossary · this page', body: <GlossaryBody />})}>Glossary</button>;
 }
 
+// The side cards' reading order while the heatmap is centred (act-now, then watch, then info): To approve (ideas waiting
+// on the Desk) or the pre-open brief lead, above the heatmap's first row; then the day's NIFTY plan (T-1448), NIFTY 50
+// today and the Sectors and Biggest moves cards (T-552: the visuals stay on the first screen); NIFTY BANK, Breadth (its
+// count is the KPI Stocks up / down), Levels to watch and Market news come after, so a full grid lists them under More.
+// On four columns Sectors goes before NIFTY 50: first fit then puts Sectors and Biggest moves (often cut) in the right
+// column and More under the uncut NIFTY 50 card, so no cut card sits above the More slot (t1394-card-scroll, 1707x898).
+const LEAD = ['approve', 'brief', 'pre', 'niftyplan', 'recap'];
+const TAIL = ['bank', 'breadth', 'plan', 'news'];
+const CENTRED_ORDER = {default: [...LEAD, 'n50', 'sectors', 'moves', ...TAIL], 4: [...LEAD, 'sectors', 'n50', 'moves', ...TAIL]};
+
 /**
  * T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): where the heatmap goes
  * for a grid of `cols` drawn columns (layout.json dashboardHeat). The template packs cards in reading order, first fit,
  * so the heatmap right after the first card lands at the top of the middle columns; `centred` makes every other card
  * one column wide, since a two-column card cannot sit beside it.
  */
-// The side cards' reading order while the heatmap is centred (act-now, then watch, then info): To approve (ideas waiting
-// on the Desk) or the pre-open brief lead, above the heatmap's first row; then the day's NIFTY plan (T-1448), NIFTY 50
-// today and the Sectors and Biggest moves cards (T-552: the visuals stay on the first screen); NIFTY BANK, Breadth (its
-// count is the KPI Stocks up / down), Levels to watch and Market news come after, so a full grid lists them under More.
-const CENTRED_ORDER = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', 'sectors', 'moves', 'bank', 'breadth', 'plan', 'news'];
-
 export function heatPlacement(cols) {
   const conf = LAYOUT.dashboardHeat;
   const at = cols ? conf.byCols[String(cols)] : null;
@@ -259,7 +263,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     body: <ToApproveBody desk={view.desk} />, footer: <a href="/orchestrator">Open the desk</a>});
   if (where.slot === null) return [...cards, heat];
   // T-1765: beside the centred heatmap the side cards follow CENTRED_ORDER, one column wide, at their sideRows height
-  const rank = id => { const i = CENTRED_ORDER.indexOf(id); return i < 0 ? CENTRED_ORDER.length : i; };
+  const order = CENTRED_ORDER[cols] || CENTRED_ORDER.default;
+  const rank = id => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
   const rows = LAYOUT.dashboardHeat.sideRows;
   const side = cards.map(c => ({...c, w: 1, ...(rows[c.id] ? {h: rows[c.id]} : {})})).sort((a, b) => rank(a.id) - rank(b.id));
   return [...side.slice(0, where.slot), heat, ...side.slice(where.slot)];
