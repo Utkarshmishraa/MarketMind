@@ -121,3 +121,51 @@ def test_hook_is_silent_for_unrelated_commits(tmp_path):
     r = git("commit", "-m", "notes")
     assert "regen:" not in r.stdout + r.stderr
     assert set(git("show", "--name-only", "--format=", "HEAD").stdout.split()) == {"notes.txt"}
+
+
+# --- T-1734: the hook regenerates from the STAGED files, never from the working tree ----------------------------------
+def _gap_edit(repo, delta):
+    path = repo / "mia/config/ui/layout.json"
+    layout = json.loads(path.read_text(encoding="utf-8"))
+    layout["gap"] = int(layout["gap"]) + delta
+    path.write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
+    return layout["gap"]
+
+
+def test_hook_renders_the_staged_source_not_an_unstaged_edit_of_it(tmp_path):
+    """Old behaviour: the generator read the working tree, so the unstaged gap (+10) was committed in ui-tokens.css
+    while the committed layout.json said +3."""
+    repo, git = _repo(tmp_path)
+    tree_css = (repo / WEB_CSS).read_text(encoding="utf-8")
+    staged_gap = _gap_edit(repo, 3)
+    git("add", "mia/config/ui/layout.json")
+    unstaged_gap = _gap_edit(repo, 7)            # a further edit, not staged
+    r = git("commit", "-m", "wider gap")
+    out = r.stdout + r.stderr
+    assert "regen: ui_tokens: mia/config/ui/layout.json staged -> regenerated and staged" in out, out
+    assert "unstaged edits to its sources or outputs stay in the working tree" in out, out
+    committed_css = git("show", f"HEAD:{WEB_CSS}").stdout
+    assert f"--gap: {staged_gap}px;" in committed_css and f"--gap: {unstaged_gap}px;" not in committed_css
+    assert json.loads(git("show", "HEAD:mia/config/ui/layout.json").stdout)["gap"] == staged_gap
+    assert json.loads((repo / "mia/config/ui/layout.json").read_text(encoding="utf-8"))["gap"] == unstaged_gap
+    assert (repo / WEB_CSS).read_text(encoding="utf-8") == tree_css   # the user's working tree is left alone
+    assert git("diff", "--cached", "--name-only").stdout == ""        # nothing left half-staged
+
+
+def test_hook_with_a_clean_tree_leaves_the_working_copy_equal_to_the_commit(tmp_path):
+    repo, git = _repo(tmp_path)
+    _gap_edit(repo, 3)
+    git("add", "mia/config/ui/layout.json")
+    git("commit", "-m", "wider gap")
+    assert git("status", "--porcelain").stdout == ""
+
+
+def test_hook_stages_into_the_index_git_commit_a_hands_it(tmp_path):
+    """`git commit -a` gives the hook a temporary index (GIT_INDEX_FILE); old behaviour dropped it and `git add` hit
+    the locked default index, so the commit was blocked."""
+    repo, git = _repo(tmp_path)
+    gap = _gap_edit(repo, 3)
+    r = git("commit", "-a", "-m", "wider gap")
+    assert "regen: ui_tokens:" in r.stdout + r.stderr, r.stdout + r.stderr
+    assert f"--gap: {gap}px;" in git("show", f"HEAD:{WEB_CSS}").stdout
+    assert git("status", "--porcelain").stdout == ""
