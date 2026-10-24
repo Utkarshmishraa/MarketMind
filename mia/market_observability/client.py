@@ -260,6 +260,18 @@ def linux_rss_bytes(statm: str = '/proc/self/statm') -> int | None:
         return None
 
 
+# A service answers an EXPECTED unavailable state (market-data while Kite is logged out: insight_data.api
+# KITE_LOGIN_TAG) with this response header. The http_request row records it as data.unavailable, and the Operations
+# 5xx figures (ops_minutes.counts_as_server_error) count such answers apart from server faults.
+UNAVAILABLE_HEADER_BYTES = b'x-marketmind-unavailable'
+_UNAVAILABLE_RE = re.compile(r'[a-z0-9][a-z0-9-]{0,39}')
+
+
+def unavailable_tag(raw) -> str | None:
+    tag = (raw or b'').decode('latin-1').strip().lower() if isinstance(raw, (bytes, bytearray)) else str(raw or '').strip().lower()
+    return tag if _UNAVAILABLE_RE.fullmatch(tag) else None
+
+
 class RequestTelemetry:
     """ASGI middleware records full response duration without buffering streams."""
     def __init__(self, app, client):
@@ -295,6 +307,7 @@ class RequestTelemetry:
         started, status, received, sent = time.perf_counter(), 500, 0, 0
         response_started = False
         streaming = False
+        unavailable = None   # the service's own UNAVAILABLE_HEADER tag on a 5xx (an expected state, not a fault)
         headers = dict(scope.get('headers', []))
         supplied = headers.get(b'x-request-id', b'').decode('ascii', errors='ignore')
         identifier = supplied if re.fullmatch(r'[A-Za-z0-9_-]{1,80}', supplied) else uuid.uuid4().hex
@@ -313,11 +326,13 @@ class RequestTelemetry:
                 sample.extend(body)
             return message
         async def observed_send(message):
-            nonlocal status, sent, response_started, streaming
+            nonlocal status, sent, response_started, streaming, unavailable
             if message['type'] == 'http.response.start':
                 response_started = True
-                streaming = b'text/event-stream' in dict(message.get('headers', [])).get(b'content-type', b'')
+                sent_headers = dict(message.get('headers', []))
+                streaming = b'text/event-stream' in sent_headers.get(b'content-type', b'')
                 status = message['status']
+                unavailable = unavailable_tag(sent_headers.get(UNAVAILABLE_HEADER_BYTES))
                 message = {**message, 'headers': [*message.get('headers', []),
                     (b'x-request-id', identifier.encode()), (b'x-correlation-id', correlation.encode())]}
             body = message.get('body', b'')
@@ -346,6 +361,7 @@ class RequestTelemetry:
             if keep_rate is not None:
                 self.client.emit('http_request', method=scope['method'], path=scope['path'], correlation_id=correlation,
                     status=status, duration_ms=duration_ms, **({"sampled": keep_rate} if keep_rate < 1 else {}),
+                    **({"unavailable": unavailable} if unavailable and status >= 500 else {}),
                     request_bytes=received, response_bytes=sent,
                     streaming=streaming,
                     request=decoded(sample, received), response=decoded(response_sample, sent),

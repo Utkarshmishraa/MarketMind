@@ -28,7 +28,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
-from market_observability.ops_minutes import minute_stats
+from market_observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
 from market_observability.redact import redact_text
 
 _log = logging.getLogger("orchestrator.ops_board")
@@ -113,7 +113,8 @@ def _worst(*states: str | None) -> str:
 # ── history (thread; cached HISTORY_CACHE_SECONDS) ─────────────────────────────────────────────────────────────
 
 def _http_rows(conn: sqlite3.Connection, lo: str, hi: str) -> list[tuple]:
-    sql = ("SELECT service, json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.status') "
+    sql = ("SELECT service, json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.status'), "
+           "json_extract(payload,'$.data.sampled'), json_extract(payload,'$.data.unavailable') "
            "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 LIMIT ?")
     args = (lo, hi, BASELINE_ROWS_PER_WINDOW)
@@ -131,17 +132,19 @@ def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any
     pooled: dict[str, dict[str, list]] = {}
     for day in range(1, BASELINE_DAYS + 1):
         hi = now - timedelta(days=day)
-        for service, duration, status in _http_rows(conn, _stamp(hi - timedelta(hours=1)), _stamp(hi)):
-            row = pooled.setdefault(service, {"durations": [], "statuses": []})
+        for service, duration, status, sampled, unavailable in _http_rows(conn, _stamp(hi - timedelta(hours=1)),
+                                                                          _stamp(hi)):
+            row = pooled.setdefault(service, {"durations": [], "rows": 0, "requests": 0.0, "errors": 0})
             if isinstance(duration, (int, float)):
                 row["durations"].append(float(duration))
-            row["statuses"].append(status if isinstance(status, (int, float)) else 0)
+            row["rows"] += 1
+            row["requests"] += request_weight(sampled)          # the same reading as Operations.summary
+            row["errors"] += counts_as_server_error(status, unavailable)
     out = {}
     for service, row in pooled.items():
-        n = len(row["statuses"])
-        errors = sum(s >= 500 for s in row["statuses"])
+        n, requests = row["rows"], row["requests"]
         out[service] = {"sample_size": n, "p95_ms": _percentile(row["durations"], 0.95),
-                        "rate_5xx": round(errors / n, 4) if n else None}
+                        "rate_5xx": round(row["errors"] / requests, 4) if requests else None}
     return out
 
 
@@ -318,6 +321,12 @@ def jobs_state(now: datetime) -> dict[str, Any]:
 
 # ── degradation ───────────────────────────────────────────────────────────────────────────────────────────────
 
+def _requests(current: dict[str, Any]) -> float:
+    """The window's request count: sample-weighted (Operations.summary 'requests'), else the recorded rows."""
+    value = current.get("requests")
+    return float(value) if isinstance(value, (int, float)) else float(current.get("sample_size") or 0)
+
+
 def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
                 freshness: dict[str, Any] | None = None) -> dict[str, Any]:
     reasons = []
@@ -330,7 +339,8 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
                 and p95 > DEGRADING_RATIO * bp95:
             reasons.append(f"p95 {p95:g} ms is over {DEGRADING_RATIO:g}x the {BASELINE_DAYS}-day same-hour "
                            f"baseline ({bp95:g} ms)")
-        rate = (int(current.get("errors") or 0) / n) if n else 0.0
+        requests = _requests(current)
+        rate = (int(current.get("errors") or 0) / requests) if requests else 0.0
         brate = base.get("rate_5xx") or 0.0
         if rate > DEGRADING_RATIO * max(brate, ERROR_RATE_FLOOR):
             reasons.append(f"5xx rate {rate:.2%} is over {DEGRADING_RATIO:g}x the baseline "
@@ -390,8 +400,10 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "health": _worst(*[h for h in health_parts if h]) if any(health_parts) else UNAVAILABLE,
         "degrading": deg["degrading"], "degrading_reasons": deg["reasons"],
         "p50_ms": current.get("p50_ms"), "p95_ms": current.get("p95_ms"),
-        "rate_5xx": round(int(current.get("errors") or 0) / n, 4) if n else None,
-        "throughput_per_min": round(n / 60, 2) if n else 0.0,
+        "rate_5xx": round(int(current.get("errors") or 0) / _requests(current), 4) if _requests(current) else None,
+        # answers the service tagged as an expected state (market-data: Kite not logged in), not counted as 5xx
+        "unavailable_answers": int(current.get("unavailable") or 0),
+        "throughput_per_min": round(_requests(current) / 60, 2) if n else 0.0,
         "freshness": freshness,
         "cpu_percent": (probed or {}).get("cpu_percent_one_core"),
         "rss_bytes": runtime.get("working_set_bytes"),

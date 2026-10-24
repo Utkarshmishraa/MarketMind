@@ -379,6 +379,10 @@ class MarketContext:
         # per event loop (one shared instance serves every router of the app; a test client runs its own loop)
         self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._refreshing: dict[str, asyncio.Task] = {}   # T-966: the one background refresh per symbol
+        from market_contracts.kite_session import LoginBackoff
+        # 24 Oct (Kite logged out): every Desk open asked market-data three times for the same 503; now one ask per
+        # market-data Retry-After for all symbols
+        self._login = LoginBackoff()
 
     def _base(self, key: str, env: str, default: str) -> str:
         url = str(self.cfg.get(key) or os.environ.get(env) or default).rstrip("/")
@@ -409,7 +413,7 @@ class MarketContext:
             # T-774: keep WHY an answer is missing; an expired Kite session is not 'Insight not answering'
             from market_contracts.kite_session import response_session_expired
             if expired is not None and response_session_expired(response):
-                expired.append(url)
+                expired.append(response)   # its Retry-After sets the Kite-login pause (MarketContext._login)
             return None
         except Exception:   # noqa: BLE001 - upstream trouble becomes a missing block, never an error
             return None
@@ -428,6 +432,8 @@ class MarketContext:
             from orchestrator import chain_symbols
             if not chain_symbols.may_ask(symbol, base, self._client):
                 return {"symbol": symbol, "available": False, "reason": "NO_OPTION_DATA"}
+            if self._login.waiting():   # Kite logged out: no market-data read until its Retry-After has passed
+                return {"symbol": symbol, "available": False, "reason": "KITE_SESSION_EXPIRED"}
             refused: list = []
             async with self._client(wait) as client:
                 analytics, chain, indices, conf = await asyncio.gather(
@@ -437,6 +443,10 @@ class MarketContext:
                     self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait, refused))
             for detail in refused:   # while the served list is unknown: a refusal is remembered for the IST day
                 chain_symbols.note_answer(symbol, base, 400, detail)
+            if expired:
+                self._login.note(expired[0])
+            elif any(isinstance(block, dict) for block in (analytics, chain, indices, conf)):
+                self._login.clear()
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
                 reason = ("KITE_SESSION_EXPIRED" if expired else
                           "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")

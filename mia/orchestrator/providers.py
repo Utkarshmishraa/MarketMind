@@ -170,6 +170,10 @@ class ProviderManager:
             headers={"X-MarketMind-Caller": "orchestrator"},   # T-1313: market-data records who used the Kite budget
         )
         self._owns_client = client is None
+        from market_contracts.kite_session import LoginBackoff
+        # the index strip's pause while market-data says the Kite session must be renewed (its Retry-After)
+        self._indices_login = LoginBackoff()
+        self._indices_login_status = DataStatus.DISCONNECTED
         self.adapters = {
             Source.INSIGHT: InsightAdapter(),
             Source.ZERODHA: ZerodhaAdapter(),
@@ -320,6 +324,8 @@ class ProviderManager:
         path = self.settings.insight_market_path
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Insight API paths must be local absolute paths")
+        if self._indices_login.waiting():   # Kite logged out: the same answer until market-data's Retry-After passed
+            raise ProviderError(KITE_LOGIN_MESSAGE, self._indices_login_status)
         from orchestrator.loopback_url import within
         try:   # T-1381: a total deadline (httpx's timeout is per phase)
             response = await within(self.client.get(f"{base}{path}"), self.settings.request_timeout_seconds)
@@ -331,6 +337,9 @@ class ProviderManager:
             payload = response.json()
         except ValueError:
             payload = None
+        if self._indices_login.note(response):
+            unconfigured = isinstance(payload, Mapping) and payload.get("status") == "UNCONFIGURED"
+            self._indices_login_status = DataStatus.UNCONFIGURED if unconfigured else DataStatus.DISCONNECTED
         if response.status_code != 200:
             upstream_status = payload.get("status") if isinstance(payload, Mapping) else None
             if upstream_status == "TOKEN_EXPIRED":
