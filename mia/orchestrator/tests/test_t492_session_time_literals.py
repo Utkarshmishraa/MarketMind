@@ -30,8 +30,6 @@ ALLOWED = {   # path relative to mia/ -> (count, reason)
     "signal_engine/bars.py": (1, "ANCHOR: 09:15 bucket anchor of every schedule era"),
     "signal_engine/scanner.py": (1, "ANCHOR: same anchor as bars.py"),
     "insight_data/options.py": (1, "FALLBACK: expiry instant when the schedule has no row (index options settle at the close)"),
-    "batch_scheduler/jobs.py": (2, "DEFAULT: live_window_start_ist setting default"),
-    "data_quality/validate.py": (1, "ANCHOR: candle bucket anchor for validation"),
     "strategy_lab/strategies.py": (1, "ANCHOR: the first bar of a session must be the 09:15 bar"),
     "server/src/controllers/session_controller.py": (1, "DEFAULT: SESSION_RECORDER_STOP_IST default"),
     "server/src/services/market_state_service.py": (1, "RULE: pre-open label from 09:00"),

@@ -19,7 +19,7 @@ from batch_scheduler.runner import DEFERRED, FAILED, SUCCESS
 from orchestrator.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, settings_for
 
 MIA = Path(__file__).resolve().parents[2]
-BLACKOUT = {"start": "08:45", "end": "15:45", "weekdays": [0, 1, 2, 3, 4]}
+BLACKOUT = {"start": "08:45", "end": "15:45"}
 THU, FRI, SAT, SUN, MON, TUE, WED = (date(2026, 10, d) for d in (15, 16, 17, 18, 19, 20, 21))
 TRADING = {THU, FRI, MON, WED}
 
@@ -70,9 +70,9 @@ def test_the_hold_comes_from_the_fetch_blackout_in_backtest_yaml(tmp_path):
     s = settings_for(tmp_path, [night()])          # no explicit window: config/backtest.yaml fetch.blackout_ist
     import yaml
     fetch = yaml.safe_load((MIA / "config" / "backtest.yaml").read_text(encoding="utf-8"))["fetch"]
-    assert f"{s.night_blackout_start:%H:%M}" == fetch["blackout_ist"]["start"]
-    assert f"{s.night_blackout_end:%H:%M}" == fetch["blackout_ist"]["end"]
-    assert list(s.night_blackout_weekdays) == fetch["blackout_weekdays"]
+    assert (s.night_blackout_start, s.night_blackout_end) == (fetch["blackout_ist"]["start"], fetch["blackout_ist"]["end"])
+    assert "blackout_weekdays" not in fetch        # G8 #5: the trading-day answer decides the day, no weekday list
+    assert s.blackout_on(FRI) == (time(8, 45), time(15, 45))
 
 # ── catch-up decisions ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -169,15 +169,15 @@ def test_the_small_jobs_stay_after_the_close_and_are_due_before_1700():
             continue
         due = j.due_at(FRI, s.close_on(FRI))
         assert due.time() < time(17, 0), j.name
-        assert any(due.time() <= slot < time(17, 0) for slot in loop.BATCH_SLOTS), f"no pass before 17:00 for {j.name}"
+        assert any(due.time() <= slot < time(17, 0) for slot in loop.SCHEDULE.on(FRI).batch_slots), f"no pass before 17:00 for {j.name}"
     for name in ("scoreboard", "paper_ledger", "signal_outcomes", "live_reconcile"):
         assert not {j.name: j for j in s.jobs}[name].previous_session
 
 def test_the_loop_hold_start_matches_the_runner_rule():
     s = real()
-    start = datetime.combine(FRI, s.night_blackout_start, IST)
-    guard = datetime.combine(FRI, s.live_window_start, IST) - timedelta(minutes=s.night_hold_before_open_minutes)
-    assert loop.DAY_HOLD_START == min(start, guard).time()
+    start = datetime.combine(FRI, s.blackout_on(FRI)[0], IST)
+    guard = s.opens_on(FRI) - timedelta(minutes=s.night_hold_before_open_minutes)
+    assert loop.SCHEDULE.on(FRI).day_hold_start == min(start, guard).time()
 
 # ── the loop ──────────────────────────────────────────────────────────────────────────────────────────────────
 

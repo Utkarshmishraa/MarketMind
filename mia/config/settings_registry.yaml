@@ -3005,19 +3005,19 @@ settings:
     file: mia/config/batches.yaml
     path: loop
   default:
-    batch_slots_ist: ['16:00', '16:20', '16:45', '20:00']
-    day_hold_start_ist: '08:45'
-    retry_hold_start_ist: '08:15'
+    batch_slots_ist: [CM_NONCAS.close+30m, CM_NONCAS.close+50m, CM_NONCAS.close+75m, '20:00']
+    day_hold_start_ist: CM_CAS.open-30m
+    retry_hold_start_ist: CM_CAS.open-60m
     start_delay_minutes: 5
     ban_list_slots_ist: ['07:30', '07:50', '08:05', '08:20', '08:40', '08:55', '17:30', '19:00', '21:30']
     recorder:
-      start_ist: '08:50'
-      stop_ist: '15:35'
+      start_ist: CM_CAS.open-25m
+      stop_ist: FO.close
       max_starts: 5
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on weekdays (IST). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. The F&O ban list is downloaded at its slots. The live-session recorder runs inside its window and is restarted after a crash at most max_starts times a day.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days 16:00, 16:20, 16:45; hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day.
   unit: IST times
-  range: HH:MM (invalid values stop the container from starting)
+  range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -3037,7 +3037,6 @@ settings:
     recovery_sessions: 20
     retry_delay_seconds: 60
     state_retention_days: 120
-    live_window_start_ist: '09:15'
     live_window_end_ist: FO.close
     retry_backoff_minutes:
     - 15
@@ -3047,7 +3046,7 @@ settings:
     dependency_wait_minutes: 10
     dependency_retry_minutes: 15
   label: Heavy Kite batch jobs wait for the close
-  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 weekday Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
+  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while prices can move (from the pre-open to the F&O close of a trading day, and all day on a day the calendar cannot verify), so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open on any day that is or may be a session, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
   unit: IST time window
   range: market hours
   risk_class: OPERATIONS
@@ -3451,6 +3450,27 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+  - name: backtest_tail
+    module: replay_lab.backtest.cli
+    depends_on:
+    - market-data
+    args:
+    - fetch
+    - --tail
+    - --session
+    - '{session}'
+    - --finish-by
+    - '17:00'
+    schedule:
+      after_close_minutes: 35
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: minute_history
     depends_on:
     - market-data
@@ -3509,27 +3529,6 @@ settings:
     timeout_seconds: 3600
     max_retries: 1
     kite_heavy: true
-    require_output: true
-  - name: backtest_tail
-    module: replay_lab.backtest.cli
-    depends_on:
-    - market-data
-    args:
-    - fetch
-    - --tail
-    - --session
-    - '{session}'
-    - --finish-by
-    - '17:00'
-    schedule:
-      after_close_minutes: 35
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600
-    max_retries: 0
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
     require_output: true
   - name: traded_contracts
     module: replay_lab.tools.fetch_traded_contracts
@@ -4332,12 +4331,12 @@ settings:
     file: mia/config/backtest.yaml
     path: fetch.blackout_ist
   default:
-    start: 08:45
-    end: '15:45'
+    start: CM_CAS.open-30m
+    end: FO.close+5m
   label: History download blackout
-  meaning: No history downloads between these IST times on weekdays.
+  meaning: No history downloads between these times (08:45-15:45 IST on a regular day; schedule anchors, so a special session such as Muhurat gets its own window) on any day that is or may be a session; a holiday has none.
   unit: block
-  range: IST HH:MM
+  range: IST HH:MM or a schedule anchor
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED

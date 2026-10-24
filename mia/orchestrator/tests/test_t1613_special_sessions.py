@@ -109,7 +109,7 @@ def test_consumers_count_muhurat_desk_ideas_and_batch_loop():
     assert desk_day.previous_trading_day(date(2026, 11, 9), holidays) == MUHURAT
     assert monitor._trading_day(MUHURAT) is True and monitor._trading_day(date(2026, 11, 7)) is False
     assert event_check.add_trading_days(date(2026, 11, 6), 1, holidays) == MUHURAT
-    assert loop._weekday(MUHURAT) is True and loop._weekday(date(2026, 11, 7)) is False
+    assert loop.session_day(MUHURAT) is True and loop.session_day(date(2026, 11, 7)) is False
     assert loop.day_held(at(MUHURAT, 14, 30)) is True                  # no catch-up pass during the session
     state = loop.LoopState(started_at=at(MUHURAT, 13, 0), batch_on_start_done=True)
     assert "batch" in loop.due_actions(at(MUHURAT, 16, 0), state)         # the after-close batch slot runs

@@ -27,7 +27,7 @@ def ist(*args):
 
 def test_config_carries_blackout_rate_limit_and_periods():
     fetch = CONFIG["fetch"]
-    assert fetch["blackout_ist"] == {"start": "08:45", "end": "15:45"}
+    assert fetch["blackout_ist"] == {"start": "CM_CAS.open-30m", "end": "FO.close+5m"}   # G8: 08:45-15:45 today
     assert 0 < fetch["rate_limit_per_second"] < 3          # below Kite's 3 requests/second
     # T-225 (R-071): 10 years of 5-minute bars, 2 years of 1-minute bars (D7 recommendation)
     assert fetch["intervals"]["5minute"]["days"] == 3650 and fetch["intervals"]["minute"]["days"] == 730
@@ -44,7 +44,12 @@ def test_config_carries_blackout_rate_limit_and_periods():
 
 @pytest.mark.parametrize("moment,blocked", [
     (ist(2026, 10, 5, 8, 44), False), (ist(2026, 10, 5, 8, 45), True), (ist(2026, 10, 5, 12, 0), True),
-    (ist(2026, 10, 5, 15, 44), True), (ist(2026, 10, 5, 15, 45), False), (ist(2026, 10, 3, 10, 0), False)])
+    (ist(2026, 10, 5, 15, 44), True), (ist(2026, 10, 5, 15, 45), False), (ist(2026, 10, 3, 10, 0), False),
+    # G8 #5: the trading-day answer, not a weekday list: Tue 20 Oct 2026 is an NSE holiday (no blackout; old: held),
+    # Muhurat Sun 8 Nov 2026 trades 14:20-15:40 (blackout 13:50-15:45; old: none on a Sunday), and a weekday of a
+    # year without a verified holiday list is UNKNOWN (held: fail closed)
+    (ist(2026, 10, 20, 10, 0), False), (ist(2026, 11, 8, 14, 30), True), (ist(2026, 11, 8, 13, 49), False),
+    (ist(2026, 11, 8, 13, 50), True), (ist(2027, 1, 4, 10, 0), True)])
 def test_blackout_window(moment, blocked):
     assert bt_data.in_blackout(moment, CONFIG) is blocked
 

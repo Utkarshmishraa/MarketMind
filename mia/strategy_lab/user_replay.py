@@ -15,7 +15,9 @@ For each ACTIVE user strategy (latest version), at most once per night:
 4. The run is stored in the user store and appended to the trial ledger (``backtest/trials.jsonl``, scope USER), so
    every attempt counts in the multiple-testing record. Results are never ranked against the approved families.
 
-Limits: refuses to start between 08:15 and 15:45 IST (any day) and stops when that window would begin; a per-strategy
+Limits: refuses to start inside the batch market-day hold (batch_scheduler.jobs.night_hold_reason: the Kite blackout
+08:45-15:45 IST and the 30 min before the open on a day that is or may be a session, UNKNOWN included; G8 item 7: the
+one hold rule every night job obeys, no clock of its own) and stops when it would begin; a per-strategy
 and a per-night time budget (research_strategies.yaml ``user_strategies.night_job``); low CPU priority (nice 10).
 """
 from __future__ import annotations
@@ -37,8 +39,6 @@ from strategy_lab.user_spec import (LABEL, IndicatorCondition, Operand, UserStra
                                     load_bounds, parse_spec)
 from strategy_lab.user_store import UserStrategyStore
 
-IST = timezone(timedelta(hours=5, minutes=30))
-FREEZE = (time(8, 15), time(15, 45))
 TF_MIN = {"1m": 1, "5m": 5, "15m": 15}
 ATR_LEN = 14
 BASIS = "UNDERLYING ONLY · gross R · development sessions only · no option premium, spread, theta or costs"
@@ -66,9 +66,11 @@ class UserTrade:
     outcome: str        # TARGET | STOP | TIME
 
 
-def in_freeze(now: datetime) -> bool:
-    local = now.astimezone(IST).time()
-    return FREEZE[0] <= local < FREEZE[1]
+def hold_reason(now: datetime) -> str | None:
+    """Why no user strategy may run at ``now`` (the batch night hold, market_schedule's tri-state day answer), or None."""
+    import market_schedule
+    from batch_scheduler.jobs import load_settings, night_hold_reason
+    return night_hold_reason(load_settings(), now, market_schedule.load().is_trading_day)
 
 
 def history_dir() -> Path:
@@ -257,8 +259,9 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
     per_strategy = float(budget.get("minutes_per_strategy", 5)) * 60
     total = float(budget.get("minutes_total", 30)) * 60
     keep = int(budget.get("history_sessions", 250))
-    if in_freeze(clock()):
-        return {"night": night, "status": "DEFERRED", "reason": "user strategies never run 08:15-15:45 IST",
+    held = hold_reason(clock())
+    if held:
+        return {"night": night, "status": "DEFERRED", "reason": f"user strategies never run in the market-day hold: {held}",
                 "runs": []}
     loader = loader or (lambda symbol, tf: load_bars(history_dir() / f"{symbol.replace(' ', '_')}.json", tf))
     ledger = ledger or _trial_ledger_path()
@@ -268,7 +271,7 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
         if store.has_run(sid, night):
             runs.append({"strategy_id": sid, "status": "ALREADY_RUN"})
             continue
-        if in_freeze(clock()) or _time.monotonic() - began > total:
+        if hold_reason(clock()) or _time.monotonic() - began > total:
             runs.append({"strategy_id": sid, "status": "DEFERRED"})
             continue
         started, t0 = clock().isoformat(timespec="seconds"), _time.monotonic()
