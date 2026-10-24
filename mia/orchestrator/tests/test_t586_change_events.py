@@ -309,6 +309,8 @@ def test_trade_alarm_decision_events_still_arrive_unchanged(server):
     try:
         assert reader.headers["content-type"].startswith("text/event-stream")
         assert "content-encoding" not in reader.headers
+        # T-1651: the web app's Next proxy gzips (and so buffers) any response without no-transform
+        assert "no-transform" in reader.headers["cache-control"]
         decision = {"decision_id": "t586-d1", "decision": "ALERT_CE", "mode": "PAPER", "risk": {"status": "ALLOWED"},
                     "trade_setup": {"entry": 1.0}}
         threading.Thread(target=app.state.decision_events.publish, args=(decision,)).start()

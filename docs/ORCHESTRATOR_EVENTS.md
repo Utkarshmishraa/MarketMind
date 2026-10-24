@@ -24,7 +24,8 @@ Tests: `mia/orchestrator/tests/test_t586_change_events.py`.
 
 `GET /api/orchestrator/events` on the Orchestrator (:8001), `Content-Type: text/event-stream`, never gzipped
 (`http_perf.SelectiveGZip` bypasses it). Browsers reach it only through the web app's
-`/mia-backend/orchestrator` proxy (same origin; no CORS, T-1599).
+`/mia-backend/orchestrator` proxy (same origin; no CORS, T-1599). It sends `Cache-Control: no-cache, no-transform`:
+without `no-transform` Next's response compression gzips the proxied stream and holds every frame until it ends (T-1651).
 
 - Resume: the browser's `EventSource` sends `Last-Event-ID` on reconnect by itself. For a first connect that should
   resume (for example after a page reload), pass `?last_event_id=<id>`. The header wins when both are present.
@@ -120,7 +121,7 @@ Replay (`mode=replay`) stores never publish. Replay data stays out of the live s
 ## Client rules (desk v2 after the rebuild, Next.js)
 
 ```js
-const es = new EventSource('/api/orchestrator/events');          // one per browser: the hub's leader tab
+const es = new EventSource('/mia-backend/orchestrator/api/orchestrator/events');   // one per browser: the hub's leader tab (T-1651: via the proxy)
 es.addEventListener('change', e => { const c = JSON.parse(e.data); POLL.refreshNow(SOURCES[c.type]); });
 es.addEventListener('resync', () => POLL.refreshAll());
 es.onerror = () => { /* EventSource reconnects by itself with Last-Event-ID; keep the polls running */ };
