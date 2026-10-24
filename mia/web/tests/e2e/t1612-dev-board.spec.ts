@@ -167,5 +167,15 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
     expect(m.docW, 'no sideways scroll').toBeLessThanOrEqual(width + 1);
     expect(m.innerScroll, 'no card scrolls inside').toBe(0);
     if (width >= 1366) expect(m.docH, 'the laptop page scrolls inside its view, never the document').toBeLessThanOrEqual(height + 1);
+    // The header line, About and Refresh share one row at every width (the long phone line wrapped About and dropped
+    // the tabs ~31 px on load: CLS 0.51 at 390x844, T-452). The full line stays readable on the phone as a tooltip.
+    const head = await root.locator('header').first().evaluate(header => {
+      const top = (el: Element | null) => el ? Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) : null;
+      const meta = [...header.querySelectorAll('span')].find(s => /stuck/.test(s.textContent || '') && s.getBoundingClientRect().width > 0) || null;
+      return {meta: top(meta), about: top(header.querySelector('summary')), refresh: top(header.querySelector('button')), text: meta?.textContent || ''};
+    });
+    expect(head.text, 'the header line says what waits on you').toMatch(/2 waiting[\s\S]*1 stuck/);
+    expect(Math.abs((head.about ?? 0) - (head.meta ?? 999)), 'About sits on the header line').toBeLessThanOrEqual(4);
+    expect(Math.abs((head.refresh ?? 0) - (head.meta ?? 999)), 'Refresh sits on the header line').toBeLessThanOrEqual(4);
   });
 }
