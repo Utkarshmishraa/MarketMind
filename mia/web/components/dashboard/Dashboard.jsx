@@ -164,6 +164,12 @@ function GlossaryLink() {
  * so the heatmap right after the first card lands at the top of the middle columns; `centred` makes every other card
  * one column wide, since a two-column card cannot sit beside it.
  */
+// The side cards' reading order while the heatmap is centred (act-now, then watch, then info): To approve (ideas waiting
+// on the Desk) or the pre-open brief lead, above the heatmap's first row; then the day's NIFTY plan (T-1448) and NIFTY
+// 50 today; the cards whose figures the heatmap and the KPI strip already show (breadth, movers, sectors) come after, so
+// on a three-column grid they are the ones listed under More (one click away).
+const CENTRED_ORDER = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', 'breadth', 'moves', 'bank', 'sectors', 'plan', 'news'];
+
 export function heatPlacement(cols) {
   const conf = LAYOUT.dashboardHeat;
   const at = cols ? conf.byCols[String(cols)] : null;
@@ -187,7 +193,7 @@ function useDrawnGridCols(ref) {
 
 /**
  * The cards of this page in reading order (the template places them; at most LAYOUT.maxCards, the rest under More).
- * Act-now first (To approve, while ideas wait), then the heatmap at its place for `cols` (heatPlacement), then the rest.
+ * With the heatmap centred (heatPlacement(cols)) the side cards follow CENTRED_ORDER and the heatmap is the second card.
  */
 export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null}) {
   const {phase} = view;
@@ -247,12 +253,13 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  // a card that is empty for the whole session is not shown (spec 3.3): To approve only while ideas wait on the Desk.
-  // It is the page's act-now card, so it leads the reading order (T-1765: never pushed under More by the heatmap)
-  if (view.desk?.top?.length) cards.unshift({id: 'approve', title: 'To approve on the Desk', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+  // a card that is empty for the whole session is not shown (spec 3.3): To approve only while ideas wait on the Desk
+  if (view.desk?.top?.length) cards.push({id: 'approve', title: 'To approve on the Desk', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <ToApproveBody desk={view.desk} />, footer: <a href="/orchestrator">Open the desk</a>});
   if (where.slot === null) return [...cards, heat];
-  const side = where.centred ? cards.map(c => (c.w > 1 ? {...c, w: 1} : c)) : cards;
+  // T-1765: beside the centred heatmap the side cards follow CENTRED_ORDER, one column wide
+  const rank = id => { const i = CENTRED_ORDER.indexOf(id); return i < 0 ? CENTRED_ORDER.length : i; };
+  const side = cards.map(c => (c.w > 1 ? {...c, w: 1} : c)).sort((a, b) => rank(a.id) - rank(b.id));
   return [...side.slice(0, where.slot), heat, ...side.slice(where.slot)];
 }
 
