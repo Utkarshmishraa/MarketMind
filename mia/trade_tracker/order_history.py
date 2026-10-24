@@ -22,16 +22,16 @@ import json
 import logging
 import os
 import statistics
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import httpx
+from market_contracts.session_date import IST   # the one IST (was a second copy here)
 from market_observability.incidents import IncidentLog
 from trade_tracker.account_reads import sleep_or_wake
 
-IST = timezone(timedelta(hours=5, minutes=30))
 log = logging.getLogger(__name__)
 
 FINAL = {"COMPLETE", "CANCELLED", "REJECTED"}
@@ -127,7 +127,7 @@ def signature(order: dict) -> str:
 
 class OrderRecorder:
     """Reads the order book in session and stores each order and its state changes (Tracker DB, numbered migration 1).
-    ``market_open`` / ``session_bounds`` are the Tracker's one session answer (personal_trades)."""
+    ``market_open`` / ``quiet_since`` / ``positions_final_at`` are the Tracker's one session answer (personal_trades)."""
 
     def __init__(self, repo, personal_cfg, transport: httpx.AsyncBaseTransport | None = None):
         self.repo, self.pcfg, self.transport = repo, personal_cfg, transport
@@ -151,16 +151,21 @@ class OrderRecorder:
 
     async def poll_once(self, now: datetime | None = None) -> dict:
         """One pass. In session: book + changed histories + tape book of new placements. After the close of a trading
-        day: only the tape's whole-day volume for that day's orders (no Kite read). Otherwise nothing."""
-        from trade_tracker.personal_trades import _local, market_open, session_bounds
+        day: only the tape's whole-day volume for that day's orders (no Kite read); it is stored as final only once
+        the day's volume can no longer change (time-awareness audit G5 #3: market_schedule.bars_final_at with day
+        bars = the CM post-close end 16:00 + settle, ~16:05; it was the end of the trading window, 15:40, so the
+        post-close session's volume was missing from the "final" figure). Otherwise nothing."""
+        from trade_tracker.personal_trades import _local, market_open, positions_final_at, quiet_since
         now = now or datetime.now(timezone.utc)
         is_open, reason = market_open(now, self.pcfg)
         local = now.astimezone(IST)
         if not is_open:
-            bounds = session_bounds(self.pcfg, local.date()) if reason == "OUTSIDE_SESSION_HOURS" else None
-            if bounds and local.time() > bounds[1]:
+            since = quiet_since(now, self.pcfg) if reason == "OUTSIDE_SESSION_HOURS" else None
+            if since is not None and since.date() == local.date():   # after today's close (not before the open)
+                final_at = positions_final_at(now, self.pcfg)
                 async with self._client() as client:
-                    done = await self._day_liquidity(client, local.date().isoformat(), final=True)
+                    done = await self._day_liquidity(client, local.date().isoformat(),
+                                                     final=final_at is not None and now >= final_at)
                 return {"status": "AFTER_CLOSE", "day_liquidity_updated": done}
             return {"status": "SKIPPED", "reason": reason}
         session = local.date().isoformat()

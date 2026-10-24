@@ -34,10 +34,10 @@ from fastapi import APIRouter, Body, HTTPException, Query
 import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
+from market_contracts.session_date import IST   # the one IST (was a second copy here)
 from trade_tracker import account_reads, fills_basis
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 
-IST = timezone(timedelta(hours=5, minutes=30))
 SOURCE = "PERSONAL"
 CATEGORY = "PERSONAL_TRADE"
 PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
@@ -177,15 +177,59 @@ def session_bounds(cfg: PersonalConfig, day: date) -> tuple[time, time] | None:
     return start, end
 
 
-def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
-    """NSE session: market_schedule's one trading-day answer (T-956) on config/market_calendar.json (the same reader
-    as the Orchestrator). An UNKNOWN day (no verified calendar year) counts as closed (fail-safe)."""
+_SCHEDULES: dict[str, tuple] = {}   # calendar path -> (file stamp, base schedule, schedule on that calendar)
+
+
+def tracker_schedule(cfg: PersonalConfig) -> market_schedule.Schedule | None:
+    """The session schedule on the Tracker's holiday calendar (``cfg.calendar_path``), parsed once per file version.
+
+    Time-awareness audit G5 #12: ``market_open`` runs on every price read (the Trades page asks every second) and every
+    worker pass, and re-read and re-parsed market_calendar.json each time. Now the parsed schedule is kept until the
+    calendar's (mtime, size) or the default schedule (market_schedule.load, itself cached by mtime) changes.
+    None: the calendar cannot be read (the callers fail closed)."""
+    base = market_schedule.load()
+    try:
+        st = cfg.calendar_path.stat()
+    except OSError:
+        return None
+    key, stamp = str(cfg.calendar_path), (st.st_mtime_ns, st.st_size)
+    hit = _SCHEDULES.get(key)
+    if hit is not None and hit[0] == stamp and hit[1] is base:
+        return hit[2]
     try:
         calendar = json.loads(cfg.calendar_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return None
+    sched = base.with_calendar(calendar)
+    if len(_SCHEDULES) >= 8:
+        _SCHEDULES.clear()
+    _SCHEDULES[key] = (stamp, base, sched)
+    return sched
+
+
+def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
+    """market_schedule.quiet_since on the Tracker's calendar: the F&O close that began the current quiet spell (no
+    price can move until the next pre-open); None while prices can move or the day is not verified (fail closed)."""
+    sched = tracker_schedule(cfg)
+    return market_schedule.quiet_since(now, sched) if sched is not None else None
+
+
+def positions_final_at(now: datetime, cfg: PersonalConfig) -> datetime | None:
+    """When the account's positions stopped changing in this quiet spell: the end of that day's last trading phase
+    (the CM post-close session) plus the bar settle (market_schedule.bars_final_at, day bars). None: prices can move
+    or the day is not verified."""
+    sched = tracker_schedule(cfg)
+    return market_schedule.bars_final_at(now, sched, day_bars=True) if sched is not None else None
+
+
+def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
+    """NSE session: market_schedule's one trading-day answer (T-956) on config/market_calendar.json (the same reader
+    as the Orchestrator). An UNKNOWN day (no verified calendar year) counts as closed (fail-safe)."""
+    sched = tracker_schedule(cfg)
+    if sched is None:
         return False, "CALENDAR_UNAVAILABLE"
     local = now.astimezone(IST)
-    state = market_schedule.load().with_calendar(calendar).day_state(local.date())
+    state = sched.day_state(local.date())
     if state == market_schedule.UNKNOWN:
         return False, "CALENDAR_UNVERIFIED"
     if state != market_schedule.OPEN:
@@ -221,6 +265,10 @@ def lots_of(quantity, lot_size, fallback=None):
 
 POSITION_FILTERS = ("all", "open", "closed")
 POLL_FLOOR_SECONDS = 2.0   # never read Kite positions faster than this, whatever the environment says
+# Time-awareness audit G5 #12: a failed account read while the market is quiet waits offhours_seconds x 2^(failures-1),
+# at most this many times offhours_seconds (900 s x 16 = 4 h), so a logged-out weekend is a few reads, not 96 a day.
+# A load control, not a market number.
+OFFHOURS_BACKOFF_MAX = 16
 
 
 def _superseded_carry_close(pos: dict, today: str, carried_today: set) -> bool:
@@ -819,6 +867,8 @@ class PersonalTracker(LivePriceMixin):
         self._outage: dict[str, Any] | None = None
         # T-1467: a failing positions read is ONE warning per outage and one recovery line, not one per poll
         self._read_incident = IncidentLog(log, "personal_positions_unavailable")
+        # Time-awareness audit G5 #12: failed off-hours account reads in a row (the back-off while the market is quiet)
+        self._offhours_failures = 0
         self._missing: dict[str, int] = {}
         self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
         self.report: Any = lambda error=None: None   # T-1002: the supervisor's pass report (raised errors only)
@@ -1104,7 +1154,7 @@ class PersonalTracker(LivePriceMixin):
                     # the first failure warns with what happens next; repeats are counted; the next good read logs
                     # personal_positions_unavailable_recovered with the count and the outage length
                     next_try = (max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS) if price_alerts
-                                else self.cfg.offhours_seconds)
+                                else self._offhours_wait(now, failures=self._offhours_failures + 1))
                     self._read_incident.failed("", type(exc).__name__, next_try_s=f"{next_try:g}",
                                                kept="last_good_positions")
                     self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read
@@ -2183,6 +2233,51 @@ class PersonalTracker(LivePriceMixin):
                                        else self.order_feed.state()}
         return result
 
+    def _offhours_wait(self, now: datetime, failures: int | None = None) -> float:
+        """Seconds between off-hours reads: offhours_seconds; while the market is quiet each failed read in a row
+        doubles it (at most OFFHOURS_BACKOFF_MAX times), so a logged-out night is not a Kite call every 15 min."""
+        n = self._offhours_failures if failures is None else failures
+        if n <= 0 or quiet_since(now, self.cfg) is None:
+            return float(self.cfg.offhours_seconds)
+        return float(self.cfg.offhours_seconds) * min(2 ** (n - 1), OFFHOURS_BACKOFF_MAX)
+
+    def offhours_due(self, now: datetime, requested: bool = False) -> tuple[bool, str]:
+        """Time-awareness audit G5 #12: whether an off-hours account read (positions, GTTs, fills) is due, and why.
+
+        Before: every offhours_seconds (900 s) all night, weekend and holiday: ~12 account calls an hour, ~290 per
+        weekend day, and a logged-out night retried every 15 min. Now (market_schedule's quiet rule):
+        * a request (Kite login, "read now") or the first read of this process: due;
+        * once a read SUCCEEDED at or after the positions became final (``positions_final_at``: CM post-close end +
+          settle), nothing can change until the next pre-open: no read. The last positions stay, their price labelled
+          "market closed" (live_ticks.position_price);
+        * otherwise (F&O close to final, before the pre-open, an unverified day): every offhours_seconds, backed off
+          after failures while the market is quiet (``_offhours_wait``)."""
+        if requested:
+            return True, "read requested"
+        last = _parse(self.state.get("last_sync_at"))
+        if last is None:
+            return True, "first read of this process"
+        final = positions_final_at(now, self.cfg)
+        ok = _parse(self.state.get("last_ok_sync_at"))
+        if final is not None and ok is not None and ok >= final:
+            return False, "market closed: positions read after the close; next read at the pre-open"
+        wait = self._offhours_wait(now)
+        if (now - last).total_seconds() >= wait:
+            return True, f"off-hours read (every {wait:g} s)"
+        return False, f"waiting {wait:g} s between off-hours reads ({self._offhours_failures} failed in a row)"
+
+    async def offhours_pass(self, now: datetime, requested: bool = False) -> bool:
+        """One worker pass outside the session: the account read when ``offhours_due``, else only the outbox. True when
+        it read."""
+        due, why = self.offhours_due(now, requested)
+        self.state["offhours"] = why
+        if not due:
+            await self.deliver_pending()
+            return False
+        result = await self.sync_once(now, price_alerts=False)
+        self._offhours_failures = 0 if result.get("last_sync_status") == "OK" else self._offhours_failures + 1
+        return True
+
     async def worker(self) -> None:
         while True:
             self.beat()
@@ -2194,11 +2289,7 @@ class PersonalTracker(LivePriceMixin):
                 if self.cfg.enabled and is_open:
                     await self.session_pass(now, requested)
                 elif self.cfg.enabled:
-                    last = _parse(self.state.get("last_sync_at"))
-                    if requested or last is None or (now - last).total_seconds() >= self.cfg.offhours_seconds:
-                        await self.sync_once(now, price_alerts=False)
-                    else:
-                        await self.deliver_pending()
+                    await self.offhours_pass(now, requested)
                 self.report(None)
             except Exception as exc:
                 log.warning("personal_trades_worker_failed error=%s", type(exc).__name__,
