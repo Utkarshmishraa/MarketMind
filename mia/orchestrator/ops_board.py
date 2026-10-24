@@ -115,6 +115,16 @@ def overall_causes(status: dict[str, Any], cards: list[dict[str, Any]]) -> list[
     return sorted(out, key=lambda c: rank[c["status"]])
 
 
+def slow_causes(slow: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """T-1661: an INCIDENT of the dev perf capture (a page or read over budget in the short window with enough
+    samples; market_observability.page_timing.judge, the one rule) is a WARN cause of the board's overall."""
+    items = [i for i in ((slow or {}).get("items") or []) if i.get("incident")]
+    if not items:
+        return []
+    more = f" (+{len(items) - 1} more)" if len(items) > 1 else ""
+    return [{"id": "slow", "label": "Slow pages and APIs", "status": WARN, "reason": f"{items[0]['text']}{more}"[:200]}]
+
+
 def _iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
@@ -518,8 +528,9 @@ class OpsBoard:
                  http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 jobs: Callable[[datetime], dict] = jobs_state):
+                 jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None):
         self.status_get, self.summary, self.store = status_get, summary, store
+        self.slow = slow        # T-1661: the dev perf capture (Operations.slow); None = not wired
         self.jobs = jobs
         self.aiad_cfg, self.server_base, self.http_get = aiad_cfg, server_base, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
@@ -602,6 +613,15 @@ class OpsBoard:
         self._history = (self._monotonic(), value)
         return value
 
+    def _read_slow(self) -> dict[str, Any] | None:
+        if self.slow is None:
+            return None
+        try:
+            return self.slow()
+        except Exception as exc:  # noqa: BLE001 - the dev perf capture never fails the board
+            _log.warning("ops_board_slow_failed error=%s", type(exc).__name__)
+            return {"enabled": True, "incidents": 0, "items": [], "error": type(exc).__name__}
+
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
         now = self._now()
@@ -609,6 +629,7 @@ class OpsBoard:
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
             asyncio.to_thread(self._read_history, now), self.ai.get(), self.helped.get(),
             asyncio.to_thread(self.jobs, now))
+        slow = await asyncio.to_thread(self._read_slow)
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
                             jobs=jobs) for card, label, service, probe_name in CARDS]
         cards.insert(6, ai_card(ai))      # decisions, live-signals, market-data, server, trades, jobs, ai, web
@@ -617,6 +638,9 @@ class OpsBoard:
         overall = status.get("overall") or UNAVAILABLE
         if any(c["health"] == FAULT for c in cards if c["id"] != "ai"):
             overall = FAULT
+        causes = overall_causes(status, cards) + slow_causes(slow)
+        if slow and slow.get("incidents") and overall == OK:
+            overall = WARN
         ai_section = {k: v for k, v in ai.items() if k != "summary"}
         if ai.get("state") == OK:
             ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
@@ -626,7 +650,7 @@ class OpsBoard:
             "header": {
                 "overall": overall,
                 "degrading": [c["id"] for c in cards if c.get("degrading")],
-                "causes": overall_causes(status, cards),
+                "causes": causes,
                 "market_session": status.get("market_session"), "market_open": status.get("market_open"),
                 "kite_usage": summary.get("market_data_requests"),
                 "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason", "memory")},
@@ -635,6 +659,7 @@ class OpsBoard:
                                     "latest": incidents.get("latest") or []},
             },
             "cards": cards,
+            "slow": slow,
             "ai": {**ai_section, "helped": helped},
             "thresholds": {"degrading_ratio": DEGRADING_RATIO, "baseline_days": BASELINE_DAYS,
                            "min_samples": MIN_SAMPLES, "error_rate_floor": ERROR_RATE_FLOOR,
@@ -659,7 +684,8 @@ def server_base(operations_urls: dict[str, str]) -> str | None:
 def wire(*, status_model: Any, operations: Any) -> OpsBoard:
     from orchestrator import aiad_text
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=aiad_text._cfg, server_base=server_base(operations.urls))
+                    aiad_cfg=aiad_text._cfg, server_base=server_base(operations.urls),
+                    slow=getattr(operations, "slow", None))
 
 
 def build_router(get_board: Callable[[Any], OpsBoard]) -> APIRouter:

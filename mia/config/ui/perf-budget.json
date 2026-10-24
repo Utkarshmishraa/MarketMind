@@ -12,8 +12,13 @@
     "interactionMs": {"cardMore": 100, "drawerFirstFrame": 100, "drawerSlide": 200, "alertSeen": 300},
     "maxReadsPerUrl": 1,
     "domNodes": 1500,
-    "heapGrowthPct": 20
+    "heapGrowthPct": 20,
+    "settledMs": 3000,
+    "readMs": 500
   },
+  "_aboutRoutes": "T-1661: the one page path -> pages[name] map (the post-deploy smoke, the live probe and the in-app timing read it); a page not listed is held to the defaults.",
+  "routes": {"/dashboard": "dashboard", "/orchestrator": "desk", "/personal-trades": "trades", "/market-insight": "options",
+             "/chart": "charts", "/news": "news", "/backtesting": "backtest", "/system": "system"},
   "pages": {
     "dashboard": {},
     "desk": {
@@ -44,5 +49,18 @@
     {"service": "decisions", "route": "/api/orchestrator/risk-day", "path": "/mia-backend/orchestrator/api/orchestrator/risk-day"},
     {"service": "decisions", "route": "/api/orchestrator/inbox", "path": "/mia-backend/orchestrator/api/orchestrator/inbox?mode=live"},
     {"service": "server", "route": "/news", "path": "/api/news?limit=20"}
-  ]
+  ],
+  "capture": {
+    "_about": "T-1661 part A, the in-app timing (on only while deploy/ops.conf PERF_CAPTURE_ENABLED=1; retire: docs/SYSTEM_STATUS.md 'Retire the dev perf capture'): the rule numbers of the browser beacon (mia/web/lib/page-timing.js) and of GET /api/operations/slow. Budgets are the shared names above: a page's settled time pages[name].settledMs / defaults.settledMs (null = not budgeted), a browser read reads[name] / reads.default / defaults.readMs, a service route its apiReads budgetMs / apiP95Ms[service] (else defaults.readMs). A view is settled when its last data read finished and no read started for settleQuietMs. Over budget = the sample-weighted nearest-rank p95 of a window above the budget with at least minSamples page views / reads (apiMinSamples requests for a route); INCIDENT = over budget over the last windowMinutes with at least incidentMinSamples (apiIncidentMinSamples). Computed in memory over windowMinutes and windowHours (at most 7 days), never stored; the raw rows stay in the operations log under its own retention.",
+    "settleQuietMs": 1000,
+    "minObserveMs": 10000,
+    "maxObserveMs": 60000,
+    "maxReadsPerView": 20,
+    "windowMinutes": 15,
+    "windowHours": 24,
+    "minSamples": 3,
+    "incidentMinSamples": 5,
+    "apiMinSamples": 20,
+    "apiIncidentMinSamples": 20
+  }
 }

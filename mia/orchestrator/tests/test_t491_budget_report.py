@@ -94,6 +94,6 @@ def test_the_report_runs_as_an_evening_jobs_batch_with_its_config_error_code():
     assert job["config_error_exit_codes"] == [br.EXIT_CONFIG_ERROR]
 
 
-@pytest.mark.parametrize("service", sorted(set(br.SERVICES.values())))
+@pytest.mark.parametrize("service", sorted(set(br.BUDGET_SERVICES.values())))
 def test_every_reported_service_has_its_budget_in_the_one_budget_file(service):
     assert service in BUDGETS

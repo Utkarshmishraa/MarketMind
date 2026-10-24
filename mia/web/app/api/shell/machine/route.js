@@ -9,6 +9,9 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   let machine = null;
   try { machine = await loadMachine(); } catch { machine = null; }
-  return NextResponse.json({ role: machine?.role ?? null, source: machine?.source ?? null, readOnly: false },
+  // T-1661: the dev perf capture's switch (deploy/ops.conf PERF_CAPTURE_ENABLED, passed by compose to this server's
+  // environment); the shell loads the page-timing beacon only while it is on
+  return NextResponse.json({ role: machine?.role ?? null, source: machine?.source ?? null, readOnly: false,
+    perfCapture: process.env.PERF_CAPTURE_ENABLED === '1' },
     { status: 200, headers: { 'Cache-Control': 'no-store' } });
 }

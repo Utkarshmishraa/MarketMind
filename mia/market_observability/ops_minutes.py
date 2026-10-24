@@ -30,6 +30,10 @@ SCHEMA = (
     ' PRIMARY KEY (minute, service, event)) WITHOUT ROWID',
 )
 
+# Operations service id -> its per-service p95 budget key in mia/config/ui/perf-budget.json apiP95Ms (the service names
+# in deploy/docker/services.json). Read by orchestrator/budget_report.py and market_observability/page_timing.py.
+BUDGET_SERVICES = {"ORCHESTRATOR": "decisions", "INSIGHT_DATA": "market-data", "TRACKER": "trades", "SERVER": "server"}
+
 _NUM = "IN ('integer','real')"
 # One row per (minute, service, event) of the operational_events rows chosen by {where}. Invalid JSON payloads still
 # count as events (no status, no duration) instead of failing the fold.
