@@ -12,7 +12,8 @@ from market_observability.service_token import service_headers   # T-1190
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from orchestrator.candles import CandleManager, fetch_zerodha_candles
+from orchestrator import bar_source
+from orchestrator.candles import CandleManager
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from orchestrator.config import Settings, load_settings
 from orchestrator.engine import DecisionEngine, provider_source_state, providers_agree
@@ -618,7 +619,6 @@ def create_app(
     @app.get('/api/orchestrator/watch/chart')
     async def watch_chart(instrument_token: int = Query(gt=0), timeframe: str = '5m'):
         from datetime import timedelta
-        from orchestrator.candles import fetch_zerodha_candles
         if timeframe not in TIMEFRAMES:
             raise HTTPException(422, 'Unsupported timeframe')
         try:
@@ -633,9 +633,8 @@ def create_app(
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
             try:
-                candles = await fetch_zerodha_candles(client=manager.client,
-                    instrument_token=instrument_token, interval=timeframe,
-                    from_dt=now-timedelta(days=days), to_dt=now)
+                candles = await bar_source.insight_history(manager.client, strict=False)(
+                    instrument_token, timeframe, now-timedelta(days=days), now)
             except PermissionError as exc:
                 raise HTTPException(503, str(exc)) from exc
             candles = [c for c in candles if c.is_closed and c.close_time <= now][-500:]
@@ -671,7 +670,6 @@ def create_app(
     @app.get("/api/orchestrator/alerts/{decision_id}/chart")
     async def option_alert_chart(decision_id: str, timeframe: str = "5m"):
         from datetime import timedelta
-        from orchestrator.candles import fetch_zerodha_candles
         if timeframe not in TIMEFRAMES:
             raise HTTPException(422,"Supported timeframes: 1m, 3m, 5m, 15m, 60m, day")
         evidence = await asyncio.to_thread(repo.decision_evidence, decision_id)
@@ -695,9 +693,8 @@ def create_app(
             now=datetime.now(timezone.utc)
             days={"1m":7,"3m":14,"5m":14,"15m":30,"60m":60,"day":365}[timeframe]
             try:
-                candles=await fetch_zerodha_candles(client=manager.client,
-                    instrument_token=int(contract["instrument_token"]),
-                    interval=timeframe,from_dt=now-timedelta(days=days),to_dt=now)
+                candles=await bar_source.insight_history(manager.client, strict=False)(
+                    int(contract["instrument_token"]), timeframe, now-timedelta(days=days), now)
             except PermissionError as exc:
                 raise HTTPException(503,str(exc)) from exc
             candles=[c for c in candles if c.is_closed and c.close_time<=now][-500:]
@@ -1175,13 +1172,7 @@ def create_app(
         from_dt = now - _td(days=days)
 
         try:
-            candles = await fetch_zerodha_candles(
-                client=manager.client,
-                instrument_token=token,
-                interval=interval,
-                from_dt=from_dt,
-                to_dt=now,
-            )
+            candles = await bar_source.insight_history(manager.client, strict=False)(token, interval, from_dt, now)
         except Exception as exc:
             text = str(exc)
             if "403" in text or "TokenException" in text or "access_token" in text.lower():

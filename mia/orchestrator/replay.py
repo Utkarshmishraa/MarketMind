@@ -102,7 +102,7 @@ class KiteReplayRequest(BaseModel):
 
 async def fetch_replay_session(client, settings, session_date: date):
     from datetime import timedelta, time, timezone
-    from orchestrator.candles import fetch_zerodha_candles
+    from orchestrator import bar_source
     from orchestrator.instruments import get_registry
     now = datetime.now(timezone.utc)
     if session_date > now.astimezone(IST).date():
@@ -119,8 +119,7 @@ async def fetch_replay_session(client, settings, session_date: date):
     if window is None:
         raise ValueError(f"No session schedule row covers {session_date.isoformat()}")
     end = min(datetime.combine(session_date, time(window[1] // 60, window[1] % 60), IST), now)
-    candles = await fetch_zerodha_candles(client=client, instrument_token=instrument.zerodha_token,
-        interval="5m", from_dt=start, to_dt=end)
+    candles = await bar_source.insight_history(client, strict=False)(instrument.zerodha_token, "5m", start, end)
     bars = [ReplayBar(open_time=c.open_time, close_time=c.close_time,
         open=c.open, high=c.high, low=c.low, close=c.close, volume=c.volume)
         for c in candles if c.is_closed and c.close_time <= end]

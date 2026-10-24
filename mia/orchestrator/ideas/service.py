@@ -24,7 +24,7 @@ import httpx
 import market_schedule
 
 from orchestrator import bar_source
-from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
+from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
 from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
@@ -424,7 +424,7 @@ class IdeasService:
         self._bars_restored: date | None = None
         self._restore_lock = asyncio.Lock()
         self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
-        self.engine_bars = bar_source.default_engine()   # T-1176: engine 1m bars first, insight_data history second
+        self.engine_bars = bar_source.default_engine()   # T-1176: underlying bars per ORCHESTRATOR_UNDERLYING_BARS
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -573,17 +573,17 @@ class IdeasService:
         if port is not None:
             return to_bars(await port.candles(token, interval, start, end))
 
-        async def history(token_: int, interval_: str, start_: datetime, end_: datetime):
+        async def slot() -> None:
             await self.limiter.wait(urgent, deadline)
             self.history_calls[_PASS_LANE.get()] += 1
-            return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
-                                               from_dt=start_, to_dt=end_, strict=True)
 
         # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
         option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
                   if token in getattr(self, "_option_tokens", ()) else {})
-        candles = await bar_source.read_candles(token, interval, start, end, history=history,
-                                                engine=self.engine_bars, client=self.manager.client, **option)
+        candles = await bar_source.read_candles(token, interval, start, end,
+                                                history=bar_source.insight_history(self.manager.client, before=slot),
+                                                engine=self.engine_bars, client=self.manager.client, caller="ideas",
+                                                **option)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
@@ -1355,7 +1355,7 @@ class IdeasService:
             fast_history_calls=self.history_calls["fast"] - history_before,
             last_fast_pass_seconds=round(clk.monotonic() - began, 1), requests_granted=self.limiter.granted,
             cache=self.cache.stats(),
-            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None,   # T-1176
+            bar_source=self.engine_bars.report() if self.engine_bars is not None else None,   # T-1176
             option_bars_source=self.option_bars, stream_leases=dict(self.stream_leases.counters))   # T-1552
         return created
 
