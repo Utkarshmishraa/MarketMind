@@ -25,7 +25,7 @@ from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
-from orchestrator.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore
+from orchestrator.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, trade_event_text
 from orchestrator.option_charts import chart_projection
 
@@ -967,7 +967,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             annotate_ideas(items)
         if carry and session:   # T-1760: a carried idea whose shown status ended (e.g. its contract EXPIRED) is not carried
             day = store.resolve_session(session)
-            items = [i for i in items if i.get("opened_session") == day or i.get("status") not in CARRY_ENDED]
+            items = [i for i in items if i.get("opened_session") == day or i.get("status") not in CARRY_ENDED
+                     or ended_in_session(i, day)]   # T-1752: ended in this session: kept, as on the undated list
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
         return json_body({"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset,   # T-1515

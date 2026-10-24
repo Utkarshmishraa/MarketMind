@@ -98,8 +98,8 @@ export const DATASETS = {
   // the shell's compact alerts view (T-1267), every page
   monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
   // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
-  deskIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', intervalMs: 60_000},
-  deskInbox: {base: 'orchestrator', path: '/api/orchestrator/inbox?mode=live&limit=200', intervalMs: 60_000},
+  deskIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
+  deskInbox: {base: 'orchestrator', path: '/api/orchestrator/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
   topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
   riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},

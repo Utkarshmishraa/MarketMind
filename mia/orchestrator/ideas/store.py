@@ -278,6 +278,12 @@ def _json(value) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False, default=str)
 
 
+def ended_in_session(idea: dict, day: str) -> bool:
+    """T-1752: True when an idea of an earlier session has an event on ``day`` or later (IST): it ended or changed in
+    that session, so the session's carry list keeps it like the undated list did."""
+    return any((_ist_day(e.get("at")) or "") >= day for e in idea.get("events") or [] if isinstance(e, dict))
+
+
 def _ist_day(value) -> str | None:
     """IST calendar day (YYYY-MM-DD) of an ISO timestamp; a naive timestamp is taken as UTC; None when unparsable."""
     if not value:
@@ -1942,7 +1948,7 @@ class IdeaStore:
         ``provenance``); events carry their code_commit / config_id / data_source / provenance when stored.
         T-1723: ``session`` may be ``latest`` (resolve_session: the newest session with stored ideas, up to today IST);
         ``carry_open`` adds the ideas of earlier sessions that have not ended (not CARRY_ENDED, T-1760), which a
-        session's list still shows as carried."""
+        session's list still shows as carried, and those that ended in the session itself (T-1752)."""
         if events not in ("full", "compact", "none"):
             raise ValueError("events must be full, compact or none")
         where, params = [], []
@@ -1955,8 +1961,11 @@ class IdeaStore:
                 return []
         if session and carry_open:
             ended = sorted(CARRY_ENDED)
-            where.append(f"(opened_session=? OR (opened_session<? AND status NOT IN ({','.join('?' * len(ended))})))")
-            params += [session, session, *ended]
+            # T-1752: an earlier idea that ended IN this session stays (the Desk's Finished lane and today's decided
+            # rows look it up by idea_id, as they did on the undated list); updated_at is an IST stamp
+            where.append(f"(opened_session=? OR (opened_session<? AND (status NOT IN ({','.join('?' * len(ended))})"
+                         " OR substr(updated_at, 1, 10)>=?)))")
+            params += [session, session, *ended, session]
         elif session:
             where.append("opened_session=?")
             params.append(session)

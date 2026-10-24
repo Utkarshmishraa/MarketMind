@@ -107,7 +107,8 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => {
     const session = new URL(route.request().url()).searchParams.get('session');
-    const items = session ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
+    // T-1752: the Desk list reads session=latest&carry=true (the fixture's one session plus its open ideas: all of them)
+    const items = session && session !== 'latest' ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
     return route.fulfill(json({mode: 'LIVE', items}));
   });
   await page.route('**/mia-backend/orchestrator/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));

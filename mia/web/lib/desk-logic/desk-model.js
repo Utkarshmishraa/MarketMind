@@ -1490,8 +1490,8 @@
     picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
     plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
     budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
-    ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},
-    history: {url: `${API_BASE}/inbox?mode=live&limit=200`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
+    ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},
+    history: {url: `${API_BASE}/inbox?mode=live&limit=200&view=history`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
     testQueue: {url: `${API_BASE}/inbox?mode=replay&view=queue&limit=500`, ms: 15000}, outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000},
     // the SAME source key alert-acks.js polls (60 s); its loader adds today's IST date (?date=)
     alertHistory: {url: `${API_BASE}/alerts/history`, ms: 60000},
