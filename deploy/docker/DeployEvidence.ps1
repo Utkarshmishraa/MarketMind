@@ -35,16 +35,54 @@ function Test-MmShaPrefix([string]$Short, [string]$FullSha) {
     return ($s -match '^[0-9a-f]{7,40}$') -and $FullSha.StartsWith($s)
 }
 
+function Resolve-MmTree {
+    # T-1707: the tree id of a commit (what the gate tested: the files, not the commit's history), or ''
+    param([Parameter(Mandatory)] [string]$Repo, [string]$Ref)
+    if (-not "$Ref".Trim()) { return '' }
+    $out = @(& git -C $Repo rev-parse -q --verify "$("$Ref".Trim())^{tree}" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $out) { return '' }
+    $tree = "$($out[0])".Trim().ToLowerInvariant()
+    if ($tree -notmatch '^[0-9a-f]{40}$') { return '' }
+    return $tree
+}
+
+function Read-MmPassedGateLog {
+    # a gate log that PASSED (its "RELEASE GATE PASSED for <sha>" line and EXIT=0): @{ Sha; Tree } (Tree '' when the log
+    # has no TREE= line), or $null
+    param([Parameter(Mandatory)] [string]$Log)
+    if (-not (Test-Path -LiteralPath $Log)) { return $null }
+    $lines = @(Get-Content -LiteralPath $Log | ForEach-Object { "$_".TrimEnd() })
+    $sha = ''
+    foreach ($l in $lines) { if ($l -match '^RELEASE GATE PASSED for ([0-9a-f]{7,40})\b') { $sha = $Matches[1]; break } }
+    if (-not $sha -or -not @($lines | Where-Object { $_.Trim() -eq 'EXIT=0' })) { return $null }
+    $tree = ''
+    foreach ($l in $lines) { if ($l.Trim() -match '^TREE=([0-9a-f]{40})$') { $tree = $Matches[1]; break } }
+    return @{ Sha = $sha; Tree = $tree }
+}
+
 function Get-MmGateEvidence {
-    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 runs: an older pass needs a new gate)
-    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha)
+    # the gate log that passed this commit, or '' (run-gate.sh keeps the last 5 runs: an older pass needs a new gate).
+    # T-1707 (architect rec 4): the gate tests a commit's TREE, so a commit with the same tree is the same release: the
+    # develop -> main merge commit of a gated develop needs no second gate. With -Repo, any passed gate log whose commit
+    # has this commit's tree is accepted: the log's TREE=<git rev-parse <sha>^{tree}> line, or (a log written before
+    # run-gate.sh recorded it) the tree of the commit its PASSED line names, resolved in -Repo (that answer wins).
+    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha, [string]$Repo = '')
     $sha8 = $FullSha.Substring(0, 8)
-    $log = Join-Path $LocalData "gate-logs\$sha8\gate-$sha8.log"
-    if (-not (Test-Path -LiteralPath $log)) { return '' }
-    $lines = @(Get-Content -LiteralPath $log | ForEach-Object { "$_".TrimEnd() })
-    $passed = @($lines | Where-Object { $_ -match '^RELEASE GATE PASSED for ([0-9a-f]{7,40})\b' -and (Test-MmShaPrefix $Matches[1] $FullSha) })
-    $exit0 = @($lines | Where-Object { $_.Trim() -eq 'EXIT=0' })
-    if ($passed -and $exit0) { return $log }
+    $own = Join-Path $LocalData "gate-logs\$sha8\gate-$sha8.log"
+    $gate = Read-MmPassedGateLog -Log $own
+    if ($gate -and (Test-MmShaPrefix $gate.Sha $FullSha)) { return $own }
+    if (-not $Repo) { return '' }
+    $tree = Resolve-MmTree -Repo $Repo -Ref $FullSha
+    if (-not $tree) { return '' }
+    $logs = @(Get-ChildItem -LiteralPath (Join-Path $LocalData 'gate-logs') -Filter 'gate-*.log' -Recurse -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending)
+    foreach ($f in $logs) {
+        $g = Read-MmPassedGateLog -Log $f.FullName
+        if (-not $g) { continue }
+        $gTree = Resolve-MmTree -Repo $Repo -Ref $g.Sha   # the repository's answer first; the log's line when it lacks the commit
+        if (-not $gTree) { $gTree = $g.Tree }
+        if ($gTree -eq $tree) { return $f.FullName }
+    }
     return ''
 }
 
@@ -86,6 +124,81 @@ function Test-MmGoodSha {
     return [bool](@($known | Where-Object { Test-MmShaPrefix $_ $FullSha }).Count)
 }
 
+function Remove-MmGoodSha {
+    # T-1493: a commit the post-deploy watch rolled back is no rollback target: out of good-history.txt and last-good.txt
+    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha)
+    foreach ($f in @('last-good.txt', 'good-history.txt')) {
+        $p = Join-Path (Join-Path $LocalData 'deploy-smoke') $f
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $keep = @(Get-Content -LiteralPath $p | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not (Test-MmShaPrefix $_ $FullSha) })
+        if ($keep) { Set-Content -LiteralPath $p -Value $keep -Encoding ascii } else { Remove-Item -LiteralPath $p }
+    }
+}
+
+function Get-MmWatchVerdict {
+    # T-1493 (engineering review P7; lead 24 Oct: roll back on errors only, never on slowness): the rule over the
+    # post-deploy watch's samples of decisions, oldest first. A sample: @{ Http = status of GET /api/orchestrator/ideas/status
+    # (0 = no answer); Health = the container's health ('healthy', 'starting', 'unhealthy', '' = missing or stopped);
+    # FastFailures = ideas state fast_pass_failures (failed fast passes in a row); Error = state.error; LastPass }.
+    # Rollback when, in a row, $ErrorReads status reads answered 5xx or nothing, or the container was unhealthy or gone
+    # $ErrorReads times, or one read shows $FastFailures (or more) failed fast passes in a row. No completed pass, a slow
+    # answer or 'starting' is only a note. Returns @{ Rollback; Reason; Notes }.
+    param([object[]]$Samples = @(), [int]$ErrorReads = 3, [int]$FastFailures = 2)
+    $httpRun = 0; $healthRun = 0
+    foreach ($s in $Samples) {
+        $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 500) { $httpRun + 1 } else { 0 }
+        $healthRun = if ("$($s.Health)" -in @('unhealthy', '')) { $healthRun + 1 } else { 0 }
+        if ($httpRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "decisions' ideas status answered $(if ([int]$s.Http) { $s.Http } else { 'nothing' }) in $httpRun reads in a row"; Notes = @() } }
+        if ($healthRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "the decisions container was $(if ($s.Health) { $s.Health } else { 'not running' }) in $healthRun checks in a row"; Notes = @() } }
+        if ([int]$s.FastFailures -ge $FastFailures) {
+            return @{ Rollback = $true; Reason = "$($s.FastFailures) fast passes in a row failed$(if ($s.Error) { " ($("$($s.Error)" -replace '[\t\r\n]+', ' '))" })"; Notes = @() }
+        }
+    }
+    $notes = @()
+    $passes = @($Samples | Where-Object { $_.LastPass } | ForEach-Object { "$($_.LastPass)" } | Select-Object -Unique)
+    if ($Samples.Count -gt 1 -and $passes.Count -lt 2) { $notes += 'no new fast pass completed during the watch (off-session or slow: a note, not a rollback)' }
+    return @{ Rollback = $false; Reason = ''; Notes = $notes }
+}
+
+function Read-MmDecisionsSample {
+    # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>/api/orchestrator/ideas/status through the web front
+    # door and the container's health (docker inspect). Nothing is written.
+    param([Parameter(Mandatory)] [string]$BaseUrl, [Parameter(Mandatory)] [string]$Container)
+    $s = @{ Http = 0; Health = ''; FastFailures = 0; Error = ''; LastPass = '' }
+    $s.Health = "$(& docker inspect -f '{{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}{{end}}' $Container 2>$null)".Trim()
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri "$BaseUrl/api/orchestrator/ideas/status"
+        $s.Http = [int]$r.StatusCode
+        $state = $r.Content | ConvertFrom-Json
+        $s.FastFailures = [int]$state.fast_pass_failures
+        $s.Error = "$($state.error)"
+        $s.LastPass = "$($state.last_intraday_pass)"
+    } catch {
+        $resp = $_.Exception.Response
+        if ($resp) { $s.Http = [int]$resp.StatusCode }
+    }
+    return $s
+}
+
+function Invoke-MmDecisionsWatch {
+    # T-1493: sample decisions every $EverySeconds for $Seconds after a deploy that covers it; stops at the first rollback
+    # verdict. -Sample / -Wait are for the stubbed test (no HTTP, no Docker, no sleeping). Returns the verdict + Samples.
+    param([string]$BaseUrl = '', [string]$Container = '', [int]$Seconds = 300, [int]$EverySeconds = 20,
+        [int]$ErrorReads = 3, [int]$FastFailures = 2, [scriptblock]$Sample = $null, [scriptblock]$Wait = $null)
+    if (-not $Sample) { $Sample = { Read-MmDecisionsSample -BaseUrl $BaseUrl -Container $Container } }
+    if (-not $Wait) { $Wait = { param($s) Start-Sleep -Seconds $s } }
+    $reads = [Math]::Max(1, [int][Math]::Ceiling($Seconds / [Math]::Max(1, $EverySeconds)))
+    $samples = @()
+    for ($i = 0; $i -lt $reads; $i++) {
+        if ($i -gt 0) { & $Wait $EverySeconds }
+        $samples += , (& $Sample)
+        $v = Get-MmWatchVerdict -Samples $samples -ErrorReads $ErrorReads -FastFailures $FastFailures
+        if ($v.Rollback) { $v.Samples = $samples; return $v }
+    }
+    $v.Samples = $samples
+    return $v
+}
+
 function Get-MmInSessionDecision {
     # T-1487: may Run-Docker restart these services inside the change freeze? The capture and full-stack refusals (T-1130)
     # run before this; here one service needs hotfix evidence for this SHA, or a reuse rollback to a good commit, or the
@@ -112,9 +225,10 @@ function Get-MmInSessionDecision {
 function Get-MmDeployEvidence {
     # T-1488: may scripts/mm.ps1 deploy this commit? Gate log, or for one service a passed hotfix check. Returns
     # @{ Allowed; Lane; Evidence; Message }.
-    param([Parameter(Mandatory)] [string]$LocalData, [string]$FullSha = '', [string]$Service = '', [string]$Ref = '')
+    param([Parameter(Mandatory)] [string]$LocalData, [string]$FullSha = '', [string]$Service = '', [string]$Ref = '',
+        [string]$Repo = '')
     if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: '$Ref' is not a commit of this repository" } }
-    $gate = Get-MmGateEvidence -LocalData $LocalData -FullSha $FullSha
+    $gate = Get-MmGateEvidence -LocalData $LocalData -FullSha $FullSha -Repo $Repo
     if ($gate) { return @{ Allowed = $true; Lane = 'gate'; Evidence = $gate; Message = '' } }
     if ($Service) {
         $hot = Get-MmHotfixEvidence -LocalData $LocalData -FullSha $FullSha -Service $Service

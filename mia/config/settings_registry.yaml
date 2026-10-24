@@ -6690,7 +6690,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/premarket_plan.py, class: OPERATIONS, names: ["PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/premarket_plan_router.py, class: OPERATIONS, names: ["OUTCOMES_CACHE_S"],
+  - {file: mia/orchestrator/premarket_plan_router.py, class: OPERATIONS, names: ["OUTCOMES_CACHE_S", "PLAN_SERVE_STALE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/quote_tape_router.py, class: OPERATIONS, names: ["STALE_GAP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

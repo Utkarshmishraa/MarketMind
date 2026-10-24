@@ -146,9 +146,17 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     $removed.Add($wtLine)
 }
 
+# 7. T-1083: Docker's numbers after the cleanup (read-only), so the 23:30 run records the morning's starting point
+$docker = $null
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    . (Join-Path $PSScriptRoot 'DockerFootprint.ps1')
+    $docker = Get-MmDockerFootprint -Image 'marketmind/decisions:prod'
+    Write-Output $docker.line
+}
+
 $after = @{C = FreeGB 'C'; D = FreeGB 'D'}
 $record = [ordered]@{at = $ist.ToString('yyyy-MM-ddTHH:mm:ss+05:30'); dry_run = [bool]$DryRun; removed = $removed.Count;
-    free_gb_before = $before; free_gb_after = $after; items = @($removed | Select-Object -First 50)}
+    free_gb_before = $before; free_gb_after = $after; docker = $docker; items = @($removed | Select-Object -First 50)}
 $logDir = Join-Path $repo 'local-data\cleanup'
 if (-not $DryRun) {
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null

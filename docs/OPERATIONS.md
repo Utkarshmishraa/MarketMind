@@ -467,6 +467,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 - **The AI container's internet access is NOT limited to the news sites (T-1457, 23 Oct 2026).** Plain Docker networks
   filter by network, not by domain: there is no per-site allow-list without an extra egress proxy, and none is
   installed. What the setup in `deploy/docker/compose.yaml` and `compose.ai-always.yaml` enforces, and what it does not:
+  - *Measured 24 Oct (T-1500, throwaway networks only):* `internal: true` also blocks Ollama on host.docker.internal:11434 and port 4000 (local models break); a normal bridge and a bridge without masquerade both leave everything open, because Docker Desktop proxies outbound traffic itself (docs.docker.com network create / port publishing, retrieved 24 Oct 2026). The only setup that keeps local models working is an internal network plus a single-target relay to host.docker.internal:11434; on this PC ai has full internet on purpose for the news feeds (T-1258).
   - *Enforced:* no published port, so nothing outside Docker can open a connection to ai; MIA reaches it only on the
     `backend` network (`internal: true`, no internet) with its client token, and only its bearer-token service routes
     accept the Host name `ai`. The container runs as user 10001 with a read-only root file system, `cap_drop: ALL`,

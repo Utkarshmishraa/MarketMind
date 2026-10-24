@@ -17,6 +17,11 @@
                               T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED (one service: or a passed
                               hotfix check); [-NoGate '<reason>'] deploys anyway and records why. Every deploy, rollback and
                               hotfix adds a local-data\deploy-smoke\deploy-log.tsv row with its lane and evidence.
+                              T-1707: a passed gate of a commit with the same tree counts (the main merge commit of a
+                              gated develop); the deploy reuses existing commit-tagged images (also a same-tree commit's)
+                              and recreates only the services whose image or config changed ([-RestartAll]: every one);
+                              it prints "backtest fingerprint changes: yes/no". T-1493: a deploy covering decisions then
+                              watches it (ops.conf DEPLOY_WATCH_*, 5 min): errors roll back, slowness never does.
     rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
                               only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing.
                               T-1488: only to a smoke-passed commit (last-good.txt / good-history.txt)
@@ -100,16 +105,19 @@ function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     }
     return $code
 }
-function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '') {
+function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
     if ($service) { $a += @('-Service', $service) }
-    if ($Reuse) { $a += '-ReuseImages' }   # T-1416: a rollback starts the commit-tagged images, no build
+    # T-1416: a rollback starts the commit-tagged images, no build; T-1707: a deploy too, when this commit (or one with the
+    # same tree) already has them
+    if ($Reuse) { $a += '-ReuseImages' }
+    if ($RestartAll) { $a += '-RestartAll' }   # T-1707: recreate every service, not only the changed ones
     # T-1487: in the change freeze Run-Docker starts one service only with the hotfix check's PASSED evidence for this SHA
     if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
     $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
@@ -163,19 +171,56 @@ function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning)
     $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
     return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix $ProdEnv.name)
 }
-function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse, [string]$HotfixEvidence = '') {
+function WebStamp([string]$sha, [string]$service) {
+    # the build stamp the web app must show: none when web was not deployed; T-1707: a web image reused from a commit with
+    # the same tree shows THAT commit (the stamp is baked in at build time), and only then
+    if ($service -and $service -ne 'web') { return 'none' }
+    $built = Get-MmImageBuildSha "marketmind/web:$(Get-MmSha8 $sha)"
+    $full = Resolve-MmFullSha -Repo $repo -Ref $sha
+    if ($built -and $full -and -not (Test-MmShaPrefix $built $full)) {
+        $tree = Resolve-MmTree -Repo $repo -Ref $full
+        if ($tree -and (Resolve-MmTree -Repo $repo -Ref $built) -eq $tree) { Say "web runs the same-tree build of $built (T-1707): the smoke checks that stamp"; return $built }
+    }
+    return $sha
+}
+function WatchDecisions([string]$service) {
+    # T-1493: after a deploy that covers decisions, watch it (deploy\ops.conf DEPLOY_WATCH_*; defaults 300 s, every 20 s,
+    # 3 error reads in a row, 2 failed fast passes in a row). Errors roll back; slowness never does. $null = not watched.
+    if ($service -and $service -ne 'decisions') { return $null }
+    . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')   # Read-MmOpsConf
+    $conf = Read-MmOpsConf -Path (Join-Path $repo 'deploy\ops.conf')
+    $num = { param($k, $d) $v = "$($conf[$k])".Trim(); if ($v -match '^\d+$') { [int]$v } else { $d } }
+    $seconds = & $num 'DEPLOY_WATCH_SECONDS' 300
+    if ($seconds -le 0) { Say 'decisions watch off (DEPLOY_WATCH_SECONDS=0)'; return $null }
+    Say "watching decisions for $seconds s (errors roll back, slowness does not)"
+    $v = Invoke-MmDecisionsWatch -BaseUrl $ProdEnv.url -Container "$($ProdEnv.name)-decisions" -Seconds $seconds `
+        -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2)
+    foreach ($n in @($v.Notes)) { if ($n) { Say "decisions watch note: $n" } }
+    return $v
+}
+function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
-    Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence
+    Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence -RestartAll:$RestartAll
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($ProdEnv.name)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
-    $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
+    $stamp = WebStamp $sha $service
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
     $deployExit = $script:RunDockerExit
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
         $code = Smoke $sha $stamp $pages
+        $watch = if ($code -eq 0) { WatchDecisions $service } else { $null }
+        if ($watch -and $watch.Rollback) {
+            # T-1493: the smoke passed but decisions errored after it: not a good commit, and the rollback below runs
+            Say "decisions watch FAILED on ${sha}: $($watch.Reason)"
+            $full = Resolve-MmFullSha -Repo $repo -Ref $sha
+            if ($full) { Remove-MmGoodSha -LocalData $localData -FullSha $full }
+            Record $sha $service "WATCH FAILED after a passed smoke (Run-Docker exit $deployExit): $($watch.Reason)" (LatestSmoke)
+            $code = -1
+        }
         if ($code -eq 0) {
-            Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"
+            $watched = if ($watch) { ", decisions watch passed ($($watch.Samples.Count) reads)" } else { '' }   # T-1493
+            Record $sha $service "DEPLOYED, smoke passed$watched (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED$watched"
             # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
             # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
             # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
@@ -185,7 +230,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 2 -KeepImageHours 0 | Out-Host
             return 0
         }
-        Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
+        if ($code -ne -1) { Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke) }
     }
     if ($prev -and $prev -ne $sha) {
         Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse
@@ -210,13 +255,15 @@ switch ($Command) {
         # '<reason>' (owner's off-market rule: targeted tests only) deploys anyway and the record keeps the reason.
         # Root cause: fee655e6, 8baf7fe5, 70e010b4, 10936704 and 942b5d5f reached live on 23 Oct with no gate log.
         $opt = TakeOption $Rest '-NoGate'
-        $pos = $opt.Rest
-        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>']"; exit 2 }
+        $restartAll = @($opt.Rest) -contains '-RestartAll'   # T-1707: recreate every service (default: only changed ones)
+        $pos = @($opt.Rest | Where-Object { $_ -ne '-RestartAll' })
+        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>'] [-RestartAll]"; exit 2 }
         $svc = $pos | Select-Object -Skip 1 -First 1
         if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
         if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
-        $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Service $svc -Ref $pos[0]
+        # T-1707: a gate log of a commit with the same tree counts (the main merge commit of a gated develop)
+        $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Service $svc -Ref $pos[0] -Repo $repo
         if (-not $ev.Allowed -and $full -and $opt.Found) {
             $ev = @{ Allowed = $true; Lane = 'no-gate'; Evidence = "reason: $($opt.Value -replace '[\t\r\n]+', ' ')"; Message = '' }
             Say "WARNING: $($full.Substring(0, 8)) has no passed gate; deploying on -NoGate ($($opt.Value)), recorded in deploy-log.tsv"
@@ -225,7 +272,9 @@ switch ($Command) {
         EvidenceOnly $ev
         if (MarketHours) { Say "refused: full deploys wait until $($Freeze.End) IST on trading days; use: hotfix <sha> <service>"; exit 2 }
         $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
-        exit (DeployWithSmoke $pos[0] $svc)
+        # T-1707: the gated images when they exist (this commit's, or a same-tree commit's such as develop's for the main
+        # merge commit); a missing image builds as before
+        exit (DeployWithSmoke $pos[0] $svc -Reuse -RestartAll:$restartAll)
     }
     'rollback' {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
