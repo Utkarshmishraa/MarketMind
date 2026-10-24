@@ -13,7 +13,8 @@ import {
 import { ageText } from '../lib/ist-format.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
-import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
+import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
+import { LAYOUT } from '../lib/ui-layout.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import { DashboardPrint } from './dashboard-print.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawer.jsx';
@@ -386,6 +387,33 @@ describe('one canonical dashboard', () => {
   it('does not offer a link to the retired layout', () => {
     const {html} = page(ist(D, '11:00:00'));
     expect(html).not.toContain('?dash=v1');
+  });
+});
+
+// T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): on a 3- or 4-column grid the
+// heatmap is the second card (the first-fit packing then puts it at the top of the middle columns), at least two
+// columns wide and three rows tall, every other card one column wide, To approve (act-now) first. Narrower grids keep
+// the old reading order (heatmap last). The browser layout is t1765-dashboard-heatmap-centre.spec.ts.
+describe('T-1765 heatmap in the middle of the card grid', () => {
+  it('is the second card, wide and tall, beside one-column cards, on three and four columns', () => {
+    const view = buildView(inputs(ist(D, '11:00:00')));
+    expect(view.desk.top.length, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
+    for (const cols of [3, 4]) {
+      const cards = dashboardCards({view, ui, set, universe, cols});
+      expect(cards.map(c => c.id).indexOf('heat'), `cols ${cols}`).toBe(1);
+      expect(cards[1].w).toBeGreaterThanOrEqual(2);
+      expect(cards[1].h).toBeGreaterThanOrEqual(3);
+      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'side cards are one column').toBe(true);
+      expect(cards[0].id, 'the act-now card leads').toBe('approve');
+    }
+  });
+  it('keeps the heatmap last on a grid it cannot be centred in (two columns, or before the grid has measured)', () => {
+    const view = buildView(inputs(ist(D, '11:00:00')));
+    for (const cols of [2, null]) {
+      const ids = dashboardCards({view, ui, set, universe, cols}).map(c => c.id);
+      expect(ids.indexOf('heat'), `cols ${cols}`).toBeGreaterThan(1);
+    }
+    expect(LAYOUT.dashboardHeat.byCols['2']).toBeUndefined();
   });
 });
 

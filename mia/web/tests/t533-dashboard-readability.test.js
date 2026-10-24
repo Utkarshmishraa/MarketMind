@@ -16,7 +16,9 @@ describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
   });
 
   it('the heatmap is a wide card of the template grid: its body scrolls inside, never a 28vh box (T-1402)', () => {
-    expect(read('../components/dashboard/Dashboard.jsx')).toMatch(/id: 'heat'.*w: 2, h: 2/);
+    // T-1765: its size comes from layout.json dashboardHeat (two columns wide on every grid it is drawn in)
+    const heat = JSON.parse(read('../../config/ui/layout.json')).dashboardHeat;
+    for (const at of [heat.default, heat.byCols['3'], heat.byCols['4']]) expect(at.w).toBe(2);
     expect(dashboard).not.toMatch(/\.heatScroll\s*\{[^}]*height:\s*28vh/);
   });
 
