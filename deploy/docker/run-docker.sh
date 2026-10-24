@@ -52,7 +52,7 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # T-1025: the one path list (deploy/docker/context-paths.txt) read from the commit being built; a commit from
         # before that file falls back to the list it would have used
         spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
-            || printf '%s\n' mia aiad/src aiad/pyproject.toml 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
+            || printf '%s\n' mia aiad/src aiad/pyproject.toml aiad/requirements 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
                 're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$' \
                 're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')"
         paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"

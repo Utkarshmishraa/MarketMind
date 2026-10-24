@@ -159,7 +159,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         $spec = @()
         try { $spec = @(& git -C $repoRoot show "${sha}:deploy/docker/context-paths.txt" 2>$null); if ($LASTEXITCODE -ne 0) { $spec = @() } } catch { $spec = @() }
         if (-not $spec) {
-            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
+            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/requirements', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
                 're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$',
                 're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')
         }
