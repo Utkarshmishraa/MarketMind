@@ -48,6 +48,27 @@ describe('T-1697 the shell loads only what every page needs', () => {
       'hooks/useOpsBoard.ts']) expect(closure, heavy).not.toContain(heavy);
   });
 
+  // T-1724: the alert code the shell downloads after the first paint (alerts-fx.js through LiveAlerts) and the test-mode
+  // hook of Trades / Options reached the whole Desk formatting file (desk-format.js, ~45 KB) for price, hhmm and testGate;
+  // they read the small fmt-core.js now. Old code: both closures held desk-format.js.
+  it('the alert code and the test-mode hook do not pull the Desk formatting file', () => {
+    for (const entry of ['components/alerts-global/LiveAlerts.jsx', 'hooks/useTestMode.js']) {
+      const closure = staticClosure(entry);
+      expect(closure, entry).toContain('../orchestrator/dashboard/fmt-core.js');
+      expect(closure, entry).not.toContain('../orchestrator/dashboard/desk-format.js');
+    }
+    expect(staticClosure('components/alerts-global/GlobalAlerts.jsx')).not.toContain('../orchestrator/dashboard/alerts-fx.js');
+  });
+
+  it('desk-format re-exports the fmt-core helpers (one copy, the same answers)', async () => {
+    const core = (await import('../../orchestrator/dashboard/fmt-core.js')).default;
+    const fmt = (await import('../../orchestrator/dashboard/desk-format.js')).default;
+    for (const k of ['num', 'price', 'hhmm', 'testGate', 'TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
+    expect(core.price(1234.5)).toBe('1,234.50');
+    expect(core.hhmm('2026-10-24T04:05:00Z')).toBe('09:35');
+    expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
+  });
+
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
     const {default: nextConfig} = await import('../next.config.js');
     class CssChunkingPlugin {}

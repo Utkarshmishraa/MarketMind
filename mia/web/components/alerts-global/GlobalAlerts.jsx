@@ -5,11 +5,16 @@
 // the box's empty frame in the same place and size ("checking"), so nothing moves when it fills. Nothing waits longer for
 // it: the hook's first read is timed from this mount (startedAt), as it was when the hook mounted here, and a sound needs
 // a read first. A failed download is retried every 5 s and says so in the box.
+// T-1724: the download starts once the page has settled (its load event, then an idle moment), so the page's own code and
+// first reads go first; at the latest SETTLE_MAX_MS after the mount, so the code is there before the first alert read
+// (1.5 s after the mount, useGlobalAlerts FIRST_READ_MS). The rules no longer bring the whole Desk formatting file
+// (alerts-fx.js reads the small fmt-core.js).
 import {useEffect, useRef, useState} from 'react';
 import Icon from '../ui/Icon';
 import styles from './AlertBox.module.css';
 
 export const LIVE_RETRY_MS = 5000;
+export const SETTLE_MAX_MS = 1000;
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 /** The box before its code arrives: the same frame as AlertBox in its "checking" state, with nothing to press. */
@@ -42,12 +47,18 @@ export default function GlobalAlerts(props) {
   const [live, setLive] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let on = true, timer = null;
+    let on = true, started = false, timer = null, idle = null;
     const load = () => import('./LiveAlerts').then(
       (m) => { if (on) setLive(() => m.default); },
       () => { if (!on) return; setFailed(true); timer = setTimeout(load, LIVE_RETRY_MS); });   // shown in the box, retried
-    load();
-    return () => { on = false; clearTimeout(timer); };
+    const start = () => { if (on && !started) { started = true; clearTimeout(cap); load(); } };
+    const cap = setTimeout(start, SETTLE_MAX_MS);
+    const whenIdle = () => { idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(start, {timeout: SETTLE_MAX_MS}) : setTimeout(start, 0); };
+    if (document.readyState === 'complete') whenIdle(); else window.addEventListener('load', whenIdle, {once: true});
+    return () => {
+      on = false; clearTimeout(timer); clearTimeout(cap); window.removeEventListener('load', whenIdle);
+      if (idle !== null) { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(idle); clearTimeout(idle); }
+    };
   }, []);
   const Live = live;
   return Live ? <Live {...props} startedAt={startedAt.current} /> : <PendingBox risk={props.risk} help={props.help} failed={failed} />;
