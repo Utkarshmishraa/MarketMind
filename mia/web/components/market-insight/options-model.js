@@ -5,6 +5,7 @@
 // and the distances. Plain words, honest labels: the largest OI is crowding, never support or resistance.
 import { buildupCounts, countsShort, pcrWindows, shortDate } from './model';
 import { fixed, isNum, strike as fmtStrike } from './lib/format';
+import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
 
 const WALLS_CAVEAT = 'No evidence that the largest-OI strike acts as support or resistance: OI shows where contracts are open, not who holds them.';
 const word = v => String(v || '').replace(/_/g, ' ').toLowerCase();
@@ -35,12 +36,18 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
     return { id, label, ...common, ...extra, value: missing ? null : value, loading,
       ...(missing ? { reason: reason || 'not in the OI payload' } : {}) };
   };
+  const lastSession = oi?.source === LAST_SESSION_SOURCE;
   const st = oi?.straddle || {};
   const pr = oi?.pressure || {};
   return [
     kpi('atm', 'At the money', isNum(oi?.atm_strike) ? fmtStrike(oi.atm_strike) : null, {
-      unit: 'strike', change: expiryDay ? 'expiry day' : oi?.expiry ? `exp ${shortDate(oi.expiry)}` : '', state: expiryDay ? 'act' : 'info',
-      help: 'The strike nearest the index price. The index price itself is in the Market panel on the right.', source: src('atm_strike · expiry') }),
+      // T-1086: off-market with no live Kite read the service answers from the last recorded session: say so on the
+      // tile (it fits the change line) and which session in the drawer
+      unit: 'strike', change: lastSession ? 'last session' : expiryDay ? 'expiry day' : oi?.expiry ? `exp ${shortDate(oi.expiry)}` : '',
+      state: expiryDay && !lastSession ? 'act' : 'info',
+      help: `The strike nearest the index price. The index price itself is in the Market panel on the right.${lastSession
+        ? ` Market closed and no live Kite read: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}, from its last recorded option chain.` : ''}`,
+      source: src('atm_strike · expiry') }),
     kpi('puts', 'Most puts at', isNum(w.support_strike) ? fmtStrike(w.support_strike) : null, {
       change: word(w.support_strength), state: 'info',
       help: `The strike with the largest put open interest: option sellers and buyers crowding, not a floor. ${w.caveat || WALLS_CAVEAT}`,

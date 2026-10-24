@@ -176,7 +176,15 @@ describe('pre-open honesty (must-fix 1)', () => {
       last: 22811.35, change: 0, percent_change: 0,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34},
     })});
-    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · 2026-10-07'});
+    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · Wed 7 Oct'});
+    // T-1086 (live Sat 24 Oct): a Saturday row the market-data service built from Friday (no live Kite read) is labelled
+    // with its session day too; the old page labelled only pre-open rows
+    const saturday = buildView(inputs(ist('2026-10-24', '12:00:00'), {insight: insightAt('2026-10-23T15:30:00+05:30', {
+      source: 'KITE_LAST_SESSION', last: 22600, change: -135.4, percent_change: -0.6, previous_close: 22735.4,
+      last_session: {date: '2026-10-23', close: 22600, previous_close: 22735.4, change: -135.4, change_pct: -0.6},
+    })}));
+    expect(saturday.indexRows[0]).toMatchObject({last: 22600, change: -135.4, move_label: 'last session · Fri 23 Oct'});
+    expect(saturday.indexRows[1].move_label).toBeUndefined();   // a row without the label stays as sent
     // T-1399 / T-1402: the price and its move are shown once, in the Market & status panel (tests/shell.test.jsx)
     expect(html).not.toContain('−77.60');
   });
