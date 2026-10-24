@@ -42,9 +42,8 @@ def test_current_operator_docs_describe_only_the_kite_insight_service():
         "docs/PROJECT_CONTEXT.md",
         "docs/OWNER-GUIDE.md",
         "mia/CLAUDE.md",
-        "mia/SKILL.md",
         "mia/SERVICE_RESPONSIBILITIES.md",
-        "mia/.claude/agents/mia-architecture.md",
+        "mia/AGENTS.md",
     )
     for path in paths:
         source = read(path)

@@ -1,27 +1,7 @@
-# Claude Code and Codex collaboration
+# Task board
 
-## Current branch policy — owner decision, 12 Oct 2026
-
-Only two shared Git branches are maintained: `main` and `develop`. A working tree
-is the local files in a checkout; it is not a third branch. Codex and Claude work
-sequentially in the same clean checkout of `develop`, coordinate before touching
-the same files, and commit each verified unit directly to `develop` with explicit
-paths. Do not create per-agent, per-ticket, release, backup, or testing branches.
-
-`develop` is the integration and local verification branch. Once its accumulated
-changes pass the complete release checks, open one pull request with `develop` as
-the head and `main` as the base. Use a merge commit so `develop` can fast-forward
-to `main` after the owner merges. The owner reviews and merges; MarketMind Update
-fetches and deploys only `origin/main`. After merge, remove only temporary remote
-branches whose PR is merged and whose commits are confirmed reachable from
-`main` or `develop`; keep `main` and `develop`.
-
-The worktree coordinator (`scripts/collaboration.py`: `init`, `claim`, `start`, `integrate`, `freeze`, `publish`,
-`import-board`, `export`) is retired: it created per-task and release branches, and its task store was never used.
-Its design is in this file's git history (before T-908). Existing worktrees and refs are preserved until each one's
-commits and uncommitted files have been audited and either integrated or explicitly parked.
-
-## How to change the board (T-908, owner 17 Oct 2026: "db should be the single source of truth")
+How to change the board (T-908, owner 17 Oct 2026: "db should be the single source of truth"). Who does what,
+branches and the workflow are in the root `CLAUDE.md`.
 
 The work record is one task database. `docs/BOARD.md` is a generated, read-only view of it; never edit it by hand.
 

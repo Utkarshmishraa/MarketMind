@@ -395,7 +395,7 @@ Order: A and B fix the false block and unify pricing (safe, behaviour-honest); C
 | G1 | `forecast.py` (only if option B, `NIFTY_TREND`) | move the trend setup into `orchestrator/ideas/` as a family: ATR-scaled trigger/chase, named levels, `ENTRY_TRIGGERED` on a closed bar, plan from B3, shadow-only flag | temporal invariance (T-361 property over 18 sessions); no event on a forming bar; chase beyond `max_chase_atr` → no entry |
 | H1 | D-007 removal | ALERT hand-off chain (engine ALERT branch, `handoff.tracked_setup`, `api.deliver_handoffs`, release ALERT gate, evidence-image entry plan) after a call-graph test | call-graph test proves no caller; release gate suite green |
 
-Commands (from `docs/AGENT_GUIDE.md`): orchestrator pytest for A-E and G; `replay_lab` tests for E1; the release gate
+Commands (from `docs/COMMANDS.md`): orchestrator pytest for A-E and G; `replay_lab` tests for E1; the release gate
 before push. The change freeze applies (no changes 08:30-15:45 IST on trading days).
 
 ---

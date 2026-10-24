@@ -31,6 +31,5 @@ Orchestrator decisions/risk, tracking and UI; it calls AIAD for anything model-d
 5. **Clean-up** — delete MIA AI services, Ollama settings and AI tests; AIAD rule "no Server dependency"
    holds because AIAD only consumes MIA's public HTTP API.
 
-Constraints: AIAD governance applies to every AIAD change (ticket in `docs/governance/CHANGE_RECORD.json`,
-`claude/`/`codex/` branch, `check_workflow.py`, independent review, human merge). Not before Monday's live
+Constraints: every AIAD change follows the root `CLAUDE.md` workflow and the product constraints in `aiad/AGENTS.md`. Not before Monday's live
 session: phases start after the test committee's GO and the live-day evidence review.

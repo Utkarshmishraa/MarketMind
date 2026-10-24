@@ -80,7 +80,7 @@ Observed read-only on 3 October 2026:
 
 Gate G1, before enabling any real credential: the isolation test (section 7 first row) passes on the target machine; adversarial tests above pass; `SecretBroker` handle cannot be serialized or logged; a reviewer other than the implementer signs off.
 Gate G2, before any paid execution: approval integrity tests, budget reservation tests, provider-specific timeout/cancel tests, redacted-manifest verification, and a dry run against a stub provider.
-Both gates are recorded in `docs/governance/GATES.json` by the project owner; this document does not change them.
+Both stay blocked (`aiad/AGENTS.md`) until the owner decides otherwise; this document does not change them.
 
 ## 10. Ticket impact
 

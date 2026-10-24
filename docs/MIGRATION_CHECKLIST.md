@@ -9,7 +9,7 @@
 | What works, what is open, doc-vs-code discrepancies | `docs/CURRENT_STATE.md` |
 | Decisions, rejected approaches, assumptions to revalidate | `docs/DECISIONS.md` |
 | Open work, deferred items | `docs/CURRENT_STATE.md` (§4, §7) and the task database (`python scripts/tasks.py list`) |
-| Agent roles, verification, commands, release flow | `docs/AGENT_GUIDE.md` |
+| Agent roles, verification, release flow | `CLAUDE.md` (commands: `docs/COMMANDS.md`) |
 | Tickets and requirements (R-xxx, T-xxx) | `docs/BOARD.md` |
 | Operator guide, ports, data paths | `docs/OPERATIONS.md`, `README.md` |
 | Process, freeze, go/no-go | `docs/PROCESS.md` |
@@ -41,7 +41,7 @@ Facts moved from Claude's local auto-memory into these docs:
 
 ## 3. Configuration to set up on the new machine
 - **Clone:** `git clone https://github.com/Utkarshmishraa/MarketMind.git`, then
-  `git checkout product-review-2026-10`, then `git config core.hooksPath .githooks`.
+  `git checkout develop`, then `git config core.hooksPath .githooks`.
 - **Git identity:** `git config user.name` and `user.email` (the user's own).
 - **Install the runtime:** Docker Desktop (WSL2 backend), then follow `docs/DOCKER-LOCAL.md` and the deploy commands in
   `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`). WSL Ubuntu-22.04 is only needed for the release gate
