@@ -19,6 +19,9 @@ function docker {
     if ($args[0] -eq 'version') { return 'linux/amd64' }
     if ($args[0] -eq 'compose') {   # T-1707: `compose ... config --hash a,b` -> "<svc> <hash>" with this run's build stamp
         $i = [array]::IndexOf([string[]]$args, '--hash')
+        # like compose: an unset MARKETMIND_BUILD_SHA is "required variable ... missing" on stderr (a terminating error
+        # under -ErrorAction Stop in Windows PowerShell 5.1, which is how the 24 Oct deploy of 14f9eebe stopped)
+        if (-not $env:MARKETMIND_BUILD_SHA) { Write-Error 'error while interpolating services.web.build.args.MARKETMIND_BUILD_SHA: required variable MARKETMIND_BUILD_SHA is missing a value'; $global:LASTEXITCODE = 1; return }
         foreach ($s in ("$($args[$i + 1])" -split ',')) { $h = $global:Hashes["$s@$env:MARKETMIND_BUILD_SHA"]; if ($h) { "$s $h" } }
         return
     }
@@ -215,6 +218,11 @@ Check 'restart plan: the deploy''s own build stamp is restored after the hash ru
 $global:Hashes = @{}
 $plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
 Check 'restart plan: a config hash compose cannot give = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'decisions')
+$global:Hashes = @{ 'decisions@aaaa1111' = 'h-decisions' }
+$global:Ctrs['marketmind-prod-decisions'].Env = @('MIA_LOG_FORMAT=text')   # 24 Oct: the ai container carries no build stamp
+$env:MARKETMIND_BUILD_SHA = 'bbbb2222'
+$plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
+Check 'restart plan: a container with no build stamp is recreated and the deploy stamp survives (deploy of 14f9eebe stopped here)' ((@($plan.Recreate) -join ',') -eq 'decisions' -and $env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
 Remove-Item Env:\MARKETMIND_BUILD_SHA
 
 # 9. T-1707: the one backtest line of the deploy summary

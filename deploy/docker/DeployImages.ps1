@@ -93,11 +93,17 @@ function Get-MmRestartPlan {
         foreach ($line in @(& docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$Prefix-$svc" 2>$null)) {
             if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=(.*)$') { $stamp = $Matches[1] }
         }
+        # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA (the ai service carries none) cannot
+        # be compared - and setting $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required
+        # variable MARKETMIND_BUILD_SHA is missing". Not comparable = recreate (never keep on doubt).
+        if (-not $stamp) { $recreate += $svc; continue }
         if (-not $byStamp.ContainsKey($stamp)) { $byStamp[$stamp] = @() }
         $byStamp[$stamp] += $svc
     }
     $saved = $env:MARKETMIND_BUILD_SHA
+    $savedPref = $ErrorActionPreference
     try {
+        $ErrorActionPreference = 'Continue'   # a compose error here means "cannot compare" (recreate), never a failed deploy
         foreach ($stamp in $byStamp.Keys) {
             $env:MARKETMIND_BUILD_SHA = $stamp
             $hash = @{}
@@ -110,7 +116,7 @@ function Get-MmRestartPlan {
                 if ($label -and $hash[$svc] -eq $label) { $keep += $svc } else { $recreate += $svc }
             }
         }
-    } finally { $env:MARKETMIND_BUILD_SHA = $saved }
+    } finally { $env:MARKETMIND_BUILD_SHA = $saved; $ErrorActionPreference = $savedPref }
     return @{ Recreate = @($Services | Where-Object { $_ -in $recreate }); Keep = @($Services | Where-Object { $_ -in $keep }) }
 }
 
