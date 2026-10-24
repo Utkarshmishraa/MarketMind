@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 const line = (rv, key) => rv.lines.find(item => item.k === key)?.v;
 

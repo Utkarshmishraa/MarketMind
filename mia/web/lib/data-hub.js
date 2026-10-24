@@ -3,7 +3,7 @@
 // a heartbeat (the oldest VISIBLE tab; with every tab hidden, the oldest tab). The leader alone fetches (through the one
 // conditional GET of desk-poll.js createReader: ETag 304s and list deltas) and broadcasts each answer; the other tabs
 // keep the broadcast answers and read from them. The leader also holds the browser's ONE Orchestrator event stream
-// (the orchestrator proxy's /api/orchestrator/events, T-1651) and relays its frames to every tab and to the framed Desk (serveFrames).
+// (the orchestrator proxy's /api/orchestrator/events, T-1651) and relays its frames to every tab.
 //
 //   hub.read(url, {maxAgeMs, timeoutMs, signal}) -> Promise<body>
 //       A poll (maxAgeMs > 0): an answer at most maxAgeMs old (fetched by any tab) is reused; otherwise the leader fetches
@@ -13,12 +13,12 @@
 //   hub.onEvent(fn(type, ev)) -> off          'change' | 'resync' | 'decision' frames ({data, lastEventId, stale keys})
 //                                             and 'stream' ({open}) changes; the stale keys are already dropped
 //   hub.dropAll()   the header's Refresh: every tab forgets its kept answers (the next read of each is a request)
-//   hub.streamOpen(), hub.isLeader(), hub.stats(), hub.close(), hub.serveFrames(window)
+//   hub.streamOpen(), hub.isLeader(), hub.stats(), hub.close()
 //
 // Hidden tabs never poll: the pollers above (React Query timers, the Desk poller) pause while their tab is hidden; an
 // event-driven re-read (a change event) is not a poll and reaches a hidden tab through the leader's stream.
 // Read-only GETs only. Nothing secret is stored: answers live in memory, never in storage.
-import deskPoll from '../../orchestrator/dashboard/desk-poll.js';
+import deskPoll from './desk-logic/desk-poll.js';
 import {backendFetch, BACKEND_WRITE_EVENT} from './api-client';
 import {orchestratorBaseUrl} from './backend-transport';
 import {MIA_REFRESH_EVENT} from './mia-refresh';
@@ -250,29 +250,6 @@ export function createDataHub(env) {
   if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibility);
   if (env.window && typeof env.window.addEventListener === 'function') env.window.addEventListener('pagehide', onLeave);
 
-  // ── the framed Desk (desk-poll.js createBridge) ───────────────────────────────────────────────────────────────
-  function serveFrames(win) {
-    const frames = new Set();
-    const tell = msg => { for (const f of [...frames]) { try { if (f.closed) frames.delete(f); else f.postMessage(msg, win.location.origin); } catch { frames.delete(f); } } };
-    const offEvents = onEvent((type, ev) => {
-      if (type === 'stream') tell({mm: 'hub-stream', open: ev.open});
-      else tell({mm: 'hub-event', type, data: ev.data, lastEventId: ev.lastEventId});
-    });
-    const onFrameMessage = ev => {
-      const d = ev && ev.data;
-      if (!d || typeof d !== 'object' || ev.origin !== win.location.origin || !ev.source || ev.source === win) return;
-      if (d.mm === 'hub-stream?') { frames.add(ev.source); ev.source.postMessage({mm: 'hub-stream', open: streamOpen}, ev.origin); return; }
-      if (d.mm !== 'hub-read') return;
-      frames.add(ev.source);
-      const reply = msg => { try { ev.source.postMessage({mm: 'hub-answer', rid: d.rid, ...msg}, ev.origin); } catch { /* the frame went away */ } };
-      read(String(d.url), {maxAgeMs: Number(d.maxAgeMs) || 0}).then(data => reply({ok: true, data}),
-        e => reply({ok: false, message: e.message, status: e.status || 0, detail: e.detail || ''}));
-    };
-    win.addEventListener('message', onFrameMessage);
-    win.__MM_DATA_HUB__ = {v: 1};
-    return () => { offEvents(); win.removeEventListener('message', onFrameMessage); delete win.__MM_DATA_HUB__; };
-  }
-
   /** The header's Refresh: every tab of the browser forgets its kept answers, so the next read of each is fresh. */
   function dropAll() { cache.clear(); post({t: 'drop', from: id}); }
   function onData(fn) { dataFns.add(fn); return () => dataFns.delete(fn); }
@@ -291,7 +268,7 @@ export function createDataHub(env) {
     return {...st, id, leader: leaderId, isLeader: isLeader(), peers: peers.size, cached: cache.size, streamOpen,
       stream: stream ? stream.stats() : null};
   }
-  return {read, onData, onEvent, dropAll, streamOpen: () => streamOpen, isLeader, stats, close, serveFrames, id};
+  return {read, onData, onEvent, dropAll, streamOpen: () => streamOpen, isLeader, stats, close, id};
 }
 
 /**
@@ -317,7 +294,6 @@ export function getDataHub() {
       EventSource: window.EventSource, document, window, origin: window.location.origin, now: hubClock(window),
       setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
       setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window)});
-    browserHub.serveFrames(window);
     // the header's Refresh (lib/mia-refresh.js) reads fresh: registered first, so the kept answers are gone before any
     // page's own refresh listener re-reads
     window.addEventListener(MIA_REFRESH_EVENT, () => browserHub && browserHub.dropAll());

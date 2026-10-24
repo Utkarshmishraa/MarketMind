@@ -16,7 +16,7 @@
   "mia/config/backtest.yaml",
   "mia/web/lib/front-door-routes.json",
   "docs/architecture/owners.yaml",
-  "mia/orchestrator/dashboard/desk-poll.js"
+  "mia/web/lib/desk-logic/desk-poll.js"
  ],
  "internal_networks": [
   "backend"

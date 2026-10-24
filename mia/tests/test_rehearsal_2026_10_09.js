@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const F = require(path.join(__dirname, '../orchestrator/dashboard/desk-format.js'));
+const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
 
 // The desk computed (ltp - avg_price) / (avg_price - rule stop) = −0.43 while the Tracker's risk_now said −0.15 (from
 // its anchor entry and the stop recorded at entry). One source: the Tracker's r_multiple_now via /monitor.
@@ -31,7 +31,7 @@ test('open P&L UNKNOWN: the price ladder carries no rupee figure either (one bas
 
 // TEST view: "Nothing to approve" while the 4.5 MB replay queue loaded; 0 rows on a day without a replay run (FT-07
 // kept only today's rows). Now: "Loading test data…", and the latest replay day with its date when today has none.
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 const REPLAY = (id, at, type = 'NEW_IDEA') => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', title: id, event_at: at, received_at: at,
   message: 'SIMULATED replay', payload: {symbol: 'SIMX', event_type: type, idea_id: `i-${id}`}, risk_gate: {verdict: 'N/A', checks: []}});
 

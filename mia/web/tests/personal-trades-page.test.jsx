@@ -25,7 +25,7 @@ import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
 import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
 import { dashboardKpis } from '../components/dashboard/template.js';
-import DESK_FMT from '../../orchestrator/dashboard/desk-format.js';
+import DESK_FMT from '../lib/desk-logic/desk-format.js';
 import { readDataset } from '../hooks/query-core';
 
 // T-391 Personal trades. Config is the Orchestrator's config/context answer over MIA's REAL files (market_calendar.json,

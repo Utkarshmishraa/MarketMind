@@ -7,31 +7,25 @@
 // T-1445: no ticking age. The bias says "STALE · N min" only when the service marks it stale.
 import styles from './NiftyPlanCard.module.css';
 import {Bias, Level} from './MorningBrief';
-import {ageOf, durationText} from '@/lib/ui-core/age.js';
+import {biasStale, historyStatus, planLevel as levelText, planStatus} from '@/lib/ui-core/nifty-plan.js';
 import {useAgeNow} from '@/components/ui';
 
 const SOURCE = 'NIFTY plan (Orchestrator inbox)';
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const levelText = v => (num(v) === null ? null : v.toLocaleString('en-IN', {maximumFractionDigits: 2}));
 
 /** Pure: the card's words from GET /premarket-plan `session_plan` and the page clock (fixed in tests). */
 export function niftyPlanView(sessionPlan, now) {
   const sp = sessionPlan || null;
   const bias = sp?.bias || null;
-  const age = bias?.stale && bias?.as_of ? ageOf({asOf: bias.as_of, now, staleAfterS: 1}) : null;
-  const biasStale = bias?.stale ? (age && age.state === 'stale' ? `STALE · ${durationText(age.seconds)}` : 'STALE') : '';
   const t = sp?.today || null;
   const setAt = t?.set_at_ist ? `set ${t.set_at_ist} IST` : '';
-  const status = !t ? '' : t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'Not available'}`
-    : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open')
-      : t.status === 'APPROVED' ? 'approved' : t.status === 'REJECTED' ? 'rejected' : String(t.status || '').toLowerCase();
+  const status = planStatus(t);   // T-1528: the same words as the Desk's NIFTY drawer (lib/ui-core/nifty-plan.js)
   const lv = t?.levels || {};
   const stamp = t?.set_at_ist ? `${t.set_at_ist} IST` : 'Not available (set time not recorded)';
   const level = (label, value) => ({label, value, text: levelText(value), source: SOURCE, as_of: stamp, stale: false,
     reason: `${label} not in today's plan`});
   return {
     available: Boolean(t), reason: sp ? (sp.reason || '') : 'the premarket plan has no session plan',
-    bias, biasStale, setAt, status, closed: t?.status === 'LAPSED',
+    bias, biasStale: biasStale(bias, now), setAt, status, closed: t?.status === 'LAPSED',
     text: t?.text || '',
     above: t ? level('bullish above', lv.bullish_above) : null,
     below: t ? level('bearish below', lv.bearish_below) : null,
@@ -40,7 +34,7 @@ export function niftyPlanView(sessionPlan, now) {
     contracts: ['CE', 'PE'].map(side => ({side, label: t?.contracts?.[side]?.label || '', lot: t?.contracts?.[side]?.lot_size ?? null,
       reason: t?.contract_reasons?.[side] || ''})).filter(c => c.label || c.reason),
     history: (sp?.history || []).map(h => ({session: h.session, setAt: h.set_at_ist ? `set ${h.set_at_ist}` : '',
-      status: h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim() : String(h.status || '').toLowerCase(),
+      status: historyStatus(h),
       above: levelText(h.levels?.bullish_above), below: levelText(h.levels?.bearish_below)})),
   };
 }

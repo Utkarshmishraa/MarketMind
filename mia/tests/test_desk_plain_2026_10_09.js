@@ -6,8 +6,8 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const F = require(path.join(__dirname, '../orchestrator/dashboard/desk-format.js'));
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
+const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 const REC = {
   id: '6403088057399cfd', tradingsymbol: 'NIFTY26O1322550PE', exchange: 'NFO', name: 'NIFTY 13th w OCT 22550 PE', display_name: 'NIFTY 13th w OCT 22550 PE',

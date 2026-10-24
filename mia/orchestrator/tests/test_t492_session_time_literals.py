@@ -20,7 +20,8 @@ LITERAL = re.compile(r"""["'](?:0?9:(?:00|08|15|30)|15:(?:15|20|25|30|35|40))["'
                      r"""time\(\s*(?:9|15)\s*,\s*(?:0|8|15|20|25|30|35|40)\s*\)""")
 
 ALLOWED = {   # path relative to mia/ -> (count, reason)
-    "orchestrator/ideas/service.py": (6, "ANCHOR: history fetch range starts (daily, 21-day, 7-day) and the staged pass's bar anchor; RULE: the NIFTY 09:30 opening-range plan (2)"),
+    "orchestrator/ideas/service.py": (4, "ANCHOR: history fetch range starts (daily, 21-day, 7-day) and the staged pass's bar anchor"),
+    "orchestrator/ideas/index_plan.py": (1, "RULE: the NIFTY 09:30 opening-range plan, defined once (T-1528: was 2 literals in service.py)"),
     "orchestrator/ideas/levels.py": (1, "ANCHOR: daily history fetch start"),
     "orchestrator/ideas/staged.py": (2, "RULE: opening-range bar >= 09:20; docstring names the removed literal"),
     "orchestrator/session.py": (1, "FALLBACK: expiry-day caution window start when the schedule has no open time (more caution)"),

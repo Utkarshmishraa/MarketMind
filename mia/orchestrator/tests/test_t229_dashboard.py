@@ -1,12 +1,12 @@
 """T-229 batch 2 (R-074), T-1645: static checks of the Desk's scripts (no browser needed). The old framed Desk page and
-its scripts are deleted (owner 24 Oct 2026); what is left are the shared Desk modules (mia/orchestrator/dashboard, pure
+its scripts are deleted (owner 24 Oct 2026); what is left are the shared Desk modules (T-1745: mia/web/lib/desk-logic, pure
 logic the React Desk imports) and the React Desk itself (mia/web/components/desk).
 
 Decision support only: no file names an order call, and every file keeps LF endings.
 """
 from pathlib import Path
 
-DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
+DASHBOARD = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 REACT_DESK = Path(__file__).resolve().parents[2] / "web" / "components" / "desk"
 FILES = sorted(DASHBOARD.glob("*.js")) + sorted(REACT_DESK.glob("*.js*"))
 
@@ -21,8 +21,10 @@ def test_no_order_calls_and_lf_endings():
             assert word not in text, (path.name, word)
 
 
-def test_only_the_shared_modules_are_left_in_the_dashboard_folder():
-    """T-1645: the old Desk page (index.html, desk-v2.js, its CSS and panel scripts) stays deleted."""
+def test_only_the_shared_modules_are_in_the_desk_logic_folder():
+    """T-1645: the old Desk page (index.html, desk-v2.js, its CSS and panel scripts) stays deleted; T-1745: the shared
+    modules moved into the web app and the Orchestrator's dashboard folder is gone."""
+    assert not (Path(__file__).resolve().parents[1] / "dashboard").exists()
     names = {p.name for p in DASHBOARD.iterdir()}
     assert names == {"alerts-fx.js", "context-panel.js", "desk-ai.js", "desk-format.js", "desk-model.js", "desk-poll.js",
                      "desk-quick-view.js", "desk-review.js", "desk-rows.js", "desk-tour.js", "desk-view.js", "desk-watch.js"}

@@ -1,15 +1,11 @@
 'use strict';
 // T-886: presentation only. Prices, risk and side remain the existing model/format helpers' figures.
 // T-1512: every fact row goes through the ONE card-detail formatter (mia/web/lib/ui-core/fact-format.js, shared with the
-// web): the browser reads it from MIA_FACTS (a module script in index.html loads /ui-core/fact-format.js), node tests
-// require it. Without it (an old page) a row keeps the model's compact text.
-(function(root,factory){
-  const node=typeof module!=='undefined'&&module.exports;
-  const fx=node?(()=>{const m=require('../../web/lib/ui-core/fact-format.js');return ()=>m;})():()=>(root&&root.MIA_FACTS)||null;
-  const api=factory(node?require('./desk-model.js'):root.MIA_DESK_MODEL,node?require('./desk-format.js'):root.MIA_FMT,fx);
-  if(node)module.exports=api;
-  if(root)root.MIA_DESK_VIEW=api;
-})(typeof window!=='undefined'?window:null,function(M,F,FX){
+// web).
+(function(factory){
+  const facts=require('../ui-core/fact-format.js');
+  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts);
+})(function(M,F,FX){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -248,11 +244,12 @@
     const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
     let closed=phase.id==='closed';
     let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
-    let plain=null,contract=null,appr=null,yours=null;
+    let plain=null,contract=null,appr=null,yours=null,itemLv=null;
     if(isIdea){
-      const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:M.levelsOfItem(s,idea);
+      if(kind!=='waiting')itemLv=M.levelsOfItem(s,idea);   // T-1529: read once (the act-now facts reuse it)
+      const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:itemLv;
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
-      const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);closed=closed||Boolean(premium.closed)/* Closed-market fix: pre-open too */;
+      const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now,src?.monitor?.config?.quote_stale_seconds);closed=closed||Boolean(premium.closed)/* Closed-market fix: pre-open too */;
       /* T-1288: an APPROACHING row has no premium entry or stop yet; the ticket shows the underlying trigger instead */appr=kind!=='waiting'&&M.approachPlan?M.approachPlan(s,idea):null;
     }else if(isPosition){
       /* T-1311 follow-up: SL and targets are MIA's (level_sources.mia), the same as the row; your GTT rides along as yours */
@@ -267,7 +264,7 @@
       if(!targets.length){const target=read(/^Target/);if(numeric(target))targets=[target];}
       side=s.side||'UNKNOWN';sideLabel=side;unit=s.option_type||s.contract?'premium':'price';
     }
-    const facts=M.levelFacts({entry,stop,targets,lotSize:lot,side});
+    const facts=M.levelFacts({entry,stop,targets:(targets||[]).filter(numeric),lotSize:lot,side,all:true});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
     const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
     /* T-1327: a position priced from the stream's last trade (no trade since) is not ageing by its trade time; code review
@@ -279,7 +276,7 @@
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
-      stale?`⏸ STALE · ${Math.max(1,Math.round(seconds/60))} min · alerts paused`:numeric(seconds)?'':isIdea&&premium?.display&&premium.reason?`no quote · ${premium.reason}`:'UNKNOWN · quote time missing';
+      stale?`⏸ ${F.staleAge(seconds)} · alerts paused`:numeric(seconds)?'':isIdea&&premium?.display&&premium.reason?`no quote · ${premium.reason}`:'UNKNOWN · quote time missing';
     /* T-1445 (owner 23 Oct: no timers running on cards): a fresh card shows NO age chip; the exact time is its tooltip.
        The chip shows only when the card is stale, closed or has no data, in whole minutes. */
     const ageTitle=numeric(seconds)&&!closed&&!stale?`Quote of ${F.stamp(new Date(now-seconds*1000).toISOString()).replace(/ IST$/,'')}${detected}`:'';
@@ -289,7 +286,7 @@
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
     const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
-    const act=actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv:isIdea&&kind!=='waiting'?M.levelsOfItem(s,idea):null});
+    const act=actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv:itemLv});
     /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist); a position keeps its price
        word there and shows the distance to its stop in a cell of its own */
     const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':isPosition?(r.priceWord||M.positionPriceWord(s)||'Kite quote'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
@@ -308,7 +305,7 @@
          distance has a header cell of its own */
       distCell:Boolean(act&&(isPosition||appr)),basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       /* owner 23 Oct: the Levels card is the FULL ladder (every target, not the header's T1-T3) */
-      allTargets:(targets||[]).filter(numeric).map((v,i)=>{const pts=(v-entry)*(side==='SELL'?-1:1);return {label:`T${i+1}`,value:price(v),sub:numeric(entry)&&numeric(lot)?fmtRupees(pts*lot,true)+'/lot':''}}),
+      allTargets:(targets||[]).filter(numeric).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),   // T-1529: levelFacts' money, no second copy
       yours,
       ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};
   }

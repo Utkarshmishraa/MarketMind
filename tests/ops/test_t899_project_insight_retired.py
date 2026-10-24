@@ -18,7 +18,7 @@ def test_no_launcher_installs_starts_or_probes_the_4173_copy():
 def test_the_friends_copies_are_deleted():
     """T-901 / R-107: both copies of the friend's site and the remote compare tool are deleted. T-1645: the old Desk's
     vendored chart library went with the old Desk (the web app's charts use the lightweight-charts npm package)."""
-    for gone in ("mia/Project insight", "mia/insight-reference", "mia/insight_data/compare.py", "mia/orchestrator/dashboard/vendor"):
+    for gone in ("mia/Project insight", "mia/insight-reference", "mia/insight_data/compare.py", "mia/orchestrator/dashboard"):
         assert not (ROOT / gone).exists(), gone
     api = (ROOT / "mia/orchestrator/api.py").read_text(encoding="utf-8")
     assert '"Project insight"' not in api and "lightweight-charts.js" not in api

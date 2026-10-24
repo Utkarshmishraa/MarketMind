@@ -10,7 +10,7 @@ import {DATASETS} from '../hooks/query-core';
 import {railModel} from '../components/chart/model.js';
 
 const require = createRequire(import.meta.url);
-const M = require('../../orchestrator/dashboard/desk-model.js');
+const M = require('../lib/desk-logic/desk-model.js');
 
 export const NOW = Date.parse('2026-10-08T11:41:58+05:30');
 const at = hm => new Date(Date.parse(`2026-10-08T${hm}:00+05:30`)).toISOString();

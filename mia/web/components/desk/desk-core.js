@@ -3,17 +3,17 @@
 // the formatters (desk-format.js), the quick-view contract (desk-quick-view.js), the AI-note queue (desk-ai.js), the
 // Review sections (desk-review.js), the tour (desk-tour.js), the NIFTY drawer's bias and session plan (desk-watch.js) and the case file's Market
 // context (context-panel.js). Only the React rendering lives in this folder. Every module here is a UMD file whose
-// pure part runs under a bundler (module.exports); deploy/docker/compose.yaml copies each one into the web image
-// (tests/ops/test_client_image_copies_desk_modules.py walks these imports).
-import deskModel from '../../../orchestrator/dashboard/desk-model.js';
-import deskView from '../../../orchestrator/dashboard/desk-view.js';
-import deskFormat from '../../../orchestrator/dashboard/desk-format.js';
-import deskQuickView from '../../../orchestrator/dashboard/desk-quick-view.js';
-import deskAi from '../../../orchestrator/dashboard/desk-ai.js';
-import deskReview from '../../../orchestrator/dashboard/desk-review.js';
-import deskWatch from '../../../orchestrator/dashboard/desk-watch.js';
-import contextPanel from '../../../orchestrator/dashboard/context-panel.js';
-import deskTour from '../../../orchestrator/dashboard/desk-tour.js';
+// pure part runs under a bundler (module.exports); T-1745: they live in lib/desk-logic, inside the web image
+// (tests/ops/test_t1745_web_imports_stay_in_image.py).
+import deskModel from '../../lib/desk-logic/desk-model.js';
+import deskView from '../../lib/desk-logic/desk-view.js';
+import deskFormat from '../../lib/desk-logic/desk-format.js';
+import deskQuickView from '../../lib/desk-logic/desk-quick-view.js';
+import deskAi from '../../lib/desk-logic/desk-ai.js';
+import deskReview from '../../lib/desk-logic/desk-review.js';
+import deskWatch from '../../lib/desk-logic/desk-watch.js';
+import contextPanel from '../../lib/desk-logic/context-panel.js';
+import deskTour from '../../lib/desk-logic/desk-tour.js';
 import {isLoopbackHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
 
 export const M = deskModel;

@@ -4,7 +4,7 @@
 //
 // API (window.MIA_DESK_POLL; loaded by index.html before every script that polls):
 //
-//   const stop = MIA_DESK_POLL.subscribe(url, intervalMs, onData, onError, opts?)
+//   const stop = deskPoll.subscribe(url, intervalMs, onData, onError, opts?)
 //     url         the source key and, by default, the GET target (getJson below). Subscribers to the SAME url share one
 //                 timer and one in-flight request.
 //     intervalMs  wanted period; the source runs at the SHORTEST period of its subscribers (floor 1000 ms). T-586 push
@@ -23,22 +23,20 @@
 //                     poll while push works). Default false: hidden = no request at all.
 //     returns stop(): removes this subscriber; the last one out stops the timer. Calling it twice is harmless.
 //
-//   MIA_DESK_POLL.refreshNow(url) -> Promise
+//   deskPoll.refreshNow(url) -> Promise
 //     loads the source now (also while hidden) and resets its timer. If a request is in flight, ONE follow-up load runs
 //     right after it (never two requests at once) and the promise settles after that follow-up. Unknown url: resolves.
 //
-//   MIA_DESK_POLL.getJson(url) -> Promise<body>  the ONE conditional GET of the Desk and the web app (createReader below):
+//   deskPoll.getJson(url) -> Promise<body>  the ONE conditional GET of the Desk and the web app (createReader below):
 //     T-1564 the last ETag + body per url (memory only) sent back as If-None-Match, a 304 = the last body again; T-1565 a
 //     list read whose answer named an X-Delta-Cursor is asked `since=<cursor>` and a delta answer is merged into the kept
 //     body (mergeDelta); a delta against another cursor or a merge that cannot complete is a full reload.
-//   MIA_DESK_POLL.changedUrls(changeEventData) -> the subscribed source urls a T-586 'change' event names (CHANGE_PATHS)
-//   MIA_DESK_POLL.stats() -> {url: {subscribers, requests, errors, paused, intervalMs, notModified}} (diagnostics and tests)
-//   MIA_DESK_POLL.create(env) -> a fresh poller; env = {setTimeout, clearTimeout, document, fetch, reader} (node tests).
+//   deskPoll.changedUrls(changeEventData) -> the subscribed source urls a T-586 'change' event names (CHANGE_PATHS)
+//   deskPoll.stats() -> {url: {subscribers, requests, errors, paused, intervalMs, notModified}} (diagnostics and tests)
+//   deskPoll.create(env) -> a fresh poller; env = {setTimeout, clearTimeout, document, fetch, reader} (node tests).
 //
-// T-586 follow-up (one poller per browser): inside the web app's Desk page this file runs in a frame. It then asks the
-// web shell (postMessage, createBridge) for every read: the shell's data hub (mia/web/lib/data-hub.js) answers from the
-// one leader tab of the browser, which fetches and broadcasts, and the shell's one event stream is relayed here. The
-// stand-alone Desk (no shell around it) reads and listens itself, as before.
+// T-1745: the web app's data hub (mia/web/lib/data-hub.js) runs this reader in the one leader tab of the browser; the
+// framed Desk and its postMessage bridge are gone (T-1645).
 //
 // Behaviour:
 //   - no overlapping requests per source; a timer is armed only after the previous load settled;
@@ -273,12 +271,12 @@
 
   // ── T-586: the ONE Orchestrator event stream of the page (docs/ORCHESTRATOR_EVENTS.md) ─────────────────────────────
   // An event only says WHAT changed; the data still comes from the polls above (refreshNow), so there is no second fetch
-  // engine. MIA_DESK_POLL.events:
+  // engine. deskPoll.events:
   //   on(type, fn) -> off()   listen to 'change', 'resync', 'decision' (or 'open' / 'error'); the first listener opens the
   //                           connection. fn gets the MessageEvent; a throwing listener never affects the others.
   //   state() -> 'open' | 'connecting' | 'closed';  stats() -> {connects, frames, errors, listeners, state}
   //   facade() -> an EventSource-shaped object on the shared connection (addEventListener / removeEventListener / close,
-  //               onopen / onmessage / onerror, readyState). Used by trade-alarm.js via MIA_DESK_POLL.events.facade()
+  //               onopen / onmessage / onerror, readyState). Used by trade-alarm.js via deskPoll.events.facade()
   //               so the page holds one connection, not two (R-110).
   // Behaviour: the browser's EventSource reconnects by itself (with Last-Event-ID); when it gives up (readyState CLOSED, e.g.
   // a 404 or a proxy that does not stream) this retries after 3 s, 6 s, ... up to 60 s. pagehide closes the connection,
@@ -387,69 +385,7 @@
     return {add, flush, cancel, pending: () => new Set(keys)};
   }
 
-  // ── T-586 follow-up: the frame side of the web shell's data hub (mia/web/lib/data-hub.js serveFrames) ─────────────
-  // Used only when the parent page is the web shell on this origin and has a hub (window.__MM_DATA_HUB__, set before the
-  // shell renders the Desk frame). Messages (same origin only): frame -> shell {mm: 'hub-read', v: 1, rid, url, maxAgeMs},
-  // {mm: 'hub-stream?', v: 1}; shell -> frame {mm: 'hub-answer', rid, ok, data | message, status, detail},
-  // {mm: 'hub-stream', open} and {mm: 'hub-event', type, data, lastEventId} (the shell's one event stream, relayed).
-  const ANSWER_WAIT_MS = 20000;
-  function createBridge(env) {
-    const win = env.window, parent = env.parent, origin = env.origin, T = env.setTimeout, C = env.clearTimeout;
-    let rid = 0, streamOpen = false;
-    const pending = new Map(), streams = new Set();
-    win.addEventListener('message', ev => {
-      if (ev.source !== parent || ev.origin !== origin) return;
-      const d = ev.data;
-      if (!d || typeof d !== 'object') return;
-      if (d.mm === 'hub-answer') {
-        const p = pending.get(d.rid); if (!p) return;
-        pending.delete(d.rid); C(p.timer);
-        if (d.ok) p.resolve(d.data);
-        else { const e = new Error(d.message || 'unavailable'); if (d.status) e.status = d.status; if (d.detail) e.detail = d.detail; p.reject(e); }
-        return;
-      }
-      if (d.mm === 'hub-stream') { streamOpen = Boolean(d.open); for (const s of streams) s._state(streamOpen); return; }
-      if (d.mm === 'hub-event') for (const s of streams) s._emit(String(d.type || 'message'), {data: d.data, lastEventId: d.lastEventId || ''});
-    });
-    function read(url, opts) {
-      return new Promise((resolve, reject) => {
-        const id = ++rid;
-        const timer = T(() => { pending.delete(id); reject(new Error('timed out')); }, ANSWER_WAIT_MS);
-        pending.set(id, {resolve, reject, timer});
-        parent.postMessage({mm: 'hub-read', v: 1, rid: id, url: String(url), maxAgeMs: Number(opts && opts.maxAgeMs) || 0}, origin);
-      });
-    }
-    // An EventSource-shaped view of the shell's one stream (createEvents takes it as its EventSource class)
-    function RelayedEventSource() {
-      const listeners = new Map(), s = this;
-      s.readyState = streamOpen ? 1 : 0; s.onopen = null; s.onerror = null;
-      s.addEventListener = (type, fn) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); };
-      s.removeEventListener = (type, fn) => { const l = listeners.get(type); if (l) l.delete(fn); };
-      s.close = () => { s.readyState = 2; streams.delete(s); };
-      s._emit = (type, ev) => { for (const fn of [...(listeners.get(type) || [])]) fn(ev); };
-      s._state = open => {
-        s.readyState = open ? 1 : 0;
-        if (open && typeof s.onopen === 'function') s.onopen({});
-        if (!open && typeof s.onerror === 'function') s.onerror({});
-      };
-      streams.add(s);
-      try { parent.postMessage({mm: 'hub-stream?', v: 1}, origin); } catch { /* the shell went away */ }
-    }
-    return {read, RelayedEventSource};
-  }
-
-  const api = {create, createReader, createEvents, createBridge, coalescer, mergeDelta, changedUrls, pushCovered,
+  const api = {create, createReader, createEvents, coalescer, mergeDelta, changedUrls, pushCovered,
     CHANGE_PATHS, EVENTS_PATH, PUSH_SAFETY_MS};
-  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
-  const timers = {setTimeout: root.setTimeout.bind(root), clearTimeout: root.clearTimeout.bind(root)};
-  // framed by the web shell (same origin, its data hub present): every read and the event stream are the shell's
-  let framed = false;
-  try { framed = root.parent !== root && root.parent.location.origin === root.location.origin && Boolean(root.parent.__MM_DATA_HUB__); } catch { framed = false; }
-  const bridge = framed ? createBridge({...timers, window: root, parent: root.parent, origin: root.location.origin}) : null;
-  const reader = bridge ? {getJson: bridge.read, notModified: () => 0} : createReader({fetch: (...args) => root.fetch(...args)});
-  const poller = create({...timers, document: root.document, reader});
-  const events = createEvents({...timers, EventSource: bridge ? bridge.RelayedEventSource : root.EventSource, window: root,
-    onHealth: poller.setPushHealthy});
-  // One stream per page (R-110): other desk scripts (trade-alarm.js) take a facade with MIA_DESK_POLL.events.facade().
-  root.MIA_DESK_POLL = {...poller, create, events, mergeDelta, coalescer: (run, ms) => coalescer(run, ms, timers)};
+  module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

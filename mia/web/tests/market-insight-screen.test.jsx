@@ -191,13 +191,14 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
     const at = Date.parse(F.OI.timestamp);
     const band = over => T({ now: at + 90000, ...over });
     // T-895: each card's freshness chip is a glyph + word + age; the state's own wording stays in the chip's title
-    expect(band({ staleAfter: 180 })).toMatch(/● LIVE 2 min/);
-    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 2 min/);
-    expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');
+    // T-1524: 90 s is "1 min" (whole minutes floored, the one age rule); it was rounded up to 2 min
+    expect(band({ staleAfter: 180 })).toMatch(/● LIVE 1 min/);
+    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 1 min/);
+    expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');   // labels.js still rounds (T-1524 follow-up, Insight)
     const unknown = band({ staleAfter: null });
-    expect(unknown).toMatch(/\? UNCHECKED 2 min/);
+    expect(unknown).toMatch(/\? UNCHECKED 1 min/);
     expect(view({ now: at + 90000, staleAfter: null })).toContain('stale limit not loaded');
-    expect(unknown).not.toMatch(/LIVE 2 min/);
+    expect(unknown).not.toMatch(/LIVE 1 min/);
     const bar = st => text(renderToStaticMarkup(<StaleAfterContext.Provider value={st}><DataStateBar data={F.OI} loading={false} session={F.OPEN} now={at + 90000} /></StaleAfterContext.Provider>));
     expect(bar(180)).toContain('Live');
     expect(bar(60)).toContain('Stale');

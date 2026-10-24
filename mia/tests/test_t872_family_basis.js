@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 
 const NOW = Date.parse('2026-10-16T11:30:00+05:30');
 const iso = minAgo => new Date(NOW - minAgo * 60000).toISOString();

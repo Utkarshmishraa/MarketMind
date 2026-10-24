@@ -7,7 +7,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(process.env.T647_REVIEW_JS || path.join(__dirname, '../orchestrator/dashboard/desk-review.js')));
+const R = require(path.join(process.env.T647_REVIEW_JS || path.join(__dirname, '../web/lib/desk-logic/desk-review.js')));
 
 const line = (rv, key) => (rv.lines.find(item => item.k === key) || {}).v;
 const NO_CONTRACT_PY = 'this Trade Tracker build sends no P&L contract (T-620); figure unknown';   // orchestrator/pnl_contract.py

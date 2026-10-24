@@ -97,14 +97,14 @@ test('T-1574 parity: the React Desk shows the old Desk\'s facts on every card, t
   } finally { await newCtx.close(); }
 });
 
-test('T-1574 the React Desk records decisions through the old Desk\'s endpoints: Track this trade, Reject, Acknowledge (nothing ordered)', async ({page}) => {
+test('T-1574 the React Desk records decisions through the old Desk\'s endpoints: Monitor this idea, Reject, Acknowledge (nothing ordered)', async ({page}) => {
   await openNew(page);
   await readyNew(page);
   const before = fx.posts.length;
   await selectNew(page, 'q:25100');
   const bar = page.getByTestId('case-decision');
-  await expect(bar.getByRole('button', {name: 'Track this trade'})).toBeVisible();
-  await bar.getByRole('button', {name: 'Track this trade'}).click();
+  await expect(bar.getByRole('button', {name: 'Monitor this idea'})).toBeVisible();
+  await bar.getByRole('button', {name: 'Monitor this idea'}).click();
   await expect(bar.getByTestId('action-state')).toContainText('recorded only, nothing is ordered');
   await selectNew(page, 'q:25150');
   await page.getByTestId('case-decision').getByRole('button', {name: 'Reject'}).click();

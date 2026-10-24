@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
 
 // A localStorage stand-in shared by the tabs of one origin.
@@ -93,20 +93,4 @@ test('two tabs plus the :8001 frame: exactly one sounds whichever was focused la
   assert.deepEqual(crossOrigin(30, 10, 20), ['frame A']);
   assert.deepEqual(crossOrigin(10, 30, 20), ['desk B']);
   assert.deepEqual(crossOrigin(10, 20, 30), ['desk B']);            // desks beat the focused page C; B was focused after A
-});
-
-test('wiring: every desk sound path asks soundOwner(); the frame says hello to its parent; the test button still plays', () => {
-  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  const maybe = src.slice(src.indexOf('function maybePlay('), src.indexOf('function maybePlay(') + 400);
-  assert.match(maybe, /if \(soundOwner\(\) !== true\) return false;/);
-  const chime = src.slice(src.indexOf('function ideaChime('), src.indexOf('function ideaChime(') + 900);
-  // T-459 moved the owner check into chimeSuppressionReason({owner: soundOwner()}); a non-owner still never chimes.
-  assert.match(chime, /owner = soundOwner\(\)/);
-  assert.match(chime, /chimeSuppressionReason\(\{[^}]*owner\}\)/);
-  assert.match(chime, /if \(initialReason\) \{ rememberIdeaChime\(loud, initialReason\); return false; \}/);
-  assert.match(src, /if \(owner !== true\) return 'no chime: another tab owns sound';/);
-  assert.match(src, /mm: 'desk-hello'/);
-  assert.match(src, /d\.mm !== 'sound-owner'/);
-  assert.match(src, /ev\.source !== root\.parent/);
-  assert.match(src, /DESK_POLL\.subscribe\(MONITOR_URL, MONITOR_MS,[\s\S]*whileHidden: true/);
 });

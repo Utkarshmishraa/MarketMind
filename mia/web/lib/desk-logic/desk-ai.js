@@ -1,0 +1,200 @@
+"use strict";
+// Desk AI assistant (9 Oct 2026): AIAD-written help inside the desk v2 case file. Three things, all advisory:
+//  1. Auto explain: when the user opens a case file, or a new idea / alert row appears, the desk asks AIAD once for a
+//     short "why it fired, what to check, data quality" (GET /api/orchestrator/desk/ai/explain). One request at a time,
+//     cached per row subject, held back while a CRITICAL banner / entry alarm is on screen, and paused while AIAD is
+//     unavailable ("AI assistant unavailable: <reason>", never a blank). One answer that fails the evidence check marks
+//     only that row ("AI answer withheld ..."), is not retried and does not pause the other rows (T-515).
+//  2. Ask the AI: a question about the open row (focus) and today's session (POST /api/orchestrator/desk/ai/ask).
+//  3. Debrief my day: after the close, one click (GET /api/orchestrator/desk/ai/debrief).
+// Every AI block carries the "AI" chip (desk-format.js aiChip: "AI-written — please verify."). The AI never approves,
+// sizes or executes a trade: AIAD's guard and the server's second guard withhold such text, and this file checks again.
+// No sound, no decision write, no order. The panel sits between the case head and body at a FIXED height, so text that
+// arrives later never moves the case file (layout shift 0).
+(function (factory) {
+  const api = factory();
+  module.exports = api;
+})(function () {
+  const API = '/api/orchestrator/desk/ai';
+  const RETRY_UNAVAILABLE_MS = 120000;   // after AIAD said unavailable, wait this long before the next automatic ask
+  const CRITICAL_RETRY_MS = 15000;       // a CRITICAL moment holds the queue; look again after this
+  const QUEUE_MAX = 6;
+  const PRIME_MS = 30000;               // rows that arrive in the first 30 s after load are not 'new'
+  const TIMEOUT_MS = 180000;             // exceeds the server's 150 s AIAD wait + 15 s transport timeout
+  // Same second guard as the server (desk_ai_router.py): approve / sizing / execution wording is never shown.
+  const GUARD = [
+    /\b(approv(e|es|ing)|reject (it|this|the idea))\b/i,
+    /\b(position[- ]siz\w*|siz(e|ing) (the|your|this|a) (position|trade)|how many (lots|shares|units)|(take|trade|use|add) \d+ lots?|lots? to (take|trade))\b/i,
+    /\b(place (an? |the )?order|execute (it|this|the trade))\b/i,
+  ];
+  const guardHit = text => GUARD.some(rx => rx.test(String(text || '')));
+  // T-515 (re-review E-01): AIAD answered, but THIS answer failed its evidence check (e.g. "generation unavailable: use
+  // only figures from the evidence; these are not in it: 2026"). That is not "AIAD down": with greedy decoding the same
+  // evidence fails the same way, so the row is marked once (never retried automatically, never the raw validator text)
+  // and the queue moves on to the other rows at once. Infrastructure wording after the same prefix (no provider answered,
+  // no model fits, unreachable, timeout) stays "unavailable" with the 2-minute pause.
+  const WITHHELD_VALIDATION = 'AI answer withheld (it did not pass the evidence check); the facts above are computed, not AI.';
+  const INFRA = /no configured provider|provider .*not enabled|LOCAL_ONLY|no (local )?model|not fit|vram|memory|gpu|unreachable|not reachable|timeout|timed out|still working|offline|connection|ollama|discover|busy|not configured|HTTP \d/i;
+  function answerFailedCheck(body) {
+    if (body.validation && typeof body.validation === 'object' && body.validation.passed === false) return true;
+    const texts = [body.reason, body.detail, ...(Array.isArray(body.warnings) ? body.warnings : [])]
+      .filter(t => typeof t === 'string' && t.trim());
+    return texts.some(t => /^\s*generation unavailable:/i.test(t)) && !texts.some(t => INFRA.test(t));
+  }
+
+  // The AI subject of a desk row: an MIA idea (by id) or an Orchestrator decision; null = nothing to explain.
+  function subjectOf(row) {
+    if (!row || typeof row !== 'object') return null;
+    const mode = row.test ? 'replay' : 'live';
+    const src = row.src || {};
+    const ideaId = row.ideaId || src.payload?.idea_id || src.idea_id || null;
+    if (ideaId) return {key: `idea:${mode}:${ideaId}`, idea_id: String(ideaId), mode};
+    const decisionId = src.payload?.decision_id || src.decision_id || null;
+    if (decisionId) return {key: `decision:${decisionId}`, decision_id: String(decisionId), mode};
+    return null;
+  }
+  // Rows whose arrival is worth an automatic explanation: new ideas to decide and index alerts.
+  const isAlertRow = row => Boolean(row) && (row.kind === 'idea' || row.kind === 'watch' || row.kind === 'approaching');
+
+  function istMinutes(now) {
+    const d = new Date(now + 330 * 60000);
+    return d.getUTCHours() * 60 + d.getUTCMinutes();
+  }
+  const afterClose = now => istMinutes(now) >= 15 * 60 + 30;
+  // 9 Oct 2026 (user, INOXWIND pick): watch-only rows (picks, observed signals, paper ideas, plan, index watch) have no MIA
+  // idea or decision for the explain route. The panel stays open on them and explains the row from its OWN figures
+  // (desk-format.js plainWatchRow: computed, never labelled AI), and a question typed below carries the row's figures.
+  const WATCH_KINDS = ['pick', 'observed', 'approaching', 'plan', 'watch'];
+  const KIND_NOUN = {pick: 'pick', observed: 'observed signal', approaching: 'paper idea', plan: 'plan', watch: 'index watch'};
+  function rowExplain(row, fmt) {
+    if (!row || !WATCH_KINDS.includes(row.kind) || !fmt || typeof fmt.plainWatchRow !== 'function') return null;
+    let p = null;
+    try { p = fmt.plainWatchRow(row); } catch { p = null; }
+    const why = (Array.isArray(row.src?.why) ? row.src.why : []).filter(w => typeof w === 'string' && w.trim()).slice(0, 3);
+    const noun = KIND_NOUN[row.kind] || 'row';
+    return {text: p ? p.sentence : '', why, noun, note: `AI explains ideas and decisions; ask about this ${noun} below.`,
+      focus: `${String(row.name || row.symbol || noun).slice(0, 60)} (${noun}): ${p ? p.sentence : ''}`.slice(0, 260)};
+  }
+
+  /**
+   * The queue / cache / availability core, without the DOM. env: fetchJson(url, init) -> Promise<body>, now(),
+   * isCritical(), setTimer(fn, ms), onChange().
+   */
+  function createCore(env) {
+    const now = env.now || (() => Date.now());
+    const results = new Map();   // subject key -> {status: 'queued'|'loading'|'ok'|'unavailable'|'withheld', text, reason, provider, at}; 'withheld' is final for the subject (T-515)
+    const queue = [];            // subjects, highest priority first
+    const seenRows = new Set();
+    let primedAt = null, busy = false, timer = null;
+    const state = {unavailableUntil: 0, unavailableReason: null, requests: 0};
+    const changed = () => { try { env.onChange && env.onChange(); } catch { /* render only */ } };
+    const schedule = ms => { if (timer) return; timer = env.setTimer(() => { timer = null; pump(); }, ms); };
+
+    function normalise(body) {
+      if (!body || typeof body !== 'object') return {status: 'unavailable', reason: 'empty response'};
+      if (!body.available && answerFailedCheck(body)) return {status: 'withheld', validation: true, reason: WITHHELD_VALIDATION};
+      if (body.available && typeof body.text === 'string' && body.text.trim()) {
+        if (guardHit(body.text)) return {status: 'withheld', reason: 'AI text withheld: it mentioned approving, sizing or placing a trade. You decide; the AI only explains.'};
+        return {status: 'ok', text: body.text.trim(), provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
+      }
+      if (body.withheld) return {status: 'withheld', reason: body.reason || 'AI text withheld by the wording guard'};
+      return {status: 'unavailable', reason: body.reason || body.detail || 'no answer'};
+    }
+    const busyReason = r => /^busy/i.test(String(r || ''));
+
+    function request(subject, opts = {}) {
+      if (!subject || !subject.key) return false;
+      const have = results.get(subject.key);
+      if (have && (have.status === 'ok' || have.status === 'withheld' || have.status === 'loading')) return false;   // once per subject
+      if (queue.some(s => s.key === subject.key)) {
+        if (opts.front) { const i = queue.findIndex(s => s.key === subject.key); queue.unshift(queue.splice(i, 1)[0]); pump(); }
+        return false;
+      }
+      if (opts.front) queue.unshift(subject); else queue.push(subject);
+      while (queue.length > QUEUE_MAX) { const dropped = queue.pop(); if (results.get(dropped.key)?.status === 'queued') results.delete(dropped.key); }
+      results.set(subject.key, {status: 'queued'});
+      changed();
+      pump();
+      return true;
+    }
+
+    async function pump() {
+      if (busy || !queue.length) return;
+      if (now() < state.unavailableUntil) { schedule(state.unavailableUntil - now()); return; }
+      if (env.isCritical && env.isCritical()) { schedule(CRITICAL_RETRY_MS); return; }
+      const subject = queue.shift();
+      busy = true;
+      results.set(subject.key, {status: 'loading'});
+      changed();
+      const q = subject.idea_id ? `idea_id=${encodeURIComponent(subject.idea_id)}` : `decision_id=${encodeURIComponent(subject.decision_id)}`;
+      let out;
+      try {
+        state.requests += 1;
+        out = normalise(await env.fetchJson(`${API}/explain?${q}&mode=${encodeURIComponent(subject.mode || 'live')}`));
+      } catch (e) {
+        out = {status: 'unavailable', reason: (e && e.message) || 'request failed'};
+      }
+      busy = false;
+      if (out.status === 'unavailable') {
+        if (busyReason(out.reason)) { queue.unshift(subject); results.set(subject.key, {status: 'queued'}); schedule(5000); changed(); return; }
+        // not cached: the subject waits at the front and is asked again after RETRY_UNAVAILABLE_MS (one probe, not a loop)
+        state.unavailableUntil = now() + RETRY_UNAVAILABLE_MS; state.unavailableReason = out.reason;
+        queue.unshift(subject); results.set(subject.key, {status: 'queued'}); schedule(RETRY_UNAVAILABLE_MS);
+        changed(); return;
+      } else {
+        if (out.status === 'ok') { state.unavailableUntil = 0; state.unavailableReason = null; }
+        results.set(subject.key, out);
+      }
+      changed();
+      if (queue.length) pump();
+    }
+
+    // Rows on the desk: everything seen during the first PRIME_MS after the first rows arrive is only recorded (the desk's
+    // sources answer at different times; no burst on load); after that, a NEW alert / idea row is explained once.
+    function observeRows(rows) {
+      const list = Array.from(rows || []);
+      if (list.length && primedAt === null) primedAt = now();
+      const priming = primedAt === null || now() - primedAt < PRIME_MS;
+      for (const row of list) {
+        if (seenRows.has(row.key)) continue;
+        seenRows.add(row.key);
+        if (!priming && isAlertRow(row)) request(subjectOf(row));
+      }
+    }
+    function opened(row) { const s = subjectOf(row); if (s) request(s, {front: true}); return s; }
+
+    async function ask(question, subject, focus) {
+      const q = String(question || '').trim();
+      if (q.length < 3) return {status: 'unavailable', reason: 'type a question first (3 characters or more)'};
+      // a watch-only row has no id for the server: the question carries the row's own figures (evidence only)
+      const body = {question: (focus && !subject ? `About ${focus} Question: ${q}` : q).slice(0, 500), mode: subject?.mode || 'live'};
+      if (subject?.idea_id) body.idea_id = subject.idea_id; else if (subject?.decision_id) body.decision_id = subject.decision_id;
+      try {
+        state.requests += 1;
+        return normalise(await env.fetchJson(`${API}/ask`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}));
+      } catch (e) { return {status: 'unavailable', reason: (e && e.message) || 'request failed'}; }
+    }
+    async function debrief() {
+      try { state.requests += 1; return normalise(await env.fetchJson(`${API}/debrief`)); }
+      catch (e) { return {status: 'unavailable', reason: (e && e.message) || 'request failed'}; }
+    }
+    const unavailable = () => (now() < state.unavailableUntil ? state.unavailableReason : null);
+    return {request, opened, observeRows, ask, debrief, result: key => results.get(key) || null, unavailable, state, queue, pump};
+  }
+
+  // The AI routes' reader (both Desks): a non-2xx answer is {available: false, reason}; a hung request ends after TIMEOUT_MS
+  async function aiFetchJson(url, init) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
+    try {
+      const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, ...(init || {}), ...(ctl ? {signal: ctl.signal} : {})});
+      let body = null; try { body = await r.json(); } catch { /* not JSON */ }
+      if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
+      return body;
+    } catch (e) {
+      throw new Error(e && e.name === 'AbortError' ? 'AIAD took too long; try again' : 'Orchestrator not reachable');
+    } finally { if (t) clearTimeout(t); }
+  }
+
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, aiFetchJson, API, WITHHELD_VALIDATION};
+});

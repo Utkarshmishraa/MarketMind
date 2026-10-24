@@ -13,7 +13,7 @@ from orchestrator.alert_acks import AckError, AlertAcks, CriticalSnoozeRefused
 from orchestrator.session import IST, MarketSessionEngine
 from orchestrator.storage import Repository
 
-DASH = Path(__file__).resolve().parents[1] / "dashboard"
+DASH = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 CRIT = {"STOP_HIT", "LIMIT_LOSS_EXIT"}
 
 class Clock:

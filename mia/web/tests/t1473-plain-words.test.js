@@ -9,7 +9,7 @@ import * as PLAIN from '../lib/ui-core/plain-words.js';
 // the same file as /ui-core/plain-words.js and desk-format.js exposes it as MIA_FMT.plainText, so both sides say the same
 // words. Display only: the raw code stays in the tooltip (plain().title).
 const require = createRequire(import.meta.url);
-const DASH = path.resolve(__dirname, '../../orchestrator/dashboard');
+const DASH = path.resolve(__dirname, '../lib/desk-logic');
 
 describe('plain words', () => {
   it('says the owner-named codes in words', () => {

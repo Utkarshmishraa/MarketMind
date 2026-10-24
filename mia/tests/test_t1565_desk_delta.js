@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const {createReader, mergeDelta} = require(path.join(__dirname, '../orchestrator/dashboard/desk-poll.js'));
+const {createReader, mergeDelta} = require(path.join(__dirname, '../web/lib/desk-logic/desk-poll.js'));
 
 const row = (id, status) => ({idea_id: id, status, symbol: `SIM-${id}`});
 const response = (status, body, headers = {}) => ({ok: status >= 200 && status < 300, status,

@@ -4,8 +4,8 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
-const F = require(path.join(__dirname, '../orchestrator/dashboard/desk-format.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
+const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
 
 test('the review section is called Results by day', () => {
   assert.equal(R.SECTIONS.find(s => s.id === 'outcomes').title, 'Results by day');

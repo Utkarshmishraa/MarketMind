@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
 const NOW = Date.parse('2026-10-06T10:30:00+05:30');
 const iso = secAgo => new Date(NOW - secAgo * 1000).toISOString();
@@ -49,7 +49,7 @@ test('stale events never flash or sound; old non-critical ones fade, CRITICAL st
   // T-366 (Q-009): a late CRITICAL stop STILL alerts (sound + banner) and is labelled LATE with the delay
   const old = one([alert('STOP_HIT', {event_at: iso(3600)})]);
   assert.deepEqual([old.visual, old.sound, old.banner], ['flash', 'siren', true]);
-  assert.match(old.text, /LATE: the event is 60 min old/);
+  assert.match(old.text, /LATE: the event is 1 h old/);
   const late11 = one([alert('STOP_HIT', {event_at: iso(660)})]);
   assert.equal(late11.sound, 'siren'); assert.match(late11.text, /LATE: the event is 11 min old/);
   assert.doesNotMatch(one([alert('STOP_HIT', {event_at: iso(30)})]).text, /LATE/);
@@ -324,8 +324,6 @@ test('8 Oct: exit and stop sounds always play, also after 14:45 and for any rank
   assert.equal(stop[0].sound, 'siren');
   const tgt = fx.plan(fx.classify({now: late, alerts: [{event_id: 'X2', event_type: 'TARGET_1_HIT', position_id: 'P1', category: 'PERSONAL_TRADE', event_at: new Date(late - 5000).toISOString()}], active: []}), ctx());
   assert.equal(tgt[0].sound, 'coins');
-  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.match(src, /const loud = fresh\.filter\(id => newIdeaSound\(byId\.get\(id\), dayPolicy, now\)\.sound\)/);   // only the chime path reads the policy
 });
 
 test('8 Oct (user): index ideas always count as top-ranked, also with a missing scan; none after 14:45', () => {

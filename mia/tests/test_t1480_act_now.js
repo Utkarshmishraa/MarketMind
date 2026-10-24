@@ -5,7 +5,7 @@
 // SIMULATED data. Run: node --test mia/tests/test_t1480_act_now.js
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const V = require('../orchestrator/dashboard/desk-view.js');
+const V = require('../web/lib/desk-logic/desk-view.js');
 const NOW = Date.parse('2026-10-16T11:30:00+05:30');
 const src = {monitor: {config: {quote_stale_seconds: 120}}, session: {mode: 'LIVE'}};
 const contract = {tradingsymbol: 'SIMULATED_CE', option_type: 'CE', lot_size: 65, expiry: '2026-10-27'};
@@ -25,7 +25,7 @@ test('an idea near its entry: stop, loss per lot at the stop, distance to the en
 
 test('an open trade: its current stop, the loss per lot there and the distance from the price to the stop', () => {
   const p = {kind: 'position', name: 'SIMULATED position', chip: {text: 'HOLD'}, src: {side: 'BUY', quantity: 65, lot_size: 65, avg_price: 100, current_stop: 90,
-    stop_trailed: true, initial_stop: 85, targets: [130], ltp: 112, quote_age_seconds: 5}};
+    level_sources: {mia: {source: 'MIA_RULE', stop: 90, targets: [130]}}, stop_trailed: true, initial_stop: 85, targets: [130], ltp: 112, quote_age_seconds: 5}};
   const t = V.ticketOf(p, [], src, NOW);
   assert.deepEqual(t.act, {stop: {label: 'Current stop', text: '90.00'}, loss: {label: 'Loss at the stop', text: '−₹650/lot'}, dist: {label: 'To stop', text: '19.6% above the stop'}});
   assert.equal(t.stop.sub, '−₹650/lot'); assert.equal(t.stop.note, 'initial 85.00');

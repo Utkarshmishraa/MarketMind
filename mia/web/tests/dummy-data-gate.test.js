@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {demoPolicy} from '../lib/test-mode.js';
-import F from '../../orchestrator/dashboard/desk-format.js';
+import F from '../lib/desk-logic/desk-format.js';
 
 // T-1607: ONE test-mode gate (desk-format.js testGate) for both Desks and every page; lib/test-mode.js has none of its own
 const {testGate, TEST_LABEL} = F;

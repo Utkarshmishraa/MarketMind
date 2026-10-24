@@ -109,7 +109,7 @@ and automatic rollback.
 
 ## 7. UI: one layout for the whole app (owner approved and FROZEN 22 Oct, T-1394)
 Spec `docs/designs/T-1394-layout-system.md`, mockup `docs/designs/T-1394-mockup/index.html` (open "Recommended" and
-"Consistency"). Every screen - the Desk (`mia/orchestrator/dashboard`, vanilla JS) and every web page (`mia/web`, React),
+"Consistency"). Every screen - the Desk (`mia/web/components/desk`, React, on the shared logic in `mia/web/lib/desk-logic`) and every web page (`mia/web`, React),
 including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - uses the same five zones:
 ```
 | header 36 px: app name . 8 pages . current page's tabs                     |                                    |
@@ -125,7 +125,7 @@ including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - 
 - No footer. No page repeats an index price, session, Kite or risk fact; the shell reads `GET /api/market/indices` once
   per poll for the whole app (15 s in session, 60 s closed).
 - One source for every visual value: `mia/config/ui/` (tokens, layout, performance budgets) -> generated
-  `mia/web/app/ui-tokens.css`, `mia/orchestrator/dashboard/ui-tokens.css`, `mia/web/lib/ui-layout.js`; shared logic in
+  `mia/web/app/ui-tokens.css`, `mia/web/lib/ui-layout.js`; shared logic in
   `mia/web/lib/ui-core/` (card layout, money, age, KPI state) used by both web and Desk.
 - Plain-language layer (T-1359): each idea card carries four coloured answers (made money before? gain vs loss? exit
   easily? still on time?), a "what happens next" line and rupees per lot; jargon behind Show details and "?" glossary.

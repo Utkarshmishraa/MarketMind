@@ -54,12 +54,12 @@ export function istDateTimeLong(value, seconds = false) {
 /** Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date. */
 export function ageLabel(seconds, now = Date.now()) {
   if (!Number.isFinite(seconds) || !Number.isFinite(now)) return '';
-  const s = clampAge(Math.round(seconds));
+  // T-1524: whole units floored, the same rule as lib/ui-core/age.js (89 s is "1 min", never rounded up to "2 min")
+  const s = clampAge(Math.floor(seconds));
   if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
   if (s >= 86400) return istDate(now - s * 1000);
-  let hours = Math.floor(s / 3600), minutes = Math.round((s % 3600) / 60);
-  if (minutes === 60) { hours += 1; minutes = 0; }
+  const hours = Math.floor(s / 3600), minutes = Math.floor((s % 3600) / 60);
   return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
 }
 

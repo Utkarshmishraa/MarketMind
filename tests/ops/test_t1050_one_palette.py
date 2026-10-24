@@ -12,9 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CLIENT = ROOT / "mia" / "web"
-DESK = ROOT / "mia" / "orchestrator" / "dashboard"
 TOKENS = json.loads((ROOT / "docs" / "designs" / "design-system" / "tokens.json").read_text(encoding="utf-8"))
-CSS_ROOTS = (CLIENT / "app", CLIENT / "components", DESK)
+CSS_ROOTS = (CLIENT / "app", CLIENT / "components")   # T-1745: the Desk has no stylesheet of its own any more
 
 def stylesheets():
     for base in CSS_ROOTS:

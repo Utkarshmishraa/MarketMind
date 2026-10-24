@@ -46,7 +46,7 @@ test('T-1510 the Charts list equals the Desk list (same lanes, same rows, same o
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const M = require('../../../orchestrator/dashboard/desk-model.js');
+  const M = require('../../lib/desk-logic/desk-model.js');
   const desk = M.buildDesk({monitor: deskMonitor({positions: POSITIONS, ideas: IDEAS}), ideas: IDEAS, history: [], session: {mode: 'LIVE'}, limits: {}},
     {now: Date.parse(AT)});
   const want = desk.lanes.map((l: any) => ({lane: `desk-${l.id}`, keys: l.rows.map((r: any) => r.key)}));

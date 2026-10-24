@@ -177,7 +177,7 @@ test.describe('Learn mode on the React Desk', () => {
     expect(await page.evaluate(() => localStorage.getItem('mia.shell.learn'))).toBe('on');   // the header's Learn key
     await expect(lines.first()).toBeVisible();
     // each line is the old Desk's sentence for its step (desk-model.js STEP_LEARN), on that step's card
-    await expect(page.locator('[data-testid="step-decision"] [data-testid="learn-line"]')).toHaveText('Track this trade records your decision only. There is no plain key for it, on purpose.');
+    await expect(page.locator('[data-testid="step-decision"] [data-testid="learn-line"]')).toHaveText('Monitor this idea records your decision only. There is no plain key for it, on purpose.');
     await expect(page.locator('[data-testid="step-evidence"] [data-testid="learn-line"]')).toContainText('A check that cannot run is UNAVAILABLE and never counts as PASS');
     await page.reload();
     await readyNew(page);
