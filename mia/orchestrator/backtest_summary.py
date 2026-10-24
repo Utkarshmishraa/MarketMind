@@ -89,6 +89,31 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
     return rows
 
 
+def certification_of(rows: list[dict], family: str) -> tuple[bool, bool]:
+    """(certified, owner approved) of one family from summary rows (any side): the one reading of the T-1152 evidence."""
+    mine = [r for r in rows if r.get("family") == family]
+    return (any(r.get("certification") == "CERTIFIED" for r in mine),
+            any(r.get("approval") == "APPROVED" for r in mine))
+
+
+def family_submit_allowed(family: str, summary: Callable[[], dict] | None = None) -> tuple[bool, str]:
+    """T-1776: may engine signals of ``family`` become inbox ideas? Only with a CERTIFIED backtest verdict for the CURRENT
+    rule version AND the owner's approval reference (T-1152); a machine override to submit alone is never enough. Every
+    read failure, an older-version or empty cache refuses (fail closed). T-1034's readiness check joins here when built."""
+    try:
+        s = (summary or build_summary)()
+    except Exception as exc:  # noqa: BLE001 - unreadable evidence refuses submit
+        return False, f"backtest summary unreadable ({type(exc).__name__})"
+    if s.get("state") != "OK":
+        return False, f"backtest summary {s.get('state')}: {s.get('reason') or 'no current-version verdict'}"
+    certified, approved = certification_of(s.get("families") or [], family)
+    if not certified:
+        return False, f"{family} has no CERTIFIED backtest verdict"
+    if not approved:
+        return False, f"{family} is CERTIFIED without an owner approval reference"
+    return True, f"{family} CERTIFIED and owner-approved"
+
+
 def attach_samples(families: list[dict], samples: list[dict]) -> None:
     """T-1056: each family row carries its stored example trades (newest wins and stops, as evidence); a cache written
     before the examples existed gives none, stated by the page as "examples appear after the next nightly run"."""

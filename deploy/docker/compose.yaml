@@ -758,11 +758,11 @@ services:
         FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/aiad
-        # T-1418: the dependencies listed in pyproject.toml first (a cached layer; pip downloads in a BuildKit cache mount),
-        # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
-        COPY pyproject.toml /tmp/aiad-pyproject.toml
-        RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
-            && python -m pip install --root-user-action=ignore -r /tmp/aiad-requirements.txt
+        # T-1418 / T-1772: the locked, hash-checked dependencies first (a cached layer; pip downloads in a BuildKit cache
+        # mount), then the source and the package itself without re-resolving them: one commit always builds one set
+        COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --require-hashes \
+            --only-binary=:all: -r /tmp/aiad-runtime.lock.txt
         COPY . /opt/aiad
         RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps /opt/aiad \
             && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \

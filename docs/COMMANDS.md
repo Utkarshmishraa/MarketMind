@@ -143,8 +143,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # gate's job seconds (~/.cache/marketmind-gate/job-secs.txt), free slots are backfilled; the "Sizing:" line and the
 # per-suite table (secs, start, end, cpu, slots) show what a run used.
 # T-1494: run-gate.sh and `precheck.sh client|all` refuse 08:15-15:45 IST on trading days themselves (exit 2,
-# scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
-# GATE_IN_SESSION_REASON="why" (logged in local-data/gate-logs/in-session.tsv). Single test files are never refused.
+# scripts/market_hours_guard.py, the same calendar rule as `mm gate`); no override (T-1773): an urgent fix
+# inside the freeze goes through `scripts/mm.ps1 hotfix <sha> <service>`. Single test files are never refused.
 # T-1521: the window is deploy/ops.conf FREEZE_START/FREEZE_END only (edit it there; every checker moves with it), and
 # release-gate.sh asks the guard at its top, so the pre-push hook, the collaboration release and a direct call refuse too.
 # G9 (24 Oct 2026): ONE hold rule (scripts/mm_policy.py day_window) for the gate, mm.ps1, Run-Docker, the volume and

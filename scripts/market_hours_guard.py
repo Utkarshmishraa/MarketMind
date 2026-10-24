@@ -17,9 +17,10 @@ ops.conf without a valid window, an unknown or pending day's missing timings, or
         ask the same rule for another window (the nightly-maintenance hold, the safety copy); --day answers for that
         day's 00:00 IST (scheduled-task times); --calendar / --ops-conf replace the repository's files (tests).
 
-GATE_IN_SESSION=1 with GATE_IN_SESSION_REASON="..." lets it run anyway; the override is printed and appended to
-local-data/gate-logs/in-session.tsv. MM_NOW (ISO time with offset) fixes the clock for tests. A targeted single-file
-pytest never comes here, so it stays allowed.
+T-1773: no environment override. The one way to change code inside the freeze is the hotfix lane
+(`scripts/mm.ps1 hotfix <sha> <service>`: reduced checks, its own evidence and deploy-log row), which never runs the
+full gate. MM_NOW (ISO time with offset) fixes the clock for tests. A targeted single-file pytest never comes here, so
+it stays allowed.
 """
 from __future__ import annotations
 
@@ -103,17 +104,9 @@ def main(argv: list[str]) -> int:
     if not held:
         return 0
     what, start, end = a.what, answer["start"], answer["end"]
-    reason = os.environ.get("GATE_IN_SESSION_REASON", "").strip()
-    if os.environ.get("GATE_IN_SESSION") == "1" and reason:
-        log = REPO / "local-data" / "gate-logs" / "in-session.tsv"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        with log.open("a", encoding="utf-8") as fh:
-            fh.write(f"{answer['clock_ist'] or now.isoformat(timespec='seconds')}\t{what}\t{reason}\n")
-        print(f"IN-SESSION OVERRIDE: {what} runs inside the {start}-{end} IST freeze ({why}); reason: {reason}; "
-              f"logged in local-data/gate-logs/in-session.tsv", file=sys.stderr)
-        return 0
+
     print(f"REFUSED: no {what} {start}-{end} IST on trading days ({why}). It shares the WSL VM with the live stack. "
-          f"Run a targeted test file instead, or override with GATE_IN_SESSION=1 GATE_IN_SESSION_REASON=\"why\".",
+          f"Run a targeted test file instead; an urgent fix goes through the hotfix lane: scripts/mm.ps1 hotfix <sha> <service>.",
           file=sys.stderr)
     return 2
 

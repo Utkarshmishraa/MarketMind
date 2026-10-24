@@ -35,6 +35,7 @@ from typing import Any, Callable
 from fastapi import APIRouter
 
 from config_cache import load_yaml
+from orchestrator.backtest_summary import certification_of
 
 _log = logging.getLogger(__name__)
 MIA = Path(__file__).resolve().parents[1]
@@ -342,8 +343,7 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
         current = versions.get(fam, f"UNVERSIONED:{fam}")
         label, _, digest = current.partition("@")
         btb = backtest_of(fam)
-        certified = any(s.get("certification") == "CERTIFIED" for s in btb.get("sides") or [])
-        approved = any(s.get("approval") == "APPROVED" for s in btb.get("sides") or [])
+        certified, approved = certification_of([{**s, "family": fam} for s in btb.get("sides") or []], fam)
         stage, why = stage_of_idea_family(fam, cfg, certified, approved)
         entries, prev = log_of(fam, current)
         edge = ((ev or {}).get("families") or {}).get(fam)

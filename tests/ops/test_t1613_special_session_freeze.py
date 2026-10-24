@@ -45,7 +45,7 @@ def test_gate_guard_holds_the_muhurat_session_with_its_lead(clock, held):
 
 
 def test_guard_command_refuses_inside_the_muhurat_freeze():
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_IN_SESSION")}
+    env = dict(os.environ)
     script = str(ROOT / "scripts" / "market_hours_guard.py")
     runs = {t: subprocess.run([sys.executable, script, "--held"], env={**env, "MM_NOW": f"2026-11-08T{t}:00+05:30"},
                               capture_output=True, text=True, timeout=60).returncode for t in ("13:30", "16:00")}

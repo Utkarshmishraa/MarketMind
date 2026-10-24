@@ -44,7 +44,7 @@ def _repo(tmp_path: Path) -> Path:
 
 
 def _env(**extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_IN_SESSION")}
+    env = dict(os.environ)
     env.update(extra)
     return env
 
@@ -55,23 +55,21 @@ def test_gate_market_hours_run_gate_refuses_noon_on_a_trading_day(tmp_path):
                        env=_env(MM_NOW=TRADING_NOON), timeout=60)
     assert r.returncode == 2
     assert "REFUSED: no release gate 08:15-15:45 IST on trading days" in r.stderr
-    assert "GATE_IN_SESSION=1" in r.stderr
+    assert "scripts/mm.ps1 hotfix <sha> <service>" in r.stderr and "GATE_IN_SESSION" not in r.stderr
     assert not (root / "ran").exists()
 
 
-def test_gate_market_hours_override_needs_a_reason_and_is_logged(tmp_path):
+def test_gate_market_hours_environment_override_is_ignored(tmp_path):
+    # T-1773: GATE_IN_SESSION=1 + any reason from the environment used to run the full gate in the freeze; the only
+    # in-session lane is now `mm hotfix`, which never runs the full gate
     root = _repo(tmp_path)
-    no_reason = subprocess.run(["bash", str(root / "scripts" / "run-gate.sh")], capture_output=True, text=True,
-                               env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1"), timeout=60)
-    assert no_reason.returncode == 2 and not (root / "ran").exists()
-    ok = subprocess.run(["bash", str(root / "scripts" / "run-gate.sh")], capture_output=True, text=True,
-                        env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1", GATE_IN_SESSION_REASON="hotfix proof",
-                                 GATE_RUNS=str(tmp_path / "runs")),   # T-1561: its own lock, not a running gate's
-                        timeout=60)
-    assert ok.returncode == 0 and (root / "ran").exists(), ok.stdout + ok.stderr
-    assert "IN-SESSION OVERRIDE" in ok.stderr
-    row = (root / "local-data" / "gate-logs" / "in-session.tsv").read_text(encoding="utf-8").strip()
-    assert row == "2026-10-23T12:00:00+05:30\trelease gate\thotfix proof"
+    r = subprocess.run(["bash", str(root / "scripts" / "run-gate.sh")], capture_output=True, text=True,
+                       env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1", GATE_IN_SESSION_REASON="hotfix proof",
+                                GATE_RUNS=str(tmp_path / "runs")),   # T-1561: its own lock, not a running gate's
+                       timeout=60)
+    assert r.returncode == 2 and not (root / "ran").exists(), r.stdout + r.stderr
+    assert "REFUSED" in r.stderr and "OVERRIDE" not in r.stderr
+    assert not (root / "local-data" / "gate-logs" / "in-session.tsv").exists()
 
 
 def test_gate_market_hours_precheck_client_refused_python_not(tmp_path):
