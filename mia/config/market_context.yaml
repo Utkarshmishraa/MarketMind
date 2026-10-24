@@ -16,6 +16,9 @@ serve_while_refreshing_seconds: 120   # T-966: a good answer older than cache_se
                               # once (with its real age) while ONE background read refreshes it; older = the read waits
 warm_interval_seconds: 60     # T-968: in session hours only, the Orchestrator refreshes NIFTY + BANKNIFTY this often so a
                               # Desk open after a quiet spell is served from the cache (switch MARKET_CONTEXT_WARM_ENABLED)
+warm_lead_minutes: 35         # T-1717: the warm-up starts this many minutes before the day's trading window opens (from the
+                              # one session schedule: 09:15 - 35 = 08:40 IST), so the first Desk open after 08:45 is warm
+                              # (24 Oct: a cold start 08:45-09:15 cost 2.6-3.5 s every day). Trading days only.
 
 # Freshness. A number is "live" only when the source says so and it is younger than stale_after_seconds; anything
 # else is shown with its source label and marked stale.

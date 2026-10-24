@@ -18,6 +18,9 @@ Fills (every price says where it came from):
   CANDLE: the idea's own closing event price (candle model).
 Costs: config/costs.yaml through replay_lab.outcomes.costs_for (long premium; option BUY ideas only, else null with
 cost_basis NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
+T-1593 (owner 24 Oct): the fallback slippage of an unquoted side comes from the session's paper cost basis
+(config/paper_ledger.yaml cost_bases; from 26 Oct 2026 paper_costs/2 = the measured 0.9 % per side); a session before
+the first base keeps costs.yaml's 0.5 %, so past paper P&L is not rewritten, and the version is in cost_basis.
 
 The owner's take (T-1587): taken / take_basis / position_id from the idea's recorded idea-position link (LINK_COLUMNS).
 The held-idea counterfactual track (T-1588) is written by the same run to its own table (orchestrator/held_track.py).
@@ -43,6 +46,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+import yaml
 
 from market_observability.sqlite_pool import pooled_connection
 from orchestrator import clock as clk
@@ -194,11 +199,53 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
     return entry, (("FALLBACK" if alert_quote else "CANDLE") if entry is not None else None), None
 
 
-def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spread: dict, symbol: str | None) -> dict:
+PAPER_COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "paper_ledger.yaml"
+
+
+def cost_base(session: str | None, path: "str | Path | None" = None) -> dict | None:
+    """T-1593: the paper cost basis of ``session`` (YYYY-MM-DD): the newest config/paper_ledger.yaml cost_bases entry
+    whose from_session is on or before it, or None (costs.yaml's own fallback, paper_costs/1) for an earlier session.
+    An unreadable or malformed file raises, so the caller labels the row COSTS_UNAVAILABLE instead of guessing."""
+    data = yaml.safe_load(Path(path or PAPER_COSTS_PATH).read_text(encoding="utf-8")) or {}
+    bases = sorted(({"version": str(b["version"]), "from_session": date.fromisoformat(str(b["from_session"])),
+                     "fallback_pct_of_premium_per_side": float(b["fallback_pct_of_premium_per_side"])}
+                    for b in data["cost_bases"]), key=lambda b: b["from_session"])
+    day = date.fromisoformat(str(session)[:10]) if session else None
+    chosen = [b for b in bases if day is not None and b["from_session"] <= day]
+    return chosen[-1] if chosen else None
+
+
+def basis_label(text: str, base: dict | None) -> str:
+    """The row's cost_basis: ``text`` unchanged under paper_costs/1 (rows built before T-1593 read the same), else
+    tagged with the version and its fallback, e.g. 'costs.yaml fallback slippage; paper_costs/2 fallback 0.9 %/side'."""
+    if base is None:
+        return text
+    return f"{text}; {base['version']} fallback {base['fallback_pct_of_premium_per_side']:g} %/side"
+
+
+def run_costs_version(costs_cfg: dict | None, session: str) -> str | None:
+    """The run's costs version: costs.yaml's hash, plus the paper cost basis version from T-1593 on (an unreadable
+    paper cost file is said, never hidden: its rows are COSTS_UNAVAILABLE)."""
+    version = (costs_cfg or {}).get("config_version")
+    if not version:
+        return version
+    try:
+        base = cost_base(session)
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
+        return f"{version}+PAPER_COSTS_UNAVAILABLE"
+    return f"{version}+{base['version']}" if base else version
+
+
+def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spread: dict, symbol: str | None,
+                 base: dict | None = None) -> dict:
     """The round-trip cost breakdown of 1 lot of a long option (replay_lab.outcomes.costs_for, config/costs.yaml): the
-    one cost call of the LIVE ledger and of the T-1588 held track. ``spread`` {"entry", "exit"}: 0.0 for a quoted side
-    (the spread is already in the fill; only the per-unit floor is added), None for the fallback slippage."""
+    one cost call of the LIVE ledger, its T-831 replay and the T-1588 held track. ``spread`` {"entry", "exit"}: 0.0 for
+    a quoted side (the spread is already in the fill; only the per-unit floor is added), None for the fallback
+    slippage. ``base`` (cost_base of the session): its fallback replaces costs.yaml's for an unquoted side."""
     from replay_lab.outcomes import costs_for
+    if base is not None:
+        costs_cfg = {**costs_cfg, "slippage": {**(costs_cfg.get("slippage") or {}),
+                                               "fallback_pct_of_premium_per_side": base["fallback_pct_of_premium_per_side"]}}
     return costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread, symbol=symbol)
 
 
@@ -245,12 +292,14 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
             try:
                 spread = {"entry": 0.0 if fill_basis in ("ALERT_QUOTE", "TAPE") else None,
                           "exit": 0.0 if exit_basis == "TAPE" else None}
+                base = cost_base(session)    # T-1593: the session's paper cost basis
                 costs = round(float(option_costs(fill, exit_fill, lot, costs_cfg, spread,   # T-955: BSE fee for SENSEX
-                                                 row.get("tradingsymbol") or row.get("symbol"))["total"]), 2)
+                                                 row.get("tradingsymbol") or row.get("symbol"), base)["total"]), 2)
                 gross = round((exit_fill - fill) * int(lot), 2)
                 net = round(gross - costs, 2)
                 net_r = round(net / (risk * int(lot)), 4)
-                cost_basis = "costs.yaml " + ("quoted entry" if spread["entry"] == 0.0 else "fallback slippage")
+                cost_basis = basis_label("costs.yaml " + ("quoted entry" if spread["entry"] == 0.0
+                                                          else "fallback slippage"), base)
             except Exception as exc:   # a broken cost file never fakes a rupee figure
                 _log.warning("paper_ledger_costs_unavailable error=%s", type(exc).__name__)
                 costs = gross = net = net_r = None
@@ -340,7 +389,7 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
     from orchestrator import held_track
     for iso in todo:
         rows, tape, tape_basis = _build(store, date.fromisoformat(iso), costs_cfg, tape_roots)
-        out.append(write_session(ledger, iso, rows, (costs_cfg or {}).get("config_version"), tape_basis.get("status")))
+        out.append(write_session(ledger, iso, rows, run_costs_version(costs_cfg, iso), tape_basis.get("status")))
         # T-1588: the HELD counterfactual track of the same session from the same rows and tape. A failure is stated
         # in the run summary and the log (the LIVE ledger above is already stored), never hidden.
         try:

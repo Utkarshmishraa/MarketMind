@@ -42,8 +42,8 @@ from datetime import date
 from pathlib import Path
 from statistics import mean, stdev
 
-from orchestrator.paper_ledger import (LABEL, LIVE, PaperLedger, _at, _num, ledger_path, load_costs_config,
-                                       option_costs, tape_entry_quote)
+from orchestrator.paper_ledger import (LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
+                                       load_costs_config, option_costs, tape_entry_quote)
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 
@@ -179,14 +179,15 @@ def held_row(row: dict, hold: dict, tape, costs_cfg: dict | None, multiplier: fl
         try:
             spread = {"entry": 0.0 if fill_basis in ("TAPE", "ALERT_QUOTE") else None,
                       "exit": 0.0 if exit_basis == "TAPE" else None}
-            parts = option_costs(fill, exit_fill, lot, costs_cfg, spread, symbol or row.get("symbol"))
+            base = cost_base(row.get("session"))    # T-1593: the session's paper cost basis
+            parts = option_costs(fill, exit_fill, lot, costs_cfg, spread, symbol or row.get("symbol"), base)
             if parts["total"] is not None:
                 costs = round(float(parts["total"]), 2)
                 gross = round((exit_fill - fill) * int(lot), 2)
                 net = round(gross - costs, 2)
                 stressed = round(net - float(parts["slippage"]) * (multiplier - 1.0), 2)
                 net_r = round(net / (risk * int(lot)), 4) if risk else None
-                cost_basis = f"costs.yaml entry {fill_basis.lower()}, exit {exit_basis.lower()}"
+                cost_basis = basis_label(f"costs.yaml entry {fill_basis.lower()}, exit {exit_basis.lower()}", base)
             else:
                 cost_basis = "COSTS_UNAVAILABLE"
         except Exception as exc:   # a broken cost file never fakes a rupee figure; said in the row
