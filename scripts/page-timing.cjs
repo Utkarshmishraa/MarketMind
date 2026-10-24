@@ -56,10 +56,10 @@ function trackQuiet(page, {quietMs = QUIET_MS, capMs = CAP_MS, now = Date.now, s
 }
 
 /** In the page: true once it shows real data. A web card that is fresh (data-state ok) and says more than its title and
- * no "loading", a Desk list row (T-1645: the React Desk's, or the framed ?desk=old one's until the 26 Oct live check), or
+ * no "loading", a Desk list row (the React Desk's; T-1758: the framed old Desk's selector is gone), or
  * the drawn chart. Shared by the smoke and its node test (a fake document). */
 function hasDataShown(doc, minChars = 40) {
-  if (doc.querySelector('[data-testid="react-desk"] [data-testid="desk-row"], #desk-v2 .dv-row, [data-testid="chart"] canvas')) return true;
+  if (doc.querySelector('[data-testid="react-desk"] [data-testid="desk-row"], [data-testid="chart"] canvas')) return true;
   return [...doc.querySelectorAll('[data-card][data-state="ok"]')].some(card => {
     const text = (card.innerText || card.textContent || '').trim();
     return text.length > minChars && !/loading|waiting for data/i.test(text);

@@ -63,8 +63,8 @@ def _ai_model_call(method: str, path: str, body: dict | None = None):
     try:
         r = ai_gateway.request(method, path, timeout=10.0, **({"json": body} if body is not None else {}))
     except httpx.HTTPError as exc:
-        return {"state": "unavailable", "detail": f"AI service unreachable ({type(exc).__name__}): it may be off",
-                "checked_at": now}
+        import ai_state   # T-1812: the one off wording ("AI is off: start it on System") or the failure
+        return {"state": "unavailable", "detail": ai_state.unreachable_reason(exc), "checked_at": now}
     try:
         body = r.json()
     except ValueError:

@@ -1157,18 +1157,6 @@
   // Inputs (all optional): src.monitor (closed_today, alerts), src.seen (Map position key -> the last /monitor active[]
   // row this page saw while the trade was open: link, idea), src.ideas (/ideas: event times), src.alertHistory.
   const HHMM_RE = /^\d{2}:\d{2}$/;
-  function rulesFromItems(items, fno) {   // the risk gate's own limits, as stamped on today's checks (never a number of ours)
-    const out = {openFrom: null, lastEntry: null, chase: null};
-    for (const it of items || []) {
-      if (!it || (fno && it.category === 'STOCK_IDEA') || (!fno && it.category !== 'STOCK_IDEA')) continue;
-      for (const c of (it.risk_gate?.checks || [])) {
-        if (c.name === 'opening_window' && !out.openFrom && HHMM_RE.test(String(c.limit))) out.openFrom = String(c.limit);
-        if (c.name === 'last_entry_time' && !out.lastEntry && HHMM_RE.test(String(c.limit))) out.lastEntry = String(c.limit);
-        if (c.name === 'premium_chase' && out.chase === null && num(Number(c.limit)) && c.limit !== null && c.limit !== '') out.chase = Number(c.limit);
-      }
-    }
-    return out;
-  }
   const EXIT_RE = /(STOP_HIT|TRAILING_STOP_HIT|TARGET_\d+_HIT|TARGET_HIT|TIME_EXIT|EXPIRY_EXIT|PLAN_EXIT)/;
   function closedReview(row, src, opts) {
     const c = row.src || {}, s = src || {}, o = opts || {};
@@ -1225,6 +1213,6 @@
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
+    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
   module.exports = api;
 })();

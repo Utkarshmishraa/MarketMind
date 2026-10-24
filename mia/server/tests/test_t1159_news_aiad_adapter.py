@@ -165,7 +165,7 @@ def test_detail_route_reads_the_aiad_story(monkeypatch, stored):
 # ---- AIAD off -> STALE stored headlines ----
 
 @pytest.mark.parametrize("answer, reason", [
-    (httpx.ConnectError("connection refused"), "AIAD did not answer (ConnectError)"),
+    (httpx.ConnectError("connection refused"), "AI is off: start it on System"),   # T-1812
     (httpx.ReadTimeout("slow"), "AIAD did not answer (ReadTimeout)"),
     (FakeResponse(403, {"detail": "capability news/read is not granted"}), "AIAD refused the news read (HTTP 403)"),
     (FakeResponse(200, {"schema_version": "aiad.news.v1", "status": "UNAVAILABLE", "reason": "no news has been ingested by AIAD yet",

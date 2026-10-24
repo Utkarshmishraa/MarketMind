@@ -3500,6 +3500,20 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+  - name: settle_reconcile
+    module: insight_data.settle_reconcile
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 150
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
   - name: vix_history
     depends_on:
     - market-data

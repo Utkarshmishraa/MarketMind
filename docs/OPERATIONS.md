@@ -112,6 +112,26 @@ its data root was moved): check with `docker system df -v`. Commands, rollback a
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
 operator-group scripts) are retired (T-1204).
 
+### 6a. Secret and session files (T-1774, review MM-10)
+
+Every file below holds a credential. Never open, print, copy into a ticket or commit one; check a file only by its
+presence, size or time. All live under `local-data/docker/` (git-ignored) on the host; "mounted" is the path inside
+the containers. On Windows the files keep the user profile's NTFS permissions (Docker Desktop ignores mode bits); on a
+Linux host the modes shown apply.
+
+| File (host) | Mounted at / by | Holds | Permissions | Rotation | Backups |
+|---|---|---|---|---|---|
+| `server-state/.env.local` | `/var/lib/mia/server-kite/.env.local` (`SERVER_KITE_ENV_FILE`), server, read-write | Kite API key, API secret and the day's access token | written only by the server (atomic rename); keep it readable by the server user only | access token: at every Kite login (Kite expires it each morning); key/secret: on the Kite developer console only | excluded (`data-volumes.json` server-state `exclude`, nightly snapshot leaves secrets out) |
+| `insight-session/session.env` | `/var/lib/mia/insight-session/session.env` (`INSIGHT_KITE_SESSION_FILE`), written by the server, mounted read-only where it is read | the read-only market-data copy of the API key + access token (`kite_auth_service.sync_insight_kite_session`; removed when the token is gone) | read-only bind for its readers | follows every Kite login (same token) | excluded (bind folder, not a volume) |
+| `secrets/service-token` | `/run/marketmind/service-token` (`MARKETMIND_SERVICE_TOKEN_FILE`), read-only in web and every MIA service, not ai | the write-route token between MIA services (T-1190), 32 random bytes as hex | folder 0750, file 0640, group 10001 on Linux | created once by `Run-Docker.ps1` when absent; to rotate delete it, then run the deploy (all services restart with the new one) | excluded |
+| `aiad-client/client-token` | `/run/aiad/client-token` (`AIAD_CLIENT_TOKEN_FILE`), read-only in server and decisions | MIA's AIAD client token (T-795) | read-only bind | `Run-Docker.ps1 -Action aiad-token` after deleting the file (it revokes the old client first); restart server and decisions | excluded |
+| `aiad-state/session_token` (in the `aiad-state` volume) | AIAD's own data dir, ai only | AIAD's local session token | 0600 (best effort) | new on every AIAD start | excluded (`data-volumes.json` aiad-state `exclude`) |
+| `secrets/backup-key` | `/run/marketmind-backup/backup-key` | backup encryption key | - | not created yet (owner 24 Oct: deferred, `data-volumes.json` backup_key) | never in a backup |
+
+No other file of the stack holds a secret: databases, logs, deploy evidence and the board must not contain one. A new
+secret file is added to this table, to the snapshot exclusions and
+to `data-volumes.json` `exclude` in the same change.
+
 ## 7. Training-data archive (T-183)
 
 The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.

@@ -64,33 +64,6 @@ test('onChange reports ownership changes; stop() leaves the election for good', 
   assert.equal(b.beat(), false);
 });
 
-test('deskMayPlay: framed = parent verdict AND own-origin election; not framed or no verdict = the election', () => {
-  assert.equal(fx.deskMayPlay({embedded: false, parent: null, localOwner: true}), true);
-  assert.equal(fx.deskMayPlay({embedded: true, parent: null, localOwner: true}), true);
-  assert.equal(fx.deskMayPlay({embedded: true, parent: {owner: true}, localOwner: true}), true);
-  assert.equal(fx.deskMayPlay({embedded: true, parent: {owner: false}, localOwner: true}), false);
-  assert.equal(fx.deskMayPlay({embedded: true, parent: {owner: true}, localOwner: false}), false);
-});
-
-// Cross-origin: Server :3000 tab A frames the desk from :8001; tab C is Server on another page; tab B is a stand-alone
-// :8001 desk. Shell election on :3000 (A desk-hosting, C), desk election on :8001 (A's frame under A's id, B).
-function crossOrigin(focusA, focusB, focusC) {
-  const server = origin(), desk8001 = origin();
-  const shellA = tab(server, 'A', {desk: true, focusedAt: focusA}), shellC = tab(server, 'C', {focusedAt: focusC});
-  const frameA = tab(desk8001, 'tmp', {desk: true}), deskB = tab(desk8001, 'B', {desk: true, focusedAt: focusB});
-  shellA.beat(); shellC.beat(); deskB.beat();
-  frameA.update({id: 'A', adopt: true, focusedAt: focusA});      // the frame adopts its parent's id (postMessage verdict)
-  [shellA, shellC, frameA, deskB].forEach(x => x.elect());
-  const sounding = [];
-  if (fx.deskMayPlay({embedded: true, parent: {owner: shellA.isOwner()}, localOwner: frameA.isOwner()})) sounding.push('frame A');
-  if (fx.deskMayPlay({embedded: false, parent: null, localOwner: deskB.isOwner()})) sounding.push('desk B');
-  if (shellC.isOwner()) sounding.push('shell C');                  // C hosts no desk: the shell itself plays
-  // shell A never plays while its desk frame is connected (the frame plays for that tab)
-  return sounding;
-}
-
-test('two tabs plus the :8001 frame: exactly one sounds whichever was focused last', () => {
-  assert.deepEqual(crossOrigin(30, 10, 20), ['frame A']);
-  assert.deepEqual(crossOrigin(10, 30, 20), ['desk B']);
-  assert.deepEqual(crossOrigin(10, 20, 30), ['desk B']);            // desks beat the focused page C; B was focused after A
+test('T-1758: the framed-Desk sound rules are gone (one election among tabs)', () => {
+  for (const name of ['deskMayPlay', 'OWNER_GRACE_MS', 'DESK_STALE_MS', 'isShellGesture', 'shellAudioState']) assert.equal(name in fx, false, name);
 });

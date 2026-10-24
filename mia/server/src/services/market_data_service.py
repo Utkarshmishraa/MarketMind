@@ -68,7 +68,7 @@ def _cache_get(symbol: str) -> dict | None:
         return result
     # Off-market (market_schedule): a result computed on final day bars holds until the next pre-open.
     from src.services import market_state_service as ms
-    final = ms.settled_at(day_bars=True)
+    final = ms.settled_since(day_bars=True)
     return result if final is not None and fetched_at >= final.timestamp() else None
 
 

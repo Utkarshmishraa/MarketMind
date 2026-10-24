@@ -107,7 +107,7 @@ def test_stale_snapshot_triggers_fresh_computation(monkeypatch, tmp_path):
     # in session (prices can move): G2 keeps a snapshot made on final bars valid off-market, so pin the session state
     # instead of reading the wall clock (this test failed on a Saturday run)
     from src.services import market_state_service
-    monkeypatch.setattr(market_state_service, "settled_at", lambda *a, **k: None)
+    monkeypatch.setattr(market_state_service, "settled_since", lambda *a, **k: None)
 
     result = tis.scan_single_ticker("SMITH")
 

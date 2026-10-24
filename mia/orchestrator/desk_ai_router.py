@@ -326,7 +326,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     jobs: dict[tuple, tuple[asyncio.Future, Callable[[], Awaitable[dict | None]], bool]] = {}
     running: dict[tuple, asyncio.Future] = {}   # the job being generated now
     failures: dict[tuple, tuple[float, dict]] = {}
-    state: dict[str, Any] = {"loop": None, "worker": None, "ai_ok_at": None}
+    state: dict[str, Any] = {"loop": None, "worker": None, "ai_ok_at": None, "ai_tried": False}
 
     def idea_key(mode: str, idea: dict) -> tuple:
         return ("idea", mode, idea["idea_id"], idea.get("status"))   # 24 Oct perf: a new event is not a new explanation
@@ -353,8 +353,11 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             async with lock:
                 body = await make()
         except AiadUnavailable as exc:
+            state["ai_tried"] = True
             state["ai_ok_at"] = None
             return unavailable(str(exc))
+        if body is not None:
+            state["ai_tried"] = True
         if body is not None and body.get("available"):
             state["ai_ok_at"] = clock()
         return body
@@ -408,14 +411,18 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
 
     def pregenerate(idea_ids: list[str]) -> None:
         """T-1790 (b), on the loop: new live ideas are explained before anyone opens them, only while the AI answered
-        within PREGEN_AI_FRESH_S (a stopped AI is never asked) and the market is in session; one job per idea."""
+        within PREGEN_AI_FRESH_S (a stopped AI is never asked again) and the market is in session; one job per idea.
+        T-1812: before any explanation was generated since the start the AI's state is unknown, so the first new idea
+        is tried once (the loop is bound at startup): an AI that is off fails that one call and is not asked again."""
         ok_at = state["ai_ok_at"]
-        if ok_at is None or clock() - ok_at > PREGEN_AI_FRESH_S:
+        unknown = not state["ai_tried"]
+        if not unknown and (ok_at is None or clock() - ok_at > PREGEN_AI_FRESH_S):
             return
         from orchestrator.market_context import in_session
         if not in_session():
             return
-        for idea_id in idea_ids[:PREGEN_IDS_MAX]:
+        state["ai_tried"] = True   # the unknown state is probed by ONE job, never by every idea of a burst
+        for idea_id in idea_ids[:1 if unknown else PREGEN_IDS_MAX]:
             async def make(idea_id=idea_id) -> dict | None:
                 idea = await asyncio.to_thread(live_store.idea, idea_id)
                 if idea is None or cached(idea_key("live", idea)):
@@ -423,6 +430,8 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                 body = await explain_idea(idea, "live")
                 if body.get("available") or body.get("withheld"):
                     remember(idea_key("live", idea), body)
+                if body.get("available"):
+                    state["ai_ok_at"] = clock()   # T-1812: the startup probe (or any pre-generation) found the AI up
                 return None
             submit(("pregen", idea_id), make, asked=False)
 
@@ -596,4 +605,10 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             remember(key, body)
         return body
 
+    def bind_loop(loop: asyncio.AbstractEventLoop) -> None:
+        """T-1812: the service's event loop, captured at startup (api.py lifespan), so a new idea is pre-generated
+        before anyone opens Explain (the change bus calls on_change from a writer thread, which has no loop)."""
+        state["loop"] = loop
+
+    router.bind_loop = bind_loop
     return router

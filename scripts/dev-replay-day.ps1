@@ -76,7 +76,7 @@ foreach ($i in 1..180) {
 if (-not $ready) { & docker logs --tail 30 $runner; throw 'T-1595: the replay stopped before its store was ready' }
 InVolume ("cd $data; if [ -f replay.sqlite3 ] && [ ! -L replay.sqlite3 ]; then mv replay.sqlite3 replay.sqlite3.before-test-a-day; fi; " +
           "rm -f replay.sqlite3-wal replay.sqlite3-shm; ln -sfn '$runRel/sandbox/orchestrator.sqlite3' replay.sqlite3; chown -h 10001:10001 replay.sqlite3") | Out-Null
-Say "Desk TEST view now reads the replay of $Date. Open $($dev.url)/orchestrator?desk=old and press TEST (banner: TEST DATA)."
+Say "Desk TEST view now reads the replay of $Date. Open $($dev.url)/orchestrator and press TEST (banner: TEST DATA)."
 if ($NoWait) { Say "running in the background: docker logs -f $runner"; exit 0 }
 
 $last = ''
@@ -95,5 +95,5 @@ Say 'run finished; writing the report (replay vs the live record of that day, re
     python -m replay_lab.sandbox.report --run $runDir
 if ($LASTEXITCODE -ne 0) { throw 'T-1595: the report failed' }
 Say "report: $runDir/REPORT.md in the volume $volume (read it: docker run --rm -v ${volume}:/d $image cat /d/$runRel/REPORT.md)"
-Say "local app: $($dev.url) - Desk ($($dev.url)/orchestrator?desk=old) > TEST shows $Date's replayed alerts"
+Say "local app: $($dev.url) - Desk ($($dev.url)/orchestrator) > TEST shows $Date's replayed alerts"
 exit 0

@@ -267,6 +267,9 @@ def create_app(
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
         manager.initialize_health()
+        bind = getattr(app.state, "desk_ai_bind_loop", None)
+        if bind is not None:   # T-1812: Explain pre-generation needs the loop before the first Explain read
+            bind(asyncio.get_running_loop())
         try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
             from orchestrator import backtest_version_watch
             await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
@@ -504,7 +507,7 @@ def create_app(
     from orchestrator.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
     from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
-    from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
+    from orchestrator.desk_ai_router import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
     from orchestrator.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board

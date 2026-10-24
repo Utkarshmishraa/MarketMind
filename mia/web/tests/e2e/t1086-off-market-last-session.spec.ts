@@ -33,7 +33,7 @@ test('T-1086 Saturday, Kite logged out: the index cards show Friday\'s close, la
   await page.goto('/dashboard');
   const nifty = page.locator('[data-card="n50"]');
   await expect(nifty).toContainText('last session · Fri 23 Oct', {timeout: 30_000});
-  await expect(nifty.getByTestId('index-last-close')).toHaveText('Close 22,600.00 · −135.40 (▼ −0.60%)');
+  await expect(nifty.getByTestId('index-last-close')).toHaveText('Close 22,600.00 · −135.40 (▼ −0.60%) vs previous close');   // T-1755: the basis in words
   await expect(nifty).not.toContainText('Not available');
   // T-1765: with the heatmap centred NIFTY BANK may be listed under More at 1366; it is checked where it is drawn
   await expectDrawnOrInMore(page, ['bank']);

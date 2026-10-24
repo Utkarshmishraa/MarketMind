@@ -125,23 +125,6 @@
     if (side === 'SELL') return false;
     return Number.isFinite(stop) && Number.isFinite(avg) ? stop < avg : true;
   }
-  // T-803: the Desk runs in a frame of the app shell and a click in the shell is not a gesture for this frame (browser
-  // autoplay rule), so the shell posts {mm: 'shell-gesture', v: 1} after its own first gesture. Believed only from the
-  // same-origin parent window; it only resumes audio (the saved on / off stays as it is). Pure.
-  function isShellGesture(ev, win) {
-    return Boolean(ev && win && win.parent && win.parent !== win && ev.source === win.parent
-      && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-gesture' && ev.data.v === 1);
-  }
-  // T-803 RECURRING (16 Oct): the frame's own AudioContext needs a gesture INSIDE the frame on every visit (the Desk page is
-  // a new document each time). The app shell's AudioContext lives for the whole app session and is unlocked by any
-  // click in the app, so when framed the Desk plays through it: the shell answers {mm: 'shell-audio', v: 1, running, muted}
-  // and plays {mm: 'shell-play', v: 1, name, times}. T-909: `muted` is the shell's one sound on / off button (null when an
-  // older shell leaves it out). Believed only from the same-origin parent. Pure.
-  function shellAudioState(ev, win) {
-    if (!(ev && win && win.parent && win.parent !== win && ev.source === win.parent
-      && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-audio' && ev.data.v === 1)) return null;
-    return {running: ev.data.running === true, muted: typeof ev.data.muted === 'boolean' ? ev.data.muted : null};
-  }
   // T-909 (owner 17 Oct: "just the button so sound volume control is not needed"): ONE sound on / off button, in the app's
   // top bar (a stand-alone desk shows the same one). Saved as {muted, v: 3} under mia-fx-prefs; an old saved volume is
   // ignored, an old mute is honoured. A click turns sound on (and is the browser's audio gesture); with sound on but the
@@ -481,17 +464,13 @@
   const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
 
   // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
-  // Exactly ONE MarketMind tab or frame plays alert sounds: a desk tab if one is open, otherwise the most recently focused
-  // tab. Every participant (the web shell on any page, a stand-alone desk, the desk frame) writes one small record to
-  // localStorage on its own origin and runs the same election, so all of them agree without a leader. The desk framed by
-  // Server from another origin (:8001) follows its parent's verdict (postMessage, deskMayPlay) AND the election among the
-  // desks of its own origin, so a stand-alone :8001 desk tab and the framed desk never both sound. Sound only: every
-  // banner, flash and title change stays in every tab. No storage (blocked): each tab owns itself (never silent by error).
+  // Exactly ONE MarketMind tab plays alert sounds: a Desk tab if one is open, otherwise the most recently focused tab.
+  // Every tab writes one small record to localStorage and runs the same election, so all of them agree without a leader
+  // (T-1758: the framed Desk and its parent-verdict rule are gone with the old Desk, T-1645). Sound only: every banner,
+  // flash and title change stays in every tab. No storage (blocked): each tab owns itself (never silent by error).
   const OWNER_PREFIX = 'mm-sound-peer:';
   const OWNER_STALE_MS = 90000;   // longer than Chrome's 1-minute timer alignment for long-hidden tabs; a closed tab removes its record
   const OWNER_BEAT_MS = 10000;
-  const OWNER_GRACE_MS = 3000;    // a framed desk waits this long for its parent's verdict, then decides alone (older web shell)
-  const DESK_STALE_MS = 90000;    // the shell treats its desk frame as gone after this long without a hello
   // Pure: the winning record id, or null. Desk records first; then the most recent focus; then the smaller id (stable tie).
   function electSoundOwner(peers, now, staleMs = OWNER_STALE_MS) {
     const live = (Array.isArray(peers) ? peers : []).filter(p => p && p.id && Number.isFinite(Number(p.seen)) && now - Number(p.seen) <= staleMs);
@@ -500,17 +479,12 @@
     pool.sort((a, b) => (Number(b.focusedAt) || 0) - (Number(a.focusedAt) || 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
     return String(pool[0].id);
   }
-  // Pure: may the desk play? Framed with a parent verdict: both the parent's and the own-origin election. Otherwise the election.
-  function deskMayPlay({embedded, parent, localOwner}) {
-    if (!embedded || !parent) return Boolean(localOwner);
-    return Boolean(parent.owner) && Boolean(localOwner);
-  }
   // One participant. env = {storage, id, desk, focusedAt, now(), onChange(owner, winnerId), prefix, staleMs}. No timers inside:
   // the caller calls beat() on its own tick and onStorage() from the window 'storage' event (both tested in node).
   function createSoundOwner(env = {}) {
     const prefix = env.prefix || OWNER_PREFIX, staleMs = env.staleMs || OWNER_STALE_MS, now = env.now || (() => Date.now());
     const self = {id: str(env.id) || `t-${Math.random().toString(36).slice(2, 10)}`, desk: Boolean(env.desk), focusedAt: Number(env.focusedAt) || 0};
-    let owner = false, winner = null, stopped = false, adopted = false;
+    let owner = false, winner = null, stopped = false;
     const store = () => env.storage || null;
     const remove = key => { try { if (store()) store().removeItem(key); } catch { /* storage blocked */ } };
     function read() {
@@ -545,18 +519,16 @@
     return {
       get id() { return self.id; },
       beat, elect,
-      // patch: {desk, focusedAt, id}. A new id (a framed desk adopting its parent tab's id) replaces the old record.
+      // patch: {desk, focusedAt}
       update(patch = {}) {
         if ('desk' in patch) self.desk = Boolean(patch.desk);
         if ('focusedAt' in patch) self.focusedAt = Number(patch.focusedAt) || 0;
-        if (patch.id && String(patch.id) !== self.id) { if (!adopted) remove(prefix + self.id); self.id = String(patch.id); adopted = Boolean(patch.adopt); }
         return beat();
       },
       onStorage(ev) { if (!ev || !ev.key || String(ev.key).startsWith(prefix)) elect(); },
       isOwner: () => owner, winner: () => winner,
-      // An adopted id belongs to the parent tab (same origin): its record is the parent's to remove.
-      leave() { if (!adopted) remove(prefix + self.id); owner = false; },   // pagehide: the next beat() (a page restored from cache) re-joins
-      stop() { stopped = true; if (!adopted) remove(prefix + self.id); owner = false; },
+      leave() { remove(prefix + self.id); owner = false; },   // pagehide: the next beat() (a page restored from cache) re-joins
+      stop() { stopped = true; remove(prefix + self.id); owner = false; },
     };
   }
   // 9 Oct 2026: one output bus per AudioContext: master gain -> limiter (DynamicsCompressor, hard knee, ratio 20) -> speakers,
@@ -610,9 +582,9 @@
   // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
-  const api = {isBannerEffect, isShellGesture, shellAudioState, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
-    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth,
+    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   module.exports = api;
 })();

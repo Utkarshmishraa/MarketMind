@@ -13,7 +13,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, pollPeriod} from '@/lib/data-hub';
-import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
+import {rebuildRetry, refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {datasetKey, datasetQuery, useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {M, F, deskApi, deskSource} from './desk-core';
@@ -25,12 +25,20 @@ export const DESK_DATASETS = Object.freeze({monitor: 'monitorDesk', ideas: 'desk
 export const DESK_KEY = 'react-desk';
 const urlOf = name => (name === 'alertHistory' ? `${deskSource('alertHistory')}?date=${encodeURIComponent(F.todayIst())}` : deskSource(name));
 
+// T-1715: the plan's `rebuilding: true` answer is asked again once ~5 s later (lib/poll-cadence, the Dashboard's rule too)
+const RETRY = Object.freeze({plan: rebuildRetry()});
+export const deskReadMaxAge = name => (RETRY[name]?.freshRead() ? 0 : Math.floor(M.SOURCES[name].ms * 0.8));
+export const deskReadPeriod = (name, data) => {
+  const ms = sessionPeriod(pollPeriod(urlOf(name), M.SOURCES[name].ms));
+  return RETRY[name] && ms ? RETRY[name].period(data, ms) : ms;
+};
+
 export function useDeskReads({outcomes = false} = {}) {
   const queries = useQueries({queries: NAMES.map(name => (DESK_DATASETS[name] ? datasetQuery(DESK_DATASETS[name]) : {
-    queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name), {maxAgeMs: Math.floor(M.SOURCES[name].ms * 0.8)}),
+    queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name), {maxAgeMs: deskReadMaxAge(name)}),
     meta: {hub: canonicalKey(urlOf(name))}, enabled: name !== 'outcomes' || outcomes,
     // time-awareness G10 #10: off-market every Desk source polls at the one slow cadence and re-reads when the tab comes back
-    refetchInterval: () => sessionPeriod(pollPeriod(urlOf(name), M.SOURCES[name].ms)), refetchIntervalInBackground: false,
+    refetchInterval: query => deskReadPeriod(name, query.state.data), refetchIntervalInBackground: false,
     refetchOnWindowFocus: refetchOnReturn, retry: false,
     staleTime: Math.min(M.SOURCES[name].ms, 15_000),
   }))});

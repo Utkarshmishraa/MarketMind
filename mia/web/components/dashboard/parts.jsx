@@ -58,7 +58,8 @@ export function IndexToday({row, phase, spark, can, selected, onSelect}) {
       {row.move_label ? <small className={styles.dim}>{row.move_label}</small> : null}
       {/* T-1086: off-market, no live Kite read: the last session's close and move, labelled above, never live */}
       {row.source === LAST_SESSION_SOURCE && isNum(row.last) ? <p className={`${styles.line} ${styles.num}`} data-testid="index-last-close">
-        Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedPts(row.change)} ({signedPct(row.percent_change)})</span></p> : null}
+        Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedPts(row.change)} ({signedPct(row.percent_change)})</span>
+        {' '}<span className={styles.dim} data-testid="index-change-basis">vs previous close</span></p> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <p className={`${styles.line} ${styles.num}`} data-testid="index-levels">

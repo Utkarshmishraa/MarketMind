@@ -104,6 +104,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `backtest_tail` | `replay_lab.backtest.cli` | close + 35 min | trading days | latest | 60 min | market-data |
 | `minute_history` | `replay_lab.tools.fetch_minute_history` | close + 45 min | trading days | each | 90 min | market-data |
 | `live_reconcile` | `data_quality.reconcile_day` | close + 60 min | trading days | latest | 15 min | - |
+| `settle_reconcile` | `insight_data.settle_reconcile` | close + 150 min | trading days | latest | 15 min | - |
 | `vix_history` | `replay_lab.tools.vix_history` | close + 47 min | trading days | each | 5 min | market-data |
 | `session_options` | `replay_lab.tools.fetch_session_options` | close + 50 min | trading days | each | 60 min | - |
 | `traded_contracts` | `replay_lab.tools.fetch_traded_contracts` | close + 52 min | trading days | each | 30 min | - |

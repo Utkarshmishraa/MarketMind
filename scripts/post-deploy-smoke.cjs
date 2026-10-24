@@ -433,7 +433,10 @@ async function checkPage(browser, p, baseline) {
     r.warnings.push(...report.warnings);
     const text = await page.locator('body').innerText();
     if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
-    if (!PROBE && STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
+    if (!PROBE && STAMP && STAMP !== 'none' && p === '/dashboard') {
+      const problem = stampProblem(await page.request.get(`${BASE}/api/shell/machine`).then(x => x.json()).catch(() => null), STAMP);
+      if (problem) r.fails.push(problem);
+    }
   } catch (e) {
     r.fails.push(`load: ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
   }
@@ -520,7 +523,14 @@ function reportProbe(results, apiRows = []) {
   return 0;
 }
 
-module.exports = {readName, readBudgetMs, settledBudgetMs, readTimer, readReport, probeOver, apiReadList, apiBudgetMs,
+/** T-1810: the web server's run-time build stamp (GET /api/shell/machine `build`, the container's MARKETMIND_BUILD_SHA)
+ * against the deployed one: null when it matches, else the failure text. The page HTML no longer carries it. */
+function stampProblem(machine, stamp) {
+  const want = String(stamp || '').slice(0, 7), got = String((machine && machine.build) || '');
+  return got.startsWith(want) ? null : `build stamp is ${got || 'missing'}, not ${want}`;
+}
+
+module.exports = {stampProblem, readName, readBudgetMs, settledBudgetMs, readTimer, readReport, probeOver, apiReadList, apiBudgetMs,
   timeApiReads, apiReport, fileStamp, writeProbeFiles,
   SETTLED_QUIET_MS, SETTLED_FALLBACK_MS, READ_FALLBACK_MS, SLOW_READ_FACTOR,
   pageBudget, budgetReport, mergeFrames, isApiRead, isHonestUnavailable, environmentOf, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};

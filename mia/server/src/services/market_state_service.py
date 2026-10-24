@@ -77,13 +77,10 @@ def bars_final_at(now: datetime | None = None, *, day_bars: bool = False) -> dat
     return _schedule_module().bars_final_at(now or datetime.now(timezone.utc), _schedule(), day_bars=day_bars)
 
 
-def settled_at(now: datetime | None = None, *, day_bars: bool = False) -> datetime | None:
-    """``bars_final_at`` once it has passed: the instant the quiet spell's bars became final, or None while prices can
-    move, while the close's bars are still settling (``bars_final_at`` is then a future instant) or the calendar
-    cannot say. The one "are the bars final NOW" answer of the server."""
-    now = now or datetime.now(timezone.utc)
-    final = bars_final_at(now, day_bars=day_bars)
-    return final if final is not None and final <= now else None
+def settled_since(now: datetime | None = None, *, day_bars: bool = False) -> datetime | None:
+    """market_schedule.settled_since (THE "bars are final now" answer) on the server's calendar: the instant the quiet
+    spell's bars became final once it has passed, else None (prices can move, bars still settling, calendar unsure)."""
+    return _schedule_module().settled_since(now or datetime.now(timezone.utc), _schedule(), day_bars=day_bars)
 
 
 def ist_now(now: datetime | None = None) -> datetime:

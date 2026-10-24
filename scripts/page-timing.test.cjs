@@ -81,8 +81,8 @@ test('a failed read ends like a finished one', async () => {
 });
 
 test('first content is a fresh card with data, a Desk row or the chart; a loading or stale card is not', () => {
-  const doc = ({rows = false, reactRows = false, chart = false, cards = []}) => ({
-    querySelector: sel => ((rows && sel.includes('.dv-row')) || (chart && sel.includes('canvas'))
+  const doc = ({oldRows = false, reactRows = false, chart = false, cards = []}) => ({
+    querySelector: sel => ((oldRows && sel.includes('.dv-row')) || (chart && sel.includes('canvas'))
       || (reactRows && sel.includes('[data-testid="react-desk"] [data-testid="desk-row"]')) ? {} : null),
     querySelectorAll: () => cards.map(([state, text]) => ({innerText: text, state})).filter(c => c.state === 'ok'),
   });
@@ -91,7 +91,7 @@ test('first content is a fresh card with data, a Desk row or the chart; a loadin
   assert.equal(hasDataShown(doc({cards: [['stale', words]]})), false);
   assert.equal(hasDataShown(doc({cards: [['ok', 'Market']]})), false);   // the title alone
   assert.equal(hasDataShown(doc({cards: [['ok', words]]})), true);
-  assert.equal(hasDataShown(doc({rows: true})), true);
+  assert.equal(hasDataShown(doc({oldRows: true})), false);   // T-1758: the framed old Desk's rows no longer count
   assert.equal(hasDataShown(doc({reactRows: true})), true);   // T-1645: the React Desk (the default /orchestrator) has no frame
   assert.equal(hasDataShown(doc({chart: true})), true);
 });

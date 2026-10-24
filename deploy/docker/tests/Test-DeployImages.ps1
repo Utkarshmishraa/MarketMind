@@ -195,8 +195,12 @@ try {
     Check 'another tree: no twin (its own tag never counts)' ((Find-MmSameTreeSha8 -Services $all -Repo $fx -FullSha $x) -eq '')
     $global:Images.Remove("marketmind/jobs:$d8")
     Check 'a same-tree build missing one image: no twin (the caller builds)' ((Find-MmSameTreeSha8 -Services $all -Repo $fx -FullSha $merge) -eq '')
-    $global:Refs = @{ "marketmind/web:$m8" = @{ Id = 'i'; Platform = 'p'; Env = @('NODE_ENV=production', "MARKETMIND_BUILD_SHA=$d8") } }
-    Check 'the reused web image reports the commit it was built from (its build stamp)' ((Get-MmImageBuildSha "marketmind/web:$m8") -eq $d8)
+    # T-1810: the stamp is the container's environment (images carry none); a kept web container shows its own commit
+    $global:Ctrs['marketmind-prod-web'] = @{ Image = 'i'; Running = $true; Env = @('NODE_ENV=production', "MARKETMIND_BUILD_SHA=$d8") }
+    Check 'a kept web container reports the commit it was created with (its build stamp)' ((Get-MmContainerBuildSha 'marketmind-prod-web') -eq $d8)
+    $global:Ctrs['marketmind-prod-web'] = @{ Image = 'i'; Running = $true; Env = @('NODE_ENV=production') }
+    Check 'a container without a stamp reports none' ((Get-MmContainerBuildSha 'marketmind-prod-web') -eq '')
+    $global:Ctrs.Remove('marketmind-prod-web')
 } finally { Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue }
 
 # 8. T-1707: a full up recreates only the services whose image content or compose config changed. Old rule: compose saw
