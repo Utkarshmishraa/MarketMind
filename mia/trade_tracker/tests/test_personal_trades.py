@@ -30,6 +30,7 @@ class Upstream:
         self.underlying: dict | None = None
         self.clock: datetime | None = None
         self.fills: list[dict] | None = None   # None: the trade-journal endpoint is unavailable (404)
+        self.journal_status = "AVAILABLE"      # T-1770: NOT_CAPTURED_YET = the server has not captured fills yet
         self.positions_body: dict | None = None   # explicit the server body for scenario tests
         self.max_trades = 2
         self.calls: list[tuple[str, str, dict | None]] = []
@@ -59,7 +60,7 @@ class Upstream:
             assert request.method == "GET"
             if self.fills is None:
                 return httpx.Response(404)
-            return httpx.Response(200, json={"status": "AVAILABLE", "items": self.fills})
+            return httpx.Response(200, json={"status": self.journal_status, "items": self.fills})
         if request.url.path == "/api/orchestrator/levels":
             trail = (body or {}).get("trail_state")
             moved = bool(trail and trail.get("peak", 0) >= 55.5)
@@ -775,6 +776,18 @@ def test_carried_leg_on_the_retired_kite_realised_basis_is_recomputed(setup):
     closed = tracker.positions(NOW, "closed")["items"]
     assert len(closed) == 1 and closed[0]["realised"] == -3500.0 and closed[0]["entry_price"] == 100.0
     assert tracker.positions(NOW)["day"]["realised"] == -3500.0
+
+
+def test_fills_not_captured_yet_are_no_data_never_no_fills(setup):
+    """T-1770: the trade-journal read serves stored fills; before the first capture it answers NOT_CAPTURED_YET with
+    no items. That is "no data yet": figures stay unknown, the open position stays open, never "no fills" (0 / closed)."""
+    tracker, upstream, _ = setup
+    upstream.fills, upstream.journal_status = [], "NOT_CAPTURED_YET"
+    run(sync(upstream, tracker, NOW))
+    items = tracker.positions(NOW)["items"]
+    assert len(items) == 1 and items[0]["status"] == "OPEN"
+    assert items[0]["realised"] is None and items[0]["pnl"] is None and items[0]["pnl_basis"] == "KITE_NET_AVERAGE_NO_FILLS"
+    assert tracker.positions(NOW, "closed")["items"] == []
 
 
 def test_no_fills_means_unknown_pnl_never_zero_and_never_the_kite_day_average(setup):

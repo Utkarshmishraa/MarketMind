@@ -40,6 +40,16 @@ def dashboard_quotes(symbols: list[str] = Query()):
 
 @router.get('/broker/kite/trade-journal')
 def trade_journal(session_date: date | None = None):
+    # T-1770 (review MM-04): a read serves the stored fills (with captured_at); it never calls Kite or writes
+    from src.services.trade_journal import stored
+    result = stored(session_date=session_date.isoformat() if session_date else None)
+    result.pop('_account', None)
+    return result
+
+
+@router.post('/broker/kite/trade-journal/capture')
+def trade_journal_capture(session_date: date | None = None):
+    """T-1770: the explicit capture (Kite /trades + order book -> broker_fills); the trade_journal loop runs it too."""
     from src.services.trade_journal import capture
     result = capture(session_date=session_date.isoformat() if session_date else None)
     result.pop('_account', None)
