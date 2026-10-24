@@ -45,8 +45,13 @@ def test_every_service_build_is_one_of_the_four_recipes():
 def test_packages_are_installed_before_the_source_is_copied_and_use_a_cache_mount():
     for name, df in recipes().items():
         ls = lines(df)
+        # T-1749: the Python images take the source from their pruned `source` stage (COPY --from=source); the image
+        # stage after it is the one checked
+        stage = next((i for i, l in enumerate(ls) if re.match(r"FROM \S+ AS source$", l)), None)
+        if stage is not None:
+            ls = ls[next(i for i, l in enumerate(ls) if i > stage and l.startswith("FROM ")):]
         install = next(i for i, l in enumerate(ls) if re.search(r"pip install|npm ci", l))
-        source = next(i for i, l in enumerate(ls) if re.match(r"COPY (\.|web/) ", l))
+        source = next(i for i, l in enumerate(ls) if re.match(r"COPY (\.|web/|--from=source /src) ", l))
         assert install < source, name
         assert ls[install].startswith("RUN --mount=type=cache,target=/root/.cache/pip ") or \
             ls[install].startswith("RUN --mount=type=cache,target=/root/.npm "), (name, ls[install])
