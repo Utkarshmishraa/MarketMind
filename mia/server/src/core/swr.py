@@ -9,14 +9,20 @@ wall-clock time it was measured, so callers label what they serve with that time
 
 A failed load is not cached: the caller's own fallback (each loader returns its "unavailable" answer instead of
 raising) decides what is shown. Thread based: the server's routes are plain ``def`` (FastAPI's worker threads).
+
+Bounded (T-1734): keys come from query parameters, so the cache keeps at most ``max_keys`` entries and drops the
+least recently USED one (a read moves its key to the newest end), and a per-key load lock lives only while a load
+or refresh for that key is in flight (reference counted), so the lock table never outgrows the callers in flight.
 """
 from __future__ import annotations
 
 import logging
 import threading
 import time
+from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Callable, Generic, Hashable, TypeVar
+from typing import Callable, Generic, Hashable, Iterator, TypeVar
 
 V = TypeVar("V")
 _log = logging.getLogger(__name__)
@@ -36,10 +42,10 @@ class SWRCache(Generic[V]):
             raise ValueError("stale_seconds must be >= fresh_seconds")
         self.name, self._load, self.fresh, self.stale, self.max_keys = name, load, fresh_seconds, stale_seconds, max_keys
         self._clock = clock
-        self._entries: dict[Hashable, Entry[V]] = {}
+        self._entries: OrderedDict[Hashable, Entry[V]] = OrderedDict()
         self._refreshing: set[Hashable] = set()
         self._lock = threading.Lock()
-        self._key_locks: dict[Hashable, threading.Lock] = {}
+        self._key_locks: dict[Hashable, list] = {}   # key -> [lock, callers using it]; gone when nobody holds it
 
     def clear(self) -> None:
         with self._lock:
@@ -49,16 +55,34 @@ class SWRCache(Generic[V]):
         with self._lock:
             return self._entries.get(key)
 
-    def _key_lock(self, key: Hashable) -> threading.Lock:
+    def _hit(self, key: Hashable) -> Entry[V] | None:
+        """The entry for ``key``, marked most recently used. Caller holds ``self._lock``."""
+        hit = self._entries.get(key)
+        if hit is not None:
+            self._entries.move_to_end(key)
+        return hit
+
+    @contextmanager
+    def _key_lock(self, key: Hashable) -> Iterator[None]:
         with self._lock:
-            return self._key_locks.setdefault(key, threading.Lock())
+            slot = self._key_locks.setdefault(key, [threading.Lock(), 0])
+            slot[1] += 1
+        try:
+            with slot[0]:
+                yield
+        finally:
+            with self._lock:
+                slot[1] -= 1
+                if slot[1] == 0:
+                    del self._key_locks[key]
 
     def _store(self, key: Hashable, value: V) -> Entry[V]:
         entry = Entry(value, self._clock(), datetime.now(timezone.utc))
         with self._lock:
             self._entries[key] = entry
+            self._entries.move_to_end(key)
             while len(self._entries) > self.max_keys:
-                self._entries.pop(next(iter(self._entries)))
+                self._entries.popitem(last=False)
         return entry
 
     def _refresh(self, key: Hashable) -> None:
@@ -74,7 +98,7 @@ class SWRCache(Generic[V]):
     def get(self, key: Hashable = None) -> Entry[V]:
         """The entry to serve for ``key`` (see the module doc)."""
         with self._lock:
-            hit = self._entries.get(key)
+            hit = self._hit(key)
         age = self._clock() - hit.at if hit else None
         if hit is not None and age < self.fresh:
             return hit
