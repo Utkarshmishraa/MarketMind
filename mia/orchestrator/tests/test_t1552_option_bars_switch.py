@@ -31,6 +31,7 @@ class FakeEngine:
         self.answer = answer
         self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
                          "option_engine_reads": 0, "option_engine_served": 0, "option_history_reads": 0}
+        self.meter = bar_source.BarMeter()
 
     async def minute_bars(self, client, token, since, leased=False):
         self.asked.append((token, leased))
@@ -67,8 +68,9 @@ def test_option_contract_reads_follow_the_switch():
     run(bar_source.read_candles(7, "1m", T0, end, history=history, engine=behind, client=object(),
                                 option_contract=True, option_source=bar_source.STREAM))
     assert history_calls == [7, 7] and behind.counters["option_history_reads"] == 1
-    plain = FakeEngine((bars, T0, T0 + timedelta(minutes=10)))           # an underlying: unchanged (engine first)
-    run(bar_source.read_candles(8, "1m", T0, end, history=history, engine=plain, client=object()))
+    plain = FakeEngine((bars, T0, T0 + timedelta(minutes=10)))           # an underlying with the T-1176 switch on
+    run(bar_source.read_candles(8, "1m", T0, end, history=history, engine=plain, client=object(),
+                                mode=bar_source.ENGINE))
     assert plain.asked == [(8, False)]
 
 
