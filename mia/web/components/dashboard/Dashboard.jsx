@@ -173,7 +173,8 @@ const CENTRED_ORDER = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', '
 export function heatPlacement(cols) {
   const conf = LAYOUT.dashboardHeat;
   const at = cols ? conf.byCols[String(cols)] : null;
-  return at ? {slot: at.slot, w: at.w, h: at.h, centred: true} : {slot: null, w: conf.default.w, h: conf.default.h, centred: false};
+  return at ? {slot: at.slot, w: at.w, h: at.h, colMin: at.colMin, centred: true}
+    : {slot: null, w: conf.default.w, h: conf.default.h, colMin: conf.default.colMin, centred: false};
 }
 
 /** The grid's drawn column count (CardGrid publishes it as data-grid-cols once it has fitted its width); null before. */
@@ -249,7 +250,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
   const heat = {id: 'heat', title: `${picked} heatmap`, w: where.w, h: where.h,
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
-      body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />,
+      body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} colMin={where.colMin} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};

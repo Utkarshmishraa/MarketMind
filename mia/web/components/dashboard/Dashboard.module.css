@@ -392,6 +392,6 @@ p.dim { line-height: 16px; }
 .gloss dd { margin: 0; color: var(--mu); }
 .heatCtl { display: inline-flex; gap: 6px; align-items: center; }
 .scope :global(.ui-card-body) .sectorBars li { min-height: 22px; }
-.scope :global(.ui-card-body) .heatScroll { columns: var(--heat-col-min); height: auto; max-height: none; overflow: visible; container-type: normal; }   /* not a size container (the old one-screen rule gave the map 0 height); sector blocks flow in balanced columns no narrower than layout.json dashboardHeat.sectorColMin (T-1765: HeatBody sets --heat-col-min); the card body scrolls, never sideways. T-1481: no max-height here: a height-capped column box adds its extra columns sideways (972 px in a 320 px phone card) */
+.scope :global(.ui-card-body) .heatScroll { columns: var(--heat-col-min); height: auto; max-height: none; overflow: visible; container-type: normal; }   /* not a size container (the old one-screen rule gave the map 0 height); sector blocks flow in balanced columns no narrower than layout.json dashboardHeat colMin (T-1765: HeatBody sets --heat-col-min); the card body scrolls, never sideways. T-1481: no max-height here: a height-capped column box adds its extra columns sideways (972 px in a 320 px phone card) */
 .scope :global(.ui-card-body) .heatScroll[data-mode='move'] { columns: auto; }
 .scope :global(.ui-card-body) .sector[data-sector] .tile { height: 28px; }
