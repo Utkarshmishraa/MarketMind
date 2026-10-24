@@ -76,7 +76,7 @@ test('T-1655 /chart builds the Desk list from the list row model only, without t
 // (the HTML's own script tags) carried the alert rules.
 const ALERT_RULES = 'browser audio not enabled yet';   // a string only alerts-fx.js holds
 const AUDIO_STUB = `(() => {
-  window.__osc = 0; window.__firstAlertsRead = null;
+  window.__osc = 0; window.__firstAlertsRead = null; window.__t0 = performance.now();
   class Param { setValueAtTime() {} linearRampToValueAtTime() {} set value(v) {} }
   class Node { connect() {} }
   class Osc extends Node { constructor() { super(); this.frequency = new Param(); } start() { window.__osc += 1; } stop() {} }
@@ -90,10 +90,13 @@ const AUDIO_STUB = `(() => {
     return f(input, init); };
 })();`;
 
-/** The app scripts named by the page's own HTML (its first JavaScript, before any later download), as text. */
+/** The app scripts named by the page's own HTML (script tags and script preloads: its first JavaScript, before any later
+ *  download), as text. */
 async function firstScripts(page: Page, url: string) {
   const html = await (await page.request.get(url)).text();
-  const srcs = [...new Set([...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m => m[1]).filter(s => s.startsWith('/_next/')))];
+  const named = [...html.matchAll(/<script[^>]+src="([^"]+)"/g), ...html.matchAll(/<link[^>]+as="script"[^>]*href="([^"]+)"|<link[^>]+href="([^"]+)"[^>]*as="script"/g)]
+    .map(m => (m[1] || m[2] || '').replace(/&amp;/g, '&'));
+  const srcs = [...new Set(named.filter(s => s.startsWith('/_next/')))];
   expect(srcs.length, 'the page names its scripts').toBeGreaterThan(3);
   return (await Promise.all(srcs.map(async s => (await page.request.get(s)).text()))).join('\n');
 }
@@ -113,6 +116,28 @@ for (const route of ['/ai/news', '/market-insight', '/personal-trades']) {
   });
 }
 
+// T-1655 (item 7): a tab or drawer the page does not open first is downloaded when it is shown. Fails on the old app, whose
+// first scripts carried every System tab, every Options drawer panel and History's views. What each tab shows once opened
+// is checked by t1394-system / t1394-options / t1394-trades (they open them).
+const NOT_FIRST: Array<[string, string, string]> = [
+  ['/system', 'MarketMind server job status unavailable', 'System › Jobs (BatchWorkspace)'],
+  ['/market-insight', 'Lab strike range', 'the Strike build-up lab drawer'],
+  ['/personal-trades', 'Longest losing streak', 'History › Performance'],
+];
+for (const [route, marker, what] of NOT_FIRST) {
+  test(`T-1655 ${route}: ${what} is not in the first JavaScript; it comes with its tab`, async ({page}) => {
+    expect((await firstScripts(page, route)).includes(marker), `${what} came with ${route}`).toBe(false);
+  });
+}
+test('T-1655 /system?view=jobs: the Jobs tab opens with its own code', async ({page}) => {
+  await mockShell(page);
+  const scripts = scriptsOf(page);
+  await page.goto('/system?view=jobs');
+  await expect(page.locator('main[data-system-view="jobs"] .ui-page')).toBeVisible({timeout: 30_000});
+  await page.waitForLoadState('load');
+  await expect.poll(() => scripts.has(NOT_FIRST[0][1]), {timeout: 20_000}).toBe(true);
+});
+
 test('T-1655 a CRITICAL stop shows and sounds on the first read after the rules arrive', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await page.setViewportSize({width: 1366, height: 768});
@@ -128,10 +153,9 @@ test('T-1655 a CRITICAL stop shows and sounds on the first read after the rules 
   await expect(page.getByTestId('global-alert-announcer')).toContainText('Critical:');
   await expect.poll(() => page.evaluate(() => (window as any).__osc), {timeout: 10_000}).toBeGreaterThan(0);
   expect(await scripts.has(ALERT_RULES), 'the rules were downloaded after the first paint').toBe(true);
-  // UX: the first read was not moved later by the download (1.5 s after the rail mounted, which is after the HTML loaded)
-  const t = await page.evaluate(() => ({read: (window as any).__firstAlertsRead as number | null,
-    dom: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).domContentLoadedEventEnd}));
+  // UX: the first read was not moved later by the download: 1.5 s after the rail mounted (hydration), from the page start
+  const t = await page.evaluate(() => ({read: (window as any).__firstAlertsRead as number | null, t0: (window as any).__t0 as number}));
   expect(t.read, 'the alerts were read').not.toBeNull();
-  expect(t.read! - t.dom, `first alerts read ${Math.round(t.read! - t.dom)} ms after the HTML`).toBeLessThan(2500);
+  expect(t.read! - t.t0, `first alerts read ${Math.round(t.read! - t.t0)} ms after the page started`).toBeLessThan(4000);
   await expect(page.getByTestId('alert-box-pending')).toHaveCount(0);
 });

@@ -28,9 +28,14 @@ import {tradesKpis} from './trades-kpis';
 import {GLOSSARY} from './teaching';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
-import Performance from './Performance';
-import JournalView from './JournalView';
 import styles from './PersonalTrades.module.css';
+import dynamic from 'next/dynamic';
+import Loading from '@/components/ui/Loading';
+
+// T-1655: History's Performance and Journal views are downloaded when one is shown, not with Today (the default tab).
+const viewLoading = () => <Loading label="Loading this view" />;
+const Performance = dynamic(() => import('./Performance'), {loading: viewLoading});
+const JournalView = dynamic(() => import('./JournalView'), {loading: viewLoading});
 import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
 
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
