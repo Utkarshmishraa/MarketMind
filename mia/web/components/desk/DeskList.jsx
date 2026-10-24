@@ -23,10 +23,21 @@ export function ListGrip({host}) {
     if (save) { try { if (w == null) localStorage.removeItem(LISTW_PREF); else localStorage.setItem(LISTW_PREF, String(clamp(w))); } catch { /* preference only */ } }
   };
   const list = () => host.current?.querySelector('.ui-list')?.getBoundingClientRect();
+  // T-1667 (851 px: the case pane squeezed beside the layout's 400 px list): the saved width, else the layout's own, is
+  // fitted to the window on load and on every resize, so the list gives way to the case pane down to its narrowest
   useEffect(() => {
-    let v = null;
-    try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
-    if (Number.isFinite(v) && v > 0) set(v, false);
+    const fit = () => {
+      if (!host.current) return;
+      let v = null;
+      try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
+      if (Number.isFinite(v) && v > 0) { set(v, false); return; }
+      host.current.style.removeProperty('--list-w');
+      const base = px('--list-w', 0);
+      if (base > 0 && clamp(base) !== Math.round(base)) set(base, false);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const onPointerDown = ev => {

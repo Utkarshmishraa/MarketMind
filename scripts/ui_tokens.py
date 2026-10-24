@@ -51,7 +51,8 @@ def render_css(tokens: dict, layout: dict) -> str:
              ("gap", _px(layout["gap"])), ("pad", _px(layout["pad"])), ("radius", _px(layout["radius"])),
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),
              ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"), ("grid-rows", str(layout["rows"])),
-             ("max-cards", str(layout["maxCards"])), ("kpi-max", str(layout["kpiMax"]))]
+             ("max-cards", str(layout["maxCards"])), ("kpi-max", str(layout["kpiMax"])),
+             ("card-min-w", _px(layout["cardMinW"]))]   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
     bps = layout["bp"]
     widths = sorted(int(k) for k in bps if k.isdigit())
     base += _bp_decls(bps[str(widths[0])])
