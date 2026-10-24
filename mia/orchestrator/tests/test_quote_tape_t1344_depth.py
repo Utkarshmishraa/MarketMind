@@ -9,7 +9,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from orchestrator.ideas import liquidity, ws_quotes
-from orchestrator.ideas.service import IdeasService, PassTuning
+from orchestrator.ideas.service import IdeasService
+from orchestrator.ideas.pacing import PassTuning
 import quote_tape
 from quote_tape import DESK_TAPE_FILE, MAX_LINES_PER_DAY, QuoteTape, TapeReplay, book_depth
 

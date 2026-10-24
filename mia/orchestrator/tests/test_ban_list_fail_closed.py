@@ -9,7 +9,7 @@ from datetime import timezone
 
 from orchestrator.ban_list import BanListStore
 from orchestrator.ideas import ban_gate, risk_gate
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc

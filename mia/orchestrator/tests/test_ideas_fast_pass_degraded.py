@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from orchestrator import system_status
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.supervisor import Supervisor, SupervisorConfig
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 

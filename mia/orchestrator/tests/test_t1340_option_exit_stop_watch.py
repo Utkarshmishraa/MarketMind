@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.lifecycle import Idea
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc

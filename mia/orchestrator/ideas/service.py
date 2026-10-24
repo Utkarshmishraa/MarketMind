@@ -15,7 +15,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import fields
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -25,20 +25,24 @@ import market_schedule
 
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from orchestrator.ideas import backtest_gate, ban_gate, cash_short, index_plan, liquidity, ports
+from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, ports
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.index_targets import index_targets
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
-from orchestrator.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY, render_index_levels
+from orchestrator.ideas.messages import render_index_levels
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.picks import OPEN_STATUSES
 from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
 from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
 from orchestrator.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
 from orchestrator.ideas.scan import rank_universe
+from orchestrator.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, seconds_to_next_pass, PassTuning
+from orchestrator.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, quote_max_age_s, stop_quote_state
+from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, max_entry_age_s, label_late_entries
+from orchestrator.ideas.ranking import bias_level_distance, equity_shortfall
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
                                        index_levels, is_index_symbol, simulate_staged, special_session_skip)
 from orchestrator.ideas.series import IST, Bar
@@ -61,7 +65,6 @@ ARMED_STATUSES = {"APPROACHING", "WATCH", "PENDING", "ACTIVE"}   # an idea that 
 # post its IDEA until staged.idea_expiry; the fast loop treats it as entry-pending (it used to fall to the screen lane,
 # sorted by distance then name, so a budget-bound pass reached the P..S tail of watched contracts a minute or more late)
 ENTRY_PENDING_STATUSES = {"APPROACHING", "WATCH", "WATCH_ONLY", "PENDING"}
-IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}
 # T-1249: an entry stamped more than PassTuning.latency_target_s after its bar CLOSED (the T-267 timeliness target,
 # the same reading _note_latency reports as within_target_pct) carries this detail key: shown and labelled LATE,
 # never suppressed and never re-timed. (``late`` alone is taken: the T-514 square-off flag on TIME_EXIT.)
@@ -85,187 +88,7 @@ def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
     other derivation (a new watchlist, idea or entry) is dropped. ``open_ids`` None = a normal live pass (unchanged)."""
     return fresh if open_ids is None else [i for i in fresh if i.idea_id in open_ids]
 BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
-
-
-class LimiterDeadline(Exception):
-    """A non-urgent history request was not granted before its pass deadline (not an error: retried next pass)."""
-
-
-class RateLimiter:
-    """The one authority on Kite history request spacing: every request, from any task, waits here, so concurrency
-    in the passes can only overlap round trips, never exceed ``per_second``. Non-urgent callers (the slow pass) yield
-    to urgent ones (the fast pass), so a slow sweep cannot delay an entry trigger."""
-
-    def __init__(self, per_second: float) -> None:
-        self.interval, self.next_at, self.lock = 1 / per_second, 0.0, asyncio.Lock()
-        self.urgent = 0
-        self.granted = 0
-
-    async def wait(self, urgent: bool = True, deadline: float | None = None) -> None:
-        """``deadline`` (monotonic): a non-urgent caller still yielding when it passes gives up with
-        ``LimiterDeadline`` (T-267: a slow-pass request used to wait for the fast lane without bound, past its pass
-        budget, so the slow pass could run for many minutes and its 15-minute entries came hours late)."""
-        if urgent:
-            self.urgent += 1
-        else:
-            while self.urgent:
-                if deadline is not None and clk.monotonic() > deadline:
-                    raise LimiterDeadline()
-                await clk.sleep(self.interval / 2)
-        try:
-            async with self.lock:
-                now = clk.monotonic()
-                if now < self.next_at:
-                    await clk.sleep(self.next_at - now)
-                    now = clk.monotonic()
-                # spacing counts from the actual grant: a stalled event loop can never cause a catch-up burst
-                self.next_at = now + self.interval
-                self.granted += 1
-        finally:
-            if urgent:
-                self.urgent -= 1
-
-    def hold(self):
-        """T-267: for the whole armed lane of a fast pass (including the simulation between its fetches), non-urgent
-        callers wait; without it the slow pass took every slot freed while the fast pass computed."""
-        limiter = self
-
-        class _Hold:
-            def __enter__(self):
-                limiter.urgent += 1
-
-            def __exit__(self, *exc):
-                limiter.urgent -= 1
-        return _Hold()
-
-
-def next_bar_close(now: datetime, minutes: int) -> datetime:
-    """The first bar close of a ``minutes`` bar strictly after ``now``. Kite intraday bars start at 09:15 IST, which
-    is a multiple of 1, 5 and 15 minutes after midnight IST, so the closes sit on those clock multiples."""
-    local = now.astimezone(IST)
-    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
-    elapsed = (local - midnight).total_seconds()
-    step = 60 * max(1, int(minutes))
-    return midnight + timedelta(seconds=(int(elapsed // step) + 1) * step)
-
-
-def seconds_to_next_pass(now: datetime, minutes: int, settle_s: float) -> float:
-    """T-267: how long a loop that just finished waits so its next pass starts ``settle_s`` after a bar close. A pass
-    that ended inside the settle window of the close just gone waits only for the rest of it; a pass that overran a
-    close starts at once on the next close's settle point, never a fixed pause after the pass."""
-    upcoming = next_bar_close(now, minutes)
-    previous = upcoming - timedelta(minutes=max(1, int(minutes)))
-    target = previous + timedelta(seconds=settle_s)
-    if target <= now:
-        target = upcoming + timedelta(seconds=settle_s)
-    return max(0.0, (target - now).total_seconds())
-
-
-@dataclass(frozen=True)
-class PassTuning:
-    """Timing knobs of the live passes (environment variables, documented defaults; none changes a level, target,
-    stop or threshold). The history rate itself stays IDEAS_KITE_HISTORY_RPS (default 2.0/s, the Kite-safe value)."""
-    concurrency: int = 4              # overlapping history requests (the limiter still spaces every one of them)
-    fast_budget_s: float = 75.0       # a fast pass stops starting new symbols after this long
-    slow_budget_s: float = 150.0
-    option_budget_share: float = 0.4  # T-1249: the last share of slow_budget_s reserved for the option lane. The urgent
-                                      # equity sweep stops starting requests at (1 - share) of the budget, so option
-                                      # underlyings always get at least share x budget of the same bounded pass (live
-                                      # 21 Oct: the equity sweep used the whole 150 s and option ideas came hours late)
-    cycle_sleep_s: float = 15.0       # pause after a FAILED fast pass (at least 30 s); T-267: a normal pass now waits
-                                      # for the next 1-minute bar close + bar_settle_s instead of a fixed pause
-    slow_interval_s: float = 300.0    # slow loop cadence, rounded to whole minutes: it starts bar_settle_s after each
-                                      # bar close on that grid (300 s -> every 5-minute close, which includes the 15m)
-    bar_settle_s: float = 5.0         # T-267: seconds after a bar close before its pass starts. An engineering margin
-                                      # for Kite to publish the closed candle; NOT from a Kite document (unverified)
-    latency_target_s: float = 90.0    # entry trigger recorded within this long after its bar CLOSED (T-267: stored
-                                      # bar_time = event.at IS that close for every family, see _note_latency)
-    hot_atr: float = 0.25             # a symbol this near (or beyond) the previous-day level gets 1-minute bars each pass
-    cold_refresh_s: float = 900.0     # a cold symbol is still re-checked at least this often (safety net)
-    quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
-    stop_watch: bool = True           # T-939: one batch quote of the ACTIVE staged contracts per fast pass puts an
-                                      # underlying whose fresh quote is at / through its stop first in the armed lane
-    # P4 (23 Oct 13:27-14:06 incident): health only, never a trading value. The ideas worker reports DEGRADED after
-    # this many fast passes in a row ended in an exception, or when no fast pass completed for stall_s in session.
-    # UNCALIBRATED (settings_registry ops.ideas_fast_pass_degraded_after / ops.ideas_fast_pass_stall_seconds).
-    degraded_after: int = 3
-    stall_s: float = 180.0
-
-    @classmethod
-    def from_env(cls, environ=None) -> "PassTuning":
-        import os
-        env = environ if environ is not None else os.environ
-
-        def number(name: str, default: float, minimum: float) -> float:
-            try:
-                return max(minimum, float(env.get(name, default)))
-            except (TypeError, ValueError):
-                return default
-        return cls(concurrency=int(number("IDEAS_FETCH_CONCURRENCY", cls.concurrency, 1)),
-                   fast_budget_s=number("IDEAS_FAST_BUDGET_SECONDS", cls.fast_budget_s, 5),
-                   slow_budget_s=number("IDEAS_SLOW_BUDGET_SECONDS", cls.slow_budget_s, 10),
-                   option_budget_share=min(0.9, number("IDEAS_OPTION_BUDGET_SHARE", cls.option_budget_share, 0.0)),
-                   cycle_sleep_s=number("IDEAS_CYCLE_SLEEP_SECONDS", cls.cycle_sleep_s, 1),
-                   slow_interval_s=number("IDEAS_SLOW_INTERVAL_SECONDS", cls.slow_interval_s, 30),
-                   bar_settle_s=number("IDEAS_BAR_SETTLE_SECONDS", cls.bar_settle_s, 0),
-                   latency_target_s=number("IDEAS_LATENCY_TARGET_SECONDS", cls.latency_target_s, 10),
-                   hot_atr=number("IDEAS_HOT_ATR", cls.hot_atr, 0.1),
-                   cold_refresh_s=number("IDEAS_COLD_REFRESH_SECONDS", cls.cold_refresh_s, 60),
-                   quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"},
-                   stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"},
-                   degraded_after=int(number("IDEAS_FAST_PASS_DEGRADED_AFTER", cls.degraded_after, 1)),
-                   stall_s=number("IDEAS_FAST_PASS_STALL_SECONDS", cls.stall_s, 60))
-
-
-# T-939: what one live option quote says about an ACTIVE staged idea's stop (work order only, never an exit by itself)
-STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "STALE", "UNAVAILABLE"
 STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
-_LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
-
-
-def quote_max_age_s() -> float:
-    """The live-quote freshness limit the option gate already uses (IDEAS_QUOTE_MAX_AGE_SECONDS, default 60 s)."""
-    return liquidity._env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0)
-
-
-def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float) -> dict:
-    """T-939 (pure): the stop-watch verdict of one ACTIVE long-premium idea from its live quote ``answer`` (the
-    (quote, reason) pair of liquidity.prefetch_contract_quotes, or None when no answer came back).
-
-    CROSSED = a fresh live quote's last traded price is at or below the stop; CLEAR = fresh and above it;
-    STALE = a quote older than ``max_age_s``, without a valid timestamp or not from a live feed; UNAVAILABLE = no
-    quote or no last price. Fail closed: only CROSSED moves the underlying to the head of the armed lane, and even
-    then the exit itself is still decided by the unchanged 1-minute bar rule (lifecycle.step_option: bar low <= stop,
-    closed bars only), so a quote never closes an idea, changes a stop or invents a fill."""
-    quote, reason = (answer if isinstance(answer, tuple) and len(answer) == 2 else (None, None))
-    out = {"state": STOP_UNAVAILABLE, "ltp": None, "quote_at": None, "age_s": None, "source": None,
-           "reason": reason or "no live quote was returned for this contract"}
-    if not isinstance(quote, dict):
-        return out
-    out.update(source=quote.get("source"), reason=None)
-    leg = quote.get("leg") if isinstance(quote.get("leg"), dict) else {}
-    try:
-        quoted = datetime.fromisoformat(str(quote.get("timestamp")).replace("Z", "+00:00"))
-        if quoted.tzinfo is None:
-            raise ValueError
-    except (TypeError, ValueError):
-        return {**out, "state": STOP_STALE, "reason": "the quote has no valid timestamp"}
-    age = (now - quoted).total_seconds()
-    out.update(quote_at=quoted.isoformat(), age_s=round(age, 1))
-    if quote.get("source") not in _LIVE_QUOTE_SOURCES:
-        return {**out, "state": STOP_STALE, "reason": f"not a live feed (source {quote.get('source')})"}
-    if age > max_age_s:
-        return {**out, "state": STOP_STALE, "reason": f"the quote is {age:.0f}s old (limit {max_age_s:.0f}s)"}
-    try:
-        ltp = float(leg.get("lastPrice"))
-    except (TypeError, ValueError):
-        ltp = None
-    if ltp is None or ltp != ltp or ltp <= 0:
-        return {**out, "state": STOP_UNAVAILABLE, "reason": "the quote has no last traded price"}
-    out["ltp"] = ltp
-    if stop is None or stop <= 0:
-        return {**out, "state": STOP_UNAVAILABLE, "reason": "the idea has no stop"}
-    return {**out, "state": STOP_CROSSED if ltp <= stop else STOP_CLEAR}
 
 
 def bar_minutes(family: str | None, kind: str | None) -> int:
@@ -316,81 +139,6 @@ def expired_staged_ideas(store: IdeaStore, now: datetime) -> list[Idea]:
             idea.emit("IDEA_EXPIRED", close, None, reason="session ended before the staged setup triggered")
             expired.append(idea)
     return expired
-
-
-DEFAULT_MAX_ENTRY_AGE_MINUTES = 15.0   # T-1339: = settings_registry rules.max_entry_age default (UNCALIBRATED)
-
-
-def max_entry_age_s(params: dict) -> float:
-    """T-1339: config/ideas.yaml monitoring.max_entry_age_minutes in seconds (UNCALIBRATED: 3 x 5-minute bar, a lead
-    decision, no primary source). A missing or unreadable value is the registry default, never "no limit"."""
-    raw = (params.get("monitoring") or {}).get("max_entry_age_minutes") if isinstance(params, dict) else None
-    try:
-        minutes = float(raw)
-    except (TypeError, ValueError):
-        minutes = float("nan")
-    if not minutes > 0:   # NaN, zero or negative
-        _log.warning("idea_max_entry_age_invalid value=%r default_minutes=%s", raw, DEFAULT_MAX_ENTRY_AGE_MINUTES)
-        minutes = DEFAULT_MAX_ENTRY_AGE_MINUTES
-    return minutes * 60
-
-
-def _age_text(seconds: float) -> str:
-    return f"{seconds:.0f} s" if seconds < 120 else f"{seconds / 60:.0f} min"
-
-
-def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, target_s: float,
-                       max_age_s: float | None = None, live_price: Callable[[Idea], float | None] | None = None
-                       ) -> list[dict]:
-    """T-1249: mark each NEW entry event (not in ``known``) of today whose bar closed more than ``target_s`` before
-    ``detected`` with ``detail[LATE_DETAIL_KEY]``: still saved and routed, labelled not fresh. An event of an earlier
-    IST day is left alone: a live pass stores it as REPLAYED_INTO_LIVE and never routes it (T-365).
-    T-1339 alert-quality gate (fails closed): an entry more than ``max_age_s`` after its bar closed, or whose bar or
-    detection time cannot be read, also carries ``detail[MISSED_DETAIL_KEY]``; IdeaStore.save_ideas then stores it as
-    evidence and shows one information row ("missed ... not an entry", with the live price from ``live_price`` when
-    there is one), never an approvable entry. Up to ``target_s`` nothing changes; up to ``max_age_s`` it is LATE only.
-    Returns one row per labelled event."""
-    out = []
-    try:
-        day = detected.astimezone(IST).date()
-    except (AttributeError, TypeError, ValueError):
-        day = None
-    for idea in ideas:
-        for event in idea.events:
-            if event.type not in IDEA_ENTRY_EVENTS or event.event_id in known:
-                continue
-            try:
-                if day is not None and event.at.astimezone(IST).date() != day:
-                    continue
-                seconds = round((detected - event.at).total_seconds(), 1)
-            except (AttributeError, TypeError, ValueError, OverflowError):
-                seconds = None   # unreadable bar or detection time: counts as too old
-            if seconds is not None and seconds <= target_s:
-                continue
-            bar_time = event.at.isoformat() if isinstance(event.at, datetime) else str(event.at)
-            row = {"seconds": seconds, "target_seconds": target_s, "bar_time": bar_time,
-                   "detected_at": detected.isoformat() if isinstance(detected, datetime) else str(detected),
-                   "reason": (f"seen {_age_text(seconds)} after its bar closed (target {target_s:.0f} s)"
-                              if seconds is not None else "the bar or detection time could not be read")}
-            event.detail[LATE_DETAIL_KEY] = row
-            missed = max_age_s is not None and (seconds is None or seconds > max_age_s)
-            if missed:
-                now_price = None
-                if live_price is not None:
-                    try:
-                        now_price = live_price(idea)
-                    except Exception as exc:  # noqa: BLE001 - the row then says no live quote; never blocks the gate
-                        _log.warning("idea_missed_live_price_failed idea_id=%s error=%s", idea.idea_id,
-                                     type(exc).__name__)
-                when = clk.ist_hhmm(event.at) if isinstance(event.at, datetime) else "unknown time"
-                now_text = f"now Rs {now_price:g} (live quote)" if now_price else "no live quote now"
-                event.detail[MISSED_DETAIL_KEY] = {
-                    **row, "max_seconds": max_age_s, "now_price": now_price,
-                    "message": f"Missed: the setup triggered at {when} at Rs {event.price}; {now_text}; not an entry "
-                               f"({row['reason']}; entries older than {max_age_s / 60:.0f} min are not offered)."}
-            out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,
-                        "missed": missed, **row})
-    return out
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
@@ -2052,102 +1800,3 @@ class IdeasService:
             # a pass that overran a close starts again at once instead of skipping that close for a whole interval.
             due = next_bar_close(started, minutes) + timedelta(seconds=self.tuning.bar_settle_s)
             await clk.sleep(max(0.0, (due - self.clock()).total_seconds()))
-
-
-def bias_level_distance(side: str | None, prev, price: float | None) -> float | None:
-    """T-1312: ATR between ``price`` and the prior-day level an intraday option signal of ``side`` must close beyond
-    (CE: above the prior-day high, PE: below the prior-day low; options.find_intraday_signal), 0 = at / beyond it.
-    None when unknown (no side, price or ATR). An ordering aid only: the signal itself is decided on closed bars."""
-    if side not in ("CE", "PE") or price is None or prev is None or not prev.atr or prev.atr <= 0:
-        return None
-    gap = (prev.high - price) if side == "CE" else (price - prev.low)
-    return max(0.0, gap / prev.atr)
-
-
-def equity_shortfall(levels: dict[str, list[tuple]], prices: dict[str, float],
-                     opened: dict[str, set[tuple[str, str]]] | None = None) -> dict[str, float]:
-    """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger (BUY: below it, SELL:
-    above it)}; <= 0 = at / beyond it. Rows are (side, trigger, ATR[, family]); a row whose (side, family) is in
-    ``opened`` (already opened today) can make no new entry and is ignored. Symbols without a price or without an open
-    row (ATR > 0) are left out. Pure; the slow pass marks a symbol triggered at <= tuning.hot_atr."""
-    out: dict[str, float] = {}
-    for symbol, rows in levels.items():
-        price = prices.get(symbol)
-        if price is None:
-            continue
-        done = (opened or {}).get(symbol, ())
-        for side, trigger, atr, *family in rows or ():
-            if (family and (side, family[0]) in done) or not atr or atr <= 0:
-                continue
-            short = ((trigger - price) if side == "BUY" else (price - trigger)) / atr
-            out[symbol] = min(out.get(symbol, short), short)
-    return out
-
-
-def idea_segment(idea: dict) -> str:
-    """Cash-equity ideas are STOCK; every option idea (stock or index option) is F&O."""
-    return "FNO" if idea.get("kind") == "OPTION" else "STOCK"
-
-
-def top_view(scan: dict | None, live_ideas: list[dict], top_n: int, today: date | None = None,
-             allow_sell: bool | None = None) -> dict:
-    """Today's triggered live ideas plus approaching setups; triggered first, then by score.
-
-    `stocks` (Buy / Sell) holds cash-equity ideas and approaching scan setups; `fno` (Calls / Puts) holds
-    triggered option ideas. `buy` / `sell` keep the older merged lists for existing consumers.
-    T-514: a stock SELL row is an intraday cash short: it carries `intraday_only`, its `square_off_at`, and
-    `carried_cash_short` / `flag` CARRIED_CASH_SHORT when it is still ACTIVE on a later session than it opened
-    (``today``, IST; default the wall clock).
-    """
-    today = today or clk.now(IST).date()
-    if not scan:
-        return {"buy": [], "sell": [], "stocks": {"buy": [], "sell": []}, "fno": {"calls": [], "puts": []},
-                "as_of": None}
-    # T-049: F&O ideas are always long positions (buy CE or buy PE).
-    # CE = bullish direction (shown as BUY); PE = bearish direction (shown as SELL).
-    # Neither is an option-selling trade. The labels BUY/SELL describe market direction, not position type.
-    _LIVE_OR_EXIT = {"ACTIVE", "TARGET_HIT", "TARGET_1_HIT", "TARGET_2_HIT", "STOP_HIT", "TIME_EXIT", "CLOSED"}
-    triggered: dict[str, list[dict]] = {"BUY": [], "SELL": []}
-    for idea in live_ideas:
-        # T-031: include ideas from a prior session that have a lifecycle event today
-        if idea["opened_session"] != scan["as_of"] and idea["status"] not in _LIVE_OR_EXIT:
-            continue
-        # T-049: F&O enforcement — only long CE (bullish) or long PE (bearish) ever enter this list
-        if idea["kind"] == "OPTION":
-            option_type = (idea.get("contract") or {}).get("option_type", "")
-            if option_type not in {"CE", "PE"}:
-                continue  # not a recognised long option type; skip
-        last = idea["events"][-1] if idea.get("events") else None
-        side = "BUY" if idea["kind"] == "OPTION" and (idea.get("contract") or {}).get("option_type") == "CE" else idea["side"]
-        if idea["kind"] == "OPTION" and (idea.get("contract") or {}).get("option_type") == "PE":
-            side = "SELL"
-        status_label = "TRIGGERED" if idea["status"] == "ACTIVE" else (last or {}).get("type")
-        triggered[side].append({"symbol": idea["symbol"], "side": side, "family": idea["family"],
-                                "status": status_label,
-                                "score": idea.get("score"), "entry": idea["entry"], "stop": idea["stop"],
-                                "targets": idea["targets"], "contract_to_watch": idea.get("contract"),
-                                "horizon": idea["horizon"], "idea_id": idea["idea_id"], "reasons": idea["reasons"],
-                                "entry_at": idea["entry_at"], "segment": idea_segment(idea),
-                                "long_option": idea["kind"] == "OPTION"})
-        if cash_short.is_cash_short(idea["kind"], idea["side"]):   # T-514
-            row = triggered[side][-1]
-            first = (idea.get("events") or [{}])[0]
-            row.update(intraday_only=True, square_off_at=(first.get("detail") or {}).get("square_off_at"))
-            if cash_short.carried(idea, today):
-                row.update(carried_cash_short=True, flag=cash_short.CARRIED_FLAG,
-                           warning="Cash short still open after its session: a cash short is not carried overnight "
-                                   "(delivery is due at settlement). Square off; a bearish carry needs another route.")
-    out: dict = {"as_of": scan["as_of"], "stocks": {}, "fno": {}}
-    for side in ("BUY", "SELL"):
-        scanned = [dict(row, segment="STOCK") for row in scan[side.lower()]]
-        symbols = {t["symbol"] for t in triggered[side]}
-        out[side.lower()] = (triggered[side] + [r for r in scanned if r["symbol"] not in symbols])[:top_n]
-        stocks = [t for t in triggered[side] if t["segment"] == "STOCK"]
-        held = {t["symbol"] for t in stocks}
-        out["stocks"][side.lower()] = (stocks + [r for r in scanned if r["symbol"] not in held])[:top_n]
-        out["fno"]["calls" if side == "BUY" else "puts"] = [t for t in triggered[side] if t["segment"] == "FNO"][:top_n]
-    if not (cash_short.sell_offered() if allow_sell is None else allow_sell):
-        # T-871: the Equity section is BUY only: no cash-stock SELL row (scan or triggered); bought PE rows stay
-        out["stocks"]["sell"] = []
-        out["sell"] = [t for t in out["sell"] if t.get("segment") == "FNO"]
-    return out

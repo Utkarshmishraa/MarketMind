@@ -23,7 +23,8 @@ from orchestrator.ideas import service as service_module
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, LATE_LABEL, render
 from orchestrator.ideas.series import IST
-from orchestrator.ideas.service import PassTuning, label_late_entries
+from orchestrator.ideas.pacing import PassTuning
+from orchestrator.ideas.entries import label_late_entries
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc

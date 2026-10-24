@@ -23,7 +23,8 @@ from orchestrator.alerts import service as alert_service
 from orchestrator.api import create_app
 from orchestrator.ideas import backtest_gate
 from orchestrator.ideas.series import IST
-from orchestrator.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
+from orchestrator.tests.test_backtest_gate import (daily, gate_root, good_cell, idea, live_store,  # noqa: F401
+                                                   published_families)
 from orchestrator.tests.test_backtest_gate_enforce import set_mode
 from orchestrator.tests.test_runtime import make_settings
 from replay_lab.backtest import gate_store

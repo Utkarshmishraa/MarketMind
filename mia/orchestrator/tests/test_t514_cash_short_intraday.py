@@ -21,7 +21,7 @@ from orchestrator.ideas.lifecycle import HORIZONS, close_session_equity, open_id
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.service import top_view
+from orchestrator.ideas.ranking import top_view
 
 # T-871: the live Equity section offers no SELL (ideas.yaml equity.allow_sell false); the cash-short rules below still
 # govern the research path (backtest, allow_sell True) and any SELL idea stored before T-871, so they run with it on

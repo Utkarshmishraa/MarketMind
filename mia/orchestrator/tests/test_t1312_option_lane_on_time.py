@@ -20,8 +20,9 @@ from datetime import timezone
 from types import SimpleNamespace
 
 from orchestrator.ideas import service as service_module
+from orchestrator.ideas import ranking as ranking_module
 from orchestrator.ideas.lifecycle import Idea
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc
@@ -124,7 +125,7 @@ def test_t1312_a_candidate_priced_at_its_bias_level_goes_first(tmp_path, monkeyp
 
 
 def test_t1312_bias_level_distance_reads_the_side_s_prior_day_level():
-    bias_level_distance = service_module.bias_level_distance
+    bias_level_distance = ranking_module.bias_level_distance
     prev = SimpleNamespace(high=101.0, low=99.0, atr=2.0)
     assert bias_level_distance("CE", prev, 100.0) == 0.5 and bias_level_distance("CE", prev, 102.0) == 0.0
     assert bias_level_distance("PE", prev, 100.0) == 0.5 and bias_level_distance("PE", prev, 98.0) == 0.0

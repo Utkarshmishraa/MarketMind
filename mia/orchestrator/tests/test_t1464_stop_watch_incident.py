@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from orchestrator.ideas import service as service_module
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 
 UTC = timezone.utc
 T0 = datetime(2026, 10, 23, 8, 50, tzinfo=UTC)

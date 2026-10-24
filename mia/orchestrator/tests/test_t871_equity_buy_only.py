@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from orchestrator.ideas import cash_short
 from orchestrator.ideas.params import load_params
-from orchestrator.ideas.service import top_view
+from orchestrator.ideas.ranking import top_view
 from orchestrator.tests.test_t514_cash_short_intraday import (BuySetup, D1, D2, SellSetup, _row, quiet_session, run)
 
 LIVE = load_params()

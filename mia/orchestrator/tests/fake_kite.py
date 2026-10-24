@@ -190,6 +190,7 @@ def build_service(tmp_path, *, symbols: int = 60, watch: int = 12, scale: float 
                   monkeypatch=None):
     """(service, kite, names). ``monkeypatch`` patches the one network function and the option-bias filter."""
     from orchestrator.ideas import service as service_module
+    from orchestrator.ideas import pacing as pacing_module
     from orchestrator.ideas.series import Bar as _Bar
 
     names = [f"S{i:03d}" for i in range(symbols)]
@@ -216,7 +217,7 @@ def build_service(tmp_path, *, symbols: int = 60, watch: int = 12, scale: float 
     settings = SimpleNamespace(zerodha_api_base_url="https://fake.invalid")
     manager = SimpleNamespace(zerodha_credentials=lambda: ("key", "token"), client=None)
     service = service_module.IdeasService(settings, manager, FakeWatchMarket(names), store, FakeSessions())
-    service.limiter = service_module.RateLimiter(2.0 * scale)
+    service.limiter = pacing_module.RateLimiter(2.0 * scale)
     service._option_quotes = kite.option_quotes     # T-939: the stop watch never leaves the harness
     if monkeypatch is not None:
         monkeypatch.setattr("orchestrator.candles.fetch_zerodha_candles", kite.fetch)

@@ -170,7 +170,7 @@ def _num(value) -> float | None:
 
 def _decisive_card(journal: dict) -> dict | None:
     """The inbox card that says what happened to the idea: an approved one first, else the entry card, else the last."""
-    from orchestrator.ideas.service import IDEA_ENTRY_EVENTS   # a WATCHLIST / APPROACHING card is not an entry card
+    from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS   # a WATCHLIST / APPROACHING card is not an entry card
     cards = [c for c in journal.get("cards") or [] if str(c.get("event_type") or "").upper() in IDEA_ENTRY_EVENTS]
     approved = [c for c in cards if c.get("status") == "APPROVED"]
     if approved:

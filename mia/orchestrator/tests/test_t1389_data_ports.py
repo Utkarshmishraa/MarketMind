@@ -17,7 +17,8 @@ from orchestrator.candles import KiteHistoryError
 from orchestrator.ideas import liquidity, ports
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.barcache import BarCache
-from orchestrator.ideas.service import IdeasService, PassTuning
+from orchestrator.ideas.service import IdeasService
+from orchestrator.ideas.pacing import PassTuning
 from quote_tape import TapeReplay
 from replay_lab.sandbox.ports import RecordedBars, ReplayBars, ReplayQuotes
 
