@@ -1128,22 +1128,43 @@ class IdeaStore:
         """The kept VALID check of today, or None. T-262: while the catalogue is not loaded, every contract check of one
         /monitor read lands here (600+ calls, a new SQLite connection each); answers are reused for 2 s per contract,
         and a write by this store replaces its own entry at once."""
-        key, mark = (symbol, int(token), session.isoformat()), clk.monotonic()
-        memo = self.__dict__.setdefault("_contract_read", {})
-        hit = memo.get(key)
-        if hit is not None and mark - hit[0] < self._CONTRACT_READ_TTL_S:
-            return dict(hit[1]) if hit[1] else None
-        with self.connect() as conn:
-            row = conn.execute("SELECT reason, checked_at FROM contract_checks WHERE tradingsymbol=? AND instrument_token=?"
-                               " AND session=?", key).fetchone()
-        found = None
-        if row is not None:
-            at = datetime.fromisoformat(row["checked_at"])
-            found = {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": clk.ist_hhmm(at)}
-        if len(memo) > 5000:
-            memo.clear()
-        memo[key] = (mark, found)
+        found = self.last_valid_contracts([(symbol, token)], session).get((symbol, int(token)))
         return dict(found) if found else None
+
+    def last_valid_contracts(self, contracts, session: date) -> dict[tuple[str, int], dict | None]:
+        """T-1680: last_valid_contract for many (symbol, token) pairs of one session in ONE SQLite read (the ideas list
+        checked 400 contracts with a new connection each, ~130 ms a read). Same memo and answers as the single read:
+        {(symbol, token): {reason, at, at_hhmm} | None}."""
+        day, mark = session.isoformat(), clk.monotonic()
+        memo = self.__dict__.setdefault("_contract_read", {})
+        out: dict[tuple[str, int], dict | None] = {}
+        missing: set[tuple[str, int]] = set()
+        for symbol, token in contracts:
+            pair = (symbol, int(token))
+            hit = memo.get((*pair, day))
+            if hit is not None and mark - hit[0] < self._CONTRACT_READ_TTL_S:
+                out[pair] = hit[1]
+            else:
+                missing.add(pair)
+        if missing:
+            symbols = sorted({s for s, _ in missing})
+            rows = []
+            with self.connect() as conn:
+                for start in range(0, len(symbols), 500):
+                    chunk = symbols[start:start + 500]
+                    rows += conn.execute("SELECT tradingsymbol, instrument_token, reason, checked_at FROM contract_checks"
+                                         f" WHERE session=? AND tradingsymbol IN ({','.join('?' * len(chunk))})",
+                                         (day, *chunk)).fetchall()
+            kept = {(r["tradingsymbol"], int(r["instrument_token"])): r for r in rows}
+            if len(memo) + len(missing) > 5000:
+                memo.clear()
+            for pair in missing:
+                row = kept.get(pair)
+                found = None if row is None else {"reason": row["reason"], "at": row["checked_at"],
+                                                  "at_hhmm": clk.ist_hhmm(datetime.fromisoformat(row["checked_at"]))}
+                memo[(*pair, day)] = (mark, found)
+                out[pair] = found
+        return {pair: (dict(found) if found else None) for pair, found in out.items()}
 
     def notify_summary(self, session: date) -> dict:
         """Today's entry ideas shown vs kept out of the inbox, by rule and segment (GET /monitor ``silenced``).
