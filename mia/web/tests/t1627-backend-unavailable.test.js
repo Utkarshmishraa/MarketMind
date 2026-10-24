@@ -56,8 +56,8 @@ describe('T-1627 the front door when a service is not answering', () => {
       status: 'UNAVAILABLE', service: 'decisions', retry_after_s: 5});
   });
 
-  it('the framed Desk paths name the decisions service; a running service is passed through unchanged', async () => {
-    for (const path of ['/orchestrator-ui/x', '/api/operations/board', '/desk-v2.js']) expect(serviceOfPath(path)).toBe('orchestrator');
+  it('the same-origin API paths name the decisions service; a running service is passed through unchanged', async () => {
+    for (const path of ['/api/operations/board', '/api/orchestrator/monitor']) expect(serviceOfPath(path)).toBe('orchestrator');   // T-1710: the old framed Desk paths are deleted
     expect(serviceOfPath('/mia-backend/tracker/api/trades?x=1')).toBe('tracker');
     expect(serviceOfPath('/dashboard')).toBeNull();
     const res = await get(frontPort, '/mia-backend/orchestrator/up/x');

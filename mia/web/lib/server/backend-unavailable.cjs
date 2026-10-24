@@ -31,7 +31,7 @@ function serviceOfPath(url) {
   const path = String(url || '').split('?')[0];
   const target = proxyTarget(path);
   if (target) return target[0];
-  return isProxiedPath(path) ? 'orchestrator' : null;   // the framed Desk's own paths go to decisions
+  return isProxiedPath(path) ? 'orchestrator' : null;   // the same-origin API paths (same_origin_api) go to decisions
 }
 
 /** "The MarketMind server" / "The decisions service": how an answer names the service. */
