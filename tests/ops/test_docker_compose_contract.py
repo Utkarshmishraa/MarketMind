@@ -131,7 +131,8 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     # T-946 (owner 22 Oct 2026): the live data is in named volumes (one per former D: folder); the bind mounts left are
     # secrets, host-written and hand-edited files. Same container paths as before, so no code changed.
     assert set(config["volumes"]) == {"orchestrator-state", "tracker-state", "insight-data-state", "replay-data",
-                                      "server-state", "server-candles", "kite-limiter", "aiad-state", "client-cache"}
+                                      "server-state", "server-candles", "kite-limiter", "aiad-state", "client-cache",
+                                      "jobs-state"}   # T-1640: the jobs-owned store (no former D: folder)
     mount_targets = {
         name: {mount["target"]: mount for mount in service.get("volumes", [])}
         for name, service in services.items()
@@ -413,12 +414,12 @@ def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():
     assert set(scheduler["networks"]) == {"backend", "kite-egress"}
     assert scheduler["mem_limit"] and scheduler["cpus"]
     mounts = {mount["target"]: mount for mount in scheduler["volumes"]}
-    for target in ("/opt/mia/replay_lab/data", "/var/lib/mia/orchestrator", "/opt/mia/orchestrator/data",
-                   "/var/lib/mia/insight-data", "/var/lib/mia/kite-limiter"):
+    for target in ("/opt/mia/replay_lab/data", "/var/lib/mia/jobs", "/var/lib/mia/insight-data", "/var/lib/mia/kite-limiter"):
         assert not mounts[target].get("read_only"), target
-    assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
+    for target in ("/var/lib/mia/insight-session", "/var/lib/mia/orchestrator", "/opt/mia/orchestrator/data"):
+        assert mounts[target]["read_only"] is True, target   # T-1640: the decisions store is only read
     env = scheduler["environment"]
-    assert env["BATCH_SCHEDULER_STATE"].startswith("/var/lib/mia/orchestrator/")
+    assert env["BATCH_SCHEDULER_STATE"].startswith("/var/lib/mia/jobs/")   # T-1640: the jobs-owned volume
     assert env["MARKET_EVENTS_BAN_PUSH_URL"] == "http://decisions:8001/api/orchestrator/ban-list"
     assert env["SCHEDULER_ORCHESTRATOR_URL"] == "http://decisions:8001"
     assert "127.0.0.1" not in str(env) and "localhost" not in str(env)
@@ -447,12 +448,14 @@ def test_t1602_every_quote_tape_service_gets_the_one_folder_variable_and_its_vol
 
 
 def test_orchestrator_default_data_path_is_its_persistent_state():
-    """T-762: market events and other orchestrator/data defaults were read-only in the image."""
+    """T-762: market events and other orchestrator/data defaults were read-only in the image. T-1640: decisions owns
+    the store (read-write); jobs reads it read-only and writes its market events into its own volume."""
     services = load_compose()["services"]
     for name in ("decisions", "jobs"):
         mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
         assert mounts["/opt/mia/orchestrator/data"]["source"] == "orchestrator-state"   # T-946: the same volume
-        assert not mounts["/opt/mia/orchestrator/data"].get("read_only")
+        assert bool(mounts["/opt/mia/orchestrator/data"].get("read_only")) is (name == "jobs"), name
+    assert services["jobs"]["environment"]["MARKET_EVENTS_DIR"].startswith("/var/lib/mia/jobs/")
 
 
 def test_python_services_send_telemetry_to_the_orchestrator_collector():

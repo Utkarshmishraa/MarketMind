@@ -202,6 +202,18 @@ def test_state_route_and_retry_fetch(store, tmp_path):
     assert store.is_banned("SAIL", DAY)                                     # the idea gates read the same store
 
 
+def test_t1640_retry_never_writes_the_jobs_event_store(store, tmp_path):
+    """T-1640: the event store lives in the jobs-owned volume, mounted read-only in decisions. Before, the Retry path
+    wrote <data_dir>/nse_fo_ban.json from the decisions process (a read-only mount turns that into a FAILED retry)."""
+    events_dir = Path(slot_config(tmp_path)["data_dir"])
+    for body in (CSV_TODAY, None):   # a good file, then a failed fetch: neither writes the store
+        handler = (lambda r: httpx.Response(200, text=CSV_TODAY)) if body else (lambda r: httpx.Response(503))
+        attempt = ban_mod.fetch_now(store, slot_config(tmp_path), http=nse(handler, lambda: AT_0805), now=lambda: AT_0805)
+        assert attempt["status"] == ("OK" if body else "FAILED"), attempt
+        assert not events_dir.exists() or not any(events_dir.iterdir()), sorted(events_dir.iterdir())
+    assert store.is_banned("SAIL", DAY)   # the decisions copy of the list is still stored
+
+
 def test_retry_of_yesterdays_file_stays_fail(store, tmp_path):
     client = app_for(store, tmp_path, lambda r: httpx.Response(200, text=CSV_YESTERDAY), lambda: AT_0805)
     body = client.post("/api/orchestrator/ban-list/fetch").json()

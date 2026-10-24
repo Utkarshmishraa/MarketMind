@@ -208,6 +208,20 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
                 _close(conn)
 
 
+def hold_open(database_path: "str | Path") -> sqlite3.Connection:
+    """T-1640: an idle connection the caller keeps for the life of its process, so the WAL database keeps its -wal and
+    -shm files when every other connection closes (SQLite deletes them when the LAST connection closes,
+    https://sqlite.org/wal.html). A reader on a read-only mount cannot create those files and fails "unable to open
+    database file" without them (verified 24 Oct 2026, SQLite 3.46.1 in the service image). Same pragmas as the pool;
+    it holds no transaction, so checkpoints are never blocked. The file must exist (this never creates a database)."""
+    path = os.path.abspath(os.fspath(database_path))
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    conn = _open(path, 30000, False)
+    conn.execute("SELECT count(*) FROM sqlite_master").fetchone()   # opens the WAL (creates -wal / -shm if missing)
+    return conn
+
+
 def close_thread() -> None:
     """Close the calling thread's pooled connections."""
     holder = getattr(_local, "holder", None)

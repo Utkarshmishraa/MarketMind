@@ -47,6 +47,16 @@ def data_dir(config: dict | None = None) -> Path:
     return resolve(config.get("data_dir") or "orchestrator/data/market_events")
 
 
+def cache_dir(config: dict | None = None) -> Path:
+    """The raw HTTP response cache: ``<MARKET_EVENTS_DIR>/cache`` when the store is moved by the environment (T-1640:
+    the jobs-owned volume; the cache then moves with it), otherwise the configured ``cache_dir``."""
+    override = os.getenv("MARKET_EVENTS_DIR")
+    if override:
+        return Path(override) / "cache"
+    config = config if config is not None else load_config()
+    return resolve(config.get("cache_dir") or "orchestrator/data/market_events/cache")
+
+
 def to_date(value: date | str) -> date:
     if isinstance(value, datetime):
         return value.astimezone(IST).date() if value.tzinfo else value.date()
