@@ -6,13 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import ManualTradeJournal, { timeProblem } from '../components/ManualTradeJournal.jsx';
 import { inTradingWindow, tradingWindow } from '../lib/trading-window.js';
+import { realSchedule } from './support/real-schedule.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
-const schedule = parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8'));
+const schedule = realSchedule(CONFIG);
 const CAS_DAY = '2026-10-08', PRE_CAS_DAY = '2026-07-07';
 
 describe('T-906 trading window from the session schedule', () => {

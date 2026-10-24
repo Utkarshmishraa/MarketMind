@@ -260,6 +260,14 @@ def create_app(
         import os
         repo.initialize()
         idea_store.initialize()
+        # T-488: the TEST store (replay.sqlite3) gets the same numbered migrations at every start, used or not
+        # (live 24 Oct: user_version 3 while the code was at 5). A failure there never stops the live service.
+        try:
+            from orchestrator import test_mode
+            test_mode.migrate_store()
+        except Exception:  # noqa: BLE001 - the TEST store must not block the live start
+            import logging
+            logging.getLogger(__name__).warning("test_store_migration_failed", exc_info=True)
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
         manager.initialize_health()
@@ -418,8 +426,10 @@ def create_app(
         reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
         from fastapi.responses import StreamingResponse
         resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
+        # T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every frame
+        # until the stream ends (measured 24 Oct through /mia-backend/orchestrator and the old /api/orchestrator rewrite)
         return StreamingResponse(decision_events.stream(resume), media_type='text/event-stream',
-            headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+            headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
     @app.get('/api/orchestrator/events/stats')
     async def decision_stream_stats():

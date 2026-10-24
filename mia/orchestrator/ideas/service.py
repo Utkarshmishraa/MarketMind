@@ -21,6 +21,8 @@ from uuid import uuid4
 
 import httpx
 
+import market_schedule
+
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
@@ -480,12 +482,9 @@ class IdeasService:
         if self.sessions.is_market_open_today(day) and now_ist >= session_close_at(day):
             return day
         day -= timedelta(days=1)
-        for _ in range(15):
-            if self.sessions.is_market_open_today(day) or not self.sessions.calendar_verified(day):
-                if day.weekday() < 5:
-                    return day
-            day -= timedelta(days=1)
-        return day
+        # T-1641: the previous session from the one schedule reader (a served special session counts; a day the
+        # calendar cannot verify counts when it may be a session)
+        return market_schedule.previous_session(day, schedule=getattr(self.sessions, "schedule", None), inclusive=True)
 
     async def members(self) -> dict[str, dict]:
         if self.members_cache and clk.monotonic() - self.members_cache[0] < 86400:
@@ -537,7 +536,6 @@ class IdeasService:
         (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass.
         T-900: the window starts at that day's CM_CAS open from config/session_schedule.yaml (T-492), not a literal;
         the cache filters ts >= start, so these are the bars the slow pass stored from its own 7-day start."""
-        import market_schedule
         five_start = market_schedule.fetch_start(today - timedelta(days=7))
         return profile_for(self.cache.bars(token, "5m", five_start), today, params.get("staged") or params)
 

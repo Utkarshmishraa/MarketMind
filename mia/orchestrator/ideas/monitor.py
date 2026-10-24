@@ -159,8 +159,7 @@ def _trading_day(day: date) -> bool:
     global _HOLIDAYS
     if _HOLIDAYS is None:
         from orchestrator.session import MarketSessionEngine
-        calendar = MarketSessionEngine().calendar
-        _HOLIDAYS = set(calendar.get("holidays") or []) | set(calendar.get("special_sessions_pending_times") or [])
+        _HOLIDAYS = MarketSessionEngine().schedule.closed_days()   # T-1641: the reader's closed days, pending included
     import market_schedule
     return market_schedule.may_be_session(day, _HOLIDAYS)   # T-1613: the one counting rule (special sessions count)
 

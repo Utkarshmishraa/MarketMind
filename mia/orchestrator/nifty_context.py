@@ -164,7 +164,7 @@ def pre_break_notice(now: datetime, open_count: int, schedule: market_schedule.S
                                                        "tell whether a weekend or holiday follows."}
     if upcoming:
         return None
-    what = "weekend" if nxt.weekday() >= 5 else "holiday"
+    what = "weekend" if sched.day_state(nxt) == market_schedule.WEEKEND else "holiday"   # T-1641: the reader's answer
     return {"kind": f"PRE_{what.upper()}", "next_non_trading_day": nxt.isoformat(),
             "text": f"15:15: plan says exit before the {what}. Nothing is closed automatically; a carried result is "
                     f"reported separately ({open_count} staged NIFTY idea(s) open)."}

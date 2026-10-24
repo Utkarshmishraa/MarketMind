@@ -24,7 +24,6 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, Query
@@ -249,13 +248,10 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         if replay_store_fn is not None:
             return replay_store_fn()
         from orchestrator import test_mode
-        from orchestrator.ideas.store import IdeaStore
         gate = test_mode.status()
         if not gate["active"]:   # 8 Oct: never replay/TEST data while the market session is live
             raise HTTPException(403, f"Test mode unavailable: {gate['reason']}")
-        store = IdeaStore(Path(gate["database"]), "REPLAY")
-        store.initialize()
-        return store
+        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
 
     def load_day_ideas(store, day: str) -> list[dict]:
         try:

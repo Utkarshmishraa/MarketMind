@@ -109,7 +109,11 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
             short = cash_short.is_cash_short("EQUITY", setup.side)
             if short:
                 # T-514: a stock SELL is a cash short, INTRADAY only; no entry at or after its square-off bar
-                square_off = square_off or cash_short.square_off_at(session, params)
+                try:
+                    square_off = square_off or cash_short.square_off_at(session, params)
+                except ValueError as exc:   # T-1642: square-off unknown (special session): no cash short (fail closed)
+                    notes.append(Note(symbol, session, "CASH_SHORT_SQUARE_OFF_UNKNOWN", f"SELL {setup.family}: {exc}"))
+                    continue
                 if entry_at + timedelta(minutes=bar_minutes) > square_off:   # no full bar left before the square-off
                     notes.append(Note(symbol, session, "CASH_SHORT_PAST_SQUARE_OFF",
                                       f"SELL {setup.family} entry {entry_at.isoformat()} leaves no full bar before "

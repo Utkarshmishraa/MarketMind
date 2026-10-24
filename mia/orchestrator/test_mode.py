@@ -48,8 +48,35 @@ def status(now: datetime | None = None, path: Path = SETTINGS_PATH, session_engi
     return {"enabled": configured, "active": active, "available": active, "market_live": market_live,
             "disabled_reason": None if active else _REASON_TEXT.get(reason, reason), "reason": reason, "market_session": session,
             "label": config.get("label", "TEST / HISTORICAL REPLAY"),
-            "database": str((path.parent / config.get("database", "data/replay.sqlite3")).resolve()),
+            "database": str(database_path(path, settings)),
             "settings_file": str(path), "replay": replay, "as_of": now.isoformat()}
+
+
+def database_path(path: Path = SETTINGS_PATH, settings: dict | None = None) -> Path:
+    """The TEST store (replay_lab/settings.yaml test_mode.database, default data/replay.sqlite3)."""
+    config = ((load_settings(path) if settings is None else settings).get("test_mode") or {})
+    return (path.parent / config.get("database", "data/replay.sqlite3")).resolve()
+
+
+def open_store(database: str | Path | None = None):
+    """T-488: the one way to open the TEST store for use: IdeaStore(REPLAY) with its schema and numbered
+    migrations applied (initialize). Root cause of user_version 3 vs 5 on the live replay.sqlite3 (24 Oct): the
+    callers each built their own IdeaStore and only some initialised it, and only when TEST mode was used."""
+    from orchestrator.ideas.store import IdeaStore
+    store = IdeaStore(Path(database) if database is not None else database_path(), "REPLAY")
+    store.initialize()
+    return store
+
+
+def migrate_store(path: Path = SETTINGS_PATH):
+    """T-488: bring an EXISTING TEST store up to the latest numbered migrations (decisions runs this at every start,
+    so a deploy migrates it even when nobody opens TEST mode). A missing file is left missing; returns the
+    MigrationResult or None."""
+    database = database_path(path)
+    if not database.is_file():
+        return None
+    from orchestrator.ideas.persistence_migrations import ensure_persistence_schema
+    return ensure_persistence_schema(database)
 
 
 def last_sessions(now: datetime, session_engine=None, count: int = 3) -> list[str]:

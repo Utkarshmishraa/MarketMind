@@ -288,7 +288,8 @@ describe('3. Calendar, expiries and events', () => {
   });
   it('facts unreadable: UNKNOWN with expiries UNAVAILABLE; a year without a verified calendar FAILs closed', () => {
     expect(calendarCheck({ config, routine: R('08:52:00'), facts: null, factsError: 'HTTP 503' }).state).toBe('UNKNOWN');
-    const noCal = { ...config, calendar: { ...config.calendar, year: 2025 } };
+    // T-1641: an unverified year means the server reader answers no day of it (session_days), not a client-side rule
+    const noCal = { ...config, calendar: { ...config.calendar, year: 2025 }, schedule: { ...config.schedule, session_days: { days: {}, special: {} } } };
     expect(calendarCheck({ config: noCal, routine: routineAt(noCal, ist(D, '08:52:00')), facts: FACTS }).state).toBe('FAIL');
   });
   it('helpers', () => {
