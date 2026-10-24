@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
@@ -11,7 +12,7 @@ const json = (body: unknown) => ({status: 200, contentType: 'application/json', 
 
 async function mockOptions(page: Page) {
   await mockShell(page, {});
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));

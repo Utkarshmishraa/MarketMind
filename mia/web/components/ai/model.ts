@@ -98,7 +98,7 @@ export interface HeaderView {
   degrading: string[];
   session: string | null;
   kite: {state: ChipState; label: string; detail: string | null};
-  watchdog: {state: ChipState; detail: string | null; title: string | null};
+  watchdog: {state: ChipState; detail: string | null; title: string | null; memory: string | null};
   incidents: {state: ChipState; count: string | null; detail: string | null; latest: string | null};
   computedAt: string | null;
 }
@@ -121,7 +121,7 @@ export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: strin
     kite: {state: (kiteStatus && KITE_CHIP[kiteStatus]) || 'UNAVAILABLE', label: kiteStatus ? kiteStatus.replace('_', ' ') : 'UNAVAILABLE',
       detail: families.length ? families.join(' · ') : str(kite.reason)},
     watchdog: {state: healthChip(wd.status), detail: fmtAge(wd.age_seconds) ? `checked ${fmtAge(wd.age_seconds)} ago` : null,
-      title: str(wd.reason)},
+      title: str(wd.reason), memory: str(wd.memory)},   // T-1665: the dev memory guard's plain line
     incidents: {state: healthChip(inc.status), count: fmtCount(inc.count),
       detail: num(inc.needs_human) !== null ? `${fmtCount(inc.needs_human)} need you` : null,
       latest: str(latest.title) ? `${latest.title}${fmtIst(latest.at) ? ` · ${fmtIst(latest.at)}` : ''}` : null},

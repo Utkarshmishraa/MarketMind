@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {BOARD_AI_ON, BOARD_AT} from './support/ops-board-fixture';
 
@@ -13,7 +14,8 @@ async function mockPlatform(page: Page) {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.abort();
-    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === '/api/shell/context')) return route.continue();
+    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(url)) return route.fallback();
     if (url.pathname.endsWith('/api/operations/board')) { boardReads += 1; return route.fulfill(json(BOARD_AI_ON)); }
     if (url.pathname.endsWith('/system/links')) { retiredProbeReads += 1; return route.fulfill(json({items: []})); }
     if (url.pathname.endsWith('/broker/kite/status')) return route.fulfill(json({connected: true, hasCredentials: true}));

@@ -24,11 +24,12 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from market_observability.ops_minutes import BUDGET_SERVICES, request_weight
+from market_observability.percentile import nearest_rank
+
 IST = ZoneInfo("Asia/Kolkata")
 BUDGET_FILE = Path(__file__).resolve().parents[1] / "config" / "ui" / "perf-budget.json"
 EXIT_CONFIG_ERROR = 2
-# Operations service id -> the perf-budget.json apiP95Ms key (the service names in deploy/docker/services.json)
-SERVICES = {"ORCHESTRATOR": "decisions", "INSIGHT_DATA": "market-data", "TRACKER": "trades", "SERVER": "server"}
 TOP_PATHS = 5
 MIN_PATH_READS = 20     # a path needs this many (weighted) reads before its own p95 is listed as over budget
 
@@ -52,37 +53,22 @@ def day_window(session: date, now: datetime | None = None) -> tuple[datetime, da
 
 
 def weighted_p95(samples: list[tuple[float, float]]) -> float | None:
-    """p95 of (duration_ms, weight) pairs: the smallest duration whose cumulative weight reaches 95 % of the total."""
-    total = sum(w for _, w in samples)
-    if total <= 0:
-        return None
-    need, seen = 0.95 * total, 0.0
-    for duration, weight in sorted(samples):
-        seen += weight
-        if seen >= need - 1e-9:
-            return round(duration, 1)
-    return round(max(d for d, _ in samples), 1)
-
-
-def _weight(sampled) -> float:
-    try:
-        rate = float(sampled)
-    except (TypeError, ValueError):
-        return 1.0                      # no `sampled` field: the row was always kept
-    return 1.0 / rate if 0 < rate < 1 else 1.0
+    """p95 of (duration_ms, weight) pairs (the shared weighted nearest rank), to 0.1 ms."""
+    p95 = nearest_rank([d for d, _ in samples], 0.95, [w for _, w in samples])
+    return None if p95 is None else round(p95, 1)
 
 
 def build(rows, budgets: dict[str, float], session: str, window: tuple[datetime, datetime]) -> dict:
     """The report from (service, path, duration_ms, sampled) rows. Pure."""
-    per: dict[str, dict[str, list[tuple[float, float]]]] = {name: {} for name in SERVICES.values()}
+    per: dict[str, dict[str, list[tuple[float, float]]]] = {name: {} for name in BUDGET_SERVICES.values()}
     for service, path, duration, sampled in rows:
-        name = SERVICES.get(str(service))
+        name = BUDGET_SERVICES.get(str(service))
         path = str(path or "?")
         if name is None or path.startswith("/health"):
             continue
-        per[name].setdefault(path, []).append((float(duration), _weight(sampled)))
+        per[name].setdefault(path, []).append((float(duration), request_weight(sampled)))
     services = []
-    for name in SERVICES.values():
+    for name in BUDGET_SERVICES.values():
         budget = budgets.get(name)
         paths = per[name]
         samples = [s for rows_ in paths.values() for s in rows_]

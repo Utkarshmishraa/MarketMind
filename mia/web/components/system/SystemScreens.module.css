@@ -49,3 +49,7 @@
 .dialog form { display: grid; gap: 6px; }
 .tick { display: flex; gap: 6px; align-items: flex-start; font-size: var(--f12); color: var(--act); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }
+/* T-1661 dev perf capture: Slow pages and APIs (SlowPages.jsx; retire with it) */
+.slowList { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--f14); }
+.slowRow[data-tone='act'] { color: var(--act); }
+.slowRow[data-tone='crit'] { color: var(--crit); }

@@ -32,8 +32,9 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
-import yaml
 from fastapi import APIRouter
+
+from config_cache import load_yaml
 
 _log = logging.getLogger(__name__)
 MIA = Path(__file__).resolve().parents[1]
@@ -57,7 +58,7 @@ STAGE_RULE = ("LIVE: reaches the approval inbox (idea gate enforces) and holds a
 
 def _load(config_dir: Path, name: str) -> dict:
     path = Path(config_dir) / name
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    raw = load_yaml(path) if path.is_file() else None   # T-1660: parsed once per file content (config_cache)
     return raw if isinstance(raw, dict) else {}
 
 

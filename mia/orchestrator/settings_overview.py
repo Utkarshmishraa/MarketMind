@@ -30,6 +30,8 @@ from typing import Any
 
 import yaml
 
+from config_cache import load_yaml
+
 MIA_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = MIA_DIR.parent
 REGISTRY_PATH = MIA_DIR / "config" / "settings_registry.yaml"
@@ -54,7 +56,7 @@ GROUP_ALIASES = {"limits": "limits", "rules": "rules", "engine": "engine", "aler
 # ── registry and files ───────────────────────────────────────────────────────────────────────────────────────
 
 def load_registry(path: Path | None = None) -> dict:
-    data = yaml.safe_load(Path(path or REGISTRY_PATH).read_text(encoding="utf-8")) or {}
+    data = load_yaml(Path(path or REGISTRY_PATH)) or {}   # T-1660: parsed once per file content (config_cache)
     if not isinstance(data.get("settings"), list):
         raise ValueError("settings registry has no settings list")
     return data
@@ -128,7 +130,7 @@ class Files:
                 if rel.endswith(".conf"):
                     self._cache[rel] = read_conf(path)
                 else:
-                    self._cache[rel] = yaml.safe_load(path.read_text(encoding="utf-8"))
+                    self._cache[rel] = load_yaml(path)
             except (OSError, yaml.YAMLError):
                 self._cache[rel] = None
         return self._cache[rel]

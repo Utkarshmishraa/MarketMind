@@ -31,9 +31,18 @@ if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
 fi
 ls "${PLAYWRIGHT_BROWSERS_PATH:-/nonexistent}"/chromium* >/dev/null 2>&1 || skip "Chromium not found (PLAYWRIGHT_BROWSERS_PATH or ~/.cache/ms-playwright)"
 
+# T-1665: at most HEAVY_RUN_SLOTS heavy runs on the machine (a gate or precheck already holds its slots); workers
+# sized from free memory, never above the caller's PW_WORKERS
+source "$(dirname "$0")/heavy-run.sh"
+heavy_run_acquire 1 "client e2e ($C)"
+export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
+
 PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" || skip "no free port"
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
 SERVER_LOG="$LOGDIR/next-start.log"
+# T-1208: server-rendered pages read MIA's config from the Orchestrator; the stub answers that one read with the fixture
+source "$(dirname "$0")/e2e-orchestrator-stub.sh"
+start_orchestrator_stub "$C" "$LOGDIR" || { echo "[FAIL] client e2e — no Orchestrator stub"; echo "[FAIL] visual regression — no Orchestrator stub"; exit 1; }
 # T-788: the machine role is a fixture (the baselines show "Live machine"); without it the server read the host's
 # /etc/mia/mia.conf, and the reformatted dev PC (no MIA_ROLE) rendered "Machine role not set" and failed the visuals.
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 MARKETMIND_ROLE=live \
@@ -42,6 +51,7 @@ SERVER_PID=$!
 stop_server() {
   kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null
   wait "$SERVER_PID" 2>/dev/null
+  stop_orchestrator_stub
 }
 trap stop_server EXIT
 

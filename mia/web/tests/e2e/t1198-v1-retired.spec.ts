@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 // T-1198 (owner 21 Oct, "one purpose one component"): the v1 shell, Trades, Session and Settings pages are retired.
@@ -18,7 +19,9 @@ function fixture(pathname: string): unknown {
   if (pathname.endsWith('/api/tracker/personal/prices')) return {items: [], quote: {state: 'SIMULATED'}};
   if (pathname.endsWith('/api/broker/accounts')) return [];
   if (pathname.endsWith('/api/settings') || pathname.endsWith('/mia-backend/server/settings')) return {settings: [{key: 'mode', value: 'SIMULATED'}]};   // the client reroutes /api/settings to the server proxy
-  if (pathname.endsWith('/api/shell/context')) return {lan: false, readOnly: false};
+  // T-1208: no config (the old shell context body carried none); the machine route's read-only flag
+  if (pathname.endsWith(CONFIG_CONTEXT_PATH)) return {};
+  if (pathname === SHELL_MACHINE_PATH) return {readOnly: false};
   return {items: [], checks: [], jobs: [], alerts: [], indices: [], settings: [], status: 'SIMULATED', mode: 'SIMULATED'};
 }
 

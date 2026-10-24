@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
+import {mockInsightContext} from './support/config-context';
 
 // T-1439: the first client navigation to Options took 5.4 s live (the other pages 0.4-0.6 s). Root cause (client side;
 // the bundle is 61 kB, not the cause): the page asked for eight reads at once (OI 135 KB, ATM +-2, option chain, rule
@@ -17,7 +18,7 @@ const slow = (body: unknown, ms: number) => async (r: {fulfill: (o: unknown) => 
 
 async function mockSlowOptions(page: Page) {
   await mockShell(page, {});
-  await page.route('**/api/market-insight/context*', slow(F.CONTEXT_CONFIG, 300));
+  await mockInsightContext(page, F.CONTEXT_CONFIG, {handle: (route, body) => slow(body, 300)(route)});
   await page.route('**/api/market-insight/market/session*', slow(F.OPEN, 300));
   await page.route('**/api/market-insight/oi/analytics/*', slow(F.OI, 500));
   await page.route('**/api/market-insight/signals/atm-signals*', slow(F.ATM, 1800));

@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {BOARD_AI_ON, NEWS_BODY} from './support/ops-board-fixture';
 
@@ -18,7 +19,8 @@ async function mock(page: Page, states: unknown[]) {
   await page.clock.setFixedTime(new Date(AT));
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === '/api/shell/context')) return route.continue();
+    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(url)) return route.fallback();
     if (url.pathname.endsWith('/ai/model/warm') && request.method() === 'POST') {
       seen.posts += 1; phase = 1;
       return route.fulfill(json({state: 'loading', started: true, checked_at: '2026-10-22T14:00:05+00:00', models: []}, 202));

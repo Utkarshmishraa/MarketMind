@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {mockDeskList} from './support/chart-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -45,7 +46,7 @@ async function mockBackends(page: import('@playwright/test').Page) {
   await page.route('**/api/tracker/analytics*', route => route.fulfill(json({period: {}, coverage: {}, overview: {}, equity: [], calendar: [], fixes: [], behaviour: [], limitations: ['Simulated fixture.']})));
 
   // Insight: use the repository's deterministic mock fixture set; no service or market connection is used.
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));

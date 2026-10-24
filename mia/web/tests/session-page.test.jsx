@@ -4,8 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { loadSessionConfig, machineRole } from '../components/session/server-config.js';
-import { nestedValue } from '../lib/server/mia-config.js';
+import { machineRole } from '../components/session/server-config.js';
+import { configContext } from './support/config-context.js';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
   readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, tradingDaysTo, validateBanPaste,
@@ -16,11 +16,12 @@ import AfterMount from '../components/ui/AfterMount.jsx';
 // T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
 const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
-// T-396 Session and checks. Config comes from MIA's REAL files (schedule, calendar, risk.yaml, broker_rules.yaml, the
-// batches.yaml ban-list slots), so a config change moves these tests with it. Endpoint bodies below are SIMULATED.
+// T-396 Session and checks. Config is the Orchestrator's config/context answer over MIA's REAL files (schedule,
+// calendar, risk.yaml, broker_rules.yaml, the batches.yaml ban-list slots; T-1208), so a config change moves these tests
+// with it; the machine role is the web server's environment (here: live). Endpoint bodies below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
-const config = await loadSessionConfig(CONFIG);
+const config = { ...configContext(), machine: machineRole({ env: { MARKETMIND_ROLE: 'live' } }) };
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const ist = (day, hms) => Date.parse(`${day}T${hms}+05:30`);
 const D = '2026-10-08';   // Thursday, a trading day in the CAS era
@@ -84,9 +85,6 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.banEveningCutoff).toBe('16:00');
     expect(config.schedule.eras.length).toBeGreaterThan(0);
     expect(config.calendar.holidays).toContain('2026-10-20');
-  });
-  it('nestedValue', () => {
-    expect(nestedValue('zerodha:\n  mis_square_off_ist:\n    fo: "15:26"   # x\n    cas: "15:12"\n', 'zerodha', 'mis_square_off_ist', 'fo')).toBe('15:26');
   });
   it('machine role: environment, mia.conf, live-machines list; nothing found is "not set", never guessed', () => {
     expect(machineRole({ env: { MARKETMIND_ROLE: 'dev' } }).role).toBe('dev');

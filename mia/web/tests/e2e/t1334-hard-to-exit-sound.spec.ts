@@ -8,6 +8,7 @@
 // the monotonic clock (39fbeaa7); stepping only the wall clock (setFixedTime) left the hub's answer 1.5 s old, so the due
 // poll was served from it and no new read reached the backend.
 import { expect, test } from './support/test';
+import {mockConfigContext} from './support/config-context';
 
 const NOW = Date.parse('2026-10-16T05:25:00Z'); // Fri 16 Oct 2026 10:55 IST
 const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -41,7 +42,7 @@ test('a hard-to-exit card never chimes; a blocked card never chimes; an ordinary
   await page.route('**/api/orchestrator/monitor**', (route) => { polls += 1; return route.fulfill(json((route.request().url().includes('view=alerts') ? {...monitor, view: 'alerts'} : monitor))); });   // T-1269: view=alerts
   await page.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
   await page.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
-  await page.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));
+  await mockConfigContext(page, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await page.route('**/api/news**', (route) => route.fulfill(json({ items: [], total: 0, page: { nextOffset: 0, hasMore: false } })));
   await page.clock.install({ time: new Date(NOW) });
   await page.goto('/ai/news');

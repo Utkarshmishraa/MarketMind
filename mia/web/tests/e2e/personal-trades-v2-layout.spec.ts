@@ -1,5 +1,7 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
+import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 
 // T-532 (T-529 audit V1/V2/V3): Personal trades at 1366x768 and 1920x1080 with SIMULATED Tracker payloads only.
 // Every backend request is answered here (a catch-all refuses anything unmocked), so no live personal P&L is read or
@@ -70,51 +72,14 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
     const base = new URL(page.url() === 'about:blank' ? BASE_URL : page.url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(typeof trades === 'function' ? trades() : trades)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json(prices)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));   // T-882 facts-only shape
-}
-
-async function largestEmptyAreaRatio(page: Page) {
-  return page.evaluate(() => {
-    const root = document.querySelector('[data-testid="pt-page"]') as HTMLElement;
-    const r = root.getBoundingClientRect(), step = 8;
-    const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
-    const occupied = Array.from({length: rows}, () => new Uint8Array(cols));
-    const mark = (box: DOMRect) => {
-      if (box.width < 1 || box.height < 1) return;
-      const x0 = Math.max(0, Math.floor((box.left - r.left) / step)), x1 = Math.min(cols - 1, Math.floor((box.right - r.left) / step));
-      const y0 = Math.max(0, Math.floor((box.top - r.top) / step)), y1 = Math.min(rows - 1, Math.floor((box.bottom - r.top) / step));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) occupied[y][x] = 1;
-    };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent?.trim()) continue;
-      const range = document.createRange(); range.selectNodeContents(node);
-      for (const box of range.getClientRects()) mark(box);
-    }
-    // Count the actual trade surfaces and compact KPI/ladder cards as occupied, just as the Portfolio audit counts its tiles.
-    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz], #pt-band, .ui-kpi, [data-testid="trade-row"], [data-testid="trade-head"], [data-testid="price-ladder"], [aria-label="Key figures"]').forEach(el => mark(el.getBoundingClientRect()));
-    const heights = new Array(cols).fill(0);
-    let best = 0;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) heights[x] = occupied[y][x] ? 0 : heights[x] + 1;
-      const stack: number[] = [];
-      for (let x = 0; x <= cols; x++) {
-        const cur = x === cols ? 0 : heights[x];
-        while (stack.length && heights[stack[stack.length - 1]] >= cur) {
-          const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
-          best = Math.max(best, heights[top] * (x - left));
-        }
-        stack.push(x);
-      }
-    }
-    return best * step * step / (innerWidth * innerHeight);
-  });
 }
 
 test('degraded Tracker sync cannot masquerade as an empty open-trades list', async ({page}) => {
@@ -374,7 +339,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     expect(layout.clipped, 'no clipped figures').toEqual([]);
     expect(layout.nested, 'no scroller inside another scroller').toEqual([]);
     if (width === 1366 || width === 1673) {
-      const emptyArea = await largestEmptyAreaRatio(page);
+      const emptyArea = (await emptyAreaRatio(page, TRADES_ROOT, {surfaces: TRADES_SURFACES})).ratio;
       // T-1394 port: the bound is 15 %: the template's 4-row grid grows a short card (Events with one line) down into the
       // free cells below it and the fixed-width list column ends under its few rows (spec 3.3 / 3.4); more is a defect
       expect(emptyArea, `no empty rectangle exceeds 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);

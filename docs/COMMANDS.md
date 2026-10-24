@@ -106,6 +106,10 @@ python scripts/owners_table.py --write
 # Regenerate mia/config/session_days.json (the web client's day answers, T-1641) after editing session_schedule.yaml or
 # market_calendar.json (Git Bash; `check` to compare; orchestrator/tests/test_t1641_special_sessions_everywhere.py guards it)
 python mia/market_schedule.py write
+# Regenerate mia/web/tests/fixtures/config-context.json (T-1208: the Orchestrator's config/context payload for the client
+# unit tests and e2e mocks) after editing any mia/config file it reads (Windows `python`, from mia/; `check` to compare;
+# orchestrator/tests/test_t1208_config_context.py guards it)
+cd mia && python -m orchestrator.config_context write
 # T-1611 current-architecture drawings (SVG + architecture.json in mia/web/public/architecture/current and
 # docs/architecture/diagrams), generated from compose / environments / services / data-volumes, storage_stores.json,
 # batches.yaml, kite_limits.yaml, front-door-routes.json, owners.yaml: regenerate after editing any of them (Windows
@@ -390,3 +394,17 @@ docker builder prune -f --max-used-space 6gb
 # Leftover gate folders in WSL
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh --cleanup   # never touches a running gate (T-1561)
 ```
+
+### Memory guard for test runs (T-1665, development tooling; switch `DEV_MEMORY_GUARD` in `deploy/ops.conf`)
+
+```powershell
+# Heavy-run slots in use and the low-memory hold (at most HEAVY_RUN_SLOTS=2 runs; the gate and precheck all take both)
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/heavy-run.sh status
+# Leftover test processes (deleted folder, or older than ORPHAN_MAX_AGE_MIN=90): list, then stop (the watchdog does it every 15 min)
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh --processes --dry-run
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh --processes
+# Lift a low-memory hold by hand (the watchdog lifts it above MEMORY_GUARD_RESUME_PCT=30 % free; it expires after 15 min unrefreshed)
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/heavy-run.sh release
+```
+A test run that prints `[heavy-run] ... waits:` is queued, not stuck: it names the runs holding the slots or the memory
+hold. Tests: `tests/ops/test_t1665_memory_guard.py`; retirement: `docs/OPERATIONS.md` "Dev memory guard".

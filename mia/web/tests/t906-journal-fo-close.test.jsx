@@ -8,11 +8,10 @@ import { describe, expect, it } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import ManualTradeJournal, { timeProblem } from '../components/ManualTradeJournal.jsx';
 import { inTradingWindow, tradingWindow } from '../lib/trading-window.js';
-import { realSchedule } from './support/real-schedule.js';
+import { configContext } from './support/config-context.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG = path.resolve(here, '../../config');
-const schedule = realSchedule(CONFIG);
+const { schedule } = configContext();   // the Orchestrator's config/context answer (T-1208)
 const CAS_DAY = '2026-10-08', PRE_CAS_DAY = '2026-07-07';
 
 describe('T-906 trading window from the session schedule', () => {
@@ -49,7 +48,7 @@ describe('T-906 ManualTradeJournal reads the window', () => {
   });
   it('the Trades page hands the schedule to the journal', () => {
     const read = rel => readFileSync(path.resolve(here, rel), 'utf8');
-    expect(read('../components/personal/server-config.js')).toMatch(/schedule: base\.schedule/);
+    expect(read('../app/personal-trades/page.jsx')).toMatch(/const config = await loadConfigContext\(\);/);   // T-1208: schedule included
     expect(read('../components/personal/PersonalTrades.jsx')).toMatch(/<JournalView [^>]*schedule=\{ctx\?\.config\?\.schedule\}/);
     expect(read('../components/personal/JournalView.jsx')).toMatch(/<ManualTradeJournal [^>]*schedule=\{schedule\}/);
   });

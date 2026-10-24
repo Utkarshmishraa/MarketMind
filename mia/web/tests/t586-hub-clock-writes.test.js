@@ -19,11 +19,11 @@ describe('the data hub clock', () => {
     let n = 0;
     const fetch = async () => { n += 1; return new Response(JSON.stringify({detail: 'SIMULATED busy'}), {status: 503, headers: {'content-type': 'application/json'}}); };
     const hub = createDataHub({fetch, document: null, setTimeout, clearTimeout, setInterval, clearInterval, now});
-    await expect(hub.read('/api/shell/context', {maxAgeMs: 8_000})).rejects.toThrow('HTTP 503');
-    await expect(hub.read('/api/shell/context', {maxAgeMs: 8_000})).rejects.toThrow('HTTP 503');
+    await expect(hub.read('/mia-backend/orchestrator/api/orchestrator/config-context', {maxAgeMs: 8_000})).rejects.toThrow('HTTP 503');
+    await expect(hub.read('/mia-backend/orchestrator/api/orchestrator/config-context', {maxAgeMs: 8_000})).rejects.toThrow('HTTP 503');
     expect(n).toBe(1, 'inside the period the kept failure answers');
     mono += 10_000;                                                  // the 10 s re-read
-    await expect(hub.read('/api/shell/context', {maxAgeMs: 8_000})).rejects.toThrow('HTTP 503');
+    await expect(hub.read('/mia-backend/orchestrator/api/orchestrator/config-context', {maxAgeMs: 8_000})).rejects.toThrow('HTTP 503');
     expect(n).toBe(2, 'the re-read after the period is a request (the old Date.now clock: still 1)');
     hub.close();
     vi.restoreAllMocks();

@@ -12,6 +12,7 @@ for spec in "$@"; do
 done
 
 source "$(dirname "$0")/nm-cache.sh"
+source "$(dirname "$0")/e2e-orchestrator-stub.sh"
 CLIENT_NM="$(nm_for "$C" /opt/marketmind/mia/web/node_modules)"
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
 
@@ -33,6 +34,11 @@ fi
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-}"
 ls "$PLAYWRIGHT_BROWSERS_PATH"/chromium* >/dev/null 2>&1 || { echo "Chromium not found for targeted Playwright" >&2; exit 3; }
 
+# T-1665: one heavy-run slot for the build + Playwright run; workers sized from free memory
+source "$(dirname "$0")/heavy-run.sh"
+heavy_run_acquire 1 "targeted Playwright ($C)"
+export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
+
 free_port() {
   node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"
 }
@@ -45,12 +51,15 @@ stop_servers() {
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
+  stop_orchestrator_stub
   rm -rf "$LOGDIR"
 }
 trap stop_servers EXIT
 
 (cd "$C" && NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 ./node_modules/.bin/next build) >"$LOGDIR/client-build.log" 2>&1 || { tail -30 "$LOGDIR/client-build.log"; exit 1; }
 
+# T-1208: server-rendered pages read MIA's config from the Orchestrator; the stub answers that one read with the fixture
+start_orchestrator_stub "$C" "$LOGDIR"
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 ./node_modules/.bin/next start -p "$CLIENT_PORT" -H 127.0.0.1) >"$LOGDIR/client-start.log" 2>&1 & CLIENT_PID=$!
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$CLIENT_PORT"
 wait_ready() {

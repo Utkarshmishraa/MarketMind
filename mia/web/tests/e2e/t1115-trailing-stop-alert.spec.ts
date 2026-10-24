@@ -1,4 +1,5 @@
 import {expect, test} from './support/test';
+import {mockConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 const FIXED_NOW = new Date('2026-10-19T10:35:00+05:30');
@@ -29,7 +30,7 @@ test('T-1115 a STOP_HIT after a trail names the trailing stop and shows its hist
   await page.route('**/api/orchestrator/alerts/acks**', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks**', route => route.fulfill(json({acks: []})));
   await page.route('**/api/orchestrator/desk/day-policy**', route => route.fulfill(json({})));
-  await page.route('**/api/shell/context**', route => route.fulfill(json({lan: false, readOnly: false})));
+  await mockConfigContext(page, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await page.route('**/api/news**', route => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
 
   await page.goto('/ai/news');

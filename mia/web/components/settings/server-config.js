@@ -1,11 +1,10 @@
-// T-397 (server only; imported by app/system/page.jsx): what Settings needs from this machine, read at request time.
-// - the Kite redirect URL, READ from configuration (never typed into the code): MIA_KITE_REDIRECT_URL in the client's
-//   environment, else the same key in /etc/mia/mia.conf. Not set is shown as NOT CONFIGURED, never guessed.
-// - which machine this is (live / dev / not set), from the environment (same rule as Session and checks, T-396);
-// - the session schedule and the few labelled facts (plan exit, broker MIS time, ban-exempt indices);
-// Nothing secret is read: mia.conf is scanned for two named keys only.
-import {MIA_CONF, loadSessionConfig} from '../session/server-config';
-import {readText} from '@/lib/server/mia-config';
+// T-397 (server only; imported by app/system/page.jsx): the Kite redirect URL, READ from configuration (never typed into
+// the code): MIA_KITE_REDIRECT_URL in the client's environment, else the same key in /etc/mia/mia.conf. Not set is shown as
+// NOT CONFIGURED, never guessed. It is the web server's environment, not mia/config, so it stays here (T-1208: the
+// schedule and facts come from the Orchestrator's config/context read). Nothing secret is read: mia.conf is scanned for
+// this one key.
+import {readFile} from 'node:fs/promises';
+import {MIA_CONF} from '../session/server-config';
 
 export const REDIRECT_KEY = 'MIA_KITE_REDIRECT_URL';
 
@@ -43,18 +42,7 @@ export function runtimeKiteRedirect({redirectUrl, miaConf = null} = {}) {
   return kiteRedirect({env: {MIA_KITE_REDIRECT_URL: redirectUrl}, miaConf});
 }
 
-export async function loadSettingsConfig({redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
-  const miaConf = await readText(MIA_CONF);
-  let session = null;
-  try { session = await loadSessionConfig(); } catch { session = null; }
-  return {
-    machine: session?.machine || {role: null, source: 'unreadable'},
-    kiteRedirect: runtimeKiteRedirect({redirectUrl, miaConf}),
-    schedule: session?.schedule || null,
-    calendar: session?.calendar || null,
-    rules: session?.rules || null,
-    facts: session?.facts || null,
-    staleSeconds: session?.staleSeconds ?? null,
-    loadedAt: new Date().toISOString(),
-  };
+export async function loadKiteRedirect({redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
+  const miaConf = await readFile(MIA_CONF, 'utf8').catch(() => null);
+  return runtimeKiteRedirect({redirectUrl, miaConf});
 }

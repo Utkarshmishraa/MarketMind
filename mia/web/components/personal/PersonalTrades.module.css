@@ -431,7 +431,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lhead .pill, .lhead .demo, .lhead .chip { min-height: 22px; padding: 0 8px; font-size: 12px; line-height: 20px; }
 .chip[data-tone='crit'][aria-pressed='true'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
 .sec { display: flex; justify-content: space-between; gap: 8px; padding: 4px 2px 2px; font-size: 12px; letter-spacing: .06em; color: var(--dim); font-weight: 600; text-transform: uppercase; flex: none; }
-.lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: minmax(18px, auto); row-gap: 2px; align-items: center; width: 100%; text-align: left;
+.lrow { display: grid; grid-template-columns: 1fr auto; grid-auto-rows: minmax(18px, auto); row-gap: 2px; align-items: center; width: 100%; text-align: left;
   background: var(--s1); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; cursor: pointer; flex: none; min-height: var(--row-line); }
 .lrow:hover { background: var(--s2); }
 .lrow[aria-current='true'] { box-shadow: inset 0 0 0 2px var(--sel); }
@@ -439,7 +439,10 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lrow[data-tier='action'] { border-left: 3px solid var(--act); }
 .lrow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* T-1479: the contract name is never cut (two NIFTY rows differ only by strike and CE/PE): it wraps to a second line */
-.lrow > .lname { font-weight: 700; font-size: 13px; line-height: 18px; white-space: normal; overflow: visible; overflow-wrap: break-word; justify-self: start; }
+.lrow > .lname { font-weight: 700; font-size: 13px; line-height: 18px; white-space: normal; overflow: visible; overflow-wrap: break-word; justify-self: start; min-width: min-content; }
+/* T-1643 (851 px: the name ran under the P&L): the tags' width sized the right column, so in a narrow list the name column
+   fell below the name's longest word (minmax(0, 1fr), and the name's min-width 0). Now it is `1fr` (= minmax(auto, 1fr))
+   and the name's min-width is its longest word, so that is the column's floor (the other spans clip); the tags give way. */
 .lsub { font-size: 12px; color: var(--mu); }
 .ltags { display: flex; gap: 3px; justify-content: flex-end; }
 .ltags .tag { font-size: 11px; padding: 0 4px; line-height: 16px; }

@@ -128,13 +128,10 @@ function compareFailed(pagePath, failed, baseline) {
 }
 
 // --- T-1404: the per-page performance probe against the budget config -------------------------------------------
-/** The smoke's page -> its name in perf-budget.json (a page not listed there is held to the defaults). */
-const BUDGET_PAGE = {'/dashboard': 'dashboard', '/orchestrator': 'desk', '/personal-trades': 'trades', '/market-insight': 'options',
-  '/chart': 'charts', '/news': 'news', '/backtesting': 'backtest', '/system': 'system'};
-
-/** A page's budget = the defaults overridden by pages[name]; a null value = that figure is not budgeted there. */
+/** A page's budget = the defaults overridden by pages[name]; a null value = that figure is not budgeted there. The page's
+ * name comes from perf-budget.json routes, the one page -> budget map (T-1661; a page not listed is held to the defaults). */
 function pageBudget(pagePath, budget = BUDGET) {
-  const name = BUDGET_PAGE[pagePath];
+  const name = (budget.routes || {})[pagePath];
   const own = name && budget.pages[name];
   return {...budget.defaults, ...(own || {}), name: own ? name : 'defaults'};
 }
