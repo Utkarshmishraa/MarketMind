@@ -2,6 +2,11 @@
 latest COMPLETE backtest-gate run per idea family and side, from the same gate cache the ideas gate reads
 (replay_lab/backtest/gate_store.py; one source, R-109).
 
+T-1683 (perf probe 24 Oct: this read took 1.6-1.8 s cold): it read EVERY cell of a version (~29 000 rows of a 133 MB
+table, by a full scan, twice when the page falls back to the older version) to use the 192 UNIVERSE ones, and hashed
+the ~50 fingerprinted files again. It now reads only the UNIVERSE cells (index cells_version_scope) and the memoised
+version (gate_store.current_version).
+
 Totals come from the UNIVERSE cells of the live config version: every modelled trade sits in exactly one
 (family, side, regime, layer) cell there, so adding the cells up counts each trade once. Expectancy (net rupees per
 trade after modelled costs, the gate's own unit) and T1 rate are trade-weighted averages of the cells. Certification is the first holdout verdict per family and side (the holdout is used once). Anything
@@ -109,13 +114,13 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             return {"state": "UNAVAILABLE", "reason": version, "families": [], "freshness": freshness}
         run = reader.latest_run("COMPLETE")
         shown = version
-        families = summarize(reader.cells(version), reader.certifications())
+        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications())
         # T-1063: a deploy that changes the version leaves no cells for it until the rebuild; show the latest complete
         # run's own results, stated as an older version (never an empty page, never passed off as current)
         built = (run or {}).get("config_version")
         if not families and built and built != version:
             shown = built
-            families = summarize(reader.cells(built), reader.certifications())
+            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications())
         attach_samples(families, reader.samples(shown) if hasattr(reader, "samples") else [])
     except Exception as exc:  # noqa: BLE001 - unreadable cache: stated, never zero
         log.warning("backtest_summary_unreadable error=%s", type(exc).__name__)
@@ -139,7 +144,7 @@ def _open_store() -> tuple[Any, str]:
     path = gate_store.store_path(root, bt) if root is not None else None
     if path is None or not path.is_file():
         return None, f"no backtest cache at {path or 'any configured data root'}"
-    return gate_store.GateStore(path, read_only=True), gate_store.gate_config_version()
+    return gate_store.GateStore(path, read_only=True), gate_store.current_version()
 
 
 def build_router() -> APIRouter:

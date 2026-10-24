@@ -74,7 +74,7 @@ function useLiveTick(symbol, exchange, staleSeconds, historyRef) {
 }
 
 /**
- * The quick view of one contract (quick-view-model quickContract shape). `nowMs`: the minute clock (T-1445);
+ * The quick view of one contract (components/chart/quick-contract.js quickContract shape). `nowMs`: the minute clock (T-1445);
  * `staleSeconds` / `closed`: the shell's quote stale limit and whether the market is shut.
  */
 export function useContractQuickViewData(contract, {nowMs, staleSeconds = null, closed = false} = {}) {

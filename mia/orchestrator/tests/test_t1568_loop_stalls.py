@@ -17,6 +17,7 @@ import time
 from datetime import date
 
 import httpx
+import yaml
 
 import market_schedule
 from orchestrator import loop_watchdog, loopback_url
@@ -78,8 +79,8 @@ def test_params_parse_ideas_yaml_once_per_content(monkeypatch, tmp_path):
     source.write_text("config: 1\nstaged: {a: 1}\n", encoding="utf-8")
     monkeypatch.setattr(params_module, "DEFAULT_PATH", source)
     parses = []
-    real = params_module.yaml.safe_load
-    monkeypatch.setattr(params_module.yaml, "safe_load", lambda raw: parses.append(1) or real(raw))
+    real = yaml.safe_load   # T-1669: params parses through config_cache, which calls yaml.safe_load
+    monkeypatch.setattr(yaml, "safe_load", lambda raw: parses.append(1) or real(raw))
     svc = _service([])
     one = svc.params()
     one["staged"]["a"] = 99                  # a caller changing its copy never changes the next caller's

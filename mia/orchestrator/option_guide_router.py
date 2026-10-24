@@ -21,8 +21,7 @@ async def _daily_block() -> dict | None:
     """The daily budget block (risk_budget_router): 1R available; None when it cannot be computed at all."""
     try:
         from orchestrator import risk_budget_router as rbr
-        _, budget = await rbr.current_budget()
-        legs, reason = await rbr.fetch_legs(rbr._state.get("tracker_url"))
+        _, budget, legs, reason = await rbr.budget_and_legs(rbr._state.get("tracker_url"))   # T-1684: both at once
         return rbr.day_block(budget, legs, reason)
     except Exception:  # noqa: BLE001 - unknown budget: no row can claim FITS
         return None

@@ -175,7 +175,12 @@ export default function LiveChart({ config }) {
   }, [view, selection?.ideaId]);
   // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
   const deskMonitor = liveResult(useDataset('monitorDesk'));
-  const deskHistory = liveResult(useDataset('deskInbox'));
+  // T-1698: today's decided entries (GET /inbox, ~110 KB gzip) feed only the folded Finished lane: read once it is opened
+  // (an answer already in the cache, e.g. from the Desk, is used at once)
+  const [historyWanted, setHistoryWanted] = useState(false);
+  const deskHistory = liveResult(useDataset('deskInbox', { enabled: historyWanted }));
+  const historyNote = !historyWanted || deskHistory.data ? ''
+    : deskHistory.error ? `Today's decided entries unavailable (${deskHistory.error}); the list shows the ended ideas only.` : 'Reading today\'s decided entries…';
   const deskSession = useShellSession();   // the shell's one session/mode read (T-1515: one read per URL)
   const listError = ideasError || (deskMonitor.error ? `Desk list refresh failed (${deskMonitor.error}); rows may be stale.` : '');
   const tradeId = view.trade?.id || null;
@@ -523,7 +528,7 @@ export default function LiveChart({ config }) {
   }, []);
 
   const nowMinute = Math.floor(nowSec / 60);
-  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data, session: deskSession },
+  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data ?? undefined, session: deskSession },
     { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) }), [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute]);
   // T-1510: the other pane's idea and trade lines from the same rule as the main chart's (pairing.paneLevels). On an
   // idea's contract your open leg on it (if any) adds its MIA levels vs YOUR GTT.
@@ -557,6 +562,7 @@ export default function LiveChart({ config }) {
   return (
     <LiveChartView
       d={d} view={view} sections={sections} listError={listError} listLoading={!deskMonitor.data && !deskMonitor.error} selectedKey={selectedKey} range={range} timeframe={timeframe}
+      onOpenSection={sec => { if (sec.pending) setHistoryWanted(true); }} historyNote={historyNote}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}

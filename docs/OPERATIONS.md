@@ -144,7 +144,7 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 | Release gate (every release) | `scripts/mm.ps1 gate` ([`COMMANDS.md`](COMMANDS.md)) ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
 | Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `mia/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `mia/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
-| Kite contract facts (T-189) | `curl -s localhost:8001/api/orchestrator/contract-facts` — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY decisions on purpose: check Insight data :8004 is up |
+| Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY decisions on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
 | After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/BACKTEST.md` | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
@@ -153,16 +153,11 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 ## 9. Why one machine works and another does not (same code)
 
 Each machine keeps its own state that is never in git: the daily Kite login, replay data (stock list and bars),
-1-minute history, backtest stats, the news cache and the loaded AI model. `wsl -u root -- marketmind verify` now
-ends with **Machine readiness**: every missing piece is a WARN line with the exact fix.
-
-```powershell
-wsl -u root -- marketmind data status                 # what this machine has
-wsl -u root -- marketmind data bootstrap              # build it from this machine's Kite login (after 15:45)
-wsl -u root -- marketmind data export /mnt/c/Users/Public/mia-data.tgz   # on the machine that has it
-wsl -u root -- marketmind data import /mnt/c/Users/Public/mia-data.tgz   # on the new machine
-```
-Export/import never includes databases, `.env` files or tokens; each machine still logs in to Kite itself.
+1-minute history, backtest stats, the news cache and the loaded AI model. In Docker that state is the stack's named
+volumes and `local-data\docker` binds (section 6); the morning go/no-go and System > Health say what is missing. The
+WSL `marketmind verify` / `marketmind data status|bootstrap|export|import` CLI is deleted (T-1204). Moving a machine:
+[`MIGRATION_CHECKLIST.md`](MIGRATION_CHECKLIST.md) and the backup / restore rows in [`COMMANDS.md`](COMMANDS.md);
+tokens and `.env` files are never copied, and each machine logs in to Kite itself.
 
 
 ## 10. After-market study across machines
@@ -225,7 +220,7 @@ ticketed, owner-approved job outside market hours, never a routine command; the 
 
 The `live-signals` container (:8005 on the backend network only) streams ticks from Kite over ONE WebSocket, builds 1m/5m/15m/60m bars, runs the
 44/200 EMA pullback rules and hands each TRIGGERED signal to the Orchestrator. It is **optional**: a missing engine never
-makes the platform unhealthy, fails `marketmind verify` or rolls back an Update. Its numbers are **UNPROVEN and
+makes the platform unhealthy. Its numbers are **UNPROVEN and
 UNCALIBRATED** (no backtest or live record on this system yet); it never places orders and never notifies.
 
 **Mode (your decision).** `mia/config/signal_engine.yaml` -> `gateway.mode`:
@@ -244,17 +239,19 @@ that commit for the one service, `scripts/mm.ps1 deploy <sha> live-signals` ([`C
 `MISSING_PACKAGE: numba, ...`: the image is wrong, so fix the recipe in `deploy/docker/compose.yaml` and redeploy
 live-signals; never `pip install` into a running container.
 
-**After an Update (live machine).**
-1. `marketmind verify`: the engine line may be WARN, never FAIL.
-2. `curl -s localhost:8005/health | jq '.status,.reason,.packages,.cpu_guard,.indicator_backend,.warmup'`: expect `READY`, `OK`, four package versions,
+**After a deploy (live machine).** live-signals publishes no port: read its `/health` inside its container (the
+command above) or on System > Health.
+1. The deploy's smoke passed (`scripts\mm.ps1 deploy`, [`COMMANDS.md`](COMMANDS.md)); the engine is optional, so a WARN
+   for it never fails the platform.
+2. `/health` (`status`, `reason`, `packages`, `cpu_guard`, `indicator_backend`, `warmup`): expect `READY`, `OK`, four package versions,
    `cpu_guard.ok: true`, `indicator_backend: "numba"`, `warmup.state: "done"` (warm-up takes about 2-3 minutes after 08:45).
    Before the 09:15 open `ws` may be `idle`; `session_invalid` means Server has no Kite token today (log in via MIA Settings).
-3. `free -m` and `.wslconfig`: the engine stays under 400 MB RSS (`rss_mb`), 2 threads.
+3. `docker stats --no-stream marketmind-prod-live-signals`: the engine stays under 400 MB RSS (`rss_mb`), 2 threads.
 4. 09:16: `last_tick_age_s` under 10 and `symbols.ticking` close to `symbols.subscribed`.
 5. Dashboard: Engine strip shows READY, `observe-only`, signals observed/submitted; "Signals today" lists each signal with its eight condition values.
 6. After 15:40: `market_minds/bars_1m/` and `market_minds/ticks/` (under `replay_lab/data/`) hold today's partitions.
 
-**Where data lives.** `replay_lab/data/market_minds/{spool,ticks,bars_1m,state}`; the SQLite state is excluded from `marketmind data export`.
+**Where data lives.** `replay_lab/data/market_minds/{spool,ticks,bars_1m,state}`; the SQLite state is machine state (a volume), never copied between machines.
 
 **Tick spool clean-up (T-1551).** One owner, one setting: the engine's `clean_spool` runs once a day on every day (after
 the close and the day's end of day on a trading day, any time on a weekend or holiday) and keeps `data.spool_keep_days`
@@ -366,8 +363,9 @@ breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-rang
 - `GET :8005/scanner` and `GET :8005/indicators/{symbol}` (Orchestrator: `/api/orchestrator/scanner`, `/api/orchestrator/indicators/{symbol}`,
   GET-only, symbol `[A-Z0-9&-]`; engine down -> HTTP 502 with `engine: "UNREACHABLE"`). Engine DISABLED/DEGRADED/scanner off -> 200 with
   `stale: true`, a `reason` and empty lists. Unknown values are `null`, never 0.
-- Check on a session day: `curl -s localhost:8005/health | jq .scanner` (stocks with PDC / PDH+PDL / volume profile / formed opening
-  range, `stale_prev_session`, refreshes), `curl -s localhost:8005/scanner | jq '.universe,.ticking,.counts'`.
+- Check on a session day: the `scanner` block of the engine's `/health` (read inside live-signals, see "CPU only" above; stocks with
+  PDC / PDH+PDL / volume profile / formed opening range, `stale_prev_session`, refreshes), and the scanner through the Orchestrator relay
+  `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/scanner` (`universe`, `ticking`, `counts`).
   `with_pdh_pdl` far below the stock count means the stored history lacks the previous trading day (PDH/PDL stay null on purpose; the
   engine falls back to its own stored bars of that day); run the nightly minute-history update.
 - Pre-filter (`scanner.prefilter`, default on, `require_tag: false`): the CE rules run only while the 5m close is >= `min_move_pct` above
@@ -376,7 +374,7 @@ breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-rang
   `scanner.prefilter.enabled: false` (restart the engine). The previous close now follows the design: the tick's value wins, a >0.3%
   difference to the stored close is logged as `pdc_mismatch`.
 - Replay comparison (off / on / on + require_tag on the same cached history, descriptive only, nothing tuned):
-  `cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m signal_engine.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
+  `cd /mnt/d/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m signal_engine.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
   (about 5 s per symbol; keep the process attached to the WSL session or it is killed). Report: `docs/reviews/2026-10/10-prefilter-replay.md`.
 
 ## Insight computed analytics: option confluence, signal radar / trade guide, smart money (R-065)
@@ -404,10 +402,11 @@ INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights 
   snapshot; candle volume = option contracts traded). `/api/tracker/*` answers NOT_APPLICABLE: Insight has no paper-trading bot and its toggle /
   square-off POSTs answer 409; the Trade Tracker (:8002) is the lifecycle record.
 - Recording: the recorder now stores NIFTY, BANKNIFTY, FINNIFTY and MIDCPNIFTY by default (`INSIGHT_SNAPSHOT_SYMBOLS`, no env change needed on the
-  machine; takes effect when `mia-insight-data` restarts). Measured disk cost: about 2.5 MB per symbol per session in `snapshots.db`, so about 10 MB a
+  machine; takes effect when the market-data container restarts). Measured disk cost: about 2.5 MB per symbol per session in `snapshots.db`, so about 10 MB a
   day and about 310 MB at the default 30-day retention (the nightly archive of each completed session is about the same size again). FINNIFTY and
   MIDCPNIFTY show INSUFFICIENT_DATA until their first recorded session (or until Kite is open and the live chain answers).
-- Check: `curl -s localhost:8004/api/confluence/NIFTY?range=2 | jq '.status,.source,.summary.overall_bias,(.strikes|length)'`; tests `insight_data/tests/test_signals.py`.
+- Check: `curl.exe -s "http://127.0.0.1:4000/api/market-insight/confluence/NIFTY?range=2"` (the web app's market-data relay; market-data
+  publishes no port): `status`, `source`, `summary.overall_bias`, `strikes`; tests `insight_data/tests/test_signals.py`.
 
 ## Today's picks / breakout watch board (R-093, T-324..T-326)
 
@@ -467,6 +466,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 - **The AI container's internet access is NOT limited to the news sites (T-1457, 23 Oct 2026).** Plain Docker networks
   filter by network, not by domain: there is no per-site allow-list without an extra egress proxy, and none is
   installed. What the setup in `deploy/docker/compose.yaml` and `compose.ai-always.yaml` enforces, and what it does not:
+  - *Measured 24 Oct (T-1500, throwaway networks only):* `internal: true` also blocks Ollama on host.docker.internal:11434 and port 4000 (local models break); a normal bridge and a bridge without masquerade both leave everything open, because Docker Desktop proxies outbound traffic itself (docs.docker.com network create / port publishing, retrieved 24 Oct 2026). The only setup that keeps local models working is an internal network plus a single-target relay to host.docker.internal:11434; on this PC ai has full internet on purpose for the news feeds (T-1258).
   - *Enforced:* no published port, so nothing outside Docker can open a connection to ai; MIA reaches it only on the
     `backend` network (`internal: true`, no internet) with its client token, and only its bearer-token service routes
     accept the Host name `ai`. The container runs as user 10001 with a read-only root file system, `cap_drop: ALL`,
@@ -513,7 +513,7 @@ added here. (The WSL session report that showed these outcomes was deleted with 
 - Local model in market hours (T-1221, T-1271). The Docker watchdog loads the model 08:55-15:45 IST on trading days
   (the market calendar, `mia/market_schedule.py`); its keep-alive ends at 15:45 and Ollama unloads it by itself. Turned
   off by hand with `scripts\mm.ps1 ai off`, it stays off for the rest of that day's window (marker
-  `local-data\dockeriad-statei-manual-off`, holds the IST day only); `mm ai on` or the Start AI card on `/ai`
+  `local-data\docker\aiad-state\ai-manual-off`, holds the IST day only); `mm ai on` or the Start AI card on `/ai`
   loads it again and removes the marker. State: `GET /ai/model` on the server (:8000; `loaded`, `idle`, `loading`,
   `unavailable`, with the time of the check). Start: `POST /ai/model/warm` (needs the service token; the web app adds
   it): one load at a time, at most one start a minute (429 otherwise). The server tells AIAD whether today is a

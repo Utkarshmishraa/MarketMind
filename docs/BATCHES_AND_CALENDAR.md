@@ -89,60 +89,40 @@ python -m batch_scheduler.cli status | list
 - Jobs run as `python -m module args` from `mia/`, with `{session}` substituted, killed (whole process group)
   after `timeout_seconds`. State is written after each job under an exclusive lock (`state.json.lock`).
 - Logging: `market_observability` events `batch_job_start`, `batch_job_result`, `batch_runner_busy`,
-  `batch_calendar_unverified`; job output goes to the journal.
+  `batch_calendar_unverified`; job output goes to the jobs container's log (`docker logs marketmind-prod-jobs`).
 - Exit codes: `0` nothing failed (SKIPPED allowed); `1` a job FAILED/TIMEOUT; `2` config error; `75` another
   run holds the lock.
 
-Configured jobs: `market_events` (16:00), `insight_archive` (16:00), `minute_history` (16:15, one run per
-missed session), `scoreboard` (17:00).
+Configured jobs (the close is `market_close_ist` in batches.yaml settings; generated, never edited by hand):
 
-### systemd units (for the installer)
+<!-- batches-table: generated from mia/config/batches.yaml by scripts/batches_table.py; do not edit -->
+| Job | Module | When (IST) | Days | Catch-up | Timeout | Waits for |
+|---|---|---|---|---|---|---|
+| `replay_catalogue` | `replay_lab.tools.catalogue` | close + 25 min | trading days | latest | 10 min | market-data |
+| `market_events` | `market_events.cli` | close + 30 min | trading days | latest | 10 min | decisions |
+| `signal_outcomes` | `signal_engine.outcomes` | close + 40 min | trading days | each | 15 min | - |
+| `minute_history` | `replay_lab.tools.fetch_minute_history` | close + 45 min | trading days | each | 90 min | market-data |
+| `live_reconcile` | `data_quality.reconcile_day` | close + 60 min | trading days | latest | 15 min | - |
+| `vix_history` | `replay_lab.tools.vix_history` | close + 47 min | trading days | each | 5 min | market-data |
+| `session_options` | `replay_lab.tools.fetch_session_options` | close + 50 min | trading days | each | 60 min | - |
+| `traded_contracts` | `replay_lab.tools.fetch_traded_contracts` | close + 52 min | trading days | each | 30 min | - |
+| `replay_universe` | `replay_lab.tools.fetch_universe` | close + 55 min | trading days | latest | 90 min | market-data |
+| `insight_archive` | `insight_data.archive` | close + 30 min | trading days | latest | 30 min | - |
+| `scoreboard` | `replay_lab.tools.scoreboard` | close + 70 min | trading days | latest | 30 min | - |
+| `paper_ledger` | `orchestrator.paper_ledger` | close + 75 min | trading days | each | 5 min | - |
+| `paper_replay` | `orchestrator.paper_replay` | close + 75 min | trading days | each | 5 min | - |
+| `alert_review` | `orchestrator.alert_review` | close + 75 min | trading days | each | 5 min | - |
+| `budget_report` | `orchestrator.budget_report` | close + 75 min | trading days | each | 5 min | - |
+| `kite_archive` | `replay_lab.tools.kite_archive` | close + 75 min | trading days | each | 10 min | - |
+| `backtest_fetch` | `replay_lab.backtest.cli` | 01:30 (for the previous session) | trading days | latest | 90 min | market-data |
+| `backtest_run` | `replay_lab.backtest.cli` | 02:00 (for the previous session) | trading days | latest | 120 min | - |
+| `backtest_certify` | `replay_lab.backtest.certify` | 02:00 (for the previous session) | trading days | latest | 60 min | - |
+| `user_strategies_replay` | `strategy_lab.user_replay` | 02:00 (for the previous session) | trading days | latest | 40 min | - |
+<!-- /batches-table -->
 
-`mia-batches.service.in`
-```ini
-[Unit]
-Description=MIA daily batches: run due and missed after-close jobs (T-024)
-After=network-online.target mia-orchestrator.service
-Wants=network-online.target
+### Where it runs (Docker)
 
-[Service]
-Type=oneshot
-User=@USER@
-Group=@USER@
-WorkingDirectory=@APP_DIR@
-Environment=PYTHONPATH=@APP_DIR@
-Environment=PYTHONUNBUFFERED=1
-# Kite credentials for minute_history/catalogue come from the Orchestrator env file (never logged).
-EnvironmentFile=-/etc/mia/orchestrator.env
-ExecStart=@APP_DIR@/.venv/bin/python -m batch_scheduler.cli run
-# Exit 75 = another run holds the lock; not a failure.
-SuccessExitStatus=75
-TimeoutStartSec=3h
-SyslogIdentifier=mia-batches
-NoNewPrivileges=true
-```
-
-`mia-batches.timer` (one timer; several firings so later-due jobs run the same evening; state makes extra firings no-ops)
-```ini
-[Unit]
-Description=MIA daily batches after the NSE close (T-024)
-PartOf=mia.target
-
-[Timer]
-# T-978: night jobs (backtest fetch / run / certify, {at_ist, for: previous_session}) every day
-OnCalendar=*-*-* 01:30 Asia/Kolkata
-OnCalendar=*-*-* 02:00 Asia/Kolkata
-OnCalendar=Mon..Fri 16:00 Asia/Kolkata
-OnCalendar=Mon..Fri 16:20 Asia/Kolkata
-OnCalendar=Mon..Fri 16:45 Asia/Kolkata
-OnCalendar=Mon..Fri 20:00 Asia/Kolkata
-Persistent=true
-# On-boot missed-job recovery (the runner looks back over recovery_sessions sessions).
-OnBootSec=5min
-
-[Install]
-WantedBy=mia.target timers.target
-```
-
-Install: copy both next to the other units, substitute `@USER@`/`@APP_DIR@` like the existing `.service.in`
-files, `systemctl enable --now mia-batches.timer`.
+The `jobs` container runs `python -m batch_scheduler.loop` (`deploy/docker/compose.yaml`): each due job is a child
+process on the schedule above, in this container only. Status and a forced run: `docker exec marketmind-prod-jobs sh -c
+"cd /opt/mia && python -m batch_scheduler.cli status"` (more in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50
+marketmind-prod-jobs`. The old units `mia-batches.service` / `mia-batches.timer` are deleted (T-1162 / T-1204).

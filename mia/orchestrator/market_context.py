@@ -31,7 +31,7 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_contex
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
 INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
 CALLER = "orchestrator-market-context"   # T-1620: the X-MarketMind-Caller tag of this module's reads
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST   # the one IST zone of the decisions engine (no second constant)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",
                  "LONG_UNWINDING": "Long unwinding", "SHORT_COVERING": "Short covering"}
@@ -42,7 +42,7 @@ BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BU
                 ("PE", "LONG_BUILDUP"): "BEARISH", ("PE", "SHORT_COVERING"): "BEARISH"}
 DEFAULTS: dict[str, Any] = {
     "insight_url": None, "engine_url": None, "timeout_seconds": 10.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
-    "serve_while_refreshing_seconds": 0, "warm_interval_seconds": 60, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
+    "serve_while_refreshing_seconds": 0, "warm_interval_seconds": 60, "warm_lead_minutes": 0, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
     "writer_pressure": {"dominance_pct": 55},
     "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
     "hint": {"aligned_min_score": 2, "conflicting_max_score": -1, "wall_veto": True,
@@ -579,17 +579,23 @@ def warm_symbols() -> tuple[str, ...]:
     return tuple(premarket_plan.INDICES)
 
 
-def in_session(now: datetime | None = None, schedule=None) -> bool:
+def in_session(now: datetime | None = None, schedule=None, lead_minutes: float = 0) -> bool:
     """True only on a verified trading day (market_schedule.is_trading_day is True: UNKNOWN / SPECIAL_PENDING fail
-    closed) inside the day's trading window over all segments (CAS era 09:15-15:40 IST). Read-only use of the schedule."""
+    closed) from lead_minutes before the day's trading window opens until it ends (window over all segments, CAS era
+    09:15-15:40 IST, from the one session schedule; T-1717: the warm-up starts warm_lead_minutes early so the first
+    Desk open after 08:45 is served warm). Read-only use of the schedule; no session time is written here."""
     import market_schedule
+    from orchestrator import clock as clk
     sched = schedule or market_schedule.load()
-    now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
+    now_ist = (now or clk.now()).astimezone(IST)
     day = now_ist.date()
     if sched.is_trading_day(day) is not True:
         return False
     window = sched.trading_window(day)
-    return bool(window) and window[0] <= now_ist.time().replace(tzinfo=None) < window[1]
+    if not window:
+        return False
+    start = sched.at(day, window[0]) - timedelta(minutes=float(lead_minutes or 0))
+    return start <= now_ist < sched.at(day, window[1])
 
 
 async def warm_once(service: MarketContext | None = None, symbols=None, now: datetime | None = None, schedule=None) -> list[str]:
@@ -597,9 +603,9 @@ async def warm_once(service: MarketContext | None = None, symbols=None, now: dat
     is loaded through the shared cache one after another (never a burst on Insight's Kite budget): an answer still
     younger than cache_seconds (a Desk read just refreshed it) is kept, and a refresh a reader already started is
     joined through the per-symbol lock, not repeated. Returns the symbols loaded."""
-    if not in_session(now, schedule):
-        return []
     svc = service or shared()
+    if not in_session(now, schedule, svc.cfg.get("warm_lead_minutes") or 0):
+        return []
     done = []
     for symbol in symbols or warm_symbols():
         await svc._load(symbol)       # never raises: upstream trouble keeps the last good answer (T-836)

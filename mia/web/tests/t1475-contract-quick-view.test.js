@@ -4,7 +4,8 @@
 // Charts page ignored ?trade= / ?symbol=, and a chain leg / alert / news story carried no contract to open.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {environmentManager, QueryClient, QueryObserver} from '@tanstack/react-query';
-import {chartHref, findIdea, findMonitor, findPosition, ltpFreshness, quickContract, quickFacts, quickLevels, quickLtp, quickViewModel} from '../components/chart/quick-view-model';
+import {chartHref, findIdea, findMonitor, findPosition, ltpFreshness, quickFacts, quickLevels, quickLtp, quickViewModel} from '../components/chart/quick-view-model';
+import {quickContract} from '../components/chart/quick-contract';
 import {QUICK_VIEW_TIMEFRAME, quickViewHistoryQuery, quickViewIdeasQuery} from '../hooks/useContractQuickView';
 import {parseChartLink} from '../components/chart/display';
 import {resolveView} from '../components/chart/model';

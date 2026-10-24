@@ -18,7 +18,9 @@ Commands: `docs/COMMANDS.md` ("Start here: scripts/mm.ps1", "Deploy", "Release")
 ## Deploy
 4. `scripts\mm.ps1 deploy <sha> [service]` from PowerShell. It builds, deploys, runs the post-deploy smoke and rolls
    back to the last good SHA on a failed smoke. Never patch a live container.
-5. After a `decisions` deploy, check that `/api/orchestrator/ideas/status` shows no error. After any deploy, `docker ps`
+5. After a `decisions` deploy, read `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/ideas/status`
+   (through the web app; no service publishes a port): `error` must be null, `fast_pass_failures` 0 and `card_errors`
+   empty (the cards the last pass failed to build, by symbol and stage). After any deploy, `docker ps`
    shows every container healthy; then run `mm-live-check` for the shipped tickets.
 6. Failure: read `local-data/deploy-smoke/deploy-log.tsv` (one row per attempt) and that attempt's folder
    `local-data/deploy-smoke/<UTC stamp>-<sha8>/` (`attempt.txt`, `result.json`, screenshots; never overwritten) first; `mm.ps1 rollback -DryRun` shows what a

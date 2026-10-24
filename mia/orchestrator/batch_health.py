@@ -14,8 +14,6 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-import threading
-import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -28,9 +26,6 @@ from orchestrator.clock import IST
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
 EVENTS_JOB = "market_events.cli"   # module of the job that downloads the event sources and the ban list
-_MINUTE_HISTORY_CACHE_SECONDS = 60
-_minute_history_cache: dict[tuple[str, str], tuple[float, dict]] = {}
-_minute_history_cache_lock = threading.Lock()
 
 
 def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> dict:
@@ -39,8 +34,11 @@ def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> d
     The batch scheduler's execution ledger is intentionally separate from stored data. Docker does not run the WSL
     scheduler, so a missing ledger entry must not imply that the archive is missing (or that a job succeeded).
     Each archive file has a top-level ``to`` field and ends with its final candle; read only those small regions.
+    T-1686: the scan (head + tail of ~220 files on the Windows-backed volume, 189 ms cold in the decisions container)
+    runs again only when a file was added, removed or changed size or mtime (config_cache.memo_by_stat); it used to run
+    again after every 60 s, so each System open after a minute paid the cold scan.
     """
-    cacheable = data_dir is None
+    from config_cache import memo_by_stat
     if data_dir is None:
         configured = os.getenv("MIA_MINUTE_HISTORY_DIR")
         if configured:
@@ -48,25 +46,16 @@ def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> d
         else:
             root = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or Path(__file__).resolve().parents[1] / "replay_lab" / "data")
             data_dir = root / "minute_history" / "minute"
-    target = session.isoformat()
-    cache_key = (str(data_dir), target)
-    with _minute_history_cache_lock:
-        cached = _minute_history_cache.get(cache_key) if cacheable else None
-        if cached and time.monotonic() - cached[0] < _MINUTE_HISTORY_CACHE_SECONDS:
-            return dict(cached[1])
-        result = _scan_minute_history_coverage(target, Path(data_dir))
-        if cacheable:
-            if len(_minute_history_cache) > 16:
-                _minute_history_cache.clear()
-            _minute_history_cache[cache_key] = (time.monotonic(), result)
-        return dict(result)
-
-
-def _scan_minute_history_coverage(target: str, data_dir: Path) -> dict:
+    target, folder = session.isoformat(), Path(data_dir)
     try:
-        files = sorted(data_dir.glob("*.json"))
+        files = sorted(folder.glob("*.json"))
     except OSError:
         files = []
+    scan = _scan_minute_history_coverage
+    return dict(memo_by_stat(("minute_history", scan, str(folder), target), files, lambda: scan(target, files)))
+
+
+def _scan_minute_history_coverage(target: str, files: list[Path]) -> dict:
     if not files:
         return {"session": target, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
                 "source": "Windows-backed minute_history archive"}

@@ -19,13 +19,17 @@
   kite_archive batch job's outbox) to the external drive, verifies their checksums and clears them from the outbox, and
   one "mirror" line is appended to nightly.jsonl. A missing drive or a failed copy never fails the snapshot (the days
   wait in the outbox for the next night). Runs only for the real snapshot root, or with -MirrorScript (tests).
+
+  T-1649: after a VERIFIED snapshot (ok), Nightly-Compact.ps1 compacts the Operations database (one "compact" line in
+  nightly.jsonl; never fails the snapshot). Runs only for the real snapshot root, or with -CompactScript (tests).
 #>
 param(
     [string]$Now = '',
     [string]$SnapshotRoot = '',
     [string]$CalendarFile = '',
     [string]$RunDockerScript = '',
-    [string]$MirrorScript = ''
+    [string]$MirrorScript = '',
+    [string]$CompactScript = ''   # T-1649: Nightly-Compact.ps1 (tests pass a stub)
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -89,6 +93,20 @@ $entry = [ordered]@{
     files = $files; databases = $databases; detail = $detail
 }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
+
+# ── T-1649: compact the Operations database, only right after a verified snapshot (never fails the snapshot) ──
+if (-not $CompactScript -and -not $SnapshotRoot) { $CompactScript = Join-Path $PSScriptRoot 'Nightly-Compact.ps1' }
+if ($CompactScript -and $entry.ok) {
+    $compact = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'compact'; exit = $null; detail = '' }
+    try {
+        $cout = & powershell -NoProfile -ExecutionPolicy Bypass -File $CompactScript 2>&1 | ForEach-Object { "$_" }
+        $compact.exit = $LASTEXITCODE
+        $compact.detail = (@($cout) | Select-Object -Last 1) -join ''
+    } catch {
+        $compact.detail = $_.Exception.Message
+    }
+    Add-Content -LiteralPath $log -Value ($compact | ConvertTo-Json -Compress) -Encoding utf8
+}
 
 # ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──
 if (-not $MirrorScript -and -not $SnapshotRoot) { $MirrorScript = Join-Path $PSScriptRoot 'Mirror-Archive.ps1' }

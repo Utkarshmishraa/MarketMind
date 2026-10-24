@@ -11,6 +11,7 @@ import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-
 import {canonicalKey, getDataHub, pollPeriod} from '@/lib/data-hub';
 import {getJson} from '@/lib/get-json';
 import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
+import {SHELL_HEALTH_PATH} from '@/lib/shell-health';
 import {personalPollMs} from '@/lib/personal-poll';
 import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
 import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/monitor-paths';
@@ -101,6 +102,8 @@ export const DATASETS = {
   kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000},
   dataSources: {base: 'next', path: '/api/data-sources', intervalMs: 15_000, timeoutMs: 6_000},
   shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
+  // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
+  shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000},
   premarketPlan: {base: 'orchestrator', path: '/api/orchestrator/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000},
   // T-1227: positions every 5 s while the session or a position is open, else 15 s; prices every 1 s
   personalPositions: {base: 'tracker', path: '/api/tracker/personal/positions?status=all',
