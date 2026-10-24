@@ -120,8 +120,42 @@ def _jobs(settings, state: dict) -> list[dict]:
                      "max_retries": job.max_retries, "timeout_seconds": job.timeout_seconds,
                      # T-930: capped retry round (batch_scheduler.retry_policy)
                      "failure_class": record.get("failure_class"), "next_attempt_at": record.get("next_attempt_at"),
-                     "retry_stopped": bool(record.get("stopped")), "retry_status": record.get("retry_status")})
+                     "retry_stopped": bool(record.get("stopped")), "retry_status": record.get("retry_status"),
+                     "plain_reason": record.get("plain_reason")})   # T-1659: DEPENDENCY_DOWN in plain words
     return rows
+
+
+# T-1659 (owner 24 Oct: Paper Replay "failed with exit code 2" because its pre-registration was not in that image): a
+# job that stopped on a missing input file says which file, in plain words, and whether the running version has it.
+_MISSING_FILE = re.compile(r"(?P<what>pre-registration )?(?P<path>[\w./-]+\.(?:md|ya?ml|json|csv|txt|sqlite3))"
+                           r"\s+(?:not found|is missing|does not exist)", re.I)
+_ROOTS = (Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[2])   # the mia/ folder, the repo
+
+
+def missing_file_text(reason: str | None, roots: tuple[Path, ...] = _ROOTS, build: str | None = None) -> str | None:
+    """'a study file it needs (<path>) was missing in that version; fixed since: the running version (build x) has
+    it' for a failure on a missing input file, else None."""
+    match = _MISSING_FILE.search(reason or "")
+    if not match:
+        return None
+    path = match.group("path")
+    kind = "a study file it needs" if match.group("what") else "a file it needs"
+    text = f"{kind} ({path}) was missing in that version"
+    present = any((root / path).is_file() for root in roots)
+    build = (build if build is not None else os.getenv("MARKETMIND_BUILD_SHA", "")).strip()[:8]
+    if present:
+        return text + (f"; fixed since: the running version (build {build}) has it" if build
+                       else "; fixed since: the running version has it")
+    return text + "; still missing in the running version"
+
+
+def plain_failure(row: dict) -> str | None:
+    """The plain-words cause of a failed job row, when one is known (System / Operations incident line)."""
+    if row.get("failure_class") == "DEPENDENCY_DOWN" and row.get("plain_reason"):
+        if row.get("retry_stopped"):
+            return f"{row['plain_reason']}, and it was still down when the job's window ended"
+        return row["plain_reason"]
+    return missing_file_text(row.get("reason"))
 
 
 def _sources(events_config: dict, store_status: list[dict]) -> list[dict]:
@@ -184,11 +218,15 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
         if row["status"] not in FAILED_STATES:
             continue
         advisory = row["job"] in advisory_jobs()
+        # T-1659: a service that was not running is a WARNING while the job can still run in its window (the scheduler
+        # retries it); once the window is missed the round is stopped and it is an INCIDENT.
+        waiting = row["failure_class"] == "DEPENDENCY_DOWN" and not row["retry_stopped"]
         # T-930: the runner's reason already says "stopped after N attempt(s): ...; will try again at <time> / next
         # session"; a record from before T-930 keeps the old wording.
         capped = row["retry_status"] is not None
         retry = "" if capped else " It is retried on the next run."
-        alert = {"severity": WARNING if advisory else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory, "job": row["job"], "session": row["session"],
+        alert = {"severity": WARNING if advisory or waiting else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory,
+                 "job": row["job"], "session": row["session"], "plain_reason": plain_failure(row),
                  "at": row["finished_at"], "attempts": row["attempts"], "reason": row["reason"],
                  "failure_class": row["failure_class"], "next_attempt_at": row["next_attempt_at"],
                  "retry_stopped": row["retry_stopped"],

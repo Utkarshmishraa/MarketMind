@@ -11,6 +11,10 @@ This module only makes that visible (System / Operations "batch health" alerts a
 - ``version_status``: is the gate cache built for the version this code computes (``stale_check.status``);
 - ``todays_share``: of today's stored entry verdicts, how many carry CONFIG_VERSION_MISMATCH.
 
+T-1659 (owner 24 Oct: System showed "backtest version mismatch (no further reason recorded)"): every alert carries
+``plain_reason``: "rebuilding for the new version: N of M symbols" while a rebuild runs (stale_check's progress
+file), otherwise which fingerprinted inputs changed since the stored run.
+
 Read-only: it reads the idea store's event rows and the gate cache; it never changes a verdict, runs a rebuild,
 calls Kite or places an order.
 """
@@ -92,6 +96,50 @@ def gate_mode() -> str | None:
     return str((backtest_gate.load_settings().get("gate") or {}).get("mode", "off"))
 
 
+def _ist_clock(value) -> str | None:
+    from orchestrator.ideas.series import IST
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return f"{moment.astimezone(IST):%d %b %H:%M} IST" if moment.tzinfo else None
+
+
+def _names(items: list[str], limit: int = 4) -> str:
+    shown = ", ".join(items[:limit])
+    return shown + (f" and {len(items) - limit} more" if len(items) > limit else "")
+
+
+def version_reason(version: dict) -> str:
+    """Plain words for a STALE version: the running rebuild's progress, else which inputs changed (never 'no reason')."""
+    rebuild = version.get("rebuild") or {}
+    if rebuild.get("state") == "RUNNING":
+        fo, equity = rebuild.get("fo") or {}, rebuild.get("equity") or {}
+        if equity:
+            done = f"F&O symbols done, {equity.get('done')} of {equity.get('total')} stocks"
+        elif fo:
+            done = f"{fo.get('done')} of {fo.get('total')} symbols"
+        else:
+            done = "starting"
+        started = _ist_clock(rebuild.get("started_at"))
+        text = f"rebuilding for the new version: {done}" + (f" (started {started})" if started else "")
+        if rebuild.get("version") and rebuild.get("version") != version.get("version"):
+            text += "; it was started for an earlier version, so one more rebuild follows"
+        return text
+    changed, built_for = version.get("changed"), version.get("built_for")
+    after = "they are rebuilt after 15:45 or tonight"
+    if rebuild.get("state") == "UNREADABLE":
+        after += f" (the rebuild progress file could not be read: {rebuild.get('error')})"
+    if built_for is None:
+        return f"no backtest results are built yet; {after}"
+    if changed:
+        return f"results were built for an older version; changed since: {_names(changed)}; {after}"
+    if changed is None:
+        return (f"results were built for an older version ({built_for}; the running code is {version.get('version')}); "
+                f"that run did not record its input files, so which file changed is not known; {after}")
+    return f"results were built for an older version (the version rule itself changed); {after}"
+
+
 def assess(*, session: date, version: dict | None, counts: dict | None, mode: str | None,
            observed_at: datetime, error: str | None = None) -> dict:
     """Pure: the state and the plain sentence for the Operations page."""
@@ -110,12 +158,16 @@ def assess(*, session: date, version: dict | None, counts: dict | None, mode: st
               "others were not held (no current figure)." if mode == "enforce_negative"
               else " They carry no backtest figure.")
     if version.get("state") != "CURRENT":
-        return {**base, "state": BLIND,
+        reason = version_reason(version)
+        return {**base, "state": BLIND, "plain_reason": reason, "changed": version.get("changed"),
+                "rebuild": version.get("rebuild"),
                 "message": (f"Backtest results were built for another code version ({version.get('built_for')}; the "
                             f"running code is {version.get('version')}), so every new entry check has no backtest "
-                            f"figure until the rebuild (after 15:45 or tonight). {share} had none." + effect)}
+                            f"figure until the rebuild: {reason}. {share} had none." + effect)}
     if counts["blind"]:
         return {**base, "state": BLIND_EARLIER,
+                "plain_reason": (f"results are current again; earlier today {counts['blind']} of {counts['checked']} "
+                                 "entry checks had no backtest figure (before the rebuild)"),
                 "message": (f"Backtest results are current again, but earlier today {share} had no backtest figure "
                             f"(code version change before the rebuild)." + effect)}
     return {**base, "state": OK, "message": "Every backtest check today used results built for the running code."}
@@ -154,7 +206,7 @@ def alert(watch: dict | None) -> dict | None:
         return None
     return {"severity": "WARNING", "kind": "BACKTEST_VERSION_MISMATCH", "job": "backtest_run",
             "session": watch.get("session"), "at": watch.get("observed_at"), "attempts": None,
-            "reason": watch.get("state"), "message": watch.get("message")}
+            "reason": watch.get("state"), "plain_reason": watch.get("plain_reason"), "message": watch.get("message")}
 
 
 def log_at_startup(connect: Callable | None) -> dict:
