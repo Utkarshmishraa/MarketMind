@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 from orchestrator.tests.test_t1340_option_exit_stop_watch import _fake_options
 

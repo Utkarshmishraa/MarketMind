@@ -6637,7 +6637,7 @@ code_constants:
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf", "title": "NSE Clearing circular 109/2018 physical settlement margins", "retrieved": "2026-10-24"}, {"url": "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement", "title": "Zerodha policy on physical settlement", "retrieved": "2026-10-24"}]}
   - {file: mia/orchestrator/ideas/options.py, name: OPTION_TICK_FALLBACK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "option tick used only when a contract carries no tick_size (= staged.OPTION_TICK)"}
-  - {file: mia/orchestrator/ideas/service.py, name: DEFAULT_MAX_ENTRY_AGE_MINUTES, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/entries.py, name: DEFAULT_MAX_ENTRY_AGE_MINUTES, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
      meaning: "max entry age default; mirrors settings registry rules.max_entry_age"}
   - {file: mia/orchestrator/ideas/staged.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE option tick used to round staged option levels (the instrument master refines it)"}

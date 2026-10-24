@@ -138,7 +138,8 @@ def test_exits_only_keeps_stored_open_ideas_only():
 
 
 def _window_service(session: str):
-    from orchestrator.ideas.service import IdeasService, PassTuning
+    from orchestrator.ideas.service import IdeasService
+    from orchestrator.ideas.pacing import PassTuning
     from orchestrator.session import MarketSessionEngine
     service = IdeasService.__new__(IdeasService)
     service.sessions = SimpleNamespace(current_session=lambda now: SimpleNamespace(value=session),
@@ -158,7 +159,7 @@ def test_the_exit_window_is_the_closing_auction_and_one_slow_interval_after_the_
 
 def test_a_closing_auction_pass_tracks_only_open_staged_ideas(tmp_path, monkeypatch):
     from orchestrator.ban_list import BanListStore
-    from orchestrator.ideas.service import PassTuning
+    from orchestrator.ideas.pacing import PassTuning
     from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
     service, kite, names = build_service(tmp_path, symbols=8, watch=4, scale=100.0, monkeypatch=monkeypatch)
     service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0, quote_screen=False)

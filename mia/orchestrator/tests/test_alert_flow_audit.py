@@ -69,7 +69,7 @@ def test_monitor_lists_each_kept_out_entry_with_its_rule_not_only_counts(env, mo
 # ── slow-pass work order (8 Oct live: equity NEW_IDEA p50 2 h after its bar close) ────────────────────────────────────
 
 def test_equity_shortfall_marks_symbols_at_beyond_or_near_a_trigger_only():
-    from orchestrator.ideas.service import equity_shortfall
+    from orchestrator.ideas.ranking import equity_shortfall
     levels = {"UP": [("BUY", 100.0, 4.0)], "NEAR": [("BUY", 100.0, 4.0)], "FAR": [("BUY", 100.0, 4.0)],
               "DOWN": [("SELL", 50.0, 2.0)], "NOSETUP": [], "NOQUOTE": [("BUY", 10.0, 1.0)]}
     prices = {"UP": 101.0, "NEAR": 99.5, "FAR": 90.0, "DOWN": 49.0, "NOSETUP": 5.0}
@@ -81,7 +81,7 @@ def test_equity_shortfall_marks_symbols_at_beyond_or_near_a_trigger_only():
 def test_slow_pass_visits_a_triggered_watchlist_symbol_before_older_unseen_ones(tmp_path, monkeypatch):
     import asyncio
     from datetime import timezone
-    from orchestrator.ideas.service import PassTuning
+    from orchestrator.ideas.pacing import PassTuning
     from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
     service, kite, names = build_service(tmp_path, symbols=12, watch=8, scale=100.0, monkeypatch=monkeypatch)
     service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0, quote_screen=True)

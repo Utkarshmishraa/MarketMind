@@ -12,7 +12,7 @@ from datetime import timedelta, timezone
 import pytest
 
 from orchestrator import clock as clk
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc
@@ -107,7 +107,7 @@ def record_grants(limiter):
 
 def test_grant_spacing_holds_even_when_a_granted_request_resumes_late():
     # the old measure (stamp gaps at Kite) failed this although the limiter was right
-    from orchestrator.ideas.service import RateLimiter
+    from orchestrator.ideas.pacing import RateLimiter
     limiter = RateLimiter(200.0)                                 # 5 ms interval
     grants = record_grants(limiter)
     kite_stamps = []

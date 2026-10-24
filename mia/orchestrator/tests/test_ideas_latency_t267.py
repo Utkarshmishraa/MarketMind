@@ -24,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 
 from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas import pacing as pacing_module
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc
@@ -33,7 +34,7 @@ UTC = timezone.utc
 # ── the schedule: passes start a settle margin after each bar close ────────────────────────────────────────────
 
 def test_the_next_pass_starts_a_settle_margin_after_the_next_bar_close():
-    from orchestrator.ideas.service import next_bar_close, seconds_to_next_pass
+    from orchestrator.ideas.pacing import next_bar_close, seconds_to_next_pass
     base = at_ist(SESSION, "10:00")
     assert next_bar_close(base, 1) == at_ist(SESSION, "10:01")
     assert next_bar_close(base + timedelta(seconds=59), 1) == at_ist(SESSION, "10:01")
@@ -215,8 +216,8 @@ def run_worker_virtually(tmp_path, monkeypatch, start: str, minutes: float, *, s
     t0 = at_ist(SESSION, start).astimezone(UTC)
     clock = lambda: t0 + timedelta(seconds=virtual.time())  # noqa: E731
     service.clock = clock
-    service.limiter = service_module.RateLimiter(2.0)           # IDEAS_KITE_HISTORY_RPS default, unscaled
-    service.quote_limiter = service_module.RateLimiter(1.0)
+    service.limiter = pacing_module.RateLimiter(2.0)           # IDEAS_KITE_HISTORY_RPS default, unscaled
+    service.quote_limiter = pacing_module.RateLimiter(1.0)
     service.tuning = PassTuning()                               # production defaults
     service.last_completed_session = lambda now=None: SESSION - timedelta(days=1)   # the fake scan's as_of
     kite.clock, kite.publish_delay_s = clock, 3.0               # a closed bar is served 3 s after its close
@@ -269,7 +270,7 @@ def test_a_watched_contract_without_a_plan_is_armed_until_the_idea_cut_off():
 
 
 def test_a_slow_request_gives_up_at_its_pass_deadline_instead_of_waiting_for_the_fast_lane():
-    from orchestrator.ideas.service import LimiterDeadline, RateLimiter
+    from orchestrator.ideas.pacing import LimiterDeadline, RateLimiter
 
     async def main():
         limiter = RateLimiter(100.0)

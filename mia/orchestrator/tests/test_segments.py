@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.ideas.lifecycle import open_idea, step_equity
 from orchestrator.ideas.messages import render
-from orchestrator.ideas.service import top_view
+from orchestrator.ideas.ranking import top_view
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox, segment_of

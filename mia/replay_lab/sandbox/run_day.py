@@ -361,7 +361,7 @@ def pass_grid(start: datetime, end: datetime, settle_s: float, slow_minutes: int
     """(sim time, lane) of every pass, the live worker's grid: both loops at the start, then the fast loop at every
     1-minute close + settle and the slow loop at every ``slow_minutes`` close + settle (passes take no sim time, so
     each starts on its due time). Same instant: fast before slow."""
-    from orchestrator.ideas.service import next_bar_close
+    from orchestrator.ideas.pacing import next_bar_close
     grid = []
     for lane, minutes in (("fast", 1), ("slow", slow_minutes)):
         at = start

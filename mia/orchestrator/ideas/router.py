@@ -23,7 +23,8 @@ from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas.params import load_params
-from orchestrator.ideas.service import IdeasService, idea_segment, top_view
+from orchestrator.ideas.service import IdeasService
+from orchestrator.ideas.ranking import idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, trade_event_text
