@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {type DeskFixture, openNew, openOld, readyNew, selectNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, openNew, openOld, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (3, 4, 6): the old Desk's keys, tab title and help / tour in the React Desk (/orchestrator?desk=new), on the old
 // Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with its fixed clock (11:30 IST, in session). The checks follow
@@ -9,6 +9,7 @@ import {type DeskFixture, openNew, openOld, readyNew, selectNew, startDeskFixtur
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 const caseKey = (page: Page) => page.getByTestId('react-desk').getAttribute('data-case');

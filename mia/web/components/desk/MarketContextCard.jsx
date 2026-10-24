@@ -9,7 +9,7 @@
 import {useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
-import {CTX, F, M} from './desk-core';
+import {CTX, F, M, deskUrl} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './Review.module.css';
 
@@ -17,7 +17,7 @@ export const CONTEXT_TITLE = 'Market context (Insight)';
 
 export default function MarketContextCard({row}) {
   const spec = CTX.rowSpec(row, M);
-  const url = spec ? CTX.urlFor(spec) : null;
+  const url = spec ? deskUrl(CTX.urlFor(spec)) : null;
   const q = useQuery({queryKey: [DESK_KEY, 'market-context', url], enabled: Boolean(url), queryFn: () => getJson(url),
     refetchInterval: CTX.POLL_MS, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false});
   const [waited, setWaited] = useState(false);

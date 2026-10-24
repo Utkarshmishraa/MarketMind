@@ -9,6 +9,7 @@ import logging
 import math
 import sqlite3
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -210,6 +211,36 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
     return targets
 
 
+PRUNE_RECORD_NAME = 'prune.json'
+PRUNE_RECORD_SCHEMA = 'mm.ops_prune.v1'
+
+
+def write_prune_record(root: Path, result: dict, now=None) -> dict | None:
+    """T-1630: the record of the last archive-before-prune run, ``<archive.root>/prune.json`` (not a dated file, so it is
+    never taken for an archive day). The storage survey reads it read-only for System > Storage (storage_stores.json
+    ``cleanup`` of the Operations archive). removed = the UTC days whose raw rows left the hot stores after their
+    verified daily file; failed = the errors of this run (those rows were kept). Written atomically; a failure to write
+    it is logged and never undoes the prune."""
+    parts = [result.get(k) or {} for k in ('events', 'reports', 'evidence')]
+    removed = sorted({day for part in parts for day, d in (part.get('days') or {}).items() if (d or {}).get('pruned')})
+    failed = [{'day': (m.group(0) if (m := re.search(r'\d{4}-\d{2}-\d{2}', e)) else '-'),
+               'error': str(e)[:160]} for e in (result.get('errors') or [])]
+    stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    record = {'schema': PRUNE_RECORD_SCHEMA, 'at': stamp, 'ok': not failed, 'removed': removed, 'failed': failed[:20],
+              'events_archived': parts[0].get('archived_rows', 0), 'events_pruned': parts[0].get('pruned_rows', 0),
+              'reports_pruned': parts[1].get('pruned_rows', 0),
+              'evidence_archived': parts[2].get('archived_rows', 0), 'evidence_pruned': parts[2].get('pruned_rows', 0)}
+    try:
+        Path(root).mkdir(parents=True, exist_ok=True)
+        tmp = Path(root) / (PRUNE_RECORD_NAME + '.tmp')
+        tmp.write_text(json.dumps(record, separators=(',', ':')), encoding='utf-8')
+        os.replace(tmp, Path(root) / PRUNE_RECORD_NAME)
+    except OSError as exc:
+        _log.warning('operations_prune_record_failed: %s: %s', type(exc).__name__, exc)
+        return None
+    return record
+
+
 class Operations:
     def __init__(self, repository, urls, store=None, writer=None):
         self.repo, self.urls = repository, urls
@@ -391,7 +422,9 @@ class Operations:
         except Exception as exc:   # archive root not writable, disk full, ...: keep everything
             _log.warning('operations_prune_skipped: archive unavailable (%s: %s); no rows were deleted',
                          type(exc).__name__, exc)
-            return {'errors': [f'{type(exc).__name__}: {exc}']}
+            failed = {'errors': [f'{type(exc).__name__}: {exc}']}
+            write_prune_record(root, failed, now)
+            return failed
         # T-567: decision evidence retention follows the same archive-before-prune rule (verified daily files, kept
         # indefinitely under archive.root); only this path may delete evidence (side_stores.evidence_prune_connect).
         result['evidence'] = {'archived_rows': 0, 'pruned_rows': 0, 'errors': []}
@@ -407,6 +440,7 @@ class Operations:
             result['errors'] = result['errors'] + result['evidence']['errors']
         if result['errors']:
             _log.warning('operations_prune_errors: %s', '; '.join(result['errors'])[:1500])
+        write_prune_record(root, result, now)
         if result['events']['pruned_rows'] or result['reports']['pruned_rows'] or result['evidence']['pruned_rows']:
             _log.info('operations_pruned', extra={'log_event': 'operations_pruned', 'log_fields': {
                 'events_archived': result['events']['archived_rows'], 'events_pruned': result['events']['pruned_rows'],

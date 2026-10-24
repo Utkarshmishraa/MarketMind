@@ -9,7 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {dayStatus, eraFor, nearestSession, phaseAt, phaseLabel} from '../components/dashboard/schedule.js';
-import {sectionValue} from '../components/dashboard/server-config.js';
+import {sectionValue} from '../lib/server/mia-config.js';
 import {realSchedule} from './support/real-schedule.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

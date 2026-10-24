@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import { sectionValue } from '../components/dashboard/server-config.js';
+import { sectionValue } from '../lib/server/mia-config.js';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
 import { LiveChartView } from '../components/chart/LiveChartView.jsx';

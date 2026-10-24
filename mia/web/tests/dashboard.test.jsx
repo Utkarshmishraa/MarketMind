@@ -10,7 +10,7 @@ import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule
 import {
   freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView, ageText,
 } from '../components/dashboard/model.js';
-import { sectionValue } from '../components/dashboard/server-config.js';
+import { sectionValue } from '../lib/server/mia-config.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';

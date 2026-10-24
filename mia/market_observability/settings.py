@@ -15,7 +15,7 @@ DEFAULTS: dict[str, dict] = {
     'retention': {'operations_events_days': 14, 'operations_reports_days': 14,
                   'prune_interval_seconds': 3600, 'decision_evidence_days': 30},
     'telemetry_writer': {'flush_seconds': 5, 'flush_rows': 500, 'queue_max': 20000},   # T-567
-    'archive': {'root': '/var/lib/mia/archive'},
+    'archive': {'root': '/var/lib/mia/orchestrator/archive'},
 }
 
 
