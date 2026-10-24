@@ -50,6 +50,8 @@ describe('T-1627 the front door when a service is not answering', () => {
     expect(res.status).toBe(503);
     expect(res.headers['retry-after']).toBe(String(RETRY_AFTER_S));
     expect(res.headers['content-type']).toMatch(/application\/json/);
+    // a 503 is never stored by a cache anyway; `no-store` made Chrome keep an unread body in flight (t1627-unread-error-body)
+    expect(res.headers['cache-control']).toBeUndefined();
     expect(JSON.parse(res.text)).toEqual({detail: 'The decisions service is not answering (it may be restarting). Retrying in 5 s.',
       status: 'UNAVAILABLE', service: 'decisions', retry_after_s: 5});
   });
