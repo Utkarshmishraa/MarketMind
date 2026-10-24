@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
+import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 
 // T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades at
 // the live laptop's 125%-scaled viewport (1536x730), 1366x768, 1673x908 and 1280x720: the trade list and the trade file
@@ -130,43 +131,6 @@ async function facts(page: Page) {
   });
 }
 
-async function largestEmptyAreaRatio(page: Page) {
-  return page.evaluate(() => {
-    const root = document.querySelector('[data-testid="pt-page"]') as HTMLElement;
-    const r = root.getBoundingClientRect(), step = 8;
-    const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
-    const grid = Array.from({length: rows}, () => new Uint8Array(cols));
-    const mark = (box: DOMRect) => {
-      if (box.width < 1 || box.height < 1) return;
-      const x0 = Math.max(0, Math.floor((box.left - r.left) / step)), x1 = Math.min(cols - 1, Math.floor((box.right - r.left) / step));
-      const y0 = Math.max(0, Math.floor((box.top - r.top) / step)), y1 = Math.min(rows - 1, Math.floor((box.bottom - r.top) / step));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = 1;
-    };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent?.trim()) continue;
-      const range = document.createRange(); range.selectNodeContents(node);
-      for (const box of range.getClientRects()) mark(box);
-    }
-    root.querySelectorAll('button, select, input, svg, canvas, [role="img"], [data-viz], .ui-kpi, [data-testid="trade-row"], [data-testid="trade-head"], [data-testid="price-ladder"], [aria-label="Key figures"]')
-      .forEach(el => mark(el.getBoundingClientRect()));
-    const heights = new Array(cols).fill(0); let best = 0;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) heights[x] = grid[y][x] ? 0 : heights[x] + 1;
-      const stack: number[] = [];
-      for (let x = 0; x <= cols; x++) {
-        const cur = x === cols ? 0 : heights[x];
-        while (stack.length && heights[stack[stack.length - 1]] >= cur) {
-          const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
-          best = Math.max(best, heights[top] * (x - left));
-        }
-        stack.push(x);
-      }
-    }
-    return best * step * step / (innerWidth * innerHeight);
-  });
-}
-
 const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
 
 for (const [width, height] of SIZES) {
@@ -199,7 +163,7 @@ for (const [width, height] of SIZES) {
     expect(f.body / f.vh, `trade file ${Math.round(f.body)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
     // T-1394 port: 15 %, as in personal-trades-v2-layout: the 4-row grid grows a short card down into free cells and the
     // fixed-width list column ends under its few rows (spec 3.3 / 3.4); more is a defect
-    expect(await largestEmptyAreaRatio(page), `largest empty region stays below 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);
+    expect((await emptyAreaRatio(page, TRADES_ROOT, {surfaces: TRADES_SURFACES})).ratio, `largest empty region stays below 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);
     // honest status stays visible in the one-row header: phase, Kite, unavailable mode, the clock
     for (const chip of ['phase', 'kite', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`)).toBeInViewport({ratio: 1});
     // nothing in the header or the toolbar is clipped at the right edge
