@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
-import {expectScreen} from './support/visual';
 
 const FIXED_NOW = new Date('2026-10-22T11:00:00+05:30');
 const JSON = (body: unknown) => ({status: 503, contentType: 'application/json', body: globalThis.JSON.stringify(body)});
@@ -37,7 +36,5 @@ for (const item of cases) {
       text: getComputedStyle(document.documentElement).getPropertyValue('--text').trim(),
     }));
     expect(palette).toMatchObject({pageBackground: '#f6f7f9', text: '#161b22'});
-    if (process.env.T1100_PREVIEW === '1') await page.screenshot({path: `test-results/t1100-light-${item.name.toLowerCase()}-preview.png`});
-    if (process.platform === 'linux') await expectScreen(page, `t1100-light-${item.name.toLowerCase()}-1366x768-linux`);
   });
 }

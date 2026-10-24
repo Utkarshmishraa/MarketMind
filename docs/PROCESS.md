@@ -1,12 +1,10 @@
 # MarketMind process rules (T-255, R-078)
 
-Current owner mandate: keep only `main` and `develop` as shared branches. Codex and
-Claude use one local working tree on `develop`, commit verified work there, and
-prepare one PR from `develop` to `main`. The owner merges; MarketMind Update
-fetches and deploys `origin/main`. See `docs/COLLABORATION.md` for the complete
-branch flow. Do not create per-agent, ticket, release, backup, or testing branches.
-The isolated-worktree coordinator is historical. Product safety and validation
-remain required.
+Current owner mandate (CLAUDE.md, 10 Oct 2026; branch flow in `docs/COLLABORATION.md`): only `main` and `develop`
+are shared remote branches. Claude and Codex work in isolated task worktrees, merge finished work into `develop`, and
+prepare one PR from `develop` to `main`; the owner merges it, and the gated SHA is deployed with
+`scripts/mm.ps1 deploy <sha>`. Do not push per-agent, ticket, release, backup or testing branches. Product safety and
+validation remain required.
 
 Binding for the user and every agent. Source: `docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
 user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
@@ -25,7 +23,8 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 
 ## 2. Definition of Done
 
-1. Tests added; the release gate (`scripts/release-gate.sh`, includes the browser smoke) is green on the exact commit.
+1. Tests added and the targeted tests of the changed area pass (section 5b); the one release gate is green on the
+   exact commit before it is deployed.
 2. Reviewed by an agent that did not write the change, in a fresh context, with the checklist in `SKILL.md`. The
    reviewer writes what it ran, not only "APPROVED".
 3. Soak: one full replayed session with zero unhandled exceptions and the expected counts.
@@ -48,15 +47,16 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 - **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
   (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
   the capture services).
-- Codex and Claude commit verified work to the shared `develop` branch using explicit file paths; they never create temporary branches. They never deploy to the live machine outside the release window.
-- A push to `develop` runs `scripts/dev-gate.sh` on the exact commit. The default mode performs syntax checks only;
-  setting `DEV_GATE_TESTS=1` runs suites for changed areas. A push to `main` runs the full release gate. The develop
-  gate is a fast development check and does not replace the main release gate.
+- Codex and Claude commit verified work by explicit file paths and merge it into `develop`; they never deploy to the
+  live machine outside the release window. What each push runs: section 5b (test tiers).
 - Release PRs use `develop` as the head and `main` as the base. Merge with a merge commit, then fast-forward `develop`
   to `main`. Delete a temporary remote branch only after its PR is merged and its commits are reachable from a kept branch.
-- **One release per trading day at most.** While R1 is open: Tuesday and Thursday evenings.
-- Sequence: release gate -> dev stack (`scripts/mm.ps1 dev up`) -> replay soak -> `scripts/mm.ps1 deploy <sha>` (post-deploy smoke) ->
-  tag `known-good-<date>` only after the next session passes the morning go/no-go and ends without incident.
+- **When to release** (owner, 8 and 22 Oct 2026): after every major feature and whenever `develop` is 10 commits ahead of
+  `main`, any time outside the freeze (evenings and nights included); verified fixes ship the same day, small
+  follow-ups through the hotfix lane (section 5a). Releases are not held for a fixed weekday.
+- Sequence: the one release gate -> `scripts/mm.ps1 deploy <sha>` (post-deploy smoke, automatic rollback) -> live check
+  in Chrome (`mm-live-check`) -> tag `known-good-<date>` only after the next session passes the morning go/no-go and
+  ends without incident. The dev stack (`scripts/mm.ps1 dev up`) and a replay soak are for changes to trading logic.
 - No release on the evening before a session the user cannot attend for acceptance.
 
 ## 4. Morning go / no-go (08:15 - 09:00, the user, one screen)
@@ -83,8 +83,8 @@ or the hotfix lane inside the freeze). A failed post-deploy smoke already rolls 
 
 | Lane | Command | Runs | When |
 |---|---|---|---|
-| Full release gate | `scripts/mm.ps1 gate` (`scripts/run-gate.sh`) | every suite, ~4.5-5.5 min on utkarsh-1 | outside 08:15-15:45 on trading days; before every push to `main` and every full deploy |
-| Develop gate | pre-push hook (`scripts/dev-gate.sh`) | syntax of the changed files (`DEV_GATE_TESTS=1`: changed-area suites) | any push to `develop` |
+| Release gate | `scripts/mm.ps1 gate` (`scripts/run-gate.sh`) | the one lean full gate (section 5b), about 5 min on utkarsh-1 | outside 08:15-15:45 on trading days; once per release: before the develop -> main PR / every full deploy |
+| Develop gate | pre-push hook (`scripts/dev-gate.sh`) | the architecture lane + syntax of the changed files (`DEV_GATE_TESTS=1`: changed-area suites) | any push to `develop` |
 | Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its pages' smoke | any time, also in market hours |
 
 A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
@@ -102,6 +102,20 @@ A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1
    smoke fails; evidence in `local-data/deploy-smoke/hotfix/` (plan, reduced-gate log, deploy result, one `log.tsv` row);
 5. is announced first (the service restarts for about a minute), and **the full gate runs on the same SHA after 15:45**
    before it reaches `main` (the lane prints the reminder).
+
+## 5b. Test tiers (owner 24 Oct 2026: "avoid heavy gates while developing ... time is of essence")
+
+| Tier | What runs | Never |
+|---|---|---|
+| While developing | only the targeted tests of the changed area: the test files you touched or that reach the change (one pytest file, one Vitest file, the named Playwright specs through `scripts/collaboration-targeted-playwright.sh`, one Desk `*-ui.cjs`), commands in `docs/COMMANDS.md` | the full gate, `precheck.sh all`, a whole client e2e run |
+| Push to `develop` | `scripts/dev-gate.sh` (pre-push hook): the always-run architecture lane (`tests/ops/architecture`, the settings-registry tests, T-400 and T-1530 guards, 20 s budget) + syntax checks only of the changed files by default (`DEV_GATE_TESTS=1`: the changed-area suites) | weakening or skipping the architecture lane; treating it as the full release gate |
+| Release (develop -> main, before a deploy) | ONE lean full gate (`scripts/mm.ps1 gate`): every pytest suite, vitest, the production build, the client e2e (Playwright on mocks, fixed clock), the Desk browser scripts, browser smoke, node tests, tests/ops, the Windows deploy-script tests and the Docker context check | a second gate on the same SHA without a code change |
+
+The release gate takes no screenshots and has no visual baselines (the owner checks the UI live in Chrome with the
+`mm-live-check` skill), does not build the Docker images (the deploy builds them; the gate checks every Dockerfile COPY
+source against the deploy context), and sizes itself to free memory (`deploy/ops.conf` GATE_*: at most 10 slots,
+750 MB a slot after a 2 GB reserve, no new job below 1 GB free, a systemd memory scope of 5/6 GB where the cgroup allows
+it); it drops the WSL page cache when it ends. `mm deploy` refuses a SHA without its PASSED gate log (T-1488).
 
 ## 6. Incident (the only freeze exception)
 

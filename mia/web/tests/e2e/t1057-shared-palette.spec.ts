@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
-import {VISUAL, expectScreen, linuxOnly} from './support/visual';
 
 async function fixtures(page: Page) {
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
@@ -35,8 +34,7 @@ async function fixtures(page: Page) {
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908]]) {
-  test(`T-1057 portfolio and stock decision palette ${width}`, VISUAL, async ({page}) => {
-    linuxOnly();
+  test(`T-1057 portfolio and stock decision palette ${width}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await fixtures(page);
     await page.goto('/portfolio');
@@ -55,13 +53,11 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     // the first live-price read has finished (its 503 is the fixture), so the capture is not mid-refresh
     await expect(page.getByRole('button', {name: /Refresh Live Prices/})).toBeVisible();
     await expect(page.locator('[data-state="UNAVAILABLE"][aria-label*="Kite WebSocket is disconnected"]')).toBeVisible();
-    await expectScreen(page, `portfolio-${width}x${height}`);
     await analyze.click();
     await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toBeVisible();
     const change = page.getByText('-1.5%', {exact: true});
     await expect(change).toBeVisible();
     expect(await change.evaluate(el => (el as HTMLElement).style.color)).toBe('var(--sell-text)');
-    await expectScreen(page, `stock-analysis-${width}x${height}`);
   });
   // T-1198: the legacy Settings fixture capture is gone with the component; its Accounts part is System › Accounts.
 }

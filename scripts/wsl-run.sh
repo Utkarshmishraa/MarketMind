@@ -9,7 +9,8 @@ script="${1:?usage: wsl-run.sh <script> [args...]}"; shift
 if grep -q $'\r' "$script" 2>/dev/null; then
   sed -i 's/\r$//' "$script" && echo "[wsl-run] normalised CRLF -> LF: $script" >&2
 fi
-bash "$script" "$@"
+# MM_WSL_RUN tells a script that this wrapper reclaims memory after it (run-gate.sh then skips its own reclaim)
+MM_WSL_RUN=1 bash "$script" "$@"
 code=$?
 # T-1511 (23 Oct: Windows at 96 % while WSL itself used ~3 GB): test and build runs fill the WSL caches up to the
 # VM's memory cap, and WSL hands that memory back to Windows only slowly. Reclaim after every run with the one reclaim

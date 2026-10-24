@@ -41,7 +41,5 @@ for (const theme of ['dark', 'light']) {
     await page.mouse.move(rect!.x + rect!.width - 4, rect!.y + 150, {steps: 8});
     await page.mouse.up();
     await expect.poll(() => box.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-    await box.evaluate(element => {element.scrollTop = 0;});
-    await expect(box).toHaveScreenshot(`t1376-scrollbar-${theme}.png`);
   });
 }

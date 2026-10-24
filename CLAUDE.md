@@ -30,8 +30,8 @@ New session? Read in this order: this file → `docs/COMMANDS.md` (the one verif
   **User, 9 Oct 2026: Claude and Codex both have authority** to commit and push their own tickets to `develop` and to
   release to `main` through a develop -> main pull request the owner merges (full gate), then deploy with
   `scripts/mm.ps1 deploy <sha>` outside the 08:15-15:45 freeze (hotfix lane inside it: `scripts/mm.ps1 hotfix`). Never `--no-verify`. Claude reviews Codex's work when back (15 Oct).
-- **Lanes (user, 9 Oct 2026):** Codex owns all Next.js UI (`mia/web`) and the AIAD web app plus their UI tests and
-  visual baselines (precheck + Claude review before release). Claude owns the services, security, data correctness, the release
+- **Lanes (user, 9 Oct 2026):** Codex owns all Next.js UI (`mia/web`) and the AIAD web app plus their UI tests
+  (Claude review before release). Claude owns the services, security, data correctness, the release
   gate and deploys, and desk v2 (:8001) until its rebuild and desk login are done.
 - **One board:** the task database is the single source of truth (owner, 17 Oct); `docs/board.json` is its committed
   copy and `docs/BOARD.md` is generated from it, never edited by hand. Owners Claude, Codex and the user.
@@ -81,11 +81,13 @@ when started, IN REVIEW with the commit SHA when built). Anything noticed along 
 extra code: stay on the board, no unrequested development.
 **UI testing and root-cause closure (user, 9 Oct 2026, mandatory for Claude and Codex):** every UI change ships with a
 Playwright end-to-end test on mocked data with a fixed clock (pattern: `mia/web/tests/e2e/t552-*.spec.ts`;
-desk: `tests/e2e/*-ui.cjs`) that fails on the old behaviour; layout changes also add or update a visual-regression baseline
-(fixture data only, never live P&L; a baseline update needs a stated reason and the lead's review, never to hide a diff).
+desk: `tests/e2e/*-ui.cjs`) that fails on the old behaviour and asserts behaviour (data, states, nothing clipped), never
+pixels; how the page looks is a live check in Chrome via the `mm-live-check` skill (owner 24 Oct 2026: no screenshot
+baselines or screenshot capture in any test).
 A defect closes only with its root cause written in the board row and a regression test that the release gate runs; no
-sleeps, silent catches, weakened assertions or snapshot refreshes as fixes. Before every push run
-`scripts/precheck.sh <client|python|ops|all>` in WSL; push only on PRECHECK PASSED.
+sleeps, silent catches or weakened assertions as fixes. Test tiers (owner 24 Oct 2026, `docs/PROCESS.md` 5b): while
+developing run only the targeted tests of the changed area; a push to `develop` runs the dev gate; ONE full gate per
+release (`scripts/precheck.sh <area>` is that gate's area subset, for a release candidate, not for every push).
 (1) Verification means real browser interaction (clicks, keys, live or mocked data, the user's screen sizes), never a
 code read alone. (2) A defect that comes back is tagged RECURRING on the board and gets a separate investigation of shared
 state, component architecture, data flow and deploy history before any fix; no second local patch. (3) Every UI ticket

@@ -1,4 +1,3 @@
-import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {NOW, mockTrades} from './support/trades-fixtures';
@@ -64,8 +63,6 @@ for (const [w, h, bp] of SIZES) {
     });
     expect(fit.rowsIn, 'every open trade visible in the list').toBe(true);
     expect(fit.pageScroll, 'the page itself never scrolls').toBe(false);
-    await mkdir('test-results/t1394', {recursive: true});
-    await page.screenshot({path: `test-results/t1394/trades-${bp}.png`});
   });
 }
 
@@ -84,7 +81,6 @@ test('T-1402 Trades at 1280x720 (degrades from the 1366 design): the list keeps 
   expect(f.gridW, 'two card columns of at least 200 px').toBeGreaterThanOrEqual(400);
   expect(f.pageScroll).toBe(false);
   expect(f.cut, 'no KPI value is cut off').toEqual([]);
-  await page.screenshot({path: 'test-results/t1394/trades-1280.png'});
 });
 
 test('T-1402 one fact, one place: no open risk, Kite cash, index price or session on the Trades page (Market panel has them)', async ({page}) => {
@@ -201,10 +197,8 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   await expect(page.getByTestId('shell-header').getByTestId('page-tabs').getByRole('link', {name: 'Holdings'})).toHaveAttribute('aria-current', 'page');
   const se = await page.evaluate(() => document.scrollingElement!.scrollHeight > document.scrollingElement!.clientHeight + 1);
   expect(se, 'the page never scrolls').toBe(false);
-  await page.screenshot({path: 'test-results/t1394/holdings-1366.png'});
   await page.setViewportSize({width: 1920, height: 1080});
   await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings');
-  await page.screenshot({path: 'test-results/t1394/holdings-1920.png'});
 });
 
 test('T-1402 Trades: no layout shift on load and across polls (CLS 0)', async ({page}) => {

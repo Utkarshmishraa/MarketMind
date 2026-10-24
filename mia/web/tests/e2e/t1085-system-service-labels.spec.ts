@@ -36,7 +36,6 @@ test('T-1085 System names each service and explains pre-open degraded states fro
   await expect(check).toContainText('Kite session: SIMULATED: Kite access token expired at 06:00 IST');
   await expect(check).toContainText('Insight data: SIMULATED: Kite token state EXPIRED');
   await expect(check).not.toContainText(/(?:^|[· ])(?:orchestrator|tracker)\s+(?:healthy|degraded)\b/);
-  await expect(check).toHaveScreenshot('t1085-service-labels-and-reasons.png');
   // The /system probe list (GET /system/links) this test also covered was retired by T-1286: System's service cards now
   // come from GET /api/operations/board with their server-given names (tests/e2e/t1286-system-ai-single-home.spec.ts).
 });

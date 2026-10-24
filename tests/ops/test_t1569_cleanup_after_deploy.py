@@ -27,11 +27,13 @@ def test_after_a_good_deploy_only_one_rollback_commit_is_kept():
     assert "-KeepRollbackShas 2" in _success_branch() and "-KeepImageHours 0" in _success_branch()
 
 
-def test_a_gate_cleans_up_after_itself():
-    # root cause 23 Oct: the cleanup skips while a gate runs and gates ran back to back, so builds piled up
+def test_the_gate_builds_no_images_so_it_leaves_nothing_to_clean():
+    # root cause 23 Oct: gate image builds piled up (19.9 GB cache). Owner 24 Oct 2026: the gate builds no image at all
+    # (scripts/docker_context_check.py instead), so `mm gate` runs only the gate and no post-gate image cleanup
     gate = MM[MM.index("'gate' {"):MM.index("'precheck'")]
-    assert "run-gate.sh" in gate and "Daily-Cleanup.ps1" in gate
-    assert gate.index("run-gate.sh") < gate.index("Daily-Cleanup.ps1")  # after the gate, never during it
+    assert "run-gate.sh" in gate and "Daily-Cleanup.ps1" not in gate
+    release_gate = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
+    assert "compose --project-name" not in release_gate and "docker_context_check.py" in release_gate
 
 
 def test_dev_down_removes_only_dev_images():

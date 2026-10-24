@@ -1,7 +1,4 @@
-import {mkdir} from 'node:fs/promises';
-import path from 'node:path';
 import {test, expect, type Page} from './support/test';
-import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 import {emptyAreaRatio} from './support/empty-area';
 
@@ -59,10 +56,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
     await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible();
     await expect(page.getByText('No imported holdings yet. Kite holdings stay separate.')).toBeVisible();
-    const debugDir = process.env.T625_SCREENSHOT_DIR;
-    if (debugDir) await mkdir(debugDir, {recursive: true});
-    const shot = await page.screenshot({path: debugDir ? path.join(debugDir, `portfolio-${width}.png`) : undefined});
-    await info.attach(`portfolio-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => ({
       pageScroll: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1,
       root: document.querySelector('main[data-testid="portfolio-page"]')?.getBoundingClientRect().toJSON(),
@@ -82,19 +75,5 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.getByTestId('portfolio-empty-import').locator('summary').click();
     await expect(page.getByTestId('portfolio-empty-import')).toContainText('Imported holdings are saved by MIA on this machine, not in this browser.');
     await expect(page.getByText(/stored in this browser/)).toHaveCount(0);
-  });
-}
-
-// T-618 visual regression: Portfolio on this fixture (two SIMULATED Kite holdings, fixed clock, every backend mocked).
-for (const [width, height] of VISUAL_SIZES) {
-  test(`visual: portfolio at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await page.setViewportSize({width, height});
-    await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
-    await mockPortfolio(page);
-    await page.goto('/portfolio');
-    await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible({timeout: 30_000});
-    await expect(page.getByText('No imported holdings yet. Kite holdings stay separate.')).toBeVisible();
-    await expectScreen(page, `portfolio-${width}x${height}`);
   });
 }

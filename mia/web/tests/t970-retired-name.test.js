@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RETIRED = ['ath', 'ena'].join('');   // spelled in parts so this guard does not match itself
 const NAME = new RegExp(RETIRED, 'i');
-const SKIP_DIRS = new Set(['node_modules', '.next', '__screenshots__', 'test-results', 'playwright-report']);
+const SKIP_DIRS = new Set(['node_modules', '.next', 'test-results', 'playwright-report']);
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

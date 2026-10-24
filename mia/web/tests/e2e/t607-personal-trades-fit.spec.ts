@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
-import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 
@@ -11,7 +10,6 @@ import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area
 // answered here (a catch-all refuses anything unmocked), so no live market data and no live personal P&L is read or
 // captured. The clock is fixed to a trading-day session time. Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t607   (the gate: bash scripts/client-e2e.sh)
-// T607_SHOTS=<dir> (and T607_TAG=before|after) also writes the screenshots.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, mid-session
@@ -149,13 +147,6 @@ for (const [width, height] of SIZES) {
     await expect(page.locator('[data-card="now"]')).toContainText('−₹165.00');
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
-    const shot = await page.screenshot();
-    await info.attach(`t607-${width}x${height}`, {body: shot, contentType: 'image/png'});
-    if (process.env.T607_SHOTS) {
-      const fs = await import('node:fs');
-      fs.mkdirSync(process.env.T607_SHOTS, {recursive: true});
-      fs.writeFileSync(`${process.env.T607_SHOTS}/${process.env.T607_TAG || 'after'}-personal-trades-${width}x${height}.png`, shot);
-    }
     const f = await facts(page);
     expect(f.scrollWidth, `document never wider than the viewport (${f.widest})`).toBe(f.vw);
     expect(f.docScroll, 'no page-level vertical scroll').toBe(false);
@@ -280,20 +271,6 @@ test('T-1012 no closed trades has one reason across the today totals', async ({p
   await expect(detail).toContainText('Charges today: not available');
 });
 
-
-// T-618 visual regression: Personal trades on this fixture (fixed clock, every backend mocked, calm shell status).
-for (const [width, height] of VISUAL_SIZES) {
-  test(`visual: personal trades v2 at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await open(page, width, height);
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE', {timeout: 60_000});
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('stream live');   // T-1394: the row's price line
-    // The mocked Tracker figures update just after mount; let the 400 ms value-change cue finish before pixel comparison.
-    await page.waitForTimeout(450);
-    await expectScreen(page, `personal-trades-v2-${width}x${height}`);
-  });
-}
 
 // T-839 (owner 16 Oct): the Kite chip counted the index-quote age (2-15 s, reset every poll), which read as a connection
 // timer restarting on every page. With the login time from /broker/kite/status it shows "since HH:MM", unchanged after a

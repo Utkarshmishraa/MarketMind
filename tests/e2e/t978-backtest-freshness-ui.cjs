@@ -63,7 +63,6 @@ const stripRows = page => page.evaluate(() => {
           const pill = page.locator('[data-testid="backtest-freshness"]');
           await expect(pill).toBeHidden();                                   // current results: no warning, no noise
           const before = await stripRows(page);
-          if (process.env.T978_SHOTS) await page.screenshot({path: `${process.env.T978_SHOTS}/t978-strip-${w}-current.png`, clip: {x: 0, y: 0, width: w, height: 60}});
           await fetch(`${base}__fixture/backtest?state=STALE`);             // the next day-policy answer is stale
           await refreshPolicy(page);
           await expect(pill).toBeVisible();                                  // the same page now warns
@@ -76,7 +75,6 @@ const stripRows = page => page.evaluate(() => {
             return {inside: r.left >= s.left - 1 && r.right <= s.right + 1 && r.right <= innerWidth, clipped: n.scrollWidth > n.clientWidth + 1, r: [r.left, r.right], s: [s.left, s.right]};
           });
           assert.ok(fit.inside && !fit.clipped, JSON.stringify(fit));        // readable, not cut off
-          if (process.env.T978_SHOTS) await page.screenshot({path: `${process.env.T978_SHOTS}/t978-strip-${w}.png`, clip: {x: 0, y: 0, width: w, height: 60}});
         } finally { await ctx.close(); }
       });
     }

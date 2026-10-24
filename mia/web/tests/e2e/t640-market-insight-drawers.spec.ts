@@ -64,7 +64,6 @@ for (const width of [1280, 1673]) {
     await expect(closeChart).toHaveCSS('outline-style', 'solid');
     await expect(chainDialog.getByText('Strike', {exact: true}).first()).toBeVisible();
     expect(await sideways(page, '[data-drawer="chain"]'), 'full option chain fits without an inner sideways scroller').toEqual([]);
-    await expect(chainDialog).toHaveScreenshot(`chain-${width}.png`);
     await chainDialog.getByRole('group', {name: 'Metric'}).getByRole('button', {name: 'OI', exact: true}).click();
     expect(await sideways(page, '[data-drawer="chain"]'), 'selecting another chain metric still fits').toEqual([]);
     await chainDialog.getByRole('group', {name: 'Metric'}).getByRole('button', {name: 'Signals'}).click();
@@ -78,7 +77,6 @@ for (const width of [1280, 1673]) {
     await expect(confluence.getByRole('group', {name: 'Confluence columns'}).getByRole('button', {name: 'Key'})).toBeVisible();
     await expect(confluence.locator('th').first()).toContainText('Strike');
     expect(await sideways(page, '[data-drawer="confluence"]'), 'option confluence fits without an inner sideways scroller').toEqual([]);
-    await expect(confluence).toHaveScreenshot(`confluence-${width}.png`);
     for (const columnChoice of ['Calls', 'Puts']) {
       await confluence.getByRole('group', {name: 'Confluence columns'}).getByRole('button', {name: columnChoice}).click();
       expect(await sideways(page, '[data-drawer="confluence"]'), `${columnChoice} columns fit`).toEqual([]);

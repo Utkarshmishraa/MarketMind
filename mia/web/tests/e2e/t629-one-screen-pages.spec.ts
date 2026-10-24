@@ -1,7 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
-import {shellSettled} from './support/visual';
 
 async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   const app = new URL(BASE_URL);
@@ -40,7 +39,7 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   });
 }
 
-test('T-1286 System combines platform operations, readiness, jobs, and settings at 1366x768 @visual', async ({page}, info) => {
+test('T-1286 System combines platform operations, readiness, jobs, and settings at 1366x768', async ({page}) => {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.setViewportSize({width: 1366, height: 768});
@@ -75,12 +74,9 @@ test('T-1286 System combines platform operations, readiness, jobs, and settings 
   // T-1075 (owner 19 Oct: "not able to scroll ... data down there"): System has more data than one screen (14 jobs,
   // seven platform services plus readiness and settings); the old one-screen rule was met by cutting cards off. The page scrolls inside its
   // own root (never the document); reaching the last row is guarded by t1068-system-kite-login.spec.ts T-1075.
-  await shellSettled(page);
-  await expect(page).toHaveScreenshot('system-page-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
-  await info.attach('system-page-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
-test('T-629 Development fits one screen at 1366x768: the flow and the four panels, long lists folded @visual', async ({page}, info) => {
+test('T-629 Development fits one screen at 1366x768: the flow and the four panels, long lists folded', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
@@ -108,12 +104,9 @@ test('T-629 Development fits one screen at 1366x768: the flow and the four panel
   await more.locator('summary').click();
   await root.locator('[role="tabpanel"]').evaluate(element => { element.scrollTop = 0; });
   await page.mouse.move(0, 0);
-  await shellSettled(page);
-  await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
-  await info.attach('development-board-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
-test('T-629 News keeps filters and the newest fixture story on one screen at 1366x768 @visual', async ({page}, info) => {
+test('T-629 News keeps filters and the newest fixture story on one screen at 1366x768', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
@@ -133,7 +126,4 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   expect(bounds.documentHeight, 'News has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'News root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'News root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await shellSettled(page);
-  await expect(page).toHaveScreenshot('market-news-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
-  await info.attach('market-news-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });

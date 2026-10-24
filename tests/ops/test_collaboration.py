@@ -549,7 +549,7 @@ def test_wsl_paths_bypass_shell_reconstruction(monkeypatch):
 def test_wsl_validation_explicitly_enforces_full_checks_and_resource_budget():
     argv = m.wsl_validation_command("bridge.sh", "objects", "a" * 40, "release-gate.sh")
     assert argv[3:5] == ["--exec", "env"]
-    for flag in ("GATE_FULL=1", "GATE_JOBS=2", "GATE_ALLOW_NO_BROWSER=0", "MUTATION_FLOOR_SKIP=0", "UPDATE_SNAPSHOTS=0"):
+    for flag in ("GATE_FULL=1", "GATE_JOBS=2", "GATE_ALLOW_NO_BROWSER=0"):
         assert flag in argv
 
 

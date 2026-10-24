@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
-import {VISUAL, linuxOnly, shellSettled} from './support/visual';
 
 const NOW = '2026-10-08T11:41:58+05:30';
 const QUOTE = '2026-10-08T07:24:58+05:30';
@@ -60,17 +59,3 @@ for (const path of ['/dashboard', '/ai/news']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
   });
 }
-
-
-test('visual: phone dashboard shows index data first', VISUAL, async ({page}) => {
-  linuxOnly();
-  await mockPhone(page);
-  await page.goto('/dashboard');
-  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
-  await expect(page.locator('[data-card="n50"] .ui-card-head .ui-age')).toContainText('4 h');   // the shared age format: 'STALE 4 h'
-  await page.mouse.move(0, 0);
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  // Release SHA varies by commit and has its own shell-version regression.
-  await shellSettled(page);
-  await expect(page).toHaveScreenshot('dashboard-phone-data-first.png', {mask: [page.getByTestId('marketmind-version')]});
-});

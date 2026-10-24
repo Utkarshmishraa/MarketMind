@@ -29,7 +29,7 @@ echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
   if [ "$full" = 1 ]; then
     grep -qx "$local_sha" "$gitdir/release-gate-passed" 2>/dev/null && continue
-    echo "pre-push: FULL release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (main is deployed; ~10-15 min)"
+    echo "pre-push: FULL release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (main is deployed; the one release gate, ~5 min)"
     if gate release-gate.sh "$local_sha"; then echo "$local_sha" >> "$gitdir/release-gate-passed"
     else echo "pre-push: BLOCKED — the release gate failed for $local_sha"; exit 1; fi
   else
