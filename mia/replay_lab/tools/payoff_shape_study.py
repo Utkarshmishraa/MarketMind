@@ -92,7 +92,7 @@ def variant_functions(params: dict, costs_cfg: dict) -> dict:
 
 
 def breakeven_markdown(result: dict) -> str:
-    lines = ["", "| Variant | Win rate | Break-even win rate | Mean win Rs | Mean loss Rs |", "|---|---|---|---|---|"]
+    lines = ["", "", "| Variant | Win rate | Break-even win rate | Mean win Rs | Mean loss Rs |", "|---|---|---|---|---|"]
     for name, s in result["variants"].items():
         if not s["n"] or s.get("breakeven_win") is None:
             continue
