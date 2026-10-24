@@ -4,11 +4,14 @@ Candle Sync Service.
 Maintains daily OHLCV snapshots for each held symbol in
   data/zerodha/candles_{SYMBOL}_day.json
 
-Sync strategy (idempotent, append-only):
-  1. Load existing JSON file — determine the last stored date.
-  2. Ask Kite REST API (primary) or MCP server (fallback) for daily candles.
-  3. Deduplicate by date, sort ascending, write back to JSON.
-  4. If the file does not exist yet, fetch the maximum lookback
+Sync strategy (idempotent, append-only; the file is data_fetcher's, read and written through it):
+  1. Load existing JSON file — determine the last stored date (a bar saved before its day settled is dropped).
+  2. Nothing to do while the file holds the newest FINAL day bar (``data_fetcher.final_day``, the market schedule's
+     bar finality): a weekend, a holiday or the session itself never asks Kite.
+  3. Ask Kite REST API (primary) or MCP server (fallback) for daily candles; Kite's forming bar of today is never
+     written (only bars up to ``final_day``).
+  4. Deduplicate by date, sort ascending, write back to JSON.
+  5. If the file does not exist yet, fetch the maximum lookback
      (INITIAL_LOOKBACK_DAYS calendar days).
 
 Fetch order:
@@ -18,9 +21,8 @@ Fetch order:
 If all sources are unavailable the sync is skipped silently so the app keeps
 running with stale-but-valid data.
 
-Scheduling:
-  - Called by APScheduler once per trading day (see app_factory.py).
-  - Can also be called manually via  POST /zerodha/candles/sync.
+Callers: the holdings routes (POST /zerodha/candles/sync, the per-symbol sync) and news_controller; there is no
+scheduler of its own.
 """
 
 from __future__ import annotations
@@ -60,20 +62,6 @@ _report_cache: dict[str, Any] = {"at": 0.0, "sampleLimit": None, "payload": None
 # ---------------------------------------------------------------------------
 
 
-def _candle_path(symbol: str) -> Path:
-    return _CANDLE_DIR / f"candles_{symbol}_day.json"
-
-
-def _load_existing(symbol: str) -> list[dict]:
-    p = _candle_path(symbol)
-    if not p.exists():
-        return []
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return []
-
-
 def _last_date(candles: list[dict]) -> date | None:
     """Return the most recent date stored, or None."""
     if not candles:
@@ -92,20 +80,6 @@ def _first_date(candles: list[dict]) -> date | None:
     if not dates:
         return None
     return date.fromisoformat(dates[0])
-
-
-def _write_candles(symbol: str, candles: list[dict]) -> None:
-    _CANDLE_DIR.mkdir(parents=True, exist_ok=True)
-    path = _candle_path(symbol)
-    # Sort ascending by date, deduplicate
-    seen: dict[str, dict] = {}
-    for c in candles:
-        seen[c["date"]] = c
-    sorted_candles = sorted(seen.values(), key=lambda x: x["date"])
-    path.write_text(
-        json.dumps(sorted_candles, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
 
 
 def _fetch_via_kite_api(
@@ -287,12 +261,14 @@ def sync_symbol(symbol: str, instrument_token: int | None = None, exchange_hint:
         return {"symbol": symbol, "added": 0, "total": 0, "status": "skipped",
                 "source": "none", "reason": "no_instrument_token"}
 
-    existing = _load_existing(symbol)
+    from src.services import data_fetcher
+
+    existing = data_fetcher._load_cached(symbol)
     last = _last_date(existing)
     first = _first_date(existing)
 
-    today = date.today()
-    if last and last >= today:
+    today = data_fetcher._today()
+    if last and last >= data_fetcher.final_day():
         return {"symbol": symbol, "added": 0, "total": len(existing), "status": "skipped",
                 "source": "none", "reason": "already_up_to_date"}
 
@@ -321,11 +297,8 @@ def sync_symbol(symbol: str, instrument_token: int | None = None, exchange_hint:
         return {"symbol": symbol, "added": 0, "total": len(existing), "status": "skipped",
                 "source": "none", "reason": "all_sources_returned_empty"}
 
-    combined = existing + new_candles
-    _write_candles(symbol, combined)
-
-    # Re-read to get accurate total after dedup
-    final = _load_existing(symbol)
+    final = data_fetcher.final_bars_only(data_fetcher._merge(existing, new_candles))
+    data_fetcher._save_candles(symbol, final)
     added = len(final) - len(existing)
 
     return {"symbol": symbol, "added": added, "total": len(final), "status": "ok",
@@ -364,11 +337,11 @@ def _summarize_candle_file(path: Path) -> dict[str, Any]:
     try:
         raw = path.read_bytes()
     except Exception:
-        return {"bars": 0, "firstDate": None, "lastDate": None, "staleDays": None}
+        return {"bars": 0, "firstDate": None, "lastDate": None, "sessionsBehind": None}
 
     bars = raw.count(b'"date"')
     if bars <= 0:
-        return {"bars": 0, "firstDate": None, "lastDate": None, "staleDays": None}
+        return {"bars": 0, "firstDate": None, "lastDate": None, "sessionsBehind": None}
 
     head = raw[: min(len(raw), 32768)].decode("utf-8", errors="ignore")
     tail = raw[max(0, len(raw) - 32768):].decode("utf-8", errors="ignore")
@@ -381,16 +354,17 @@ def _summarize_candle_file(path: Path) -> dict[str, Any]:
 
     stale_days = None
     if last_date:
-        try:
-            stale_days = (date.today() - date.fromisoformat(last_date)).days
-        except Exception:
+        from src.services import data_fetcher
+        try:   # sessions behind the newest final day bar: 0 on a weekend for a file ending Friday
+            stale_days = data_fetcher.sessions_behind(date.fromisoformat(last_date))
+        except ValueError:
             stale_days = None
 
     return {
         "bars": int(bars),
         "firstDate": first_date,
         "lastDate": last_date,
-        "staleDays": stale_days,
+        "sessionsBehind": stale_days,
     }
 
 
@@ -428,7 +402,7 @@ def storage_report(sample_limit: int = 40) -> dict[str, Any]:
             "bars": summary["bars"],
             "firstDate": summary["firstDate"],
             "lastDate": summary["lastDate"],
-            "staleDays": summary["staleDays"],
+            "sessionsBehind": summary["sessionsBehind"],
         })
 
     payload = {
@@ -475,7 +449,7 @@ def integrity_report(sample_limit: int = 20) -> dict[str, Any]:
     quality_scores = [r["quality"] for r in results]
     avg_quality = round(sum(quality_scores) / len(quality_scores), 1) if quality_scores else 0.0
     low_quality = sum(1 for q in quality_scores if q < 70)
-    stale_count = sum(1 for r in results if (r.get("stalenessDays") or 0) > 2)
+    stale_count = sum(1 for r in results if (r.get("sessionsBehind") or 0) > 0)
 
     return {
         "generatedAt": datetime.now(timezone.utc).isoformat(),

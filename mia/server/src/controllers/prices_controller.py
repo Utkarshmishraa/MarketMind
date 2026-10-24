@@ -38,6 +38,43 @@ def zerodha_market_state() -> dict:
     return resolve_data_mode()
 
 
+CLOSED_HOLD_S = 60.0   # off-market: how often an idle stream re-checks whether prices can move again (keep-alive)
+
+
+def _quiet_since():
+    """The market schedule's quiet spell (the F&O close it began at), None while prices can move (tests replace it)."""
+    from src.services import market_state_service
+
+    return market_state_service.quiet_since()
+
+
+def _closed_snapshot(token_symbols: dict, quiet) -> dict:
+    """Off-market: ONE packet of each NSE instrument's last price from the market-data service (its quiet-market
+    cache; no ticker lease, no websocket), labelled as the closed session's snapshot. Instruments of other exchanges
+    are listed in ``unavailable`` (their price comes with the next session's ticks)."""
+    from src.services.market_data import dashboard_market
+
+    nse = {f"NSE:{meta['tradingsymbol']}": meta for meta in token_symbols.values() if meta["exchange"] == "NSE"}
+    rows = dashboard_market.quotes(list(nse))["quotes"] if nse else []
+    now = datetime.now(timezone.utc)
+    prices = []
+    for row in rows:
+        meta = nse.get(row.get("instrument"))
+        ltp = row.get("last_price")
+        if not meta or not isinstance(ltp, (int, float)) or ltp <= 0 or row.get("status") not in {"VALID", "STALE"}:
+            continue
+        stamp = row.get("timestamp")
+        age = (now - datetime.fromisoformat(stamp)).total_seconds() if stamp else None
+        prices.append({"symbol": meta["symbol"], "exchange": "NSE", "ltp": ltp, "open": row.get("open"), "high": None,
+                       "low": None, "close": None, "volume": None, "ohlcFresh": False, "isSnapshot": True,
+                       "priceAt": stamp, "receivedAt": None, "ageSeconds": round(age, 1) if age is not None else None,
+                       "priceLabel": row.get("price_label")})
+    shown = {p["symbol"] for p in prices}
+    return {"source": "KITE_SNAPSHOT", "market": "CLOSED", "quietSince": quiet.isoformat(),
+            "fetchedAt": now.isoformat(), "prices": prices, "ws": None,
+            "unavailable": sorted({m["symbol"] for m in token_symbols.values()} - shown)}
+
+
 @router.get("/zerodha/prices/stream")
 async def live_prices_stream(symbols: str | None = Query(default=None)) -> StreamingResponse:
     sym_list = list(dict.fromkeys(s.strip().upper() for s in (symbols or "").split(",") if s.strip()))
@@ -84,10 +121,20 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
                     else:
                         token_id = 0
                     if symbol in candidates and token_id > 0:
-                        token_symbols[str(token_id)] = {"symbol": requested_symbol, "exchange": exchange}
+                        token_symbols[str(token_id)] = {"symbol": requested_symbol, "exchange": exchange,
+                                                        "tradingsymbol": symbol}
             if not token_symbols:
                 yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'symbols_not_in_catalogue'})}\n\n"
                 return
+            # Off-market (market_schedule.quiet_since): no price can move, so the stream sends one snapshot and holds
+            # the connection idle (no Signal Engine lease, no websocket at night) until the next pre-open, then streams.
+            quiet = await asyncio.to_thread(_quiet_since)
+            if quiet is not None:
+                yield f"data: {_json.dumps(await asyncio.to_thread(_closed_snapshot, token_symbols, quiet))}\n\n"
+            while quiet is not None:
+                await asyncio.sleep(CLOSED_HOLD_S)
+                yield ": market closed\n\n"
+                quiet = await asyncio.to_thread(_quiet_since)
             engine = os.getenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/")
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=None, write=5, pool=5)) as client:
                 # DF-4 / T-808, T-1314: chart and page prices are tier V, the lowest lease: the Desk's contracts (C)

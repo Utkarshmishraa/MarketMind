@@ -199,10 +199,11 @@ def _get_json(client: httpx.Client, path: str, headers: dict) -> dict:
 
 # T-963 (T-912 #10): this is the server's ONE reader of the shared Insight instrument dump
 # (``GET {INSIGHT_DATA_BASE_URL}/api/market/instruments/{exchange}``) and its ONE cache policy:
-#   * one fetch per exchange and IST day, reused by every caller (positions, chart history, live-price stream,
-#     candle token lookup, the index catalogue and the offline equity copy);
+#   * one fetch per exchange and SESSION day (``_list_day``: a weekend or holiday reuses the last session's list),
+#     reused by every caller (positions, chart history, live-price stream, candle token lookup, the index catalogue
+#     and the offline equity copy);
 #   * ``refresh=True`` (``refresh_instruments``) refetches explicitly;
-#   * every answer carries ``as_of`` (fetch time) and ``ist_day``; an earlier day's list is never served as today's;
+#   * every answer carries ``as_of`` (fetch time) and ``ist_day``; an earlier session's list is never served as today's;
 #   * a failed fetch is not cached as a list; repeat failures are short-circuited for a few seconds only.
 # No other server module may call that endpoint (tests/test_t963_instrument_list_policy.py guards it).
 
@@ -225,6 +226,19 @@ def _insight_base() -> str:
 
 def _ist_day() -> str:
     return datetime.now(IST).date().isoformat()
+
+
+def _list_day() -> str:
+    """The session day a list read now belongs to (the cache key, ``ist_day`` in every answer): today on a trading day
+    or an unverified one (UNKNOWN fails closed: one list per calendar day, as before); on a weekend or holiday the last
+    session, whose contracts are the ones that exist until the next session, so Saturday, Sunday and a holiday reuse
+    Friday's list instead of reading it again every calendar day."""
+    from src.services import market_state_service as ms
+
+    today = date.fromisoformat(_ist_day())
+    if ms.is_trading_day(today) is False:
+        return ms.previous_session(today).isoformat()
+    return today.isoformat()
 
 
 def parse_instruments(text: str) -> dict[int, dict]:
@@ -272,10 +286,10 @@ def _by_token(rows: list[dict]) -> dict[int, dict]:
 
 
 def instrument_catalogue(exchange: str, *, client: httpx.Client | None = None, refresh: bool = False) -> dict:
-    """Today's (IST) Kite instrument list for ``exchange``: {exchange, ist_day, as_of, source, rows, by_token}.
-    Cached per exchange and IST day; ``refresh`` refetches. Raises InstrumentsUnavailable (never an older list)."""
+    """The current session day's Kite instrument list for ``exchange``: {exchange, ist_day, as_of, source, rows,
+    by_token}. Cached per exchange and session day (``_list_day``); ``refresh`` refetches. Raises InstrumentsUnavailable (never an older list)."""
     exchange = str(exchange or "").strip().upper()
-    today = _ist_day()
+    today = _list_day()
     with _instrument_lock:
         entry = _instrument_cache.get(exchange)
         if entry is not None and entry["ist_day"] == today and not refresh:
@@ -342,7 +356,7 @@ def refresh_instruments(exchange: str) -> dict:
 
 def instrument_cache_status() -> list[dict]:
     """Label of each cached list: exchange, ist_day, as_of, source, count and whether it is today's."""
-    today = _ist_day()
+    today = _list_day()
     with _instrument_lock:
         return [{"exchange": e["exchange"], "ist_day": e["ist_day"], "as_of": e["as_of"], "source": e["source"],
                  "count": len(e["rows"]), "is_today": e["ist_day"] == today} for e in _instrument_cache.values()]
