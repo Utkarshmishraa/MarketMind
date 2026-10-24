@@ -61,6 +61,8 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
     response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=NSE:RELIANCE")
 
     assert response.status_code == 200
+    # T-1651: the web app's Next proxy gzips (and so holds to the end) any stream without no-transform
+    assert response.headers["cache-control"] == "no-cache, no-transform"
     payload = json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
     assert payload["source"] == "KITE_WEBSOCKET"
     assert payload["ws"]["connected"] is True
@@ -104,6 +106,7 @@ def test_prices_stream_rejects_unbounded_symbol_list(monkeypatch):
     monkeypatch.setattr(broker_positions, "_fetch_catalogue", lambda *_: touched.append(True) or [])
     response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=" + ",".join(f"S{i}" for i in range(51)))
     assert response.status_code == 400
+    assert "no-transform" in response.headers["cache-control"]
     assert touched == []
 
 
