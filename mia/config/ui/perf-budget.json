@@ -35,5 +35,14 @@
     "indicesRequestsPerPoll": 1,
     "firstWindowS": 10
   },
-  "apiP95Ms": {"decisions": 500, "market-data": 500, "trades": 300, "server": 500}
+  "apiP95Ms": {"decisions": 500, "market-data": 500, "trades": 300, "server": 500},
+  "_aboutApiReads": "T-1661 (owner 24 Oct: 'similar check for our api response time'): key API reads the live perf probe (every 30 min) and the post-deploy smoke time directly through the front door, browser or not. GET only. Budget = budgetMs, else apiP95Ms[service]. Over budget in 2 probes = one board ticket '[perf] api <service> <route>'; over 3x = the deploy fails (closed-market / Kite-login 503 excepted).",
+  "apiReads": [
+    {"service": "market-data", "route": "/api/market/option-chain/{symbol}", "path": "/api/market-insight/market/option-chain/NIFTY"},
+    {"service": "market-data", "route": "/api/signals/atm-signals", "path": "/api/market-insight/signals/atm-signals"},
+    {"service": "market-data", "route": "/api/market/indices", "path": "/api/market-insight/market/indices"},
+    {"service": "decisions", "route": "/api/orchestrator/risk-day", "path": "/mia-backend/orchestrator/api/orchestrator/risk-day"},
+    {"service": "decisions", "route": "/api/orchestrator/inbox", "path": "/mia-backend/orchestrator/api/orchestrator/inbox?mode=live"},
+    {"service": "server", "route": "/news", "path": "/api/news?limit=20"}
+  ]
 }

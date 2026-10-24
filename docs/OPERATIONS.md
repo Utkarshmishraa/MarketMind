@@ -281,6 +281,39 @@ published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `
 at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired
 (T-1204).
 
+**Dev perf probe and slowness tickets (T-1661 part B, owner 24 Oct: "capture slowness automatically ... keep these
+checks till we are developing").** Only while `PERF_CAPTURE_ENABLED=1` in `deploy/ops.conf` (missing or 0 = off), the
+watchdog (`deploy/docker/perf_capture.py`, called once per run; no other scheduled task):
+- every `PERF_PROBE_EVERY_MINUTES` (30), in session and off-market, but never during a deploy (maintenance flag), starts
+  `scripts/perf-probe.sh` in WSL, detached: ONE headless browser opens every page of the live app in turn, read-only
+  (`post-deploy-smoke.cjs --probe`: no write probe, no screenshots, every non-GET aborted), and records each page's
+  settled time (no `/api` or `/mia-backend` read in flight for 1 s, 20 s cap) and every data read's time and size, plus
+  the key API reads of `mia/config/ui/perf-budget.json` `apiReads`, timed directly through the front door. Output:
+  `local-data\perf-probe\<UTC stamp>.json` + `latest.json` (+ `probe.log`); the probe keeps the newest
+  `PERF_PROBE_KEEP` (48 = one day) itself, `deploy\docker\Daily-Cleanup.ps1` is the backstop and
+  `scripts/cleanup-check.sh` flags more.
+- Budgets: `perf-budget.json` (page `settledMs`, else 3000 ms; read `reads[name]` / `reads.default` /
+  `defaults.readMs`, else 500 ms; API `budgetMs`, else `apiP95Ms[service]`).
+- A page, read or API over budget in 2 probes in a row, or a row of `GET /mia-backend/orchestrator/api/operations/slow`
+  (part A, when built; kinds page / read / api) over budget for 15 minutes, gets ONE board ticket owned by Claude, with a
+  stable key at the start of its title: `[perf] /market-insight settled`, `[perf] read atm-signals`,
+  `[perf] api market-data /api/market/option-chain/{symbol}` (+ " over budget"). It runs
+  `python -X utf8 scripts/tasks.py add` / `update --note` on the checkout (`D:\MarketMind`); later numbers are appended at
+  most every 2 hours; 24 h within budget (measured by a probe) adds one "Recovered" note. It never closes a ticket (the
+  lead does, after a live check); a ticket the lead closed is never reused (a new regression gets a new row).
+- **The watchdog leaves `docs/board.json` and `docs/BOARD.md` changed and uncommitted in the checkout.** The lead commits
+  them with the next board change (`git status` in `D:\MarketMind` shows them). State: `local-data\docker\watchdog\perf-capture.json`.
+
+**Retire the dev perf probe** (when development ends; one clean delete, owner 24 Oct "i dont want unnecessary things
+left around"): set `PERF_CAPTURE_ENABLED=0` first if it has to stop at once, then in one commit delete
+`deploy/docker/perf_capture.py`, `scripts/perf-probe.sh`, `tests/ops/test_t1661_perf_capture.py`, the `_perf()` loader
+and its one call in `deploy/docker/watchdog.py` (and its `perf probe:` print line), the three `PERF_*` keys and their
+comment in `deploy/ops.conf`, section 3b of `deploy/docker/Daily-Cleanup.ps1`, section 7 of `scripts/cleanup-check.sh`,
+the `--probe` / `--keep` branch of `scripts/post-deploy-smoke.cjs` (`reportProbe`, `writeProbeFiles`, `probeOver`,
+`fileStamp`, `PROBE*`) with its tests in `tests/e2e/perf-probe.test.cjs`, this paragraph and the COMMANDS.md line; then
+remove `local-data\perf-probe` and `local-data\docker\watchdog\perf-capture.json`. Keep the smoke's settled time, the
+per-read / API-read budgets and the 3x-budget deploy failure (they are the release check, not the dev probe).
+
 **Release gate.** `scripts/release-gate.sh` now also runs the dashboard behaviour test (`node --test`), the ops tests and
 a **browser smoke**: Orchestrator and Tracker from the archived commit on spare ports, temp databases, SIMULATED
 fixtures, no Kite (`tests/e2e/`). No Chromium means the gate FAILS; `GATE_ALLOW_NO_BROWSER=1` skips it knowingly.
