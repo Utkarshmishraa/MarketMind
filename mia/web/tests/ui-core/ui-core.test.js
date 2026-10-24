@@ -219,8 +219,8 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
     // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule; T-1512: + the card-detail formatter (it imports
     // its sibling plain-words.js)
-    // T-1528: + the NIFTY plan words (it imports its sibling age.js)
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'nifty-plan.js', 'plain-words.js']);
+    // T-1528: + the NIFTY plan words (it imports its sibling age.js); T-1405 c: + the memo comparators' one equality
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'same-data.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path

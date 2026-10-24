@@ -7,7 +7,8 @@
 // Phone (< 780 px, read-only): a bottom bar "ALERTS n · Open n · risk" that opens the list as a sheet.
 import Link from 'next/link';
 import {timestampAge} from '@/lib/ist-format';
-import {useMemo, useRef, useState} from 'react';
+import {memo, useCallback, useMemo, useRef, useState} from 'react';
+import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView} from './alert-box';
 import {ACKED_KEY, alertsPollMs, canAcknowledge, readDaySet} from './model';
 import {useShellSession} from '@/lib/shell-session';
@@ -40,7 +41,7 @@ export function SoundButton() {
   );
 }
 
-function Item({item, now, readOnly, onSeen}) {
+function ItemView({item, now, readOnly, onSeen}) {
   const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: item.focus || item.id}})); } catch { /* the link still opens the Desk */ } };
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
@@ -58,6 +59,12 @@ function Item({item, now, readOnly, onSeen}) {
   );
 }
 
+// T-1405 c: one alert row; a poll that rebuilds the list re-renders only rows whose data or shown age changed (the
+// clock ticks every second, the row's age text far less often)
+const ageText = (item, now) => (item.at ? `${ago(item.at, now)} ${timestampAge(item.at, now).title || ''}` : '');
+export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.onSeen === b.onSeen && sameData(a.item, b.item)
+  && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
+
 export default function AlertBox({readOnly, onAck, soundBlocked = false, announce = '', risk = null, help = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
@@ -73,7 +80,7 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
       isAcked: (id) => local.has(id) || server.has(id)});
     // version: re-read the local acknowledgements after a Seen click
   }, [feed, now, version]);
-  const seen = (item) => { onAck?.(item); setVersion((v) => v + 1); };
+  const seen = useCallback((item) => { onAck?.(item); setVersion((v) => v + 1); }, [onAck]);
   const session = useShellSession();
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
   const n = box?.needYou ?? 0;
@@ -96,16 +103,16 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
       </div>
       {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
       <ol className={styles.list} data-testid="alert-list">
-        {(box?.items || []).map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen} />)}
+        {(box?.items || []).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen} />)}
         {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : 'No alert needs you now.'}</li> : null}
       </ol>
       <div className={styles.folds}>
         <button type="button" className="ui-plain" aria-expanded={fold.seen} onClick={() => setFold((f) => ({...f, seen: !f.seen}))} data-fold="seen">
           {fold.seen ? '▾' : '▸'} Seen today ({box?.seen.length ?? 0})</button>
-        {fold.seen ? <ol className={styles.list}>{box.seen.map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
+        {fold.seen ? <ol className={styles.list}>{box.seen.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
         <button type="button" className="ui-plain" aria-expanded={fold.info} onClick={() => setFold((f) => ({...f, info: !f.info}))} data-fold="info">
           {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
-        {fold.info ? <ol className={styles.list}>{box.info.map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
+        {fold.info ? <ol className={styles.list}>{box.info.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
       </div>
       {/* the rail's foot: the poll time, and the page's "About this page" explanation (help(className): the shell's PageHelp) */}
       <div className={styles.foot}>
