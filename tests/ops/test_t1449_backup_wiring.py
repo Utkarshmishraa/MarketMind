@@ -41,7 +41,7 @@ def test_the_after_close_copy_encrypts_and_verifies_with_the_key():
     after = text[text.index("# T-1449: encrypted at rest"):]
     assert "Get-MmBackupKey -DataRoot $DataRoot" in after
     assert '"${outMount}:/out") + $keyMount + @($image' in after                # the key mount, read-only (helper)
-    assert 'snapshot --source /src --dest "/out/$($v.Key)" @keyArgs' in after
+    assert 'snapshot --source /src --volume $v.Key --dest "/out/$($v.Key)" @keyArgs' in after
     assert 'verify --backup "/out/$($v.Key)" @keyArgs' in after
     assert "$entry.encrypted = [bool]$key" in after and "NOT encrypted" in after  # never silent when unencrypted
     # owner 24 Oct deferred the key: the record says so (encryption_deferred) and the daily incident is not raised
