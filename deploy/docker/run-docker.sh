@@ -48,7 +48,7 @@ CLIENT_DIRS=()
 DATA_VOLUMES=(orchestrator-state:10001:orchestrator-state tracker-state:10001:tracker-state
               insight-data-state:10001:insight-data-state replay-data:10001:replay-data server-state:10001:server-state
               server-candles:10001:server-candles/zerodha kite-limiter:10001:kite-limiter aiad-state:10001:aiad-state
-              client-cache:1000:client-cache)
+              client-cache:1000:client-cache jobs-state:10001:jobs-state)
 
 die() { echo "run-docker: $*" >&2; exit 1; }
 

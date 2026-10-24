@@ -54,6 +54,9 @@ class Job:
     # new session, so the last trading session is already done and nothing runs twice. Night jobs never start in the
     # night hold (night_hold_reason) and, once a hold has begun since the night window opened, wait for the next one.
     previous_session: bool = False
+    # T-1659: the internal services (Docker service names, e.g. market-data) the job calls; a connection failure to one
+    # of them is DEPENDENCY_DOWN (batch_scheduler.retry_policy): waited for, not counted against the job.
+    depends_on: tuple[str, ...] = ()
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -171,6 +174,11 @@ class Settings:
     night_blackout_weekdays: tuple[int, ...] = (0, 1, 2, 3, 4)
     night_hold_before_open_minutes: int = 30
     loop: LoopSchedule | None = None        # T-1162: the jobs container's wake-up schedule (the `loop:` section)
+    # T-1659: a DEPENDENCY_DOWN failure: wait up to this long inside the pass for the service to come back (checked every
+    # 30 s, never past the job's window), then try again later passes every `dependency_retry_minutes` while the
+    # job's window is open, without using up the job's attempts.
+    dependency_wait_minutes: float = 10.0
+    dependency_retry_minutes: float = 15.0
 
     def close_on(self, day: date) -> time:
         if self.market_close_spec is None and self.market_close is not None:
@@ -294,7 +302,8 @@ def parse_config(raw: dict) -> Settings:
                         require_output=bool(entry.get("require_output", False)),
                         kite_heavy=bool(entry.get("kite_heavy", False)),
                         config_error_exit_codes=_exit_codes(entry.get("config_error_exit_codes"), name),
-                        previous_session=target == "previous_session"))
+                        previous_session=target == "previous_session",
+                        depends_on=_names(entry.get("depends_on"), name)))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")
@@ -309,6 +318,10 @@ def parse_config(raw: dict) -> Settings:
                     live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),
                     retry_backoff_minutes=_backoff(settings.get("retry_backoff_minutes", [15, 60])),
                     night_hold_before_open_minutes=_minutes(settings.get("night_hold_before_open_minutes", 30)),
+                    dependency_wait_minutes=_bounded_minutes(settings.get("dependency_wait_minutes", 10),
+                                                             "dependency_wait_minutes"),
+                    dependency_retry_minutes=_bounded_minutes(settings.get("dependency_retry_minutes", 15),
+                                                              "dependency_retry_minutes"),
                     **_night_blackout(settings.get("night_blackout_ist")),
                     loop=_loop_schedule(raw.get("loop"), jobs),
                     jobs=tuple(jobs))
@@ -351,6 +364,24 @@ def _night_blackout(value) -> dict:
     if not start < end or any(not 0 <= d <= 6 for d in weekdays):
         raise ConfigError("night_blackout_ist: start before end, weekdays 0-6")
     return {"night_blackout_start": start, "night_blackout_end": end, "night_blackout_weekdays": weekdays}
+
+
+def _names(value, job: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise ConfigError(f"{job}: depends_on must be a list of service names")
+    return tuple(v.strip() for v in value)
+
+
+def _bounded_minutes(value, what: str) -> float:
+    try:
+        minutes = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"{what} must be a number of minutes") from exc
+    if not 0 <= minutes <= 240:
+        raise ConfigError(f"{what}: 0-240 minutes")
+    return minutes
 
 
 def _exit_codes(value, name: str) -> tuple[int, ...]:
