@@ -72,6 +72,8 @@ test('T-1057 stock analysis close button has a descriptive accessible name', asy
   await expect(close).toBeVisible();
   await close.click();
   await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toHaveCount(0);
+});
+
 test('T-1057 stock analysis keeps a visible focus ring on its symbol retry field', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await fixtures(page);
@@ -83,6 +85,8 @@ test('T-1057 stock analysis keeps a visible focus ring on its symbol retry field
   await expect(retry).toBeVisible();
   await retry.focus();
   expect(await retry.evaluate(input => getComputedStyle(input).outlineStyle)).not.toBe('none');
+});
+
 test('T-1057 stock analysis gives the symbol retry field an accessible name', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await fixtures(page);
