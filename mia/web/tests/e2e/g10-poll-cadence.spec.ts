@@ -22,6 +22,11 @@ function counter() {
     reset: () => { seen = []; },
   };
 }
+/** Records the measured rate on the test and in the run log (the before/after numbers of the audit). */
+function report(type: string, d: Record<string, number>) {
+  test.info().annotations.push({type, description: JSON.stringify(d)});
+  console.log(`G10 ${type}: ${JSON.stringify(d)}`);
+}
 /** Moves the installed clock `ms` in `step` slices, so each poll's answer lands before the next timer fires. */
 async function run(page: Page, ms: number, step: number) {
   for (let t = 0; t < ms; t += step) await page.clock.runFor(step);
@@ -47,8 +52,8 @@ test.describe('G10 one poll cadence from the session phase', () => {
     await openTrades(page, '2026-10-23T21:00:00+05:30', () => NIGHT, c);   // Fri 23 Oct 2026 21:00 IST
     await run(page, 10 * 60_000, 20_000);                                   // ten minutes of the night
     const perHour = (p: string) => c.n(p) * 6;
-    test.info().annotations.push({type: 'requests/hour at night', description: JSON.stringify({prices: perHour(PRICES), positions: perHour(POSITIONS),
-      kitePositions: perHour(KITE_POS), sessionMode: perHour(SESSION), allBackend: c.total() * 6})});
+    report('requests/hour at night', {prices: perHour(PRICES), positions: perHour(POSITIONS),
+      kitePositions: perHour(KITE_POS), sessionMode: perHour(SESSION), allBackend: c.total() * 6});
     expect(c.n(PRICES), 'prices in 10 min (old: 600, every 1 s)').toBeLessThanOrEqual(1);
     expect(c.n(POSITIONS), 'positions in 10 min (old: 120, every 5 s)').toBeLessThanOrEqual(1);
     expect(c.n(KITE_POS), 'Kite positions in 10 min (old: 40)').toBeLessThanOrEqual(1);
@@ -60,8 +65,8 @@ test.describe('G10 one poll cadence from the session phase', () => {
     const c = counter();
     await openTrades(page, '2026-10-23T11:00:00+05:30', () => LIVE, c);
     await run(page, 60_000, 1_000);
-    test.info().annotations.push({type: 'requests/hour in session', description: JSON.stringify({prices: c.n(PRICES) * 60, positions: c.n(POSITIONS) * 60,
-      kitePositions: c.n(KITE_POS) * 60, sessionMode: c.n(SESSION) * 60, allBackend: c.total() * 60})});
+    report('requests/hour in session', {prices: c.n(PRICES) * 60, positions: c.n(POSITIONS) * 60,
+      kitePositions: c.n(KITE_POS) * 60, sessionMode: c.n(SESSION) * 60, allBackend: c.total() * 60});
     expect(c.n(PRICES), 'prices in 60 s').toBeGreaterThanOrEqual(30);
     expect(c.n(POSITIONS), 'positions in 60 s').toBeGreaterThanOrEqual(8);
     expect(c.n(SESSION), 'session/mode every 15 s').toBeGreaterThanOrEqual(3);
@@ -118,7 +123,7 @@ test.describe('G10 the Desk polls at the slow cadence off-market', () => {
     await openDesk(page, '2026-10-23T21:00:00+05:30', NIGHT, night);
     await run(page, 10 * 60_000, 20_000);
     const nightTotal = night.total();
-    test.info().annotations.push({type: 'Desk page backend requests/hour', description: JSON.stringify({night: nightTotal * 6})});
+    report('Desk page backend requests/hour', {night: nightTotal * 6});
     // every Desk source is 10-60 s in session (desk-model.js SOURCES); at night each reads at most once in 10 min, the
     // phase read once a minute
     expect(night.n(SESSION)).toBeLessThanOrEqual(11);
@@ -132,7 +137,7 @@ test.describe('G10 the Desk polls at the slow cadence off-market', () => {
     const c = counter();
     await openDesk(page, '2026-10-23T11:00:00+05:30', LIVE, c);
     await run(page, 60_000, 1_000);
-    test.info().annotations.push({type: 'Desk page backend requests/hour in session', description: JSON.stringify({all: c.total() * 60})});
+    report('Desk page backend requests/hour in session', {all: c.total() * 60});
     expect(c.n('/api/orchestrator/picks'), 'picks every 10 s').toBeGreaterThanOrEqual(4);
     expect(c.n('/api/orchestrator/desk/watch'), 'NIFTY watch every 15 s').toBeGreaterThanOrEqual(3);
   });
