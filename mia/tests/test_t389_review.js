@@ -67,7 +67,7 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   assert.equal(v('Capital'), '1 lot ₹6,500');
   assert.equal(v('Break-even'), '48.6 % after costs (40.0 % before) at t1');
   assert.match(v('Stop vs vol'), /1\.58 ATR\(15m\).*OK/);
-  assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · DTE 7 \(calendar\)/);
+  assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · 7 calendar days to expiry \(5 trading days\)$/);   // T-1450: days to expiry in words, the day kind named
   assert.match(v('Theta'), /₹46\/lot to plan exit \(MODELLED\) · −14\.61 pts\/day/);   // T-887: no R against a 1R
   assert.match(v('Related'), /you hold SIM BANKNIFTY 56500 PE \(opposite direction\) · ρ 0\.81 \(60 sessions\) · together 0\.53 R/);
   // UNAVAILABLE stays a word with its reason, never a number

@@ -95,10 +95,11 @@ test('stale context: the age turns amber and the card says STALE; client elapsed
 test('endpoint missing (404) or failing: "context unavailable", never blank; before the first load: loading', () => {
   const c404 = M.niftyContextCard(undefined, {now: NOW, error: new Error('HTTP 404')});
   assert.equal(c404.state, 'unavailable'); assert.equal(c404.tone, 'warn');
-  assert.match(c404.line, /^NIFTY context unavailable \(endpoint not on this server yet: HTTP 404\)$/);
+  assert.equal(c404.line, 'NIFTY context is unavailable right now');   // T-1779: plain words, no HTTP code or endpoint
   assert.match(c404.detail, /Nothing is inferred/);
   const c500 = M.niftyContextCard(payload(), {now: NOW, error: new Error('HTTP 503')});
-  assert.match(c500.line, /unavailable \(HTTP 503\)/, 'an error never shows the last payload as current');
+  assert.equal(c500.state, 'unavailable');
+  assert.equal(c500.line, 'NIFTY context is unavailable right now', 'an error never shows the last payload as current');
   const loading = M.niftyContextCard(undefined, {now: NOW});
   assert.equal(loading.state, 'loading'); assert.ok(loading.line.length > 0);
 });
