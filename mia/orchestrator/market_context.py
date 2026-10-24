@@ -376,6 +376,7 @@ class MarketContext:
         self._factory = client_factory
         self._cache: dict[str, tuple[float, dict]] = {}
         self._last_good: dict[str, tuple[float, dict]] = {}
+        self._failed: dict[str, tuple[float, dict]] = {}   # T-968: the last failed fetch's answer, shared for cache_seconds
         # per event loop (one shared instance serves every router of the app; a test client runs its own loop)
         self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._refreshing: dict[str, asyncio.Task] = {}   # T-966: the one background refresh per symbol
@@ -466,16 +467,25 @@ class MarketContext:
         return self._locks.setdefault(asyncio.get_running_loop(), {}).setdefault(symbol, asyncio.Lock())
 
     async def _load(self, symbol: str) -> dict:
-        """The cached answer while younger than cache_seconds, else one fetch (concurrent callers share it)."""
+        """The cached answer while younger than cache_seconds, else one fetch (concurrent callers share it).
+        T-968 (19 Oct live: market-context 1.5-6.7 s in session even in use): a failed fetch with a last good answer did
+        not touch the cache, so every reader queued on this lock behind it ran its own fetch in turn (N readers, N
+        sequential fetches of up to timeout_seconds each). The failed fetch's answer is now shared for cache_seconds
+        like a good one, so queued readers and the warm-up get it without fetching again."""
         async with self._lock(symbol):
             hit = self._cache.get(symbol)
-            if hit and time.monotonic() - hit[0] < float(self.cfg["cache_seconds"]):
+            ttl = float(self.cfg["cache_seconds"])
+            if hit and time.monotonic() - hit[0] < ttl:
                 return hit[1]
+            failed = self._failed.get(symbol)
+            if failed and time.monotonic() - failed[0] < ttl:
+                return failed[1]
             data = await self._fetch(symbol)
             fetched_at = time.monotonic()
             if data.get("available") is True:
                 self._cache[symbol] = (fetched_at, data)
                 self._last_good[symbol] = (fetched_at, data)
+                self._failed.pop(symbol, None)
                 return data
             last_good = self._last_good.get(symbol)
             if last_good is None:
@@ -486,6 +496,7 @@ class MarketContext:
             data["cached"] = True
             data["refresh_failed"] = failed or "UNKNOWN"
             data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
+            self._failed[symbol] = (time.monotonic(), data)
             return data
 
     def _refresh_in_background(self, symbol: str) -> None:

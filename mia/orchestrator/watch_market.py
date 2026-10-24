@@ -78,8 +78,22 @@ class WatchMarket:
         self.lock = asyncio.Lock()
 
     async def catalogue(self):
+        """The watch catalogue (Kite NSE + NFO lists through Insight), reloaded hourly.
+        T-1679 (perf probe 24 Oct: catalogue 989-1327 ms): each hourly reload made its reader wait for both instrument
+        lists (~3.5 MB NFO) and their parse. Kite publishes one list per IST day, so rows loaded today are answered at
+        once past the hour while ONE background reload replaces them; rows from another day (or none) wait as before."""
+        if self.rows and clk.monotonic() - self.loaded_at < 3600:
+            return self.rows
+        if self.rows and getattr(self, 'loaded_day', None) == clk.today():
+            task = getattr(self, 'reload_task', None)
+            if task is None or task.done():
+                self.reload_task = asyncio.ensure_future(self._load())
+                self.reload_task.add_done_callback(lambda t: t.cancelled() or t.exception())   # kept rows still answer
+            return self.rows
+        return await self._load()
+
+    async def _load(self):
         from zoneinfo import ZoneInfo
-        from datetime import datetime
         async with self.lock:
             if self.rows and clk.monotonic() - self.loaded_at < 3600:
                 return self.rows

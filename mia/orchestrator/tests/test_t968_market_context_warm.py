@@ -130,3 +130,34 @@ def test_market_context_warm_is_a_switchable_supervised_worker(monkeypatch):
     assert 'sv.spawn("market_context_warm"' in source and "_mctx.warm_enabled()" in source
     conftest = inspect.getsource(__import__("orchestrator.tests.conftest", fromlist=["x"]))
     assert 'MARKET_CONTEXT_WARM_ENABLED", "false"' in conftest
+
+
+def test_readers_queued_behind_a_failed_refresh_share_its_answer_not_one_fetch_each(monkeypatch):
+    """T-968 root cause (19 Oct live: market-context 1.5-6.7 s in session even in use). Old code: once the good answer
+    was older than cache_seconds and Insight failed, each reader queued on the symbol lock ran its own fetch in turn
+    (three readers: three sequential fetches). Now the failed fetch's answer (the last good one, marked) is shared."""
+    from types import SimpleNamespace
+    seen: list[str] = []
+    good = insight_handler(seen)
+    state = {"down": False, "t": 1000.0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if state["down"] and request.url.port != 8005:
+            seen.append(str(request.url))
+            return httpx.Response(502)
+        return good(request)
+
+    monkeypatch.setattr(mc, "time", SimpleNamespace(monotonic=lambda: state["t"]))
+    svc = mc.MarketContext(CFG, client_factory=lambda timeout: httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), timeout=timeout))
+
+    async def run():
+        first = await svc._load("NIFTY")
+        state["down"], state["t"] = True, state["t"] + float(CFG["cache_seconds"]) + 1
+        answers = await asyncio.gather(*(svc._load("NIFTY") for _ in range(3)))
+        return first, answers
+
+    first, answers = asyncio.run(run())
+    assert first["available"] is True
+    assert len(analytics_reads(seen)) == 2                   # the first fetch + ONE failed refresh (old code: 1 + 3)
+    assert all(a["available"] is True and a["cached"] is True and a["refresh_failed"] for a in answers)
