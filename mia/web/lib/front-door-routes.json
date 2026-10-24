@@ -37,7 +37,7 @@
     "api_prefixes": ["/api/orchestrator", "/api/operations", "/api/market", "/api/providers"],
     "root_files": ["dashboard.css", "dashboard.js", "chart-library.js", "trade-alarm.js", "related-charts.js",
       "option-alerts.js", "workspace.js", "replay-view.js", "context-panel.js", "alert-acks.js",
-      "alerts-fx.js", "alerts-fx.css", "desk-poll.js", "desk-format.js", "desk-model.js", "desk-view.js", "desk-v2.js", "desk-v2.css",
+      "alerts-fx.js", "alerts-fx.css", "desk-poll.js", "desk-format.js", "desk-rows.js", "desk-model.js", "desk-view.js", "desk-v2.js", "desk-v2.css",
       "desk-review.js", "desk-tour.js", "desk-ai.js", "desk-watch.js", "desk-watch.css", "desk-live-prices.js", "desk-quick-view.js",
       "coach.js", "coach.css", "coach-content.json", "ui-tokens.css", "ui-layout.js", "ui-kpi.js", "ui-grid.js", "ui-drawer.js"],
     "ui_core_prefix": "/ui-core"

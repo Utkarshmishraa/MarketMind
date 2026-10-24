@@ -1,11 +1,13 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {NOW, mockTrades} from './support/trades-fixtures';
+import {AT, mockBackends} from './support/chart-fixtures';
 
 // T-1655 (from T-1648: page JS over its budget): code a page does not show is not downloaded with it. SIMULATED backends,
 // fixed clock. Each case reads the JavaScript the page itself fetched (the app's own scripts, not a framed page's) and looks
 // for a string only that code holds. Fails on the old app: /orchestrator shipped the React Desk with the framed Desk, and
-// every page shipped the Contract quick view's drawer, chart and reads before any quick view was opened.
+// every page shipped the Contract quick view's drawer, chart and reads before any quick view was opened, and Charts
+// shipped the whole Desk model (case file, KPI strip) to build its symbol list.
 
 /** The app's own scripts fetched by the page so far (main frame only), as text. */
 function scriptsOf(page: Page) {
@@ -51,4 +53,19 @@ test('T-1655 the Contract quick view downloads its drawer code when it opens, no
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(page.getByTestId('trade-row').first()).toBeFocused();
+});
+
+test('T-1655 /chart builds the Desk list from the list row model only, without the Desk case file code', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  const scripts = scriptsOf(page);
+  await page.goto('/chart');
+  // FUNCTIONAL: the Desk's lanes are on the rail, with the Desk's rows (the open trade under My trades)
+  const active = page.locator('nav[aria-label="Symbols"] details[data-rail="desk-active"]');
+  await expect(active).toBeAttached({timeout: 60_000});
+  await expect(active.locator('button').first()).toBeAttached();
+  await page.waitForLoadState('load');
+  expect(await scripts.has('Nothing is ready to take now.'), 'the list row model (desk-rows.js) is loaded').toBe(true);
+  expect(await scripts.has('the Desk check could not run'), 'the Desk model beyond the list came with Charts').toBe(false);
 });

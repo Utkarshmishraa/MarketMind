@@ -26,7 +26,7 @@ INBOX = "/api/orchestrator/inbox"
 ENTRY_ROWS, WATCH_ROWS = 61, 39
 DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
 # the scripts that read view=desk queue rows (desk-v2.js, alerts-fx.js and desk-live-prices.js poll the same url)
-DESK_READERS = ("desk-model.js", "desk-view.js", "desk-format.js", "desk-v2.js", "desk-watch.js", "alerts-fx.js",
+DESK_READERS = ("desk-rows.js", "desk-model.js", "desk-view.js", "desk-format.js", "desk-v2.js", "desk-watch.js", "alerts-fx.js",
                 "desk-live-prices.js")
 
 
