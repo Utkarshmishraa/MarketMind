@@ -17,6 +17,7 @@
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
     - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
+    - T-1571: agent worktrees in .claude\worktrees merged into develop, clean and idle > 2 h (Windows git; AgentWorktrees.ps1)
   Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a trading day 08:45-15:45 IST
   (holiday-aware MarketHoursHold.ps1; the live stack and data capture share this PC) unless -Force. Appends one JSON line with disk before/after to
   local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
@@ -135,6 +136,14 @@ foreach ($line in @($wslOut)) { if ($line) { $removed.Add("wsl:$line") } }
 if (-not $DryRun) {
     $agentOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh 2>$null
     $removed.Add("agents: $(@($agentOut) | Select-Object -Last 1)")
+}
+# 6. T-1571: finished agent worktrees in .claude\worktrees (merged into develop, clean, idle > 2 h, not locked by a
+#    running agent). Windows git only, never WSL git (COMMANDS.md Known problem 19). Lists what it removes first.
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    . (Join-Path $PSScriptRoot 'AgentWorktrees.ps1')
+    $wtLine = Remove-MmAgentWorktrees -Repo $repo -Base develop -IdleHours 2 -DryRun:$DryRun
+    if ($wtLine -like 'WARN:*') { Write-Output $wtLine }
+    $removed.Add($wtLine)
 }
 
 $after = @{C = FreeGB 'C'; D = FreeGB 'D'}
