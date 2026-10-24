@@ -19,7 +19,7 @@ const VolumePanel = dynamic(() => import('@/components/holdings/IndicatorChart')
   ssr: false, loading: indicatorPlaceholder('Volume', 130)});
 
 // ── small helpers ──────────────────────────────────────────────────────────
-function fmt(v, d = 2) { return Number(v || 0).toFixed(d); }
+function fmt(v, d = 2) { return Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 
 function decisionTone(value) {
   const key = String(value || '').toUpperCase();
@@ -895,6 +895,7 @@ export default function StockAnalysisModal({
                   <StrategyPanel
                     strategies={strategies}
                     activeSignals={activeStrat?.signals}
+                    formatPrice={fmt}
                     onStrategyChange={setActiveStrat}
                   />
                 ) : (
