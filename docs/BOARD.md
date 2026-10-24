@@ -26,12 +26,12 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 24 Oct 2026 19:08 IST (after `93885632`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 24 Oct 2026 19:16 IST (after `2e72b119`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 11 | 283 | 3 | 62 | 434 |
-| Codex |  | 56 | 1 | 47 | 149 |
+| Claude | 11 | 283 | 3 | 61 | 434 |
+| Codex |  | 56 | 1 | 48 | 149 |
 | User |  |  |  | 8 | 2 |
 | **All (1062)** | **11** | **339** | **4** | **117** | **585** |
 
@@ -941,7 +941,7 @@ history. MIA's **Development** page reads this file.
 | T-1749 | Python images copy the whole mia/ tree + BOARD.md and the web image bakes the commit in, so every deploy recreates every service; slim the image inputs so 'restart only what changed' can keep services | Claude | TODO | From batch 2 group 8 (24 Oct): compose.yaml - give Python images only the folders they run (no mia/web, no tests), BOARD.md only to the server (or mount it), pass the web build stamp at run time. Deploy now prints the real reason per service. Test: `Test-DeployImages.ps1 + docker context check`. |
 | T-1750 | Comment leftovers naming run-docker.sh as a deploy runner (compose.yaml ~10 comments, environments.json _doc, ops.conf line 8, market_hours_guard.py, page_timing.py and service_token.py docstrings, owners.yaml service_auth writers) | Codex | TODO | From T-1527 (24 Oct). Comments/docstrings only; owners.yaml change needs python scripts/regen.py --all. Test: `mm guards`. |
 | T-1751 | Backtest coverage record counts sessions filled from on-disk Kite bars; LOGIN_NEEDED wording on Operations/batch health; labelled Day Review/Replay screens for own recordings | Claude | TODO | Follow-ups from batch 2 group 4 (24 Oct). Test: `pytest replay_lab coverage + batch_health tests; playwright`. |
-| T-1752 | Web: flip the Desk/Charts lists to /ideas?session=latest&carry=true and /inbox?view=history (query-core DATASETS + desk SOURCES together); chart code reads idea.id which the server does not send | Claude | TODO | From batch 2 group 3 (T-1723): server views exist; field lists in the board/agent report; keep view=queue / mode=replay on the full shape. Test: `vitest t1510-desk-list + playwright Desk/Charts`. |
+| T-1752 | Web: flip the Desk/Charts lists to /ideas?session=latest&carry=true and /inbox?view=history (query-core DATASETS + desk SOURCES together); chart code reads idea.id which the server does not send | Codex | TODO | From batch 2 group 3 (T-1723): server views exist; field lists in the board/agent report; keep view=queue / mode=replay on the full shape. Test: `vitest t1510-desk-list + playwright Desk/Charts`. |
 | T-1753 | Product CPU in live passes: rvol.build_slot_profile ~32k calls/run and equity.daily_contexts recomputed every pass for unchanged bars - cache per symbol and session | Claude | TODO | From T-1732 (24 Oct): ~16 s of t568 is build_slot_profile; caching both would speed up live ideas passes too. Measure pass time before/after. Test: `pytest test_t568 test_ideas_latency_t267`. |
 | T-1754 | Investigate replay vs live gap for 23 Oct: live saw signals a median 65 s later (max 77 min) and 12 alerts were held live as 'missed entry'; STAGED_BREAKDOWN -Rs34,918 in replay | Claude | TODO | From T-1595 (24 Oct replay). Root-cause the live latency (slow/catch-up pass, T-1429) and the outcome difference before trusting either number. Test: `replay report + loop timing`. |
 | T-1755 | Desk leftovers after T-1525: ReviewDrawer.jsx dead rulesFromItems/plan/rules args; desk-review closedTrackerReview computes trade R in the browser (own stop first) - read the Tracker's R; dev-replay-day.ps1 and COMMANDS still say /orchestrator?desk=old; shell strip and Dashboard label % change basis | Codex | TODO | From batch 2 group 10. Test: `vitest + playwright desk/trades`. |
