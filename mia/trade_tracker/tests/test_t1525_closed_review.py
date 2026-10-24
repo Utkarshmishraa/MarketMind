@@ -5,9 +5,9 @@ closedReview) each judged the rules and already disagreed: only Trades marked an
 review called an entry AT the last-entry time kept on one card and broken on the other."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
-from trade_tracker.personal_trades import advisory_limits, closed_rule_review
+from trade_tracker.personal_trades import IST, advisory_limits, closed_rule_review
 
 from test_personal_net_and_analytics import _closed_pos, _store, tracker  # noqa: F401 - pytest fixture
 
@@ -91,5 +91,6 @@ def test_the_settings_come_from_the_config_files():
 def test_both_read_apis_carry_the_same_review(tracker):  # noqa: F811
     _store(tracker, _closed_pos("leg", levels_at_entry={"stop": 1.0}))
     trades = tracker.closed_trades(date(2026, 10, 6), date(2026, 10, 6))["items"][0]
-    positions = next(i for i in tracker.positions(None, "all")["items"] if i["id"] == "leg")
+    now = datetime(2026, 10, 6, 15, 0, tzinfo=IST)
+    positions = next(i for i in tracker.positions(now, "all")["items"] if i["id"] == "leg")
     assert trades["review"]["checks"] and trades["review"] == positions["review"]

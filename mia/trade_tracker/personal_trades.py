@@ -460,7 +460,11 @@ def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
 
 
 def _ist(value) -> datetime | None:
-    parsed = _parse(value) if isinstance(value, str) else None
+    """An ISO time in IST; None when absent or not a time (an unreadable stamp leaves its check UNAVAILABLE)."""
+    try:
+        parsed = _parse(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
     return parsed.astimezone(IST) if parsed else None
 
 
