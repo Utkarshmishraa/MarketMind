@@ -63,7 +63,7 @@ def test_same_requirement_files_and_pins():
     assert "pip install -r /tmp/runtime.lock.txt" in ls and "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in ls
     web = recipes()["web"]
     assert "COPY web/package.json web/package-lock.json ./" in web and "npm ci" in web and "npm install" not in web
-    ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the pyproject dependencies first, then the package itself without re-resolving them
-    assert "COPY pyproject.toml /tmp/aiad-pyproject.toml" in ai and "['project']['dependencies']" in ai
+    ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the locked dependencies first, then the package itself without re-resolving them
+    assert "COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt" in ai and "['project']['dependencies']" not in ai
     assert "pip install --no-deps /opt/aiad" in ai
     assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["services"]["live-signals"]["build"]   # one recipe
