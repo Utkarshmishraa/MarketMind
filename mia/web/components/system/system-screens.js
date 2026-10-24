@@ -55,10 +55,19 @@ export function incidentsState(count, needsHuman) {
 export function overallParts(board) {
   const cards = list(board?.cards);
   const labels = Object.fromEntries(cards.map(c => [c?.id, c?.label || c?.id]));
+  // T-1623 (live 24 Oct: "Overall Fault · Market data" while the Market data card said OK; the FAULT came from the
+  // expired Kite login, which no card shows): a FAULT names the parts that FAULT, from the server's header.causes
+  // (system-status sources and faulting cards); a slowing card never explains a FAULT.
+  if (String(rec(board?.header).overall || '').toUpperCase() === 'FAULT') {
+    const causes = list(rec(board?.header).causes).filter(c => String(c?.status || '').toUpperCase() === 'FAULT');
+    const faulting = cards.filter(c => c?.id !== 'ai' && String(c?.health || '').toUpperCase() === 'FAULT').map(c => c.label || c.id);
+    const names = [...new Set([...causes.map(c => c.label || c.id), ...faulting])];
+    if (names.length) return {names, word: 'fault', heading: 'Fault', reasons: causes.filter(c => c.reason).map(c => `${c.label || c.id}: ${c.reason}`)};
+  }
   const slow = list(rec(board?.header).degrading).map(id => labels[id] || String(id));
-  if (slow.length) return {names: slow, word: 'slow'};
+  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: []};
   const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
-  return {names: failing.map(c => c.label || c.id), word: 'to check'};
+  return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: []};
 }
 
 /** The Overall tile's change line: the part's name ("Market data"; more: "Market data +2"), fitting its 12 characters. */
