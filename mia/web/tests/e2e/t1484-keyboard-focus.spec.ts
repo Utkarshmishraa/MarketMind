@@ -77,10 +77,17 @@ test('T-1484 Trades: rings drawn and not clipped on the KPI strip, list and card
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   const stops = await tabStops(page, 40);
   expect(stops.filter(s => !s.ring).map(s => `${s.tag} "${s.name}"`), 'focused controls with no ring').toEqual([]);
-  // The list's status lines (Sync now, the red chips) are a separate follow-up: in comfort density globals.css gives every
-  // button min-height 36 px, taller than the 22 px status line, so those buttons overflow the list's top (not a ring rule)
-  expect(stops.filter(s => s.clipped && !s.status).map(s => `"${s.name}" ring hidden by ${s.clipped}`), 'focus rings hidden by a clipping box').toEqual([]);
+  expect(stops.filter(s => s.clipped).map(s => `"${s.name}" ring hidden by ${s.clipped}`), 'focus rings hidden by a clipping box').toEqual([]);
   expect(stops.some(s => s.status), 'the status line was reached').toBe(true);
+  // T-1816: the list's status lines (Sync now, the red chips, the status pills) keep their own 22 px height in comfort
+  // density: globals.css gave every button min-height 36 px, so they stuck out of the list's top
+  expect(await page.evaluate(() => document.documentElement.dataset.density)).toBe('comfort');
+  const out = await page.locator('[data-testid="pt-status"] button').evaluateAll(els => els.map(el => {
+    const line = (el.parentElement as HTMLElement).getBoundingClientRect(), r = el.getBoundingClientRect();
+    return {name: (el.textContent || '').trim(), h: Math.round(r.height), fits: r.top >= line.top - 0.5 && r.bottom <= line.bottom + 0.5};
+  }));
+  expect(out.length).toBeGreaterThan(1);
+  expect(out.filter(b => !b.fits || b.h > 22), 'status-line buttons taller than their line').toEqual([]);
 });
 
 test('T-1484 Options: the toggles and cards draw a ring no clipping box hides', async ({page}) => {
