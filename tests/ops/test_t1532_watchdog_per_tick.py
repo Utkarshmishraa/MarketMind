@@ -136,7 +136,8 @@ def test_hotfix_plan_service_facts_are_the_services_json_rows():
     assert '"mia/orchestrator/"' not in src and '"/personal-trades"' not in src   # no second per-service table
     assert hp.OWNED == {s["name"]: tuple(s["owns"]) for s in SERVICES}
     assert hp.OWNED["decisions"] == ("mia/orchestrator/", "mia/replay_lab/", "mia/tests/")
-    assert hp.ALSO_IN == {"mia/orchestrator/dashboard/alerts-fx.js": "web", "mia/orchestrator/dashboard/desk-format.js": "web"}
+    assert hp.ALSO_IN == {"mia/orchestrator/dashboard/alerts-fx.js": "web", "mia/orchestrator/dashboard/desk-format.js": "web",
+                          "mia/orchestrator/dashboard/fmt-core.js": "web"}   # T-1724: the alert rules read fmt-core.js
     assert hp.PY_SUITE == {"server": ("mia/server", "tests"), "decisions": ("mia", "orchestrator/tests"),
                            "trades": ("mia", "trade_tracker/tests"), "market-data": ("mia", "insight_data/tests")}
     assert hp.PAGES["web"] == () and hp.PAGES["trades"] == ("/dashboard", "/personal-trades", "/portfolio")
