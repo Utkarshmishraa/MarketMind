@@ -472,7 +472,7 @@ function CheckRow({ name, check, unit, kind, value, age, ageTitle, meterLabel })
 }
 
 export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, configLoaded = true }) {
-  if (!checks) return <p className={s.caveat}>Liquidity UNAVAILABLE: the contract is not in the loaded option chain.</p>;
+  if (!checks) return <p className={s.caveat}>Liquidity details are not available: this contract is missing from the loaded option chain.</p>;
   const { liq, lotSize, spread, volume, oi, verdict, cost } = checks;
   const ago = ageText(chainSt);
   const age = chainSt ? `${chainSt.kind === 'LIVE' ? 'LIVE' : chainSt.label}${ago ? ` ${ago}` : ''}` : 'age n/a';
