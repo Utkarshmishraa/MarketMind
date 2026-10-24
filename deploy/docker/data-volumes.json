@@ -38,6 +38,9 @@
   ],
   "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
   "after_close": {"folder": "local-data\\volume-backup", "keep_days": 2, "times_ist": ["16:10"]},
+  "compaction": {"volume": "orchestrator-state", "database": "orchestrator-observability.sqlite3", "tmp": ".compact-tmp",
+                 "min_free_mb": 200, "min_free_ratio": 0.2,
+                 "why": "T-1649: the hourly Operations prune (T-1630) frees pages but the file keeps its peak size (~0.9 GB, 903 MB measured 24 Oct with 0 free pages: nothing pruned yet). Nightly-Compact.ps1 (after a verified 04:30 snapshot) runs market_observability.compaction: once a full VACUUM that switches to incremental auto_vacuum when at least min_free_mb AND min_free_ratio of the file are free, afterwards only PRAGMA incremental_vacuum. tmp: VACUUM's temporary copy, on the volume itself (the container /tmp is a 64 MB tmpfs)"},
   "backup_key": {"file": "secrets/backup-key", "mount": "/run/marketmind-backup/backup-key",
                  "why": "T-1449: the AES-256 key of the encrypted backups (data_backup.snapshot keygen, created once by the owner, never printed). file: below the environment's data folder (a kept bind, outside every backup: the snapshot's secret list skips it); mount: where the throwaway snapshot container reads it (read-only). No key file yet = the copies stay unencrypted and every run records encrypted:false plus a warn incident"}
 }
