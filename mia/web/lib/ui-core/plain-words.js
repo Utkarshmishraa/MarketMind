@@ -127,10 +127,12 @@ export const CODES = {
   SIGNAL_ENGINE: 'live signal recorder', BATCH_SCHEDULER: 'nightly job scheduler', INSIGHT_DATA: 'market data service',
 };
 // T-1728 (T-1506): the raw single-word statuses in capitals a server or a model sends; plainText says them in words
-// (lower case: a text is often one fragment of a sentence). STALE is not here: it is the T-1445 age chip.
-export const STATUS_WORDS = {UNAVAILABLE: 'not available', UNKNOWN: 'not known', UNVERIFIED: 'not verified',
-  UNPROVEN: 'not proven', MODELLED: 'modelled'};
+// (lower case: a text is often one fragment of a sentence). STALE is not here: it is the T-1445 age chip. UNPROVEN and
+// MODELLED are not rewritten (the texts that carry them already say it in words beside them, e.g. the Desk's
+// "UNPROVEN · watch only · not proven yet"); no page may show them either (SCREEN_FORBIDDEN_SOURCE).
+export const STATUS_WORDS = {UNAVAILABLE: 'not available', UNKNOWN: 'not known', UNVERIFIED: 'not verified'};
 const STATUS_RX = new RegExp(String.raw`\b(?:${Object.keys(STATUS_WORDS).join('|')})\b`, 'g');
+const RAW_STATUS_SOURCE = String.raw`\b(?:${[...Object.keys(STATUS_WORDS), 'UNPROVEN', 'MODELLED'].join('|')})\b`;
 /** One status word in words ('UNAVAILABLE' -> 'not available'); any other value unchanged. */
 export const statusWord = s => STATUS_WORDS[s] ?? s;
 // Config and code files -> what they hold. A key path after the file (risk.yaml option_quality.min_option_oi) is
@@ -239,7 +241,7 @@ export const FORBIDDEN_SOURCE = FORBIDDEN_RX.source;
 // a ticket or decision id (T-400, T-391.BE4, D-006), an API path (/api/...) and a raw status word (STATUS_WORDS). Ids and
 // paths may stay in a title tooltip. The Development board shows ticket ids by design and is swept with FORBIDDEN_SOURCE.
 export const ID_SOURCE = String.raw`\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?\b`;
-export const SCREEN_FORBIDDEN_SOURCE = `${FORBIDDEN_SOURCE}|${ID_SOURCE}|\/api\/|${STATUS_RX.source}`;
+export const SCREEN_FORBIDDEN_SOURCE = `${FORBIDDEN_SOURCE}|${ID_SOURCE}|\/api\/|${RAW_STATUS_SOURCE}`;
 const SCREEN_RX = new RegExp(SCREEN_FORBIDDEN_SOURCE, 'g');
 /** The tokens no page may show in a text (empty when it reads plainly). */
 export function screenTokens(text) {

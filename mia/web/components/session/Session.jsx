@@ -200,7 +200,7 @@ export function ReadinessSummary({routine, checks, ready, risk = [], pending = f
     })}</ul>
     <details className={styles.accountFacts} data-block="risk">
       <summary>Account facts today</summary>
-      <dl>{risk.map(item => <div key={item.k}><dt>{item.k}</dt><dd>{item.v}</dd></div>)}</dl>
+      <dl>{risk.map(item => <div key={item.k}><dt>{item.k}</dt><dd>{W(item.v)}</dd></div>)}</dl>
       <p>Read-only facts from Kite and open positions. Nothing here changes a trade.</p>
     </details>
   </section>;
@@ -332,7 +332,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
         <section className={styles.card} aria-label="Account facts today" data-block="risk">
           <h2 className={styles.h}>Account facts today <span className={styles.from}>read-only · from Kite and your open positions</span></h2>
           <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{r.v}</dd></div>)}</dl>
-          <p className={styles.note}>Facts only (T-882), read by the Orchestrator: no personal limits; nothing here blocks a trade.</p>
+          <p className={styles.note}>Facts only, read by the Orchestrator: no personal limits; nothing here blocks a trade.</p>
           {learn ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN.risk}</p> : null}
         </section>
         <Notes notes={notes} error={notesError} handlers={handlers} screenshots={screenshots} />

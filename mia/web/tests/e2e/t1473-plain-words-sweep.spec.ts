@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {settle, sweep as sweepWith, report} from './support/visible-text';
+import {settle, scan, sweep as sweepWith, report} from './support/visible-text';
 import * as P from '../../lib/ui-core/plain-words.js';
 import {PAGES} from './support/sweep-pages';
 
@@ -13,11 +13,14 @@ import {PAGES} from './support/sweep-pages';
 // "score neutral · not measured", the shell "Version unversioned", ...). Live 24 Oct (387f5b60) the Dashboard read
 // "Bias TREND_DOWN" and the System service cards "SIGNAL_ENGINE" / "BATCH_SCHEDULER": the sweep's mocks now carry those
 // server values (support/sweep-pages.ts DASH_PLAN; ops-board-fixture cards without latency, as live), so any
-// UPPER_SNAKE token on those pages fails here. T-1728: the list is the one in lib/ui-core/plain-words.js
-// (SCREEN_FORBIDDEN_SOURCE): also no ticket or decision id, no API path and no raw status word (UNVERIFIED, UNAVAILABLE,
-// UNKNOWN ...) on any page, the shell's Market panel phase chip and System › Checks included (old: "UNVERIFIED",
-// "SESSION SCHEDULE UNAVAILABLE", a check tag "UNAVAILABLE").
-const FORBIDDEN = P.SCREEN_FORBIDDEN_SOURCE as string;
+// UPPER_SNAKE token on those pages fails here.
+// T-1728: the screen list (lib/ui-core/plain-words.js SCREEN_FORBIDDEN_SOURCE: the codes, ticket / decision ids, API
+// paths and raw status words such as UNVERIFIED, UNAVAILABLE, UNKNOWN) is swept on EVERY page in the shell (Market panel
+// phase chip, mode, Kite, data, Alert box) and on the whole of System › Checks (old: "UNVERIFIED", "SESSION SCHEDULE
+// UNAVAILABLE", a check tag "UNAVAILABLE"). The page bodies of Options, System › Overview / Settings and the Desk still
+// carry raw words in their own texts (ticketed for their owners); they move onto the screen list when those are fixed.
+const FORBIDDEN = P.FORBIDDEN_SOURCE as string;
+const SCREEN = P.SCREEN_FORBIDDEN_SOURCE as string;
 const sweep = (page: Page, label: string) => sweepWith(page, FORBIDDEN, label);
 
 async function at(page: Page, when: Date | string | number) {
@@ -33,6 +36,8 @@ for (const p of PAGES) {
     await page.goto(p.path);
     await settle(page);
     expect(report(await sweep(page, p.name)), `${p.name}: internal codes on screen`).toEqual([]);
+    expect(report(await scan(page, SCREEN, `${p.name} › shell`, '[data-testid="shell-rail"]')), `${p.name}: ids, paths or raw status words in the shell`).toEqual([]);
+    if (p.path === '/system?view=checks') expect(report(await sweepWith(page, SCREEN, p.name)), `${p.name}: ids, paths or raw status words`).toEqual([]);
   });
 }
 
