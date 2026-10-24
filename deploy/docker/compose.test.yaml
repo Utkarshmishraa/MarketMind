@@ -1,0 +1,43 @@
+# T-1832 (T-1463 items 1-2): a capped TEST container with the pinned official Playwright image, for the release gate and
+# Test a day. NOT USED YET: nothing loads this file (the stack's Run-Docker.ps1 never passes it) and the gate still runs
+# in WSL (scripts/run-gate.sh, systemd scope GATE_MEMORY_HIGH / GATE_MEMORY_MAX from deploy/ops.conf). Switching the gate
+# to it is a separate, owner-approved step. Manual use, on a git archive of the commit under test:
+#   MARKETMIND_TEST_SOURCE=<archive dir> docker compose -f deploy/docker/compose.test.yaml --profile test run --rm test <cmd>
+#
+# Limits. Measured 25 Oct 2026 (off-market, WSL systemd scope memory.peak, page cache included):
+#   one pytest process, the 47-file ideas suite (452 tests, 99 s): 711 MiB
+#   Next build + 4 Playwright Chromium workers (4 specs, 13 tests, 30 s): 2.48 GiB
+#   the full gate: no per-run peak was recorded; it passes inside MemoryHigh 5G / MemoryMax 6G (GATE_JOBS 10, last at
+#   2eb582b8, 7 m 8 s), so 6g is its known upper bound.
+# mem_limit = memswap_limit = 6g (= deploy/ops.conf GATE_MEMORY_MAX: no swap, a run over it is killed, never grows the VM);
+# cpus 10 (= GATE_JOBS of that last gate, sized from free memory, on 22 WSL CPUs). Operations values, UNCALIBRATED: re-measure when the gate moves in.
+name: marketmind-test
+services:
+  test:
+    profiles: [test]
+    # the version mia/web/package-lock.json resolves @playwright/test to (playwright 1.56.1); browsers ship in the image.
+    # Source: https://playwright.dev/docs/docker (read 25 Oct 2026): tags v<version>-noble, "always pin your Docker image",
+    # --init, a non-root user (pwuser) for the Chromium sandbox, and --ipc=host for Chromium (see shm_size below).
+    image: mcr.microsoft.com/playwright:v1.56.1-noble
+    user: pwuser
+    init: true
+    working_dir: /work
+    network_mode: none            # tests run on mocked data only; nothing reaches Kite or the internet
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # The Playwright page recommends --ipc=host ("Chromium can run out of memory" otherwise); that shares the host's IPC,
+    # so this uses a private 1g /dev/shm instead. Check Chromium stability on the first run before the gate moves in.
+    shm_size: 1g
+    pids_limit: 4096
+    mem_limit: 6g
+    memswap_limit: 6g
+    cpus: 10
+    environment:
+      CI: "1"
+      TMPDIR: /tmp
+    tmpfs:
+      - /tmp:rw,nosuid,size=2g
+    volumes:
+      - type: bind
+        source: ${MARKETMIND_TEST_SOURCE:?set MARKETMIND_TEST_SOURCE to a git archive of the commit under test}
+        target: /work
