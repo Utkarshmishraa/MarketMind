@@ -77,6 +77,21 @@ HELD_WINDOW = "held_window_passed"
 def actionable_row(item: dict) -> bool:
     """A row the desk can act on: pending, or held and still inside the pending card's window (T-1731)."""
     return item.get("status") in FULL_STATUSES and not item.get(HELD_WINDOW)
+
+
+# T-1731: what the inbox list keeps of an out-of-window held row's stored hold record (the plain reason and its code);
+# the figures, run and version stamps (~0.9 KB a row, 144 rows on Sat 24 Oct) stay on GET /api/orchestrator/inbox/{id}
+HOLD_COMPACT_KEYS = ("gate", "status", "mode", "code", "reason")
+
+
+def compact_hold(item: dict) -> dict:
+    """The list form of payload.backtest_hold (in place), like list_row's compact backtest_gate record."""
+    pay = item.get("payload")
+    if isinstance(pay, dict) and isinstance(pay.get("backtest_hold"), dict):
+        record = pay["backtest_hold"]
+        item["payload"] = {**pay, "backtest_hold": {**{k: record[k] for k in HOLD_COMPACT_KEYS if k in record},
+                                                    "view": "compact"}}
+    return item
 ANNOTATE_CONCURRENCY = 8
 LIGHT_CACHE_SECONDS = 300.0
 # T-1680: an unchanged live idea list (same store version, date and instrument list) is reused at most this long;
@@ -1062,6 +1077,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             for item in items:
                 actionable = actionable_row(item)
                 list_row(item, actionable=actionable, keep_message=actionable or desk_lists_message(item))
+                if item.get(HELD_WINDOW):   # T-1731: the hold's figures stay on the case-file read
+                    compact_hold(item)
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
         for row in due.values():   # T-442: the counts as they will be once the sweep has stored these lapses

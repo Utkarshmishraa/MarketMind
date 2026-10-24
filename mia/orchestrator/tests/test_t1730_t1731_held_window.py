@@ -112,8 +112,13 @@ def test_out_of_window_held_rows_list_in_the_light_shape(tmp_path, cells, monkey
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
         row = next(i for i in client.get("/api/orchestrator/inbox").json()["items"]
                    if i["event_id"] == held["event_id"])
+        detail = case_file(client, held["event_id"])
     assert row["status"] == "HELD_BACKTEST"
     assert row["held_window_passed"].startswith(WINDOW)
+    # the hold keeps its plain reason and code in the list; its figures stay on the case-file read
+    hold = row["payload"]["backtest_hold"]
+    assert hold["view"] == "compact" and hold["code"] == "NEGATIVE_EXPECTANCY_AFTER_COSTS" and hold["reason"]
+    assert "figures" not in hold and detail["payload"]["backtest_hold"]["figures"]["n"] == 406
     # the lapsed row's shape (router._light_annotate): no full gate run, no quote, no sizing, no history
     assert row["risk_gate"]["view"] == "light" and row["risk_gate"]["verdict"] == "N/A"
     assert row["approval"] == {"state": "REFUSED", "never": [row["held_window_passed"]],
