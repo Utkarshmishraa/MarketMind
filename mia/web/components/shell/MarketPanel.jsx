@@ -41,7 +41,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
       <div className={styles.mktStatus} data-testid="market-status">
         {/* fixed slots, so a word that changes length (Kite …, Kite OK; Data 2 s, Data 12 s) never moves its neighbours */}
         <span className={styles.slotMode} data-chip="mode" title={v.status.mode.full}>{v.status.mode.text}</span>
-        <span className={`${styles.slotKite} ui-tone`} data-chip="kite" data-tone={v.status.kite.tone} title={v.status.kite.full}>{v.status.kite.text}</span>
+        <span className={`${styles.slotKite} ui-tone`} data-chip="kite" data-tone={v.status.kite.tone} data-long={v.status.kite.long ? 'true' : undefined} title={v.status.kite.full}>{v.status.kite.text}</span>
         <span className={`${styles.slotData} ui-tone`} data-chip="data" data-tone={v.status.data.tone} title={v.status.data.full}>{v.status.data.text}</span>
         <button type="button" ref={whyButton} className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
           aria-label="What these mean (mode, Kite, data, stream, system)" onClick={() => setOpen((x) => !x)}>?</button>
