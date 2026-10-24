@@ -311,3 +311,53 @@ def test_debrief_budget_is_the_trackers_day_budget():
     # T-887: facts only, no personal limit reaches the AI evidence
     assert not {"one_r", "daily_limit_r", "daily_budget", "remaining", "used_pct"} & set(risk)
     assert "today's basis" in risk["source"] and "profit is not a loss" in risk["used_basis"]
+
+
+# --- 24 Oct perf (Decisions: Explain p95 17 s): one AI generation per idea status, and the two evidence reads side by side
+def test_idea_explain_cache_survives_a_new_event_but_not_a_status_change(monkeypatch):
+    c, calls = client()
+    current = {**IDEA, "events": list(IDEA["events"])}
+    monkeypatch.setattr(Store, "idea", lambda self, idea_id, events="full": dict(current) if idea_id == "i-1" else None)
+    c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
+    current["events"] = current["events"] + [{"type": "PRICE", "at": "2026-10-09T04:05:00+00:00", "price": 104}]
+    assert c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()["cached"] is True
+    assert len(calls) == 1                     # before: the event count was in the key, so every event re-asked the model
+    current["status"] = "TARGET_1_HIT"
+    assert "cached" not in c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert len(calls) == 2
+
+
+def test_idea_explain_reads_personal_trades_and_the_quote_side_by_side(monkeypatch):
+    from orchestrator.ideas import liquidity
+    started: dict[str, asyncio.Event] = {}
+
+    def flag(name):
+        return started.setdefault(name, asyncio.Event())
+
+    async def prefetch(contracts, wait=False):
+        flag("quote").set()
+        await asyncio.wait_for(flag("personal").wait(), 2)   # only finishes when the personal read runs at the same time
+        flag("quote_done").set()
+        return {}
+
+    async def personal_fn(day=None):
+        flag("personal").set()
+        await asyncio.wait_for(flag("quote").wait(), 2)
+        return {"available": True, "closed_count": 0}
+
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", prefetch)
+    option = {**IDEA, "contract": {"tradingsymbol": "NIFTY26OCT24500CE"}}
+    monkeypatch.setattr(Store, "idea", lambda self, idea_id, events="full": dict(option))
+    seen = []
+
+    async def answer_fn(question, evidence, purpose):
+        seen.append(evidence)
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen"}}
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=personal_fn))
+    body = TestClient(app).get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
+    assert body["available"], body
+    # run one after the other, the first read times out waiting for the second and is reported as failed
+    assert seen[0]["personal_trades"] == {"available": True, "closed_count": 0}
+    assert started["quote_done"].is_set() and "quote read failed" not in str(seen[0]["quote_now"].get("reason"))

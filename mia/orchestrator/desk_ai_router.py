@@ -319,7 +319,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             idea = await asyncio.to_thread(store_for(mode).idea, idea_id)
             if idea is None:
                 raise HTTPException(404, "Idea not found")
-            key = ("idea", mode, idea_id, idea.get("status"), len(idea.get("events") or []))
+            key = ("idea", mode, idea_id, idea.get("status"))   # 24 Oct perf: a new event is not a new explanation
         else:
             decision = await asyncio.to_thread(repo.decision, decision_id)
             if decision is None:
@@ -336,8 +336,8 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                     from orchestrator.explain import idea_evidence
                     ev = idea_evidence(idea, {"mode": mode.upper(),
                                               "note": "no computed review requested for this short explanation"})
-                    ev["personal_trades"] = await personal_safe()   # rehearsal 9 Oct: the user's own trades too
-                    ev["quote_now"] = await quote_now(idea)          # T-1292: the option's price state right now
+                    # rehearsal 9 Oct: the user's own trades too; T-1292: the option's price state now (read side by side)
+                    ev["personal_trades"], ev["quote_now"] = await asyncio.gather(personal_safe(), quote_now(idea))
                     out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
                     if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
                         body = unavailable("the AI answer named the opposite market view of this card, so it is not shown")
