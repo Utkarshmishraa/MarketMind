@@ -95,6 +95,10 @@ class KiteClient:
         self.queue_granted: dict[str, int] = {}     # T-1520: Kite calls granted per endpoint class since start
         self._quote_lock = asyncio.Lock()
         self._quote_cache: dict[str, tuple[float, dict]] = {}
+        # T-1716: the quote batch in flight or queued per instrument, and the batch still collecting names behind it
+        self._quote_batch_of: dict[str, asyncio.Future] = {}
+        self._quote_next: tuple[asyncio.Future, list[str]] | None = None
+        self.quote_batches = {"reads": 0, "batches": 0, "kite_calls": 0, "joined": 0}   # /health: how quotes were met
         self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
         self._master = None                 # DF-1 versioned instrument master (created on first complete list)
         self.master_error: str | None = None
@@ -164,30 +168,82 @@ class KiteClient:
         return body.get("data")
 
     async def quote(self, instruments: list[str]) -> dict[str, dict]:
-        # Dashboard and Insight can request overlapping symbol sets in the same poll window. Hold only the quote
-        # family lock while resolving misses: identical requests coalesce, and partial overlaps fetch only uncached
-        # symbols. The cache is intentionally short and successful values only; a failure is retried by the next poll.
-        async with self._quote_lock:
-            now = time.monotonic()
-            requested = list(dict.fromkeys(instruments))
-            cached: dict[str, dict] = {}
-            for symbol in requested:
-                entry = self._quote_cache.get(symbol)
-                if entry is not None and now - entry[0] < QUOTE_CACHE_TTL:
-                    cached[symbol] = entry[1]
-            missing = [symbol for symbol in requested if symbol not in cached]
-            fetched: dict[str, dict] = {}
-            for start in range(0, len(missing), QUOTE_BATCH):
-                batch = missing[start:start + QUOTE_BATCH]
-                fetched.update(await self._get("/quote", params=[("i", i) for i in batch]) or {})
-            stored_at = time.monotonic()
-            for symbol, value in fetched.items():
-                self._quote_cache[symbol] = (stored_at, value)
-            # Bound memory if callers ask for a changing universe of symbols.
-            if len(self._quote_cache) > 2_000:
-                self._quote_cache = {symbol: entry for symbol, entry in self._quote_cache.items()
-                                     if stored_at - entry[0] < QUOTE_CACHE_TTL}
-            return {**cached, **fetched}
+        """Kite /quote bodies for ``instruments``: fresh cached bodies (QUOTE_CACHE_TTL, successful values only) at once,
+        the rest from ONE shared batch. T-1716 (live 22-23 Oct: market-data /quotes p50 2.5-3.7 s in session): every
+        quote reader (the index list, both option chains, option quotes, /quotes) used to wait for the lock and then make
+        its own Kite call, so N concurrent readers paid N limiter slots one after another. Now a name already being
+        fetched joins that call, and every name asked while a call runs is collected into the NEXT batch: one /quote
+        call (QUOTE_BATCH names each) for all of them once the running one ends. Fewer Kite calls, never more; a caller
+        that goes away does not cancel a batch others wait for; a failed batch raises its error to each of its readers
+        and is not stored (the next read asks again)."""
+        loop = asyncio.get_running_loop()
+        requested = list(dict.fromkeys(instruments))
+        now = time.monotonic()
+        out: dict[str, dict] = {}
+        for symbol in requested:
+            entry = self._quote_cache.get(symbol)
+            if entry is not None and now - entry[0] < QUOTE_CACHE_TTL:
+                out[symbol] = entry[1]
+        missing = [symbol for symbol in requested if symbol not in out]
+        self.quote_batches["reads"] += 1
+        if not missing:
+            return out
+        batches: dict[int, asyncio.Future] = {}
+        for symbol in missing:
+            batch = self._quote_batch_of.get(symbol)
+            if batch is None or batch.done() or batch.get_loop() is not loop:
+                batch = self._queued_quote_batch(loop, symbol)
+            else:
+                self.quote_batches["joined"] += 1
+            batches[id(batch)] = batch
+        for batch in batches.values():
+            fetched = await asyncio.shield(batch)
+            out.update({symbol: fetched[symbol] for symbol in missing if symbol in fetched})
+        return out
+
+    def _queued_quote_batch(self, loop, symbol: str) -> asyncio.Future:
+        """The batch still collecting names (created, with its runner, when none is); ``symbol`` joins it."""
+        queued = self._quote_next
+        if queued is None or queued[0].done() or queued[0].get_loop() is not loop:
+            future = loop.create_future()
+            future.add_done_callback(lambda f: f.cancelled() or f.exception())   # never an unretrieved exception
+            queued = self._quote_next = (future, [])
+            asyncio.ensure_future(self._run_quote_batch(future, queued[1]))
+        queued[1].append(symbol)
+        self._quote_batch_of[symbol] = queued[0]
+        return queued[0]
+
+    async def _run_quote_batch(self, future: asyncio.Future, names: list[str]) -> None:
+        """One batch: waits for the batch before it, closes the name list (later names start the next batch), then one
+        Kite /quote call per QUOTE_BATCH names; the bodies are cached and handed to every reader of the batch."""
+        try:
+            async with self._quote_lock:
+                if self._quote_next is not None and self._quote_next[0] is future:
+                    self._quote_next = None           # names asked from here on go to the next batch
+                self.quote_batches["batches"] += 1
+                fetched: dict[str, dict] = {}
+                for start in range(0, len(names), QUOTE_BATCH):
+                    self.quote_batches["kite_calls"] += 1
+                    batch = names[start:start + QUOTE_BATCH]
+                    fetched.update(await self._get("/quote", params=[("i", i) for i in batch]) or {})
+                stored_at = time.monotonic()
+                for symbol, value in fetched.items():
+                    self._quote_cache[symbol] = (stored_at, value)
+                # Bound memory if callers ask for a changing universe of symbols.
+                if len(self._quote_cache) > 2_000:
+                    self._quote_cache = {symbol: entry for symbol, entry in self._quote_cache.items()
+                                         if stored_at - entry[0] < QUOTE_CACHE_TTL}
+        except BaseException as exc:   # noqa: BLE001 - handed to every reader of this batch, never stored
+            if not future.done():
+                future.set_exception(exc if isinstance(exc, Exception) else KiteError("Kite quote batch cancelled"))
+            if not isinstance(exc, Exception):
+                raise
+        else:
+            future.set_result(fetched)
+        finally:
+            for symbol in names:
+                if self._quote_batch_of.get(symbol) is future:
+                    del self._quote_batch_of[symbol]
 
     async def instruments(self, exchange: str = "NFO") -> list[dict]:
         """Kite instrument master (lots, strikes, expiries) — the source of truth for contract facts (R-068).
