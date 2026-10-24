@@ -5,7 +5,7 @@ import { marketInsightContextDto } from './context-dto.js';
 
 // T-1208: the Insight context reads each file once through the one web config reader; the schedule and holiday
 // calendar are the shell loader's derivation (dashboardConfig) of that same read, not a second parser.
-const KEYS = ['marketContext', 'risk', 'calendar', 'schedule'];
+const KEYS = ['marketContext', 'risk', 'calendar', 'schedule', 'sessionDays'];
 const REQUIRED = ['marketContext', 'risk', 'calendar'];
 
 export function createMarketInsightContextService({ directory = configDir, read, env } = {}) {
