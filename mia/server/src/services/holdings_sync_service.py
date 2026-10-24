@@ -42,7 +42,7 @@ def push_period(now: datetime | None = None) -> float:
     """Seconds between /ws/portfolio pushes: PUSH_QUIET_SECONDS once the session's bars are final
     (market_schedule.bars_final_at, the one quiet-market rule), else PUSH_SESSION_SECONDS (also on a day the calendar
     cannot verify: fail closed = keep the session cadence, never claim the market is shut)."""
-    return PUSH_QUIET_SECONDS if kite_auth_service.settled_since(now or _now()) is not None else PUSH_SESSION_SECONDS
+    return PUSH_QUIET_SECONDS if market_state_service.settled_at(now or _now()) is not None else PUSH_SESSION_SECONDS
 
 
 def _try_kite_api_direct() -> tuple[list | None, str]:
@@ -181,7 +181,7 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
     """
     wall = now or _now()
     fingerprint = kite_auth_service.current_fingerprint()
-    final = kite_auth_service.settled_since(wall)
+    final = market_state_service.settled_at(wall)
     cached = _SYNC_CACHE["result"]
     if cached and _SYNC_CACHE.get("fingerprint", fingerprint) == fingerprint:
         if (time.time() - _SYNC_CACHE["at"]) < _SYNC_TTL_SECONDS:

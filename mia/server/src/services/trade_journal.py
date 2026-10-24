@@ -11,7 +11,7 @@ from decimal import Decimal
 import httpx
 from src.services.wealth_db import connect_db, db_path
 import os
-from src.services import kite_auth_service
+from src.services import kite_auth_service, market_state_service
 
 try:  # T-374: shared per-key Kite budget ("other" family: 10 req/s documented); absent = no extra spacing
     import kite_limiter as _kite_limiter
@@ -304,7 +304,7 @@ def plan(now, final_done):
     state = sched.day_state(day)
     if state not in ('OPEN', 'WEEKEND', 'HOLIDAY'):
         return True, UNVERIFIED_CAPTURE_SECONDS
-    final = kite_auth_service.settled_since(now)
+    final = market_state_service.settled_at(now)
     if final is None:
         era = sched.era_for(day)
         starts = sched.at(day, mod.session_span(era.segments)[0]) if state == 'OPEN' and era else None
@@ -326,7 +326,7 @@ def _final_snapshot(taken_at, now):
     positions changed since (mark_changed: the evidence beats the calendar, the next read goes to Kite)."""
     if time.monotonic() < _changed_until:
         return False
-    final = kite_auth_service.settled_since(now)
+    final = market_state_service.settled_at(now)
     return final is not None and taken_at is not None and taken_at >= final
 
 
@@ -340,7 +340,7 @@ def run_once(final_done):
         result = capture()
         if wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
-                final_done = kite_auth_service.settled_since(now)
+                final_done = market_state_service.settled_at(now)
                 wait = plan(now, final_done)[1]
             else:
                 wait = UNVERIFIED_CAPTURE_SECONDS
