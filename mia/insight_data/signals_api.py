@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime
 
 from fastapi import FastAPI, Query
 
@@ -268,16 +269,38 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
     cfg = cfg or sg.load_config()
 
     cache: dict = {}
+    inflight: dict = {}
 
     async def model_for(symbol: str, show: int) -> dict:
-        """compute() behind a 3-second cache: the UI polls every 2.5 s from every open tab."""
+        """compute() behind a cache, one computation per key at a time.
+
+        T-1660 (owner 24 Oct: Options settled at 6.5 s; atm-signals 1.5 s, smart-money 1.2 s, decision 1.0 s live, off-market):
+        the old 3-second cache missed on every page open, and the page's parallel reads each computed the same symbol again
+        (atm-signals computes all four, smart-money and decision NIFTY once more), all on threads behind one GIL. Now:
+        - market open: the 3-second cache as before (the UI polls every 2.5 s; a live chain changes every read);
+        - market closed: the model is a pure function of the recorded snapshots, so it is kept until a snapshot is
+          recorded or pruned for the symbol (store.chain_version), the IST date changes (the "today" wording) or the
+          market opens;
+        - concurrent callers of one key share one computation instead of each starting their own."""
         key = (symbol.strip().upper(), show)
+        session_open = bool(market_session()["is_market_open"])
+        stamp = None
+        if not session_open:
+            stamp = (datetime.now(sg.IST).date().isoformat(), await asyncio.to_thread(store.chain_version, key[0]))
         hit = cache.get(key)
-        if hit and time.monotonic() - hit[0] < 3.0:
-            return hit[1]
-        value = await _model(symbol, show)
-        cache[key] = (time.monotonic(), value)
-        return value
+        if hit and hit[1] == stamp and (stamp is not None or time.monotonic() - hit[0] < 3.0):
+            return hit[2]
+        task = inflight.get((key, stamp))
+        if task is None:
+            task = asyncio.ensure_future(_model(symbol, show))
+            inflight[(key, stamp)] = task
+
+            def _done(t, k=key, st=stamp):
+                inflight.pop((k, st), None)
+                if not t.cancelled() and t.exception() is None:
+                    cache[k] = (time.monotonic(), st, t.result())
+            task.add_done_callback(_done)
+        return await asyncio.shield(task)
 
     async def _model(symbol: str, show: int) -> dict:
         cfg_now = cfg

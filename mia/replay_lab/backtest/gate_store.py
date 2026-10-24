@@ -23,6 +23,8 @@ from typing import Any, Iterator
 
 import yaml
 
+from config_cache import parse_yaml
+
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 # T-1358 (found 22 Oct: daytime deploys of live plumbing left 119 of 222 entry checks without a backtest figure, so
 # enforce_negative held nothing): the implementation fingerprint is EXACTLY the code the backtest build and the
@@ -189,9 +191,24 @@ def implementation_version(source_root: Path | None = None) -> str:
     return digest.hexdigest()
 
 
+_VERSIONED_SOURCE: dict[bytes, bytes] = {}   # T-1660: sha256 of gate_store.py's bytes -> its versioned source
+
+
 def _versioned_source(raw: bytes) -> bytes:
     """The source of the VERSIONED_HERE top-level definitions of gate_store.py, in VERSIONED_HERE order (comments
-    outside them, the store class and the example-trade picker are left out). A definition that disappears is an error."""
+    outside them, the store class and the example-trade picker are left out). A definition that disappears is an error.
+    T-1660: the AST walk (~60-80 ms, on every settings-overview and batch-health read) runs once per distinct byte content;
+    the bytes are still read and hashed on every call."""
+    key = sha256(raw).digest()
+    hit = _VERSIONED_SOURCE.get(key)
+    if hit is None:
+        hit = _versioned_source_uncached(raw)
+        _VERSIONED_SOURCE.clear()          # one content is current; an edited file replaces it
+        _VERSIONED_SOURCE[key] = hit
+    return hit
+
+
+def _versioned_source_uncached(raw: bytes) -> bytes:
     import ast
     text = raw.decode("utf-8").replace("\r\n", "\n")   # a Windows checkout and the image hash the same
     found: dict[str, str] = {}
@@ -220,8 +237,9 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
             raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)   # T-1353 / T-1354: routing only
         digest.update(raw)
     risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
-    risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
-    backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
+    # T-1660: parsed once per file content (config_cache), the bytes still read on every call
+    risk = (parse_yaml(risk_path.read_bytes(), str(risk_path)) or {}) if risk_path.is_file() else {}
+    backtest = (parse_yaml(backtest_path.read_bytes(), str(backtest_path)) or {}) if backtest_path.is_file() else {}
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
               "backtest.gate_cache": backtest.get("gate_cache")}
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
