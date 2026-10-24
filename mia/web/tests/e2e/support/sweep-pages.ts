@@ -5,7 +5,7 @@
 import type {Page} from './test';
 import {SHELL_NOW, mockShell} from './shell-fixtures';
 import {BOARD_AI_ON} from './ops-board-fixture';
-import {AT as DASH_AT, MONITOR, mockBackends as mockDashboard} from './dashboard-fixtures';
+import {AT as DASH_AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends as mockDashboard} from './dashboard-fixtures';
 import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
 import {REGISTER} from './strategy-register-fixture';
@@ -16,6 +16,11 @@ const json = (body: unknown) => ({status: 200, contentType: 'application/json', 
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
 
 // ---- page mocks (SIMULATED; shapes as the page specs that own them) ----
+// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on the Dashboard): the regime code the server sends, in the brief and the plan card
+const TREND_DOWN = {value: 'TREND_DOWN', source: 'Orchestrator regime snapshot', as_of: BRIEF_AT, stale: false};
+const DASH_PLAN = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, bias: TREND_DOWN},
+  session_plan: {source: 'Orchestrator inbox (INDEX_PLAN by event id)', as_of: BRIEF_AT, bias: TREND_DOWN, today: null, status: 'UNAVAILABLE',
+    reason: 'no NIFTY plan recorded today yet (it is set at 09:30 IST from the opening 15 minutes)', history: []}};
 const NEWS = {items: [
   {id: 'rates', title: 'Rates and currency update (fixture)', url: 'https://publisher.test/rates', source: 'Google News RSS | The Economic Times', publishedAt: iso(20 * 60_000),
     region: 'IN', tickers: ['RELIANCE'], verification: {sourceCount: 3}, indiaImpact: [{channel: 'Rates / currency / capital flows', interpretation: 'Global rates may affect the rupee.'}]},
@@ -68,7 +73,7 @@ export async function mockOptions(page: Page) {
 }
 
 export const PAGES: {name: string; path: string; when: Date | string | number; mock: (page: Page) => Promise<void>}[] = [
-  {name: 'Dashboard', path: '/dashboard', when: DASH_AT, mock: async page => { await mockDashboard(page, MONITOR); await page.route('**/api/news*', r => r.fulfill(json(NEWS))); }},
+  {name: 'Dashboard', path: '/dashboard', when: DASH_AT, mock: async page => { await mockDashboard(page, MONITOR, DASH_PLAN as typeof PREMARKET_PLAN); await page.route('**/api/news*', r => r.fulfill(json(NEWS))); }},
   {name: 'Trades › Today', path: '/personal-trades', when: SHELL_NOW, mock: page => mockTrades(page)},
   {name: 'Trades › History', path: '/personal-trades?tab=history', when: SHELL_NOW, mock: page => mockTrades(page)},
   {name: 'Holdings', path: '/portfolio', when: SHELL_NOW, mock: page => mockTrades(page)},

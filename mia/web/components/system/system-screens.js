@@ -9,6 +9,7 @@ import {mapSystemCard, fmtIst} from '@/components/ai/model';
 import {KITE_DOC, sessionValidUntil} from '@/components/settings/model';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import {jobRow} from './model';
+import {plainText} from '@/lib/plain-words';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
@@ -174,7 +175,8 @@ export function serviceCards(board) {
     const p95 = v.stats.find(s => s.key === 'p95')?.value;
     return {
       id: `svc-${v.id}`, title: v.title, health: v.health, word, degrading: v.degrading, reasons: v.reasons, message: v.message,
-      line: [p95 ? `p95 ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || v.service,
+      // T-1473 (live 24 Oct: 'SIGNAL_ENGINE', 'BATCH_SCHEDULER' on the cards): a card with no latency names its service in words
+      line: [p95 ? `p95 ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
       stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: v.footer, freshness: v.freshness, service: v.service,
     };
   });

@@ -9,7 +9,10 @@ import {PAGES} from './support/sweep-pages';
 // UNVALIDATED, no "name match", "not measured" or "unversioned". The words come from lib/ui-core/plain-words.js; the raw
 // code may stay in a title tooltip. Tickers, CE/PE, GTT, LTP, P&L, IST, SHADOW, OI, VIX and F&O have no underscore, so
 // they pass. Fails on the old build (System › Jobs read NO_RECORDED_REPORTS, News "RELIANCE · name match", Options
-// "score neutral · not measured", the shell "Version unversioned", ...).
+// "score neutral · not measured", the shell "Version unversioned", ...). Live 24 Oct (387f5b60) the Dashboard read
+// "Bias TREND_DOWN" and the System service cards "SIGNAL_ENGINE" / "BATCH_SCHEDULER": the sweep's mocks now carry those
+// server values (support/sweep-pages.ts DASH_PLAN; ops-board-fixture cards without latency, as live), so any
+// UPPER_SNAKE token on those pages fails here.
 const FORBIDDEN = P.FORBIDDEN_SOURCE as string;
 
 type Finding = {token: string; where: string; text: string};
@@ -87,4 +90,6 @@ test('T-1473 the shared map: a code reads in words and keeps the raw code for th
   expect(P.plainText('Pinned NIFTY')).toBe('Pinned NIFTY');
   expect(P.internalTokens('NIFTY 25200 CE · GTT · LTP · P&L · IST · SHADOW · OI · VIX · F&O')).toEqual([]);
   expect(P.internalTokens('WORKER_RUNNING · time_facts · UNCALIBRATED')).toEqual(['WORKER_RUNNING', 'time_facts', 'UNCALIBRATED']);
+  // live 24 Oct: the regime code and the service names the System cards fell back to
+  expect(['TREND_DOWN', 'SIGNAL_ENGINE', 'BATCH_SCHEDULER'].map(P.plainText)).toEqual(['trend down', 'live signal recorder', 'nightly job scheduler']);
 });
