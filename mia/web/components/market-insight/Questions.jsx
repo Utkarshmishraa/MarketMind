@@ -408,7 +408,7 @@ export function QuoteRows({ chain, picked }) {
 /** Model IV per strike (CE and PE dots) over ATM ±10 with the ATM strike marked; MODEL, not NSE's chain IV. T-1534: the
  * y-axis is the window's smile (outliers sit on the edge as a caret), three round y ticks, three strike labels. */
 export function IvSmile({ chain, frozen, contract }) {
-  if (frozen) return <p className={s.act} data-viz="iv-smile">UNAVAILABLE after the index freeze (spot frozen)</p>;
+  if (frozen) return <p className={s.act} data-viz="iv-smile">The volatility chart is unavailable while index prices are frozen.</p>;
   const m = ivSmileModel(chain);
   if (m.empty) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
   const pct = v => `${fixed(v, 1)}%`;
