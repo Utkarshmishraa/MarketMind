@@ -170,3 +170,14 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });
+
+test('Options explains frozen index values in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json({...F.OPEN, index_frozen: true})));
+  await openOptions(page);
+  const banner = page.locator('[data-kind="stale"]').filter({hasText: 'futures are not available as a live proxy'});
+  await expect(banner).toContainText('Spot-based values are not available during this window.');
+  await expect(banner).toContainText('NIFTY futures are not available as a live proxy in the Insight feed.');
+  await expect(banner).not.toContainText('UNAVAILABLE');
+});
