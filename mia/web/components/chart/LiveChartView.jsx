@@ -14,7 +14,7 @@ import {
 } from './model';
 import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
-import { trackerPriceWord } from '../personal/live-prices';
+import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
@@ -278,7 +278,14 @@ function SessionCard({ facts, indexSeries }) {
   );
 }
 
-function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
+// T-1327 / batch 2 review #2: the price word and age of your leg, the same words as Trades (live-prices.js
+// positionPriceStatus: 'live' only while fresh at the app's one clock, else 'last trade' with its age); the label is the title
+function PositionPriceWord({ trade, nowMs }) {
+  const status = positionPriceStatus(trade, null, Number.isFinite(nowMs) ? nowMs : Date.now());
+  return <small title={status.title}>{status.text}</small>;
+}
+
+function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowMs }) {
   const t = view.trade;
   return (
     <section className={styles.card} aria-labelledby="live-chart-on">
@@ -292,7 +299,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
             <div><dt>First entry (anchor)</dt><dd>{fmtPrice(t.anchor_entry)}</dd></div>
             {t.status === 'CLOSED' && <div><dt>Exit average</dt><dd>{fmtPrice(t.exit_price)}</dd></div>}
             {/* T-1327: the one price block of this leg (the Desk shows the same): its price, source label and age */}
-            {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <small title={t.price.label || undefined}>{trackerPriceWord(t) || 'price state not reported'}{Number.isFinite(Number(t.price.age_seconds)) ? ` · ${Math.round(Number(t.price.age_seconds))} s old` : ''}</small></dd></div> : null}
+            {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <PositionPriceWord trade={t} nowMs={nowMs} /></dd></div> : null}
             <div><dt>{t.level_sources ? 'MIA stop at entry' : 'Stop at entry'}</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? t.level_sources?.mia?.initial_stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
             <div><dt>{t.level_sources ? 'MIA stop now' : 'Stop now'}</dt><dd>{fmtPrice(t.level_sources ? t.level_sources.mia?.stop : t.levels?.current_stop)}</dd></div>
             {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[
@@ -433,7 +440,7 @@ export function LiveChartView(p) {
           <SessionCard facts={sessionFacts(d.closed, d.indexSeries, p.timeframe)} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
-            lastPrice={d.lastPrice} />
+            lastPrice={d.lastPrice} nowMs={p.nowMs} />
         </aside>
       </div>
     </div>

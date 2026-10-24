@@ -116,3 +116,36 @@ describe('T-1720 the position price word is the Tracker word', () => {
     expect(livePriceLine(live, now).text).not.toMatch(/live · Kite stream/);
   });
 });
+
+// Batch 2 review #2: old trackerPriceWord trusted the Tracker's 'live' word alone. When the 1 s /prices poll stops
+// answering, mergeLivePrices keeps the last answer (price_state 'live') and the row said "live" forever while price_at
+// aged (the age only in the tooltip). Now 'live' stands only while that answer is fresh (LIVE_WORD_MAX_S); after that the
+// row reads 'last trade' with its age. A frozen feed and a moving fixed clock; SIMULATED rows.
+describe('a frozen price feed never reads live', () => {
+  const t0 = Date.parse('2026-10-23T05:00:00Z');   // 10:30 IST
+  const body = {items: [{id: 'p1', status: 'OPEN', quantity: 75, ltp: 160}], quote: {state: 'LIVE'}};
+  const frozen = {receivedAt: t0, quote: {state: 'LIVE', stream: {connected: true}},
+    items: [{id: 'p1', ltp: 161, source: 'KITE_WS_TICK', price_state: 'live', price_at: new Date(t0 - 1000).toISOString(), stale: false}]};
+  it('live while the answer is fresh, last trade with its age once the feed stops answering', async () => {
+    const {positionPriceStatus, trackerPriceWord, LIVE_WORD_MAX_S} = await import('../components/personal/live-prices.js');
+    const row = mergeLivePrices(body, frozen).items[0];
+    expect(row.price_answered_at).toBe(t0);
+    expect(positionPriceStatus(row, frozen.quote, t0).text).toBe('live');
+    expect(positionPriceStatus(row, frozen.quote, t0 + LIVE_WORD_MAX_S * 1000).text).toBe('live');
+    expect(trackerPriceWord(row, t0 + (LIVE_WORD_MAX_S + 1) * 1000)).toBe('last trade');
+    expect(positionPriceStatus(row, frozen.quote, t0 + 119_000)).toMatchObject({text: 'last trade · 2 min old', delayed: false});
+  });
+  it('a live price whose exchange time is old still reads live while the 1 s feed keeps answering', async () => {
+    const {positionPriceStatus} = await import('../components/personal/live-prices.js');
+    const later = t0 + 30_000;   // the poll answered at `later`; the contract's own tick is 31 s old
+    const row = mergeLivePrices(body, {...frozen, receivedAt: later}).items[0];
+    expect(positionPriceStatus(row, frozen.quote, later + 1000).text).toBe('live');
+  });
+  it('without a feed answer time the price time decides (positions read, chart, quick view)', async () => {
+    const {trackerPriceWord} = await import('../components/personal/live-prices.js');
+    const leg = {price: {state: 'live', price_at: new Date(t0 - 2000).toISOString()}};
+    expect(trackerPriceWord(leg, t0)).toBe('live');
+    expect(trackerPriceWord(leg, t0 + 60_000)).toBe('last trade');
+    expect(trackerPriceWord({price: {state: 'live'}}, t0)).toBe('last trade');   // no time at all: not vouched for
+  });
+});

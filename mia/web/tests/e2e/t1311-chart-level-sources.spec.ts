@@ -16,7 +16,7 @@ test('T-1311 Charts: MIA levels and your GTT levels carry their owner; the posit
     level_sources: {rule: 'MIA stop and targets: MIA_RULE; your GTT and own stop: yours',
       mia: {source: 'MIA_RULE', status: 'AVAILABLE', stop: 112, initial_stop: 108, trailed: true, targets: [131.6, 140]},
       yours: {source: 'BROKER_GTT', gtt_status: 'AVAILABLE', gtt_stop: 104.5, gtt_target: 150, own_stop: 110, own_stop_source: 'USER_PLAN'}},
-    price: {ltp: 121.4, source: 'KITE_WS_TICK_LAST', state: 'last trade', age_seconds: 40, delayed: false, label: 'last trade 11:20:05 · Kite stream (no trade since)'}};
+    price: {ltp: 121.4, price_at: new Date(Date.parse(AT) - 40_000).toISOString(), source: 'KITE_WS_TICK_LAST', state: 'last trade', age_seconds: 40, delayed: false, label: 'last trade 11:20:05 · Kite stream (no trade since)'}};
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: [open, ...POSITIONS.slice(1)]})));
   await page.goto('/chart');
   await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});

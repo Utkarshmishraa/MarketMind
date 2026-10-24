@@ -8,7 +8,7 @@
 import {ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {contractLabel, fmtPrice, HISTORY_EXCHANGES, tradeLines} from './model';
-import {trackerPriceWord} from '../personal/live-prices';
+import {positionPriceStatus} from '../personal/live-prices';
 
 import {num, str, toMs} from './quick-contract';
 const TERMINAL = new Set(['CANCELLED', 'WITHDRAWN', 'EXPIRED', 'CLOSED', 'LAPSED', 'INVALIDATED', 'REJECTED', 'DONE', 'STOPPED']);
@@ -59,10 +59,14 @@ export function findIdea(ideas, c, position, monitorRow) {
  * Desk and Trades show), a Kite stream tick for this contract, the opener's own snapshot (the option chain), the close
  * of the last 5-minute candle. {value, source, at (ms) | null}.
  */
-export function quickLtp({position, tick, facts, lastCandle, historySource, closed = false}) {
+export function quickLtp({position, tick, facts, lastCandle, historySource, closed = false, nowMs}) {
   const block = position?.status === 'OPEN' && position?.price && num(position.price.ltp) !== null ? position.price : null;
-  // T-1720: the Tracker's one state word (as on Trades and the Desk); its full label is the title
-  if (block) return {value: num(block.ltp), source: `Your trade · ${trackerPriceWord(position) || 'Trade Tracker price'}`, title: block.label || undefined, at: toMs(block.price_at)};
+  // T-1720: the Tracker's one state word and its age, the same words as on Trades (live-prices.js positionPriceStatus:
+  // 'live' only while fresh, batch 2 review #2); the Tracker's full label is the title
+  if (block) {
+    const status = positionPriceStatus(position, null, nowMs ?? Date.now());
+    return {value: num(block.ltp), source: `Your trade · ${status.text}`, title: status.title, at: toMs(block.price_at)};
+  }
   // T-1510 (live: "9.30 live · Kite stream · Closed · 17:07"): a stream price after the close is the last price, never "live"
   if (tick && num(tick.ltp) !== null) return {value: num(tick.ltp), source: closed ? 'last price · Kite stream' : 'live · Kite stream', at: Number.isFinite(tick.at) ? tick.at * 1000 : null};
   if (facts && facts.ltp !== null && facts.ltp !== undefined) return {value: facts.ltp, source: facts.ltpSource || 'snapshot', at: facts.ltpAt ?? null};
@@ -133,7 +137,7 @@ export function quickLinks({position, idea}) {
 export function quickViewModel({contract, position = null, idea = null, queue = null, tick = null, candles = [], historySource = '', nowMs, staleSeconds = null, closed = false}) {
   const c = contract;
   const title = position ? contractLabel(position) : c.label;
-  const ltp = quickLtp({position, tick, facts: c.facts, lastCandle: Array.isArray(candles) ? candles.at(-1) : null, historySource, closed});
+  const ltp = quickLtp({position, tick, facts: c.facts, lastCandle: Array.isArray(candles) ? candles.at(-1) : null, historySource, closed, nowMs});
   return {
     title, symbol: c.symbol, exchange: c.exchange,
     ltp: {...ltp, text: ltp.value === null ? '—' : fmtPrice(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})},
