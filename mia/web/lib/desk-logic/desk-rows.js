@@ -275,21 +275,12 @@
     const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
     return {stop, targets, yours: gtt, yoursText, unavailable: !mia};
   }
-  // T-1327 follow-up: the price word of a position from its source. KITE_WS_TICK = live; KITE_WS_TICK_LAST = the stream's
-  // last trade (no trade since; the Tracker's own label); KITE_REST_POSITIONS = the positions snapshot (delayed). Before,
-  // everything not live said "delayed (Kite snapshot)", so the stream's last trade read as a snapshot.
-  const LAST_TRADE_WORDS = 'last trade · Kite stream (no trade since)';
+  // T-1720 (T-1523): the price word of a position is the Tracker's one price-state word (live_ticks.position_price
+  // `state`; the 1 s feed's price_state, which wins as the newer answer): live / last trade / delayed / market closed.
+  // Trades and the quick view show the same word; nothing is worded here from the source.
   function positionPriceWord(r) {
     const block = r && r.price && typeof r.price === 'object' ? r.price : {};
-    const source = r?.price_source || block.source || null;
-    // after the close the Tracker's own label is the last price and its time ("last price 15:29 (market closed)"):
-    // never "live" (live 23 Oct 17:07: the quick view said "9.30 live · Kite stream · Closed")
-    const label = r?.price_label || block.label || '';
-    if (/\(market closed\)$/.test(label)) return label;
-    if (source === 'KITE_WS_TICK') return 'live';
-    if (source === 'KITE_WS_TICK_LAST') return r.price_label || (block.source === source && block.label) || LAST_TRADE_WORDS;
-    if (source === 'KITE_REST_POSITIONS') return 'delayed (Kite snapshot)';
-    return r?.price_delayed ? 'delayed' : r?.price_live ? 'live' : '';
+    return String(r?.price_state || block.state || '');
   }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
   const staleWord = F.staleAge;
@@ -301,7 +292,7 @@
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
     const priceWord = positionPriceWord(r);
-    const priceTail = `${closed && !/\(market closed\)$/.test(priceWord) ? ' · market closed' : closed ? '' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
+    const priceTail = closed ? ' · market closed' : `${stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',

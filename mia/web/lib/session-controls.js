@@ -73,7 +73,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'engine', name: 'Signal engine',
     state: !mode ? 'unknown' : String(mode).startsWith('submit') ? 'on' : 'off',
     value: `${mode ? `mode ${mode}` : 'mode not reported'}${health ? ` · engine ${String(health).toLowerCase()}` : ''}`,
-    affects: 'Orchestrator approval inbox: observe records signals only; submit turns each into an approvable UNPROVEN idea.',
+    affects: 'Orchestrator approval inbox: observe records signals only; submit turns each into an approvable idea that is not proven yet.',
     change: how(s['engine.mode'], 'Signal Engine Mode icon or `marketmind engine mode observe|submit` (Tools).'),
     detail: s['engine.mode']?.meaning || '',
   });

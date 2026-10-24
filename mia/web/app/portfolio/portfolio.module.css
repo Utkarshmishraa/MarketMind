@@ -106,7 +106,6 @@
 
 /* T-1402 (T-1394 spec 6.3): Trades › Holdings on the one-layout template; the zones size from the layout tokens. */
 .holdingsPage { height: 100%; min-height: 0; }
-.holdingsPage > :global(.ui-page) { overflow-x: clip; }   /* T-1481: the closed drawer waits off screen to the right (translateX); clipped here, the page never pans sideways */
 .imported { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .imported .toolbar { margin: 0; gap: 6px; }
 .kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

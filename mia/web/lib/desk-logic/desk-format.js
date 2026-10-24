@@ -6,37 +6,21 @@
 (function () {
   // T-1524: the ONE age rule of web and Desk (lib/ui-core/age.js): whole minutes, floored, never rounded up
   const {coarseDuration} = require('../ui-core/age.js');   // T-1524
+  // T-1724: num, dateOf, price, hhmm and the test-mode gate live in fmt-core.js (the alert rules and the test-mode hook load
+  // only that file); read here, never copied, and re-exported below.
+  const {num, dateOf, price, hhmm, TEST_TITLE, TEST_LABEL, testGate} = require('./fmt-core.js');
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
-  const NF_PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
   const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
-  const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
   // T-960 (gate fix, 17 Oct): the day has no leading zero ("8 Oct"), the same as the client's one IST format
   // (lib/ist-format.js istDate: "5 Oct"), so the Desk and the app print one date and ageLabel matches the client after 24 h.
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
-  const num = v => typeof v === 'number' && Number.isFinite(v);
-  const dateOf = value => {
-    if (value === null || value === undefined || value === '') return null;
-    const date = value instanceof Date ? value : new Date(value);
-    return Number.isFinite(date.getTime()) ? date : null;
-  };
   const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
-  const price = v => num(v) ? NF_PRICE.format(v) : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
-  // T-1607: HH:MM of an instant is kept like its day (dayOfMs below): the same answer, one Intl format per instant
-  const HHMM_MEMO = new Map();
-  const hhmm = iso => {
-    const date = dateOf(iso);
-    if (!date) return '—';
-    const ms = date.getTime();
-    let v = HHMM_MEMO.get(ms);
-    if (v === undefined) { if (HHMM_MEMO.size > 4000) HHMM_MEMO.clear(); v = DT_HHMM.format(date); HHMM_MEMO.set(ms, v); }
-    return v;
-  };
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
@@ -223,20 +207,7 @@
     return mins > 0 ? `lapses ${hhmm(iso)} · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left` : `lapses ${hhmm(iso)} · due now`;
   };
 
-  // 8 Oct (live-demo rule): ONE answer to "may this screen show TEST / replay data now?", from GET /api/orchestrator/test-mode
-  // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
-  // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
-  const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';
-  // T-1607: THE test-mode gate of the whole client (the web's hooks/useTestMode reads it too; lib/test-mode.js no longer
-  // has its own): {available, enabled, marketLive, label, reason}.
-  const TEST_LABEL = 'TEST / HISTORICAL REPLAY';
-  function testGate(status) {
-    if (!status || typeof status !== 'object') return {available: false, enabled: false, marketLive: null, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: TEST_LABEL};
-    const available = status.available === undefined ? status.active === true : status.available === true;
-    const why = String(status.reason || 'UNKNOWN').toLowerCase().replace(/_/g, ' ');
-    return {available, enabled: status.enabled === true, marketLive: typeof status.market_live === 'boolean' ? status.market_live : null,
-      label: status.label || TEST_LABEL, reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
-  }
+  // T-1724: the test-mode gate (TEST_TITLE, TEST_LABEL, testGate) is fmt-core.js's, re-exported below.
 
   // ── 9 Oct 2026 clarity pass (user: "numbers floating everywhere; the user is an inexperienced trader"). Pure helpers
   // that turn figures the case file already shows into ONE plain sentence, a few labelled key figures and a price

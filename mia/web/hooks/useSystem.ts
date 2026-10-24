@@ -83,7 +83,6 @@ export const useSettingsView = (o?: ReadOptions) => useQuery<Json>({queryKey: SY
 /** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
  *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
 export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/operations/storage', 10_000), ...opts(o)});
-export const useDataSources = (o: ReadOptions = {}) => useQuery<Json>(datasetQuery('dataSources', {enabled: o.enabled ?? true}) as any);
 
 /** {data, error, at, loading, reload}: the read shape the session and settings models take (null data, '' error). */
 export interface Read<T = Json> { data: T | null; error: string; at: number | null; loading: boolean; reload: () => Promise<unknown> }

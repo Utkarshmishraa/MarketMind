@@ -351,9 +351,9 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     // so CPU contention cannot advance the screenshot's freshness label.
     const priceAt = now;
     await page.clock.setFixedTime(priceAt);
-    const livePosition = {...OPEN_LEVELS, price_source: 'KITE_WS_TICK', price_at: '2099-01-01T00:00:00.000Z'};
+    const livePosition = {...OPEN_LEVELS, price_source: 'KITE_WS_TICK', price_state: 'live', price_at: '2099-01-01T00:00:00.000Z'};
     const positions = {...POSITIONS, items: [livePosition, OPEN_NO_LEVELS]};
-    const prices = {items: [{id: 'O1', ltp: 152.6, source: 'KITE_WS_TICK', price_at: priceAt.toISOString()}],
+    const prices = {items: [{id: 'O1', ltp: 152.6, source: 'KITE_WS_TICK', price_state: 'live', price_label: 'live · Kite stream', price_at: priceAt.toISOString()}],
       quote: {state: 'LIVE', label: 'live (simulated)', stream: {connected: true}}};
     await page.setViewportSize({width, height});
     await mockBackends(page, positions, TRADES, prices);
@@ -363,15 +363,16 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     // freshness in its tooltip; the complete line, wrapped and never clipped, is on the trade file's LTP line (behind
     // Details), and the Now card's age chip shows the same freshness.
     await expect(row).toBeVisible({timeout: 30_000});
-    await expect(row).toHaveAttribute('title', /last exchange update/);
-    await expect(row).toHaveAttribute('title', /stream live/);
+    // T-1720: the Tracker's word on the row, its full label in the title
+    await expect(row).toContainText(/152\.60 · live\b/);
+    await expect(row).toHaveAttribute('title', /live · Kite stream/);
     await row.click();
     await page.locator('[data-card="trade"] .ui-card-title').click();
     const drawer = page.locator('.ui-drawer[data-open="true"]');
     await drawer.locator('summary', {hasText: 'Details'}).first().click();
-    const freshness = drawer.locator('dd', {hasText: 'last exchange update'}).first();
-    await expect(freshness).toContainText('last exchange update');
-    await expect(freshness).toContainText('stream live');
+    const freshness = drawer.locator('dd', {hasText: '152.60 · live'}).first();
+    await expect(freshness).toContainText('152.60 · live');
+    await expect(freshness).toHaveAttribute('title', /live · Kite stream/);
     const geometry = await freshness.evaluate(el => ({
       clientWidth: el.clientWidth, scrollWidth: el.scrollWidth,
       whiteSpace: getComputedStyle(el).whiteSpace,

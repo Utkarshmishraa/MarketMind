@@ -98,9 +98,8 @@ export const DATASETS = {
   riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
   sessionMode: {base: 'orchestrator', path: '/api/orchestrator/session/mode', intervalMs: 15_000, timeoutMs: 4_000},
   sessionToday: {base: 'server', path: '/session/today', intervalMs: 60_000, timeoutMs: 6_000},
-  // the shell strip (lib/use-shell-status.js) and System: the server's Kite booleans, the data-source choice, the WS line
+  // the shell strip (lib/use-shell-status.js) and System: the server's Kite booleans, the WS line
   kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000},
-  dataSources: {base: 'next', path: '/api/data-sources', intervalMs: 15_000, timeoutMs: 6_000},
   shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
   // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
   shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000},

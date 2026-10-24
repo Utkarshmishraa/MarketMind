@@ -7,7 +7,7 @@
 import {test, expect, type Page} from './support/test';
 import {mockShell} from './support/shell-fixtures';
 
-const SHARED = ['/api/orchestrator/session/mode', '/broker/kite/status', '/api/shell/stream', '/api/data-sources', '/api/operations/board'];
+const SHARED = ['/api/orchestrator/session/mode', '/broker/kite/status', '/api/shell/stream', '/api/operations/board'];
 const pathOf = (url: string) => new URL(url).pathname.replace(/^\/mia-backend\/(orchestrator|server|tracker)/, '');
 
 async function fixtures(page: Page) {

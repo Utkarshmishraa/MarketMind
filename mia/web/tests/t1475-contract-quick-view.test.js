@@ -19,7 +19,7 @@ const LEG = {id: 'O1', status: 'OPEN', tradingsymbol: 'KALYANKJIL26OCT530PE', ex
   kind: 'OPTION', side: 'BUY', quantity: 1500, avg_price: 6.6, opened_at: '2026-10-23T05:50:00Z', anchor_entry: 6.6,
   levels: {status: 'AVAILABLE', stop: 4.05, current_stop: 4.05, targets: [8.7, 10.85]},
   level_sources: {mia: {stop: 4.05, initial_stop: 4.05, targets: [8.7, 10.85]}, yours: {gtt_stop: 5, gtt_target: 12, own_stop: null}},
-  price: {ltp: 6.87, price_at: new Date(NOW - 4000).toISOString(), source: 'KITE_WS_TICK', age_seconds: 4, delayed: false, label: 'live · Kite stream'},
+  price: {ltp: 6.87, price_at: new Date(NOW - 4000).toISOString(), source: 'KITE_WS_TICK', state: 'live', age_seconds: 4, delayed: false, label: 'live · Kite stream'},
   idea_link: {idea_id: 'I9'}};
 
 describe('quickContract: one clean contract shape from every opener', () => {
@@ -70,7 +70,9 @@ describe('what the quick view shows', () => {
   });
   it('the last price names its source; T-1445: no age while fresh, STALE · N min only when stale', () => {
     const fresh = quickLtp({position: LEG});
-    expect(fresh).toMatchObject({value: 6.87, source: 'Your trade · live · Kite stream'});
+    // T-1720: the Tracker's one state word (old code: its long label, a third wording); the label is the title
+    expect(fresh).toMatchObject({value: 6.87, source: 'Your trade · live', title: 'live · Kite stream'});
+    expect(quickLtp({position: {...LEG, price: {...LEG.price, state: 'last trade', label: 'last trade 11:20 · Kite stream (no trade since)'}}}).source).toBe('Your trade · last trade');
     expect(ltpFreshness(fresh, {nowMs: NOW, staleSeconds: 120}).chip).toBe('');
     const old = quickLtp({position: null, facts: {ltp: 120.5, ltpAt: NOW - 7 * 60_000, ltpSource: 'option chain snapshot'}});
     expect(old.source).toBe('option chain snapshot');

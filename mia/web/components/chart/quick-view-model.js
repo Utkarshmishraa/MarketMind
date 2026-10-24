@@ -8,6 +8,7 @@
 import {ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {contractLabel, fmtPrice, HISTORY_EXCHANGES, tradeLines} from './model';
+import {trackerPriceWord} from '../personal/live-prices';
 
 import {num, str, toMs} from './quick-contract';
 const TERMINAL = new Set(['CANCELLED', 'WITHDRAWN', 'EXPIRED', 'CLOSED', 'LAPSED', 'INVALIDATED', 'REJECTED', 'DONE', 'STOPPED']);
@@ -60,7 +61,8 @@ export function findIdea(ideas, c, position, monitorRow) {
  */
 export function quickLtp({position, tick, facts, lastCandle, historySource, closed = false}) {
   const block = position?.status === 'OPEN' && position?.price && num(position.price.ltp) !== null ? position.price : null;
-  if (block) return {value: num(block.ltp), source: `Your trade · ${block.label || 'Trade Tracker price'}`, at: toMs(block.price_at)};
+  // T-1720: the Tracker's one state word (as on Trades and the Desk); its full label is the title
+  if (block) return {value: num(block.ltp), source: `Your trade · ${trackerPriceWord(position) || 'Trade Tracker price'}`, title: block.label || undefined, at: toMs(block.price_at)};
   // T-1510 (live: "9.30 live · Kite stream · Closed · 17:07"): a stream price after the close is the last price, never "live"
   if (tick && num(tick.ltp) !== null) return {value: num(tick.ltp), source: closed ? 'last price · Kite stream' : 'live · Kite stream', at: Number.isFinite(tick.at) ? tick.at * 1000 : null};
   if (facts && facts.ltp !== null && facts.ltp !== undefined) return {value: facts.ltp, source: facts.ltpSource || 'snapshot', at: facts.ltpAt ?? null};

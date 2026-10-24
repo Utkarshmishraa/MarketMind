@@ -11,7 +11,8 @@
 // a static highlight, prefers-reduced-motion = static outline + the banner, no Notification API. Server text is written with
 // textContent only (no HTML string building anywhere in this file).
 (function () {
-  const F = require('./desk-format.js');
+  // T-1724: only price and hhmm are used here, so the small fmt-core.js, not the whole Desk formatting file
+  const F = require('./fmt-core.js');
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here. Nothing here is a trading value or a stop / target rule.
   const DEFAULT_CONFIG = {
     uncalibrated: true,

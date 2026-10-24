@@ -25,8 +25,8 @@ const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'SENSEX2610871500PE', display_name: 'SENSEX 8th w OCT 71500 PE (fixture, long contract name)', underlying: 'SENSEX', option_type: 'PE',
   kind: 'OPTION', exchange: 'BFO', product: 'NRML', side: 'BUY', quantity: 40, lots: 2, lot_size: 20, max_quantity: 40, avg_price: 150.4,
   ltp: 152.6, pnl: 88, unrealised: 88, gross_since_entry: 88, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null,
-  // Closed-market fix: a fresh stream tick (only that is "stream live"; the stream's last trade now reads "no trade since")
-  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK', price_at: at('11:41:50'),
+  // a fresh stream tick: the Tracker's state word is "live" (T-1720: the page shows that word, never its own)
+  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK', price_state: 'live', price_at: at('11:41:50'),
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
@@ -86,7 +86,6 @@ async function mockBackends(page: Page, status: Status = 'calm') {
     : json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE', closes_in_seconds: 13_000})));
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
-  await page.route('**/data-sources*', route => route.fulfill(json({selection: warn ? {indices: 'REPLAY'} : {market_data: 'KITE'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
     {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]})));
 }
@@ -141,7 +140,7 @@ for (const [width, height] of SIZES) {
     // realised today is the KPI "Net today" (whole rupees; the exact contract figures are in its drawer)
     await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
     await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1);
     await expect(page.getByTestId('history-link')).toContainText('History (9)');
     await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,931');   // T-1478: signed, as on the Dashboard
@@ -167,7 +166,7 @@ for (const [width, height] of SIZES) {
     // T-1394 port: the date range chip lives on Trades › History; on Today the way there (History link) is on screen
     await expect(page.getByTestId('history-link')).toBeInViewport({ratio: 1});
     // T-550: the price freshness label is shown: the selected trade's list row says how fresh its price is
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('stream live');
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText(/Premium [\d.,]+ · live\b/);
   });
 }
 
@@ -194,7 +193,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
   await open(page, 1280, 720);
   await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});   // T-1394: the trade file is the cards
-  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
+  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
     await page.waitForTimeout(60);
@@ -209,8 +208,8 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
   // T-1399: the Market panel shows the plain word ("Kite logged out", red); the expiry words are its title
   await expect(page.locator('[data-chip="kite"]')).toHaveText('Kite logged out', {timeout: 60_000});
   await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', /expired/i);
-  await expect(page.locator('[data-chip="phase"]')).toContainText('UNVERIFIED');
-  await expect(page.locator('[data-chip="data"]')).toContainText('REPLAY');
+  await expect(page.locator('[data-chip="phase"]')).toContainText('NO CALENDAR');   // T-1728: plain words
+  await expect(page.locator('[data-chip="data"]')).toHaveText(/^(Data|No feed)/);   // T-1166: no source name, one provider
   for (const width of [1280, 1360, 1440, 1536, 1600]) {
     await page.setViewportSize({width, height: 720});
     await page.waitForTimeout(80);
@@ -230,7 +229,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
 for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
     const f = await facts(page);
     expect(f.header).toBeLessThanOrEqual(64);
     expect(f.scrollWidth, f.widest).toBe(f.vw);

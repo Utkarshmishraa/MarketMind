@@ -14,6 +14,7 @@ import {
 } from './model';
 import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
+import { trackerPriceWord } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
@@ -291,7 +292,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
             <div><dt>First entry (anchor)</dt><dd>{fmtPrice(t.anchor_entry)}</dd></div>
             {t.status === 'CLOSED' && <div><dt>Exit average</dt><dd>{fmtPrice(t.exit_price)}</dd></div>}
             {/* T-1327: the one price block of this leg (the Desk shows the same): its price, source label and age */}
-            {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <small>{t.price.label || 'source n/a'}{Number.isFinite(Number(t.price.age_seconds)) ? ` · ${Math.round(Number(t.price.age_seconds))} s old` : ''}</small></dd></div> : null}
+            {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <small title={t.price.label || undefined}>{trackerPriceWord(t) || 'price state not reported'}{Number.isFinite(Number(t.price.age_seconds)) ? ` · ${Math.round(Number(t.price.age_seconds))} s old` : ''}</small></dd></div> : null}
             <div><dt>{t.level_sources ? 'MIA stop at entry' : 'Stop at entry'}</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? t.level_sources?.mia?.initial_stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
             <div><dt>{t.level_sources ? 'MIA stop now' : 'Stop now'}</dt><dd>{fmtPrice(t.level_sources ? t.level_sources.mia?.stop : t.levels?.current_stop)}</dd></div>
             {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[

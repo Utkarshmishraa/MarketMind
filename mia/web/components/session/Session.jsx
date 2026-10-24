@@ -9,6 +9,7 @@ import {addSessionNote, addSessionScreenshot, confirmSessionStep, loadFnoBanList
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {plainWords} from '../settings/model';
+import {statusWord} from '@/lib/ui-core/plain-words.js';
 // T-1473: every check line in words (lib/plain-words via plainWords); the raw text stays in the row tooltip
 const W = s => (typeof s === 'string' ? plainWords(s).text : s);
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
@@ -67,7 +68,7 @@ export function banFetchMessage(body) {
   if (!a) return 'NSE fetch: no attempt recorded';
   if (a.status !== 'OK') return `NSE fetch FAILED: ${a.error || 'unknown error'} · paste is the fallback`;
   const today = body?.state?.today;
-  const names = Number.isFinite(a.count) ? `${a.count} name${a.count === 1 ? '' : 's'}` : 'names UNAVAILABLE';
+  const names = Number.isFinite(a.count) ? `${a.count} name${a.count === 1 ? '' : 's'}` : 'names not known';
   return a.file_trade_date && today && a.file_trade_date !== today
     ? `NSE answered, but the file is for trade date ${nseDate(a.file_trade_date)}, not today (${nseDate(today)}) · check still FAILS`
     : `NSE fo_secban.csv loaded · Securities in Ban For Trade Date ${nseDate(a.file_trade_date)} · ${names}`;
@@ -170,7 +171,7 @@ export function ReadinessSummary({routine, checks, ready, risk = [], pending = f
   return <section className={styles.readinessSummary} aria-label="Today's checks" data-readiness={ready.state} aria-busy={pending || undefined}>
     <div className={styles.readinessHeading}>
       <h3>Today&apos;s checks</h3>
-      <span data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : pending ? 'mute' : 'action'}>Readiness {ready.state}</span>
+      <span data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : pending ? 'mute' : 'action'}>Readiness {statusWord(ready.state)}</span>
     </div>
     <p title={routine.text}>{pending ? 'Reading today’s checks…' : routine.date || 'Date unavailable'}</p>
     {/* T-1072 (owner 19 Oct: "too much text... less info and more text, redesign it"): one coloured tile per check; the
@@ -184,7 +185,7 @@ export function ReadinessSummary({routine, checks, ready, risk = [], pending = f
       const title = plainWords(item.title).text;
       const more = attention && (detail || item.lines?.length);
       const face = <>
-        <span className={styles.tag} data-tone={TONE[item.state]}>{item.state}</span>
+        <span className={styles.tag} data-tone={TONE[item.state]}>{statusWord(item.state)}</span>
         <b className={styles.tileTitle}>{title}</b>
         <small className={styles.tileDetail}>{attention ? detail : null}</small>
         {more ? <span className={styles.tileMore} aria-hidden="true">Details</span> : null}
@@ -199,7 +200,7 @@ export function ReadinessSummary({routine, checks, ready, risk = [], pending = f
     })}</ul>
     <details className={styles.accountFacts} data-block="risk">
       <summary>Account facts today</summary>
-      <dl>{risk.map(item => <div key={item.k}><dt>{item.k}</dt><dd>{item.v}</dd></div>)}</dl>
+      <dl>{risk.map(item => <div key={item.k}><dt>{item.k}</dt><dd>{W(item.v)}</dd></div>)}</dl>
       <p>Read-only facts from Kite and open positions. Nothing here changes a trade.</p>
     </details>
   </section>;
@@ -215,7 +216,7 @@ function Check({c, learn, handlers, today}) {
   const bad = c.state === 'FAIL' || c.state === 'UNAVAILABLE' || c.state === 'WARN';   // WARN: amber, still says why
   const action = c.action;
   return <li className={styles.check} data-check={c.id} data-state={c.state} title={c.skewTitle}>
-    <span className={styles.tag} data-tone={TONE[c.state]}>{c.state}</span>
+    <span className={styles.tag} data-tone={TONE[c.state]}>{statusWord(c.state)}</span>
     <div className={styles.checkBody}>
       <b>{c.title}</b>
       <small>{W(c.detail)}</small>
@@ -248,8 +249,8 @@ function Notes({notes, error, handlers, screenshots}) {
   const file = useRef(null);
   const [shot, setShot] = useState({symbol: '', note: ''});
   return <section className={styles.card} aria-label="Notes for the evening review" data-block="notes">
-    <h2 className={styles.h}>Notes for the evening review <span className={styles.from}>{error ? 'UNAVAILABLE' : `${notes.length} today`}</span></h2>
-    {error ? <p className={styles.cons} role="alert">Notes UNAVAILABLE ({error}). Only this block is affected; checks and controls still load.</p> : null}
+    <h2 className={styles.h}>Notes for the evening review <span className={styles.from}>{error ? 'not available' : `${notes.length} today`}</span></h2>
+    {error ? <p className={styles.cons} role="alert">Notes not available ({error}). Only this block is affected; checks and controls still load.</p> : null}
     <form className={styles.row} onSubmit={e => { e.preventDefault(); if (text.trim()) { handlers.saveNote(category, symbol, text); setText(''); } }}>
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>{NOTE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
       <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} style={{width: 110}} />
@@ -283,7 +284,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
   const [tour, setTour] = useState(-1);
   const [glossary, setGlossary] = useState(false);
   const live = useMemo(() => ['LIVE', 'UNVERIFIED', 'UNAVAILABLE'].includes(routine.id), [routine.id]);
-  const readinessText = ready.state === 'NO CHECKS' ? 'Checks not started' : ready.text;
+  const readinessText = ready.state === 'NO CHECKS' ? 'Checks not started' : W(ready.text);
   return <main className={styles.root} data-session-page>
     <header className={styles.strip}>
       <h1 className={styles.title}>Session and checks</h1>
@@ -316,7 +317,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
 
     <div className={`${styles.split} ${operations ? styles.withOperations : ''}`}>
       <section className={styles.card} aria-label="Before you trade" id="readiness" data-readiness={ready.state}>
-        <h2 className={styles.h}>Before you trade · {routine.date || 'date UNAVAILABLE'} · readiness {ready.state}
+        <h2 className={styles.h}>Before you trade · {routine.date || 'date not known'} · readiness {statusWord(ready.state)}
           <span className={styles.grow} />
           {handlers.readAll ? <button type="button" className={styles.btn} onClick={handlers.readAll} title="Records the time you looked; it changes nothing.">{readAt ? `You read the checks · ${istClock(readAt)}` : 'I read the checks'}</button>
             : readAt ? <span className={styles.from}>read · {istClock(readAt)}</span> : null}
@@ -330,8 +331,8 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       <div className={styles.stack}>
         <section className={styles.card} aria-label="Account facts today" data-block="risk">
           <h2 className={styles.h}>Account facts today <span className={styles.from}>read-only · from Kite and your open positions</span></h2>
-          <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{r.v}</dd></div>)}</dl>
-          <p className={styles.note}>Facts only (T-882), read by the Orchestrator: no personal limits; nothing here blocks a trade.</p>
+          <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{W(r.v)}</dd></div>)}</dl>
+          <p className={styles.note}>Facts only, read by the Orchestrator: no personal limits; nothing here blocks a trade.</p>
           {learn ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN.risk}</p> : null}
         </section>
         <Notes notes={notes} error={notesError} handlers={handlers} screenshots={screenshots} />

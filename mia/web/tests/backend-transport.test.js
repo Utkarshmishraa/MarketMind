@@ -69,7 +69,7 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
   it('every server_api domain (and rename) goes to the server, other /api paths stay',()=>{
     for (const d of ROUTES.server_api.domains) expect(backendUrl(`/api/${d}/x?y=1`,'B')).toBe(`B/${d}/x?y=1`);
     for (const [from,to] of Object.entries(ROUTES.server_api.renamed)) expect(backendUrl(`/api/${from}/x`,'B')).toBe(`B/${to}/x`);
-    for (const p of ['/api/shell/machine','/api/data-sources','/api/orchestrator/monitor','/api/newsletter','/news']) expect(backendUrl(p,'B')).toBe(p);
+    for (const p of ['/api/shell/machine','/api/shell/health','/api/orchestrator/monitor','/api/newsletter','/news']) expect(backendUrl(p,'B')).toBe(p);
   });
   it('holds no prefix, domain list, service port or NEXT_PUBLIC_* setting of its own',()=>{
     expect(SOURCE).not.toMatch(/mia-backend|orchestrator-ui|NEXT_PUBLIC_|127\.0\.0\.1:\d|AI_BASE_URL|ORCHESTRATOR_URL|TRACKER_URL|ledger-maintenance/);

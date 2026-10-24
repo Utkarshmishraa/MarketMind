@@ -41,7 +41,7 @@ const OPEN = {
   id: 'T1', status: 'OPEN', tradingsymbol: 'NIFTY26O1625200CE', display_name: 'NIFTY 16th w OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 118.2,
   ltp: 131.6, pnl: 871, unrealised: 871, gross_since_entry: 871, gross_since_entry_basis: 'Kite mark × quantity', realised: 0, pnl_pct: 11.34,
-  opened_at: at('11:05:00'), price_source: 'KITE_WS_TICK_LAST', price_at: at('11:41:50'),
+  opened_at: at('11:05:00'), price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade', price_at: at('11:41:50'),
   levels: {status: 'AVAILABLE', stop: 104, targets: [140, 150], method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 104, stop_source: 'MIA_RULE', risk_at_stop: 1653.89, risk_at_stop_r: null, exit_charges: 30.1, exit_slippage: 6.76, entry_charges: 20.5, r_multiple_now: 0.94},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 104, stop_source: 'MIA_RULE'},

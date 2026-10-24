@@ -239,6 +239,8 @@ test('T-1399 phone: the index ticker under the header and the Alert box as a bot
   await page.setViewportSize({width: LAYOUT.viewports.phone.w, height: LAYOUT.viewports.phone.h});
   await page.goto('/backtesting');
   await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
+  // T-1724: the alert code arrives once the page has settled (at the latest 1 s after the mount); its bar then
+  await expect(page.getByTestId('alert-bar')).toBeVisible();
   const f = await page.evaluate(() => {
     const mkt = document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect();
     const bar = document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect();

@@ -132,7 +132,7 @@ describe('phase states', () => {
     expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { openingMinutes: null, lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
-    expect(phaseLabel(noRule)).toContain('entry cut-off UNAVAILABLE');
+    expect(phaseLabel(noRule)).toContain('entry cut-off not known');
   });
   it('the pre-CAS era has no auction phase', () => {
     expect(phaseAt(config, ist('2026-07-15', '15:20:00')).id).toBe('SESSION');

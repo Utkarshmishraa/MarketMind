@@ -75,3 +75,38 @@ for (const size of [LAYOUT.viewports.phone, LAYOUT.viewports.laptop]) {
     });
   }
 }
+
+// T-1727: the fix is in the shell once (globals.css: the content box scrolls down only; ui.css: a template page clips
+// sideways at phone width), so EVERY page, Desk, Options, Charts, System and Backtest included, holds still when the
+// trader swipes sideways at 390 px. Old code: the content box was overflow:auto both ways, and only four pages had a
+// clip rule of their own. A component's own sideways scroller that stays inside the screen (the KPI strip, a data
+// table's scroll box, the Charts symbol rail on a phone) may pan; the page itself never does.
+for (const p of PAGES) {
+  test(`T-1727 ${p.name} at ${LAYOUT.viewports.phone.w} px: a sideways swipe never pans the page`, async ({page}) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({width: LAYOUT.viewports.phone.w, height: LAYOUT.viewports.phone.h});
+    await page.clock.setFixedTime(new Date(p.when));
+    await p.mock(page);
+    await page.goto(p.path);
+    await settle(page);
+    const area = page.locator('[data-shell="app"] .app-content').first();
+    const box = (await area.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 300));
+    await page.mouse.wheel(800, 0);
+    await page.mouse.wheel(800, 0);
+    const panned = await page.evaluate(() => {
+      const vw = innerWidth;
+      const PAGE = '.app-content, .content-wrap, .content-wrap > main, .content-wrap > div, .ui-page, .ui-content, .ui-main, .ui-grid';
+      const out: string[] = [];
+      if (scrollX !== 0) out.push(`the document is panned ${scrollX} px`);
+      for (const el of document.querySelectorAll('[data-shell="app"] *')) {
+        if (el.scrollLeft <= 0) continue;
+        const r = el.getBoundingClientRect();
+        // the page's own boxes never pan; a component scroller may, only while its box stays inside the screen
+        if (el.matches(PAGE) || r.left < -1 || r.right > vw + 1) out.push(`${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} panned ${el.scrollLeft} px`);
+      }
+      return out;
+    });
+    expect(panned, `${p.name}: nothing pans sideways`).toEqual([]);
+  });
+}

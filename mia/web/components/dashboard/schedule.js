@@ -172,14 +172,14 @@ export function phaseLabel(phase) {
     case 'EARLY': return `EARLY · pre-open from ${hmText(t.preopen?.[0])} · opens ${hmText(t.open)}`;
     case 'PREOPEN': return `PRE-OPEN · opens ${hmText(t.open)}${t.foPreopen ? ` · pre-open prices from about ${hmText(t.foPreopen[1])}` : ''}`;
     case 'OPENING': return `OPENING · no new entries until ${hmText(t.openingEnd)} (risk.yaml opening_session_no_trade_minutes ${t.openingMinutes})`;
-    case 'SESSION': return `IN SESSION${t.lastEntry !== null ? ` · entries to ${hmText(t.lastEntry)}` : ' · entry cut-off UNAVAILABLE'} · F&O to ${hmText(t.foCont?.[1])}`;
+    case 'SESSION': return `IN SESSION${t.lastEntry !== null ? ` · entries to ${hmText(t.lastEntry)}` : ' · entry cut-off not known'} · F&O to ${hmText(t.foCont?.[1])}`;
     case 'AUCTION': return `CLOSING AUCTION ${hmText(t.auction?.[0])}–${hmText(t.auction?.[1])} · options trade to ${hmText(t.foCont?.[1])} · spot frozen`;
     case 'POSTAUCTION': return `CLOSING · index close known ${hmText(t.indexCloseKnown)} · options trade to ${hmText(t.foCont?.[1])}`;
     case 'CLOSED': return `CLOSED · session of ${dayLabel(phase.date)} · index close ${hmText(t.indexCloseKnown)} · F&O ${hmText(t.foCloseKnown)}`;
-    case 'HOLIDAY': return `HOLIDAY · next session ${phase.next ? dayLabel(phase.next) : 'UNAVAILABLE (calendar)'}`;
-    case 'WEEKEND': return `WEEKEND · next session ${phase.next ? dayLabel(phase.next) : 'UNAVAILABLE (calendar)'}`;
-    case 'UNVERIFIED': return `SCHEDULE UNVERIFIED · ${phase.reason}`;
-    default: return `SESSION SCHEDULE UNAVAILABLE · ${phase.reason || 'unknown'}`;
+    case 'HOLIDAY': return `HOLIDAY · next session ${phase.next ? dayLabel(phase.next) : 'not known (calendar unread)'}`;
+    case 'WEEKEND': return `WEEKEND · next session ${phase.next ? dayLabel(phase.next) : 'not known (calendar unread)'}`;
+    case 'UNVERIFIED': return `NO CALENDAR · ${phase.reason}`;   // T-1728: plain words; the id stays
+    default: return `NO SESSION TIMES · ${phase.reason || 'the session schedule could not be read'}`;
   }
 }
 
