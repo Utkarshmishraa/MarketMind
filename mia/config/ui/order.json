@@ -1,0 +1,8 @@
+{
+  "_about": "T-1474 (owner 23 Oct: every page shows what needs action first, then what is useful now, then reference): the ONE order of each page's sections per market phase (design review 23 Oct section 8). Phases are the session the header reads (lib/poll-cadence.js layoutPhase: preopen = PRE_OPEN, session = LIVE / CLOSING or not read yet, closed = CLOSED / HOLIDAY). A section holding an act item moves ahead of this order (lib/urgency.js); within a level this order applies. Pages read it through lib/urgency.js pageOrder, and so do their tests (never a literal list). A display rule, not a trading value.",
+  "trades": {
+    "preopen": ["open", "carried", "closedToday"],
+    "session": ["open", "carried", "closedToday"],
+    "closed": ["closedToday", "open", "carried"]
+  }
+}

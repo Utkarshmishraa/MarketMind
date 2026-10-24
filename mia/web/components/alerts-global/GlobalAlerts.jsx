@@ -21,7 +21,7 @@ const now = () => (typeof performance !== 'undefined' && performance.now ? perfo
 function PendingBox({risk, help, failed}) {
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" aria-busy="true" data-testid="alert-box-pending" data-state={failed ? 'unreadable' : 'loading'} data-sheet="closed">
-      <div className={`${styles.phoneBar} ui-plain`} aria-hidden="true"><b>ALERTS 0</b>{risk?.text ? <span>{risk.text}</span> : null}<span>▴</span></div>
+      <div className={`${styles.phoneBar} ui-plain`} aria-hidden="true" data-urgency="info"><b>ALERTS 0</b>{risk?.text ? <span>{risk.text}</span> : null}<span>▴</span></div>
       <div className={styles.head}>
         <strong>ALERTS</strong>
         <span className={styles.count} data-zero="true" aria-hidden="true">0</span>

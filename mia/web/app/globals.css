@@ -2652,3 +2652,9 @@ html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px
   /* clip, not hidden: hidden would make body its own scroll box and the pinned (sticky) top bar would scroll away */
   html:has([data-shell="app"]), html:has([data-shell="app"]) body { height: auto; overflow: visible; overflow-x: clip; }
 }
+
+/* T-1474: the ONE urgency scale's colours (lib/urgency.js). An element that says data-urgency reads --u / --uBg / --uL:
+   act = the crit tokens, watch = the act tokens, info = neutral (quiet: never red when nothing needs you). */
+[data-urgency='act'] { --u: var(--crit); --uBg: var(--critBg); --uL: var(--critL); }
+[data-urgency='watch'] { --u: var(--act); --uBg: var(--actBg); --uL: var(--actL); }
+[data-urgency='info'] { --u: var(--text); --uBg: var(--panel2); --uL: var(--line); }
