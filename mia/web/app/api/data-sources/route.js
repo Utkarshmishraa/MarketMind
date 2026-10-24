@@ -1,5 +1,6 @@
 import { serverBackend } from '@/lib/front-door.cjs';
 import { NextResponse } from 'next/server';
+import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 
 // T-192: same-origin read of MIA's Insight data service (:8004) data-source list (the status bar's data source).
 // Only GET `/api/sources` is exposed here; the browser never addresses :8004 or a broker. T-1575: the POST (switch a
@@ -16,7 +17,7 @@ async function relay(init) {
       cache: 'no-store', signal: AbortSignal.timeout(15000), ...init,
     });
   } catch {
-    return NextResponse.json({ detail: 'MIA Insight data service (:8004) unavailable' }, { status: 502 });
+    return backendUnavailable('insightData');   // T-1627: 503 + Retry-After
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {

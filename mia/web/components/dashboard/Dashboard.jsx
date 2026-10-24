@@ -212,7 +212,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
-      footer: <><span><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
+      footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>},
   );
   // a card that is empty for the whole session is not shown (spec 3.3): To approve only while ideas wait on the Desk

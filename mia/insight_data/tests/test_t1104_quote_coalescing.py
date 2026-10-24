@@ -26,7 +26,7 @@ async def _no_wait(_family):
     return None
 
 
-def test_overlapping_concurrent_requests_share_quote_and_cache_only_missing_symbols(tmp_path, monkeypatch):
+def test_overlapping_concurrent_requests_share_one_batch_and_each_gets_its_symbols(tmp_path, monkeypatch):
     calls = []
 
     def handler(request):
@@ -45,7 +45,7 @@ def test_overlapping_concurrent_requests_share_quote_and_cache_only_missing_symb
         return first, overlapping
 
     first, overlapping = asyncio.run(run())
-    assert calls == [["NSE:A", "NSE:B"], ["NSE:C"]]
+    assert calls == [["NSE:A", "NSE:B", "NSE:C"]]   # T-1716: one batch (was one call per reader: [A, B], [C])
     assert set(first) == {"NSE:A", "NSE:B"}
     assert set(overlapping) == {"NSE:B", "NSE:C"}
 
@@ -66,7 +66,10 @@ def test_identical_concurrent_requests_collapse_to_one_kite_call(tmp_path, monke
 
     async def run():
         requests = [asyncio.create_task(kite.quote(["NSE:A"])) for _ in range(5)]
-        await asyncio.sleep(0)
+        for _ in range(100):                     # bounded: the shared batch runs as its own task (T-1716)
+            if calls:
+                break
+            await asyncio.sleep(0)
         assert calls == [["NSE:A"]]
         gate.set()
         return await asyncio.gather(*requests)

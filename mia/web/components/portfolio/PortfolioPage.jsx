@@ -490,7 +490,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
           </tr></thead>
           <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
             <td style={{ textAlign: 'left', padding: 9 }}>
-              <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'UNKNOWN'}</ContractLink>
+              <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'Symbol not known'}</ContractLink>
               {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
                 Market value {holdingRupees(row.marketValue)}
               </small>}
@@ -1391,7 +1391,7 @@ export function KiteAllocation({kite, rows}) {
   const {allocation, slices, gradient, total} = kite;
   return <div className={styles.allocation} data-testid="kite-allocation">
     {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
-      : <div className={styles.donutUnavailable} role="status">Allocation UNAVAILABLE · no quoted market values</div>}
+      : <div className={styles.donutUnavailable} role="status">Allocation not available · no quoted market values</div>}
     <div className={styles.allocationLegend}>
       {slices.slice(0, 6).map(x => <div key={x.row.symbol || x.row.tradingsymbol}><i style={{background: x.color}} /><span>{x.row.symbol || x.row.tradingsymbol}</span><b>{x.pct.toFixed(1)}%</b></div>)}
       {rows.length > allocation.length && <small>{rows.length - allocation.length} holding(s) excluded: value unavailable</small>}

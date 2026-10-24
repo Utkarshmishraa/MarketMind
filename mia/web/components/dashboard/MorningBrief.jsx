@@ -8,7 +8,7 @@ import {plain} from '@/lib/plain-words';
 /** T-1536: a service time stamp reads as IST HH:MM ("22 Oct 15:14 IST" on another day) through the shared fact
  * formatter (lib/ui-core/fact-format machineText); the full stamp stays in the tooltip. Words ("09:30 IST") stay. */
 export function stampText(asOf) {
-  return asOf ? machineText(String(asOf)) : 'UNAVAILABLE (source timestamp not held)';
+  return asOf ? machineText(String(asOf)) : 'Not available (source timestamp not held)';
 }
 
 export function FactSource({source, asOf, stale}) {
@@ -18,7 +18,7 @@ export function FactSource({source, asOf, stale}) {
 /** The bias block (T-1448: the Dashboard's NIFTY plan card shows the same block all session). */
 export function Bias({bias, testid = 'brief-bias', children = null}) {
   // T-1473 (live 24 Oct: 'Bias TREND_DOWN'): the regime code in words ('Trend down'), the raw code in the tooltip
-  const word = plain(bias?.value || 'UNAVAILABLE');
+  const word = plain(bias?.value || 'Not available');
   const text = word.title ? word.text.charAt(0).toUpperCase() + word.text.slice(1) : word.text;
   return <div className={styles.bias}><span>Bias</span><strong data-testid={testid} title={word.title}>{text}</strong>
     {bias?.reason && <small>{bias.reason}</small>}
@@ -30,7 +30,7 @@ export function Bias({bias, testid = 'brief-bias', children = null}) {
 export function Level({value}) {
   if (!value) return null;
   return <span className={styles.level} data-stale={value.stale || undefined}>
-    <strong>{value.text || `UNAVAILABLE (${value.reason || 'level not held'})`}</strong>
+    <strong>{value.text || `Not available (${value.reason || 'level not held'})`}</strong>
     <FactSource source={value.source} asOf={value.as_of} stale={value.stale} />
   </span>;
 }
@@ -38,7 +38,7 @@ export function Level({value}) {
 function Metric({label, item}) {
   return <div className={styles.metric}>
     <span>{label}</span>
-    <strong>{item?.value == null ? `UNAVAILABLE (${item?.reason || 'value not held'})` : item.value}</strong>
+    <strong>{item?.value == null ? `Not available (${item?.reason || 'value not held'})` : item.value}</strong>
     {item?.value != null && <FactSource source={item.source} asOf={item.as_of} stale={item.stale} />}
   </div>;
 }
@@ -53,7 +53,7 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
   const leader = view.leaders[0], laggard = view.laggards[0];
   const gainers = view.movers?.rising || [], losers = view.movers?.falling || [];
   const dashboardUnavailable = view.loading ? 'Loading Dashboard company quotes…'
-    : view.dashboardReason || (view.dashboardStale ? 'STALE Dashboard company quotes' : 'UNAVAILABLE: no priced Dashboard companies');
+    : view.dashboardReason || (view.dashboardStale ? 'STALE Dashboard company quotes' : 'Not available: no priced Dashboard companies');
   const stampFor = row => row?.quoteTimestamp || view.dashboardAsOf;
   return (
     <section className={styles.card} aria-labelledby="morning-brief-title" data-testid="morning-brief">
@@ -66,20 +66,20 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
           {brief?.levels ? <>
             <p data-testid="brief-above">{brief.levels.above.text}</p><Level value={brief.levels.above.trigger} />{brief.levels.above.next.map((v, i) => <Level key={`a-${i}`} value={v} />)}
             <p data-testid="brief-below">{brief.levels.below.text}</p><Level value={brief.levels.below.trigger} />{brief.levels.below.next.map((v, i) => <Level key={`b-${i}`} value={v} />)}
-          </> : <p>{view.planError ? `UNAVAILABLE (${view.planError})` : 'UNAVAILABLE (premarket plan not loaded)'}</p>}
+          </> : <p>{view.planError ? `Not available (${view.planError})` : 'Not available (premarket plan not loaded)'}</p>}
         </div>
       </div>
       {brief && <div className={styles.columns}>
         <section><h2>Market signals</h2><Metric label="India VIX" item={brief.india_vix} /><Metric label="PCR · NIFTY" item={brief.pcr} /></section>
-        <section><h2>Today’s calendar</h2><small className={styles.source}>Calendar · as of {brief.events.as_of || 'UNAVAILABLE'}{view.planStale ? ' · STALE' : ''}</small>
+        <section><h2>Today’s calendar</h2><small className={styles.source}>Calendar · as of {brief.events.as_of || 'Not available'}{view.planStale ? ' · STALE' : ''}</small>
           {view.calendar.kind === 'listed' ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>
             : <p>{view.calendar.text}</p>}
-          <InfoNote id="brief-events" label="Calendar details" text={`Source: ${brief.events.source || 'UNAVAILABLE'} · as of ${brief.events.as_of || 'UNAVAILABLE'} · ${brief.events.reason || 'Calendar event details are not supplied.'}`} />
+          <InfoNote id="brief-events" label="Calendar details" text={`Source: ${brief.events.source || 'Not available'} · as of ${brief.events.as_of || 'Not available'} · ${brief.events.reason || 'Calendar event details are not supplied.'}`} />
           <h3>F&amp;O ban list</h3><FactSource source={brief.fno_ban.source} asOf={brief.fno_ban.as_of} stale={view.planStale} />
-          {brief.fno_ban.items == null ? <p>UNAVAILABLE ({brief.fno_ban.reason || 'ban list not loaded'})</p>
+          {brief.fno_ban.items == null ? <p>Not available ({brief.fno_ban.reason || 'ban list not loaded'})</p>
             : brief.fno_ban.items.length ? <p>{brief.fno_ban.items.join(', ')}</p> : <p>No symbols listed</p>}
         </section>
-        <section><h2>Sectors · {leader ? 'Dashboard' : 'UNAVAILABLE'}</h2>
+        <section><h2>Sectors · {leader ? 'Dashboard' : 'Not available'}</h2>
           {leader ? <ul><SourcedRow name="Leader" value={leader.name} source={view.dashboardSource} asOf={stampFor(leader)} stale={view.dashboardStale} suffix={` · ${leader.displayMove}`} />
             {laggard && <SourcedRow name="Laggard" value={laggard.name} source={view.dashboardSource} asOf={stampFor(laggard)} stale={view.dashboardStale} suffix={` · ${laggard.displayMove}`} />}</ul>
             : <p>{dashboardUnavailable}</p>}
@@ -91,9 +91,9 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
           </ul> : <p>{dashboardUnavailable}</p>}
         </section>
         <section><h2>Yesterday’s recap</h2><FactSource source={brief.yesterday.source} asOf={brief.yesterday.as_of} stale={view.planStale} />
-          <p>{brief.yesterday.total_r == null ? `UNAVAILABLE (${brief.yesterday.reason || 'total R not held'})`
-            : `${brief.yesterday.total_r} R · ${brief.yesterday.wins ?? 'UNAVAILABLE'} wins · ${brief.yesterday.losses ?? 'UNAVAILABLE'} losses`}</p>
-          {brief.yesterday.total_r != null && brief.yesterday.wins == null && <p>UNAVAILABLE (outcome counts not held)</p>}
+          <p>{brief.yesterday.total_r == null ? `Not available (${brief.yesterday.reason || 'total R not held'})`
+            : `${brief.yesterday.total_r} R · ${brief.yesterday.wins ?? 'Not available'} wins · ${brief.yesterday.losses ?? 'Not available'} losses`}</p>
+          {brief.yesterday.total_r != null && brief.yesterday.wins == null && <p>Not available (outcome counts not held)</p>}
         </section>
       </div>}
     </section>

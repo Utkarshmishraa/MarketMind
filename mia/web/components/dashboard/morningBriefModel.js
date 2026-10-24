@@ -1,6 +1,6 @@
 /** T-1218: a display mapping only; selection and wording live in the premarket-plan read model. */
 export function calendarSummary(events) {
-  if (!Array.isArray(events?.items)) return {kind: 'unavailable', text: `UNAVAILABLE (${events?.reason || 'event list not held'})`};
+  if (!Array.isArray(events?.items)) return {kind: 'unavailable', text: `Not available (${events?.reason || 'event list not held'})`};
   if (!events.items.length) return {kind: 'empty', text: 'No market events listed for today'};
   return {kind: 'listed', text: ''};
 }

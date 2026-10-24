@@ -3,7 +3,7 @@
 // price, India VIX, session, Kite or open risk here: those live once, in the Market & status panel. Unit-tested in
 // tests/dashboard.test.jsx.
 import {kpiMoney} from '../../lib/ui-core/money.js';
-import {isNum, price, signedPct} from './model';
+import {isNum, price, signedPct, withoutUnavailable} from './model';
 import {WHY} from './teaching';
 
 const n = v => Number(v);
@@ -76,7 +76,7 @@ export function dashboardKpis(view) {
   const myDay = day.loading ? {value: null, loading: true}
     : isNum(day.net) ? {value: kpiMoney(day.net, {sign: true}), change: isNum(day.trades) ? fit(`${day.wins ?? '?'} of ${day.trades} won`) : '',
       changeValue: day.net, changeKind: 'money', numeric: day.net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}]}
-      : unavailable(day.contractReason ? `net not known: ${day.contractReason}` : String(day.sub || 'Trade Tracker day summary not available').replace(/^UNAVAILABLE:?\s*/, ''));
+      : unavailable(day.contractReason ? `net not known: ${day.contractReason}` : withoutUnavailable(day.sub || 'Trade Tracker day summary not available'));
 
   const news = view.news || {};
   const newsKpi = news.loading ? {value: null, loading: true}
@@ -89,7 +89,7 @@ export function dashboardKpis(view) {
   const gap = isNum(g.value)
     ? {value: `${g.value > 0 ? '+' : g.value < 0 ? '−' : ''}${Math.abs(g.value).toFixed(2)}`, unit: '%', change: g.value > 0 ? 'gap up' : g.value < 0 ? 'gap down' : 'flat open',
       changeValue: g.value}
-    : unavailable(String(g.text || 'not known').replace(/^UNAVAILABLE\s*·\s*/, ''));
+    : unavailable(withoutUnavailable(g.text || 'not known'));
 
   return [
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: WHY.breadth,
@@ -103,7 +103,7 @@ export function dashboardKpis(view) {
       source: 'Trade Tracker day (monitor closed_today net_today contract, after charges) · trades · wins'},
     {id: 'news', label: 'News on your stocks', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900,
       help: 'Stories in the news feed that name a stock you hold or an idea waiting on the Desk (the feed links a story to a stock when the story names it).',
-      source: 'GET /api/news items[].tickers in your symbols (monitor active + queue)'},
+      source: 'News feed: stories that name your symbols (Desk monitor, active and queued)'},
     {id: 'gap', label: 'Gap at the open', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
       help: 'Today\'s open (indicative during the pre-open) against the previous close. Not known before pre-open prices arrive.',
       source: 'market/indices indices[NIFTY].open vs previous_close'},

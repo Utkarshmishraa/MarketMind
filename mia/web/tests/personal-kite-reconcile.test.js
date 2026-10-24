@@ -54,7 +54,7 @@ describe('T-796 Kite reconcile', () => {
 
   it('says not comparable when a position was carried, and unavailable without data', () => {
     expect(kiteReconcile({net: [{...KITE.net[0], overnight_quantity: 65}]}, MIA).state).toBe('not-comparable');
-    expect(kiteReconcile(null, MIA).text).toBe('Reconcile: UNAVAILABLE');
+    expect(kiteReconcile(null, MIA).text).toBe('Reconcile: not available');
     expect(kiteReconcile(KITE, {items: []}).state).toBe('unavailable');
     expect(kiteReconcile(KITE, {day: {total: 5}, items: [{tradingsymbol: 'X', status: 'OPEN'}]}).miaTotal).toBe(5);   // no live price: Tracker total
   });

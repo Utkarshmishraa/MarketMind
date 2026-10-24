@@ -4,7 +4,13 @@ import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 import {istClock} from '@/lib/ist-format';
 import {aggregatePnlContract} from '@/lib/personal-trades';
 import {dayLabel, hmText, istNow, isAfterClose, isBeforeOpen} from './schedule';
+import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/components/personal/model';
 
+// T-1506: the one wording of a missing figure (components/personal/model.js), as a value or the start of a line
+export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
+/** A missing-figure text without its leading "Not available" word (the KPI shows the word itself). */
+export const withoutUnavailable = s => { const t = String(s); return t.startsWith(NOT_AVAILABLE) ? t.slice(NOT_AVAILABLE.length).replace(/^\s*[:·]?\s*/, '') : t; };
+// The code word System › Checks still prints (components/session/model.js imports it; not a Dashboard word any more).
 export const UNAVAILABLE = 'UNAVAILABLE';
 /** T-547: shown until a source's first answer arrives (a slow first call is not an error). */
 export const LOADING = 'loading…';
@@ -59,7 +65,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
   const reading = timestampAge(stamp, now);
   const skew = reading.title ? {title: reading.title} : {};
   const clock = stamp ? istClockSeconds(stamp) : '';
-  if (s === null) return {stale: true, text: 'as of UNAVAILABLE (no quote timestamp)', age: null};
+  if (s === null) return {stale: true, text: `as of ${UNAVAILABLE_WORDS} (no quote timestamp)`, age: null};
   // A quote stamped today after the configured indicative pre-open is newer than the prior session close.
   // Keep its own age instead of labelling it as yesterday's close until continuous trading begins.
   const quoteIst = istNow(stamp);
@@ -70,7 +76,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
     const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
     const stale = !limitKnown || s > n(staleSeconds);
     return {stale, closed: false, preopen: true,
-      text: `pre-open · as of ${clock} · ${ageText(s, now)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
+      text: `pre-open · as of ${clock} · ${ageText(s, now)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ` · stale limit ${UNAVAILABLE_WORDS}`) : ''}`, age: s, ...skew};
   }
   const closeLabel = closeWording(phase);
   if (closeLabel && (isAfterClose(phase?.id) || isBeforeOpen(phase?.id))) {
@@ -78,7 +84,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
   }
   const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
   const stale = !limitKnown || s > n(staleSeconds);
-  return {stale, text: `as of ${clock} · ${ageText(s, now)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
+  return {stale, text: `as of ${clock} · ${ageText(s, now)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ` · stale limit ${UNAVAILABLE_WORDS}`) : ''}`, age: s, ...skew};
 }
 
 /** "last session close · Wed 07 Oct" style wording for a closed market, '' while trading. */
@@ -112,20 +118,20 @@ const todayIst = (stamp, phase) => {
  */
 export function gapFor(row, phase) {
   const t = phase?.times || {};
-  if (!row) return {value: null, text: `${UNAVAILABLE} · index not in the feed`};
+  if (!row) return {value: null, text: `${NOT_AVAILABLE} · index not in the feed`};
   if (!['EARLY', 'PREOPEN', 'OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) {
-    return {value: null, text: `${UNAVAILABLE} · no session today`};
+    return {value: null, text: `${NOT_AVAILABLE} · no session today`};
   }
-  if (!t.foPreopen) return {value: null, text: `${UNAVAILABLE} · this schedule era has no F&O pre-open`};
+  if (!t.foPreopen) return {value: null, text: `${NOT_AVAILABLE} · this schedule era has no F&O pre-open`};
   const from = t.foPreopen[1];
   if (phase.minutes < from) return {value: null, text: `Pre-open prices from about ${hmText(from)}`,
     detail: `Indicative F&O prices usually arrive from about ${hmText(from)}. The gap is shown after a current-day price arrives.`};
   const stamp = todayIst(row.timestamp, phase);
-  if (!stamp || stamp.minutes < from) return {value: null, text: `${UNAVAILABLE} · no pre-open price received yet today`};
+  if (!stamp || stamp.minutes < from) return {value: null, text: `${NOT_AVAILABLE} · no pre-open price received yet today`};
   const isIndicative = phase?.id === 'PREOPEN';
   const reference = isIndicative ? row.last : row.open;
   if (!isNum(reference) || n(reference) <= 0 || !isNum(row.previous_close) || n(row.previous_close) <= 0) {
-    return {value: null, text: `${UNAVAILABLE} · open or previous close missing in the quote`};
+    return {value: null, text: `${NOT_AVAILABLE} · open or previous close missing in the quote`};
   }
   const value = (n(reference) / n(row.previous_close) - 1) * 100;
   const digits = isIndicative || (value !== 0 && Math.abs(value) < 0.1) ? 3 : 2;
@@ -177,11 +183,11 @@ export function movers(items, basis = 'prev', limit = 6, phase = null) {
   if (basis === 'open') {
     // T-835: the company quotes now carry Kite's day open; before the open it is not today's, so it is never used then
     if (phase && !OPEN_PHASES.includes(phase.id)) {
-      return {unavailable: `${UNAVAILABLE}: today's open is set when trading opens, so "vs open" starts then.`, rising: [], falling: []};
+      return {unavailable: `${NOT_AVAILABLE}: today's open is set when trading opens, so "vs open" starts then.`, rising: [], falling: []};
     }
     const withOpen = (items || []).filter(i => isNum(i.dayOpen) && n(i.dayOpen) > 0 && isNum(i.currentPrice));
     if (!withOpen.length) {
-      return {unavailable: `${UNAVAILABLE}: no company quote carries today's open yet (the Kite quote read failed or is still loading).`, rising: [], falling: []};
+      return {unavailable: `${NOT_AVAILABLE}: no company quote carries today's open yet (the Kite quote read failed or is still loading).`, rising: [], falling: []};
     }
     const rows = withOpen.map(i => ({...i, move: (n(i.currentPrice) / n(i.dayOpen) - 1) * 100}));
     return {rising: rows.filter(r => r.move > 0).sort((a, b) => b.move - a.move).slice(0, limit),
@@ -195,7 +201,7 @@ export function movers(items, basis = 'prev', limit = 6, phase = null) {
 /** One breadth figure for the whole app (the Insight feed's NIFTY 50 count, with its n). */
 export function breadthView(insight) {
   const b = insight?.data?.breadth;
-  if (!b || !isNum(b.advances) || !isNum(b.declines)) return {main: UNAVAILABLE, sub: 'breadth not in the index feed'};
+  if (!b || !isNum(b.advances) || !isNum(b.declines)) return {main: NOT_AVAILABLE, sub: 'breadth not in the index feed'};
   const quoted = isNum(b.constituents_quoted) ? `${b.constituents_quoted} quoted` : 'quoted count not supplied';
   return {main: `${b.advances} ▲ · ${b.declines} ▼`, sub: `NIFTY 50 · ${quoted}${isNum(b.ratio) ? ` · A/D ${n(b.ratio).toFixed(2)}` : ''}`,
     advances: n(b.advances), declines: n(b.declines), quoted: isNum(b.constituents_quoted) ? n(b.constituents_quoted) : null};
@@ -215,14 +221,14 @@ export function freezeNote(phase) {
 export function yourDayView(monitor, monitorError = '') {
   const day = monitor?.closed_today?.day;
   const contractItems = Array.isArray(monitor?.closed_today?.items) ? monitor.closed_today.items : [];
-  if (!monitor) return {main: UNAVAILABLE, sub: monitorError || 'desk monitor unreadable'};
-  if (!day) return {main: UNAVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
+  if (!monitor) return {main: NOT_AVAILABLE, sub: monitorError || 'desk monitor unreadable'};
+  if (!day) return {main: NOT_AVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
   const contractNet = aggregatePnlContract(contractItems, 'net_today');
   const net = contractNet.value != null ? signedDeskRupees(contractNet.value)
-    : day.trades ? `${UNAVAILABLE}: ${contractNet.reason}` : signedDeskRupees(0);
-  const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : `open ${signedDeskRupees(0)} gross`;
+    : day.trades ? `${NOT_AVAILABLE}: ${contractNet.reason}` : signedDeskRupees(0);
+  const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE_WORDS}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
-  const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : signedDeskRupees(0);
+  const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? NOT_AVAILABLE : signedDeskRupees(0);
   const wins = contractItems.filter(item => isNum(item?.net_today) && n(item.net_today) > 0).length;
   return {main: net, sub: `realised net · ${open}`, tone: dir(contractNet.value),
     net: contractNet.value != null ? n(contractNet.value) : day.trades ? null : 0, wins: contractItems.length ? wins : null,
@@ -233,9 +239,9 @@ export function yourDayView(monitor, monitorError = '') {
 /** Previous day's high and low (to judge the gap) from the pre-market plan backdrop; its own reason when not held. */
 export function prevDayRange(plan, symbol) {
   const b = plan?.backdrop?.indices?.[symbol];
-  if (!b) return `${UNAVAILABLE} · pre-market plan unreadable`;
+  if (!b) return `${NOT_AVAILABLE} · pre-market plan unreadable`;
   if (isNum(b.pdh) && isNum(b.pdl)) return `high ${price(b.pdh)} · low ${price(b.pdl)}`;
-  return `${UNAVAILABLE} · ${b.reasons?.pdh || b.reasons?.pdl || 'not held'}`;
+  return `${NOT_AVAILABLE} · ${b.reasons?.pdh || b.reasons?.pdl || 'not held'}`;
 }
 
 /** Events today from the pre-market plan calendar block (config/event_calendar.yaml). */

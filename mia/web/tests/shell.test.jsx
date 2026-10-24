@@ -397,7 +397,7 @@ describe('one shared poll every 15 s, paused while hidden', () => {
   // poll loop (createStatusPoller) is gone.
   it('reads session, Kite, data source, WS line and readiness as datasets at the strip cadence, never in the background', () => {
     expect(SHELL_POLL_MS).toBe(15000);
-    for (const name of ['sessionMode', 'kiteStatus', 'dataSources', 'shellStream']) {
+    for (const name of ['sessionMode', 'kiteStatus', 'dataSources', 'shellStream', 'shellHealth']) {
       const q = datasetQuery(name);
       expect(q.refetchInterval({state: {}})).toBe(SHELL_POLL_MS);
       expect(q.refetchIntervalInBackground).toBe(false);

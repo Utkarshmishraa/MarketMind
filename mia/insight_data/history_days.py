@@ -24,6 +24,10 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
 - Pieces are kept on disk in ``history_days.sqlite3`` (SQLite through the shared pool: WAL + busy_timeout), bounded by
   ``INSIGHT_HISTORY_DAYS_MAX_MB`` (least recently used first), and in memory up to ``MAX_MEMORY_CANDLES`` rows. A
   restart reads held days back from disk instead of asking Kite.
+- Off-market (T-1716) no bar can open between the close that began the current quiet spell and the next pre-open
+  (``chain.quiet_since``, the T-1690 rule; None in session, pre-open or on an unverified day). A window reaching past
+  the last bar that can exist is held once that bar is held: the empty rest is never asked of Kite. Live Sat 24 Oct:
+  every chart tail read (``to`` = now) asked Kite again for the weekend's empty minutes (server-chart p50 ~0.4 s).
 - Windows whose edges are ambiguous for Kite (a ``to`` exactly on a bar open, an intraday ``from`` inside a bar, a day
   ``from``/``to`` not at midnight / end of day) are not split: they keep exact-window behaviour (T-1173 rules: stored
   only once settled, single flight per identical window), counted as ``exact_window``.
@@ -139,6 +143,19 @@ class Piece:
         return Piece(min(lo, self.lo), max(hi, self.hi), max(settled, self.settled), newest, merged)
 
 
+def _quiet_since(now: datetime) -> datetime | None:
+    from insight_data.chain import quiet_since    # the one quiet-market rule (T-1690); lazy: chain imports kite first
+    return quiet_since(now)
+
+
+def last_possible_bar_end(interval: str, quiet: datetime | None) -> datetime | None:
+    """T-1716: the end (open + step - 1 s, strictly inside that bar) of the last bar that can exist before the next
+    pre-open, given ``quiet`` (the close that began the quiet spell); None when bars can still form."""
+    if quiet is None:
+        return None
+    return last_bar_open(interval, naive_ist(quiet) - ONE_S) + _step(interval) - ONE_S
+
+
 def _day_bounds(day: date) -> tuple[datetime, datetime]:
     start = datetime(day.year, day.month, day.day)
     return start, start + timedelta(days=1) - ONE_S
@@ -218,7 +235,8 @@ class DiskStore:
 
 class HistoryDays:
     def __init__(self, path: Path | None = None, *, max_disk_bytes: int | None = None,
-                 max_memory_candles: int = MAX_MEMORY_CANDLES, wall=time.time, now=lambda: datetime.now(IST)):
+                 max_memory_candles: int = MAX_MEMORY_CANDLES, wall=time.time, now=lambda: datetime.now(IST),
+                 quiet=None):
         if max_disk_bytes is None:
             try:
                 max_disk_bytes = int(float(os.getenv("INSIGHT_HISTORY_DAYS_MAX_MB", "") or DEFAULT_MAX_DISK_MB) * 1e6)
@@ -227,6 +245,7 @@ class HistoryDays:
         self.disk = DiskStore(path, max_disk_bytes) if path is not None else None
         self.max_memory_candles = max_memory_candles
         self._wall, self._now = wall, now
+        self._quiet = quiet or _quiet_since       # now -> the close that began the quiet spell, or None (T-1716)
         self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
         self._candles = 0
         self._known: set[tuple] = set()                             # (token, interval, oi) seen with bars
@@ -324,6 +343,7 @@ class HistoryDays:
         days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
         await self._ensure_loaded(base, days)
         wall = self._wall()
+        no_bars_after = last_possible_bar_end(interval, self._quiet(self._now()))
         held: list = []
         first_missing: datetime | None = None
         last_missing: datetime | None = None
@@ -331,6 +351,11 @@ class HistoryDays:
         for d in days:
             lo_d, hi_d = _day_bounds(d)
             need_lo, need_hi = max(start, lo_d), min(end, hi_d)
+            if no_bars_after is not None and need_hi > no_bars_after:
+                need_hi = no_bars_after                     # off-market: nothing opens after the last possible bar
+                if need_hi < need_lo:
+                    hit_days += 1
+                    continue
             piece = self._pieces.get(base + (d,))
             covered_to = need_lo - ONE_S                    # how far this day is held from need_lo on
             if piece is not None:
