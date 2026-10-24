@@ -583,7 +583,7 @@ def resolve_anchors(rows: list[dict], files: Files, now: datetime | None = None)
         day += timedelta(days=1)
     else:
         day = today
-    era = sched.era_for(day)
+    era = sched.era_of(day)
     for row, fields in todo:
         out = {}
         for key, anchor in fields.items():

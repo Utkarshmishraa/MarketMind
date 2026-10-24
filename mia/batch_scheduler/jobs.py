@@ -11,7 +11,6 @@ import yaml
 
 import market_schedule
 from config_cache import load_yaml
-from orchestrator.session import MarketSessionEngine
 
 IST = ZoneInfo("Asia/Kolkata")
 MIA_ROOT = Path(__file__).resolve().parents[1]
@@ -421,27 +420,28 @@ def load_loop_schedule(path: Path | str | None = None) -> LoopSchedule:
 
 
 class ExchangeCalendar:
-    """Trading days from the NSE holiday calendar (orchestrator.session.MarketSessionEngine).
-    A year without a verified calendar yields no trading days, so nothing runs on guessed dates."""
+    """Trading days from the NSE holiday calendar, through market_schedule's one tri-state answer (T-956, F2 24 Oct).
+
+    ``is_trading_day(day)``: True (verified session), False (weekend / holiday / special session with pending times),
+    None (UNKNOWN: a year without a verified holiday list). Callers fail closed both ways:
+      * work FOR a session (a session's jobs, the session list): only ``is True`` (nothing runs on guessed dates);
+      * a HOLD or GUARD (night blackout, pre-open guard, Kite-heavy deferral): holds unless the answer ``is False``.
+    It was a bool that turned UNKNOWN into "closed", so every hold failed OPEN on an unverified weekday."""
 
     def __init__(self, calendar_file: Path):
-        self.engine = MarketSessionEngine(calendar_file)
+        self.schedule = market_schedule.load(calendar_path=calendar_file)
 
-    def is_trading_day(self, day: date) -> bool:
-        return self.engine.is_market_open_today(day)
-
-    def answer(self, day: date) -> bool | None:
-        """market_schedule's one trading-day answer (T-956): None when UNKNOWN."""
-        return self.engine.trading_day(day)
+    def is_trading_day(self, day: date) -> bool | None:
+        return self.schedule.is_trading_day(day)
 
     def verified(self, day: date) -> bool:
-        return self.engine.calendar_verified(day)
+        return self.schedule.status(day).verified
 
     def recent_days(self, today: date, count: int, trading_only: bool, lookback_days: int = 30) -> list[date]:
         """Up to `count` days ending at `today` (inclusive), oldest first."""
         days, cursor = [], today
         while len(days) < count and (today - cursor).days <= lookback_days + count * 2:
-            if not trading_only or self.is_trading_day(cursor):
+            if not trading_only or self.is_trading_day(cursor) is True:
                 days.append(cursor)
             cursor -= timedelta(days=1)
         return sorted(days)

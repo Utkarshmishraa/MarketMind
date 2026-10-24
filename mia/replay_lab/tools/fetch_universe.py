@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from insight_data.gateway_client import historical, instruments
+from market_contracts.session_date import ist_today
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings
 
@@ -147,7 +148,7 @@ if __name__ == "__main__":
     parser.add_argument("--daily-days", type=int, default=450)
     parser.add_argument("--minute-from", help="Also fetch 1-minute candles for F&O stocks from this date")
     args = parser.parse_args()
-    end = args.end_date or (date.today() - timedelta(days=1)).isoformat()
+    end = args.end_date or (ist_today() - timedelta(days=1)).isoformat()   # F4: yesterday in IST
     start = args.intraday_from or (date.fromisoformat(end) - timedelta(days=args.intraday_days)).isoformat()
     try:
         summary = asyncio.run(main(start, end, args.daily_days, args.minute_from))

@@ -156,7 +156,8 @@ def candidate_paths() -> list[Path]:
 
 def load_nifty50(path: Path | str | None = None, *, today: date | None = None) -> Nifty50List:
     """The freshest valid copy among the candidate files (or ``path`` alone). Never raises."""
-    today = today or date.today()
+    from market_contracts.session_date import ist_today   # F4: the IST day (containers run on UTC), stdlib only
+    today = today or ist_today()
     paths = [Path(path)] if path else candidate_paths()
     best: Nifty50List | None = None
     for p in paths:

@@ -70,7 +70,7 @@ def square_off_time(session: date, params: dict | None = None, schedule=None,
     """Latest planned exit of a cash short opened on ``session`` (IST wall time). Raises ValueError when the session
     schedule has no CM_CAS close for the day (fail closed, same as simulate.session_close_at)."""
     sched = schedule or market_schedule.load()
-    close = sched.close_time(session, "CM_CAS")
+    close = sched.close_time(session, "CM_CAS", any_day=True)   # F1: the session the short was opened in
     if close is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()} (cash short square-off unknown)")
     if sched.special_session(session) is not None:
