@@ -4,7 +4,7 @@ Panel roles: systems performance engineer (local LLM inference), WSL2/Windows pl
 latency-sensitive decision-support app. Claude session, **review only**: no code, config or service was changed,
 nothing was restarted. Date: 8 Oct 2026, ~21:00–21:45 IST, market closed. Secrets were not read (only the AIAD
 keys `AIAD_PREFERRED_LOCAL_MODEL`, `AIAD_NUM_THREAD`, `AIAD_KEEP_ALIVE`, `AIAD_SESSION_KEEP_ALIVE`,
-`AIAD_MARKET_WINDOW_IST` were grepped from `/etc/aiad/aiad.env`).
+the former AIAD market-window variable was read from `/etc/aiad/aiad.env`).
 
 Nothing here is built until the user decides (section 8) and the work is on the board.
 
