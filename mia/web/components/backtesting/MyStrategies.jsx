@@ -159,7 +159,7 @@ function RunFacts({run}) {
   const res = run.result || {};
   const dev = res.split?.development;
   return <div data-testid="strategy-run">
-    <p className={styles.runHead}><StatusChip state="RESEARCH" detail={`night of ${run.night}`} /> <span>{STATUS_WORDS[run.status] || run.status} · version {run.version}</span></p>
+    <p className={styles.runHead}><StatusChip state="RESEARCH" detail={`night of ${run.night}`} /> <span>{STATUS_WORDS[run.status] || 'Result status not available'} · version {run.version}</span></p>
     {run.status === 'COMPLETE' || run.status === 'TIMED_OUT' ? <dl className={styles.facts}>
       <div><dt>Trades</dt><dd>{res.trades ?? 'unknown'}</dd></div>
       <div><dt>Sessions</dt><dd>{res.sessions ?? 'unknown'}</dd></div>
