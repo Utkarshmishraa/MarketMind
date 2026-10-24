@@ -99,7 +99,7 @@ def engine(monkeypatch):
         return IntradaySignal("HINDZINC", "PE", bar, 509.5, 520.6, 525, 512, 530, 520.6, 515, 3.5, ("broke below",))
 
     monkeypatch.setattr(simulate, "find_intraday_signal", signal)
-    monkeypatch.setattr(simulate, "profile_for", lambda *a, **k: object())
+    monkeypatch.setattr(simulate, "profiles_for", lambda _bars, days, *a, **k: {d: object() for d in days})
     monkeypatch.setattr(simulate, "premium_levels",
                         lambda *a, **k: OptionLevels(10.0, 8.0, (12.0, 13.0, 14.65), 0.4, -0.4, 46.5))
 
