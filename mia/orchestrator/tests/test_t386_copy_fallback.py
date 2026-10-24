@@ -7,7 +7,8 @@ from pathlib import Path
 
 DASH = Path(__file__).resolve().parents[1] / "dashboard"
 FMT = (DASH / "desk-format.js").read_text(encoding="utf-8")
-DESK = (DASH / "desk-v2.js").read_text(encoding="utf-8")
+# T-1645: the Desk is the React Desk (the old desk-v2.js is deleted)
+DESK = "\n".join(p.read_text(encoding="utf-8") for p in sorted((Path(__file__).resolve().parents[2] / "web" / "components" / "desk").glob("*.js*")))
 
 
 def test_copy_falls_back_to_execcommand_when_the_page_is_not_secure():
@@ -18,7 +19,7 @@ def test_copy_falls_back_to_execcommand_when_the_page_is_not_secure():
 
 def test_the_desk_uses_the_shared_helper_and_the_clean_symbol():
     for src in (DESK,):
-        assert "copyPlainText(" in src and "kiteSymbolText(" in src
+        assert "copyPlainText(" in src and "kiteSymbolText(" in src   # DeskKeys.jsx (key c), via desk-core F
         assert "document.execCommand(" not in src and "clipboard.writeText(" not in src   # no second, diverging copy path
 
 

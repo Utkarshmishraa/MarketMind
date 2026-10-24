@@ -32,10 +32,3 @@ test('an entry row of an idea already approved is not approvable and says why', 
   assert.equal(rows.find(r => r.key === 'q:NEW').approvable, true);   // an unrelated idea is unaffected
 });
 
-test('desk-v2 sends one decision request per item and never shows a recorded approval as failed', () => {
-  const src = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  const fn = src.slice(src.indexOf('async function decide('), src.indexOf('async function postLink('));
-  assert.match(fn, /if \(deciding\.has\(id\)\) return;/);
-  assert.match(fn, /finally \{ deciding\.delete\(id\); \}/);
-  assert.match(fn, /Already \(APPROVED\|REJECTED\|LAPSED\)/);
-});

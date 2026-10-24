@@ -1,0 +1,303 @@
+{
+ "context": {
+  "q:25100": {
+   "chips": [
+    "NIFTY 25,184.3 +0.42%",
+    "PCR 0.92 neutral",
+    "Sup 25,000 −0.73% −4.3ATR",
+    "Res 25,300 +0.46% +2.7ATR",
+    "Max pain 25,100 −0.33%",
+    "Writers put-heavy 41C/59P"
+   ],
+   "hint": [
+    "ALIGNED",
+    "long CE 25,150 (bullish) — SIMULATED: put writers support the market"
+   ],
+   "meta": "Insight (SIMULATED) · 11:29 today · 1 min ago · exp 2026-10-13 · information only, UNCALIBRATED"
+  },
+  "watch:W1": {
+   "chips": [
+    "NIFTY 25,184.3 +0.42%",
+    "PCR 0.92 neutral",
+    "Sup 25,000 −0.73% −4.3ATR",
+    "Res 25,300 +0.46% +2.7ATR",
+    "Max pain 25,100 −0.33%",
+    "Writers put-heavy 41C/59P"
+   ],
+   "hint": [
+    "ALIGNED",
+    "long CE 25,150 (bullish) — SIMULATED: put writers support the market"
+   ],
+   "meta": "Insight (SIMULATED) · 11:29 today · 1 min ago · exp 2026-10-13 · information only, UNCALIBRATED"
+  }
+ },
+ "bias": {
+  "want": [
+   "NIFTY bias: calls side since 10:05",
+   "watching for no clear side: 1/3 bars",
+   "Rule's contract: SIMULATED NIFTY 13 OCT 25100 CE (weekly) · premium ₹118.00 · age 3 s",
+   "1 lot (75) risks ₹2,100.00 at the rule's stop ₹90.00 = 0.35 R",
+   "Context, not a signal: the staged ideas are the alert source. Confirmation: 3 closed 5-minute bars and a move of 1 × ATR(5m) beyond where the shown side was set (UNCALIBRATED).",
+   "Truth checks (fail closed)",
+   "Market Insight: 1 disagrees"
+  ],
+  "checks": [
+   "CONTRACT_LISTED PASS",
+   "QUOTE_FRESH PASS",
+   "PCR DISAGREES"
+  ]
+ },
+ "review": {
+  "summary": {
+   "heads": [],
+   "kv": [],
+   "rows": [],
+   "sums": [],
+   "status": [
+    "Today's summary is available after 15:45 IST."
+   ]
+  },
+  "outcomes": {
+   "heads": [],
+   "kv": [
+    "Triggered | 1",
+    "T1 before stop | 1",
+    "Stop first | 0",
+    "Expired | 0",
+    "Open | 0",
+    "Not entered | 0",
+    "Win rate | 100%",
+    "Net ₹ 1 lot (after costs) | +900 (known for 1 of 1)",
+    "Actual R (sum) | —",
+    "By family | ORB: 1 T1 · 0 stop · 0 expired · 0 open",
+    "Failures by reason | none",
+    "Regime | not recorded",
+    "Backtest gate | not recorded",
+    "Risk gate at entry | not recorded",
+    "Targets · lot | 130.00 · lot —",
+    "Excursion (paper) | best — · worst —",
+    "Exit (actual) | still open after T1 (stop at cost, nothing booked yet)",
+    "Rupees, 1 lot | gross +950.00 − costs 50.00 = +900.00"
+   ],
+   "rows": [],
+   "sums": [
+    "Triggered 10:00 IST NIFTY26OCT25100CE ORB 10:00 → still open 100.00 / 80.00 / 130.00 T1 before stop +1.50 R ₹ +900 Price vs OI at entry ↗ SIMULATED"
+   ],
+   "status": [
+    "Session SIMULATED · updated 11:30 IST · SIMULATED fixture Decision support · outcome record · not orders."
+   ]
+  },
+  "quiet": {
+   "heads": [],
+   "kv": [],
+   "rows": [
+    "Idea family | Ideas | Alerted | Held back | Backtest gate | Why",
+    "PULLBACK | 4 | 1 | 3 | HOLD negative expectancy after costs (holds back only ideas whose backtest loses money after costs) | held by the backtest (SIMULATED)",
+    "ORB | 2 | 2 | 0 | pass (SIMULATED) | alerted"
+   ],
+   "sums": [],
+   "status": [
+    "Session 2026-10-16 · updated 11:25 IST · SIMULATED basis"
+   ]
+  },
+  "flaws": {
+   "heads": [
+    "Wick entry tunable",
+    "Stale input defect to fix",
+    "Tuning candidates not built"
+   ],
+   "kv": [
+    "Alerts with this flaw | 1 of 2 checked",
+    "Could not check | 3",
+    "Flagged alerts ended (paper) | 1 decided: 0 target 1 first · 1 stop first — too few for a rate (minimum 30)",
+    "Other alerts ended (paper) | 2 decided: 0 target 1 first · 2 stop first — too few for a rate (minimum 30)",
+    "Alerts with this flaw | 0 of 2 checked",
+    "Could not check | 3",
+    "Flagged alerts ended (paper) | no decided paper outcome yet",
+    "Other alerts ended (paper) | 2 decided: 0 target 1 first · 2 stop first — too few for a rate (minimum 30)"
+   ],
+   "rows": [],
+   "sums": [],
+   "status": [
+    "PAPER / SIMULATED · 2026-10-21 to 2026-10-22 · 5 alerts (repeats counted once)"
+   ]
+  },
+  "alerts": {
+   "heads": [],
+   "kv": [],
+   "rows": [
+    "Time | Tier | Type | Symbol | Shown as | Summary",
+    "11:29 | critical | stop hit | NIFTY26O1325150CE | shown | SIMULATED stop",
+    "11:28 | action | target 1 hit | NIFTY26O1325250CE | shown | SIMULATED target"
+   ],
+   "sums": [],
+   "status": [
+    "Today: 2 · critical 1 · action 1 · info 0. Study data: every alert generated today."
+   ]
+  },
+  "watching": {
+   "heads": [],
+   "kv": [],
+   "rows": [
+    "Kind | Name | Detail | Value | State",
+    "Today's plan | Today's plan | SIMULATED · regime trend up · checklist 0 blocking | 25,184.30 | PLAN",
+    "Pick | SIMSTK1 · pick 1 | BUY 20D HIGH 101.00 · 0.40% away | — | PICK",
+    "Pick | SIMSTK2 · pick 2 | BUY 20D HIGH 102.00 · 0.80% away | — | PICK",
+    "Pick | SIMSTK3 · pick 3 | BUY 20D HIGH 103.00 · 1.20% away | — | PICK",
+    "Pick | SIMSTK4 · pick 4 | BUY 20D HIGH 104.00 · 1.60% away | — | PICK",
+    "Pick | SIMSTK5 · pick 5 | BUY 20D HIGH 105.00 · 2.00% away | — | PICK",
+    "Observed | NIFTY · observed CE | RUNNING · triggered 10:50 IST · UNPROVEN · watch only · not proven yet | 25,150.00 | OBSERVED"
+   ],
+   "sums": [],
+   "status": []
+  },
+  "paper": {
+   "heads": [
+    "Triggered (paper) · 0 open",
+    "Watchlist & pending (paper) · 0"
+   ],
+   "kv": [],
+   "rows": [],
+   "sums": [],
+   "status": []
+  },
+  "scanner": {
+   "heads": [
+    "Rising · 1",
+    "Falling · 1"
+   ],
+   "kv": [],
+   "rows": [
+    "Symbol | LTP | % chg | Gap | vs PDH / PDL | Tag | Rel vol | ",
+    "SIMSTK1 | 101.00 | +1.20% | +0.3% | ▲ PDH +0.5% | Breakout PDH | 1.4× | Indicators",
+    "Symbol | LTP | % chg | Gap | vs PDH / PDL | Tag | Rel vol | ",
+    "SIMSTK2 | 95.00 | −1.50% | — | ▼ PDL −1.0% | Breakdown PDL | — | Indicators"
+   ],
+   "sums": [],
+   "status": [
+    "as of 11:29 IST · 2 of 2 stocks ticking · rising 1 · falling 1 · breakouts — · breakdowns —"
+   ]
+  },
+  "diagnostics": {
+   "heads": [
+    "Signal engine",
+    "Decision audit trail"
+   ],
+   "kv": [
+    "Status | READY",
+    "Last tick · symbols | 1.2 s · 50/50",
+    "Signals today | 1 observed · 0 submitted · mode OBSERVE · UNPROVEN · watch only",
+    "SIMULATED condition | ✓ met",
+    "Config · signal | — · s1",
+    "Observed hit rate | not available in this build"
+   ],
+   "rows": [
+    "Time (IST) | Decision | Confidence | Conflict | Reasons | Version",
+    "11:25 | CONTEXT ONLY | HIGH | NO | SIMULATED EMA stack bullish · SIMULATED above VWAP | sim-1",
+    "11:10 | NO TRADE | PARTIAL | YES | SIMULATED providers disagree | sim-1"
+   ],
+   "sums": [
+    "11:00 · NIFTY CE · OBSERVED · trigger 25,150.00 · invalidation 25,100.00"
+   ],
+   "status": []
+  },
+  "test": {
+   "heads": [
+    "Last replay report (TEST DATA)"
+   ],
+   "kv": [
+    "Test mode | enabled · active · TEST / HISTORICAL REPLAY (SIMULATED)",
+    "Sessions | 2026-10-05",
+    "Sessions | 2026-10-05",
+    "Stocks with data | 3",
+    "Ideas | 4",
+    "Reference alerts reproduced | 1 / 1",
+    "Missed triggers | 0",
+    "New ideas per session | 2026-10-05 4",
+    "Outcomes | t1 2",
+    "Point-in-time problems · duplicates | 0 · 0"
+   ],
+   "rows": [],
+   "sums": [],
+   "status": []
+  },
+  "operations": {
+   "heads": [
+    "Session testing & alert release",
+    "Service health",
+    "After-close batches",
+    "Service performance"
+   ],
+   "kv": [
+    "Alert release | BLOCKED · ACTIVE",
+    "Orchestrator | healthy",
+    "MarketMind server | healthy",
+    "Insight | disabled",
+    "Tracker | unavailable"
+   ],
+   "rows": [],
+   "sums": [
+    "Recent centralized request / response records (1)"
+   ],
+   "status": []
+  },
+  "map": {
+   "heads": [],
+   "kv": [],
+   "rows": [
+    "Old layout | Desk v2 | How",
+    "Brand \"Orchestrator\" and the two-row top bar | Web app shell | the web app header (Desk page); tab title \"Orchestrator desk\"",
+    "Tabs Triggered / Markets / Replay / Evidence / Operations | Desk | Desk | Review switch on the list column's tools line",
+    "NIFTY, BANKNIFTY, session mode, IST clock | Web app shell | Market & status panel (NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX, session and time left); clock in the header",
+    "Refresh button, refreshed-ago, countdown | Web app shell | the header Refresh (it re-reads the Desk) and its refreshed time on hover",
+    "Risk meter (loss / trades) | Web app shell | Market & status panel: open risk at the stops (GET /risk-day); no P&L and no personal budget on the desk",
+    "Provider badges Zerodha / Insight | Web app shell | Market & status panel: Kite · Data age",
+    "SHADOW mode badge | Web app shell | Market & status panel: SHADOW",
+    "Learn menu, Learn mode, tour, discipline sheet | Desk | ? menu (Learn mode, Take the tour, glossary); discipline facts in steps 4 and 6",
+    "Sound, density, Alerts/day cap | Desk | sound: the header; density: the header ? menu; Alerts/day: the Desk ? sheet",
+    "Demo / SIMULATED banner | Desk | one state line over the case card, hatched",
+    "Stale-price banner | Desk | one amber state line over the case card; step 6 \"as of\"",
+    "Trade monitor heading, segment F&O / Stocks | Desk | list header segment F&O | Stocks | All",
+    "Live / Test data toggle | Desk | Live | TEST data on the list column's tools line",
+    "Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert) | Desk | My trades (open positions; no P&L on the desk, T-612) + case file box 6",
+    "Closed today | Desk | Review › Your closed trades (closed trades left the desk, T-612)",
+    "Approved, waiting (I took this / Skip) | Desk | Decide now, phase TRACKED · BUY NOW; step 6",
+    "Approval queue rows, chips, Blocked, Held, show more | Desk | Ready to take (chips; \"+N more (older)\"), Take with care (hard to exit, backtest says this loses: approve with a written reason), Watch only (T-1580)",
+    "Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override) | Desk | case header and steps 2-5; side card market context",
+    "TEST backlog in the queue | Desk | TEST data mode (hatched rows, never approvable)",
+    "Queue history (decided today) | Desk | Finished (was Done today), folded under the list (label, time and reason; T-612.4) and its KPI",
+    "Early-exit warning text | Desk | steps 1 and 6",
+    "Alerts feed rows, info summary, Ack, snooze menu | Desk | row marks, \"this row's events\", Info filter; Acknowledge / Snooze in step 1; a, s keys",
+    "Acknowledge all | Desk | Shift+A (ACTION only; CRITICAL one by one)",
+    "Flood-mode note and grouping | Desk | one state line over the case card; its list opens in the drawer (ACTION grouped by type)",
+    "\"N more alerts today (cap reached)\" line | Desk | Decide now: \"+N more today (cap reached)\"",
+    "Alert load meter | Desk | tools line: Alerts AMBER / RED (green says nothing)",
+    "Chart dock | Desk | chart overlay on demand (F / Open chart)",
+    "Game plan (pre-market plan) | Review › Watching | Today's plan (T-1348: off the Desk)",
+    "Today's picks | Review › Watching | picks (5 fixed slots)",
+    "Observed signals | Review › Watching | observed signals",
+    "Desk stage chips, desk tabs, tier filter (T-1348) | Desk | removed: the KPI strip (Open trades, Decide now, Waiting for entry, Losses in a row, NIFTY side, Done today); today's alert counts in the Decide now drawer",
+    "Desk Watchlist cards and Options to watch (T-1348) | Desk | Decide now (trigger set, approvable) and Waiting for entry (watching, approaching)",
+    "Ended: earlier days (T-1348) | Review › Results by day | Results by day (date picker)",
+    "Your decision on an idea of an earlier day (approved, rejected, lapsed) | Review › Alert history | Alert history: every alert of that day with its decision (and the CSV)",
+    "Market context (Insight) | Desk | case file side card",
+    "Session outcomes panel | Review › Results by day | date picker, totals, by family, failures by reason, rows with detail",
+    "Alert history + Download CSV | Review › Alert history | same table and the same CSV export",
+    "Replay tab: NIFTY day replay, timeframe, slider, Download report | Review › Day replay | the same panel; loads on your click only",
+    "Run test replay and the replay report | Review › TEST runs | Run, report, then TEST data on the desk",
+    "MIA ideas (paper): live, history, Untracked, Short stock ideas, sector / cap chips | Review › Paper ideas | tables with the same toggles; chart on demand",
+    "Watchlist & pending setups, daily-scan approaching | Review › Paper ideas | pending and daily-scan lists",
+    "Scanner + indicators | Review › Scanner | rising / falling lists, filters, indicators on click",
+    "Markets tab: watch controls, sample charts, option-alert workspace, personal and related charts | Review › Markets (watch) | the same panel; charts on your click only",
+    "Signal engine strip + \"Signals today\" | Review › Diagnostics | engine health and today's signals with their conditions",
+    "Evidence tab: regime, direction, technical snapshot, breadth, trade setup | Review › Diagnostics | the same cards",
+    "Decision audit trail | Review › Diagnostics | the same table",
+    "Session testing & alert release (release readiness) | Review › Operations | the same panel",
+    "Service health bar | Review › Operations | the same chips",
+    "Service performance, after-close batch health, Run performance batch, recent records | Review › Operations | the same panel and button"
+   ],
+   "sums": [],
+   "status": []
+  }
+ }
+}

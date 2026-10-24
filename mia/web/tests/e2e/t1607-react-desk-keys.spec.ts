@@ -1,7 +1,7 @@
 import {test, expect, type Page} from './support/test';
-import {type DeskFixture, openNew, openOld, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
+import {type DeskFixture, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
-// T-1607 (3, 4, 6): the old Desk's keys, tab title and help / tour in the React Desk (/orchestrator?desk=new), on the old
+// T-1607 (3, 4, 6): the old Desk's keys, tab title and help / tour in the React Desk (/orchestrator; ?desk=new until T-1645), on the old
 // Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with its fixed clock (11:30 IST, in session). The checks follow
 // desk-v2-cases.cjs (j / k, g then 1-6, a acknowledges the selected row's CRITICAL, the "(N)" tab title). Fails on the old
 // React Desk: no key but F did anything, the tab title had no CRITICAL count, and there was no ? sheet and no tour.
@@ -60,16 +60,13 @@ test('keys 1-7 bring that step\'s card into view and flash it; Esc clears the fl
   await expect(flashed).toHaveCount(0);
 });
 
-test('a acknowledges the selected row\'s CRITICAL alert; the tab title counts the CRITICAL alerts like the old Desk', async ({page, context}) => {
-  const old = await context.newPage();
-  await openOld(old, fx);
-  const oldTitle = await old.title();
-  const n = Number(/^\((\d+)\) Orchestrator desk$/.exec(oldTitle)?.[1] || 0);
-  expect(n).toBeGreaterThan(0);
-  await old.close();
+test('a acknowledges the selected row\'s CRITICAL alert; the tab title counts the unacknowledged CRITICAL alerts', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
-  await expect(page).toHaveTitle(`(${n}) Desk · MarketMind`);
+  // T-1645: the old Desk this was compared with is deleted; the count is the fixture's CRITICAL alerts (al-crit among them)
+  await expect(page).toHaveTitle(/^\(\d+\) Desk · MarketMind$/);
+  const n = Number(/^\((\d+)\)/.exec(await page.title())?.[1] || 0);
+  expect(n).toBeGreaterThan(0);
   await selectNew(page, 'pos:p3');
   await page.locator('body').press('a');
   await expect.poll(() => fx.posts.some(p => p.path.endsWith('/alerts/ack') && p.key === 'al-crit')).toBe(true);

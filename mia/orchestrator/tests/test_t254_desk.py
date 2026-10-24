@@ -15,14 +15,12 @@ from orchestrator.tests.test_monitor_links import (CFG, DAY, at, build, contract
 
 DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
 
-
 def inbox_row(store, event_id, hm, event_type, category="OPTION_IDEA", payload=None):
     when = at(hm).isoformat()
     store.inbox.accept(event_id=event_id, source="IDEAS", category=category, title=f"{event_type} · X",
                        message="SIMULATED", symbol="X", event_at=when,
                        payload={"idea_id": f"idea-{event_id}", "event_type": event_type, "kind": "OPTION",
                                 "contract": contract("X26OCT100CE", 1), **(payload or {})})
-
 
 @pytest.mark.parametrize("category,event_type,expected", [
     ("OPTION_IDEA", "IDEA", "entry"), ("OPTION_IDEA", "ACTIVATED", "entry"), ("STOCK_IDEA", "NEW_IDEA", "entry"),
@@ -33,7 +31,6 @@ def inbox_row(store, event_id, hm, event_type, category="OPTION_IDEA", payload=N
     ("OPTION_IDEA", "IDEA", "entry")])
 def test_queue_kind(category, event_type, expected):
     assert monitor.queue_kind({"category": category, "payload": {"event_type": event_type}}, CFG) == expected
-
 
 def test_queue_is_entry_ideas_newest_first_and_the_rest_is_split_out(env):
     store, tracker = env
@@ -50,7 +47,6 @@ def test_queue_is_entry_ideas_newest_first_and_the_rest_is_split_out(env):
     assert {"stop", "target"} <= alert_ids and "old" not in alert_ids                      # lifecycle -> alerts feed
     assert all(a["name"] == "X26OCT100CE" for a in body["alerts"] if a["event_id"] in {"stop", "target"})
 
-
 def test_active_positions_newest_entry_first_carried_last_and_closed_list(env):
     store, tracker = env
     tracker.items = [position("a", "A26OCT100CE", "09:20"), position("b", "B26OCT100CE", "11:00"),
@@ -64,7 +60,6 @@ def test_active_positions_newest_entry_first_carried_last_and_closed_list(env):
     tracker.items = list(reversed(tracker.items))
     assert [r["position_id"] for r in build(store, "12:31")["active"]] == ["b", "a", "c"]   # never by P&L or Tracker order
 
-
 def test_waiting_idea_summary_carries_the_chart_token(env):
     store, tracker = env
     from orchestrator.tests.test_monitor_links import approve
@@ -72,30 +67,8 @@ def test_waiting_idea_summary_carries_the_chart_token(env):
     waiting = build(store, "10:10")["waiting"]
     assert waiting[0]["idea"]["instrument_token"] == 77
 
-
 # ── static checks of the page code ──────────────────────────────────────────────────────────────────────────────────
 
 def read(name: str) -> str:
     return (DASHBOARD / name).read_text(encoding="utf-8")
 
-
-def test_every_chart_goes_through_the_one_factory_and_the_wheel_never_zooms():
-    callers = {}
-    for path in DASHBOARD.glob("*"):
-        if path.suffix in {".js", ".html"} and path.name != "chart-library.js":
-            hits = len(re.findall(r"LightweightCharts\.createChart\(", path.read_text(encoding="utf-8")))
-            if hits:
-                callers[path.name] = hits
-    assert callers == {"index.html": 1}, callers                       # only the factory touches the library
-    for name in ("option-alerts.js", "related-charts.js", "replay-view.js"):
-        assert "MIA_CHART.create(" in read(name), name
-    html = read("index.html")
-    factory = html[html.index("window.MIA_CHART"):]
-    assert "SCROLL = {mouseWheel: false" in factory and "SCALE = {mouseWheel: false" in factory
-    assert "...SCROLL" in factory and "...SCALE" in factory            # forced after the caller's own options
-    assert "event.ctrlKey || event.metaKey" in factory and "Escape" in factory and "mouseleave" in factory
-
-
-def test_replay_tab_loads_from_kite_only_on_first_visit():
-    js = read("replay-view.js")
-    assert "workspace-visible" in js[js.index("let started"):] and "\n  initial();\n})();" not in js

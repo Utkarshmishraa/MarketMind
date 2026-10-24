@@ -34,21 +34,14 @@ REGISTRATIONS = [
     '[ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" '
     '-q -p no:cacheprovider',
     'pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider',
-    # T-883: desk-v2-ui.cjs became the parts desk-v2-a/b/c-ui.cjs (same cases, test_t883_desk_v2_split_guard.py); the
-    # loop still registers every tests/e2e/*-ui.cjs once, the desk parts first
-    'for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do',
-    'ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"',
-    # owner 24 Oct 2026: no SHOTS folder (the desk scripts take no screenshots any more)
-    '(cd "$WORK" && PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" '
-    '2>&1 && { ok=1; break; }',
+    # T-1645 (owner 24 Oct 2026): the old Desk's browser panels (tests/e2e/*-ui.cjs, the ui-* jobs) and its browser smoke
+    # are deleted with the old Desk (RETIRED_DESK below pins that they stay gone)
     'CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" '
     '>"$ce_out" 2>&1',
     'job djs 1 "" "dashboard JS syntax" dashboard_js',
     'job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" '
     'node --test $(cd "$WORK/mia" && ls tests/*.js)',
     'pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider',
-    'job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env '
-    'MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"',
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
     # T-979, owner 24 Oct 2026: the image build became the COPY-source check on the deploy's build context
     # (tests/ops/test_t979_gate_docker_images.py)
@@ -69,7 +62,14 @@ mia/orchestrator/tests/test_t1515_endpoint_budget.py mia/insight_data/tests/test
 # owner 24 Oct 2026: the last two failed gate c5fc7ebb under parallel load (wall-clock asserts), so they joined the list
 
 FAIL_ORDER = ("orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
-              "nodetest ops smoke uiagg").split()
+              "nodetest ops").split()
+# T-1645: the old Desk's gate jobs stay gone
+RETIRED_DESK = ["ui_one()", "ui_aggregate()", "job uiagg", "job smoke", "tests/e2e/run-smoke.sh", "-ui.cjs"]
+
+
+def test_the_old_desk_jobs_stay_retired():
+    for gone in RETIRED_DESK:
+        assert gone not in GATE, gone
 
 
 def _lines():

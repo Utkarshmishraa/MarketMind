@@ -7,7 +7,7 @@ missing, and the verdict skipped a missing failed-list instead of failing it.
 
 These tests run the gate's real scheduler, timing-phase and verdict code (from the `scheduler` marker to the end of
 scripts/release-gate.sh) on a fake job table, and scripts/run-gate.sh --cleanup on temp dirs. Each fails on the old
-scripts (the missing result, the [FAIL] line and the silent job all passed; ui_aggregate passed with no status file;
+scripts (the missing result, the [FAIL] line and the silent job all passed; the old Desk's ui_aggregate passed with no status file, T-1645: deleted with the old Desk;
 cleanup was `rm -rf /tmp/release-gate.*`)."""
 from __future__ import annotations
 
@@ -29,10 +29,8 @@ linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash o
 
 START = "# ---------------------------------------------------------------- scheduler\n"
 
-
 def _q(text: str) -> str:
     return "'" + text.replace("'", "'\\''") + "'"
-
 
 def run_gate_tail(tmp_path: Path, jobs: list[tuple[str, str]]):
     """jobs: (id, command) run as 1-slot jobs. Returns (exit code, stdout)."""
@@ -48,13 +46,11 @@ def run_gate_tail(tmp_path: Path, jobs: list[tuple[str, str]]):
     out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
     return out.returncode, out.stdout + out.stderr
 
-
 @linux
 def test_gate_fail_closed_passes_when_every_job_reports(tmp_path):
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'), ("b", 'echo "[SKIP] b — no tests"')])
     assert rc == 0 and "RELEASE GATE PASSED for fake0000" in out, out
     assert "Jobs reported: 2 of 2 registered" in out
-
 
 @linux
 def test_gate_fail_closed_a_missing_result_file_is_a_failure(tmp_path):
@@ -65,43 +61,21 @@ def test_gate_fail_closed_a_missing_result_file_is_a_failure(tmp_path):
     assert "PASSED" not in out.split("Jobs reported")[-1]
     assert "b-no-result" in out
 
-
 @linux
 def test_gate_fail_closed_a_fail_line_fails_the_verdict(tmp_path):
     # a suite printed [FAIL] but never recorded its name (the case the old verdict let through)
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'), ("b", 'echo "[FAIL] b — 2 failed"')])
     assert rc == 1 and "RELEASE GATE FAILED for fake0000: b-fail-line" in out, out
 
-
 @linux
 def test_gate_fail_closed_a_suite_that_prints_no_verdict_fails(tmp_path):
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'), ("b", "true")])
     assert rc == 1 and "b-no-verdict" in out, out
 
-
 @linux
 def test_gate_fail_closed_recorded_failures_still_fail(tmp_path):
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[FAIL] a"; fail a-suite')])
     assert rc == 1 and "RELEASE GATE FAILED for fake0000: a-suite" in out, out
-
-
-@linux
-def test_gate_fail_closed_browser_panels_need_every_status(tmp_path):
-    body = re.search(r"^ui_aggregate\(\) \{.*?^\}\n", GATE, re.S | re.M).group(0)
-    res = tmp_path / "res"
-    res.mkdir()
-    (res / "ui-one.status").write_text("ok\n")
-
-    def agg(count: int):
-        script = (f'set -u; shopt -s nullglob; RES="{res}"; FAILED_FILE="{tmp_path}/failed"; '
-                  'fail() { echo "$1" >>"$FAILED_FILE"; }\n' + body + f"ui_aggregate {count}")
-        return subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=20).stdout
-
-    assert agg(1).startswith("[PASS]")
-    assert agg(2).startswith("[FAIL]")          # one of two scripts left no status (old: PASS)
-    shutil.rmtree(res); res.mkdir()
-    assert agg(2).startswith("[FAIL]")          # none at all (old: PASS, the glob matched nothing)
-
 
 def test_gate_fail_closed_work_dir_is_off_shared_tmp():
     assert "mktemp -d /tmp/release-gate" not in GATE
@@ -111,7 +85,6 @@ def test_gate_fail_closed_work_dir_is_off_shared_tmp():
     assert "GATE_ROOT_FILE=" in text and "flock -n 9" in text
     assert "rm -rf /tmp/release-gate" not in COMMANDS
     assert "run-gate.sh --cleanup" in COMMANDS
-
 
 @linux
 def test_gate_fail_closed_cleanup_keeps_a_running_gate(tmp_path):

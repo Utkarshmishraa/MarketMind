@@ -2,7 +2,7 @@
 // T-1598: every prefix, path and service URL comes from the one route table (lib/front-door-routes.json, read through
 // lib/front-door.cjs). The browser always uses this origin's proxy prefixes (T-129, T-771; T-1575: the web app is the
 // only published port); server-side code (SSR, route handlers) uses the internal service origin.
-import { DESK_FRAME, proxyPrefix, serverApiPath, serverBackend } from './front-door.cjs';
+import { proxyPrefix, serverApiPath, serverBackend } from './front-door.cjs';
 
 const isServer = () => typeof window === 'undefined';
 const baseUrl = (name) => (isServer() ? serverBackend(name) : proxyPrefix(name));
@@ -18,11 +18,6 @@ export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', 
 // any non-local origin remains on same-origin API proxies; Tailscale Serve grants the owner full app controls.
 export const isTailnetHostname = (name) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(String(name || '').trim());
 export const isTrustedAppHostname = (name) => isLoopbackHostname(name) || isTailnetHostname(name);
-
-// The Orchestrator dashboard: always the framed Desk page on this origin (T-771; the route table's desk_frame.page).
-export function orchestratorDashboardUrl(location) {
-  return `${location?.origin || ''}${DESK_FRAME.page}`;
-}
 
 // A browser /api/<domain>/* call goes to the server under base (the route table's server_api); anything else is unchanged.
 export function backendUrl(input, base) {

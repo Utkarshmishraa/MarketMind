@@ -44,14 +44,3 @@ test('missing figures say so in words, never a zero', () => {
   assert.equal(unknown.entries.text, 'Entries 3');
 });
 
-test('stripFacts carries the facts from GET /monitor closed_today.day; desk v2 renders them in the strip', () => {
-  const sf = M.stripFacts({monitor: {closed_today: {day: DAY}, active: []}, budget: {one_r: 2000}}, Date.now());
-  assert.equal(sf.discipline.entries.reached, true);
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  // T-612.7 (user Q3, 9 Oct ~20:05: no P&L or trade bookkeeping on the desk): no P&L pill; the discipline pill keeps the
-  // advisory entries count (a decision input) and drops the give-back from the peak (a P&L figure)
-  assert.match(v2, /tools\.append\([^;]*pLoad[^;]*pDisc/);   // T-1401: the Desk's tools line (status pills are the shell's)
-  assert.doesNotMatch(v2, /pDay/);
-  assert.match(v2, /setText\(pDisc, disc\.entries\.text\)/);
-  assert.doesNotMatch(v2, /giveBack/);
-});

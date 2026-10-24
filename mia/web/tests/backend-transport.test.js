@@ -2,7 +2,7 @@ import {describe,it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname,orchestratorDashboardUrl,serverBaseUrl,orchestratorBaseUrl,trackerBaseUrl} from '../lib/backend-transport';
+import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname,serverBaseUrl,orchestratorBaseUrl,trackerBaseUrl} from '../lib/backend-transport';
 const ROUTES=createRequire(import.meta.url)('../lib/front-door-routes.json');
 const PROXIES=['server','orchestrator','tracker'].map(s=>ROUTES.proxies.find(p=>p.service===s));
 describe('direct backend transport',()=>{
@@ -43,18 +43,6 @@ describe('direct backend transport',()=>{
   });
 });
 
-describe('T-771 Docker localhost: desk frame and streams stay on this origin',()=>{
-  const at=href=>{const u=new URL(href);return {origin:u.origin,hostname:u.hostname,protocol:u.protocol};};
-  it('embeds the desk through /orchestrator-ui on loopback and on the tailnet (never the unpublished :8001)',()=>{
-    expect(orchestratorDashboardUrl(at('http://127.0.0.1:4000/orchestrator'))).toBe('http://127.0.0.1:4000/orchestrator-ui');
-    expect(orchestratorDashboardUrl(at('http://localhost:4000/orchestrator'))).toBe('http://localhost:4000/orchestrator-ui');
-    expect(orchestratorDashboardUrl(at('https://utkarsh-1.tailfa041a.ts.net/orchestrator'))).toBe('https://utkarsh-1.tailfa041a.ts.net/orchestrator-ui');
-  });
-  it('a frame URL without a location is this origin\'s Desk page (never the unpublished :8001)',()=>{
-    expect(orchestratorDashboardUrl()).toBe('/orchestrator-ui');
-  });
-});
-
 describe('T-1598 one route table: the transport keeps no copy of it',()=>{
   const SOURCE=readFileSync(path.resolve(__dirname,'../lib/backend-transport.js'),'utf8');
   it('the browser uses the table\'s proxy prefixes for REST and streams, whatever NEXT_PUBLIC_* says',()=>{
@@ -64,7 +52,6 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
     vi.stubEnv('NEXT_PUBLIC_TRACKER_URL','http://127.0.0.1:8002');
     try {
       expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(PROXIES.map(p=>p.prefix));
-      expect(orchestratorDashboardUrl(window.location)).toBe(`http://127.0.0.1:4000${ROUTES.desk_frame.page}`);
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
   it('server-side code uses the table\'s service URL settings and ignores the retired aliases',()=>{

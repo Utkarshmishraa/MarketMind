@@ -180,37 +180,6 @@ test('review 2: every level shows points and ₹ per lot; no R against a persona
   assert.ok(steps[1].lines.some(l => l.k === 'SL' && /−₹1,300\/lot/.test(l.v)));   // (80 - 100) x 65
 });
 
-test('review 3 / T-400 / T-882: lots that fit come from the server block (Kite cash) only; without it UNAVAILABLE, no upper bound', () => {
-  // T-882: no server block: never "fits" and no "at most" bound (the 1R and capital-cap bounds are removed), even
-  // when an old budget body still carries one_r and a capital cap; no 1R or capital-cap text either
-  const sz = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget});
-  assert.equal(sz.fits, null); assert.equal(sz.fit, 'UNAVAILABLE'); assert.equal(sz.byCap, null);
-  assert.equal(sz.atMost, null); assert.equal(sz.oneRText, null); assert.equal(sz.capText, null);
-  assert.equal(sz.lossAtStop, 650);                                    // the loss at the technical stop stays a fact
-  assert.equal(sz.text, 'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)');
-  // server block (risk_budget.idea_sizing field names): its numbers and its binding are shown as they are
-  // T-882: the server sends no lots by risk or capital; the Kite cash binds
-  const server = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_cash: 43, binding: ['cash'],
-    text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 650, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-    loss_per_lot_all_in: 782.9, worst_case_per_lot: 6512.4, break_even_hit_rate_after_costs: 0.4861, break_even_hit_rate_before_costs: 0.4444,
-    break_even_target: 't1', one_lot_notional: 6500, unavailable: {}, notes: []};
-  const s2 = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server});
-  assert.equal(s2.fits, 43); assert.equal(s2.byCash, 43); assert.equal(s2.binding, 'cash'); assert.equal(s2.text, server.text);
-  assert.equal(s2.byRisk, null); assert.equal(s2.byCap, null); assert.equal(s2.oneRText, null);
-  // T-882: less than one lot by the Kite cash: 0, binding cash, the stop is never tightened
-  const zero = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {...server, fit: 'DOES_NOT_FIT', lots_that_fit: 0, lots_that_fit_by_cash: 0, binding: ['cash'], text: null}});
-  assert.match(zero.text, /^Lots that fit: 0 \(by Kite cash 0\) · binding: cash\. Less than one lot fits.*never tightened/);
-  assert.doesNotMatch(zero.text, /by risk|capital cap/);
-  // T-882: Kite live cash unknown: UNAVAILABLE with the server's reason, never a guessed count or bound
-  const un = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {fit: 'UNAVAILABLE', lots_that_fit: null, lots_that_fit_by_cash: null,
-    at_most: null, unavailable: {cash: 'Kite margins unavailable: SESSION_INVALID'}, text: null}});
-  assert.equal(un.fits, null);
-  assert.equal(un.text, 'Lots that fit: UNAVAILABLE (cash: Kite margins unavailable: SESSION_INVALID)');
-  assert.equal(M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget: {}}).atMost, null);
-  const src2 = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8') + fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(src2, /effective_per_trade|before costs \(higher after costs\)|Risk used/);
-});
-
 test('review 4: idea rows show live premium vs entry with its age, CHASE beyond the gate limit', () => {
   const m = monitor();
   m.queue.items[0].liquidity = {verdict: 'OK', bid: 111, ask: 112, as_of: new Date(NOW - 4000).toISOString(), lot_size: 65, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}};
@@ -226,37 +195,6 @@ test('review 4: idea rows show live premium vs entry with its age, CHASE beyond 
   assert.equal(liq.spread, 1); assert.equal(liq.perLot, 65); assert.equal(liq.volumeLots, 480);
 });
 
-test('review 10: Kite symbol on every tradable row; monthly names carry the expiry date', () => {
-  assert.equal(M.displayName({display_name: 'BANKNIFTY OCT 56500 PE', expiry: '2026-10-27', tradingsymbol: 'BANKNIFTY26OCT56500PE'}), 'BANKNIFTY OCT 56500 PE · exp 27th Oct');
-  assert.equal(M.displayName({display_name: 'NIFTY 13th w OCT 25200 CE', expiry: '2026-10-13'}), 'NIFTY 13th w OCT 25200 CE');
-  const desk = M.buildDesk(src(), {now: NOW});
-  for (const key of ['pos:25100', 'wait:w1', 'q:A']) assert.match(desk.byKey.get(key).symbol, /^NIFTY26O13/, key);
-  const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(ui, /execCommand\('copy'\)/);                                     // copy also works on plain-HTTP phone pages
-  assert.match(ui, /className = 'dv-sym'/);                                      // the symbol is printed as text beside Copy
-});
-
-test('phase modes come from /session/mode and the schedule; no session-time literal in the new files', () => {
-  const pre = M.phaseOf({mode: 'PRE_OPEN', opens_in_seconds: 1380, schedule}, null, NOW);
-  assert.equal(pre.id, 'pre'); assert.match(pre.label, /opens in 23 min/);
-  const quiet = M.phaseOf(session(), {quiet_from: new Date(NOW - 60000).toISOString(), quiet_until: new Date(NOW + 60000).toISOString()}, NOW);
-  assert.equal(quiet.id, 'opening');
-  assert.equal(M.phaseOf(session({closes_in_seconds: 20 * 60}), null, NOW).id, 'last');
-  assert.equal(M.phaseOf({mode: 'CLOSED'}, null, NOW).id, 'closed');
-  const late = Date.parse('2026-10-13T09:50:00Z');                                // 15:20 IST: after the index close of the schedule
-  assert.equal(M.phaseOf(session({mode: 'CLOSING'}), null, late).indexFrozen, true);
-  assert.equal(M.phaseOf(session(), null, NOW).indexFrozen, false);
-  const exp = M.expiryFacts('2026-10-13', M.phaseOf(session(), null, NOW), NOW);
-  assert.equal(exp.today, true); assert.match(exp.text, /^EXPIRES TODAY · F&O close 15:40 · \d+ min$/);   // 15:40 from the schedule fixture
-  assert.equal(M.expiryFacts('2026-10-27', null, NOW).daysLeft, 14);
-  for (const f of ['desk-model.js', 'desk-v2.js', 'desk-format.js', 'desk-review.js', 'desk-tour.js']) {
-    const text = fs.readFileSync(path.join(dash, f), 'utf8');
-    assert.doesNotMatch(text, /['"`](09:15|09:30|14:45|15:15|15:26|15:30|15:40)['"`]/, f);
-    // T-400: a broker square-off time is shown only from the server's time_facts (broker_rules.yaml), never typed here
-    assert.doesNotMatch(text, /square.?off[^`'"]{0,20}\d{1,2}:\d{2}/i, f);
-  }
-});
-
 test('discipline facts are plain text from existing data only', () => {
   const s = src();
   s.monitor.active[0].alerts = [{type: 'STOP_TRAILED', at: iso(3), price: 100}];
@@ -269,14 +207,6 @@ test('discipline facts are plain text from existing data only', () => {
   const s2 = src({monitor: m});
   const ideaFacts = M.disciplineFacts(M.buildDesk(s2, {now: NOW}).byKey.get('q:A'), s2, NOW);
   assert.ok(ideaFacts.some(t => /opposite direction, same underlying/.test(t)));
-});
-
-test('T-389.3: the shared formatters load before the Desk and behave as before', () => {
-  const html = fs.readFileSync(path.join(dash, 'index.html'), 'utf8');
-  assert.ok(html.indexOf('/desk-format.js') > 0 && html.indexOf('/desk-format.js') < html.indexOf('/desk-v2.js'));
-  assert.equal(F.signedMoney(-693.4), '−₹693'); assert.equal(F.price(182.4), '182.40'); assert.equal(F.kiteExpiry('2026-10-13'), '13th Oct');
-  assert.equal(F.queueKind({payload: {event_type: 'TARGET_1_HIT'}}), 'lifecycle'); assert.equal(F.queueKind({category: 'INDEX_PLAN', payload: {}}), 'watch');
-  assert.equal(F.gateVerdict({verdict: 'PASS', checks: [{status: 'PASS'}, {status: 'UNAVAILABLE'}]}).text, 'UNAVAILABLE');
 });
 
 // ── 8 Oct 2026 (live: "F&O notifications were missing completely"; desk v2 less clear than v1). SIMULATED payloads ──
@@ -302,95 +232,6 @@ test('8 Oct: the F&O line says alerted / failed a gate / duplicates (no count li
   assert.match(old.why, /count limits are ON/);
   assert.equal(M.silencedLine(null), null);
   assert.equal(M.silencedLine({by_segment: {}}, 'ALL'), null);
-});
-test('8 Oct: the desk title composes with the alerts-fx "(!)" flash instead of overwriting it', () => {
-  let base = null;
-  const flashing = {titleFlashing: () => true, setBaseTitle: t => { base = t; return true; }};
-  assert.deepEqual(M.composeTitle(2, flashing), {title: '(2) Orchestrator desk', write: false});
-  assert.equal(base, '(2) Orchestrator desk');   // restored by alerts-fx when the flash ends
-  assert.deepEqual(M.composeTitle(0, {titleFlashing: () => false, setBaseTitle: () => false}), {title: 'Orchestrator desk', write: true});
-  assert.deepEqual(M.composeTitle(1, undefined), {title: '(1) Orchestrator desk', write: true});
-  const fxSrc = fs.readFileSync(path.join(dash, 'alerts-fx.js'), 'utf8'), v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(fxSrc, /titleFlashing: \(\) => savedTitle !== null/);
-  assert.doesNotMatch(v2, /document\.title = crit \?/);   // the old unconditional overwrite is gone
-  assert.match(v2, /M\.composeTitle\(/);
-});
-test('T-1401: the Desk lives only inside the web shell: no strip, sound group, header row or alert bar of its own', () => {
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(v2, /adoptAlertControls|soundBar|fxSlot|fxBanners|alertBar|hdrRow|strip\.append|embedded-workspace/);
-  assert.doesNotMatch(v2, /watchPanel|rightLanes|rightEnd|dv-rail/);
-  // the KPI strip, then the list | case, then Review and the phone boot mask (T-937: last, hidden once the first data is in)
-  assert.match(v2, /root\.append\(kpiHost, desk, reviewHost, bootMask, ctxStore\)/);
-  assert.equal(typeof M.adoptAlertControls, 'undefined', 'the stand-alone alert-control mover is deleted');
-});
-test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {
-  const message = 'Important update — PETRONET\nWe are converting this Flash Trade (SIMULATED fixture text) to Short Term (POSITIONAL 1-3 months).\nUpdated target ₹302.75\nUpdated stop loss ₹278.25';
-  const item = {event_id: 'fb0669b05b9c9be2', category: 'STOCK_IDEA', segment: 'STOCK', status: 'LAPSED', decision_note: 'lapsed: end of session', title: 'CONVERTED · PETRONET',
-    event_at: iso(30), decided_at: iso(5), message, symbol: 'PETRONET',
-    payload: {event_type: 'CONVERTED', kind: 'EQUITY', side: 'BUY', price: 288.8, contract: null, symbol: 'PETRONET', idea_id: 'idea-petronet',
-      detail: {reason: 'FLASH_STOP_BREACHED', flash_stop: 288.8, flash_leg_return_pct: -3.15, new_stop: 278.25, new_target: 302.75, ema50: 286.11, trend_level: 278.25}}};
-  const s = src({history: [item]});
-  const d = M.buildDesk(s, {now: NOW});
-  const row = d.byKey.get('end:idea-petronet');
-  assert.ok(row, 'the update is an Ended-today row (T-612.4: keyed by its idea)');
-  const steps = M.caseSteps(row, s, {now: NOW});
-  assert.deepEqual(steps.map(x => x.n), [1, 2, 3, 4, 5, 6, 7]);
-  const st2 = steps[1], text = st2.lines.map(l => `${l.k}: ${l.v}`).join('\n');
-  assert.doesNotMatch(text, /premium|Entry condition/);                 // equity, and 288.80 is the breached flash stop, not an entry
-  assert.match(text, /Flash leg: flash stop 288\.80 breached · flash leg -3\.15 %/);
-  assert.match(text, /SL: 288\.80 → 278\.25 \(trend level\)/);
-  assert.match(text, /Target: → 302\.75/);
-  assert.match(text, /Reason: flash stop breached/);
-  assert.match(text, /Horizon: POSITIONAL \(1-3 months\)/);   // T-871: one name per horizon (Flash = SHORT TERM 0-10 sessions)
-  assert.doesNotMatch(text, /INTRADAY/);
-  assert.equal(st2.message, message);                                   // the disclosure shows the stored text
-  assert.match(steps[2].notes[0], /^Update to an earlier idea: evidence and size are on the original idea/);
-  assert.match(steps[3].notes[0], /^Update to an earlier idea/);
-  assert.equal(steps[4].notes[0], 'lapsed: end of session');            // no "lapsed: lapsed:"
-  assert.equal(M.decisionNote({status: 'REJECTED', decision_note: 'too late'}), 'rejected: too late');
-  // with the idea resolvable, step 2 offers the link to it
-  const s2 = src({history: [item], ideas: [{idea_id: 'idea-petronet', symbol: 'PETRONET', horizon: 'FLASH', entry: 298.2, stop: 288.8}]});
-  const row2 = M.buildDesk(s2, {now: NOW}).byKey.get('end:idea-petronet');
-  assert.deepEqual(M.caseSteps(row2, s2, {now: NOW})[1].actions.map(a => [a.id, a.ideaId]), [['open-idea', 'idea-petronet']]);
-  assert.match(fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), /act\.id === 'open-idea'/);
-});
-test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product, held size facts, advisory facts, closed-market wording, leg events', () => {
-  const T = hm => `2026-10-13T${hm}:00+05:30`, now = Date.parse(T('16:44'));
-  const leg = pos('22200', 0, {key: 'p-22200', position_id: 'p-22200', name: 'NIFTY 13th w OCT 22200 CE', tradingsymbol: 'NIFTY26O1322200CE', product: 'NRML', side: 'BUY',
-    quantity: 65, lots: 1, lot_size: 65, avg_price: 167.55, ltp: 160.05, pnl: -487.5, stop: 17.08, current_stop: 17.08, targets: [200], opened_at: T('15:15'), leg_no: 2,
-    quote_age_seconds: 5400, quote_stale: true,
-    sizing: {budget: 6000, one_lot_risk: 9780, risk_at_stop: 9780, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R'},
-    verdict: {action: 'HOLD', broken: [{code: 'late_entry', text: 'entered after the last entry time'}]},
-    alerts: [{type: 'PERSONAL_OPENED', at: T('15:15'), price: 167.55}, {type: 'PERSONAL_CLOSED', at: T('14:45'), price: 171.2}]});
-  const s = src({monitor: monitor({active: [leg], alerts: [], closed_today: {count: 31, day: {realised: 0, unrealised: -487.5, basis: 'FILLS_FIFO_V1', entries_today: 32}, items: []}}),
-    session: session({mode: 'CLOSED', label: 'Closed', closes_in_seconds: null}), limits: {max_trades_per_day: 5, last_entry_time: '14:45'}});
-  const d = M.buildDesk(s, {now});
-  const row = d.byKey.get('pos:p-22200');
-  assert.equal(row.product, 'NRML · carries overnight');                  // opened today, still open after the close
-  assert.equal(row.stale, false); assert.equal(row.marketClosed, true);
-  assert.match(row.sub, /LTP 160\.05 · market closed$/); assert.doesNotMatch(row.sub, /STALE/);
-  const steps = M.caseSteps(row, s, {now});
-  const risk = steps.find(x => x.id === 'risk').notes.join('\n');
-  // T-887: the old record's 1R, lot count and SKIP_SIZE are ignored; rupees only
-  assert.match(risk, /Entry size: 1 lot ₹9,780(\.00)?, held quantity ₹9,780(\.00)? to the entry stop, before charges/);
-  assert.doesNotMatch(risk, /\b1R\b|lots that fit/);
-  assert.doesNotMatch(risk, /not shown on an open trade/);
-  assert.match(risk, /32 entries today \(from your fills\) · your advisory limit 5 \(over; advisory, nothing is blocked\)/);
-  assert.match(risk, /entered 15:15, after the last entry time 14:45 \(advisory\)/);
-  assert.match(risk, /NRML · carried overnight/);
-  assert.match(risk, /entered after the last entry time \(advisory rule\)/);
-  assert.doesNotMatch(risk, /advice/i);
-  const trade = steps.find(x => x.id === 'trade');
-  assert.ok(trade.notes.includes('Market closed · last price 160.05 at the close; alerts resume at the next open.'));
-  assert.doesNotMatch(trade.notes.join(' '), /alerts paused/);
-  const ev = M.legEvents(leg);
-  assert.deepEqual(ev.map(e => e.text), ['personal opened at 167.55 · leg 2', 'personal closed at 171.20 · earlier leg (leg 1)']);   // newest first, the leg named
-  assert.equal(M.productTag({product: 'MIS'}, now), 'MIS · INTRADAY');
-  assert.equal(M.productTag({}, now), null);
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.caseEvents\(row, isAcked\)/);
-  // T-1574: this row's events (both Desks) carry the leg events, newest first
-  assert.deepEqual(M.caseEvents({kind: 'position', src: leg, alerts: []}).map(e => e.text), ev.map(e => e.text));
 });
 test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry beside it, newest first', () => {
   assert.deepEqual(F.paperStop({stop: 105, initial_stop: 80, stop_trailed: true}), {label: 'Current stop (trailed)', value: 105, sub: 'stop at entry 80.00'});
@@ -437,13 +278,6 @@ test('8 Oct carry: not carried when opened today, closed, not entered or a stock
   assert.match(u.weekend, /UNKNOWN/); assert.match(u.dteText, /UNKNOWN/); assert.equal(u.dte, null);
   const y = M.carryFacts(carriedIdea('2026-12-30', '2027-01-07'), CAL, istAt('2026-12-31', '15:00'));   // next session in 2027: not in the file
   assert.match(y.weekend, /calendar for 2027 is not loaded/);
-});
-
-test('8 Oct: option ideas never say "INTRADAY: no overnight carry" in desk v2 / v1 code', () => {
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), model = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8');
-  assert.doesNotMatch(model, /OPTION: 'INTRADAY'/); assert.match(model, /may be carried; see the overnight risk/);
-  assert.match(v2, /tag\(c \? 'MAY BE CARRIED' : 'INTRADAY'/); assert.match(v2, /see the overnight risk/);   // T-611.4: the pointer moved to the tag's title
-  for (const f of ['desk-v2.js', 'desk-model.js', 'desk-review.js']) assert.doesNotMatch(fs.readFileSync(path.join(dash, f), 'utf8'), /no overnight carry/i);
 });
 
 const SUM_POLICY = {new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true},
@@ -534,35 +368,6 @@ test('T-652 side words: option ideas are BUY CE · bullish / BUY PE · bearish; 
   assert.equal(F.tradeSide({side: 'SELL', option: true}), 'BUY');
   assert.equal(F.tradeSide({side: 'SELL', option: false}), 'SELL');
   assert.equal(F.tradeSide({side: 'BUY', option: true, short: true}), 'SELL');
-});
-
-test('T-652 PE idea with payload side SELL: lane row, case chip, entry "above", stop a loss and targets a profit', () => {
-  const s = t652Src([peItem('P'), qItem('A', 5)]);
-  const desk = M.buildDesk(s, {now: NOW});
-  const pe = desk.byKey.get('q:P'), ce = desk.byKey.get('q:A');
-  assert.match(pe.sub, /^BUY PE · bearish · /);
-  assert.match(ce.sub, /^BUY CE · bullish · /);
-  assert.doesNotMatch(pe.sub, /SELL/);
-  assert.match(desk.byKey.get('wait:w1').sub, /^BUY CE · bullish · triggered time unavailable · approved /, 'a waiting row with only a Kite tradingsymbol is an option too, and missing trigger time stays explicit');
-  const idea = M.caseSteps(pe, s, {now: NOW}).find(st => st.id === 'idea');
-  assert.equal(idea.chip.text, 'BUY PE · bearish');
-  assert.equal(idea.lines.find(l => l.k === 'Side').v, 'BUY PE · bearish');
-  assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /^only if the premium trades above 100\.00 \(stop-limit: trigger 100\.00, limit a little above\)$/);
-  assert.match(idea.lines.find(l => l.k === 'SL').v, /−₹1,300\/lot/);      // (80 − 100) × 65: a loss
-  assert.match(idea.lines.find(l => l.k === 'T1').v, /\+₹1,950\/lot/);     // (130 − 100) × 65: a profit
-  assert.equal(idea.headline.find(h => h.k === 'Entry').v, 'premium above 100.00');
-  assert.ok(!JSON.stringify([idea.chip, idea.lines, idea.headline]).includes('SELL'), 'no SELL anywhere in the idea box of a long put');
-  const ceIdea = M.caseSteps(ce, s, {now: NOW}).find(st => st.id === 'idea');
-  assert.equal(ceIdea.chip.text, 'BUY CE · bullish');
-  // the plain layer of the case file (desk-v2.js plainFor): same side as the model
-  const sd = M.ideaSideOf(pe.src, pe.idea);
-  assert.deepEqual([sd.side, sd.label], ['BUY', 'BUY PE · bearish']);
-  const p = F.plainIdea({entry: 100, stop: 80, targets: [130], lot: 65, side: sd.side, option: true});
-  assert.match(p.sentence, /premium trades above ₹100\.00/);
-  assert.equal(p.cards.find(c => c.label === 'Target 1 ₹').sub, '+₹1,950 per lot');
-  assert.equal(p.ladder.find(r => r.label === 'Target 1').tone, 'up');
-  // plainIdea itself never reads a payload SELL on an option as selling
-  assert.match(F.plainIdea({entry: 100, stop: 80, targets: [130], lot: 65, side: 'SELL', option: true}).sentence, /trades above/);
 });
 
 test('T-652 a stock SELL idea is still a short: SELL label, entry below, profit when the price falls to the target', () => {

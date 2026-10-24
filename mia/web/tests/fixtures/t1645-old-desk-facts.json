@@ -1,0 +1,221 @@
+{
+ "kpis": [
+  "open | Open trades? | 12 | 1 at its stop",
+  "decide | Ready to take? | 3ideas | newest 11:25",
+  "waiting | Waiting for entry price? | 1 | ",
+  "losses | Losses in a row? | Not available | ",
+  "nifty | NIFTY side? | Calls | since 10:05",
+  "done | Finished? | 81 | 1 exit · 80 ended"
+ ],
+ "list": [
+  "active: SIMULATED NIFTY 13th w OCT 25550 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25500 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25450 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25400 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25350 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25300 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25250 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25200 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25150 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25100 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25050 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00 ; SIMULATED NIFTY 13th w OCT 25000 CE / LTP 111.00 · personal · 1 lot / avg 100.00 · SL 90.00 · T1 130.00",
+  "decide: SIMULATED NIFTY OCT 25300 CE / BUY CE · bullish · triggered 10:50 IST · approved 11:10 · lapses 12:00 · 30 min left / E 90.00 · SL 70.00 · T1 110.00 ; NIFTY OCT 25100 CE · exp 27th Oct / 101.50 · ask · triggered 11:25 IST / E 100.00 · SL 80.00 · T1 130.00 ; NIFTY OCT 25150 CE · exp 27th Oct / 112.00 · ask · triggered 11:15 IST / E 100.00 · SL 80.00 · T1 130.00",
+  "care: NIFTY OCT 25250 CE · exp 27th Oct / 101.50 · ask · triggered 11:18 IST / E 100.00 · SL 80.00 · T1 130.00",
+  "entry: NIFTY levels / above 25,300.00 · below 25,000.00 · watching since 08:10 IST / ",
+  "watch: NIFTY OCT 25200 CE · exp 27th Oct / 104.00 · ask · triggered 11:20 IST / E 100.00 · SL 80.00 · T1 130.00"
+ ],
+ "cases": {
+  "pos:p3": {
+   "head": [
+    "SIMULATED NIFTY 13th w OCT 25150 CE",
+    "STOP REACHED"
+   ],
+   "ticketLevels": [
+    "AVG 100.00 premium",
+    "CURRENT STOP 90.00 −₹650/lot",
+    "To stop 18.9% above the stop",
+    "T1 130.00 +₹1,950/lot",
+    "NOW 111.00 Kite quote"
+   ],
+   "levels": [
+    "AVG | 100.00",
+    "CURRENT STOP | 90.00 −₹650 per lot",
+    "T1 | 130.00 +₹1,950 per lot"
+   ],
+   "plain": [],
+   "money": [],
+   "events": [
+    "11:29 stop hit at 89.50"
+   ],
+   "step:alert": [
+    "Alert",
+    "Event | Stop hit",
+    "Time | 11:29",
+    "Price | 89.50"
+   ],
+   "step:risk": [
+    "Risk for 1 lot",
+    "If stop fills | −₹650 gross",
+    "Trade R now | +1.10 (LTP 111.00)"
+   ],
+   "step:trade": [
+    "My trade",
+    "Fills | Bought 65 (1 lot) at 100.00, 08:40",
+    "LTP | 111.00",
+    "Current stop | 90.00",
+    "Targets | 130.00"
+   ]
+  },
+  "q:25100": {
+   "head": [
+    "NIFTY OCT 25100 CE · exp 27th Oct",
+    "DECIDE"
+   ],
+   "ticketLevels": [
+    "ENTRY ≥ 100.00 premium",
+    "STOP 80.00 −₹1,300/lot",
+    "T1 130.00 +₹1,950/lot",
+    "T2 150.00 +₹3,250/lot",
+    "NOW 101.50 1.5% above entry"
+   ],
+   "levels": [
+    "ENTRY ≥ | 100.00",
+    "STOP | 80.00 −₹1,300 per lot",
+    "T1 | 130.00 +₹1,950 per lot",
+    "T2 | 150.00 +₹3,250 per lot"
+   ],
+   "plain": [
+    "Has this kind of setup made money before? | Yes: made Rs 120 per lot on average (SIMULATED)",
+    "Is the possible gain bigger than the possible loss? | Risk Rs 1,300 to make Rs 3,250 (second target)",
+    "Can you get out easily? | Yes: the spread is narrow",
+    "Is it still on time? | Yes: on time"
+   ],
+   "money": [
+    "Lose at the stop−₹1,300 per lot",
+    "Make at T1+₹1,950 per lot",
+    "Make at T2+₹3,250 per lot"
+   ],
+   "events": [],
+   "step:alert": [
+    "Alert",
+    "Event | New idea, 11:25"
+   ],
+   "step:idea": [
+    "Idea",
+    "Side | BUY CE, bullish",
+    "Entry | Stop-limit, limit a little above",
+    "Horizon | OPTION, may carry"
+   ],
+   "step:evidence": [
+    "Evidence",
+    "Checks | Passed: 1 of 2 checks ran",
+    "Backtest | Not available: not sent with this card",
+    "Spread | 2.5% of 1-lot risk, OK",
+    "Premium | +1.5% vs entry (chase 10.0%)"
+   ],
+   "step:risk": [
+    "Risk for 1 lot",
+    "1 lot loses | ₹1,433 all-in",
+    "Lots that fit | 43, cash",
+    "Kite cash | ₹2,85,000",
+    "Worst case | ₹6,512 per lot (premium to 0)"
+   ],
+   "step:decision": [
+    "Decision"
+   ]
+  },
+  "q:25200": {
+   "head": [
+    "NIFTY OCT 25200 CE · exp 27th Oct",
+    "BLOCKED"
+   ],
+   "ticketLevels": [
+    "ENTRY ≥ 100.00 premium",
+    "STOP 80.00 −₹1,300/lot",
+    "T1 130.00 +₹1,950/lot",
+    "T2 150.00 +₹3,250/lot",
+    "NOW 104.00 4.0% above entry"
+   ],
+   "levels": [
+    "ENTRY ≥ | 100.00",
+    "STOP | 80.00 −₹1,300 per lot",
+    "T1 | 130.00 +₹1,950 per lot",
+    "T2 | 150.00 +₹3,250 per lot"
+   ],
+   "plain": [],
+   "money": [],
+   "events": [],
+   "step:alert": [
+    "Alert",
+    "Event | New idea, 11:20"
+   ],
+   "step:idea": [
+    "Idea",
+    "Side | BUY CE, bullish",
+    "Entry | Stop-limit, limit a little above",
+    "Horizon | OPTION, may carry"
+   ],
+   "step:evidence": [
+    "Evidence",
+    "Checks | Passed: 1 of 2 checks ran",
+    "Backtest | Not available: not sent with this card",
+    "Quote | Thin",
+    "Premium | +4.0% vs entry (chase 10.0%)"
+   ],
+   "step:risk": [
+    "Risk for 1 lot",
+    "1 lot loses | ₹1,433 all-in",
+    "Lots that fit | 43, cash",
+    "Kite cash | ₹2,85,000",
+    "Worst case | ₹6,512 per lot (premium to 0)"
+   ]
+  },
+  "wait:w1": {
+   "head": [
+    "SIMULATED NIFTY OCT 25300 CE",
+    "TRACKED · BUY NOW"
+   ],
+   "ticketLevels": [
+    "ENTRY ≥ 90.00 price",
+    "STOP 70.00 loss per lot unknown (lot size missing)",
+    "T1 110.00",
+    "NOW UNKNOWN distance to entry unknown (no live price)"
+   ],
+   "levels": [
+    "ENTRY ≥ | 90.00",
+    "STOP | 70.00 Loss per lot unknown (lot size missing)",
+    "T1 | 110.00"
+   ],
+   "plain": [],
+   "money": [],
+   "events": [],
+   "step:idea": [
+    "Idea",
+    "Side | BUY CE, bullish",
+    "Entry | Stop-limit, limit a little above",
+    "Horizon | See the notification text"
+   ],
+   "step:risk": [
+    "Risk for 1 lot",
+    "1 lot loses | Not available",
+    "Lots that fit | Not available",
+    "Kite cash | ₹2,85,000",
+    "Worst case | Not available"
+   ],
+   "step:trade": [
+    "My trade",
+    "Lapses | Lapses 12:00, 30 min left"
+   ]
+  },
+  "watch:W1": {
+   "head": [
+    "NIFTY levels",
+    "INFORMATION ONLY"
+   ],
+   "ticketLevels": [
+    "TRIGGER UNKNOWN price",
+    "STOP none set",
+    "NOW UNKNOWN"
+   ],
+   "levels": [],
+   "plain": [],
+   "money": [],
+   "events": [],
+   "step:idea": [
+    "Idea",
+    "CE above | 25,300.00",
+    "PE below | 25,000.00"
+   ]
+  }
+ }
+}

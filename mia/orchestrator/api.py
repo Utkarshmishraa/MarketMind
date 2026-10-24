@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import httpx
 from market_observability.service_token import service_headers   # T-1190
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
@@ -26,13 +26,8 @@ from orchestrator.storage import Repository, utc_iso
 from orchestrator.replay import ReplayRequest, KiteReplayRequest, replay_day, fetch_replay_session
 from orchestrator.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
 
-_DASHBOARD_DIR = Path(__file__).resolve().parent / "dashboard"
 _CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
                     '60minute', 'week', 'month'}
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
-_UI_LIB_DIR = _PROJECT_ROOT / "web" / "lib"   # T-1398: shared one-layout core (copied into every python image with mia/)
-_UI_CORE_NAME = re.compile(r"[a-z][a-z0-9-]*\.(js|css)")
-_UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer"})
 
 
 def web_desk_url(request: Request) -> str:
@@ -373,15 +368,6 @@ def create_app(
     from market_observability.version import build_info, install_version_route
     install_version_route(app, 'orchestrator')
 
-    @app.middleware("http")
-    async def revalidate_dashboard_assets(request, call_next):
-        """Dashboard HTML/JS/CSS must revalidate so an updated workspace is never served from a stale cache."""
-        response = await call_next(request)
-        path = request.url.path
-        if path in {"/", "/dashboard"} or path.endswith((".js", ".css", ".html")):
-            response.headers["Cache-Control"] = "no-cache"
-        return response
-
     # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
     # evidence images bypass it: compression would buffer the event stream.
     from orchestrator.http_perf import ChartCache, SelectiveGZip, sqlite_version
@@ -662,48 +648,6 @@ def create_app(
 
         return await serve_chart(cache_key, timeframe, build)
 
-    @app.get("/chart-library.js", include_in_schema=False)
-    async def chart_library():
-        return FileResponse(_DASHBOARD_DIR / "vendor" / "lightweight-charts.js", media_type="text/javascript")   # T-901: vendored here
-
-    @app.get("/option-alerts.js", include_in_schema=False)
-    async def option_alert_script():
-        return FileResponse(_DASHBOARD_DIR / "option-alerts.js", media_type="text/javascript")
-
-    @app.get('/workspace.js', include_in_schema=False)
-    async def workspace_script():
-        return FileResponse(_DASHBOARD_DIR / 'workspace.js', media_type='text/javascript')
-
-    @app.get('/replay-view.js', include_in_schema=False)
-    async def replay_view_script():
-        return FileResponse(_DASHBOARD_DIR / 'replay-view.js', media_type='text/javascript')
-
-    # T-1398 (T-1394 section 5): the one-layout components. The shared core (mia/web/lib/ui-core: layoutCards, ages, KPI
-    # state, breakpoints, ui.css) and the layout numbers (mia/web/lib/ui-layout.js) are ONE copy for web and Desk; the
-    # Desk loads them from here as static files. Read-only, allow-listed names only (no path from the request).
-    @app.get('/ui-tokens.css', include_in_schema=False)
-    async def ui_tokens_css():
-        return FileResponse(_DASHBOARD_DIR / 'ui-tokens.css', media_type='text/css')
-
-    @app.get('/ui-layout.js', include_in_schema=False)
-    async def ui_layout_script():
-        return FileResponse(_UI_LIB_DIR / 'ui-layout.js', media_type='text/javascript')
-
-    @app.get('/ui-core/{name}', include_in_schema=False)
-    async def ui_core_file(name: str):
-        match = _UI_CORE_NAME.fullmatch(name)
-        path = _UI_LIB_DIR / 'ui-core' / name
-        if not match or not path.is_file():
-            raise HTTPException(404, 'File unavailable')
-        return FileResponse(path, media_type='text/css' if match.group(1) == 'css' else 'text/javascript')
-
-    @app.get('/{name}.js', include_in_schema=False)
-    async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'context-panel', 'alert-acks', 'alerts-fx', 'coach',
-                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-rows', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view', 'desk-quick-view'} and name not in _UI_SCRIPTS:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view; T-1655 desk-rows
-            raise HTTPException(404, 'Script unavailable')
-        return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
-
     def require_sample_session():
         from orchestrator.release import sample_availability
         availability = sample_availability()
@@ -818,43 +762,9 @@ def create_app(
     @app.get("/", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
     async def dashboard(request: Request):
-        # T-1401 (owner 23 Oct: "no standalone application opening"): the Desk lives only inside the web app's shell
-        # (/orchestrator frames this page). A browser's top-level visit (Sec-Fetch-Dest: document) is sent to the web
-        # app's Desk page; the frame (Sec-Fetch-Dest: iframe) and non-browser reads get the page as before.
-        if request.headers.get("sec-fetch-dest", "").lower() == "document":
-            return RedirectResponse(web_desk_url(request), status_code=302)
-        return FileResponse(_DASHBOARD_DIR / "index.html")
-
-    @app.get("/dashboard.css", include_in_schema=False)
-    async def dashboard_css() -> FileResponse:
-        return FileResponse(_DASHBOARD_DIR / "dashboard.css", media_type="text/css")
-
-    @app.get("/alerts-fx.css", include_in_schema=False)
-    async def alerts_fx_css() -> FileResponse:   # T-341: urgent-event effects (presentation only)
-        return FileResponse(_DASHBOARD_DIR / "alerts-fx.css", media_type="text/css")
-
-    @app.get("/desk-v2.css", include_in_schema=False)
-    async def desk_v2_css() -> FileResponse:   # T-389 desk v2 (behind ?desk=v2)
-        return FileResponse(_DASHBOARD_DIR / "desk-v2.css", media_type="text/css")
-
-    @app.get("/desk-watch.css", include_in_schema=False)
-    async def desk_watch_css() -> FileResponse:   # 9 Oct demo: NIFTY bias + morning watchlist (presentation only)
-        return FileResponse(_DASHBOARD_DIR / "desk-watch.css", media_type="text/css")
-
-    @app.get("/coach.css", include_in_schema=False)
-    async def coach_css() -> FileResponse:   # T-340
-        return FileResponse(_DASHBOARD_DIR / "coach.css", media_type="text/css")
-
-    @app.get("/coach-content.json", include_in_schema=False)
-    async def coach_content() -> FileResponse:   # T-340: editable coach text
-        return FileResponse(_DASHBOARD_DIR / "coach-content.json", media_type="application/json")
-
-    @app.get("/dashboard.js", include_in_schema=False)
-    async def dashboard_js() -> FileResponse:
-        return FileResponse(
-            _DASHBOARD_DIR / "dashboard.js",
-            media_type="text/javascript",
-        )
+        # T-1401 / T-1645 (owner 24 Oct: the old framed Desk is deleted): the Desk is the web app's React Desk; any visit
+        # to this service's old Desk page is sent there.
+        return RedirectResponse(web_desk_url(request), status_code=302)
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 

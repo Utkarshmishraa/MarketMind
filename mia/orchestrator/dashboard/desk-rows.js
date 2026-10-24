@@ -298,7 +298,6 @@
   const staleWord = ageS => (num(ageS) ? `STALE · ${Math.max(1, Math.round(ageS / 60))} min` : 'STALE');
   function positionRow(r, cfg, now, phase, linkedIdea) {
     linkedIdea = linkedIdea || r.idea || null;
-    if (root && root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
     const stale = Boolean(r.quote_stale) && !closed;   // code review 23 Oct #1: the Tracker's stale answer, never overridden by the source
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;

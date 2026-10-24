@@ -35,7 +35,7 @@ test('desk-case-cards: the six KPIs with a value or a reason; a KPI opens its ba
 });
 
 test('desk-alert-focus: ?focus=latest opens the CRITICAL card', async ({page}) => {
-  await openNew(page, fx, {query: '?desk=new&focus=latest'});
+  await openNew(page, fx, {query: '?focus=latest'});
   await readyNew(page);
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-case', 'pos:p3');
   await expect(page.locator('[data-testid="desk-row"][data-key="pos:p3"]')).toHaveAttribute('aria-selected', 'true');

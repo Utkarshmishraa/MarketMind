@@ -38,12 +38,3 @@ test('the desk keeps no volume, no Sound test, no mute chip; framed it shows no 
   assert.doesNotMatch(src, /prefs: \{muted: prefs\.muted/);                   // the desk never sends its own on / off
 });
 
-test('the Desk has no sound group (the shell has the one button); the entry alarm has no speaker button and obeys the one button', () => {
-  const v2 = read('desk-v2.js'), alarm = read('trade-alarm.js'), css = read('desk-v2.css') + read('alerts-fx.css');
-  assert.doesNotMatch(v2, /soundBar|fxSlot/);   // T-1401: the Desk lives only in the web shell, whose header holds the one sound button
-  assert.doesNotMatch(v2, /fx-test|Sound test/);
-  assert.doesNotMatch(alarm, /sound-btn|createOscillator|new \(window\.AudioContext/);
-  assert.match(alarm, /fx\.soundOn&&fx\.soundOn\(\)/);
-  assert.match(alarm, /window\.MIA_ALERT_FX\.play\('chime'\)/);
-  assert.doesNotMatch(css, /fx-volume|fx-mute|fx-enable|fx-test|sound-btn/);
-});

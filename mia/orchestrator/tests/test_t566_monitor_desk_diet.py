@@ -25,9 +25,11 @@ MONITOR = "/api/orchestrator/monitor"
 INBOX = "/api/orchestrator/inbox"
 ENTRY_ROWS, WATCH_ROWS = 61, 39
 DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
-# the scripts that read view=desk queue rows (desk-v2.js, alerts-fx.js and desk-live-prices.js poll the same url)
-DESK_READERS = ("desk-rows.js", "desk-model.js", "desk-view.js", "desk-format.js", "desk-v2.js", "desk-watch.js", "alerts-fx.js",
-                "desk-live-prices.js")
+REACT_DESK = Path(__file__).resolve().parents[2] / "web" / "components" / "desk"
+# the scripts that read view=desk queue rows: the shared Desk modules and the React Desk (T-1645: desk-v2.js and
+# desk-live-prices.js went with the old Desk)
+DESK_READERS = tuple(DASHBOARD / n for n in ("desk-rows.js", "desk-model.js", "desk-view.js", "desk-format.js", "desk-watch.js",
+                                             "alerts-fx.js")) + tuple(sorted(REACT_DESK.glob("*.js*")))
 
 
 def detail_block(n: int) -> dict:
@@ -151,10 +153,10 @@ def test_no_desk_reader_uses_a_trimmed_field():
                 r"\bchecklist_item\b", r"(event_check|\bev)\??\.(coverage|unavailable|notes)\b",
                 r"\[['\"](level_inputs|short_rule|override|why|config_source|hard_failures|passed)['\"]\]"]
     for name in DESK_READERS:
-        text = (DASHBOARD / name).read_text(encoding="utf-8")
+        text = name.read_text(encoding="utf-8")
         for pattern in patterns:
             hit = re.search(pattern, text)
-            assert hit is None, f"{name} reads {hit.group(0)!r}"
+            assert hit is None, f"{name.name} reads {hit.group(0)!r}"
     assert set(ideas_router.DESK_LIST_TRIM) == {"payload.detail", "approval", "risk_gate", "risk_gate.checks",
                                                  "event_check"}
 

@@ -7,7 +7,6 @@ import {fileURLToPath} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
 import GlobalAlerts from '../components/alerts-global/GlobalAlerts.jsx';
 import {FIRST_READ_MS, firstReadDelay} from '../components/alerts-global/useGlobalAlerts.js';
-import {createEarlyMessages} from '../components/alerts-global/early-messages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = rel => readFileSync(path.join(here, '..', rel), 'utf8');
@@ -40,24 +39,4 @@ describe('T-1655 alert rules after the first paint', () => {
     expect(core).not.toMatch(/alerts-global\/model|lib\/personal-trades'/);
   });
 
-  // Root cause of the 24 Oct gate failure (t909-sound-button.spec.ts:110): with the hook loaded after the first paint, the
-  // framed Desk's one hello at its load reached no listener, so the shell never sent its sound-owner verdict.
-  it('keeps the Desk frame messages that arrive before the hook, the latest of each kind, until the hook takes them', () => {
-    const early = createEarlyMessages();
-    const hello1 = {data: {mm: 'desk-hello', v: 1, fired: []}, source: {}, origin: 'http://x'};
-    const ask = {data: {mm: 'shell-audio?', v: 1}, source: {}, origin: 'http://x'};
-    const hello2 = {data: {mm: 'desk-hello', v: 1, fired: ['E1']}, source: {}, origin: 'http://x'};
-    early.keep(hello1); early.keep(ask); early.keep(hello2); early.keep({data: null}); early.keep({data: 'text'});
-    expect(early.take()).toEqual([ask, hello2]);
-    early.keep({data: {mm: 'desk-gesture', v: 1}});     // the hook listens itself from now on
-    expect(early.take()).toEqual([ask, hello2]);        // a re-mounted hook replays the same early messages
-  });
-
-  it('the eager half keeps window messages from its mount and the hook replays them through its own handler', () => {
-    const eager = src('components/alerts-global/GlobalAlerts.jsx');
-    expect(eager).toMatch(/addEventListener\('message', keep\)/);
-    expect(eager).toContain('earlyMessages={early.current}');
-    const hook = src('components/alerts-global/useGlobalAlerts.js');
-    expect(hook).toMatch(/addEventListener\('message', onMessage\);\n.*\n\s*for \(const ev of earlyMessages\?\.take\(\) \|\| \[\]\) onMessage\(ev\);/);
-  });
 });

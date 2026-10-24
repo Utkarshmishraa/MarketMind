@@ -7,7 +7,6 @@ const F = require('../orchestrator/dashboard/desk-format.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TARGETS = [
-  'mia/orchestrator/dashboard/desk-v2.js',
   'mia/orchestrator/dashboard/alerts-fx.js',
   'mia/orchestrator/dashboard/desk-model.js',
   'mia/orchestrator/dashboard/desk-review.js',

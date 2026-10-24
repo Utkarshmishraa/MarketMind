@@ -196,3 +196,25 @@ test('T-1561: the closed-market Premium now row keeps its paise and "(market clo
  const [bare]=V.factCards([{n:3,id:'evidence',title:'Evidence',notes:[],lines:[{k:'Premium now',v:'last premium ₹1,204.50 at 22 Oct 15:29 (market closed) · chase limit 10%'}]}]);
  assert.match(bare.rows[0].value,/^Last premium ₹1,204\.50 at 22 Oct 15:29 \(market closed\)/);
 });
+
+// T-1645 (T-978): the backtest-results line, one wording for both Desks; null while the results are current or unknown
+test('backtestLine: stale results name their date and reason; unavailable says so; current or unknown is no line',()=>{
+ const stale=V.backtestLine({backtest_results:{stale:true,covered_through:'2026-10-15',message:'SIMULATED reason'}});
+ assert.deepEqual(stale,{key:'backtest',tone:'warn',text:'⚠ Backtest results from 15 Oct · not current',title:'SIMULATED reason'});
+ assert.equal(V.backtestLine({backtest_results:{stale:true,covered_through:null}}).text,'⚠ Backtest results unavailable');
+ assert.equal(V.backtestLine({backtest_results:{stale:false,covered_through:'2026-10-16'}}),null);
+ assert.equal(V.backtestLine(null),null);
+});
+// T-1645: the framed Desk's alert-load and entries pills as the React Desk's lines (one wording)
+test('alertLoadLine: green or unknown says nothing; amber warns, red is bad, with the window and the flood threshold',()=>{
+ assert.equal(V.alertLoadLine(null),null);
+ assert.equal(V.alertLoadLine({alert_stats:{level:'green',current_window:1,window_minutes:10}}),null);
+ assert.deepEqual(V.alertLoadLine({alert_stats:{level:'amber',current_window:7,window_minutes:10,flood_threshold:12}}),{key:'load',tone:'warn',text:'Alerts AMBER 7/10m',
+  title:'Alert load: 7 alerts in the last 10 minutes (amber); flood mode groups ACTION alerts by type above 12'});
+ assert.equal(V.alertLoadLine({alert_stats:{level:'red',current_window:15,window_minutes:10}}).tone,'bad');
+});
+test('entriesLine: only once the advisory entry count is reached',()=>{
+ assert.equal(V.entriesLine({discipline:{entries:{reached:false,text:'2 of 3 entries',title:'t'}}}),null);
+ assert.deepEqual(V.entriesLine({discipline:{entries:{reached:true,text:'3 of 3 entries (advisory)',title:'SIMULATED basis'}}}),{key:'entries',tone:'warn',text:'3 of 3 entries (advisory)',title:'SIMULATED basis'});
+ assert.equal(V.entriesLine(null),null);
+});

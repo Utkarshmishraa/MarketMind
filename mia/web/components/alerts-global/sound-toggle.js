@@ -1,6 +1,6 @@
 // T-909 (owner 17 Oct: "sound button should be moved on top of the ui so it stays on all the pages, just the button so
 // sound volume control is not needed"): the link between the ONE sound on / off button in the shell's top bar (Strip) and
-// useGlobalAlerts, which owns the app's AudioContext, the saved on / off (mia-fx-prefs) and the Desk frame channel.
+// useGlobalAlerts, which owns the app's AudioContext, the saved on / off (mia-fx-prefs).
 // No DOM, no React state of its own: a tiny store the hook publishes into and the button reads (useSyncExternalStore).
 import {useSyncExternalStore} from 'react';
 import fx from './fx';

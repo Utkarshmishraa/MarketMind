@@ -14,6 +14,42 @@ test.afterAll(async () => { await fx.close(); });
 test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
+// T-1645 (the old Desk's strip pill, T-978, tests/e2e/t978-backtest-freshness-ui.cjs): when last night's backtest run did
+// not finish, the Desk says the results are not current, with the date and the reason; nothing while they are current.
+// Fails on the old React Desk: it had no such line, so old backtest evidence looked current.
+for (const [state, text] of [['STALE', '⚠ Backtest results from 15 Oct · not current'], ['UNAVAILABLE', '⚠ Backtest results unavailable']] as const) {
+  test(`backtest results ${state}: one warning line "${text}" with the reason as its title`, async ({page}) => {
+    await fetch(`${fx.base}/__fixture/backtest?state=${state}`);
+    try {
+      await openNew(page, fx);
+      await readyNew(page);
+      const line = page.getByTestId('desk-state-backtest');
+      await expect(line).toHaveText(text);
+      await expect(line).toHaveAttribute('data-tone', 'warn');
+      await expect(line).toHaveAttribute('title', state === 'STALE' ? /^Backtest results are from Thu 15 Oct 2026; last night's run did not finish/ : /^Backtest results unavailable: no gate cache/);
+    } finally { await fetch(`${fx.base}/__fixture/backtest?state=CURRENT`); }
+  });
+}
+// T-1645 (the old Desk's "Alerts AMBER 7/10m" pill): an amber / red alert load is one line; green says nothing
+test('alert load amber: one warning line with the window and the flood threshold; green: none', async ({page}) => {
+  const amber = {...fx.snapshot, alert_stats: {level: 'amber', current_window: 7, window_minutes: 10, flood_threshold: 12}};
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? amber : undefined)});
+  await readyNew(page);
+  const line = page.getByTestId('desk-state-load');
+  await expect(line).toHaveText('Alerts AMBER 7/10m');
+  await expect(line).toHaveAttribute('data-tone', 'warn');
+  await expect(line).toHaveAttribute('title', 'Alert load: 7 alerts in the last 10 minutes (amber); flood mode groups ACTION alerts by type above 12');
+});
+
+test('backtest results current: no backtest line', async ({page}) => {
+  const policy = page.waitForResponse(r => r.url().includes('/desk/day-policy') && r.ok());
+  await openNew(page, fx);
+  await readyNew(page);
+  await policy;
+  await expect(page.locator('[data-testid="react-desk"] [data-testid="desk-row"]').first()).toBeVisible();
+  await expect(page.getByTestId('desk-state-backtest')).toHaveCount(0);
+});
+
 test('a failed refresh keeps the last rows marked "Orchestrator DOWN · rows as of", and the NIFTY side says "last answer (refresh failed)"', async ({page}) => {
   const monitorUrls: string[] = [];
   page.on('request', r => { if (/\/monitor\?mode=live&view=desk/.test(r.url())) monitorUrls.push(new URL(r.url()).pathname); });

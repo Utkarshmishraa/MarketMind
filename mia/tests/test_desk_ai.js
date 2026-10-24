@@ -3,7 +3,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../orchestrator/dashboard');
 const AI = require(path.join(dashboard, 'desk-ai.js'));
@@ -175,50 +174,4 @@ test('the panel uses the AI chip, plays no sound and offers no approve / size co
   assert.deepEqual(labels.sort(), ['AI assistant', 'Ask', 'Debrief my day', 'Hide'].sort());
   for (const l of labels) assert.doesNotMatch(l, /approve|reject|size|lots|order|buy|sell/i);
   assert.doesNotMatch(src, /\/approve|\/reject|place_order|modify_order|cancel_order/);
-});
-
-test('desk-ai.js is loaded by the page and served by the Orchestrator allowlist', () => {
-  const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
-  assert.ok(html.indexOf('/desk-ai.js') > html.indexOf('/desk-v2.js'));
-  const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
-  assert.match(api, /'desk-tour', 'desk-ai'(, '[a-z-]+')*\}/);   // T-886: later desk scripts (desk-watch, desk-view) may follow
-  assert.match(api, /desk_ai_router import build_router/);
-});
-
-// ── the one Desk layout (index.html), run in a VM with a fake window, top-level and framed ───────────────────────────
-// Owner 21 Oct cleanup: the ?desk=v1 layout and its switch are removed; nothing reads ?desk= or a remembered choice.
-function runBoot({search = '', framed = false, stored = null}) {
-  const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
-  const code = html.split('<script>').map(s => s.split('</script>')[0]).find(s => s.includes('MIA_DESK_V2_ON'));
-  const store = new Map(stored ? [['mia.desk', stored]] : []);
-  const classes = [];
-  const win = {};
-  win.self = win; win.top = framed ? {} : win;
-  Object.assign(win, {
-    location: {search}, URLSearchParams,
-    localStorage: {getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v)},
-    document: {body: {classList: {add: c => classes.push(c)}}, head: {appendChild() {}}, createElement: () => ({}),
-      getElementById: () => null},
-    addEventListener() {},
-  });
-  win.window = win;
-  vm.runInNewContext(code, win);
-  return {on: win.MIA_DESK_V2_ON, classes, store};
-}
-
-test('the Desk is the only layout: standalone, framed, ?desk=v1 and an old remembered v1 all open it', () => {
-  for (const args of [{}, {framed: true}, {search: '?desk=v1'}, {search: '?desk=v1', framed: true}, {stored: 'v1'}]) {
-    const r = runBoot(args);
-    assert.equal(r.on, true, JSON.stringify(args));
-    assert.ok(r.classes.includes('desk-v2-on'));
-    assert.equal(r.store.get('mia.desk') ?? null, args.stored ?? null, 'nothing is remembered');
-  }
-});
-
-test('no ?desk=v1 path is left in the page or the Desk script', () => {
-  const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
-  const src = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  for (const text of [html, src]) {
-    assert.doesNotMatch(text, /'\?desk=v1'|searchParams\.set\('desk'|setSwitch|Old layout'/);
-  }
 });

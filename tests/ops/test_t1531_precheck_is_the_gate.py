@@ -58,8 +58,6 @@ def _registered_ids() -> list[str]:
             ids += [f"mia{k}" for k in range(1, len(loop_mia.group(1).split()) + 1)]
         elif raw == "$t":
             ids += loop_sh.group(1).split() if loop_sh else []
-        elif raw == "ui-$n":
-            ids += ["ui-desk-v2-a-ui", "ui-desk-reramp-ui"]
         elif "$" not in raw:
             ids.append(raw)
     ids += [f"orch-plan", "orch-s1", "orch-s8"]   # pysuite's own shard jobs of the sharded orchestrator suite
@@ -71,7 +69,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     fn = re.search(r"^area_of\(\) \{\n.*?^\}\n", GATE, re.S | re.M)
     assert fn, "release-gate.sh lost area_of"
     ids = _registered_ids()
-    assert {"orch", "server", "aiad", "restart", "replay", "ops", "vitest", "cliente2e", "uiagg", "dockerctx",
+    assert {"orch", "server", "aiad", "restart", "replay", "ops", "vitest", "cliente2e", "dockerctx",
             "winps"} <= set(ids), ids
     script = fn.group(0) + 'for id in "$@"; do echo "$id $(area_of "$id")"; done\n'
     out = subprocess.run([BASH, "-c", script, "x", *ids], capture_output=True, text=True, timeout=30)
@@ -79,7 +77,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     assert [i for i, a in areas.items() if a not in ("client", "python", "ops")] == [], areas
     assert {a for a in areas.values()} == {"client", "python", "ops"}
     # the area split the precheck modes promise (scripts/precheck.sh header)
-    assert areas["vitest"] == areas["cliente2e"] == areas["uiagg"] == areas["ui-desk-v2-a-ui"] == areas["e2enode"] == "client"
+    assert areas["vitest"] == areas["cliente2e"] == areas["e2enode"] == areas["nodetest"] == "client"
     assert areas["orch"] == areas["orch-s1"] == areas["aiad"] == areas["replay"] == areas["restart"] == "python"
     assert areas["ops"] == areas["dockerctx"] == areas["winps"] == "ops"
 
@@ -184,12 +182,12 @@ def test_every_node_test_file_is_run_by_the_gate():
     for f in [f for f in files if f.endswith(".test.cjs") and not f.startswith(("mia/web/", "tests/e2e/"))]:
         assert f'"node", "--test", "{f}"' in ops, f"{f}: no gate suite runs it"
     assert [f for f in files if f.endswith(".test.cjs") and f.startswith("tests/e2e/") and f.count("/") != 2] == []
-    # tests/e2e/*.cjs: the *-ui.cjs scripts are the gate's browser panels (glob); every other file is a helper some
-    # file requires or imports, or the browser smoke that run-smoke.sh starts
-    assert 'for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do' in GATE
+    # tests/e2e/*.cjs: every file is a helper some file requires or imports (T-1645: the old Desk's *-ui.cjs browser panels
+    # and its browser smoke are deleted; none may come back unrun)
+    assert not [f for f in files if re.fullmatch(r"tests/e2e/[^/]+-ui\.cjs", f)]
     every = "\n".join((ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files
                       if f.endswith((".cjs", ".js", ".ts", ".sh")) and not f.startswith("tests/e2e/__"))
-    for f in [f for f in files if re.fullmatch(r"tests/e2e/[^/]+\.cjs", f) and not f.endswith(("-ui.cjs", ".test.cjs"))]:
+    for f in [f for f in files if re.fullmatch(r"tests/e2e/[^/]+\.cjs", f) and not f.endswith(".test.cjs")]:
         name = f.rsplit("/", 1)[1]
         assert re.search(rf"require\('\./{re.escape(name)}'\)|/tests/e2e/{re.escape(name)}'|tests/e2e/{re.escape(name)}\b"
                          rf"|\$HERE/{re.escape(name)}", every), f"{f}: neither a gate suite nor used by one"
