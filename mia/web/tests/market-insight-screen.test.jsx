@@ -278,13 +278,13 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
 
 describe('spot frozen from 15:15', () => {
   const frozen = { session: F.q({ ...F.OPEN, index_frozen: true, current_time_ist: '15:20:00', current_date_ist: '2026-10-07' }) };
-  it('spot-based values read UNAVAILABLE; futures proxy is UNAVAILABLE because the feed has none', () => {
+  it('spot-based values and the futures proxy are explained in plain words while the spot is frozen', () => {
     const t = T({ data: frozen });
     expect(t).toContain('SPOT FROZEN');
-    expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values read UNAVAILABLE. The expiring series settles on the 15:30 index close; options trade to 15:40.');
-    expect(t).toContain('NIFTY FUT as a live proxy: UNAVAILABLE (not in the Insight feed)');
+    expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values are not available during this window. The expiring series settles on the 15:30 index close; options trade to 15:40.');
+    expect(t).toContain('NIFTY futures are not available as a live proxy in the Insight feed.');
     expect(t).not.toContain('FROZEN 25,010.5');                            // T-1402: the spot is the Market panel's
-    expect(t).toContain('distance UNAVAILABLE (spot frozen)');             // largest-OI distances (KPI drawers)
+    expect(t).toContain('distance not available (spot frozen)');             // largest-OI distances (KPI drawers)
     expect(t).toContain('distance n/a');                                   // max pain distance
     expect(T({ q: 'q3', data: frozen })).toContain('UNAVAILABLE after the index freeze');
     expect(T({ q: 'q1', data: frozen })).toContain('n/a (spot frozen)');   // T-895: Q1 facts, distance from spot

@@ -252,4 +252,13 @@ test('Options explains when the open-interest snapshot has no strike data', asyn
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json({...F.OI, strike_comparison: []})));
   await openOptions(page);
   await expect(page.getByTestId('mi-ladder')).toContainText('No strike data in this open-interest snapshot.');
+test('Options explains frozen index values in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json({...F.OPEN, index_frozen: true})));
+  await openOptions(page);
+  const banner = page.locator('[data-kind="stale"]').filter({hasText: 'futures are not available as a live proxy'});
+  await expect(banner).toContainText('Spot-based values are not available during this window.');
+  await expect(banner).toContainText('NIFTY futures are not available as a live proxy in the Insight feed.');
+  await expect(banner).not.toContainText('UNAVAILABLE');
 });

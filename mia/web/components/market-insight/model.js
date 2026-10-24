@@ -157,7 +157,7 @@ export function nextListedExpiry(expiry, ...lists) {
 export function frozenInfo(session, schedule) {
   const frozen = Boolean(session?.index_frozen);
   const f = schedule?.index_frozen, fo = schedule?.fo_continuous, instant = schedule?.expiry_instant;
-  const parts = [`Index spot is frozen${f ? ` from ${f[0]} to ${f[1]}` : ''} (closing auction).`, 'Spot-based values read UNAVAILABLE.'];
+  const parts = [`Index spot is frozen${f ? ` from ${f[0]} to ${f[1]}` : ''} (closing auction).`, 'Spot-based values are not available during this window.'];
   if (instant || fo) parts.push(`The expiring series settles on the ${instant || 'official'} index close${fo ? `; options trade to ${fo[1]}` : ''}.`);
   return { frozen, text: parts.join(' '), since: f ? f[0] : null };
 }
