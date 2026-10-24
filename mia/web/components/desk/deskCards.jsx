@@ -3,7 +3,7 @@
 // scroll rule, Show details in the drawer). One card per thing a trader reads, in the Desk's order (desk-view.js
 // CARD_ORDER; a card with its own action right after Levels, T-1048): Levels (desk-view levelsCardOf), Four questions and
 // Money (desk-model plainOf), each case step that applies (desk-view factCards on desk-model caseSteps: Alert, Idea,
-// Evidence, Risk and size, Decision, My trade, Outcome), the AI note (desk-ai), this row's events (desk-model caseEvents)
+// Evidence, Risk and size, Decision, My trade, Outcome), the AI note (desk-ai), your process note (T-1657), this row's events (desk-model caseEvents)
 // and how the engine ranked the idea. Facts only from the model; this file draws them.
 import FactRows from '@/components/ui/FactRows';
 import {factValue} from '@/lib/ui-core/fact-format.js';
@@ -12,6 +12,7 @@ import {Chip} from './DeskList';
 import StepActions from './StepActions';
 import AiNote from './AiNote';
 import MarketContextCard, {CONTEXT_TITLE} from './MarketContextCard';
+import ProcessNote, {PROCESS_TITLE} from './ProcessNote';
 import {CardChartButton} from './DeskChart';
 import styles from './Desk.module.css';
 
@@ -76,7 +77,7 @@ function scoreBody(s) {
   </div>;
 }
 
-/** The case cards (GridCard[]) for one selected row. ctx: {T, steps, glossary, isAcked, actions, monitor, openIdea, aiCore}. */
+/** The case cards (GridCard[]) for one selected row. ctx: {T, steps, glossary, isAcked, actions, monitor, openIdea, aiCore, test, readOnly}. */
 export function caseCards(row, ctx) {
   const {T, steps} = ctx;
   const out = [];
@@ -95,6 +96,8 @@ export function caseCards(row, ctx) {
   }
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} />}});
   out.push({key: 'context', card: {id: 'context', title: CONTEXT_TITLE, body: <MarketContextCard key={row.key} row={row} />}});   // T-1601
+  // T-1657: the user's process note on the selected idea (not on TEST rows: replay ideas are not the user's trades)
+  if (row.ideaId && !row.test && !ctx.test) out.push({key: 'process', card: {id: 'process', title: PROCESS_TITLE, body: <ProcessNote key={row.ideaId} ideaId={row.ideaId} readOnly={ctx.readOnly} save={ctx.actions.saveProcess} />}});
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
   const sp = row.idea && row.idea.score_parts;
   if (sp && Array.isArray(sp.parts) && sp.parts.length) out.push({key: 'score', card: {id: 'score', title: V.CARD_NAMES.score, body: scoreBody(sp)}});

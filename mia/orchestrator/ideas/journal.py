@@ -322,7 +322,9 @@ def add_process_entry(store, idea_id: str, *, followed_plan: bool | None = None,
         raise JournalError(f"failure_code must be one of {', '.join(FAILURE_CODES)} (05 §11.4)")
     if followed_plan is False and not (rule_broken or "").strip():
         raise JournalError("say which rule was broken when the plan was not followed")
-    for name, text, limit in (("rule_broken", rule_broken, TAG_MAX * 4), ("note", note, NOTE_MAX), ("mood", mood, TAG_MAX)):
+    limits = process_vocabulary()["limits"]
+    for name, text in (("rule_broken", rule_broken), ("note", note), ("mood", mood)):
+        limit = limits[name]
         if text is not None and len(text) > limit:
             raise JournalError(f"{name} is longer than {limit} characters")
     if store.idea(idea_id, events="none") is None:
@@ -336,6 +338,14 @@ def add_process_entry(store, idea_id: str, *, followed_plan: bool | None = None,
             " note, mood) VALUES (?,?,?,?,?,?,?,?)", row).lastrowid
     return {"entry_id": entry_id, **_process(dict(zip(
         ("idea_id", "mode", "recorded_at", "followed_plan", "rule_broken", "failure_code", "note", "mood"), row)))}
+
+
+def process_vocabulary() -> dict:
+    """T-1657: what a process note may hold (the form reads this, never a copy): the fixed 05 §11.4 failure codes and
+    the text limits add_process_entry enforces."""
+    return {"failure_codes": list(FAILURE_CODES),
+            "limits": {"rule_broken": TAG_MAX * 4, "note": NOTE_MAX, "mood": TAG_MAX},
+            "rule_needed_when_not_followed": True}
 
 
 # ── read side ────────────────────────────────────────────────────────────────────────────────────────────────────

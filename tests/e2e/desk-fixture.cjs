@@ -15,6 +15,9 @@ const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 
 function createServer() {
 const posts = [], requests = [];
+// T-1657: GET/POST /api/orchestrator/ideas/{idea_id}/process (journal.process_vocabulary + add_process_entry), SIMULATED
+const PROCESS_VOCAB = {failure_codes: ['NO_FOLLOW_THROUGH', 'LATE_ENTRY_CHASE', 'IV_CRUSH'], limits: {rule_broken: 128, note: 500, mood: 32}, rule_needed_when_not_followed: true};
+const processNotes = new Map();
 let entries = false;   // T-1607: /history/latest lists its SIMULATED entry alerts only when a spec asks (/__fixture/entries?on=1)
 let slowMonitor = false, riskDayMode = 'ok';
 // T-602: /monitor?view=desk leaves each entry card's evidence out (server ideas/router.py DESK_DETAIL_KEYS); the case file
@@ -380,6 +383,23 @@ document.getElementById('shell').style.gridTemplateColumns='minmax(0,1fr) '+L.bp
   if (p === '/api/orchestrator/alerts/ack' || p === '/api/orchestrator/alerts/snooze' || /\/inbox\/.+\/(approve|reject)$/.test(p)) {
     let body = ''; req.on('data', c => { body += c; });
     req.on('end', () => { const b = JSON.parse(body || '{}'); posts.push({path: p, ...b}); if (p.endsWith('/ack')) acks.set(b.key, {key: b.key, kind: b.kind, acked: true, snoozed: false}); json(res, {ok: true, status: 'APPROVED'}); });
+    return;
+  }
+  const processMatch = /^\/api\/orchestrator\/ideas\/([^/]+)\/process$/.exec(p);
+  if (processMatch) {
+    const id = decodeURIComponent(processMatch[1]);
+    if (req.method === 'GET') return json(res, {idea_id: id, mode: 'LIVE', notes: processNotes.get(id) || [], ...PROCESS_VOCAB});
+    let body = ''; req.on('data', c => { body += c; });
+    req.on('end', () => {
+      const b = JSON.parse(body || '{}');
+      posts.push({path: p, ...b});
+      if (b.failure_code != null && !PROCESS_VOCAB.failure_codes.includes(b.failure_code)) return json(res, {detail: `failure_code must be one of ${PROCESS_VOCAB.failure_codes.join(', ')} (05 §11.4)`}, 422);
+      if (b.followed_plan === false && !String(b.rule_broken || '').trim()) return json(res, {detail: 'say which rule was broken when the plan was not followed'}, 422);
+      const note = {recorded_at: new Date(T0).toISOString(), followed_plan: b.followed_plan ?? null, rule_broken: b.rule_broken || null,
+        failure_code: b.failure_code || null, note: b.note || null, mood: b.mood || null};
+      processNotes.set(id, [...(processNotes.get(id) || []), note]);
+      json(res, {entry_id: processNotes.get(id).length, idea_id: id, mode: 'live', ...note});
+    });
     return;
   }
   // the old layout's auto-watch and personal charts: in v2 they must not start any candle request

@@ -16,6 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import market_schedule
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import apply_notification_budget
@@ -31,7 +32,6 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 UNIVERSE = DATA / "universe"
 REPORTS = reports_dir()   # writable data location, never the read-only code tree (replay_lab.paths)
-TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 
 
 def _load(path: Path) -> list[Bar]:
@@ -100,7 +100,7 @@ def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]
         times = [e.at for e in idea.events]
         if times != sorted(times):
             problems.append(f"{idea.idea_id}: events out of order")
-        closing = [n for n, e in enumerate(idea.events) if e.type in TERMINAL or e.detail.get("final")]
+        closing = [n for n, e in enumerate(idea.events) if e.type in TERMINAL_EVENT_KINDS or e.detail.get("final")]
         if closing and closing[0] != len(idea.events) - 1:
             problems.append(f"{idea.idea_id}: events after a closing event")
         if idea.kind == "EQUITY":

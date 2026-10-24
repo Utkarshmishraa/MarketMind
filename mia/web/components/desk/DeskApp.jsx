@@ -220,7 +220,7 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set}), [desk, reads, src, now, env.readOnly, test.set]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
-  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on}) : undefined;
+  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly}) : undefined;
   return (
     <div ref={rootRef} className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
       <BootMask state={boot} />

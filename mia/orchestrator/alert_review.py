@@ -45,6 +45,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator.paper_ledger import LIVE, PaperLedger, ledger_path
 from orchestrator import clock as clk, reward_risk
 
@@ -200,10 +201,9 @@ def entry_event(events: list[dict]) -> dict | None:
 
 
 def exit_event(events: list[dict], entry: dict | None) -> dict | None:
-    from orchestrator.ideas.store import TERMINAL
     after = _at((entry or {}).get("at"))
     for e in events:
-        if e["type"] in TERMINAL and (after is None or (_at(e["at"]) or after) >= after):
+        if e["type"] in TERMINAL_EVENT_KINDS and (after is None or (_at(e["at"]) or after) >= after):
             return e
     return None
 

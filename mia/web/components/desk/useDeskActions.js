@@ -1,7 +1,8 @@
 'use client';
 // T-1574: the Desk's writes, the SAME endpoints and bodies as the old Desk (desk-v2.js decide / doAck / doSnooze /
 // postLink / adopt): Track this trade / Reject record a decision (POST /inbox/{event_id}/approve|reject), acknowledge and
-// snooze mark an alert, "I took this" / Skip / Track with this plan are bookkeeping links. Every write is one click (one
+// snooze mark an alert, "I took this" / Skip / Track with this plan are bookkeeping links, a process note is the user's
+// own review record (T-1657). Every write is one click (one
 // request per item at a time: a double click never sends a second POST). Nothing here places, modifies or cancels an
 // order; the server records and refuses remote writes on its own.
 import {useCallback, useRef, useState} from 'react';
@@ -12,7 +13,9 @@ async function post(url, body) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
   let d = {};
   try { d = await r.json(); } catch { /* empty body */ }
-  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
+  // a FastAPI field check answers a list ({loc, msg}); its messages are the words shown (T-1657)
+  const listed = Array.isArray(d.detail) ? d.detail.map(x => (x && x.msg ? `${(x.loc || []).slice(-1)[0] || 'note'}: ${x.msg}` : '')).filter(Boolean).join('; ') : '';
+  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : listed || `HTTP ${r.status}`);
   return d;
 }
 
@@ -88,7 +91,17 @@ export function useDeskActions(readOnly) {
       say(key, need ? `override:${need[1]}` : `Track with this plan failed: ${e.message}`);
     }
   });
-  return {feedback, localAcks, decide, ack, snooze, link, adopt};
+  // T-1657: the user's process note on an idea (POST /ideas/{idea_id}/process); the server checks the vocabulary and
+  // limits and its refusal reaches the form as the thrown message. One request per idea at a time.
+  const processBusy = useRef(new Set());
+  const saveProcess = async (ideaId, body) => {
+    if (readOnly || !ideaId) throw new Error('this screen is read-only');
+    if (processBusy.current.has(ideaId)) throw new Error('still saving the last note');
+    processBusy.current.add(ideaId);
+    try { return await post(`${API}/ideas/${encodeURIComponent(ideaId)}/process?mode=live`, body); }
+    finally { processBusy.current.delete(ideaId); }
+  };
+  return {feedback, localAcks, decide, ack, snooze, link, adopt, saveProcess};
 }
 
 /** The feedback key of one step action (the text shown beside its buttons). */
