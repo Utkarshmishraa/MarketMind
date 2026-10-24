@@ -1140,13 +1140,18 @@ settings:
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
   label: Slippage assumed
-  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium).
+  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium), never less than one tick of the contract.
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf
+    title: 'NSE/FAOP/70382 (23 Sep 2025) Revision in tick size of Stock Options in F&O Segment: underlying below Rs 250 tick 0.01, Rs 250 or above 0.05, from 3 Nov 2025, reviewed monthly'
+    retrieved: '2026-10-24'
+  note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.nifty_weekly_enabled
   group: rules

@@ -12,6 +12,7 @@ ui-tokens.css). Generated files are never edited by hand: change the source, the
 Generators (each script stays the one owner of its rendering; this file only knows how to call it):
     ui_tokens       scripts/ui_tokens.py              mia/config/ui/*.json -> web + Desk ui-tokens.css, ui-layout.js
     owners_table    scripts/owners_table.py --write   docs/architecture/owners.yaml -> docs/ARCHITECTURE.md section 2
+    batches_table   scripts/batches_table.py --write  mia/config/batches.yaml -> docs/BATCHES_AND_CALENDAR.md job table
     architecture    scripts/architecture_diagrams.py  compose/services/config files -> architecture SVGs + JSON
     board           scripts/tasks.py export           the task database / docs/board.json -> docs/BOARD.md
 Sources and outputs are read from the generators' own constants, never repeated here. A generator whose script is
@@ -65,6 +66,10 @@ def generators(root: Path = ROOT) -> list[Generator]:
         m = _module(root, "scripts/owners_table.py")
         out.append(Generator("owners_table", "scripts/owners_table.py", ["--write"], ["--check"],
                              ["scripts/owners_table.py", _rel(root, m.OWNERS)], [_rel(root, m.DOC)]))
+    if (root / "scripts/batches_table.py").is_file():   # T-1538
+        m = _module(root, "scripts/batches_table.py")
+        out.append(Generator("batches_table", "scripts/batches_table.py", ["--write"], ["--check"],
+                             ["scripts/batches_table.py", _rel(root, m.SOURCE)], [_rel(root, m.DOC)]))
     if (root / "scripts/architecture_diagrams.py").is_file():
         m = _module(root, "scripts/architecture_diagrams.py")
         out.append(Generator("architecture", "scripts/architecture_diagrams.py", [], ["--check"],

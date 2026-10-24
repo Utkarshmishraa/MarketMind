@@ -19,8 +19,11 @@ Rules (one answer everywhere):
     and never the NSE rate in place of the BSE one.
   * Rounding: contract-note style, each part rounded to paise (``rounding.decimals``, default 2) and the total is the
     sum of the rounded parts, so a breakdown always adds up to its total.
-  * Charges only: no slippage here (a modelled slippage is the caller's labelled addition; real fills already
-    contain the spread).
+  * Charges are charges only. The modelled slippage (a labelled addition; real fills already contain the spread) has
+    its own ONE helper here too, ``slippage_per_unit`` (T-1614): half the quoted spread per side, else costs.yaml's
+    fallback percent of premium (UNCALIBRATED), never less than one tick of THE CONTRACT (its own Kite tick_size when
+    known: stock options on underlyings below Rs 250 tick at 0.01 since 3 Nov 2025, NSE/FAOP/70382), else costs.yaml
+    ``min_rupees_per_unit_per_side`` (0.05, the index / Rs 250+ stock option tick).
 """
 from __future__ import annotations
 
@@ -138,3 +141,30 @@ def one_order(price: float, quantity: float, costs: dict | None, side: str, exch
     value = price * quantity
     out = charges(value if side == "BUY" else 0.0, value if side == "SELL" else 0.0, costs, 1, exchange, symbol)
     return None if out is None else out["total"]
+
+
+def slippage_floor(costs: dict | None, tick: float | None = None) -> float | None:
+    """T-1614: the per-unit, per-side slippage floor: one tick of the contract. ``tick`` = the contract's own tick_size
+    (Kite instrument master) when known and positive; else costs.yaml ``slippage.min_rupees_per_unit_per_side``
+    (0.05). NSE/FAOP/70382 (23 Sep 2025, "Revision in tick size of Stock Options in F&O Segment",
+    https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf, retrieved 2026-10-24): stock options on
+    underlyings below Rs 250 tick at 0.01 from 3 Nov 2025, reviewed monthly on the month's last trading day, so the
+    instrument master's tick, not the live underlying price, is the contract's tick. None: UNAVAILABLE."""
+    if _real(tick) and tick > 0:
+        return float(tick)
+    slip = (costs or {}).get("slippage") if isinstance((costs or {}).get("slippage"), dict) else {}
+    return _rate({"s": slip}, "s", "min_rupees_per_unit_per_side")
+
+
+def slippage_per_unit(price: float, spread: float | None, costs: dict | None, tick: float | None = None) -> float | None:
+    """T-1614: the ONE modelled slippage of one side, rupees per unit: half the quoted ``spread`` when known (and
+    ``use_half_spread_when_quoted``), else ``fallback_pct_of_premium_per_side`` % of ``price`` (UNCALIBRATED), never
+    less than ``slippage_floor``. None (UNAVAILABLE, never 0) when the floor or the needed rate is missing."""
+    floor = slippage_floor(costs, tick)
+    if floor is None or not _real(price):
+        return None
+    slip = (costs or {}).get("slippage") if isinstance((costs or {}).get("slippage"), dict) else {}
+    if _real(spread) and spread >= 0 and slip.get("use_half_spread_when_quoted", True):
+        return max(float(spread) / 2.0, floor)
+    pct = _rate({"s": slip}, "s", "fallback_pct_of_premium_per_side")
+    return None if pct is None else max(float(price) * pct / 100.0, floor)
