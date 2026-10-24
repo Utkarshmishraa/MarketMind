@@ -46,6 +46,8 @@ policy = _policy()
 
 
 def _why(h: dict) -> str:
+    if h["day"] is None:
+        return h["note"]
     what = "a session day" if h["session"] else "not a trading day"
     window = f", hold {h['start']}-{h['end']}" if h["session"] and h["start"] else ""
     return f"{h['day']} {h['clock']} IST, {what} ({h['state']}){window}" + (f", {h['note']}" if h["note"] else "")
@@ -106,7 +108,7 @@ def main(argv: list[str]) -> int:
         log = REPO / "local-data" / "gate-logs" / "in-session.tsv"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a", encoding="utf-8") as fh:
-            fh.write(f"{answer['clock_ist']}\t{what}\t{reason}\n")
+            fh.write(f"{answer['clock_ist'] or now.isoformat(timespec='seconds')}\t{what}\t{reason}\n")
         print(f"IN-SESSION OVERRIDE: {what} runs inside the {start}-{end} IST freeze ({why}); reason: {reason}; "
               f"logged in local-data/gate-logs/in-session.tsv", file=sys.stderr)
         return 0

@@ -30,6 +30,8 @@ def _repo(tmp_path: Path) -> Path:
         if (ROOT / "scripts" / name).exists():
             shutil.copy(ROOT / "scripts" / name, root / "scripts" / name)
     shutil.copy(CALENDAR, root / "mia" / "config" / "market_calendar.json")
+    shutil.copy(ROOT / "mia" / "market_schedule.py", root / "mia" / "market_schedule.py")          # G9: the one reader
+    shutil.copy(ROOT / "mia" / "config" / "session_schedule.yaml", root / "mia" / "config" / "session_schedule.yaml")
     (root / "deploy").mkdir()
     shutil.copy(ROOT / "deploy" / "ops.conf", root / "deploy" / "ops.conf")   # T-1521: the window's one source
     (root / "scripts" / "release-gate.sh").write_text("#!/bin/bash\necho STUB-GATE-RAN\ntouch \"$(dirname \"$0\")/../ran\"\n"

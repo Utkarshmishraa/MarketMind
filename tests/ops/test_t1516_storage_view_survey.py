@@ -207,7 +207,7 @@ def test_storage_view_watchdog_step_mounts_read_only_and_writes_the_file(tmp_pat
               "stores": [{"id": "a", "state": "ok", "bytes": 5}], "volumes": {}, "disk": None}
     docker = _Docker(survey)
     note = wd.storage_step(data_root, wd.POLICY.load_conf(), NOW, dry_run=False, docker=docker, survey_mod=ss,
-                           schedule_fn=lambda: None, volumes_file=_volumes(tmp_path))
+                           schedule_fn=wd._load_schedule, volumes_file=_volumes(tmp_path))
     assert note == {"surveyed": True, "error": None}
     run = next(c for c in docker.calls if c[0] == "run")
     mounts = [run[i + 1] for i, a in enumerate(run) if a == "-v"]
@@ -218,7 +218,7 @@ def test_storage_view_watchdog_step_mounts_read_only_and_writes_the_file(tmp_pat
     assert body["policy"]["after_close_keep_days"] == 5 and body["history"][0]["stores"] == {"a": 5}
     # not due again for six hours: the next run refreshes the backups only and keeps the survey
     docker2 = _Docker(survey)
-    wd.storage_step(data_root, wd.POLICY.load_conf(), NOW, dry_run=False, docker=docker2, survey_mod=ss, schedule_fn=lambda: None,
+    wd.storage_step(data_root, wd.POLICY.load_conf(), NOW, dry_run=False, docker=docker2, survey_mod=ss, schedule_fn=wd._load_schedule,
                     volumes_file=_volumes(tmp_path))
     assert docker2.calls == [] and json.loads((data_root / "watchdog" / "storage.json").read_text())["survey"] == survey
 
@@ -226,7 +226,7 @@ def test_storage_view_watchdog_step_mounts_read_only_and_writes_the_file(tmp_pat
 def test_storage_view_watchdog_step_failure_kept_and_freeze_skips(tmp_path):
     data_root = tmp_path / "local-data" / "docker"
     docker = _Docker(None, code=1)
-    note = wd.storage_step(data_root, wd.POLICY.load_conf(), NOW, dry_run=False, docker=docker, survey_mod=ss, schedule_fn=lambda: None,
+    note = wd.storage_step(data_root, wd.POLICY.load_conf(), NOW, dry_run=False, docker=docker, survey_mod=ss, schedule_fn=wd._load_schedule,
                            volumes_file=_volumes(tmp_path))
     assert note["surveyed"] is False and "exit 1" in note["error"]
     body = json.loads((data_root / "watchdog" / "storage.json").read_text(encoding="utf-8"))
@@ -235,7 +235,7 @@ def test_storage_view_watchdog_step_failure_kept_and_freeze_skips(tmp_path):
     session = datetime(2026, 10, 23, 4, 30, tzinfo=timezone.utc)
     docker3 = _Docker({"stores": []})
     wd.storage_step(tmp_path / "other" / "docker", wd.POLICY.load_conf(), session, dry_run=False, docker=docker3, survey_mod=ss,
-                    schedule_fn=lambda: None, volumes_file=_volumes(tmp_path))
+                    schedule_fn=wd._load_schedule, volumes_file=_volumes(tmp_path))
     assert docker3.calls == []
     conf = wd.POLICY.load_conf()   # T-1521: the window comes from deploy/ops.conf; a conf without one holds the whole day
     real = wd._load_schedule
