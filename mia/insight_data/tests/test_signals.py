@@ -255,6 +255,19 @@ def test_missing_expiry_and_missing_symbol(tmp_path):
     assert other["status"] == "INSUFFICIENT_DATA" and "FINNIFTY" in other["reason"]
 
 
+def test_newest_snapshot_without_option_rows_is_insufficient_not_an_error(tmp_path):
+    """T-1668: meta carries the symbol too; passing both raised 'multiple values for argument symbol' (HTTP 500)."""
+    store = build_store(tmp_path, 5)
+    with store.connect() as conn:
+        at = (DAY + timedelta(minutes=10)).isoformat()
+        conn.execute(
+            "INSERT INTO chain_snapshots (captured_at, quote_time, symbol, expiry, source, spot, atm, pcr, pcr_atm_5, max_pain,"
+            " total_ce_oi, total_pe_oi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (at, at, "NIFTY", "2026-10-06", "KITE_LIVE", 22545.0, 22550.0, 1.0, 1.0, 22550.0, 1, 1))
+    m = model(store)
+    assert m["status"] == "INSUFFICIENT_DATA" and "option rows" in m["reason"] and m["symbol"] == "NIFTY"
+
+
 def test_zero_oi_strike_is_excluded_not_zero_filled(tmp_path):
     m = model(build_store(tmp_path, 150, zero_atm_ce_oi=True))
     p = api.confluence_payload(m, CFG, 2)

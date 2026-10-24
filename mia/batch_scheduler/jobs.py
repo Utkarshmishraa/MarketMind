@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 import market_schedule
+from config_cache import load_yaml
 from orchestrator.session import MarketSessionEngine
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -405,10 +406,9 @@ def _backoff(value) -> tuple[float, ...]:
 
 
 def load_settings(path: Path | str | None = None) -> Settings:
-    try:
-        with open(path or os.getenv("BATCH_SCHEDULER_CONFIG") or CONFIG_PATH, encoding="utf-8") as handle:
-            return parse_config(yaml.safe_load(handle) or {})
-    except (OSError, yaml.YAMLError) as exc:
+    try:   # T-1660: parsed once per file content (config_cache); batch-health reads it on every request
+        return parse_config(load_yaml(path or os.getenv("BATCH_SCHEDULER_CONFIG") or CONFIG_PATH) or {})
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigError(str(exc)) from exc
 
 

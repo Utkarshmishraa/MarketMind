@@ -145,6 +145,59 @@ def test_every_heavy_caller_takes_slots_and_the_gate_takes_both():
     assert "heavy_pw_workers" in (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 
 
+def _probe_copy(tmp_path):
+    """A fake repo with the real perf-probe.sh and heavy-run.sh; its 'browser' only records that it ran."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "deploy").mkdir()
+    for n in ("perf-probe.sh", "heavy-run.sh"):
+        (repo / "scripts" / n).write_bytes((ROOT / "scripts" / n).read_bytes().replace(b"\r\n", b"\n"))
+    (repo / "scripts" / "post-deploy-smoke.cjs").write_text(
+        "require('fs').writeFileSync(require('path').join(__dirname, 'ran'), process.argv.slice(2).join(' '))\n",
+        encoding="utf-8")
+    (repo / "deploy" / "ops.conf").write_text("DEV_MEMORY_GUARD=1\nHEAVY_RUN_SLOTS=2\nHOLD_MAX_MIN=15\nPERF_PROBE_KEEP=7\n",
+                                              encoding="utf-8")
+    return repo
+
+
+@bash_only
+def test_the_perf_probe_skips_at_once_while_memory_is_held(lim):
+    repo = _probe_copy(lim.tmp)
+    lim.lock.mkdir(parents=True, exist_ok=True)
+    (lim.lock / "hold").write_text("Windows free 12%\n", encoding="utf-8")
+    env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf")}
+    t0 = time.time()
+    r = subprocess.run(["bash", str(repo / "scripts" / "perf-probe.sh")], env=env, capture_output=True, text=True,
+                       timeout=20)
+    assert r.returncode == 0 and "skipped: memory hold is on (Windows free 12%" in r.stdout
+    assert time.time() - t0 < 5                                     # skips, never queues behind the hold
+    assert not (repo / "scripts" / "ran").exists()                  # no browser started
+    assert not list(lim.lock.glob("slot.*.owner"))                  # no slot taken
+
+
+@bash_only
+def test_the_perf_probe_waits_for_a_slot_like_every_browser_run(lim):
+    repo = _probe_copy(lim.tmp)
+    env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf")}
+    lim.start("A"); lim.start("B")
+    assert lim.got("A") and lim.got("B")
+    p = subprocess.Popen(["bash", str(repo / "scripts" / "perf-probe.sh")], env=env, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    try:
+        time.sleep(1.5)                                             # both slots busy: the probe has not started
+        assert p.poll() is None and not (repo / "scripts" / "ran").exists()
+        lim.stop("A")
+        p.wait(timeout=20)
+    finally:
+        if p.poll() is None:
+            p.kill()
+    assert "perf probe waits: all 2 heavy-run slots are busy" in p.stderr.read()
+    ran = repo / "scripts" / "ran"
+    if not Path("/opt/node/bin/node").exists() and not Path("/usr/bin/node").exists():
+        pytest.skip("no node on this machine: the slot wait is proven, the browser start is not")
+    assert ran.exists() and "--probe --keep 7" in ran.read_text(encoding="utf-8")
+
+
 # ── 2. the orphan reaper ──────────────────────────────────────────────────────────────────────────────────────────
 @bash_only
 def test_the_reaper_stops_orphans_and_spares_protected_runs(tmp_path):
