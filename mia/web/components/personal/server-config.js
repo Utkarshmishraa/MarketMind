@@ -1,26 +1,18 @@
 // T-391 (server only; imported by app/personal-trades/page.jsx): the config facts Personal trades labels, read from
-// MIA's own files at request time. It reuses the Dashboard loader (session schedule, NSE holiday calendar
+// MIA's own files at request time through the one web config reader (lib/server/mia-config, T-1208). It derives the
+// Dashboard values (session schedule, NSE holiday calendar
 // market_calendar.json, risk.yaml entry rules, quote_stale_seconds) and adds the plan exit and its reminder
 // (early_exit.yaml time_stop), the Zerodha F&O MIS square-off and its charge (broker_rules.yaml), the session start the
 // opening no-trade minutes count from, the chase limit and the index list (risk.yaml). Nothing is hard-coded: a file or
 // key that cannot be read comes back null and the page shows UNAVAILABLE.
-import {readFile} from 'node:fs/promises';
-import path from 'node:path';
-import {configDir, loadDashboardConfig, sectionValue} from '../dashboard/server-config';
+import {DASHBOARD_FILES, dashboardConfig} from '../dashboard/server-config';
 import {eraFor, hmText, istNow, resolveTime} from '../dashboard/schedule';
-import {nestedYamlValue} from '@/lib/nested-yaml-value';
-
-async function text(file) {
-  try { return await readFile(file, 'utf8'); } catch { return null; }
-}
-
-export const nested = nestedYamlValue;
+import {configDir, nestedValue as nested, readConfigFiles, sectionValue} from '@/lib/server/mia-config';
 
 export async function loadPtConfig(dir = configDir()) {
-  const [base, riskText, exitText, brokerText] = await Promise.all([
-    loadDashboardConfig(dir), text(path.join(dir, 'risk.yaml')), text(path.join(dir, 'early_exit.yaml')),
-    text(path.join(dir, 'broker_rules.yaml')),
-  ]);
+  const files = await readConfigFiles(dir, {keys: [...DASHBOARD_FILES, 'earlyExit', 'broker']});
+  const base = dashboardConfig(files);
+  const {risk: riskText, earlyExit: exitText, broker: brokerText} = files;
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null));
   const str = v => (typeof v === 'string' && v ? v : null);
   const exempt = sectionValue(riskText, 'idea_gate', 'ban_exempt_underlyings');

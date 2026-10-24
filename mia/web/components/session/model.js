@@ -130,9 +130,9 @@ export function attemptLine(a) {
  */
 export function banCheck({state = null, stateError = '', health, healthError = '', banList, banError = '', routine, facts = {}, readAt = null}) {
   const today = routine?.date;
-  const slots = Array.isArray(facts.banTimer) ? facts.banTimer : [];
+  const slots = Array.isArray(facts.banSlots) ? facts.banSlots : [];
   const exempt = Array.isArray(facts.banExempt) && facts.banExempt.length ? facts.banExempt.join(', ') : `${UNAVAILABLE} (risk.yaml idea_gate.ban_exempt_underlyings)`;
-  const why = `mia-ban-list.timer fetches NSE fo_secban.csv${slots.length ? ` at ${slots.join(', ')}` : ''} (market_events.yaml nse_fo_ban), one request per slot. The file names its trade date; the evening list is for the next trading day. MWPL is also monitored intraday since 3 Nov 2025 (search-level, UNVERIFIED), so the morning list is "as of the file". Indices are exempt: ${exempt}.`;
+  const why = `The jobs scheduler fetches NSE fo_secban.csv${slots.length ? ` at ${slots.join(', ')}` : ''} (batches.yaml loop.ban_list_slots_ist; market_events.yaml nse_fo_ban), one request per slot. The file names its trade date; the evening list is for the next trading day. MWPL is also monitored intraday since 3 Nov 2025 (search-level, UNVERIFIED), so the morning list is "as of the file". Indices are exempt: ${exempt}.`;
   const consequence = 'stock-option ideas read UNAVAILABLE (the ban check fails closed and fo_ban is never overridable); indices are exempt';
   const fix = 'Retry NSE fetch (one request; refused within a minute of the last try), or "NSE unreachable? Paste" (refuses a list for any other date); on the machine: docs/OPERATIONS.md ban-list section';
   const base = {why, consequence, fix, readAt};

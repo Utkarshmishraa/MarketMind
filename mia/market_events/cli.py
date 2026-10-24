@@ -282,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     dl.add_argument("--no-push", action="store_true", help="do not push the ban list to the Orchestrator")
     dl.add_argument("--no-cache", action="store_true", help="ignore cached HTTP bodies")
     dl.add_argument("--scheduled-retry", action="store_true",
-                    help="timer mode (mia-ban-list): skip non-trading days and an already loaded list; exit 0 even "
+                    help="scheduled mode (batches.yaml loop.ban_list_slots_ist): skip non-trading days and an already loaded list; exit 0 even "
                          "when NSE is unreachable (the incident is raised by batch health)")
     sub.add_parser("status", help="per-source status of the stored files")
     ls = sub.add_parser("list", help="events between two dates")
