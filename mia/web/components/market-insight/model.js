@@ -1,4 +1,5 @@
 import {ageLabel, istClock as formatIstClock, istDateKey} from '@/lib/ist-format';
+import {previousSessionDay} from '@/components/dashboard/schedule';
 // T-392 Market insight ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
@@ -107,18 +108,8 @@ export function istDate(stamp) {
   return istDateKey(stamp);
 }
 
-/** The session before `iso` from the reader's day answers; null when a day on the way is not covered. */
-export function previousTradingDay(iso, days) {
-  if (!isIso(iso) || !days) return null;
-  let d = iso;
-  for (let i = 0; i < 15; i += 1) {
-    d = addDays(d, -1);
-    const state = dayState(days, d);
-    if (state === 'OPEN') return d;
-    if (state === null) return null;
-  }
-  return null;
-}
+/** The shared schedule walk: Market Insight uses the server's session-day answers, never a weekday guess. */
+export const previousTradingDay = previousSessionDay;
 
 /** Trading sessions from `from` to `to`, both included (today counts while it is a trading day); null when the
  *  reader's day answers do not cover every day of the span. */
