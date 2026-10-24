@@ -15,8 +15,9 @@ from datetime import datetime
 import pytest
 
 from insight_data import chain as chain_mod
-from insight_data.chain import CHAIN_SERVE_STALE, quiet_since
+from insight_data.chain import CHAIN_SERVE_STALE
 from insight_data.options import IST
+from market_schedule import quiet_since
 from insight_data.tests.test_t1175_chain_freshness import StrikeKite, _router, clock  # noqa: F401 - fixture
 
 FRI_LIVE = datetime(2026, 10, 23, 15, 0, tzinfo=IST)      # Friday, F&O session open
@@ -44,6 +45,29 @@ class QuietKite(StrikeKite):
         if self.block:
             await asyncio.Event().wait()
         return await super().quote(names)
+
+
+# Review 24 Oct: chain and server each had a "quiet since" copy that disagreed (server ended the spell at the F&O open
+# 09:15, chain at the CM pre-open 09:00; on an unverified day chain counted the weekday as a session). ONE rule now:
+# market_schedule.quiet_since. The same fixed clocks are asserted for the server caller in
+# mia/server/tests/test_t1675_chart_tail_final.py.
+QUIET_CLOCKS = [
+    (datetime(2026, 10, 26, 9, 5, tzinfo=IST), None),               # Mon CM pre-open: quotes move from 09:00
+    (datetime(2026, 10, 26, 8, 59, tzinfo=IST), FRI_CLOSE),         # Mon before the pre-open
+    (datetime(2026, 10, 23, 15, 0, tzinfo=IST), None),              # Fri session
+    (datetime(2026, 10, 23, 15, 55, tzinfo=IST), FRI_CLOSE),        # Fri CM post-close session (F&O closed 15:40)
+    (datetime(2026, 10, 24, 12, 0, tzinfo=IST), FRI_CLOSE),         # weekend
+    (datetime(2026, 10, 20, 12, 0, tzinfo=IST), datetime(2026, 10, 19, 15, 40, tzinfo=IST)),  # Tue 20 Oct holiday
+    (datetime(2027, 1, 4, 12, 0, tzinfo=IST), None),                # unknown day (no verified 2027 calendar)
+    (datetime(2027, 1, 2, 12, 0, tzinfo=IST), None),                # weekend after an unknown weekday: fail closed
+]
+
+
+@pytest.mark.parametrize("now, expected", QUIET_CLOCKS)
+def test_quiet_since_on_the_shared_clocks(now, expected):
+    """Old chain copy: Sat 2 Jan 2027 -> Fri 1 Jan 2027 15:40 (an UNKNOWN weekday counted as a session)."""
+    assert quiet_since(now) == expected
+    assert chain_mod.market_schedule.quiet_since is quiet_since and not hasattr(chain_mod, "quiet_since")
 
 
 def test_quiet_since_is_the_last_close_and_none_while_prices_can_move():
