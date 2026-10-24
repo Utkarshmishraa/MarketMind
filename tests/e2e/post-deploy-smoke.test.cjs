@@ -56,6 +56,29 @@ test('a closed-session or Kite-off 503 is an honest state (warning); other 503s 
   assert.equal(smoke.errorDetail('<html>Bad gateway</html>'), '<html>Bad gateway</html>');
 });
 
+// T-1699 (24 Oct 12:12, smoke 20261024T064155Z-b272814d): `mm dev up` served the local copy and reported FAILED on
+// these two answers, which a stack without a Kite login gives by design. Old rule: both failed everywhere.
+const DEV_INDEX = 'Index catalogue unavailable; check broker connection';
+const DEV_WATCH = 'Insight instrument catalogue unavailable (503)';
+
+test('the environment of a base URL comes from its loopback port (environments.json)', () => {
+  assert.equal(smoke.environmentOf('http://127.0.0.1:3000').name, 'marketmind-dev');   // how Run-Docker smokes the dev stack
+  assert.equal(smoke.environmentOf('http://localhost:3000').kite_login, false);
+  assert.equal(smoke.environmentOf('http://127.0.0.1:4000').name, 'marketmind-prod');
+  assert.equal(smoke.environmentOf('http://127.0.0.1:59999'), null);
+  assert.equal(smoke.environmentOf('http://example.com:3000'), null);
+});
+
+test('without a Kite login the catalogue 503s are honest; with one (production) they still fail', async () => {
+  for (const detail of [DEV_INDEX, DEV_WATCH]) {
+    assert.equal(smoke.isHonestUnavailable(503, detail, false), true, detail);
+    assert.equal(smoke.isHonestUnavailable(503, detail, true), false, detail);
+    assert.equal(smoke.isHonestUnavailable(500, detail, false), false, detail);   // only a 503 is a state
+  }
+  assert.equal(smoke.isHonestUnavailable(503, 'Service Unavailable', false), false);   // a broken dev service still fails
+  assert.equal(smoke.isHonestUnavailable(503, 'Market session is not active', true), true);
+});
+
 test('failed requests are counted per error and compared with the last good run', () => {
   const failed = smoke.countFailed(['net::ERR_FAILED', 'net::ERR_FAILED', 'net::ERR_ABORTED']);
   assert.deepEqual(failed, {total: 3, byError: {'net::ERR_FAILED': 2, 'net::ERR_ABORTED': 1}});
@@ -152,6 +175,16 @@ test('smoke: a closed-market 503 stays a warning (off-market deploys are not rol
   const run = await smokeAgainst([[503, '{"detail":"Market session is not active"}']]);
   assert.equal(run.code, 0, run.stdout);
   assert.ok(run.page.warnings.some(w => /503 by design \(Market session is not active\)/.test(w)), run.page.warnings.join('\n'));
+});
+
+test('smoke: the dev stack (no Kite login) passes on the index-catalogue 503; production fails on it', async () => {
+  const answer = [[503, JSON.stringify({detail: DEV_INDEX})]];
+  const dev = await smokeAgainst(answer, ['--env', 'dev']);
+  assert.equal(dev.code, 0, dev.stdout);
+  assert.ok(dev.page.warnings.some(w => w.includes(`503 by design (${DEV_INDEX})`)), dev.page.warnings.join('\n'));
+  const prod = await smokeAgainst(answer, ['--env', 'prod']);
+  assert.equal(prod.code, 1, prod.stdout);
+  assert.ok(prod.page.fails.some(f => f.includes(`still answers 503 after one retry (${DEV_INDEX})`)), prod.page.fails.join('\n'));
 });
 
 // --- T-1404: the per-page performance probe against the budget config -------------------------------------------
