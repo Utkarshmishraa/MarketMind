@@ -1,6 +1,6 @@
 import {test, expect, type Page, type Route} from './support/test';
 import {BASE_URL} from './support/env';
-import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1601 part A: the React Desk (/orchestrator?desk=new) gets the old Desk's (1) Market context (Insight) case card,
 // (2) NIFTY side drawer (the bias with the rule's contract and checks, today's NIFTY plan and the last sessions) and
@@ -14,6 +14,7 @@ import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskF
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
 
 const iso = (minAgo: number) => new Date(T0 - minAgo * 60000).toISOString();

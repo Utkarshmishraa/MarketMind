@@ -12,7 +12,7 @@
 // Decision support only: nothing here places, changes or cancels an order.
 import {useEffect, useRef, useSyncExternalStore} from 'react';
 import {useDrawer} from '@/components/ui/Drawer';
-import {M, V, F} from './desk-core';
+import {M, V, F, deskApi} from './desk-core';
 import styles from './DeskTools.module.css';
 
 /** Live | TEST data. Hidden when the server has no TEST mode; disabled (reason as its title) when it is not allowed now. */
@@ -106,7 +106,7 @@ export function useAlertMarks(desk, {test, readOnly}) {
     let fired = false;
     const t = setTimeout(() => {
       fired = true;
-      fetch(`${M.API_BASE}/alerts/history/marks`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({items: items.slice(0, 1000), source: 'desktop'})})
+      fetch(deskApi('/alerts/history/marks'), {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({items: items.slice(0, 1000), source: 'desktop'})})
         .then(r => { if (!r.ok) throw new Error(String(r.status)); })
         .catch(() => items.forEach(i => sent.current.delete(`${i.event_id}|${i.state}`)));   // sent again with the next change
     }, 1500);

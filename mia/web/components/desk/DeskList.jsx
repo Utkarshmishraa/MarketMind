@@ -8,6 +8,48 @@ import {useDrawer} from '@/components/ui/Drawer';
 import {M, V} from './desk-core';
 import styles from './Desk.module.css';
 
+// T-1645 (T-1348 port, owner 22 Oct: "we can increase the width of left section"): the drag handle on the list column's
+// right edge sets the page template's --list-w on the Desk (drag; arrow keys step 20 px; double-click resets to the
+// layout's width). The width is remembered per viewer under the old Desk's key, so both Desks share one choice. The
+// narrowest list and the case pane it always leaves are Desk.module.css --desk-listw-min / --desk-case-min-w.
+export const LISTW_PREF = 'mia-dv-listw';
+export const LISTW_STEP = 20;
+export function ListGrip({host}) {
+  const px = (name, fallback) => { const v = parseFloat(getComputedStyle(host.current).getPropertyValue(name)); return Number.isFinite(v) ? v : fallback; };
+  const clamp = w => { const lo = px('--desk-listw-min', 340); return Math.round(Math.max(lo, Math.min(w, Math.max(lo, window.innerWidth - px('--desk-case-min-w', 640))))); };
+  const set = (w, save) => {
+    if (!host.current) return;
+    if (w == null) host.current.style.removeProperty('--list-w'); else host.current.style.setProperty('--list-w', `${clamp(w)}px`);
+    if (save) { try { if (w == null) localStorage.removeItem(LISTW_PREF); else localStorage.setItem(LISTW_PREF, String(clamp(w))); } catch { /* preference only */ } }
+  };
+  const list = () => host.current?.querySelector('.ui-list')?.getBoundingClientRect();
+  useEffect(() => {
+    let v = null;
+    try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
+    if (Number.isFinite(v) && v > 0) set(v, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const onPointerDown = ev => {
+    const box = list();
+    if (!box) return;
+    ev.preventDefault();
+    const grip = ev.currentTarget;
+    grip.setPointerCapture?.(ev.pointerId);
+    const move = e => set(e.clientX - box.left, false);
+    const up = e => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); set(e.clientX - box.left, true); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+  };
+  const onKeyDown = ev => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    const box = list();
+    if (!box) return;
+    ev.preventDefault(); ev.stopPropagation();
+    set(box.width + (ev.key === 'ArrowRight' ? LISTW_STEP : -LISTW_STEP), true);
+  };
+  return <button type="button" className={styles.listgrip} data-testid="desk-listgrip" aria-label="Resize the list (drag, or arrow keys; double-click resets)"
+    title="Drag to widen or narrow the list" onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => set(null, true)} />;
+}
+
 export function Chip({text, tone, title, testid, ...rest}) {
   return <span className="ui-chip" data-tone={tone || 'mute'} title={title || undefined} data-testid={testid} {...rest}>{text}</span>;
 }

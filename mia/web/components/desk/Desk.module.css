@@ -105,6 +105,12 @@ button.lanehead { cursor: pointer; }
    scrolled by the browser when a lower row was selected, and the case header left the screen with no way back. It now
    fills the column, so the page template's list scrolls on its own and the case stays in view (the old Desk's columns). */
 .root { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+/* T-1645: the list's drag handle (DeskList ListGrip) sits in the gap right of the list column, below the KPI strip (the page
+   template's --pad, --kpi-h, --gap and --list-w); the narrowest list it makes and the case pane it always leaves */
+.root { --desk-listw-min: 340px; --desk-case-min-w: 640px; }
+.listgrip { position: absolute; z-index: 5; top: calc(var(--pad) + var(--kpi-h) + var(--gap)); bottom: var(--pad); left: calc(var(--pad) + var(--list-w));
+  width: var(--gap); padding: 0; border: 0; background: transparent; cursor: col-resize; }
+.listgrip:hover, .listgrip:focus-visible { background: var(--line); }
 .root > :global(.ui-page) { flex: 1 1 0; min-height: 0; }
 .root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }
 /* T-1607: the Desk's state lines over the case (desk-view.js stateLines): one line each, the full sentence as the title */
