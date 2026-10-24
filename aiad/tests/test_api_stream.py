@@ -273,7 +273,12 @@ def test_closing_the_propose_stream_waits_for_a_still_running_worker(tmp_path, m
     gen = propose_stream.propose_events(
         tmp_path / "repo-index", pid, "do the thing", lambda: connect(db), threading.Event(), heartbeat=0.05
     )
-    assert next(gen)["type"] == "stage"
+    # gate ce78ec3d (24 Oct, loaded machine): with a 50 ms heartbeat a "working" keepalive can come before the first
+    # stage; a reader skips keepalives, so the test does too instead of racing the clock
+    first = next(gen)
+    while first["type"] == "working":
+        first = next(gen)
+    assert first["type"] == "stage"
     assert started.wait(timeout=10)
     closed = threading.Event()
     threading.Thread(target=lambda: (gen.close(), closed.set()), daemon=True).start()
