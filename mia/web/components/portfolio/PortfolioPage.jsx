@@ -38,7 +38,7 @@ export function rupeeFormatter(showRupees) {
 }
 function pnlColor(v) { return n(v) > 0 ? 'var(--up)' : n(v) < 0 ? 'var(--down)' : 'var(--muted)'; }
 // T-913: live prices stream while the exchange session runs, by the one client session check (lib/trading-window
-// marketSession over the schedule + holiday calendar of GET /api/shell/context). It was a weekday clock 09:15-15:30, so
+// marketSession over the schedule + holiday calendar of GET /api/orchestrator/config-context). It was a weekday clock 09:15-15:30, so
 // it streamed on holidays and stopped before the closing auction ended. An unknown session (schedule unreadable) keeps
 // reading: a read-only GET, and prices never freeze silently.
 export function isIndiaMarketOpen(config, now = Date.now()) {

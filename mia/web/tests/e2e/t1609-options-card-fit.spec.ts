@@ -1,5 +1,6 @@
 import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
@@ -18,7 +19,7 @@ const FIVE = {...F.ATM, data: [{...nifty, strikes_matrix: [...nifty.strikes_matr
 async function openOptions(page: Page, atm: unknown, w: number, h: number) {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(atm)));

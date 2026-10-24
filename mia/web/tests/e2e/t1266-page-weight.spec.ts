@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {AT, mockBackends} from './support/dashboard-fixtures';
+import {SHELL_MACHINE_PATH, mockConfigContext} from './support/config-context';
 
 test('T-1266 dashboard shares initial reads and does not prefetch other route bundles', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
@@ -20,10 +21,12 @@ test('T-1266 dashboard shares initial reads and does not prefetch other route bu
   });
 
   await mockBackends(page);
-  await page.route('**/api/shell/context', async route => {
+  // T-1208: the shell's config/context read (one request, shared with the page) and this server's machine route
+  await mockConfigContext(page, {handle: async route => {
     reads.context += 1;
-    await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({readOnly: false, machine: {role: 'live'}})});
-  });
+    await route.fulfill({status: 200, contentType: 'application/json', body: '{}'});
+  }});
+  await page.route(`**${SHELL_MACHINE_PATH}`, route => route.fulfill({json: {role: 'live', readOnly: false}}));
 
   await page.goto('/dashboard');
   await expect(page.getByTestId('heatmap')).toBeVisible({timeout: 30_000});

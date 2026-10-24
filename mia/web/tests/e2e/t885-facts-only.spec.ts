@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 // T-885 (T-882 client half; owner 16 Oct 2026: "there should be no such personal rules (this is a market standard
@@ -62,7 +63,8 @@ async function mockBackends(page: Page) {
   const base = new URL(BASE_URL);
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
   });
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json(RISK_BUDGET)));

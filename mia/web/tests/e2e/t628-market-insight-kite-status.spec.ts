@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {isConfigContext, mockConfigContext, mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
@@ -11,7 +12,7 @@ async function mockInsight(page: Page, marketOpen: boolean) {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-628 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(marketOpen ? F.OPEN : F.CLOSED)));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json({
     ...F.INDICES, source: marketOpen ? 'KITE_LIVE' : 'KITE_CLOSED',
@@ -27,13 +28,14 @@ test('Insight keeps its fixed-clock session label with the shared context loader
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page, true);
-  // Only this local, read-only config endpoint uses the real Next.js adapter; every market endpoint stays mocked.
-  await page.route('**/api/market-insight/context*', route => route.continue());
-  const contextResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/market-insight/context');
+  // T-1208: the Insight context is the insight block of the Orchestrator's config/context read, here the payload generated
+  // from MIA's real config (tests/fixtures/config-context.json); every market endpoint stays mocked.
+  await mockConfigContext(page);
+  const contextResponse = page.waitForResponse(response => isConfigContext(response.url()));
   await page.goto('/market-insight');
   const response = await contextResponse;
   expect(response.status()).toBe(200);
-  const config = await response.json();
+  const config = (await response.json()).insight;
   expect(Object.keys(config).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG).sort());
   expect(Object.keys(config.schedule).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG.schedule).sort());
   expect(config.schedule).toEqual(F.CONTEXT_CONFIG.schedule);

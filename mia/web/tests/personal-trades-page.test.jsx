@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { loadPtConfig } from '../components/personal/server-config.js';
+import { configContext } from './support/config-context.js';
 import {
   BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
@@ -26,11 +26,10 @@ import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTr
 import { tradesKpis } from '../components/personal/trades-kpis.jsx';
 import { readDataset } from '../hooks/query-core';
 
-// T-391 Personal trades. Config comes from MIA's REAL files (market_calendar.json, early_exit.yaml, broker_rules.yaml,
-// risk.yaml). Every Tracker and risk-day body below is SIMULATED (the trader review's DEMO trades, in the API shape).
+// T-391 Personal trades. Config is the Orchestrator's config/context answer over MIA's REAL files (market_calendar.json,
+// early_exit.yaml, broker_rules.yaml, risk.yaml; T-1208). Every Tracker and risk-day body below is SIMULATED (the trader review's DEMO trades, in the API shape).
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_DIR = path.resolve(here, '../../config');
-const config = await loadPtConfig(CONFIG_DIR);
+const config = configContext();
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const D = '2026-10-08';   // Thursday, a trading day
 const ist = (hms, day = D) => Date.parse(`${day}T${hms}+05:30`);
@@ -100,9 +99,9 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.planExitReminderMin).toBe(20);
     expect(config.facts.misFo).toBe('15:26');
     expect(config.facts.marketOpen).toBe('09:15');
-    expect(config.facts.openingMinutes).toBe(0);      // T-874: the owner's opening window is removed
+    expect(config.rules.openingMinutes).toBe(null);   // T-874: the owner's opening window is removed
     expect(config.facts.lastEntry).toBe('15:15');     // T-874: INDEX.close resolved (the spot freezes then)
-    expect(config.facts.indices).toContain('NIFTY');
+    expect(config.facts.banExempt).toContain('NIFTY');
     expect(config.calendar.holidays).toContain('2026-10-02');
   });
 });

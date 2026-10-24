@@ -2,7 +2,8 @@ import {test, expect, type Page} from './support/test';
 
 // T-913: the client names the session close from the session schedule (config/session_schedule.yaml, era NSE-CAS-2026-08:
 // F&O to 15:40, the cash closing auction to 15:35), never a constant 15:30. Mocked backends, fixed clock; the schedule and
-// holiday calendar are MIA's real files, served by this client's own /api/shell/context route.
+// holiday calendar are MIA's real files, served as the Orchestrator's config/context answer (T-1208: the generated fixture
+// the e2e safety net serves).
 // Old behaviour: the Kite pill read "closed · last 15:30", the retired v1 header's fallback called an NSE holiday "Session hours",
 // and Portfolio stopped streaming prices at 15:30 although options trade to 15:40.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});

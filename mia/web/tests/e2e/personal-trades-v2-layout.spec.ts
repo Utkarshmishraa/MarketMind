@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 
@@ -71,7 +72,8 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
     const base = new URL(page.url() === 'about:blank' ? BASE_URL : page.url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));

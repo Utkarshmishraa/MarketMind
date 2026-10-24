@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import {NOW, OPEN_A, OPEN_B, POSITIONS, mockTrades} from './support/trades-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -97,7 +98,7 @@ test('T-1475 Options chain: a leg opens its quick view over the chain overlay wi
   await mockShell(page);
   const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map((r: {strikePrice: number; CE: object; PE: object}) => ({...r,
     CE: {...r.CE, tradingsymbol: `NIFTY26O13${r.strikePrice}CE`}, PE: {...r.PE, tradingsymbol: `NIFTY26O13${r.strikePrice}PE`}}))};
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));

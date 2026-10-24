@@ -2,9 +2,10 @@ import {test, expect, type Page} from './support/test';
 import {mockBackends, AT} from './support/dashboard-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
 import * as F from '../market-insight-fixtures.js';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, mockInsightContext} from './support/config-context';
 
 const SHELL_REASON = 'T-1399 B4 moves the shell polls';
-const SHELL_PATHS = new Set(['/api/shell/context', '/api/shell/stream', '/api/data-sources',
+const SHELL_PATHS = new Set([`/mia-backend/orchestrator${CONFIG_CONTEXT_PATH}`, SHELL_MACHINE_PATH, '/api/shell/stream', '/api/data-sources',
   '/mia-backend/orchestrator/api/orchestrator/session/mode', '/api/broker/kite/status',
   '/mia-backend/server/broker/kite/status', '/mia-backend/server/session/today',
   '/mia-backend/orchestrator/api/market/indices', '/mia-backend/orchestrator/api/operations/board',
@@ -44,7 +45,9 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
     });
     await mockBackends(page);
     await page.route('**/api/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
-    const insight: Record<string, unknown> = {'context': F.CONTEXT_CONFIG, 'market/session': F.OPEN,
+    // T-1208: the Insight context is the config/context read (shared with the shell: one request)
+    await mockInsightContext(page, F.CONTEXT_CONFIG);
+    const insight: Record<string, unknown> = {'market/session': F.OPEN,
       'market/indices': F.INDICES, 'fyers/status': F.PROVIDER, 'oi/analytics/NIFTY': F.OI,
       'signals/atm-signals': F.ATM, 'signals/smart-money/NIFTY': F.SMART_MONEY,
       'signals/decision/NIFTY': F.DECISION, 'market/option-chain/NIFTY': F.CHAIN, 'confluence/NIFTY': F.CONFLUENCE};

@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 // Owner review, Saturday 17 Oct 2026 (market closed), Settings and Trades. Every backend body is a SIMULATED fixture
@@ -62,7 +63,8 @@ async function mockBackends(page: Page) {
   const base = new URL(BASE_URL);
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
   });
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({generated_at: at('11:12:00'), settings: SETTINGS})));

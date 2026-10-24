@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 
 // T-1291 (regression from T-1266): the shell footer said "mode UNAVAILABLE" on every page except System, because the mode
 // came only from settings-overview, which T-1266 loads only on /system and /settings. The footer now copies the mode from
@@ -12,7 +13,8 @@ async function mock(page: Page, reads: string[]) {
   await page.route('**/*', route => {
     const p = new URL(route.request().url()).pathname;
     if (!p.startsWith('/api/') && !p.startsWith('/mia-backend/')) return route.continue();
-    if (p === '/api/shell/context') return route.continue();
+    if (p === SHELL_MACHINE_PATH) return route.continue();
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fallback();
     reads.push(p);
     if (p.endsWith('/session/today')) return route.fulfill({json: {checked_at: '2026-10-22T10:59:30+05:30', checks: [
       {name: 'Zerodha session', status: 'PASS', detail: 'SIMULATED: valid for today'},

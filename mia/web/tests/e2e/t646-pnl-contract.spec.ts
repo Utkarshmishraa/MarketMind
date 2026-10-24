@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 const asOf = '2026-10-08T11:20:00+05:30';
@@ -26,7 +27,8 @@ async function mockBackends(page: Page) {
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
     const base = new URL(page.url() === 'about:blank' ? BASE_URL : page.url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'T-646 fixture: no live API access'}, 503));
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));

@@ -2,6 +2,7 @@
 // answered here; anything else gets the safety net's 503 (support/test.ts). Fixed values shaped like the real payloads.
 import type {Page, Request} from '@playwright/test';
 import {BASE_URL} from './env';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, rememberShellConfig} from './config-context';
 
 export const SHELL_NOW = new Date('2026-10-23T12:03:00+05:30');
 const json = (body: unknown, headers: Record<string, string> = {}) => ({status: 200, contentType: 'application/json', headers, body: JSON.stringify(body)});
@@ -44,6 +45,8 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
   const appOrigin = new URL(BASE_URL).origin;
   const session = o.session === undefined ? {mode: 'LIVE', session: 'ACTIVE', trading_day: true, closes_in_seconds: 11940, label: 'In session'} : o.session;
   const kite = o.kite === undefined ? {connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false, connectedSince: '2026-10-23T03:35:00Z'} : o.kite;
+  const config = {staleSeconds: 60, ...(o.context || {})};
+  rememberShellConfig(page, config);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.fallback();
@@ -51,7 +54,10 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (request.method() === 'POST' && url.pathname.endsWith('/api/orchestrator/alerts/ack')) return route.fulfill(json({ok: true}));
     if (request.method() !== 'GET') return route.abort();
     const p = url.pathname;
-    if (p.endsWith('/api/shell/context')) return route.fulfill(json({readOnly: false, machine: 'live', staleSeconds: 60, ...(o.context || {})}));
+    // T-1208: MIA's config is the Orchestrator's config/context read (here only the stale limit); the machine role is this
+    // web server's own route
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json(config));
+    if (p === SHELL_MACHINE_PATH) return route.fulfill(json({role: 'live', source: 'e2e fixture', readOnly: false}));
     if (p.endsWith('/api/shell/stream')) return route.fulfill(json({state: 'connected', connected: true, subscribed: 212, lastTickAgeS: 1}));
     if (p.endsWith('/api/orchestrator/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/broker/kite/status')) return kite ? route.fulfill(json(kite)) : route.fulfill({status: 503, body: '{}'});

@@ -1,4 +1,5 @@
 import {test, expect, type Locator, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext, mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {NOW, POSITIONS, mockTrades} from './support/trades-fixtures';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
@@ -52,7 +53,8 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
   const base = new URL(BASE_URL);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'fixture: not mocked'}, 503));
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({as_of: at('16:05:00'), items: [],
@@ -98,7 +100,7 @@ test('Trades: the reconcile pill never cuts its figure; both totals are in its t
 test('Options: the Near-the-money drawer explanation wraps instead of being cut', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
