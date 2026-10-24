@@ -32,5 +32,13 @@ export function orderSections(page, phase, levelOfSection) {
   return byUrgency(pageOrder(page, phase), id => (levelOfSection(id) === 'act' ? 'act' : 'info'));
 }
 
+/** The page's sections (objects with an `id`) ordered by orderSections; a section the config does not name keeps its
+ *  place after them (never a lost section). `isAct(section)` says whether it holds an act item. */
+export function orderedSections(page, phase, sections, isAct) {
+  const byId = new Map((sections || []).map(s => [s.id, s]));
+  const order = orderSections(page, phase, id => (isAct(byId.get(id) || {}) ? 'act' : 'info')).filter(id => byId.has(id));
+  return [...order.map(id => byId.get(id)), ...(sections || []).filter(s => !order.includes(s.id))];
+}
+
 /** The level of a group: its most urgent member's (info when empty). */
 export const topUrgency = levels => URGENCY.find(l => (levels || []).includes(l)) || 'info';
