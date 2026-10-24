@@ -190,6 +190,16 @@ function Architecture() {
   </div>;
 }
 
+/** The header line. The phone gets the short form so the line, About and Refresh stay on one header row from the first
+ * paint (the long form wrapped About and dropped the tabs ~31 px on load: CLS 0.51 at 390x844). The hidden form is
+ * display:none, so a screen reader reads only one. */
+function HeaderLine({waiting, stuck, live, total}) {
+  return <>
+    <span className={styles.metaLong}>{waiting} waiting on you · {stuck} stuck · {live} of {total} live-checked</span>
+    <span className={styles.metaShort} title={`${waiting} waiting on you · ${stuck} stuck · ${live} of ${total} live-checked`}>{waiting} waiting · {stuck} stuck · {live}/{total} live</span>
+  </>;
+}
+
 const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', goal: 'All', query: ''};
 
 export default function DevelopmentBoard({initialView = 'overview'}){
@@ -215,7 +225,7 @@ export default function DevelopmentBoard({initialView = 'overview'}){
   const waiting=board?.waiting.length||0, stuck=board?board.flow.reduce((n,s)=>n+s.stuck,0):0;
   return <main className={styles.page} data-development-board data-view={view}>
     <PageHeader title="Development board" purpose="What the build work means for you: what waits on you, what changed, what comes in the next release and what is being built. Read-only; the task database is the source."
-      meta={board?`${waiting} waiting on you · ${stuck} stuck · ${board.flow.find(s=>s.id==='live').count} of ${board.tasks.length} live-checked`:error?'Unavailable':'Loading…'}
+      meta={board?<HeaderLine waiting={waiting} stuck={stuck} live={board.flow.find(s=>s.id==='live').count} total={board.tasks.length}/>:error?'Unavailable':'Loading…'}
       actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>read.refetch()} />} />
     {error&&<p className={styles.error} role="alert">{error}{data&&' Showing the last fetched snapshot; current stages may have changed.'}</p>}
     <div className={styles.views} role="tablist" aria-label="Development views">
