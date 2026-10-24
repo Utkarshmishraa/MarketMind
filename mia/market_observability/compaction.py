@@ -88,7 +88,9 @@ def compact(db: Path, tmp: Path, min_free_mb: float, min_free_ratio: float, cloc
                 conn.execute(f"PRAGMA auto_vacuum = {AUTO_VACUUM_INCREMENTAL}")
                 conn.execute("VACUUM")
             else:
-                conn.execute("PRAGMA incremental_vacuum").fetchall()
+                # executescript steps the pragma to completion; Python's execute() steps it once, which frees ONE page
+                # per call (measured: 500 free pages -> 499)
+                conn.executescript("PRAGMA incremental_vacuum;")
         with pooled_connection(db, busy_ms=BUSY_MS) as conn:
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
             after_facts = facts(conn)
