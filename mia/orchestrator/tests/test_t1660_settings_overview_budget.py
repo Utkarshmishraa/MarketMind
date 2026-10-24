@@ -24,25 +24,22 @@ BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "pe
 DECISIONS_P95_MS = BUDGET["apiP95Ms"]["decisions"]
 
 
-# The backtest fingerprint (config_versions -> gate_store.gate_config_version, ideas/params.load_params) still parses
-# its inputs itself: those files are part of the fingerprinted code (gate_store.IMPLEMENTATION_FILES, T-1358), and an
-# edit to them changes the backtest version, so every stored result reads as stale until the nightly rebuild.
-FINGERPRINTED_READERS = ("replay_lab/backtest/gate_store.py", "orchestrator/ideas/params.py")
-
-
 def test_a_repeat_overview_parses_no_settings_file_again(tmp_path, monkeypatch):
+    """T-1669: the backtest fingerprint readers (gate_store's version, ideas/params) are included now: the repeat read
+    parses no YAML at all and does not hash the ~50 fingerprinted files again (it took 36-56 ms per read live)."""
+    from replay_lab.backtest import gate_store
     so.build_overview(data_dir=tmp_path)
-    callers = []
-    real = yaml.safe_load
+    callers, hashed = [], []
+    real, real_impl = yaml.safe_load, gate_store.implementation_version
 
     def counting(text, *a, **k):
-        stack = [Path(f.filename).as_posix() for f in traceback.extract_stack()]
-        callers.append(next((r for r in FINGERPRINTED_READERS if any(f.endswith(r) for f in stack)), stack[-2]))
+        callers.append([Path(f.filename).as_posix() for f in traceback.extract_stack()][-3])
         return real(text, *a, **k)
     monkeypatch.setattr(yaml, "safe_load", counting)
+    monkeypatch.setattr(gate_store, "implementation_version", lambda *a, **k: hashed.append(1) or real_impl(*a, **k))
     so.build_overview(data_dir=tmp_path)
-    again = [c for c in callers if c not in FINGERPRINTED_READERS]
-    assert not again, f"the repeat read parsed {len(again)} settings files again: {again}"
+    assert not callers, f"the repeat read parsed {len(callers)} settings files again: {callers}"
+    assert not hashed, "the repeat read hashed the backtest fingerprint files again"
 
 
 def test_settings_overview_answers_inside_the_decisions_budget(tmp_path):

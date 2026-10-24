@@ -239,14 +239,14 @@ def config_versions(config_dir: Path) -> dict[str, str | None]:
         out["risk_config_version"] = risk_gate.load_config(config_dir / "risk.yaml")[1]
     except Exception:  # noqa: BLE001
         pass
-    try:
-        from orchestrator.ideas.params import load_params
-        out["idea_config_version"] = load_params(config_dir / "ideas.yaml").get("config_version")
+    try:   # T-1669: the version only (no YAML parse of ideas.yaml)
+        from orchestrator.ideas.params import config_version
+        out["idea_config_version"] = config_version((config_dir / "ideas.yaml").read_bytes())
     except Exception:  # noqa: BLE001
         pass
-    try:
+    try:   # T-1669: hashed again only when one of its ~50 input files changed (memo by size + mtime)
         from replay_lab.backtest import gate_store
-        out["backtest_gate_config_version"] = gate_store.gate_config_version(config_dir)
+        out["backtest_gate_config_version"] = gate_store.current_version(config_dir)
     except Exception:  # noqa: BLE001
         pass
     return out
