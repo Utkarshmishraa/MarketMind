@@ -330,9 +330,9 @@ export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {
  */
 export function subscribeLivePricesStream(onPrice, symbols) {
   const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
-  // SSE is proxied by Next on the current origin. A direct :8000 URL works only on
-  // the host browser and fails in Docker/Tailscale where the server is private.
-  // A non-200 answer (the server restarting -> proxy 503) closes an EventSource for good, so the
+  // T-1209: one path, the web app's /mia-backend/server rewrite (front-door-routes.json), like every other server read;
+  // the server's SSE answer says Cache-Control: no-transform, so the proxy passes each message as sent (measured 25 Oct
+  // on the live app: first message 0.036 s, the same as the retired Next handler's 0.039 s). A non-200 answer (the server restarting -> proxy 503) closes an EventSource for good, so the
   // price froze until a page reload (T-786). Reopen a CLOSED stream with backoff (1 s .. 30 s).
   let es = null;
   let closedByCaller = false;
@@ -340,7 +340,7 @@ export function subscribeLivePricesStream(onPrice, symbols) {
   let retryTimer = null;
   const open = () => {
     if (closedByCaller) return;
-    es = new EventSource(`/api/zerodha/prices/stream${qs}`);
+    es = new EventSource(`${serverBaseUrl()}/zerodha/prices/stream${qs}`);
     es.onmessage = (evt) => {
       retryMs = 1000;
       try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }

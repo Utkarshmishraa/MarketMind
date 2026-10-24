@@ -91,7 +91,7 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
         queueMicrotask(() => {
           this.onopen?.(new Event('open'));
           const fixture = browser.__miaPriceStreamFixture;
-          if (fixture && this.url.includes('/api/zerodha/prices/stream')) {
+          if (fixture && this.url.includes('/zerodha/prices/stream')) {
             // T-1452: `packets` replays a recorded tape in order; `packet` is one packet
             for (const packet of fixture.packets || [fixture.packet]) this.onmessage?.({data: JSON.stringify(packet)} as MessageEvent);
           }

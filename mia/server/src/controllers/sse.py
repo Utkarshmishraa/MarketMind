@@ -1,6 +1,6 @@
 """The server's one Server-Sent-Events response (T-1651 follow-up).
 
-Browsers reach the server only through the web app (`/mia-backend/server` rewrite, `/api/zerodha/prices/stream`).
+Browsers reach the server only through the web app's `/mia-backend/server` rewrite (T-1209: no Next handler re-streams it).
 Next's response compression gzips a proxied text/event-stream and holds every message until the stream ends unless
 the response says `Cache-Control: no-transform` (measured 24 Oct on a `next start` build: five messages sent 0.7 s
 apart all arrived at 3.55 s; with no-transform each arrived as sent).
