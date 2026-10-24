@@ -46,7 +46,13 @@ function unavailableBody(service) {
   };
 }
 
-const answerHeaders = () => ({'Cache-Control': 'no-store', 'Content-Type': 'application/json'});
+// No Cache-Control on these error answers (24 Oct, gate 79067a76): 502, 503 and 504 are not cacheable by default and
+// carry no freshness, so no cache stores them (RFC 9111 sections 3 and 4.2.2) and `no-store` adds nothing, but with it
+// Chrome no longer drains a response body the page never reads: the framed Desk's GET /coach-content.json (coach.js,
+// dashboard.js: `r.ok ? r.json() : null`) then stayed "in flight" forever while decisions was down, so the page never
+// reached network idle (Next's old proxy 500 had no Cache-Control and finished). Pinned by
+// tests/e2e/t1627-unread-error-body.spec.ts.
+const answerHeaders = () => ({'Content-Type': 'application/json'});
 const unavailableHeaders = () => ({'Retry-After': String(RETRY_AFTER_S), ...answerHeaders()});
 
 /** A route handler's answer when its backend did not answer: 503 + Retry-After. `extra` adds fields (e.g. provider). */
