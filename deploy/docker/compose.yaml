@@ -93,12 +93,11 @@ services:
         COPY docs/ /opt/mia/docs/
         # T-1745: the Desk's shared logic lives in web/lib/desk-logic (no second folder to copy);
         # tests/ops/test_t1745_web_imports_stay_in_image.py fails when the web app imports from outside web/ and config/.
-        ARG MARKETMIND_BUILD_SHA
+        # T-1810: no commit stamp in the build (it changed the image on every commit); the container's environment has it
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
         ARG TRACKER_INTERNAL_URL=http://trades:8002
-        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
-            NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
+        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
             ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
@@ -119,7 +118,6 @@ services:
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
-        MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
         SERVER_INTERNAL_URL: http://server:8000
         ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
         TRACKER_INTERNAL_URL: http://trades:8002
@@ -152,6 +150,8 @@ services:
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
+      # T-1810: the commit this container runs, shown by the ? menu and checked by the smoke (GET /api/shell/machine)
+      MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (the page beacon)
       SERVER_INTERNAL_URL: http://server:8000
       ORCHESTRATOR_INTERNAL_URL: http://decisions:8001

@@ -5,14 +5,12 @@ import '@/lib/ui-core/ui.css';
 import './globals.css';
 import Shell from '@/components/shell/Shell';
 import QueryProvider from '@/components/QueryProvider';
-import {MARKETMIND_VERSION} from '@/lib/version';
 
-// T-1507: the build stamp is always in the page head (meta marketmind-build). The header shows it only inside the ?
-// menu, which is drawn when opened, so the post-deploy smoke could not find it and rolled back a good deploy (23 Oct).
+// T-1810: the build stamp is not in the page (it was inlined at build time, so every commit rebuilt the web image); the
+// ? menu and the post-deploy smoke read it at run time from GET /api/shell/machine `build`.
 export const metadata = {
   title: 'MarketMind',
   description: 'Interview-grade market dashboard with clear explainability.',
-  other: {'marketmind-build': MARKETMIND_VERSION},
 };
 
 // T-803 RECURRING: a click or key made before React hydrates reached no listener (they are added in effects), so the

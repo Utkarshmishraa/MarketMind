@@ -3,14 +3,14 @@
 // Destinations are resolved at build time (lib/front-door.cjs serverBackend).
 const { orchestratorRewrites } = require('./lib/orchestrator-routes.cjs');
 const { pageRedirects, proxyRewrites, serverBackend } = require('./lib/front-door.cjs');
-const {marketMindVersion} = require('./lib/version-source.cjs');
 // T-1627: a proxied read whose service is restarting answers 503 + Retry-After, not Next's hard-coded proxy 500
 // (this file is loaded by the server process that runs the rewrite proxy)
 require('./lib/server/backend-unavailable.cjs').installProxyUnavailable();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  env: {NEXT_PUBLIC_MARKETMIND_VERSION: marketMindVersion()},
+  // T-1810: no build stamp is inlined (the web image stays identical across commits that do not change it); the
+  // version is the container's MARKETMIND_BUILD_SHA, read at run time by /api/shell/machine (lib/version-source.cjs)
   images: { remotePatterns: [] },   // the image optimizer never fetches remote URLs (T-231 review)
   productionBrowserSourceMaps: false,
   reactStrictMode: true,
