@@ -80,12 +80,13 @@ test('code review #1: the desk follows the Tracker stale flag, never the source'
   assert.strictEqual(lp.overlay(other, t), other);                                      // no live price: row unchanged
 });
 
-test('wiring: loaded after desk-poll and before desk-model; served by the allowlist; desk-v2 re-renders', () => {
+test('wiring: loaded after desk-poll and before the desk row model; served by the allowlist; desk-v2 re-renders', () => {
   const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
   const at = name => html.indexOf(`/${name}"`);
-  assert.ok(at('desk-poll.js') > 0 && at('desk-poll.js') < at('desk-live-prices.js') && at('desk-live-prices.js') < at('desk-model.js'));
+  assert.ok(at('desk-poll.js') > 0 && at('desk-poll.js') < at('desk-live-prices.js') && at('desk-live-prices.js') < at('desk-rows.js'));
   const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
   assert.match(api, /'desk-live-prices'/);
   assert.match(fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8'), /addEventListener\('mia-live-prices'/);
-  assert.match(fs.readFileSync(path.join(dashboard, 'desk-model.js'), 'utf8'), /MIA_LIVE_PRICES\.overlay\(r, now\)/);
+  // T-1655: the row model (positionRow) lives in desk-rows.js, moved from desk-model.js
+  assert.match(fs.readFileSync(path.join(dashboard, 'desk-rows.js'), 'utf8'), /MIA_LIVE_PRICES\.overlay\(r, now\)/);
 });

@@ -19,8 +19,11 @@ test('T-1655 desk-model.js re-exports the list bindings of desk-rows.js (same ob
 
 test('T-1655 caseSteps and buildDesk set the one clock the moved stamps read (T-802)', () => {
   const iso = '2026-10-22T05:00:00Z';   // 10:30 IST on 22 Oct
-  M.buildDesk({monitor: null, ideas: [], history: [], session: null, limits: {}}, {now: Date.parse('2026-10-22T06:00:00Z')});
+  const src = {picks: {picks: [{slot: 1, symbol: 'SIMULATED', side: 'SELL', status: 'WATCHING', trigger: {kind: '20D_LOW', level: 62.5},
+    levels: {entry: 62.5, stop: 66.5, targets: [60.5, null, null]}, ltp: 63.0, distance_pct: 0.79, distance_atr: 0.08, score: 82.8, why: []}]}};
+  const row = M.buildDesk(src, {now: Date.parse('2026-10-22T06:00:00Z')}).byKey.get('pick:1');
+  assert.ok(row);
   assert.equal(R.stamp(iso), '10:30');   // same IST day: time only
-  M.caseSteps({key: 'x', kind: 'idea', src: {}}, {}, {now: Date.parse('2026-10-23T06:00:00Z')});
+  M.caseSteps(row, src, {now: Date.parse('2026-10-23T06:00:00Z')});
   assert.match(R.stamp(iso), /^22 Oct 10:30$/);   // the next day: the date shows, so caseSteps set the shared clock
 });
