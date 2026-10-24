@@ -24,7 +24,7 @@ URL = re.compile(r"https?://([A-Za-z0-9.-]+):\d+")
 # files that address the stack's services by name (compose env, code defaults, scripts)
 ADDRESSING = [
     "deploy/docker/compose.yaml", "deploy/docker/compose.dev-mirror.yaml", "deploy/docker/Run-Docker.ps1",
-    "deploy/docker/run-docker.sh", "deploy/docker/watchdog.py", "scripts/mm.ps1",
+    "deploy/docker/watchdog.py", "scripts/mm.ps1",
     "mia/batch_scheduler/loop.py", "mia/config/signal_engine.yaml", "mia/orchestrator/loopback_url.py",
     "mia/orchestrator/risk_budget_router.py", "mia/signal_engine/gateway.py", "mia/trade_tracker/personal_trades.py",
     "mia/server/src/controllers/system_controller.py",
@@ -98,12 +98,11 @@ def test_data_folders_keep_their_names_so_no_data_moves():
 def test_the_deploy_scripts_carry_no_one_time_rename_migration():
     """T-1202: the T-1200/T-1201 migrations ran on every host and are deleted (retire means delete, no shims)."""
     ps1 = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
-    sh = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
     for gone in ("$renamed", "pendingDataDirRenames", "RENAMED_SERVICES", "remove_renamed", "LEGACY_DIR_RENAMES",
                  "find_pending_renames", "rename_legacy_dirs", "'aiad-web'"):
-        assert gone not in ps1 and gone not in sh, gone
+        assert gone not in ps1, gone
     for forbidden in ("down -v", "--volumes", "volume rm"):
-        assert forbidden not in ps1 and forbidden not in sh
+        assert forbidden not in ps1
 
 
 def test_the_jobs_loop_reads_every_time_from_batches_yaml():

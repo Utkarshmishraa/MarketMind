@@ -89,22 +89,33 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         # waiting for a reader (live Sat 24 Oct: nothing held them, so the off-market index cards had no answer)
         held = asyncio.create_task(last_sessions_held()) if record else None
 
-        async def signals_warmed():
-            CALLER.set("insight-signal-warm")
+        async def warm_up(name: str, caller: str, run):
+            """One start-up warm-up in the background (start-up and /health never wait for it); its tag on Kite reads."""
+            CALLER.set(caller)
             try:
-                await _app.state.warm_signals()
+                return await run()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:    # never stops the service; logged with its reason, the first read computes instead
-                log.warning("insight signals warm-up stopped (%s)", type(exc).__name__,
-                            extra={"log_event": "insight_signal_warm_failed", "log_fields": {"error": type(exc).__name__}})
-        # T-1670: the Options page's first read after a deploy/restart is served from a warmed model (background task:
-        # start-up and /health never wait for it)
-        warmed = _app.state.signal_warm_task = asyncio.create_task(signals_warmed())
+            except Exception as exc:    # never stops the service; logged with its reason, the first read builds instead
+                log.warning("insight %s warm-up stopped (%s)", name, type(exc).__name__,
+                            extra={"log_event": f"insight_{name}_warm_failed", "log_fields": {"error": type(exc).__name__}})
+
+        async def chains():
+            failed = {s: e for s, e in (await data.warm_chains()).items() if e}
+            if failed:      # the first read of such a symbol builds it as before; logged, not hidden
+                log.warning("insight chain warm-up failed for %s", ",".join(failed),
+                            extra={"log_event": "insight_chain_warm_failed", "log_fields": failed})
+        # T-1670: the Options page's first read after a deploy/restart is served from a warmed model
+        warmed = _app.state.signal_warm_task = asyncio.create_task(
+            warm_up("signal", "insight-signal-warm", _app.state.warm_signals))
+        # T-1711 / T-1712: off-market, the first chain / OI-analytics read after a restart no longer waits for Kite.
+        # A background Kite reader like the recorder, so it runs only where the recorder may (record).
+        chain_warm = _app.state.chain_warm_task = asyncio.create_task(
+            warm_up("chain", "insight-chain-warm", chains)) if record else None
         try:
             yield
         finally:
-            for running in (task, held, warmed):
+            for running in (task, held, warmed, chain_warm):
                 if running:
                     running.cancel()
 

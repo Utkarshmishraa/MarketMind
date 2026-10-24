@@ -80,7 +80,6 @@ def fixture(tmp_path):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")
     shutil.copy(RUNNER, repo / "deploy" / "docker" / "run-docker.sh")
-    shutil.copy(RUNNER.parent / "environments.json", repo / "deploy" / "docker" / "environments.json")   # T-1575
     (repo / "scripts").mkdir()
     shutil.copy(CHECK, repo / "scripts" / "docker_context_check.py")
     _git(repo, "init", "-q")
@@ -147,16 +146,19 @@ def test_the_real_compose_file_names_only_sources_the_repository_has(tmp_path):
 
 
 @linux
-def test_runner_context_action_takes_a_ref_and_ref_is_refused_elsewhere(fixture):
-    env = {**os.environ, "MARKETMIND_HOME": str(fixture["tmp"] / "home")}
+def test_runner_context_action_takes_a_ref_and_every_other_command_is_gone(fixture):
+    # T-1527 (owner 24 Oct): run-docker.sh is cut to `context`; the old Linux deploy commands are refused, not run
+    base = fixture["tmp"] / "contexts"
+    env = {**os.environ, "MARKETMIND_CONTEXT_BASE": str(base)}
     runner = fixture["repo"] / "deploy" / "docker" / "run-docker.sh"
     out = subprocess.run([BASH, str(runner), "context", "--ref", fixture["good"]], capture_output=True, text=True,
                          env=env, timeout=60)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.strip() == str(fixture["tmp"] / "home" / "contexts" / fixture["good"])
-    refused = subprocess.run([BASH, str(runner), "build", "--ref", fixture["good"]], capture_output=True, text=True,
-                             env=env, timeout=60)
-    assert refused.returncode != 0 and "--ref is only for: context" in refused.stderr
+    assert out.stdout.strip() == str(base / fixture["good"])
+    for gone in ("build", "up", "rollback", "down", "plan", "prepare", "kite-redirect", "ps", "logs", "status"):
+        refused = subprocess.run([BASH, str(runner), gone], capture_output=True, text=True, env=env, timeout=60)
+        assert refused.returncode != 0 and "only 'context' is left" in refused.stderr, (gone, refused.stderr)
+    assert sorted(p.name for p in base.iterdir()) == [fixture["good"]]
 
 
 def test_the_retired_ai_web_page_is_gone_from_the_stack_and_the_ai_session_routes_stay_loopback():

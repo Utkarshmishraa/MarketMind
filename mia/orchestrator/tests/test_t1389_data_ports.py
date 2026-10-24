@@ -93,7 +93,7 @@ def test_data_ports_live_history_path_unchanged(monkeypatch):
     """No port: _history still goes through bar_source.read_candles with the engine reader and the limited history."""
     seen = []
 
-    async def read_candles(token, interval, start, end, *, history, engine, client):
+    async def read_candles(token, interval, start, end, *, history, engine, client, caller):
         seen.append((token, interval, engine, client))
         return []
     monkeypatch.setattr(bar_source, "read_candles", read_candles)

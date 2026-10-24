@@ -219,7 +219,7 @@ def build_service(tmp_path, *, symbols: int = 60, watch: int = 12, scale: float 
     service.limiter = service_module.RateLimiter(2.0 * scale)
     service._option_quotes = kite.option_quotes     # T-939: the stop watch never leaves the harness
     if monkeypatch is not None:
-        monkeypatch.setattr(service_module, "fetch_zerodha_candles", kite.fetch)
+        monkeypatch.setattr("orchestrator.candles.fetch_zerodha_candles", kite.fetch)
         monkeypatch.setattr(service_module, "fetch_zerodha_batch_quotes", kite.quotes)
         monkeypatch.setattr(service_module, "option_bias", lambda ctx: "CE")
     return service, kite, names
