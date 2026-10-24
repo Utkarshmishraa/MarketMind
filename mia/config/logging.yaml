@@ -46,4 +46,7 @@ telemetry_writer:
 
 archive:
   # <root>/<yyyy>/<mm>/ holds the verified daily Operations and decision-evidence files. Kept indefinitely.
-  root: /var/lib/mia/archive
+  # T-1630: inside the decisions-owned orchestrator-state volume (writable in Docker; the container file system is
+  # read-only, so the old /var/lib/mia/archive could not be written and the hourly prune deleted nothing). The one
+  # source: compose sets no MIA_ARCHIVE_ROOT; tests/ops/test_t1630_ops_archive_mount.py checks the mount.
+  root: /var/lib/mia/orchestrator/archive

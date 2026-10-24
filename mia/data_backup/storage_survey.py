@@ -209,6 +209,8 @@ def last_cleanup(spec: dict | None, root: Path, vols: list[str]) -> dict | None:
     if not spec or not spec.get("file"):
         return None
     base = {"expected_hours": spec.get("expected_hours"), "by": spec.get("by")}
+    if spec.get("verb"):   # T-1630: what the record's days mean for this store (the archive gains them: "archived")
+        base["verb"] = str(spec["verb"])
     path = next((root / v / spec["file"] for v in vols if (root / v / spec["file"]).is_file()), None)
     if path is None:
         return {**base, "state": "none", "at": None}
