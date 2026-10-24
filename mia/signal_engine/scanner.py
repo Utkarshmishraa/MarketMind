@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import time as _time
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional, Sequence
 
-from .bars import IST, aggregate, in_session, to_ist
+from .bars import aggregate, in_session, session_open_at, to_ist
 from .types import Bar
 
-SESSION_OPEN = time(9, 15)                  # exchange fact (same anchor as bars.py)
+# The session open is the schedule's (bars.session_open_at; Muhurat 8 Nov 2026 opens at 14:20): opening range, minute
+# offsets and relative volume are measured from it, never from a fixed 09:15 (time-awareness audit #24).
 SESSION_MINUTES = 375                       # CAPACITY, intentionally fixed (T-360): >= the longest continuous session of
                                             # every schedule era (375 pre-CAS, 360 CAS era; test_t360 checks it). Minutes a
                                             # day does not trade simply stay empty; in_session() decides what is trading.
@@ -68,8 +69,18 @@ def gap_tag(gap_pct: Optional[float], gap_min_pct: float) -> Optional[str]:
     return None
 
 
-def orb_end(day: date, orb_minutes: int) -> datetime:
-    return datetime.combine(day, SESSION_OPEN, IST) + timedelta(minutes=int(orb_minutes))
+def orb_end(day: date, orb_minutes: int) -> Optional[datetime]:
+    """End of the opening range: the schedule's open of ``day`` + ``orb_minutes``; None when no era covers the day
+    (no opening range: fail closed)."""
+    opened = session_open_at(day)
+    return opened + timedelta(minutes=int(orb_minutes)) if opened else None
+
+
+def minute_offset(ts: datetime) -> Optional[int]:
+    """Minutes from the schedule's open of the bar's own day (0 = the first continuous minute); None without an era."""
+    ist = to_ist(ts)
+    opened = session_open_at(ist.date())
+    return int((ist - opened).total_seconds() // 60) if opened else None
 
 
 def prefilter_min_move(scfg) -> float:
@@ -97,7 +108,7 @@ class DayTracker:
         self.first_ts: Optional[datetime] = None
         self.last_end: Optional[datetime] = None          # end of the last closed 1m bar
         self.cum_vol = 0
-        self.last_offset: Optional[int] = None            # minute offset (0 = 09:15) of the last closed 1m bar
+        self.last_offset: Optional[int] = None            # minute offset (0 = the day's open) of the last closed 1m bar
         self.up_pdh = self.dn_pdl = self.orb_up = self.orb_dn = False
         self.n_1m = 0
 
@@ -131,7 +142,7 @@ class DayTracker:
             self.orb_low = bar.l if self.orb_low is None else min(self.orb_low, bar.l)
         self.cum_vol += int(bar.v or 0)
         self.last_end = ts + timedelta(minutes=1)
-        self.last_offset = int((ts - datetime.combine(ts.date(), SESSION_OPEN, IST)).total_seconds() // 60)
+        self.last_offset = minute_offset(ts)
         self.n_1m += 1
 
     def on_5m(self, bar5: Bar) -> None:
@@ -256,17 +267,25 @@ def prev_day_levels(history: Sequence[Bar], day: date, expected_prev: Optional[d
 
 @dataclass(frozen=True)
 class RvolProfile:
-    """Average cumulative volume by minute offset (index 0 = the 09:15 minute) over the last sessions. ``avg[i]`` is None when
+    """Average cumulative volume by minute offset (index 0 = the first minute after the open) over the last sessions. ``avg[i]`` is None when
     fewer than ``min_sessions`` sessions had data at or beyond that minute (a half-day never biases a later minute)."""
     avg: tuple
     sessions: int
 
 
 def build_rvol_profile(history: Sequence[Bar], day: date, sessions: int, min_sessions: int) -> Optional[RvolProfile]:
+    """Offsets count from each session's own schedule open. Only sessions that open at the same time as ``day`` are
+    comparable: a special session that opens elsewhere (Muhurat 14:20) is left out of a regular day's profile (it
+    would add a day of zeros to the morning minutes), and on such a day no regular session compares, so the profile is
+    None and relative volume is unknown, never a near-zero ratio. No era for ``day``: None (fail closed)."""
+    target = session_open_at(day)
+    if target is None:
+        return None
     by_day: dict[date, list[Bar]] = {}
     for b in history:
         d = to_ist(b.ts_open).date()
-        if d < day:
+        opened = session_open_at(d) if d < day else None
+        if opened is not None and opened.time() == target.time():
             by_day.setdefault(d, []).append(b)
     days = sorted(by_day)[-int(sessions):]
     cums: list[list[Optional[float]]] = []
@@ -274,7 +293,7 @@ def build_rvol_profile(history: Sequence[Bar], day: date, sessions: int, min_ses
         rows = sorted(by_day[d], key=lambda b: b.ts_open)
         if not any((b.v or 0) > 0 for b in rows):
             continue                                                      # no volume known for that session
-        open_ts = datetime.combine(d, SESSION_OPEN, IST)
+        open_ts = session_open_at(d)
         per_min = [0] * SESSION_MINUTES
         last = -1
         for b in rows:

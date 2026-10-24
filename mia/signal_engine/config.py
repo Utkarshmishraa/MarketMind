@@ -16,6 +16,8 @@ from typing import Any
 
 import yaml
 
+import market_schedule
+
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DATA_DIR_ENV = "MIA_SIGNAL_DATA_DIR"
 DISABLE_ENV = "MIA_SIGNAL_ENGINE"
@@ -78,7 +80,7 @@ SCHEMA: dict[str, Any] = {
         "port": _leaf("int", lambda x: 1024 <= x <= 65535),
     },
     "cpu": {"threads": _leaf("int", lambda x: 1 <= x <= 16)},
-    "sessions": {"watch_from": _leaf("hhmm"), "idle_after": _leaf("hhmm"), "close_grace_seconds": _leaf("float", _nonneg)},
+    "sessions": {"watch_from": _leaf("clock"), "idle_after": _leaf("clock"), "close_grace_seconds": _leaf("float", _nonneg)},
     "warmup": {
         "bars_multiple": _leaf("int", _pos),
         "rest_calls_per_second": _leaf("float", lambda x: 0 < x <= 3),
@@ -136,7 +138,7 @@ SCHEMA: dict[str, Any] = {
             "atr": _leaf("int", _pos),
             "vol_ma": _leaf("int", _pos),
         },
-        "window": {"start": _leaf("hhmm"), "end": _leaf("hhmm")},
+        "window": {"start": _leaf("clock"), "end": _leaf("clock")},
         "cooldown": {"minutes": _leaf("float", _nonneg), "max_signals_per_symbol_day": _leaf("int", _pos)},
         "macro": {
             "ema200_tf": _leaf("str", choices=("15m",)),
@@ -192,9 +194,10 @@ def _coerce(path: str, spec: dict, value: Any) -> Any:
     elif kind == "str":
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{path}: expected a non-empty string, got {value!r}")
-    elif kind == "hhmm":
-        if not isinstance(value, str) or not _HHMM.match(value):
-            raise ConfigError(f"{path}: expected 'HH:MM' (quoted), got {value!r}")
+    elif kind == "clock":
+        # a policy literal 'HH:MM' or a session-schedule anchor resolved per day (e.g. 'CM_CAS.open+15m', 'FO.close')
+        if not isinstance(value, str) or not (_HHMM.match(value) or market_schedule.is_anchor(value)):
+            raise ConfigError(f"{path}: expected 'HH:MM' or a schedule anchor like 'FO.close-70m', got {value!r}")
     elif kind in ("list_int", "list_str"):
         want = int if kind == "list_int" else str
         if not isinstance(value, list) or not value or any(isinstance(x, bool) or not isinstance(x, want) for x in value):
@@ -290,13 +293,21 @@ class Config(Node):
         return bool(self.enabled) and not off
 
 
+def _before(a: str, b: str) -> bool:
+    """a < b for two policy literals. A schedule anchor resolves per day (a special session moves it), so a pair with an
+    anchor is ordered at run time instead: a window whose start is not before its end that day admits nothing."""
+    if market_schedule.is_anchor(a) or market_schedule.is_anchor(b):
+        return True
+    return _minutes(a) < _minutes(b)
+
+
 def _cross_checks(d: dict[str, Any]) -> None:
     r = d["rules"]
-    if _minutes(r.window.start) >= _minutes(r.window.end):
+    if not _before(r.window.start, r.window.end):
         raise ConfigError("rules.window: start must be before end")
-    if _minutes(d["sessions"].watch_from) >= _minutes(r.window.start):
+    if not _before(d["sessions"].watch_from, r.window.start):
         raise ConfigError("sessions.watch_from must be before rules.window.start")
-    if _minutes(d["sessions"].idle_after) <= _minutes(r.window.end):
+    if not _before(r.window.end, d["sessions"].idle_after):
         raise ConfigError("sessions.idle_after must be after rules.window.end")
     if r.rsi.zone_lo >= r.rsi.zone_hi:
         raise ConfigError("rules.rsi: zone_lo must be below zone_hi")

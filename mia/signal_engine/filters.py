@@ -12,8 +12,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, Optional, Sequence
 
-from .bars import IST, to_ist
-from .scanner import RvolProfile, SESSION_MINUTES, SESSION_OPEN, vwap_from_bars
+from .bars import to_ist
+from .scanner import RvolProfile, SESSION_MINUTES, minute_offset, vwap_from_bars
 from .types import Bar, Condition
 
 FILTER_IDS = ("filter_vwap", "filter_pdh_pdl", "filter_rvol")
@@ -33,8 +33,10 @@ def rvol_at(profile: Optional[RvolProfile], closed_1m: Sequence[Bar], close: dat
     """Time-of-day relative volume at ``close``: cumulative volume so far / average cumulative volume of the same minute offset."""
     if profile is None or not closed_1m:
         return None
-    day_open = datetime.combine(to_ist(close).date(), SESSION_OPEN, IST)
-    offset = int((to_ist(close) - day_open).total_seconds() // 60) - 1      # last closed minute
+    since_open = minute_offset(close)                    # minutes from the schedule's open of that day (None: no era)
+    if since_open is None:
+        return None
+    offset = since_open - 1                              # last closed minute
     if not (0 <= offset < SESSION_MINUTES):
         return None
     base = profile.avg[offset]

@@ -23,7 +23,9 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
-from .bars import ONE_MIN, BarBuilder, in_session, minute_floor, session_window, to_ist
+import market_schedule
+
+from .bars import ONE_MIN, BarBuilder, current_schedule, in_session, minute_floor, session_window, to_ist
 from .types import Bar, Tick
 
 UTC = timezone.utc
@@ -127,8 +129,10 @@ class ContractRuntime:
                 and to_ist(now) >= self.stream_from + timedelta(seconds=grace_s + BACKFILL_SETTLE_S))
 
     def backfill_window(self, first_day: date) -> tuple:
-        """[start, end] for the history read: the open of ``first_day`` through the last minute before stream_from."""
-        start = datetime(first_day.year, first_day.month, first_day.day, 9, 15, tzinfo=self.stream_from.tzinfo)
+        """[start, end] for the history read: the schedule's FO open of ``first_day`` (Muhurat 14:20) through the last
+        minute before stream_from. No era for the day: 00:00 IST (market_schedule.fetch_start: a wider bound never
+        invents an open; merge_backfill keeps FO-session minutes only)."""
+        start = market_schedule.fetch_start(first_day, FO, current_schedule())
         return start, self.stream_from - ONE_MIN
 
     def merge_backfill(self, bars: List[Bar], start: datetime) -> int:

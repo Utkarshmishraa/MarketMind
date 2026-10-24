@@ -30,7 +30,13 @@ log = logging.getLogger("signal_engine.bars")
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 UTC = timezone.utc
-SESSION_OPEN = dtime(9, 15)              # bucket anchor (Kite 09:15-anchored candles); the open of every schedule era
+# Bucket GRID of the 5m/15m/60m bars (Kite stamps intraday candles on a 09:15 IST grid on a regular session). NOT the
+# session open: the open is the schedule's (``session_open_at``). Audit F5 (24 Oct 2026): whether Kite anchors the
+# 15m/60m candles of a special session that opens off this grid (Muhurat Sun 8 Nov 2026, continuous from 14:20) at
+# 09:15 or at 14:20 is UNVERIFIED (no Kite/NSE document found); the grid stays 09:15 until a primary source says
+# otherwise. On such a day the first bucket that starts before the open is incomplete and never becomes a closed bar
+# (``_combine``), and ``grid_note`` reports it on /health, so it is never a silent wrong bar.
+BUCKET_GRID_ANCHOR = dtime(9, 15)
 # T-360: the continuous-session END is NOT a constant: it comes from config/session_schedule.yaml for the bar's date
 # (09:15-15:30 before 3 Aug 2026; 09:15-15:15 for F&O stocks and the published index from then on: closing auction).
 SEGMENT = "CM_CAS"                       # engine universe: F&O stocks; indices share the same continuous window
@@ -57,7 +63,33 @@ _schedule = current_schedule
 def session_window(day: date, segment: str = SEGMENT) -> Optional[Tuple[dtime, dtime]]:
     """[open, close) of continuous trading on ``day`` from the schedule; None when no era covers the day."""
     return _schedule().window(day, segment)
+
+
 TF_MINUTES = {"5m": 5, "15m": 15, "60m": 60}
+
+
+def session_open_at(day: date, segment: str = SEGMENT) -> Optional[datetime]:
+    """IST datetime of the continuous-session open on ``day`` from the schedule (a served special session uses its own
+    windows: Muhurat 8 Nov 2026 = 14:20). None when no era covers the day: callers fail closed (no opening range, no
+    relative volume, no fetch)."""
+    w = session_window(day, segment)
+    return datetime.combine(day, w[0], IST) if w else None
+
+
+def grid_note(day: date) -> Optional[dict]:
+    """None when the day's open lies on the bucket grid of every timeframe (every regular session so far). Otherwise
+    which timeframes' first bucket starts before the open (that bucket is incomplete and never a closed bar) and the
+    open question (audit F5), for /health."""
+    opened = session_open_at(day)
+    if opened is None:
+        return None
+    off = int((opened - datetime.combine(day, BUCKET_GRID_ANCHOR, IST)).total_seconds() // 60)
+    off_grid = [tf for tf, n in TF_MINUTES.items() if off % n]
+    if not off_grid:
+        return None
+    return {"day": day.isoformat(), "open": opened.strftime("%H:%M"), "off_grid": off_grid,
+            "first_bucket": "incomplete, not used",
+            "unverified": "Kite candle anchoring of this session (09:15 grid or the session open) is not documented"}
 
 
 def _emit(event: str, **fields) -> None:
@@ -91,7 +123,7 @@ def in_session(ts_ist: datetime, segment: str = SEGMENT) -> bool:
 def bucket_start(ts_open: datetime, tf: str) -> datetime:
     """Start (IST) of the tf bucket containing the 1m bar that opens at ``ts_open``."""
     ts = to_ist(ts_open)
-    anchor = ts.replace(hour=9, minute=15, second=0, microsecond=0)
+    anchor = datetime.combine(ts.date(), BUCKET_GRID_ANCHOR, IST)
     n = TF_MINUTES[tf]
     idx = int((ts - anchor) // timedelta(minutes=n))
     return anchor + timedelta(minutes=n * idx)

@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields, replace
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional, Sequence
 
+import market_schedule
+
 from . import filters as filters_mod
+from .bars import current_schedule
 from .types import Bar, Condition, MarketContext, Side, Snapshot, SymbolState
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -57,10 +60,25 @@ def parse_hhmm(v: Any) -> time:
     return time(int(h), int(m))
 
 
+def window_bounds(day: date, rules_cfg) -> Optional[tuple[time, time]]:
+    """rules.window on ``day``: each edge a policy literal 'HH:MM' or a schedule anchor resolved for that day's era
+    (market_schedule.resolve_time; a special session moves an anchor). None when an anchor has no era that day."""
+    out = []
+    for v in (rules_cfg.window.start, rules_cfg.window.end):
+        if isinstance(v, str) and market_schedule.is_anchor(v):
+            v = market_schedule.resolve_time(v, day, current_schedule())
+            if v is None:
+                return None
+        out.append(parse_hhmm(v))
+    return out[0], out[1]
+
+
 def window_open(ts_close: datetime, rules_cfg) -> bool:
-    """09:30 <= bar close <= 14:30 IST, both edges inclusive (design 3.6; bar-close time)."""
-    t = to_ist(ts_close).time()
-    return parse_hhmm(rules_cfg.window.start) <= t <= parse_hhmm(rules_cfg.window.end)
+    """start <= bar close <= end IST, both edges inclusive (design 3.6; bar-close time; 09:30-14:30 today). No window
+    for the day (anchor without an era) or start not before end that day: closed (fail closed)."""
+    ist = to_ist(ts_close)
+    w = window_bounds(ist.date(), rules_cfg)
+    return w is not None and w[0] < w[1] and w[0] <= ist.time() <= w[1]
 
 
 def _f(x: Optional[float]) -> str:
@@ -199,9 +217,11 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
     # C3a RSI zone visited (CE 40-50, PE 50-60) in the lookback, or recorded by the state when ARMED
     lo, hi = _zone(r, s)
     # lead decision: a zone visit counts only if its bar CLOSED at/after the window start (opening whipsaw excluded)
-    w_start = parse_hhmm(r.window.start)
-    zone_vals = [y.rsi14 for x, y in pairs
-                 if y.rsi14 is not None and (to_ist(x.ts_open) + timedelta(minutes=5)).time() >= w_start]
+    def _after_start(bar_open: datetime) -> bool:
+        close = to_ist(bar_open) + timedelta(minutes=5)
+        w = window_bounds(close.date(), r)
+        return w is not None and close.time() >= w[0]
+    zone_vals = [y.rsi14 for x, y in pairs if y.rsi14 is not None and _after_start(x.ts_open)]
     in_zone = [v for v in zone_vals if lo <= v <= hi]
     zone_seen = bool(in_zone) or (armed_here and st.zone_visited)
     if in_zone:

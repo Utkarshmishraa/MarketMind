@@ -83,18 +83,41 @@ def closer_active(now: datetime, calendar: dict) -> bool:
 
 IDLE_RETRY_ENV = "MARKETMIND_COLLECTOR_IDLE_RETRY_S"
 IDLE_RETRY_DEFAULT_S = 900.0
-RETRY_WINDOW = ((8, 30), (15, 45))      # IST: pre-open .. just after close, trading days only
+# Minutes relative to the day's schedule: from the CM_CAS open minus 45 to the F&O close plus 5 (regular day
+# 08:30-15:45 IST; Muhurat 8 Nov 2026 13:35-15:45). Trading days only.
+RETRY_WINDOW = (-45, 5)
+
+
+def at_time(value: Any, day: date) -> datetime | None:
+    """A configured time for ``day`` as an IST datetime: a fixed 'HH:MM' (policy literal) or a schedule anchor such as
+    'CM_CAS.open-30m' / 'FO.close' resolved through market_schedule for that day's era (special sessions included).
+    None when the anchor has no era that day (callers fail closed)."""
+    import market_schedule
+    from .bars import current_schedule
+    t = market_schedule.resolve_time(value, day, current_schedule())
+    return datetime.combine(day, t, IST) if t is not None else None
+
+
+def _session_open_at(day: date) -> datetime | None:
+    """The schedule's continuous open of ``day`` (bars.session_open_at; Muhurat 8 Nov 2026 = 14:20); None: no era."""
+    from .bars import session_open_at
+    return session_open_at(day)
 
 
 def retry_window_open(epoch: float, calendar: dict) -> bool:
-    """R-095: True when a fast Kite-session retry is worthwhile (trading day, 08:30-15:45 IST)."""
+    """R-095: True when a fast Kite-session retry is worthwhile (trading day, CM_CAS open - 45 min .. F&O close + 5 min
+    of that day's schedule)."""
+    from .bars import current_schedule
     t = datetime.fromtimestamp(epoch, timezone.utc).astimezone(IST)
-    return is_trading_day(t.date(), calendar) and RETRY_WINDOW[0] <= (t.hour, t.minute) < RETRY_WINDOW[1]
-
-
-def _hhmm(text: str) -> tuple[int, int]:
-    h, m = text.split(":")
-    return int(h), int(m)
+    if not is_trading_day(t.date(), calendar):
+        return False
+    sched = current_schedule()
+    opened, closed = sched.open_time(t.date(), "CM_CAS"), sched.close_time(t.date(), "FO")
+    if opened is None or closed is None:
+        return False
+    start = datetime.combine(t.date(), opened, IST) + timedelta(minutes=RETRY_WINDOW[0])
+    end = datetime.combine(t.date(), closed, IST) + timedelta(minutes=RETRY_WINDOW[1])
+    return start <= t < end
 
 
 def _session_count(history) -> int:
@@ -244,7 +267,8 @@ class Engine:
         kwargs = {"on_gap": self._on_gap, "in_session": lambda epoch: session_open(
             datetime.fromtimestamp(epoch, timezone.utc), self.calendar),
             "idle_retry_s": float(os.environ.get(IDLE_RETRY_ENV) or IDLE_RETRY_DEFAULT_S),
-            "retry_window": lambda epoch: retry_window_open(epoch, self.calendar)}
+            "retry_window": lambda epoch: retry_window_open(epoch, self.calendar),
+            "stream_due": collector.stream_due}            # audit #18: no ticker while the market is quiet
         if self.credentials:
             kwargs["credentials"] = self.credentials
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
@@ -309,21 +333,25 @@ class Engine:
     async def _session_tick(self) -> None:
         now = self.now().astimezone(IST)
         today = now.date()
-        hm = (now.hour, now.minute)
-        if is_trading_day(today, self.calendar) and self.session_day != today and hm >= _hhmm(self.cfg.sessions.watch_from) \
-                and hm < _hhmm(self.cfg.sessions.idle_after):
+        minute = now.replace(second=0, microsecond=0)
+        # sessions.watch_from / idle_after: 'HH:MM' or a schedule anchor, resolved for TODAY's era (None: fail closed,
+        # no session; an unresolvable idle_after counts as passed so nothing stays open)
+        watch_from, idle_after = at_time(self.cfg.sessions.watch_from, today), at_time(self.cfg.sessions.idle_after, today)
+        past_idle = idle_after is None or minute >= idle_after
+        if is_trading_day(today, self.calendar) and self.session_day != today and watch_from is not None \
+                and minute >= watch_from and not past_idle:
             await self.start_session(today)
-        if self.session_day == today and self.eod_done != today and hm >= _hhmm(self.cfg.sessions.idle_after):
+        if self.session_day == today and self.eod_done != today and past_idle:
             await self.end_session(today)
         # T-1551: the spool keep rule runs once a day on EVERY day (weekends and days without a session too), outside the
         # session and after this day's end of day. It used to run only inside end_session, so a day that never had one
         # (weekend ticks, engine down at the close) was never compacted and therefore never pruned.
         if getattr(self, "spool_cleaned", None) != today and getattr(self, "_mods", None) \
-                and (not is_trading_day(today, self.calendar) or hm >= _hhmm(self.cfg.sessions.idle_after)) \
+                and (not is_trading_day(today, self.calendar) or past_idle) \
                 and not (self.session_day == today and self.eod_done != today):
             await self.clean_spool(today)
         if getattr(self, "_warm_cred_missing", False):
-            await self._maybe_rewarm(today, hm)
+            await self._maybe_rewarm(today, minute, past_idle)
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
             self.last_flush = time.monotonic()
             await self.flush_bars(today)
@@ -346,13 +374,16 @@ class Engine:
         except Exception:
             return False
 
-    async def _maybe_rewarm(self, today: date, hm: tuple[int, int]) -> None:
+    async def _maybe_rewarm(self, today: date, minute: datetime, past_idle: bool) -> None:
         """R-095 P1: warm-up ran while the Kite token was missing/expired (REST back-fill failed, session_day already
         set). Once the credential appears later in the same session, run the REST back-fill ONCE for every symbol.
-        Idempotent: the flag is cleared before the run, and it only re-arms in start_session. Never logs in."""
+        Idempotent: the flag is cleared before the run, and it only re-arms in start_session. Never logs in.
+        Waits for the first closed minute after the schedule's open of ``today`` (Muhurat: 14:21, not 09:16: a re-warm
+        before the open fetched nothing and cleared the flag, so a late Muhurat login never re-warmed)."""
         if not self._warm_cred_missing or self.session_day != today or self.eod_done == today:
             return
-        if self.warmup["state"] != "done" or hm < (9, 16) or hm >= _hhmm(self.cfg.sessions.idle_after):
+        opened = _session_open_at(today)
+        if self.warmup["state"] != "done" or opened is None or minute < opened + timedelta(minutes=1) or past_idle:
             return                                              # _backfill needs at least one closed minute of the session
         if not self._credential_ready():
             return
@@ -367,9 +398,9 @@ class Engine:
         from . import reconcile_sample as rs
         rc = self.cfg.reconcile
         now = self.now().astimezone(IST)
-        open_at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+        open_at = _session_open_at(day)                                              # schedule open (None: no era)
         end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)            # closed minutes only
-        if end < open_at or not self.runtimes:
+        if open_at is None or end < open_at or not self.runtimes:
             return None
         warm = [s for s, r in self.runtimes.items() if r.warm and getattr(r, "builder", None) is not None and not r.gap_pending]
         self._reconcile_slot += 1
@@ -486,8 +517,11 @@ class Engine:
     async def _overlay_index_volume(self, rt: SymbolRuntime, history: list[Bar], day: date, limiter) -> list[Bar]:
         """Indices carry no volume: overlay the FUT's REST volume on the last ``fut_history_days`` sessions."""
         rt.vol_hist_ok = False
-        start = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST) - timedelta(days=self.cfg.warmup.fut_history_days + 4)
-        end = datetime(day.year, day.month, day.day, 9, 14, tzinfo=IST)
+        opened = _session_open_at(day)       # schedule open of today (None: no era, fail closed)
+        if opened is None:
+            return history
+        start = opened - timedelta(days=self.cfg.warmup.fut_history_days + 4)
+        end = opened - timedelta(minutes=1)                     # prior sessions only
         try:
             fut = await self._fetch(self.universe.volume_token[rt.symbol], rt.symbol, start, end, limiter)
         except Exception as exc:
@@ -617,9 +651,9 @@ class Engine:
         own fill succeeds. Gap recovery requests only its affected closed-minute range; startup/rewarm still requests
         the full session. Rate limited by warmup.RateLimiter; never logs in."""
         now = self.now().astimezone(IST)
-        open_at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+        open_at = _session_open_at(day)       # schedule open (Muhurat 14:20); None: no era
         end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)
-        if now < open_at or end < open_at:
+        if open_at is None or now < open_at or end < open_at:
             return                                               # before the open there is nothing to fill
         start = open_at if full_day or gap_start is None else gap_start.astimezone(IST).replace(second=0, microsecond=0)
         if not full_day and gap_end is not None:
@@ -902,11 +936,10 @@ class Engine:
         if rt is None or not rt.warm:
             return
         tick_local = (t.ts_exchange or t.ts_recv).astimezone(IST)
-        # T-1299: no time-string parse per tick; T-492: the open is the schedule's (session_window is cached per day),
-        # the bars bucket anchor only when no schedule era covers the day.
-        bars_mod = self._mods["bars"]
-        window = bars_mod.session_window(tick_local.date())
-        tick_before_open = tick_local.time() < (window[0] if window else bars_mod.SESSION_OPEN)
+        # T-1299: no time-string parse per tick; T-492: the open is the schedule's (session_window is cached per day).
+        # No schedule era for the day: no open is known, so no tick close is latched (fail closed).
+        window = self._mods["bars"].session_window(tick_local.date())
+        tick_before_open = window is None or tick_local.time() < window[0]
         if not tick_before_open and not rt.pdc_from_tick and t.prev_close and t.prev_close > 0:
             # The pre-open Kite snapshot can carry a stale close; only latch a tick close from the continuous session.
             rt.pdc_from_tick = True
@@ -1125,7 +1158,7 @@ class Engine:
     def health(self) -> dict:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
-        from .bars import current_schedule
+        from .bars import current_schedule, grid_note
         out = build_health(
             cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
             session_open=session_open(now, self.calendar),
@@ -1135,7 +1168,8 @@ class Engine:
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
             scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
-        out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check}  # T-360
+        out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check,  # T-360
+                                   "bucket_grid": grid_note(now.astimezone(IST).date())}             # audit F5
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
         out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
         out["bar_leases"] = self.lease_summary()                                                   # T-1552
