@@ -1353,10 +1353,18 @@ export default function PortfolioPage() {
   const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
     : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
     : [...tiles, cashCard, kiteCard, summaryCard, importedCard, insightsCard];
+  // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the card order and sizes follow the Kite holdings (a card per holding
+  // goes first), the imported list (empty or not), the cash read and the screen's columns. Drawn before those answered,
+  // every card moved when they did. Until each has answered once (data or error), one loading card holds the grid; the
+  // cards are then drawn once, at their settled places.
+  const layoutKnown = gridCols !== null && Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError)
+    && (manualStoreReady || portfolio.holdings.isError) && Boolean(riskDay.data || riskDay.error);
+  const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings', nogrow: true,
+    body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>}];
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">
       <h1 className="ui-sr">Trades · Holdings</h1>
-      <PageLayout label="Trades · Holdings" kpis={kpis} cards={cards} />
+      <PageLayout label="Trades · Holdings" kpis={kpis} cards={shownCards} />
       {modal}
     </main>
   );

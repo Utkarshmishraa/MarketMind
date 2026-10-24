@@ -343,7 +343,9 @@
       if (side) { if (panel.parentNode !== side || side.firstChild !== panel) side.prepend(panel); return; }
       if (panel.parentNode === caseCol) return;
       const head = caseCol.querySelector(':scope > .dv-casehead');
-      if (head) head.after(panel); else caseCol.prepend(panel);
+      // T-1648: no case file yet ("Loading desk…" / "Select a row"): under what is drawn, never over the tools line (prepended,
+      // it pushed the tools line and the empty note 39 px down on load)
+      if (head) head.after(panel); else caseCol.append(panel);
     }
     function tick() {
       const desk = win.MIA_DESK_V2;

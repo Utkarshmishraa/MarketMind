@@ -49,7 +49,8 @@ _GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")
 # T-774: the market-context reason in words (Insight answering TOKEN_EXPIRED is a Kite login problem, not Insight down).
 CONTEXT_REASONS = {"INSIGHT_UNREACHABLE": "Insight data service not answering",
                    "KITE_SESSION_EXPIRED": "the Kite session has expired (Insight answered TOKEN_EXPIRED); log in to Kite again",
-                   "NO_OPTION_DATA": "no option data for this symbol"}
+                   "NO_OPTION_DATA": "no option data for this symbol",
+                   "NOT_READ_YET": "not read yet (the first read is running; the next plan has it)"}   # T-1648
 
 def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
@@ -77,6 +78,9 @@ def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
 
 # -- (a) backdrop ----------------------------------------------------------------------------------------------------------
 def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | None = None) -> dict:
+    # T-1648: the reason of an unavailable context is kept (it was dropped with the context, so every one read
+    # "Insight data service not answering", an expired Kite session and a first read still running included)
+    ctx_reason = ctx.get("reason") if isinstance(ctx, dict) and not ctx.get("available") else None
     ctx = ctx if isinstance(ctx, dict) and ctx.get("available") else None
     sc = scan_ctx or {}
     prev = prev or {}
@@ -116,7 +120,7 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
         "stale": bool((ctx or {}).get("stale")) if ctx else None,
         "scanner_stale": scanner_stale,
     }
-    why = str((ctx or {}).get("reason") or "INSIGHT_UNREACHABLE")
+    why = str(ctx_reason or "INSIGHT_UNREACHABLE")
     no_ctx = "market-context unavailable: " + CONTEXT_REASONS.get(why, why)
     return _reasoned(out, {
         "spot": "no live index price held right now",
