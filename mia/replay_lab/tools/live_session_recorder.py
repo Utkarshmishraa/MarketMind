@@ -26,7 +26,7 @@ from pathlib import Path
 import httpx
 
 import market_schedule
-from orchestrator.clock import IST
+from market_schedule import IST
 
 ROOT = Path(__file__).resolve().parents[1]
 STOP_SPEC = "FO.close"   # G8 #20: the last trading phase of the day (was a fixed 15:35, before the 15:40 F&O close)
