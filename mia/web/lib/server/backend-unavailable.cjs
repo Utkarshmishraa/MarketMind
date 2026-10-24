@@ -16,6 +16,10 @@ const RETRY_AFTER_S = 5;
 // errors that mean "nobody answered" (the service is restarting or down), as opposed to a bad answer
 const UNREACHABLE = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE',
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET']);
+// Review 24 Oct: for a WRITE only these mean "the connection was never made, so the request was never sent". A timeout or
+// a reset can come after the service received the POST (an approval or an ack may have been applied), so a write that
+// failed that way has an unknown outcome and must not be answered "not reached" or invite a blind retry.
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
 /** The service's name as the stack and the System page call it (compose name: decisions, server, trades, ...). */
 function serviceLabel(service) {
@@ -30,25 +34,58 @@ function serviceOfPath(url) {
   return isProxiedPath(path) ? 'orchestrator' : null;   // the framed Desk's own paths go to decisions
 }
 
+/** "The MarketMind server" / "The decisions service": how an answer names the service. */
+function serviceName(service) {
+  return serviceLabel(service) === 'server' ? 'MarketMind server' : `${serviceLabel(service)} service`;
+}
+
 function unavailableBody(service) {
   return {
-    detail: `The ${serviceLabel(service) === 'server' ? 'MarketMind server' : `${serviceLabel(service)} service`} is not answering (it may be restarting). Retrying in ${RETRY_AFTER_S} s.`,
+    detail: `The ${serviceName(service)} is not answering (it may be restarting). Retrying in ${RETRY_AFTER_S} s.`,
     status: 'UNAVAILABLE', service: serviceLabel(service), retry_after_s: RETRY_AFTER_S,
   };
 }
 
-const unavailableHeaders = () => ({'Retry-After': String(RETRY_AFTER_S), 'Cache-Control': 'no-store', 'Content-Type': 'application/json'});
+const answerHeaders = () => ({'Cache-Control': 'no-store', 'Content-Type': 'application/json'});
+const unavailableHeaders = () => ({'Retry-After': String(RETRY_AFTER_S), ...answerHeaders()});
 
 /** A route handler's answer when its backend did not answer: 503 + Retry-After. `extra` adds fields (e.g. provider). */
 function backendUnavailable(service, extra = {}) {
   return new Response(JSON.stringify({...unavailableBody(service), ...extra}), {status: 503, headers: unavailableHeaders()});
 }
 
+const errorCode = (error) => error && (error.code || (error.cause && error.cause.code));
+const isTimeout = (error) => Boolean(error) && (error.name === 'TimeoutError' || error.name === 'AbortError'
+  || errorCode(error) === 'ETIMEDOUT');
+
 /** True for a fetch / socket error that means the service did not answer (also a fetch() TypeError wrapping one). */
 function isUnreachable(error) {
   if (!error) return false;
-  const code = error.code || (error.cause && error.cause.code);
-  return UNREACHABLE.has(code) || error.name === 'TimeoutError' || error.name === 'AbortError';
+  return UNREACHABLE.has(errorCode(error)) || isTimeout(error);
+}
+
+/** True when the connection was never made (refused, unknown host): a request that fails so was never sent. */
+function neverConnected(error) {
+  return NEVER_CONNECTED.has(errorCode(error));
+}
+
+/**
+ * A proxied WRITE's answer when forwarding it threw. Never connected: 503 + Retry-After, the change was not sent and
+ * trying again is safe. Anything else (timeout, reset, an unknown error after the request left): the outcome is unknown,
+ * 504 (timeout) or 502, no Retry-After, and the text says to check the item before trying again (nothing retries a write).
+ */
+function writeFailed(service, error) {
+  const base = {service: serviceLabel(service)};
+  if (neverConnected(error)) {
+    return new Response(JSON.stringify({...base, status: 'NOT_SENT', retry_after_s: RETRY_AFTER_S,
+      detail: `The ${serviceName(service)} is not answering (it may be restarting). Your change was not sent; you can try again in a few seconds.`}),
+    {status: 503, headers: unavailableHeaders()});
+  }
+  const timedOut = isTimeout(error);
+  const why = timedOut ? 'did not answer in time' : 'dropped the connection before answering';
+  return new Response(JSON.stringify({...base, status: 'OUTCOME_UNKNOWN',
+    detail: `The ${serviceName(service)} ${why}. Your change may or may not have been applied: check the item before trying again.`}),
+  {status: timedOut ? 504 : 502, headers: answerHeaders()});
 }
 
 /**
@@ -81,4 +118,5 @@ function installProxyUnavailable(HttpProxy = require('next/dist/compiled/http-pr
   return true;
 }
 
-module.exports = {RETRY_AFTER_S, serviceLabel, serviceOfPath, unavailableBody, backendUnavailable, isUnreachable, installProxyUnavailable};
+module.exports = {RETRY_AFTER_S, serviceLabel, serviceOfPath, unavailableBody, backendUnavailable, isUnreachable, neverConnected,
+  writeFailed, installProxyUnavailable};

@@ -264,39 +264,44 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
         work.mkdir()
     entries = []
     vanished = []
-    for src in source_files(source, include_secrets):
-        rel = src.relative_to(source)
-        stored = dest / "data" / rel
-        stored.parent.mkdir(parents=True, exist_ok=True)
-        out = stored if key is None else work / "current"
-        try:
-            if key is not None and not is_sqlite(src):
-                # a plain file is encrypted straight from the source: no plain copy is ever written
-                stored_sha, plain_sha, size = encrypt_file(src, stored, key, rel.as_posix())
-                entry = {"path": rel.as_posix(), "kind": "file", "bytes": size, "sha256": stored_sha,
-                         "plain_sha256": plain_sha, "stored_bytes": stored.stat().st_size}
-            else:
-                # a database: the backup API needs a file to write and the copy is checked before it is encrypted
-                entry = _copy_one(src, out, rel)
-                if key is not None:
-                    entry["plain_sha256"] = entry["sha256"]
-                    entry["sha256"] = encrypt_file(out, stored, key, rel.as_posix())[0]
-                    entry["stored_bytes"] = stored.stat().st_size
-                    out.unlink()
-            entries.append(entry)
-        except (FileNotFoundError, sqlite3.OperationalError):
-            # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
-            # gone by its turn is not data to back up. Recorded in the manifest, never silently dropped. Anything else
-            # (a corrupt database, a full disk) still fails the snapshot. Review 23 Oct: a database deleted between
-            # is_sqlite and connect raises sqlite3.OperationalError ("unable to open database file"), not
-            # FileNotFoundError; it is vanished only when the source is really gone.
-            if src.exists():
-                raise
-            out.unlink(missing_ok=True)
-            stored.unlink(missing_ok=True)
-            vanished.append(rel.as_posix())
-    if key is not None:
-        shutil.rmtree(work)
+    try:
+        for src in source_files(source, include_secrets):
+            rel = src.relative_to(source)
+            stored = dest / "data" / rel
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            out = stored if key is None else work / "current"
+            try:
+                if key is not None and not is_sqlite(src):
+                    # a plain file is encrypted straight from the source: no plain copy is ever written
+                    stored_sha, plain_sha, size = encrypt_file(src, stored, key, rel.as_posix())
+                    entry = {"path": rel.as_posix(), "kind": "file", "bytes": size, "sha256": stored_sha,
+                             "plain_sha256": plain_sha, "stored_bytes": stored.stat().st_size}
+                else:
+                    # a database: the backup API needs a file to write and the copy is checked before it is encrypted
+                    entry = _copy_one(src, out, rel)
+                    if key is not None:
+                        entry["plain_sha256"] = entry["sha256"]
+                        entry["sha256"] = encrypt_file(out, stored, key, rel.as_posix())[0]
+                        entry["stored_bytes"] = stored.stat().st_size
+                        out.unlink()
+                entries.append(entry)
+            except (FileNotFoundError, sqlite3.OperationalError):
+                # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
+                # gone by its turn is not data to back up. Recorded in the manifest, never silently dropped. Anything else
+                # (a corrupt database, a full disk) still fails the snapshot. Review 23 Oct: a database deleted between
+                # is_sqlite and connect raises sqlite3.OperationalError ("unable to open database file"), not
+                # FileNotFoundError; it is vanished only when the source is really gone.
+                if src.exists():
+                    raise
+                out.unlink(missing_ok=True)
+                stored.unlink(missing_ok=True)
+                vanished.append(rel.as_posix())
+    finally:
+        # review 24 Oct: any failure (a full disk, a corrupt database, an encrypt error) must not leave the plain copy of
+        # a database behind in <dest>/.plain-work (Run-Docker keeps a failed destination for inspection); verify() does
+        # the same with its work folder.
+        if work.exists():
+            shutil.rmtree(work)
     encryption = None if key is None else {"alg": "AES-256-GCM", "format": "MMBK1", "key_id": key_id(key)}
     manifest = {"schema": 1, "encryption": encryption, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": str(source),
                 "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS),

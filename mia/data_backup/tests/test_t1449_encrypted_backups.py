@@ -143,3 +143,26 @@ def test_a_plain_file_is_encrypted_from_its_source_without_a_plain_copy(root, ke
     notes = next(e for e in m["files"] if e["path"].endswith("notes.json"))
     assert notes["bytes"] == len('{"plain": "NOTES-PLAINTEXT-MARK"}') and notes["stored_bytes"] > notes["bytes"]
     assert sn.drill(snap, tmp_path / "scratch", key=sn.load_key(key_file))["ok"] is True
+
+
+@pytest.mark.parametrize("failure", [OSError(28, "No space left on device"), sqlite3.DatabaseError("malformed"),
+                                     ValueError("encrypt failed")])
+def test_a_failed_encryption_leaves_no_plain_database_copy(root, key_file, tmp_path, monkeypatch, failure):
+    """Review 24 Oct: a database is copied plain to <dest>/.plain-work/current before it is encrypted; only a vanished
+    source was handled, so any other failure (full disk, corrupt database, encrypt error) left that plain copy in the
+    destination, which Run-Docker keeps for inspection. The snapshot still fails, and no plain text is left behind."""
+    real = sn.encrypt_file
+
+    def failing(src, dst, key, aad):
+        if sn.is_sqlite(src):
+            raise failure
+        return real(src, dst, key, aad)
+
+    monkeypatch.setattr(sn, "encrypt_file", failing)
+    snap = tmp_path / "snap"
+    with pytest.raises(type(failure)):
+        sn.snapshot(root, snap, key=sn.load_key(key_file))
+    assert not (snap / sn.PLAIN_WORK).exists()
+    assert not (snap / "COMPLETE").exists()
+    left = b"".join(p.read_bytes() for p in snap.rglob("*") if p.is_file())
+    assert b"NIFTY-PLAINTEXT-MARK" not in left

@@ -1,5 +1,5 @@
 import { writeProxyService } from './write-proxy-service.server.js';
-import { backendUnavailable } from '../backend-unavailable.cjs';
+import { writeFailed } from '../backend-unavailable.cjs';
 
 // T-1190: /api/service-write/<backend>/<path> (reached through middleware.js) -> the backend write route.
 // T-1273 (22 Oct, live): the backend and path come from the route's own params. After the middleware rewrite,
@@ -13,11 +13,13 @@ export function writeTarget(params) {
 export const writeProxyController = {
   async forward(request, context, service = writeProxyService) {
     const { backend, path } = writeTarget(context?.params);
+    const body = await request.arrayBuffer();   // the browser's own body: a failure here is not the backend's
     try {
-      const body = await request.arrayBuffer();
       return await service.forward(backend, path, request.nextUrl.search, request.method, request.headers, body);
-    } catch {
-      return backendUnavailable(backend);   // T-1627: 503 + Retry-After; the write never reached the service
+    } catch (error) {
+      // Review 24 Oct: 503 "not sent" only when the connection was never made; a timeout or reset may come after the
+      // service applied the write, so that answer says the outcome is unknown (check before trying again).
+      return writeFailed(backend, error);
     }
   },
 };
