@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {type DeskFixture, T0, openNew, readyNew, selectNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, T0, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (7, 10): the React counterpart of the old Desk's desk-service-alert-kinds-ui.cjs (T-1270, T-1335, T-1348 audit):
 // the one alert service's own kinds on the alert line over the case (the alerts on no row, their list in the drawer):
@@ -11,6 +11,7 @@ import {type DeskFixture, T0, openNew, readyNew, selectNew, startDeskFixture} fr
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 const iso = (minAgo: number) => new Date(T0 - minAgo * 60000).toISOString();

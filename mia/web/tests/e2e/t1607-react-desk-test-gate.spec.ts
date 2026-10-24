@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {type DeskFixture, openNew, readyNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (8): ONE test-mode gate for the whole client (desk-format.js testGate; lib/test-mode.js no longer has its own),
 // read through hooks/useTestMode by the React Desk and every page. In the live session the Desk's TEST switch is disabled
@@ -9,6 +9,7 @@ import {type DeskFixture, openNew, readyNew, startDeskFixture} from './support/r
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 const LIVE = {enabled: true, active: false, available: false, market_live: true, reason: 'MARKET_SESSION_LIVE',
@@ -28,7 +29,7 @@ test('a failed /test-mode read closes the gate: TEST never offered on a stale "a
   await readyNew(page);
   const sw = page.getByTestId('desk-test-switch');
   await expect(sw.getByRole('button', {name: 'TEST data'})).toBeEnabled();   // the fixture is outside the session for TEST
-  await page.route('**/api/orchestrator/test-mode', route => route.fulfill({status: 503, contentType: 'application/json', body: '{"detail":"down"}'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/test-mode', route => route.fulfill({status: 503, contentType: 'application/json', body: '{"detail":"down"}'}));
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'spec', at: Date.now()}})));
   // without a status the switch is not offered at all (enabled unknown) and TEST is never on
   await expect(sw).toHaveCount(0);

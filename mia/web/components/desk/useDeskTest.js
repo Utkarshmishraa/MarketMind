@@ -10,10 +10,10 @@ import {useCallback, useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {useTestMode} from '@/hooks/useTestMode';
-import {M, F} from './desk-core';
+import {M, F, deskSource} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 
-const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: () => getJson(M.SOURCES[name].url), enabled,
+const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: () => getJson(deskSource(name)), enabled,
   refetchInterval: M.SOURCES[name].ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
   staleTime: Math.min(M.SOURCES[name].ms, 15_000)});
 
