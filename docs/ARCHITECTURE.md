@@ -126,9 +126,7 @@ including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - 
   per poll for the whole app (15 s in session, 60 s closed).
 - One source for every visual value: `mia/config/ui/` (tokens, layout, performance budgets) -> generated
   `mia/web/app/ui-tokens.css`, `mia/orchestrator/dashboard/ui-tokens.css`, `mia/web/lib/ui-layout.js`; shared logic in
-  `mia/web/lib/ui-core/` (card layout, money, age, KPI state) used by both web and Desk. The freeze guard
-  (`mia/config/ui/FROZEN.sha256`, `tests/ops/test_ui_freeze.py`, commit-msg hook) refuses a change without
-  "UI-CHANGE approved by owner (T-xxxx)".
+  `mia/web/lib/ui-core/` (card layout, money, age, KPI state) used by both web and Desk.
 - Plain-language layer (T-1359): each idea card carries four coloured answers (made money before? gain vs loss? exit
   easily? still on time?), a "what happens next" line and rupees per lot; jargon behind Show details and "?" glossary.
   Facts, never a score (D-008/D-009).
@@ -146,7 +144,7 @@ Live data (SQLite stores, quote tapes, caches, limiter state) lives in Docker na
 (`D:\DockerDesktop\...\docker_data.vhdx`). Measured 22 Oct: 1,000 SQLite commits 2,852 ms on the old D: bind mount vs
 22 ms on a volume. Secrets, the Kite env file (`/var/lib/mia/server-kite/.env.local` in the server container; host path
 unchanged), morning-check, watchdog and archive outbox stay bind mounts. Copies: hourly safety copy 09:00-16:00 into
-`marketmind-prod-safety` (keep 3), after-close copies 16:10 and 20:30 into `local-data/volume-backup/<date>` (keep 5),
+`marketmind-prod-safety` (keep 3), after-close copy 16:10 into `local-data/volume-backup/<date>` (keep 2),
 nightly snapshot reads the volumes. Migration and rollback: `docs/COMMANDS.md` "Data volumes".
 
 ## 9. Alert quality loop

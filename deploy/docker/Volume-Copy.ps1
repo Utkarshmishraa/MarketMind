@@ -9,11 +9,11 @@
                      (nice 19, idle I/O class, at most one CPU) mounts every data volume READ-ONLY and copies each SQLite
                      database (online backup API, one step: never blocks the writers under WAL) and the live tape/bar
                      files changed today (append-safe) into the Docker volume <prefix>-safety, keeping the newest 3.
-  -Mode after-close  16:10 and 20:30: refused on a trading day before 15:45 IST; per volume, the snapshot tool of the
+  -Mode after-close  16:10 (one copy a day, owner 24 Oct): refused on a trading day before 15:45 IST; per volume, the snapshot tool of the
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
-                     5 day folders are kept. Holds the Run-Docker lock (never in parallel with a deploy or the nightly
+                     2 day folders are kept (data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
                      snapshot).
 
   Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the decisions container; the safety tool is

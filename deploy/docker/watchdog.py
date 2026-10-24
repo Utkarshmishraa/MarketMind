@@ -22,6 +22,8 @@ container gets the Docker socket. Each run:
 7. T-1665 (dev tooling, DEV_MEMORY_GUARD): below MEMORY_GUARD_FREE_PCT Windows free memory, drops the WSL page cache and
    holds new heavy test runs until it is above MEMORY_GUARD_RESUME_PCT; every REAPER_EVERY_MINUTES stops leftover test
    processes in WSL (scripts/agent-scratch-cleanup.sh --processes). One plain line in status.json for System > Health.
+   T-1279 (not dev tooling, always on): every 30 minutes while the WSL distro is up, the one reclaim step
+   deploy/docker/wsl-cache-drop.sh (it drops only when the cache or stranded free memory is large).
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -947,6 +949,12 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
 WSL_DISTRO = "Ubuntu-22.04"
 MEMORY_REFRESH_S = 300        # while held, the hold (and so a cache drop) is sent again every 5 minutes
 MEMORY_RESUME_GAP = 5.0       # a resume value at or below the trigger is raised to trigger + 5 (no flapping)
+# T-1279 / T-1671 (owner 22 Oct: "on machine startup only my usage is crossing 70%"): the WSL cache drop that a separate
+# scheduled task ran every 30 minutes now runs here (owner 24 Oct: "everything old should be removed"). Live-machine
+# care, not dev tooling: it runs whatever DEV_MEMORY_GUARD says, only while the distro is up, and
+# deploy/docker/wsl-cache-drop.sh itself does nothing while the cache and the stranded free memory are small.
+CACHE_DROP_EVERY_S = 1800
+CACHE_DROP_SCRIPT = "deploy/docker/wsl-cache-drop.sh"
 
 
 def memory_conf(conf: dict) -> dict:
@@ -1018,10 +1026,11 @@ def wsl_running(timeout: float = 15) -> bool:
 
 
 def wsl_script(script: str, *args: str, keep_cache: bool, timeout: float = 120) -> subprocess.CompletedProcess:
-    """One repo script in WSL through scripts/wsl-run.sh (keep_cache=False: wsl-run drops the page cache after it)."""
+    """One repo script (path from the repo root) in WSL through scripts/wsl-run.sh (keep_cache=False: wsl-run drops the
+    page cache after it)."""
     run_sh = wsl_path(ROOT / "scripts" / "wsl-run.sh")
     return hidden_run(["wsl.exe", "-d", WSL_DISTRO, "-u", "root", "--", "env", f"MM_KEEP_CACHE={int(keep_cache)}",
-                       "bash", run_sh, wsl_path(ROOT / "scripts" / script), *args],
+                       "bash", run_sh, wsl_path(ROOT / script), *args],
                       capture_output=True, text=True, timeout=timeout)
 
 
@@ -1038,7 +1047,7 @@ def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run
         args = ("release",) if decision["action"] == "release" else (
             "hold", f"{free:.0f}% free on Windows at {_ist_clock(now)}, below {cfg['free_pct']:.0f}%")
         try:
-            res = runner("heavy-run.sh", *args, keep_cache=decision["action"] == "release")
+            res = runner("scripts/heavy-run.sh", *args, keep_cache=decision["action"] == "release")
             ok, why = res.returncode == 0, redact((res.stderr or "").strip()[-200:])
         except (OSError, subprocess.SubprocessError) as exc:
             ok, why = False, type(exc).__name__
@@ -1047,17 +1056,34 @@ def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run
             mem["hold"] = decision["hold"]
             if decision["action"] != "release":
                 mem["refresh_at"] = now
+    up = None   # asked once per run, only when a WSL job is due
+
+    def distro_up() -> bool:
+        nonlocal up
+        if up is None:
+            up = bool((running_fn or wsl_running)())
+        return up
+
     if cfg["enabled"] and act and now - float(mem.get("reap_at") or 0) >= cfg["reap_every_s"]:
         mem["reap_at"] = now
-        if (running_fn or wsl_running)():
+        if distro_up():
             try:
-                res = runner("agent-scratch-cleanup.sh", "--processes", keep_cache=True)
+                res = runner("scripts/agent-scratch-cleanup.sh", "--processes", keep_cache=True)
                 lines = (res.stdout or "").splitlines()
                 summary = next((ln for ln in reversed(lines) if ln.startswith("orphan reaper: stopped ")), "")
                 mem["reaped"] = int(summary.split()[3]) if summary else None
                 out["stopped"] = [redact(ln)[:220] for ln in lines if ln.startswith("stopped ")][:10]
             except (OSError, subprocess.SubprocessError, ValueError, IndexError):
                 mem["reaped"] = None
+    if act and now - float(mem.get("cache_drop_at") or 0) >= CACHE_DROP_EVERY_S:
+        mem["cache_drop_at"] = now   # due again in 30 minutes, run or not (never wakes a stopped distro)
+        if distro_up():
+            try:   # no --always: the script's own thresholds decide; keep_cache: wsl-run must not force a second drop
+                res = runner(CACHE_DROP_SCRIPT, keep_cache=True)
+                mem["cache_drop"] = "done" if res.returncode == 0 else "failed"
+            except (OSError, subprocess.SubprocessError):
+                mem["cache_drop"] = "failed"
+            out["cache_drop"] = mem["cache_drop"]
     new_state["memory"] = mem
     out["hold"] = bool(mem.get("hold"))
     out["line"] = memory_line(free, mem, cfg)

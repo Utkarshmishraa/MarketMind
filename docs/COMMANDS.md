@@ -116,9 +116,8 @@ cd mia && python -m orchestrator.config_context write
 # `python` or the WSL venv; --check to compare). Guard: tests/ops/test_t1611_architecture_diagrams.py; view test:
 # mia/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
 python scripts/architecture_diagrams.py
-# UI tokens / layout / perf budgets (T-1394, FROZEN): regenerate both ui-tokens.css + mia/web/lib/ui-layout.js after an
-# owner-approved edit of mia/config/ui/*.json (--check to compare; --freeze rewrites FROZEN.sha256, commit message needs
-# "UI-CHANGE approved by owner (T-xxxx)"); guards: tests/ops/test_ui_tokens.py, tests/ops/test_ui_freeze.py
+# UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + mia/web/lib/ui-layout.js after an edit of
+# mia/config/ui/*.json (--check to compare); guard: tests/ops/test_ui_tokens.py
 python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
@@ -218,6 +217,10 @@ powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps1
 # Schedule it weekly, Sunday 10:00 (once per machine; -WhatIf shows it, -Remove unregisters)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
+# Retired scheduled tasks (owner 24 Oct 2026: "everything old should be removed"; their installers are deleted), once
+# per machine: the WSL cache drop now runs in the watchdog's memory step every 30 min; the session latency log
+# (local-data\latency, read by nothing) is replaced by the perf probe's apiReads in mia/config/ui/perf-budget.json
+Unregister-ScheduledTask -TaskName 'MarketMind WSL cache drop' -Confirm:$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'MarketMind session latency' -Confirm:$false -ErrorAction SilentlyContinue
 ```
 - App: http://127.0.0.1:4000 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`); the local copy: http://localhost:3000 (`mm dev up`). These two are the only environments (T-1575: `deploy/docker/environments.json`, [routes and environments](architecture/routes-and-environments.md)); the ports changed on 24 Oct 2026 (T-1603: live 4000, local 3000); old 3017 / 3100 / 8001 addresses are retired. After the first deploy on the new port, point Tailscale Serve at it once: `tailscale serve --bg http://127.0.0.1:4000`.
 - A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`). After the up, `mm deploy|rollback|hotfix` check that every service that rule covers (`Get-MmDeployServices`, `deploy/docker/DeployImages.ps1`; one service for a hotfix) runs and runs `marketmind/<service>:<sha8>` by image content (T-1550: the platform manifest that compose compares, `docker image inspect --platform linux/amd64`, not the per-build OCI index id, which changes on every rebuild of an unchanged image); otherwise NOT DEPLOYED and the rollback.
@@ -253,7 +256,13 @@ powershell -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <volume sha>
 # Re-copy one volume from D: (replaces that volume's content; stack stopped by the script)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha> -Only tracker-state -ForceRecopy
 # The two scheduled copies (once per machine; -Remove unregisters): hourly in-session safety copy, after-close copy to D:
+# (once a day at 16:10, newest 2 days; owner 24 Oct). Run it again after a change of data-volumes.json times_ist: it
+# replaces the task's triggers (24 Oct: drops the old 20:30 run)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
+# The external-disk copy: the newest verified backup (nightly snapshot with DRILL_OK, or after-close copy) to another
+# drive, SHA-256 checked there, newest 2 kept (-Keep). Stops nothing. Exit 2 = drive not attached. Double-click
+# Backup-MarketMind-Data.cmd does the same. -Verify <folder> re-checks a copy
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Target E:\MarketMind-Backups
 # Run one by hand (-Force: outside its window). Results: local-data\volume-backup\copies.jsonl (+ watchdog incidents on failure)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode safety -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode after-close

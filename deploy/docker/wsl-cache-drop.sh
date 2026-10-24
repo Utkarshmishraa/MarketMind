@@ -1,6 +1,6 @@
 #!/bin/sh
 # The one WSL memory reclaim step (T-1279, T-1511, T-1671). Called by scripts/wsl-run.sh after every run (--always)
-# and by the scheduled task 'MarketMind WSL cache drop' (thresholds below). Clean caches only: no data is lost, later
+# and every 30 minutes by the host watchdog's memory step (deploy/docker/watchdog.py, thresholds below). Clean caches only: no data is lost, later
 # reads come from disk.
 # T-1671 (24 Oct, owner: "memory is still 82%"): WSL hands free memory back to Windows only in blocks of
 # 2^page_reporting_order pages (128 KB here). Dropping the page cache alone left 5.7 GB free in smaller pieces, held

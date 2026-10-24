@@ -181,7 +181,7 @@ archive-before-prune); the p50/p95 are computed in memory over at most 7 days an
 - `mia/market_observability/page_timing.py`; in `mia/orchestrator/operations.py` the page_timing drop in `accept`,
   `slow()`, `SLOW_*` and the `/slow` route; in `mia/orchestrator/ops_board.py` `slow_causes`, `_read_slow`, the `slow`
   argument and the `slow` key
-- the `capture` section of `mia/config/ui/perf-budget.json` (then `python scripts/ui_tokens.py --freeze`), the T-1661
+- the `capture` section of `mia/config/ui/perf-budget.json` (then `python scripts/ui_tokens.py`), the T-1661
   sentence in `mia/config/storage_stores.json` operations-log `holds` (then `python scripts/architecture_diagrams.py`),
   and, once part B is retired too, `PERF_CAPTURE_ENABLED` in compose, `Run-Docker.ps1` and `run-docker.sh`
 - tests: `mia/market_observability/tests/test_t1661_page_timing.py`, `mia/orchestrator/tests/test_t1661_slow_api.py`,

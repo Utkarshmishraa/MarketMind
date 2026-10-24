@@ -5,8 +5,8 @@
   for the current user (no elevation), like the nightly snapshot:
     'MarketMind safety copy'       every 60 min from 09:00; the script copies only inside 09:00-16:00 IST on trading days
                                    (it exits at once otherwise), into the Docker volume marketmind-prod-safety (newest 3).
-    'MarketMind after-close copy'  daily at 16:10 and 20:30 (data-volumes.json after_close.times_ist); a consistent,
-                                   verified copy of every volume to local-data\volume-backup\<date>\ (newest 5 days).
+    'MarketMind after-close copy'  daily at 16:10 (data-volumes.json after_close.times_ist; owner 24 Oct: one copy); a
+                                   consistent, verified copy of every volume to local-data\volume-backup\<date>\ (newest 2 days).
   Results: local-data\volume-backup\copies.jsonl; failures also in local-data\docker\watchdog\incidents.jsonl.
   -Remove unregisters both. -WhatIf shows the tasks only.
 #>

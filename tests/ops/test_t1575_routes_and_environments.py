@@ -93,8 +93,7 @@ def test_every_reader_uses_the_one_list():
         "scripts/go_no_go.py": "environments.json", "scripts/post-deploy-smoke.sh": "environments.json",
         "scripts/post-deploy-smoke.cjs": "environments.json", "mia/web/playwright.verification.config.ts": "environments.json",
         "deploy/docker/Daily-Cleanup.ps1": "Get-MmEnvironment prod", "deploy/docker/Volume-Copy.ps1": "Get-MmEnvironment prod",
-        "deploy/docker/Migrate-ToVolumes.ps1": "Get-MmEnvironment prod", "deploy/docker/Session-Latency.ps1": "Get-MmEnvironment prod",
-        "scripts/Backup-MarketMindData.ps1": "Get-MmEnvironment prod",
+        "deploy/docker/Migrate-ToVolumes.ps1": "Get-MmEnvironment prod",
     }
     for rel, needle in readers.items():
         assert needle in (ROOT / rel).read_text(encoding="utf-8-sig"), rel

@@ -420,6 +420,9 @@ can approve a thin, reasoned exception per page in the ticket (owner 22 Oct "gat
 
 ## 8. Freeze plan (after the owner approves the mockup)
 
+> Retired 24 Oct 2026 (owner: "everything old should be removed"): the lock (`FROZEN.sha256`, its guard test and the
+> commit-msg hook) was deleted; points 1-2 below and row F1 are history. Visual baselines and behaviour tests stay.
+
 1. **Lock** `mia/config/ui/tokens.json`, `layout.json`, `perf-budget.json`, the component contract (section 5) and the
    generated CSS. `mia/config/ui/FROZEN.sha256` holds their hashes.
 2. **Guard** `tests/ops/test_ui_freeze.py` (runs on every develop push and in the release gate): recomputes the hashes and
@@ -429,7 +432,7 @@ can approve a thin, reasoned exception per page in the ticket (owner 22 Oct "gat
 3. **Visual baselines** (fixture data only, fixed clock, never live P&L): the 8 pages + Trades > Holdings + System > AI at
    1366x768 and 1920x1080, Desk and Trades at 390x844, plus: drawer open, Alert box states (new stop, busy, empty, stale,
    unreadable), Market & status panel states (live, closed, stale, Kite logged out), KPI states (ok, stale, unavailable). Stored with the Playwright specs; a baseline update needs a stated
-   reason and the owner's "UI-CHANGE approved" note, never to hide a diff.
+   reason and the lead's review, never to hide a diff.
 4. **Behaviour tests stay layout-free** (owner 22 Oct): they read `layout.json` (count of KPIs, rows, max cards) and check
    the trader's needs (KPI values present with ages, open trades visible without scroll at 1366, drawer opens and closes).
 

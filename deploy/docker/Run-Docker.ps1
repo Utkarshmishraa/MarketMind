@@ -329,7 +329,7 @@ try {
     if ($Action -eq 'snapshot') {
         # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
         # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are
-        # kept under local-data\snapshots (copy-only; Backup-MarketMindData.ps1 copies them to an external disk).
+        # kept under local-data\snapshots (copy-only; Copy-BackupToDrive.ps1 copies the newest verified one to an external disk).
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $snapRoot = Join-Path $repoRoot 'local-data\snapshots'
         New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null

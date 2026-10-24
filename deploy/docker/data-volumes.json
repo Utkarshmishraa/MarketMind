@@ -37,5 +37,5 @@
     {"host_dir": "restart-requests", "why": "T-1519: decisions writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
-  "after_close": {"folder": "local-data\\volume-backup", "keep_days": 5, "times_ist": ["16:10", "20:30"]}
+  "after_close": {"folder": "local-data\\volume-backup", "keep_days": 2, "times_ist": ["16:10"]}
 }
