@@ -5,7 +5,7 @@
 // Every payload below is SIMULATED.
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
-import {deskSections} from '../components/chart/desk-list.js';
+import {HISTORY_LANE, deskSections} from '../components/chart/desk-list.js';
 import {DATASETS} from '../hooks/query-core';
 import {railModel} from '../components/chart/model.js';
 
@@ -65,5 +65,25 @@ describe('T-1510 the Charts list is the Desk list', () => {
       {event_id: 'b', status: 'PENDING_APPROVAL', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'c', status: 'APPROVED', category: 'IDEA', decided_at: '2026-10-07T10:00:00+05:30', payload: {event_type: 'ACTIVATED'}}];
     expect(M.decidedEntriesToday(items, NOW).map(i => i.event_id)).toEqual(['a']);
+  });
+});
+
+// T-1698: the Charts page reads the /inbox history only when the Finished lane is opened (the list's 112 KB on load)
+describe('T-1698 the history waits for the Finished lane', () => {
+  const decided = {event_id: 'E-D1', status: 'LAPSED', category: 'IDEA', title: 'TCS', event_at: at('10:50'), decided_at: at('11:00'),
+    payload: {idea_id: 'I-DONE', event_type: 'ACTIVATED', symbol: 'TCS', contract: {tradingsymbol: 'TCS26OCT4000CE', exchange: 'NFO'}}};
+  it('the history feeds only the Finished lane, which starts folded', () => {
+    expect(HISTORY_LANE).toBe('done');
+    expect(M.FOLDED_BY_DEFAULT).toContain(HISTORY_LANE);   // the deferral relies on it being folded
+    const without = deskSections({...DESK_FIXTURE, history: undefined}, {now: NOW});
+    const withIt = deskSections({...DESK_FIXTURE, history: {items: [decided]}}, {now: NOW});
+    // every other lane is the same without the history read
+    const lanes = secs => secs.filter(s => s.lane !== HISTORY_LANE).map(s => [s.lane, s.items.map(i => i.deskKey)]);
+    expect(lanes(without)).toEqual(lanes(withIt));
+    expect(without.find(s => s.lane === HISTORY_LANE)).toMatchObject({pending: true, open: false, items: []});
+    const done = withIt.find(s => s.lane === HISTORY_LANE);
+    expect(done.pending).toBe(false);
+    expect(done.items.map(i => i.deskKey)).toEqual(['end:I-DONE']);
+    expect(withIt.filter(s => s.pending)).toEqual([]);
   });
 });

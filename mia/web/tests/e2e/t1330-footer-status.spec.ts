@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BOARD_AI_ON, BOARD_AT} from './support/ops-board-fixture';
+import {SHELL_HEALTH_PATH, shellHealth} from '../../lib/shell-health';
 
 test('T-1399 the Market panel details and System share degraded health even when all readiness checks pass', async ({page}) => {
   await page.clock.setFixedTime(new Date(BOARD_AT));
@@ -7,6 +8,8 @@ test('T-1399 the Market panel details and System share degraded health even when
     incidents_today: {...BOARD_AI_ON.header.incidents_today, count: 4}}};
   let reads = 0;
   await page.route('**/api/operations/board', route => {reads++; return route.fulfill({json: board});});
+  // T-1697: the pill reads the web server's lean view of the same board (app/api/shell/health)
+  await page.route(`**${SHELL_HEALTH_PATH}`, route => route.fulfill({json: shellHealth(board)}));
   await page.route('**/session/today', route => route.fulfill({json: {
     checks: Array.from({length: 5}, (_, i) => ({name: `SIMULATED check ${i}`, status: 'PASS'})),
   }}));
@@ -29,7 +32,7 @@ test('T-1399 the Market panel details and System share degraded health even when
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('board-overall')).toContainText('Slow: ');
   await page.keyboard.press('Escape');
   await expect(pill).not.toContainText('all pass');
-  expect(reads, 'shell and System reuse one React Query cache read').toBe(1);
+  expect(reads, 'System reads the full board once; the shell never reads it (T-1697: its lean view)').toBe(1);
   await pill.click();
   await expect(page).toHaveURL(/\/system$/);
 });
