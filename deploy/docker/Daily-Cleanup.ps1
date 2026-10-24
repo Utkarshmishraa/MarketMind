@@ -16,7 +16,6 @@
   Skips while a release gate runs (it builds images and uses the build cache).
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
-    - T-1661: local-data\perf-probe probe files beyond the newest PERF_PROBE_KEEP (deploy\ops.conf, 48)
     - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
     - T-1571: agent worktrees in .claude\worktrees merged into develop, clean and idle > 2 h (Windows git; AgentWorktrees.ps1)
   Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a trading day 08:45-15:45 IST
@@ -125,17 +124,6 @@ foreach ($sub in 'gate-logs', 'deploy-smoke') {
         Get-ChildItem -LiteralPath $dir -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip 5 |
             Where-Object { $_.LastWriteTime -lt $cut } | ForEach-Object { Drop $_.FullName }
     }
-}
-
-# 3b. T-1661 dev perf probe (the probe trims it after every run; this is the backstop): newest PERF_PROBE_KEEP
-#     (deploy\ops.conf, default 48 = one day) <UTC stamp>.json files stay, plus latest.json and probe.log
-$perfDir = Join-Path $repo 'local-data\perf-probe'
-if (Test-Path -LiteralPath $perfDir) {
-    $perfKeep = 48
-    $keepLine = Select-String -LiteralPath (Join-Path $repo 'deploy\ops.conf') -Pattern '^PERF_PROBE_KEEP=(\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($keepLine) { $perfKeep = [int]$keepLine.Matches[0].Groups[1].Value }
-    Get-ChildItem -LiteralPath $perfDir -File | Where-Object { $_.Name -match '^\d{8}T\d{6}Z\.json$' } | Sort-Object Name -Descending |
-        Select-Object -Skip $perfKeep | ForEach-Object { Drop $_.FullName }
 }
 
 # 4. WSL leftovers from gate and test runs (never the live stack: it runs in Docker Desktop's own distro)

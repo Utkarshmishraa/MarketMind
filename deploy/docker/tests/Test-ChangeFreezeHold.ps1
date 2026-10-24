@@ -64,7 +64,7 @@ try {
     } finally { Remove-Item Env:\MM_NOW -ErrorAction SilentlyContinue }
 
     # every gate and deploy entry asks the one hold; none carries the window as a literal any more
-    $entries = @('scripts\mm.ps1', 'deploy\docker\Run-Docker.ps1', 'deploy\docker\Migrate-ToVolumes.ps1', 'deploy\docker\Volume-Copy.ps1', 'scripts\Backup-MarketMindData.ps1')
+    $entries = @('scripts\mm.ps1', 'deploy\docker\Run-Docker.ps1', 'deploy\docker\Migrate-ToVolumes.ps1', 'deploy\docker\Volume-Copy.ps1')
     foreach ($e in $entries) {
         $text = Get-Content -LiteralPath (Join-Path $root $e) -Raw
         Check ($text -match 'Get-ChangeFreezeHold') "$e must call Get-ChangeFreezeHold"

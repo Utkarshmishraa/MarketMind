@@ -95,12 +95,12 @@ and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `sc
 `local-data/docker/` are the frozen pre-migration copy (the rollback), not live data: never edit them.
 
 Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
-volume `marketmind-prod-safety` (newest 3); after the close (16:10, 20:30) a verified copy of every volume to
-`local-data/volume-backup/<date>/<volume>/` (newest 5 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
+volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) a verified copy of every volume to
+`local-data/volume-backup/<date>/<volume>/` (newest 2 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
 the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
 `insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `mia/config/storage_stores.json`).
-`Backup-MarketMindData.ps1` (robocopy of `local-data` to the external disk) therefore carries the
-snapshots and after-close copies, not the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
+`deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
+drill, or after-close copy) to the external disk, never the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
 operator-group scripts) are retired (T-1204).
@@ -291,8 +291,7 @@ watchdog (`deploy/docker/perf_capture.py`, called once per run; no other schedul
   settled time (no `/api` or `/mia-backend` read in flight for 1 s, 20 s cap) and every data read's time and size, plus
   the key API reads of `mia/config/ui/perf-budget.json` `apiReads`, timed directly through the front door. Output:
   `local-data\perf-probe\<UTC stamp>.json` + `latest.json` (+ `probe.log`); the probe keeps the newest
-  `PERF_PROBE_KEEP` (48 = one day) itself, `deploy\docker\Daily-Cleanup.ps1` is the backstop and
-  `scripts/cleanup-check.sh` flags more.
+  `PERF_PROBE_KEEP` (48 = one day) itself (the one trim; `tests/e2e/perf-probe.test.cjs` guards it).
 - Budgets: `perf-budget.json` (page `settledMs`, else 3000 ms; read `reads[name]` / `reads.default` /
   `defaults.readMs`, else 500 ms; API `budgetMs`, else `apiP95Ms[service]`).
 - A page, read or API over budget in 2 probes in a row, or a row of `GET /mia-backend/orchestrator/api/operations/slow`
@@ -309,7 +308,7 @@ watchdog (`deploy/docker/perf_capture.py`, called once per run; no other schedul
 left around"): set `PERF_CAPTURE_ENABLED=0` first if it has to stop at once, then in one commit delete
 `deploy/docker/perf_capture.py`, `scripts/perf-probe.sh`, `tests/ops/test_t1661_perf_capture.py`, the `_perf()` loader
 and its one call in `deploy/docker/watchdog.py` (and its `perf probe:` print line), the three `PERF_*` keys and their
-comment in `deploy/ops.conf`, section 3b of `deploy/docker/Daily-Cleanup.ps1`, section 7 of `scripts/cleanup-check.sh`,
+comment in `deploy/ops.conf`,
 the `--probe` / `--keep` branch of `scripts/post-deploy-smoke.cjs` (`reportProbe`, `writeProbeFiles`, `probeOver`,
 `fileStamp`, `PROBE*`) with its tests in `tests/e2e/perf-probe.test.cjs`, this paragraph and the COMMANDS.md line; then
 remove `local-data\perf-probe` and `local-data\docker\watchdog\perf-capture.json`. Keep the smoke's settled time, the
@@ -539,11 +538,16 @@ the settings registry):
   5 minutes while low; new heavy runs wait until free memory is above `MEMORY_GUARD_RESUME_PCT` (30 %). A hold the
   watchdog stops refreshing expires after `HOLD_MAX_MIN` (15). System > Health, Overall drawer, shows one plain line
   under the Watchdog line. It never touches a container.
+- **WSL cache drop** (T-1279, not part of the guard and not switched by `DEV_MEMORY_GUARD`): every 30 minutes, while the
+  Ubuntu distro is up, the watchdog's memory step runs `deploy/docker/wsl-cache-drop.sh` through `scripts/wsl-run.sh`;
+  the script drops only when the cache holds over a quarter of the VM or an eighth is free but stranded. It replaced the
+  'MarketMind WSL cache drop' scheduled task (24 Oct). Keep it when the guard is retired.
 
 **Retirement (one step per part, nothing left around):** delete `scripts/heavy-run.sh` and its `source` /
 `heavy_run_acquire` / `heavy_pw_workers` lines in `client-e2e.sh`, `collaboration-targeted-playwright.sh`,
 `precheck.sh`, `run-gate.sh` and `release-gate.sh`; delete the reaper block in `scripts/agent-scratch-cleanup.sh`; delete
-the T-1665 section and `memory` lines in `deploy/docker/watchdog.py`, the `memory` field in
+the T-1665 section and `memory` lines in `deploy/docker/watchdog.py` (keep the T-1279 cache drop and the `memory`
+state it writes), the `memory` field in
 `mia/orchestrator/system_status.py` / `ops_board.py`, `mia/web/components/ai/model.ts` and the `board-memory` line in
 `mia/web/components/system/SystemHealth.jsx`; delete the "Dev memory guard" keys in `deploy/ops.conf` and their
 settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `mia/web/tests/e2e/t1665-system-memory-line.spec.ts`,

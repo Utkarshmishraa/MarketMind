@@ -281,7 +281,7 @@ def test_memory_step_holds_through_wsl_run_then_releases_and_reaps():
 
     def runner(script, *args, keep_cache):
         calls.append((script, args, keep_cache))
-        if script == "agent-scratch-cleanup.sh":
+        if script == "scripts/agent-scratch-cleanup.sh":
             return _Res("stopped 2026-10-24T04:00:00Z pid 10, its folder was deleted: next-server\n"
                         "orphan reaper: stopped 1 leftover test process(es)\n")
         return _Res()
@@ -290,8 +290,10 @@ def test_memory_step_holds_through_wsl_run_then_releases_and_reaps():
     state, new = {}, {}
     out = WD.memory_step(conf, state, new, 1_000_000.0, dry_run=False, free_fn=lambda: 17.4, runner=runner,
                          running_fn=lambda: True)
-    assert calls[0][0] == "heavy-run.sh" and calls[0][1][0] == "hold" and calls[0][2] is False   # cache dropped
-    assert calls[1] == ("agent-scratch-cleanup.sh", ("--processes",), True)
+    assert calls[0][0] == "scripts/heavy-run.sh" and calls[0][1][0] == "hold" and calls[0][2] is False   # cache dropped
+    assert calls[1] == ("scripts/agent-scratch-cleanup.sh", ("--processes",), True)
+    assert calls[2] == ("deploy/docker/wsl-cache-drop.sh", (), True)          # the 30-minute cache drop, no --always
+    assert new["memory"]["cache_drop_at"] == 1_000_000.0 and out["cache_drop"] == "done"
     assert out["hold"] and out["stopped"] and new["memory"]["reaped"] == 1
     assert out["line"].startswith("Memory low: 17% free. New test runs wait until it is above 30%")
     assert "Leftover test processes stopped at" in out["line"]
@@ -302,7 +304,7 @@ def test_memory_step_holds_through_wsl_run_then_releases_and_reaps():
     later = {}
     out = WD.memory_step(conf, new, later, 1_000_120.0, dry_run=False, free_fn=lambda: 31, runner=runner,
                          running_fn=lambda: True)
-    assert calls == [("heavy-run.sh", ("release",), True)] and not out["hold"]
+    assert calls == [("scripts/heavy-run.sh", ("release",), True)] and not out["hold"]
     assert out["line"].startswith("Memory: 31% free. Test runs are not held")
 
 
@@ -313,6 +315,31 @@ def test_a_failed_hold_is_retried_and_no_runner_changes_nothing():
     assert out["result"].startswith("failed") and not new["memory"].get("hold")
     out = WD.memory_step({}, {}, {}, 0.0, dry_run=False, free_fn=lambda: 10, runner=None)
     assert out["action"] == "hold" and "result" not in out
+
+
+def test_the_cache_drop_runs_every_30_minutes_with_the_guard_off_and_never_wakes_wsl():
+    """T-1279: the 30-minute WSL cache drop (once the 'MarketMind WSL cache drop' scheduled task) is the watchdog's."""
+    calls = []
+
+    def runner(script, *args, keep_cache):
+        calls.append((script, args, keep_cache))
+        return _Res()
+
+    off = {"DEV_MEMORY_GUARD": "0"}
+    new = {}
+    out = WD.memory_step(off, {}, new, 5_000.0, dry_run=False, free_fn=lambda: 50, runner=runner, running_fn=lambda: True)
+    assert calls == [("deploy/docker/wsl-cache-drop.sh", (), True)] and out["cache_drop"] == "done"
+    calls.clear()
+    WD.memory_step(off, new, {}, 5_000.0 + 1_799, dry_run=False, free_fn=lambda: 50, runner=runner,
+                   running_fn=lambda: True)
+    assert calls == []                                                       # not due yet
+    later = {}
+    WD.memory_step(off, new, later, 5_000.0 + 1_800, dry_run=False, free_fn=lambda: 50, runner=runner,
+                   running_fn=lambda: False)
+    assert calls == [] and later["memory"]["cache_drop_at"] == 6_800.0       # distro down: skipped, not started
+    WD.memory_step(off, {}, {}, 0.0, dry_run=True, free_fn=lambda: 50, runner=runner, running_fn=lambda: True)
+    assert calls == []                                                       # a dry run runs nothing
+    assert not (ROOT / "deploy" / "docker" / "Install-StartupCacheDrop.ps1").exists()
 
 
 def test_the_line_reaches_system_health():

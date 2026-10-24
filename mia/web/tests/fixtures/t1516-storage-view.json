@@ -35,7 +35,7 @@
    "limit_hours": 30,
    "name": "After-close copy",
    "state": "ok",
-   "what": "every volume copied and verified to the backup drive after the close (16:10 and 20:30 IST)",
+   "what": "every volume copied and verified to the backup drive after the close (16:10 IST)",
    "why": "last good copy 23 Oct 20:30",
    "word": "Done"
   },

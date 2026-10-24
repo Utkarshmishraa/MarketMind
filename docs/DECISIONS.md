@@ -148,13 +148,13 @@ routing; in `enforce` a mismatch still holds). Approvable with a written reason 
 cache, candles, signal engine, the gate's routing) no longer reset it; the threshold rules moved to
 replay_lab/backtest/gate_rules.py. Operations shows the share of the day's checks that were built for another version.
 
-## 22 Oct 2026: one UI layout for the whole app, approved and frozen (owner)
+## 22 Oct 2026: one UI layout for the whole app, approved (owner)
 Owner, ~20:50: "Approve the Recommended layout as in the mockup; freeze it and start building, preview on
 localhost:3000 first. Keep the designer's KPI picks; no SENSEX for now." Spec docs/designs/T-1394-layout-system.md and
 mockup docs/designs/T-1394-mockup/index.html: one-line header (pages + tabs), no footer, a right rail on every page with
 the always-visible Market & status panel (indices + VIX with ages, session, Kite, data age, SHADOW, open risk only -
 never P&L) above the one Alert box; every page = KPI strip of page-specific facts + equal-height card grid + drawer;
 repeated displays removed; AI screens (System > AI, News + Knowledge) inside the same layout. The token / layout /
-performance-budget config is FROZEN: changing it needs "UI-CHANGE approved by owner (T-xxxx)" (guard T-1395). Every page
-is previewed on localhost:3000 with real data before :3300. Supersedes the earlier Desk list-vs-board and alert-box
+performance-budget config is the one source in `mia/config/ui/` (the T-1395 freeze lock was removed 24 Oct, owner:
+"everything old should be removed"). Every page is previewed on local :3000 with real data before live :4000. Supersedes the earlier Desk list-vs-board and alert-box
 layout details where they differ. Builds: T-1395..T-1404.

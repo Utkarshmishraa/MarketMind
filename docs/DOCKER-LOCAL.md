@@ -58,15 +58,16 @@ image tags by hand when disk space needs it. Remote access stays Tailscale Serve
 
 ## Backup to an external disk (T-769)
 
-All MarketMind data lives in `D:\MarketMind\local-data`. Attach the external disk, then double-click
-`Backup-MarketMind-Data.cmd` (or run `Backup-MarketMind-Data.cmd E:\`). Each run creates
-`E:\MarketMind-Backups\<PC>-<date-time>\` with the data, a `MANIFEST.json` (SHA-256 of every file) and a `COMPLETE`
-marker once every copied file has been verified. Running containers are stopped for the copy and started again; this is
-refused on weekdays from 08:15 to 15:45 IST. Old backups are never deleted: remove them yourself when the disk fills.
-The Kite key, secret and session files are not copied unless `-IncludeSecrets` is given, so enter them again in
-Settings after a restore. To re-check a backup later:
-`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Backup-MarketMindData.ps1 -Verify E:\MarketMind-Backups\<folder>`.
+The machine already makes verified copies: the 04:30 nightly snapshot (`local-data\snapshots`, checked by a restore
+drill) and the 16:10 after-close copy of the data volumes (`local-data\volume-backup`). Attach the external disk, then
+double-click `Backup-MarketMind-Data.cmd` (or run `Backup-MarketMind-Data.cmd F:\MarketMind-Backups`; default
+`E:\MarketMind-Backups`). It runs `deploy\docker\Copy-BackupToDrive.ps1`, which copies the newest of those to
+`<target>\<PC>-<kind>-<name>\`, checks every file's SHA-256 against its manifest there and keeps the newest 2 copies
+it wrote (`-Keep`). Nothing is stopped, so it may run any time. The Kite key, secret and session are never in a
+snapshot: enter them again in Settings after a restore. To re-check a copy later:
+`powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Verify E:\MarketMind-Backups\<folder>`.
 
-To restore, stop the stack (`Run-Docker.ps1 -Action down`), copy the backup's `local-data` folder back to
-`D:\MarketMind\local-data`, start the stack and enter the Kite key and secret in Settings.
+To restore, use the external copy exactly like the copy on D:: `docs/COMMANDS.md`, Data volumes, "Restore one volume
+from a copy" (point the `-v` path at the copy's `<key>\data` or `data\<folder>`), then enter the Kite key and secret in
+Settings.
 

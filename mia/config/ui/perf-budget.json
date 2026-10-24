@@ -1,5 +1,5 @@
 {
-  "_about": "T-1394 section 7.2 / T-1396: performance budgets per page; the gate fails above them (owner may approve a thin, reasoned per-page exception in the ticket). Page budget = defaults overridden by pages[name]; null = not budgeted for that page. FROZEN (T-1395): a change needs 'UI-CHANGE approved by owner (T-xxxx)'.",
+  "_about": "T-1394 section 7.2 / T-1396: performance budgets per page; the gate fails above them (owner may approve a thin, reasoned per-page exception in the ticket). Page budget = defaults overridden by pages[name]; null = not budgeted for that page.",
   "defaults": {
     "kpiReadyMs": 800,
     "kpiReadyMsDevPc": 1500,
@@ -46,8 +46,12 @@
     {"service": "market-data", "route": "/api/market/option-chain/{symbol}", "path": "/api/market-insight/market/option-chain/NIFTY"},
     {"service": "market-data", "route": "/api/signals/atm-signals", "path": "/api/market-insight/signals/atm-signals"},
     {"service": "market-data", "route": "/api/market/indices", "path": "/api/market-insight/market/indices"},
+    {"service": "market-data", "route": "/api/oi/analytics/{symbol}", "path": "/api/market-insight/oi/analytics/NIFTY"},
     {"service": "decisions", "route": "/api/orchestrator/risk-day", "path": "/mia-backend/orchestrator/api/orchestrator/risk-day"},
     {"service": "decisions", "route": "/api/orchestrator/inbox", "path": "/mia-backend/orchestrator/api/orchestrator/inbox?mode=live"},
+    {"service": "decisions", "route": "/api/orchestrator/monitor", "path": "/mia-backend/orchestrator/api/orchestrator/monitor", "budgetMs": 1000},
+    {"service": "decisions", "route": "/api/orchestrator/market-context", "path": "/mia-backend/orchestrator/api/orchestrator/market-context", "budgetMs": 1500},
+    {"service": "decisions", "route": "/api/orchestrator/session/mode", "path": "/mia-backend/orchestrator/api/orchestrator/session/mode"},
     {"service": "server", "route": "/news", "path": "/api/news?limit=20"}
   ],
   "capture": {

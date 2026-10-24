@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -232,31 +231,3 @@ def test_open_ticket_matches_the_key_exactly_not_a_longer_key(tmp_path, repo):
     assert code == 0, out
     assert pc.open_ticket(repo, "[perf] read atm-signals") is None
     assert pc.open_ticket(repo, "[perf] read atm-signals-extra") == "T-002"
-
-
-# ------------------------------------------------------------------------------------------------- cleanup check
-
-def test_cleanup_check_flags_perf_probe_beyond_its_limit(tmp_path):
-    """Section 7 of scripts/cleanup-check.sh, run on its own (the rest of the script needs the git checkout)."""
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("bash is needed")
-    src = (ROOT / "scripts" / "cleanup-check.sh").read_text(encoding="utf-8")
-    section = src[src.index("# 7. T-1661"):src.index('if [ "$bad" = 0 ]')]
-    (tmp_path / "deploy").mkdir()
-    (tmp_path / "deploy" / "ops.conf").write_text("PERF_PROBE_KEEP=3\n", encoding="utf-8")
-    d = tmp_path / "perf-probe"
-    d.mkdir()
-    script = tmp_path / "s.sh"
-    script.write_text("bad=0\nsay() { echo \"CLEANUP: $*\"; bad=1; }\n" + section + "exit $bad\n", encoding="utf-8", newline="\n")
-
-    def check():
-        return subprocess.run([bash, str(script)], cwd=tmp_path, capture_output=True, text=True,
-                              env={"PATH": "/usr/bin:/bin", "REPO": str(tmp_path), "CLEANUP_PERF_DIR": str(d)})
-
-    for n in ["20261026T000000Z.json", "20261026T003000Z.json", "20261026T010000Z.json", "latest.json"]:
-        (d / n).write_text("{}", encoding="utf-8")
-    assert check().returncode == 0
-    (d / "20261026T013000Z.json").write_text("{}", encoding="utf-8")
-    r = check()
-    assert r.returncode == 1 and "perf-probe holds 4 probe files, limit 3" in r.stdout
