@@ -60,7 +60,7 @@ test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp
   s.monitor.waiting = [{key: 'wait1', idea_id: 'i-wait', tradingsymbol: 'NIFTY26O1325300CE', approved_at: iso(20), lapse_at: iso(-30)}];
   const d = M.buildDesk(s, {now: NOW});
   assert.match(d.byKey.get('pos:25500').sub, /triggered 13:00 IST · 1 lot · opened 13:00/);
-  assert.match(d.byKey.get('wait:wait1').sub, /triggered 13:00 IST · approved 13:40/);
+  assert.match(d.byKey.get('wait:wait1').sub, /triggered 13:00 IST · monitoring since 13:40/);
   const watch = lane(d, 'entrywait').rows;   // T-1348: paper watch ideas wait for their entry in the Ideas list
   assert.match(watch.find(r => r.ideaId === 'i-approach').sub, /APPROACHING · approaching since 13:48 IST/);
   assert.match(watch.find(r => r.ideaId === 'i-watch').sub, /WATCHLIST · watching since 13:35 IST/);
