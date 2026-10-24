@@ -45,7 +45,7 @@ test('T-1473 the shared map: a code reads in words and keeps the raw code for th
   // live 24 Oct: the regime code and the service names the System cards fell back to
   expect(['TREND_DOWN', 'SIGNAL_ENGINE', 'BATCH_SCHEDULER'].map(P.plainText)).toEqual(['trend down', 'live signal recorder', 'nightly job scheduler']);
   // T-1728: raw status words in words, and the one screen list catches ids, paths and status words
-  expect(P.plainText('UNKNOWN: no stop set')).toBe('Not known: no stop set');
+  expect(P.plainText('UNKNOWN: no stop set')).toBe('not known: no stop set');
   expect(P.plainText('Session schedule UNVERIFIED · checks run')).toBe('Session schedule not verified · checks run');
   expect(P.statusWord('UNAVAILABLE')).toBe('not available');
   expect(P.screenTokens('T-400 · GET /api/orchestrator/risk-day · D-006 · UNVERIFIED · time_facts'))

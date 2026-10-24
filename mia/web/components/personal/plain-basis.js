@@ -2,7 +2,7 @@
 // the raw label stays available only as a hover tooltip (title). T-1473: the words come from the one shared map
 // (lib/ui-core/plain-words.js, also used by the Desk); this file only adds the "a label that starts with a basis code
 // becomes that code's sentence" rule of the Tracker's basis strings.
-import {CODES, ID_SOURCE as ID, plainText as wordsOf} from '@/lib/ui-core/plain-words.js';
+import {CODES, ID_SOURCE as ID, STATUS_WORDS, plainText as wordsOf} from '@/lib/ui-core/plain-words.js';
 
 const BASIS_CODES = ['SINCE_ENTRY_FILLS_FIFO_V1', 'TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1', 'TODAY_OPENED_TODAY_FILLS_FIFO_V1',
   'FILLS_FIFO_V1', 'MIA_ESTIMATE_COSTS_YAML'];
@@ -25,6 +25,7 @@ export function plainBasis(raw) {
   const formula = FORMULAS.find(([f]) => s.startsWith(f));
   let text = code ? sentence(CODES[code]) : formula ? formula[1] : s;
   text = withoutIds(wordsOf(text.replace(/risk_inputs\.entry_charges\s*\/\s*partial_exit_charges/g, 'entry and part-exit charges')));
+  if (STATUS_WORDS[(/^[A-Z]+\b/.exec(s) || [''])[0]]) text = sentence(text);   // a Tracker line that starts with a status word
   return {text, title: text === s ? undefined : s};
 }
 

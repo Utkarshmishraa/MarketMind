@@ -127,7 +127,7 @@ export const CODES = {
   SIGNAL_ENGINE: 'live signal recorder', BATCH_SCHEDULER: 'nightly job scheduler', INSIGHT_DATA: 'market data service',
 };
 // T-1728 (T-1506): the raw single-word statuses in capitals a server or a model sends; plainText says them in words
-// (sentence case at the start of a text). STALE is not here: it is the T-1445 age chip.
+// (lower case: a text is often one fragment of a sentence). STALE is not here: it is the T-1445 age chip.
 export const STATUS_WORDS = {UNAVAILABLE: 'not available', UNKNOWN: 'not known', UNVERIFIED: 'not verified',
   UNPROVEN: 'not proven', MODELLED: 'modelled'};
 const STATUS_RX = new RegExp(String.raw`\b(?:${Object.keys(STATUS_WORDS).join('|')})\b`, 'g');
@@ -215,7 +215,7 @@ export function plainText(raw) {
   s = s.replace(WORD_RX, m => CODES[m]);
   s = s.replace(/\bnot measured( yet)?\b/g, 'not yet tested on past data');
   s = s.replace(/\bunversioned\b/g, 'build not tagged');
-  s = s.replace(STATUS_RX, (w, at) => (at === 0 ? STATUS_WORDS[w].charAt(0).toUpperCase() + STATUS_WORDS[w].slice(1) : STATUS_WORDS[w]));
+  s = s.replace(STATUS_RX, w => STATUS_WORDS[w]);
   return s;
 }
 /** {text, title}: the words to show, and the raw text for the tooltip when the words differ. */

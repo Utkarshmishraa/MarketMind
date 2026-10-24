@@ -376,8 +376,8 @@ describe('context band and questions', () => {
     const q5 = t.slice(t.indexOf('How is the index moving?'), t.indexOf('Rules · Reference'));
     expect(q5).not.toMatch(/NIFTY 25,010\.5|India VIX|NIFTY BANK/);
     for (const part of ['How is the index moving?', 'Day range 100 pts 24,940.0 – 25,040.0', 'Gap at the open',
-      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'not available / not available / 24,950.25', 'NIFTY FUT and basis UNAVAILABLE',
-      'Index VWAP UNAVAILABLE (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
+      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'not available / not available / 24,950.25', 'NIFTY FUT and basis not available',
+      'Index VWAP not available (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
       'Largest OI strikes 24900 and 25200']) expect(t).toContain(part);
   });
 
