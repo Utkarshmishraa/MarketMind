@@ -21,6 +21,10 @@ T-1659 (owner, 24 Oct 2026: "Backtest Fetch: failed with exit code 1" at 02:46 w
   an internal service the job depends on, ``depends_on`` in config/batches.yaml) is not the job's fault. The runner
   waits for the service to come back and then tries again without using up the job's attempts; while the job's
   window is still open it is a WARNING, an INCIDENT only once it misses that window.
+
+T-1746 (24 Oct: Fri 23 Oct's night fetch would only have run again on Tue 27 Oct): a LOGIN_NEEDED failure (exit 77,
+dead Kite login) uses no back-off pass and records no ``next_attempt_at`` (no timer); every later batch pass inside the
+job's window (``retry_until``; a night job until the next market-day hold, so a whole weekend) runs it again.
 """
 from __future__ import annotations
 
@@ -34,6 +38,11 @@ from urllib.parse import urlparse
 from batch_scheduler.jobs import IST
 
 PERMANENT, TRANSIENT, DEPENDENCY_DOWN = "PERMANENT", "TRANSIENT", "DEPENDENCY_DOWN"
+# T-1746: the job stopped on a dead Kite login (exit 77). Not the job's fault and not healed by a timer: it runs again
+# at the next batch pass inside its window (weekend night passes included) without using a back-off pass, so it
+# succeeds at the first pass after the owner logs in. market-data skips a token it already knows is rejected, so a
+# pass before the login costs no Kite call; there is no extra login check here.
+LOGIN_NEEDED = "LOGIN_NEEDED"
 
 # (pattern on the job's stderr tail, plain-language class). First match wins.
 PERMANENT_PATTERNS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), why) for p, why in (
@@ -160,6 +169,13 @@ def next_attempt(finished: datetime, passes: int, backoff_minutes: tuple[float, 
 def stop_text(attempts: int, failure_class: str, permanent_why: str | None, retry_at: datetime | None,
               window_end: datetime | None = None) -> str:
     """The status suffix the Operations page shows after the job's own reason."""
+    if failure_class == LOGIN_NEEDED:
+        window = f" (its window lasts until about {ist_hhmm(window_end)})" if window_end else ""
+        if window_end is not None:
+            return (f"attempt {attempts}: the Kite login is not valid; not counted against the job, it runs again at the "
+                    f"next batch pass after you log in{window}")
+        return (f"stopped after {attempts} attempt(s): no valid Kite login before the job's window ended; "
+                "will try again next session")
     if failure_class == DEPENDENCY_DOWN:
         window = f" (its window lasts until about {ist_hhmm(window_end)})" if window_end else ""
         if retry_at is not None:

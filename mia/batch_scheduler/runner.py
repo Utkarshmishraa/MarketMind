@@ -22,6 +22,10 @@ Rules:
   stays down, later passes try every `dependency_retry_minutes` while the job's window is open (a night job: until the
   night hold; others: until the next live session opens). Those tries do not use up the job's attempts or back-off
   passes, and the failure is a WARNING until the window is missed (then an INCIDENT).
+- T-1746: a job that stopped on a dead Kite login (exit 77) is LOGIN_NEEDED: no in-run retry, no back-off pass used,
+  no timer; every later batch pass until its window ends (``retry_until``: a night job until the next market-day hold,
+  so weekend night passes too) runs it again, so it succeeds at the first pass after the owner logs in. It stays an
+  INCIDENT (the owner has to log in).
 - State is written after every job, atomically, under an exclusive lock so the timer and the on-boot
   recovery run cannot overlap.
 """
@@ -86,6 +90,7 @@ class Outcome:
     round_session: str | None = None
     retry_status: str | None = None   # plain words: "stopped after N attempt(s): ...; will try again ..."
     plain_reason: str | None = None   # T-1659: the failure in plain words when it has a known cause (DEPENDENCY_DOWN)
+    retry_until: str | None = None    # T-1746: LOGIN_NEEDED: later passes run the job again until then (no timer)
 
 
 def module_available(module: str) -> tuple[bool, str | None]:
@@ -278,7 +283,12 @@ class Runner:
             return False
         if status not in (FAILED, TIMEOUT):
             return True
-        if record.get("stopped"):
+        until = record.get("retry_until") if record.get("failure_class") == retry_policy.LOGIN_NEEDED else None
+        try:
+            window_over = bool(until) and now >= datetime.fromisoformat(until)
+        except ValueError:
+            window_over = False
+        if record.get("stopped") or window_over:
             started = record.get("round_session")
             return bool(started and latest_due and latest_due.isoformat() > started)
         retry_at = record.get("next_attempt_at")
@@ -359,8 +369,10 @@ class Runner:
         # T-930: continue the current retry round, or start a new one (first run, after a SUCCESS, a stopped round
         # whose next session is now due, a pre-T-930 record, or a deliberate --force-session).
         # T-1659: a DEPENDENCY_DOWN failure keeps its round (attempt count) without having used a pass.
+        # T-1746: so does a LOGIN_NEEDED failure (a dead Kite login).
         carry = (not forced and (int(prev.get("passes") or 0) > 0
-                                 or prev.get("failure_class") == retry_policy.DEPENDENCY_DOWN)
+                                 or prev.get("failure_class") in (retry_policy.DEPENDENCY_DOWN,
+                                                                  retry_policy.LOGIN_NEEDED))
                  and not prev.get("stopped") and prev.get("status") in (FAILED, TIMEOUT, DEFERRED, SKIPPED))
         if carry:
             prior_attempts, passes_before = int(prev.get("attempts") or 0), int(prev.get("passes") or 0)
@@ -459,7 +471,7 @@ class Runner:
             if code == EXIT_KITE_SESSION:
                 # Session study 2026-10-05: an invalid Kite token (logged in on the other machine) is one clear
                 # reason, and a retry cannot fix it, so the job is not retried in this run (no Kite hammering).
-                status, reason = FAILED, KITE_SESSION_MESSAGE
+                status, reason, failure_class = FAILED, KITE_SESSION_MESSAGE, retry_policy.LOGIN_NEEDED
                 local = self.clock().astimezone(IST)
                 if job.previous_session and (local.hour, local.minute) >= KITE_TOKEN_EXPIRY_IST and local.date() > session:
                     # T-978: a night job caught up in the morning: the night's token expired at 06:00 IST.
@@ -486,8 +498,13 @@ class Runner:
         finished = self.clock()
         passes = passes_before + (1 if attempts else 0)
         retry = {"passes": passes, "round_session": round_session}
-        plain_reason, window_end, retry_at = None, None, None
-        if status in (FAILED, TIMEOUT) and failure_class == retry_policy.DEPENDENCY_DOWN:
+        plain_reason, window_end, retry_at, retry_until = None, None, None, None
+        if status in (FAILED, TIMEOUT) and failure_class == retry_policy.LOGIN_NEEDED:
+            # T-1746: a dead Kite login: every later pass inside the job's window runs it again (no timer, no back-off
+            # pass used); it stops (until the next session) only once that window is over.
+            passes, window_end = passes_before, self.window_end(job, finished)
+            retry_until = window_end.isoformat() if window_end else None
+        elif status in (FAILED, TIMEOUT) and failure_class == retry_policy.DEPENDENCY_DOWN:
             # T-1659: not the job's fault: retried every dependency_retry_minutes while its window is open, without
             # using a back-off pass; once the window is missed the round stops (INCIDENT).
             plain_reason, passes = permanent_why, passes_before
@@ -508,7 +525,9 @@ class Runner:
             reason = base
             retry.update(retry_status=retry_policy.stop_text(total, failure_class, permanent_why, retry_at, window_end),
                          failure_class=failure_class, next_attempt_at=retry_at.isoformat() if retry_at else None,
-                         stopped=retry_at is None, passes=passes, plain_reason=plain_reason)
+                         stopped=(window_end is None if failure_class == retry_policy.LOGIN_NEEDED
+                                  else retry_at is None),
+                         passes=passes, plain_reason=plain_reason, retry_until=retry_until)
         elif status == DEFERRED:
             retry.update(passes=passes_before, failure_class=keep["failure_class"])
         return Outcome(job.name, session.isoformat(), status, total, code, reason,
