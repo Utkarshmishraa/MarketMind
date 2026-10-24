@@ -102,7 +102,8 @@ NUMERIC_ALLOWED = {
     "mia/web/components/shell/Shell.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
     "scripts/client-e2e.sh": "1509-1892 ms against 1500",   # comment: measured page-load times vs the 1500 ms page budget (gate aaab946c), not a rupee limit
     "mia/web/components/desk/DeskKeys.jsx": "gPending = false; }, 1500);",   # React Desk g-key chord window in ms (T-1607), not a rupee limit
-    "mia/web/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (!s.lastPoll && coo',   # first-poll timer in ms (T-394.3; T-1181 guard), not a rupee limit
+    "mia/web/components/ui/Drawer.tsx": "Date.now() - at < 1500",   # ms window: a drawer opened by a click inside the open drawer (T-1666), not a rupee limit
+    "mia/web/components/alerts-global/useGlobalAlerts.js": "export const FIRST_READ_MS = 1500;",   # first-read delay in ms (T-394.3, T-1655), not a rupee limit
 }
 NUMERIC = re.compile(r"(?<![\d,.])(1,?500|2,?500)(?![\d,])")
 

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -37,9 +37,9 @@ from fastapi.responses import JSONResponse
 import market_schedule
 from config_cache import load_yaml, memo_by_stat
 from orchestrator import market_context
+from orchestrator.clock import IST
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
-IST = timezone(timedelta(hours=5, minutes=30))
 PATH = "/api/orchestrator/config-context"
 SCHEMA = "mm.config_context.v1"
 FILES = {"risk": "risk.yaml", "ideas": "ideas.yaml", "earlyExit": "early_exit.yaml", "broker": "broker_rules.yaml",
