@@ -38,12 +38,12 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
     expect(sessionPeriod(15_000, NIGHT, 60_000)).toBe(60_000);
   });
 
-  it('#1 Trades: prices 1 s and positions 5 s in session, every 15 min at night with a carried position', () => {
+  it('#1 Trades: prices 1 s and positions 15 s in session, every 15 min at night with a carried position', () => {
     const prices = datasetQuery('personalPrices'), positions = datasetQuery('personalPositions');
     const pos = {state: {data: OPEN_POS}};
     at(LIVE);
     expect(prices.refetchInterval({state: {}})).toBe(1000);
-    expect(positions.refetchInterval(pos)).toBe(5000);
+    expect(positions.refetchInterval(pos)).toBe(15_000);   // lead decision 24 Oct: the load as before
     expect(kitePositionsQuery().refetchInterval()).toBe(15_000);
     at(NIGHT);
     expect(prices.refetchInterval({state: {}})).toBe(OFF_MARKET_POLL_MS);   // old: 1000 at any hour

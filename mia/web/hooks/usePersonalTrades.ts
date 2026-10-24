@@ -5,7 +5,8 @@
 // Trade Tracker, Orchestrator and Server through this origin; nothing here places, modifies or cancels an order.
 //
 // Cadence (unchanged from the usePoll version, live 8 Oct 2026 "UI shows my trades late"):
-// - positions every 5 s in session, else 15 s (personalPollMs; the positions dataset);
+// - positions every 15 s (in session too, T-1767 G10 lead decision; 5 s only while the phase is unknown and a position is
+//   open; personalPollMs; the positions dataset);
 // - live prices every 1 s while a position is open (LIVE_PRICES_MS; the prices dataset);
 // - Kite positions every 15 s, risk-day every 60 s;
 // - off-market (the shell's session/mode answer, lib/poll-cadence) every read above at most every 15 min (time-awareness

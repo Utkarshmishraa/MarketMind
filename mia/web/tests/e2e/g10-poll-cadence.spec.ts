@@ -68,14 +68,15 @@ test.describe('G10 one poll cadence from the session phase', () => {
     expect(c.n(SESSION)).toBeLessThanOrEqual(11);
   });
 
-  test('Trades in session: prices every 1 s and positions every 5 s (unchanged)', async ({page}) => {
+  test('Trades in session: prices every 1 s and positions every 15 s (the load as before)', async ({page}) => {
     const c = counter();
     await openTrades(page, '2026-10-23T11:00:00+05:30', () => LIVE, c);
     await run(page, 60_000, 1_000);
     report('requests/hour in session', {prices: c.n(PRICES) * 60, positions: c.n(POSITIONS) * 60,
       kitePositions: c.n(KITE_POS) * 60, sessionMode: c.n(SESSION) * 60, allBackend: c.total() * 60});
     expect(c.n(PRICES), 'prices in 60 s').toBeGreaterThanOrEqual(30);
-    expect(c.n(POSITIONS), 'positions in 60 s').toBeGreaterThanOrEqual(8);
+    expect(c.n(POSITIONS), 'positions in 60 s (every 15 s)').toBeGreaterThanOrEqual(3);
+    expect(c.n(POSITIONS), 'positions in 60 s (G10 decision: not every 5 s)').toBeLessThanOrEqual(6);
     expect(c.n(SESSION), 'session/mode every 15 s').toBeGreaterThanOrEqual(3);
   });
 

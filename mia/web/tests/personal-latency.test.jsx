@@ -17,19 +17,20 @@ const src = rel => readFileSync(path.join(here, '..', rel), 'utf8');
 describe('personal poll cadence', () => {
   // time-awareness G10 #1: the phase is the shell's session/mode answer (one source), never the Tracker's sync flag
   const OPEN_POS = { items: [{ id: 'a', status: 'OPEN', quantity: 65 }], sync: { market: 'OPEN' } };
-  it('is 5 s in session, 15 s off-market (before the off-market floor); phase unknown: 5 s only while a position is open', () => {
+  it('is 15 s in session and off-market (before the off-market floor); phase unknown: 5 s only while a position is open', () => {
     expect(PERSONAL_POLL_ACTIVE_MS).toBe(5000);
     expect(PERSONAL_POLL_IDLE_MS).toBe(15000);
-    expect(personalPollMs({ items: [] }, { mode: 'LIVE' })).toBe(5000);
+    expect(personalPollMs({ items: [] }, { mode: 'LIVE' })).toBe(15000);
+    expect(personalPollMs(OPEN_POS, { mode: 'LIVE' })).toBe(15000);   // G10 decision: same load as before; prices stay 1 s
     expect(personalPollMs(OPEN_POS, { mode: 'CLOSED' })).toBe(15000);   // old code: 5 s all night with a carried position
     expect(personalPollMs(OPEN_POS, null)).toBe(5000);
     expect(personalPollMs({ items: [{ id: 'a', status: 'CLOSED', quantity: 65 }], sync: { market: 'OPEN' } }, null)).toBe(15000);
     expect(personalPollMs(null, null)).toBe(15000);
   });
-  it('the Live chart rail reads the Tracker every 5 s in session (was 60 s): the same positions dataset as Trades', () => {
+  it('the Live chart rail reads the Tracker every 15 s in session (was 60 s): the same positions dataset as Trades', () => {
     expect(src('components/chart/LiveChart.jsx')).toMatch(/useDataset\('personalPositions'\)/);
     publishShellSession({ mode: 'LIVE' });
-    try { expect(datasetQuery('personalPositions').refetchInterval({ state: { data: { items: [] } } })).toBe(5000); }
+    try { expect(datasetQuery('personalPositions').refetchInterval({ state: { data: { items: [] } } })).toBe(15000); }
     finally { publishShellSession(null); }
   });
   it('polls closed trades every 30 s only in session; every poll pauses hidden tabs and refreshes on return (T-1227 React Query)', () => {
@@ -47,7 +48,7 @@ describe('personal poll cadence', () => {
     const q = datasetQuery('personalPositions');
     publishShellSession({ mode: 'LIVE' });   // the shell's session/mode answer: in session
     try {
-      expect(q.refetchInterval({ state: { data: { items: [] } } })).toBe(PERSONAL_POLL_ACTIVE_MS);
+      expect(q.refetchInterval({ state: { data: { items: [] } } })).toBe(PERSONAL_POLL_IDLE_MS);
       expect(datasetQuery('personalPrices').refetchInterval({ state: {} })).toBe(1000);
     } finally { publishShellSession(null); }
     expect(q.refetchInterval({ state: { data: undefined } })).toBe(PERSONAL_POLL_IDLE_MS);   // phase unknown, no position
