@@ -11,12 +11,11 @@ const colorNames = {
   act: 'action', actBg: 'actionBg', actL: 'actionLine', dec: 'decide', decBg: 'decideBg', decL: 'decideLine',
   info: 'info', infoBg: 'infoBg', ok: 'ok', okBg: 'okBg', learn: 'learn', learnBg: 'learnBg', learnL: 'learnLine',
 };
-// T-1486: chart/LiveChart.module.css left this list: it aliases the generated UI tokens (tests/t1486-chart-tokens.test.js)
+// T-1486 / T-1637: chart/LiveChart.module.css and market-insight/InsightScreen.module.css left this list: they alias the
+// generated UI tokens (tests/t1486-chart-tokens.test.js, tests/t1637-page-tokens.test.js)
 const modules = [
   'session/Session.module.css',
   'settings/Settings.module.css',
-  // T-1399: the shell reads the generated layout tokens (app/ui-tokens.css from mia/config/ui; tests/ops/test_ui_tokens.py)
-  'market-insight/InsightScreen.module.css',
 ];
 const variables = (block) => Object.fromEntries(
   [...block.matchAll(/--([\w-]+):\s*(#[\da-f]+)\s*;/gi)].map(([, key, value]) => [key, value.toLowerCase()]),

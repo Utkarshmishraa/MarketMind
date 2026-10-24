@@ -69,3 +69,93 @@ test('T-1655 /chart builds the Desk list from the list row model only, without t
   expect(await scripts.has('Nothing is ready to take now.'), 'the list row model (desk-rows.js) is loaded').toBe(true);
   expect(await scripts.has('the Desk check could not run'), 'the Desk model beyond the list came with Charts').toBe(false);
 });
+
+// T-1655 (item 2): the alert box rules (alerts-fx.js with desk-format.js, the shell hook, the box) are not in any page's
+// first JavaScript; they arrive right after the first paint. A CRITICAL stop still shows and sounds on the first read, and
+// that read is not later than the hook's own 1.5 s after the rail mounted. Fails on the old app: every page's first scripts
+// (the HTML's own script tags) carried the alert rules.
+const ALERT_RULES = 'browser audio not enabled yet';   // a string only alerts-fx.js holds
+const AUDIO_STUB = `(() => {
+  window.__osc = 0; window.__firstAlertsRead = null; window.__t0 = performance.now();
+  class Param { setValueAtTime() {} linearRampToValueAtTime() {} set value(v) {} }
+  class Node { connect() {} }
+  class Osc extends Node { constructor() { super(); this.frequency = new Param(); } start() { window.__osc += 1; } stop() {} }
+  class Gain extends Node { constructor() { super(); this.gain = new Param(); } }
+  class Ctx { constructor() { this.state = 'running'; this.currentTime = 0; this.destination = new Node(); }
+    resume() { return Promise.resolve(); } createOscillator() { return new Osc(); } createGain() { return new Gain(); } }
+  window.AudioContext = Ctx; window.webkitAudioContext = Ctx;
+  const f = window.fetch.bind(window);
+  window.fetch = (input, init) => { const u = String((input && input.url) || input);
+    if (window.__firstAlertsRead === null && u.includes('/monitor') && u.includes('view=alerts')) window.__firstAlertsRead = performance.now();
+    return f(input, init); };
+})();`;
+
+/** The app scripts named by the page's own HTML (script tags and script preloads: its first JavaScript, before any later
+ *  download), as text. */
+async function firstScripts(page: Page, url: string) {
+  const html = await (await page.request.get(url)).text();
+  const named = [...html.matchAll(/<script[^>]+src="([^"]+)"/g), ...html.matchAll(/<link[^>]+as="script"[^>]*href="([^"]+)"|<link[^>]+href="([^"]+)"[^>]*as="script"/g)]
+    .map(m => (m[1] || m[2] || '').replace(/&amp;/g, '&'));
+  const srcs = [...new Set(named.filter(s => s.startsWith('/_next/')))];
+  expect(srcs.length, 'the page names its scripts').toBeGreaterThan(3);
+  return (await Promise.all(srcs.map(async s => (await page.request.get(s)).text()))).join('\n');
+}
+
+for (const route of ['/ai/news', '/system', '/market-insight', '/personal-trades']) {
+  test(`T-1655 ${route}: the alert rules are not in the first JavaScript`, async ({page}) => {
+    expect((await firstScripts(page, route)).includes(ALERT_RULES), 'alerts-fx.js came with the page').toBe(false);
+  });
+}
+
+// T-1655 (item 3): the shell reads the Kite token fact (lib/kite-token.js) without the System checks model; fails on the old
+// app, where the shell imported components/session/model.js (with the ban-list parser) for that one constant on every page.
+const SESSION_MODEL = 'Start-of-day cash read';   // a check title only components/session/model.js holds
+for (const route of ['/ai/news', '/market-insight', '/personal-trades']) {
+  test(`T-1655 ${route}: the System checks model is not in the first JavaScript`, async ({page}) => {
+    expect((await firstScripts(page, route)).includes(SESSION_MODEL), 'components/session/model.js came with the page').toBe(false);
+  });
+}
+
+// T-1655 (item 7): a tab or drawer the page does not open first is downloaded when it is shown. Fails on the old app, whose
+// first scripts carried every System tab, every Options drawer panel and History's views. What each tab shows once opened
+// is checked by t1394-system / t1394-options / t1394-trades (they open them).
+const NOT_FIRST: Array<[string, string, string]> = [
+  ['/system', 'MarketMind server job status unavailable', 'System › Jobs (BatchWorkspace)'],
+  ['/market-insight', 'Lab strike range', 'the Strike build-up lab drawer'],
+  ['/personal-trades', 'Longest losing streak', 'History › Performance'],
+];
+for (const [route, marker, what] of NOT_FIRST) {
+  test(`T-1655 ${route}: ${what} is not in the first JavaScript; it comes with its tab`, async ({page}) => {
+    expect((await firstScripts(page, route)).includes(marker), `${what} came with ${route}`).toBe(false);
+  });
+}
+test('T-1655 /system?view=jobs: the Jobs tab opens with its own code', async ({page}) => {
+  await mockShell(page);
+  const scripts = scriptsOf(page);
+  await page.goto('/system?view=jobs');
+  await expect(page.locator('main[data-system-view="jobs"] .ui-page')).toBeVisible({timeout: 30_000});
+  await page.waitForLoadState('load');
+  await expect.poll(() => scripts.has(NOT_FIRST[0][1]), {timeout: 20_000}).toBe(true);
+});
+
+test('T-1655 a CRITICAL stop shows and sounds on the first read after the rules arrive', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.addInitScript(AUDIO_STUB);
+  await mockShell(page);
+  const scripts = scriptsOf(page);
+  await page.goto('/ui-fixture');
+  await page.locator('[data-chip="clock"]').click();   // the browser's audio gesture
+  // FUNCTIONAL: the stop is in the box, CRITICAL, announced, and the shell (the only tab, no Desk) plays its siren
+  const stop = page.getByTestId('alert-box').locator('[data-alert="k-stop"]');
+  await expect(stop).toBeVisible({timeout: 20_000});
+  await expect(stop).toHaveAttribute('data-tier', 'crit');
+  await expect(page.getByTestId('global-alert-announcer')).toContainText('Critical:');
+  await expect.poll(() => page.evaluate(() => (window as any).__osc), {timeout: 10_000}).toBeGreaterThan(0);
+  expect(await scripts.has(ALERT_RULES), 'the rules were downloaded after the first paint').toBe(true);
+  // UX: the first read was not moved later by the download: 1.5 s after the rail mounted (hydration), from the page start
+  const t = await page.evaluate(() => ({read: (window as any).__firstAlertsRead as number | null, t0: (window as any).__t0 as number}));
+  expect(t.read, 'the alerts were read').not.toBeNull();
+  expect(t.read! - t.t0, `first alerts read ${Math.round(t.read! - t.t0)} ms after the page started`).toBeLessThan(4000);
+  await expect(page.getByTestId('alert-box-pending')).toHaveCount(0);
+});

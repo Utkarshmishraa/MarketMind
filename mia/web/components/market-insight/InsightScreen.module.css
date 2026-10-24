@@ -1,12 +1,20 @@
-/* T-392 Market insight. Design-system tokens (docs/designs/design-system/tokens.json, T-393) as CSS variables scoped
-   to .root, so nothing else in the app is restyled. Dark is the default; the app's light theme (:root[data-theme='light'])
-   switches to the light token set. Up/down use blue/orange plus a sign (tokens.direction). */
+/* T-392 Market insight. T-1637: every colour comes from the generated UI tokens (app/ui-tokens.css from
+   mia/config/ui/tokens.json; dark default, light under :root[data-theme='light']), never a value of its own. The short
+   names below are this page's aliases of those tokens, for .root and the template's .scope alike; --s3, --plot, primary,
+   learn and demo have no token and are mixed from tokens (tokens.json is frozen; --s3 and --plot are the live chart's
+   mixes). Up/down use blue/orange plus a sign. */
+:is(.root, .scope) {
+  --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%);
+  --plot: color-mix(in srgb, var(--bg), var(--panel)); --line2: var(--lineStrong);
+  --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
+  --pri: color-mix(in srgb, var(--up) 30%, var(--bg)); --priL: color-mix(in srgb, var(--up) 50%, var(--bg)); --onpri: var(--text);
+  --learn: color-mix(in srgb, var(--ok) 60%, var(--text)); --learnBg: var(--okBg); --learnL: var(--okL);
+  --demo: var(--act); --onDemo: var(--bg);
+}
+:global(:root[data-theme='light']) :is(.root, .scope) {
+  --pri: var(--up); --priL: color-mix(in srgb, var(--up) 75%, var(--text)); --onpri: var(--panel);
+}
 .root {
-  --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --plot: #12161c; --line: #2b3340; --line2: #6e7887;
-  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
-  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f;
-  --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4;
-  --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300;
   --sans: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --gap: 12px; --z-drawer: 20; --z-popover: 30; --z-banner: 40;
   --shadow2: 0 6px 18px rgba(0, 0, 0, 0.35); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.55);
@@ -16,11 +24,7 @@
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 4px 0 18px; position: relative;
 }
 :global(:root[data-theme='light']) .root {
-  --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --plot: #fbfcfd; --line: #d5dae1; --line2: #7d8795;
-  --tx: #161b22; --mu: #4a5462; --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308;
-  --crit: #b3261e; --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3;
-  --decBg: #ece6fa; --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f;
-  --learnBg: #e4f4ec; --learnL: #a8d8c2; --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
+  --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 :is(.root, .scope) * { box-sizing: border-box; }
 /* T-1534: calls and puts are identities, not price directions, so they no longer wear up blue / down orange. Calls take the
@@ -463,11 +467,6 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 /* T-1402 (T-1394 spec 6.4): Options on the one-layout template. `.scope` carries this page's colour words (not its old
    --gap: the template's zones use the layout token) into the cards; the zones size from the layout tokens. */
 .scope {
-  --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --plot: #12161c; --line: #2b3340; --line2: #6e7887;
-  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
-  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f;
-  --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4;
-  --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300;
   --sans: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --z-drawer: 20; --z-popover: 30; --z-banner: 40;
   --shadow2: 0 6px 18px rgba(0, 0, 0, 0.35); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.55);
@@ -476,11 +475,7 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
   font-family: var(--sans); font-size: 14px; line-height: 1.42; color: var(--tx);
 }
 :global(:root[data-theme='light']) .scope {
-  --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --plot: #fbfcfd; --line: #d5dae1; --line2: #7d8795;
-  --tx: #161b22; --mu: #4a5462; --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308;
-  --crit: #b3261e; --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3;
-  --decBg: #ece6fa; --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f;
-  --learnBg: #e4f4ec; --learnL: #a8d8c2; --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
+  --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 .scope * { box-sizing: border-box; }
 .scope button, .scope a, .scope select { font: inherit; color: inherit; }

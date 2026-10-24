@@ -23,7 +23,7 @@ from market_observability.service_token import service_headers   # T-1190
 
 import index_constituents
 from market_events import sources as src
-from market_events.store import EventStore, data_dir, events_between, load_config, resolve
+from market_events.store import EventStore, cache_dir, data_dir, events_between, load_config, resolve
 
 log = logging.getLogger("market_events")
 SOURCE_ORDER = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "rbi_mpc", "kite_expiries",
@@ -108,13 +108,15 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
              now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), push: bool = True,
              push_transport: httpx.BaseTransport | None = None, use_cache: bool = True,
              ban_slot: bool = False, trigger: str = "BATCH",
-             push_sleep: Callable[[float], None] = time.sleep) -> dict[str, dict]:
+             push_sleep: Callable[[float], None] = time.sleep, store_events: bool = True) -> dict[str, dict]:
     """`ban_slot`: a timer slot or a manual retry: ONE request for the ban file with `slot_timeout_seconds` (T-396,
-    polite), instead of the nightly batch's spaced attempts. `trigger` labels the recorded ban-list attempt."""
+    polite), instead of the nightly batch's spaced attempts. `trigger` labels the recorded ban-list attempt.
+    `store_events` False (T-1640: the decisions "Retry NSE fetch" path): download and parse only, never write the event
+    store, which belongs to the jobs service (decisions mounts it read-only); the caller keeps the result itself."""
     store = EventStore(data_dir(config))
     cfg_sources = config.get("sources") or {}
     owns_http = http is None
-    http = http or src.PoliteHttp(config.get("http") or {}, resolve(config.get("cache_dir") or "orchestrator/data/market_events/cache"),
+    http = http or src.PoliteHttp(config.get("http") or {}, cache_dir(config),
                                   config.get("cache_ttl_minutes", 0), now=now)
     retention = config.get("retention_days")
     universe = None
@@ -179,7 +181,8 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                         raise src.SourceUnavailable(f"constituent file rejected: {exc}") from exc
                     target = data_dir(config) / index_constituents.RUNTIME_FILE_NAME
                     before = index_constituents.load_nifty50(target, today=fetched.date())
-                    index_constituents.write_nifty50(target, rows, fetched_on=fetched.date(), source_url=url)
+                    if store_events:
+                        index_constituents.write_nifty50(target, rows, fetched_on=fetched.date(), source_url=url)
                     changed = sorted(set(r["symbol"] for r in rows) ^ set(before.symbols)) if before.rows else []
                     events = []
                     meta = {"constituents": len(rows), "fetched_on": fetched.date().isoformat(), "changed_symbols": changed}
@@ -197,10 +200,12 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                     meta = {"catalogue_fetched_at": catalogue.get("fetched_at")}
                 else:  # pragma: no cover - SOURCE_ORDER is closed
                     continue
-                payload = store.record_success(name, events, attempted_at=attempted, source_url=url,
-                                               retention_days=retention, meta=meta)
-                results[name] = {"status": "OK", "fetched": len(events), "stored": len(payload["events"]), **meta}
-                _event("market_events_source_ok", source=name, fetched=len(events), stored=len(payload["events"]))
+                stored = None
+                if store_events:
+                    stored = len(store.record_success(name, events, attempted_at=attempted, source_url=url,
+                                                      retention_days=retention, meta=meta)["events"])
+                results[name] = {"status": "OK", "fetched": len(events), "stored": stored, **meta}
+                _event("market_events_source_ok", source=name, fetched=len(events), stored=stored)
             except src.SourceUnavailable as exc:
                 prior = store.read(name) or {}
                 last_good = prior.get("last_success_at")
@@ -208,7 +213,8 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                 kept = (f"last good copy as of {last_good[:10]} ({age} day(s) old) stays in use" if last_good
                         else "no earlier good copy")
                 reason = f"{exc}; {kept}"
-                store.record_failure(name, reason, attempted_at=attempted, source_url=url)
+                if store_events:
+                    store.record_failure(name, reason, attempted_at=attempted, source_url=url)
                 results[name] = {"status": "UNAVAILABLE", "error": reason, "reason": str(exc),
                                  "last_success_at": last_good, "age_days": age}
                 fields = {"severity": "WARNING", "source": name, "error": reason, "reason": str(exc),

@@ -5,7 +5,8 @@ endpoint test uses)?
     python -m orchestrator.budget_report --session YYYY-MM-DD [--db PATH] [--out DIR]
 
 Reads the Operations collector's `http_request` rows of that day from orchestrator-observability.sqlite3 (next to the
-trading database; read only) and writes `<db folder>/budget_reports/budget-<session>.json`. Only GET requests count,
+trading database; read only) and writes `budget-<session>.json` into `$MIA_BUDGET_REPORT_DIR` (T-1640, deployed: the
+jobs-owned volume) or else `<db folder>/budget_reports`. Only GET requests count,
 streaming answers and the /health probes do not. Fast successful GETs are recorded for a fraction only (each kept row
 carries its `sampled` rate, market_observability.client), so every row is weighted 1 / rate: an unweighted p95 would
 be too slow. A service with no recorded read that day says NO DATA, never WITHIN. Runs as the `budget_report` jobs
@@ -109,7 +110,7 @@ def main(argv=None) -> int:
     parser.add_argument("--session", required=True, help="IST session date YYYY-MM-DD")
     parser.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH or "
                                                    "orchestrator/data/orchestrator.sqlite3)")
-    parser.add_argument("--out", default=None, help="report folder (default: <db folder>/budget_reports)")
+    parser.add_argument("--out", default=None, help="report folder (default: $MIA_BUDGET_REPORT_DIR or <db folder>/budget_reports)")
     args = parser.parse_args(argv)
     session = date.fromisoformat(args.session)
     db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
@@ -127,7 +128,7 @@ def main(argv=None) -> int:
     with observability_store(db).connect() as conn:
         rows = conn.execute(_ROWS, (window[0].isoformat(), window[1].isoformat())).fetchall()
     report = build(rows, budgets, session.isoformat(), window)
-    out = Path(args.out) if args.out else db.parent / "budget_reports"
+    out = Path(args.out or os.getenv("MIA_BUDGET_REPORT_DIR", "").strip() or db.parent / "budget_reports")
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"budget-{session.isoformat()}.json"
     tmp = target.with_suffix(".json.tmp")

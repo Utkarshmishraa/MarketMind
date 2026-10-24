@@ -14,7 +14,9 @@ container gets the Docker socket. Each run:
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
 4. T-1497: records a recreated container (new id: a deploy) as "recreated" with its image, a Docker that does not
    answer as one "docker" row, and an ongoing condition as one incidents.jsonl row whose count rises each run.
-5. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
+5. T-1661: the dev perf capture (deploy/docker/perf_capture.py, only while ops.conf PERF_CAPTURE_ENABLED=1): starts the
+   read-only live perf probe every 30 minutes and keeps one board ticket per slow page, read or API.
+6. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
    decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
    restarts.json plus one incidents.jsonl audit row.
 
@@ -378,20 +380,24 @@ def _expires(raw) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, day_open: bool | None,
+def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, day_open: bool,
                      window: str = AI_WARM_WINDOW, last_try: float | None = None, now_epoch: float | None = None,
-                     manual_off: str | None = None) -> dict:
-    """Pure. {"action": "warm" | "none", "reason", "name"?}. ``day_open``: Schedule.is_trading_day (None = the calendar
-    does not cover the day: weekday rule). ``models``: Ollama /api/ps models, None = Ollama not answering.
+                     manual_off: str | None = None, special_span=None) -> dict:
+    """Pure. {"action": "warm" | "none", "reason", "name"?}. ``day_open``: the schedule reader's answer for the day
+    (warm_step: Schedule.may_be_session; T-1652: no weekday rule here). ``special_span``: Schedule.session_span of the
+    day (T-1652: a served special session, Muhurat Sun 8 Nov 2026 14:05-15:50, is warmed over its own span instead of
+    AI_WARM_WINDOW_IST). ``models``: Ollama /api/ps models, None = Ollama not answering.
     ``manual_off``: the IST day of the last `mm ai off` (T-1271); today's means no load for the rest of the window."""
     local = now.astimezone(IST)
     ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
     if ai is None:
         return {"action": "none", "reason": "ai container not running"}
-    trading = (local.weekday() < 5) if day_open is None else bool(day_open)
-    if not trading:
+    if not day_open:
         return {"action": "none", "reason": "not a trading day"}
-    span = parse_warm_window(window)
+    if special_span is not None:
+        span = ((special_span[0].hour, special_span[0].minute), (special_span[1].hour, special_span[1].minute))
+    else:
+        span = parse_warm_window(window)
     if span is None:
         return {"action": "none", "reason": f"AI_WARM_WINDOW_IST {window!r} is not HH:MM-HH:MM"}
     (sh, sm), (eh, em) = span
@@ -865,8 +871,8 @@ def diagnose(name: str, diag_dir: Path, stamp: str, *, docker=None, sleep=time.s
 
 def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool,
               models_fn=None, schedule_fn=_load_schedule, docker=None, data_root: Path = DATA_ROOT) -> dict:
-    """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs, the calendar only
-    inside the window; the load runs `ai-router warm` in the ai container. ``new_state['ai_warm_try']`` carries the
+    """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs inside the day's
+    window (the regular one, or a special session's span from the schedule reader, T-1652); the load runs `ai-router warm` in the ai container. ``new_state['ai_warm_try']`` carries the
     last attempt so a failure is retried after AI_WARM_RETRY_S."""
     docker = docker or _docker
     models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
@@ -876,14 +882,26 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
         new_state["ai_warm_try"] = last_try
     at = datetime.fromtimestamp(now, timezone.utc)
     off = manual_off_day(data_root)
-    pre = ai_warm_decision(at, rows, [], day_open=True, window=window, manual_off=off)   # cheap gates first: container, clock, marker
-    if pre["action"] == "none":
+    # cheap gates first: container, marker, clock. Outside the regular window the calendar is still read, because a
+    # served special session can lie outside it (T-1652: Muhurat 14:05-15:50 runs past 15:45)
+    pre = ai_warm_decision(at, rows, [], day_open=True, window=window, manual_off=off)
+    if pre["action"] == "none" and pre["reason"] != "outside the market window":
         return pre
     schedule = schedule_fn()
     if schedule is None:
+        if pre["action"] == "none":
+            return pre
         return {"action": "none", "reason": "market calendar could not load (mia/market_schedule.py)"}
-    decision = ai_warm_decision(at, rows, models_fn(), day_open=schedule.is_trading_day(at.astimezone(IST).date()),
-                                window=window, last_try=last_try, now_epoch=now, manual_off=off)
+    day = at.astimezone(IST).date()
+    try:   # T-1652: the one schedule reader decides the day and a special session's span
+        special_span = schedule.session_span(day)
+        day_open = bool(schedule.may_be_session(day))
+    except Exception:   # noqa: BLE001 - a reader that cannot answer means "no automatic load", never a crash
+        return {"action": "none", "reason": "market calendar could not answer for today (mia/market_schedule.py)"}
+    if pre["action"] == "none" and special_span is None:
+        return pre                                       # outside the regular window and no special session today
+    decision = ai_warm_decision(at, rows, models_fn(), day_open=day_open, window=window, last_try=last_try,
+                                now_epoch=now, manual_off=off, special_span=special_span)
     if decision["action"] != "warm":
         return decision
     if dry_run:
@@ -914,17 +932,28 @@ def _load_survey(path: Path = SURVEY_MODULE):
 
 
 def in_freeze(now: datetime, conf: dict, schedule_fn=_load_schedule) -> bool:
-    """Inside the ops.conf freeze window IST (scripts/mm_policy.py freeze_window: no valid window = the whole day) on a
-    weekday that may be a session (an unreadable calendar counts as one)."""
-    local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    """Inside the change freeze. T-1652: the day comes from the one schedule reader (mia/market_schedule.py): a served
+    special session (Muhurat Sun 8 Nov 2026) is frozen over its own span (14:05-15:50), the rule of
+    scripts/market_hours_guard.py and MarketHoursHold.ps1; any other day that may be a session over the ops.conf window
+    (scripts/mm_policy.py freeze_window: no valid window = the whole day). Only an unreadable calendar falls back to
+    "every weekday is a session" (fail safe: no load)."""
+    local = now.astimezone(IST)
+    clock = local.strftime("%H:%M")
     start, end = POLICY.freeze_window(conf)
-    if local.weekday() >= 5 or not start <= local.strftime("%H:%M") < end:
-        return False
-    schedule = schedule_fn()
+    in_window = start <= clock < end
     try:
-        return schedule is None or bool(schedule.may_be_session(local.date()))
+        schedule = schedule_fn()
+    except Exception:   # noqa: BLE001 - treated as an unreadable calendar
+        schedule = None
+    if schedule is None:
+        return local.weekday() < 5 and in_window
+    try:
+        span = schedule.session_span(local.date())
+        if span is not None:
+            return span[0].strftime("%H:%M") <= clock < span[1].strftime("%H:%M")
+        return in_window and bool(schedule.may_be_session(local.date()))
     except Exception:   # noqa: BLE001 - unknown day: treat it as a session (no load)
-        return True
+        return in_window
 
 
 def data_volume_keys(path: Path = VOLUMES_FILE) -> tuple[list[str], dict]:
@@ -999,6 +1028,20 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
         tmp.write_text(json.dumps(body), encoding="utf-8")
         os.replace(tmp, path)
     return {"surveyed": survey_body is not None, "error": error}
+
+
+PERF_MODULE = ROOT / "deploy" / "docker" / "perf_capture.py"
+_PERF: list = []
+
+
+def _perf():
+    """T-1661: the dev perf capture, loaded once by file (one delete retires it: docs/OPERATIONS.md)."""
+    if not _PERF:
+        spec = importlib.util.spec_from_file_location("mm_perf_capture", PERF_MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _PERF.append(module)
+    return _PERF[0]
 
 
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
@@ -1082,7 +1125,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
                                     allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
-    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+    try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
+        perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
+                                      dry_run=dry_run or data_root != DATA_ROOT, paused=bool(paused or stalled),
+                                      port=PUBLISHED["web"])
+    except Exception as exc:   # noqa: BLE001
+        perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note}
@@ -1143,8 +1192,11 @@ def main(argv: list[str] | None = None) -> int:
                                                  if st.get('samples', 0) >= 2 and 'budget_gb' in st else f"({st.get('reason', '')})"))
         w = report.get("ai_warm") or {}
         print(f"  ai warm: {w.get('action')} - {w.get('reason')}{' -> ' + w.get('result', w.get('skipped', '')) if w.get('action') == 'warm' else ''}")
+        pf = report.get("perf") or {}
+        if pf.get("enabled") or pf.get("error"):   # T-1661
+            print(f"  perf probe: {pf.get('probe', pf.get('error', ''))}{'; ' + '; '.join(pf['tickets']) if pf.get('tickets') else ''}")
         for a in report["actions"]:
-            print(f"  {a['service']}: {a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
+            print(f"  {a['service']}:{a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)
 
 

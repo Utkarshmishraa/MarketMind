@@ -18,14 +18,17 @@ function isStream(request) {
   return /\/prices\/stream(\?|$)/.test(url) || /\/api\/orchestrator\/events(\?|$)/.test(url);
 }
 
-/** Start tracking a page's requests at once (before goto). wait() resolves {settledMs, timedOut, busy, streams}. */
-function trackQuiet(page, {quietMs = QUIET_MS, capMs = CAP_MS, now = Date.now, setTimer = setTimeout} = {}) {
+/** Start tracking a page's requests at once (before goto). wait() resolves {settledMs, timedOut, busy, streams}.
+ * T-1661: `counts(request)` picks the requests that keep the page busy (default every one; the smoke and the perf probe
+ * pass the app's own /api and /mia-backend reads, so a slow font or image never counts as a data read in flight). */
+function trackQuiet(page, {quietMs = QUIET_MS, capMs = CAP_MS, now = Date.now, setTimer = setTimeout, counts = () => true} = {}) {
   const t0 = now();
   const inflight = new Set();
   const streams = new Set();
   let lastActivity = t0;
   const start = r => {
     if (isStream(r)) { streams.add(String(r.url()).replace(/\?.*$/, '')); return; }
+    if (!counts(r)) return;
     inflight.add(r); lastActivity = now();
   };
   const end = r => { if (inflight.delete(r)) lastActivity = now(); };
