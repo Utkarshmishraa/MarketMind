@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
-import { hostRefusal } from '../lib/host-guard.mjs';
+import { hostRefusal, LOOPBACK_WRITE_HEADER } from '../lib/host-guard.mjs';
+import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
 
 const request = (pathname, {method = 'GET', host = 'localhost:3000', origin, site = 'same-origin'} = {}) => {
   const headers = new Headers({host, 'sec-fetch-site': site});
@@ -10,13 +11,64 @@ const request = (pathname, {method = 'GET', host = 'localhost:3000', origin, sit
 };
 
 describe('app access through localhost and private Tailscale Serve', () => {
-  it('allows same-origin owner writes through the tailnet hostname', async () => {
-    const response = await middleware(request('/api/orchestrator/inbox', {
-      method: 'POST', host: 'laptop.ts.net', origin: 'https://laptop.ts.net',
-    }));
-    // T-1190: allowed, and sent to the Node proxy that attaches the service token server-side
-    expect(response.status).toBe(200);
-    expect(response.headers.get('x-middleware-rewrite')).toBe('http://laptop.ts.net/api/service-write/orchestrator/api/orchestrator/inbox');
+  it('allows same-origin writes from this PC (live :4000, local :3000) and sends them to the token proxy', async () => {
+    for (const host of ['127.0.0.1:4000', 'localhost:3000']) {
+      const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {
+        method: 'POST', host, origin: `http://${host}`,
+      }));
+      expect(response.status).toBe(200);
+      expect(new URL(response.headers.get('x-middleware-rewrite')).pathname).toBe('/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
+    }
+  });
+
+  // T-1768: only the PC itself writes; the tailnet host (the phone) is view only
+  it.each([
+    ['POST', '/api/orchestrator/inbox'],
+    ['POST', '/mia-backend/orchestrator/api/orchestrator/inbox/1/approve'],
+    ['POST', '/mia-backend/tracker/api/personal-trades/1/close'],
+    ['DELETE', '/mia-backend/server/broker/kite/session'],
+    ['PATCH', '/mia-backend/orchestrator/api/orchestrator/alerts/ack'],
+    ['POST', '/api/service-write/orchestrator/api/orchestrator/inbox/1/approve'],
+  ])('refuses %s %s from the Tailscale host with a clear view-only answer', async (method, path) => {
+    const response = await middleware(request(path, {method, host: 'utkarsh-1.tailfa041a.ts.net', origin: 'https://utkarsh-1.tailfa041a.ts.net'}));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({detail: 'View only from this device'});
+  });
+
+  it('refuses a loopback Host that came through Tailscale Serve', async () => {
+    const req = request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {method: 'POST', host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000'});
+    req.headers.set('tailscale-user-login', 'owner@example.com');
+    expect((await middleware(req)).status).toBe(403);
+  });
+
+  it('lets the phone read and ask the AI (not a trading write)', async () => {
+    const host = 'utkarsh-1.tailfa041a.ts.net';
+    expect((await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox', {host}))).status).toBe(200);
+    for (const path of ['/api/orchestrator/desk/ai/ask', '/mia-backend/server/knowledge/ask']) {
+      expect((await middleware(request(path, {method: 'POST', host, origin: `https://${host}`}))).status).toBe(200);
+    }
+  });
+
+  it('strips a browser-supplied loopback marker on every path', async () => {
+    for (const path of ['/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', '/api/service-write/orchestrator/x']) {
+      const req = request(path, {method: 'POST', host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000'});
+      req.headers.set(LOOPBACK_WRITE_HEADER, '1');
+      const response = await middleware(req);
+      expect(response.headers.get('x-middleware-override-headers')).not.toContain(LOOPBACK_WRITE_HEADER);
+      expect(response.headers.get(`x-middleware-request-${LOOPBACK_WRITE_HEADER}`)).toBeNull();
+    }
+  });
+
+  it('the write proxy marks only a write from this PC, never trusting a browser copy', async () => {
+    const forwarded = async (headers) => {
+      const upstream = vi.fn().mockResolvedValue(new Response('{}', {status: 202}));
+      const service = createWriteProxyService({backendUrl: () => 'http://decisions:8001', request: upstream, tokenHeaders: () => ({})});
+      await service.forward('orchestrator', 'api/orchestrator/inbox/1/approve', '', 'POST', new Headers(headers), new ArrayBuffer(0));
+      return upstream.mock.calls[0][1].headers.get(LOOPBACK_WRITE_HEADER);
+    };
+    expect(await forwarded({host: '127.0.0.1:4000'})).toBe('1');
+    expect(await forwarded({host: 'utkarsh-1.tailfa041a.ts.net', [LOOPBACK_WRITE_HEADER]: '1'})).toBeNull();
+    expect(await forwarded({host: 'localhost:3000', 'tailscale-user-login': 'owner@example.com'})).toBeNull();
   });
 
   it('keeps rejecting cross-site writes', async () => {

@@ -253,6 +253,7 @@ def _router_app(tmp_path, monkeypatch):
     simulated_eligible_evidence(monkeypatch)
     import httpx
     from fastapi import FastAPI
+    from market_observability.service_token import LOOPBACK_WRITE_HEADER
     from orchestrator.ideas import monitor
     from orchestrator.ideas.router import build_router
     from orchestrator.ideas.store import IdeaStore
@@ -271,7 +272,9 @@ def _router_app(tmp_path, monkeypatch):
     app.include_router(build_router(SimpleNamespace(trade_tracker_url="http://tracker.test"), service, store))
 
     def client():
-        return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        # T-1768: approve / reject need the web proxy's from-this-PC marker
+        return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                                 headers={LOOPBACK_WRITE_HEADER: "1"})
     return client, store, tracker
 
 

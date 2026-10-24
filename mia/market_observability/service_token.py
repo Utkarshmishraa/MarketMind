@@ -67,6 +67,17 @@ def service_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
     return {HEADER: token} if token else {}
 
 
+# T-1768: the web server's write proxy sets this ONLY on a write that came from this PC (loopback Host, not Tailscale
+# Serve); middleware.js strips a browser copy. Approve / reject act on nothing without it (the phone is view only).
+LOOPBACK_WRITE_HEADER = "X-MarketMind-Loopback-Write"
+VIEW_ONLY_REFUSAL = "View only from this device"
+
+
+def from_this_pc(headers) -> bool:
+    """True when the web proxy marked the write as coming from this PC (only it can: it also holds the token)."""
+    return (headers.get(LOOPBACK_WRITE_HEADER) or headers.get(LOOPBACK_WRITE_HEADER.lower()) or "") == "1"
+
+
 def token_ok(method: str, headers, env: Mapping[str, str] | None = None) -> bool:
     """True for a read, or a write that carries the configured token (constant-time comparison)."""
     if str(method or "").upper() in SAFE_METHODS:

@@ -1847,7 +1847,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
 
-    @router.post("/api/orchestrator/inbox/{event_id}/approve")
+    def from_this_pc(request: Request) -> None:
+        """T-1768: approve / reject act only on a write from this PC (the web proxy's loopback marker); the phone views."""
+        from market_observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc as marked
+        if not marked(request.headers):
+            raise HTTPException(403, VIEW_ONLY_REFUSAL)
+
+    @router.post("/api/orchestrator/inbox/{event_id}/approve", dependencies=[Depends(from_this_pc)])
     async def approve(event_id: str, mode: str = "live", body: Decision | None = None):
         body = body or Decision()
         from orchestrator.ideas import monitor, risk_gate
@@ -1957,7 +1963,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                         type(exc).__name__)
         return result
 
-    @router.post("/api/orchestrator/inbox/{event_id}/reject")
+    @router.post("/api/orchestrator/inbox/{event_id}/reject", dependencies=[Depends(from_this_pc)])
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
