@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import { trackerBaseUrl } from '@/lib/backend-transport';
 import { LEVELS_LABEL, PERSONAL_LABEL, fmtInt, fmtPrice, fmtRupees, fmtTime, syncPersonal, toneOf } from '@/lib/personal-trades';
-import { KITE_EMPTY, REFRESH_MS, headerCounts, kiteProblem, loadKiteToday, syncResult } from '@/lib/journal-view';
+import { KITE_EMPTY, headerCounts, kiteProblem, kiteTodayRead, syncResult } from '@/lib/journal-view';
 import { useOrchestratorIdeas } from './dashboard/useDashboardData';
 import CopyKiteSymbol from './personal/CopyKiteSymbol';
 import DaySummary from './DaySummary';
@@ -90,7 +90,7 @@ export function KiteTodayBody({ view }) {
 
 // Today's personal positions and closed trades from the Kite account (Trade Tracker personal ledger). Read-only.
 function KiteToday({ onView }) {
-  const read = useLiveQuery({key: ['journal', 'kite-today'], queryFn: () => loadKiteToday(backendFetch), intervalMs: REFRESH_MS});
+  const read = useLiveQuery(kiteTodayRead(backendFetch));
   const view = read.data;
   const error = read.error ? kiteProblem(new Error(read.error)) : view?.error || '';
   const [syncing, setSyncing] = useState(false);

@@ -4,7 +4,7 @@ Muhurat Sun 8 Nov 2026 (NSE/FAOP/76940, NSE/CMTR/76941): pre-open 14:05, cash op
 FREEZE_START=CM_CAS.open-60m / FREEZE_END=FO.close+5m resolve to 13:20 and 15:45, widened to the session's 15:50 end.
 Fails on the T-1613 code: it held only the bare span 14:05-15:50, so a full gate or deploy at 13:00-14:05 ran into the
 pre-open with cold services, and the three checkers each had their own weekday/holiday rule.
-Python: scripts/market_hours_guard.py (release gate and run-docker.sh) through mm_policy.day_window.
+Python: scripts/market_hours_guard.py (the release gate) through mm_policy.day_window.
 Windows: deploy/docker/MarketHoursHold.ps1 Get-ChangeFreezeHold asks the same guard (run when pwsh is available).
 """
 import importlib.util

@@ -148,9 +148,21 @@ def run_checks(*, now: datetime, spot_price: Any, spot_observed_at: Any, chain: 
              "FO_ONLY" if fo_open else "CLOSED")
     checks: list[dict] = []
 
+    # T-1116: plain words with today's hours from the one session schedule (no hard-coded times, no "continuous session")
+    def hours(segment: str, phase: str = "continuous") -> str:
+        w = sched.window(day, segment, phase) if trading else None
+        return f"{w[0].strftime('%H:%M')}-{w[1].strftime('%H:%M')}" if w else ""
+
+    def closed_words(what: str, segment: str) -> str:
+        if not trading:
+            return f"{what} not trading: {day.isoformat()} is not a verified trading day"
+        span = hours(segment)
+        return f"{what} not trading now (today {span} IST, session schedule)" if span else f"{what} not trading now"
+
     # SPOT_FRESH
     if not index_open:
-        why = "index frozen 15:15-15:35 by schedule" if in_frozen else "outside the INDEX continuous session"
+        why = (f"index price frozen {hours('INDEX', 'frozen')} IST for the closing auction (session schedule)"
+               if in_frozen else closed_words("index", "INDEX"))
         checks.append(_check("SPOT_FRESH", UNAVAILABLE, why))
     else:
         checks.append(_age_check("SPOT_FRESH", spot_observed_at, now, freshness_seconds, "Kite NIFTY observation"))
@@ -158,8 +170,8 @@ def run_checks(*, now: datetime, spot_price: Any, spot_observed_at: Any, chain: 
     # OPTION_QUOTE_FRESH / OPTION_DEPTH_SANE (options trade to the F&O close, 15:40)
     row = _atm_row(chain, atm_strike)
     if not fo_open:
-        checks.append(_check("OPTION_QUOTE_FRESH", UNAVAILABLE, "outside the F&O continuous session"))
-        checks.append(_check("OPTION_DEPTH_SANE", UNAVAILABLE, "outside the F&O continuous session"))
+        checks.append(_check("OPTION_QUOTE_FRESH", UNAVAILABLE, closed_words("F&O", "FO")))
+        checks.append(_check("OPTION_DEPTH_SANE", UNAVAILABLE, closed_words("F&O", "FO")))
     else:
         observed = (chain.get("timestamp") or chain.get("observed_at")) if isinstance(chain, dict) else None
         checks.append(_age_check("OPTION_QUOTE_FRESH", observed, now, freshness_seconds, "Kite-built option chain"))

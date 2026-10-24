@@ -8,6 +8,10 @@ import {
 export const KITE_EMPTY = 'No positions or fills in the Kite account today';
 export const REFRESH_MS = 30000;
 
+/** The journal's Kite-today read (useLiveQuery options): a market poll, so it slows off-market (lib/poll-cadence). */
+export const kiteTodayRead = fetcher => ({key: ['journal', 'kite-today'], queryFn: () => loadKiteToday(fetcher),
+  intervalMs: REFRESH_MS, market: true});
+
 const num = v => (isNum(v) ? Number(v) : null);
 
 // "SL 80.00 · T1 120.00 · T2 140.00" from rule levels, or null when MIA has no levels for the row.

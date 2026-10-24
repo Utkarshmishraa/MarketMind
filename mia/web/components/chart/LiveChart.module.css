@@ -14,7 +14,6 @@
 .root *, .root *::before, .root *::after { box-sizing: border-box; }
 .root button, .root a, .root input { font: inherit; color: inherit; }
 .root a { color: var(--dec); }
-.root :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .root input { background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; padding: 4px 8px; min-height: 32px; color: var(--tx); min-width: 0; flex: 1 1 auto; }
 .num { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); font-size: 13px; }

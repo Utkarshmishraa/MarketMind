@@ -113,8 +113,8 @@ def main(argv=None) -> int:
     parser.add_argument("--out", default=None, help="report folder (default: $MIA_BUDGET_REPORT_DIR or <db folder>/budget_reports)")
     args = parser.parse_args(argv)
     session = date.fromisoformat(args.session)
-    db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-              or Path(__file__).resolve().parent / "data" / "orchestrator.sqlite3")
+    from orchestrator.config import trading_db_path
+    db = Path(args.db) if args.db else trading_db_path()
     from orchestrator.side_stores import observability_store, side_path, OBSERVABILITY
     if not side_path(db, OBSERVABILITY).is_file():
         print(f"CONFIG: observability database not found: {side_path(db, OBSERVABILITY)}", file=sys.stderr, flush=True)

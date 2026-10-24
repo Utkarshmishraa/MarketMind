@@ -9,7 +9,7 @@
 //     answer into this one for a connection error. Pinned by tests/t1627-backend-unavailable.test.js, which drives Next's
 //     own proxyRequest against a closed port (a Next upgrade that changes the proxy fails that test, not production).
 // CommonJS so next.config.js can require it. Read-only: it only shapes an error answer.
-const {SERVICES, proxyTarget, isProxiedPath} = require('../front-door.cjs');
+const {SERVICES, proxyTarget} = require('../front-door.cjs');
 
 /** Seconds a client should wait before it reads again (a container restart takes a few seconds; pages poll anyway). */
 const RETRY_AFTER_S = 5;
@@ -26,12 +26,10 @@ function serviceLabel(service) {
   return (SERVICES[service] && SERVICES[service].compose) || 'MarketMind';
 }
 
-/** The service a front-door path goes to (a /mia-backend/<name> prefix or the framed Desk's paths), else null. */
+/** The service a front-door path goes to (a /mia-backend/<name> prefix), else null. */
 function serviceOfPath(url) {
-  const path = String(url || '').split('?')[0];
-  const target = proxyTarget(path);
-  if (target) return target[0];
-  return isProxiedPath(path) ? 'orchestrator' : null;   // the same-origin API paths (same_origin_api) go to decisions
+  const target = proxyTarget(String(url || '').split('?')[0]);
+  return target ? target[0] : null;
 }
 
 /** "The MarketMind server" / "The decisions service": how an answer names the service. */

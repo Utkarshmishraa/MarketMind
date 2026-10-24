@@ -210,7 +210,6 @@ domains:
           - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/settings_overview.py, store: orchestrator.sqlite3, reason: "settings CLI locates the decisions store for the overview", ticket: T-1251}
 
   - id: alerts
     domain: "Alerts, acks, in-app notifications"
@@ -415,7 +414,7 @@ domains:
     domain: "Service token on every write route (decisions, trades, server)"
     owner: {service: shared, label: "shared (`market_observability/service_token.py`); web server side `lib/server/service-token.server.js`", modules: [mia/market_observability/service_token.py, mia/web/lib/server/service-token.server.js]}
     store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`)"
-    writers: [deploy/docker/Run-Docker.ps1, deploy/docker/run-docker.sh]
+    writers: [deploy/docker/Run-Docker.ps1]
     readers: "web, server, decisions, trades, market-data, live-signals, jobs (not ai)"
     gap: "-"
     checks: []
@@ -584,7 +583,7 @@ store_mounts:
     server-candles: server
     aiad-state: ai
     client-cache: web
-    secrets: ops                   # the service token, written by Run-Docker.ps1 / run-docker.sh
+    secrets: ops                   # the service token, written by Run-Docker.ps1
     aiad-client: ops               # the AIAD client token, written by the host runner
     insight-session: server        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     server-candles/config: server

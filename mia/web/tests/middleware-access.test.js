@@ -23,7 +23,6 @@ describe('app access through localhost and private Tailscale Serve', () => {
 
   // T-1768: only the PC itself writes; the tailnet host (the phone) is view only
   it.each([
-    ['POST', '/api/orchestrator/inbox'],
     ['POST', '/mia-backend/orchestrator/api/orchestrator/inbox/1/approve'],
     ['POST', '/mia-backend/tracker/api/personal-trades/1/close'],
     ['DELETE', '/mia-backend/server/broker/kite/session'],
@@ -84,7 +83,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
   });
 
   it('rewrites the same-origin browser Origin for the loopback backend proxy', async () => {
-    const response = await middleware(request('/api/orchestrator/session/mode', {
+    const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/session/mode', {
       host: 'laptop.ts.net', origin: 'https://laptop.ts.net',
     }));
     expect(response.headers.get('x-middleware-override-headers')).toContain('origin');

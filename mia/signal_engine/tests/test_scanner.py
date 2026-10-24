@@ -86,6 +86,17 @@ def test_breakout_pdh_needs_a_closed_5m_bar_when_confirm_on_close():
     assert "BREAKOUT_PDH" in S.tags_for(tr, price=99.0, pdh=100.0, pdl=95.0)
 
 
+def test_t1116_a_sticky_breakout_says_broke_earlier_once_price_is_back_inside():
+    tr = tracker(sc(confirm_on_close=True), minutes=flat_minutes(9, 15, 15, 98.0))
+    tr.on_5m(b5(9, 35, 99.5, 101.5, 99.4, 101.2))           # confirmed above PDH
+    above = S.tags_for(tr, price=101.0, pdh=100.0, pdl=95.0)
+    back = S.tags_for(tr, price=99.0, pdh=100.0, pdl=95.0)
+    assert S.level_state(above, 101.0, 100.0, 95.0) == {"pdh": "BEYOND", "pdl": None}
+    assert S.level_state(back, 99.0, 100.0, 95.0) == {"pdh": "BROKE_EARLIER", "pdl": None}   # old: only the tag
+    assert S.level_state(["BREAKDOWN_PDL"], 96.0, 100.0, 95.0)["pdl"] == "BROKE_EARLIER"
+    assert "level_state" in S.ROW_KEYS
+
+
 def test_breakout_pdh_uses_ltp_without_confirm_on_close():
     tr = tracker(sc(confirm_on_close=False), minutes=flat_minutes(9, 15, 15, 98.0))
     assert "BREAKOUT_PDH" in S.tags_for(tr, price=100.5, pdh=100.0, pdl=95.0)

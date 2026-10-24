@@ -18,7 +18,6 @@
 }
 :is(.root, .scope) *, :is(.root, .scope) *::before, :is(.root, .scope) *::after { box-sizing: border-box; }
 :is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
-:is(.root, .scope) :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .num, .n { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 :is(.root, .scope) [data-dir='up'] { color: var(--up); }
 :is(.root, .scope) [data-dir='down'] { color: var(--down); }
@@ -171,6 +170,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
 .seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: 13px; min-height: 26px; }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
+.seg :focus-visible { outline-offset: -2px; }   /* T-1484: the segment box clips; the ring is drawn inside the button */
 .select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 13px; color: var(--tx); min-height: 26px; }
 
 /* Sector cards flow vertically in three columns at every desktop width. */

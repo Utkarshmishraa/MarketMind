@@ -40,6 +40,9 @@ T-1745 check (24 Oct): one caller is left, so the prefixes stay: the Paper ledge
 (`components/paper-ledger/PaperLedger.jsx` `fetchLedgerSession(fetch, ...)` -> `/api/orchestrator/paper-ledger/sessions/...`
 on the page's own origin). Once it reads through the proxy (`backendFetch` / the orchestrator base), `same_origin_api` and
 its middleware branch can be deleted.
+T-1757 (24 Oct): done. The Paper ledger's reads (`components/paper-ledger/model.js`, both the scores and the session read)
+use the orchestrator base `/mia-backend/orchestrator`; `same_origin_api`, `orchestrator-routes.cjs`, its next.config.js
+rewrites and the middleware / write-route / backend-unavailable branches are deleted (route table `removed`).
 
 ## Tests: deleted, and what replaces each
 

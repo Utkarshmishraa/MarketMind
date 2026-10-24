@@ -5,6 +5,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def trading_db_path() -> Path:
+    """T-1251: THE place of the decisions trading database (ORCHESTRATOR_DB_PATH, else orchestrator/data/), read by the
+    service settings, the Orchestrator's CLIs and the settings CLI, so no other file names the store."""
+    configured = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
+    return Path(configured or Path(__file__).resolve().parent / "data" / "orchestrator.sqlite3").expanduser()
+
+
 def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
     # The server atomically replaces this file on reconnect/disconnect. Read both
     # values from one snapshot; never mix it with stale worker environment data.
@@ -86,11 +93,7 @@ def load_settings() -> Settings:
     if not 1 <= port <= 65535:
         raise ValueError("ORCHESTRATOR_PORT must be between 1 and 65535")
 
-    configured_db_path = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-    db_path = Path(
-        configured_db_path
-        or Path(__file__).resolve().parent / "data" / "orchestrator.sqlite3"
-    ).expanduser()
+    db_path = trading_db_path()
 
     default_kite_env_file = (
         Path(__file__).resolve().parent.parent / "server" / ".env.local"

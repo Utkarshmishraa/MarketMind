@@ -1,3 +1,5 @@
+import {orchestratorBaseUrl} from '../../lib/backend-transport';
+
 export const simulationLabel = kind => kind === 'REPLAY' ? 'REPLAY / SIMULATED' : 'PAPER / SIMULATED';
 
 export function cellView(cell = {}) {
@@ -20,8 +22,10 @@ export function cellView(cell = {}) {
 
 function kindValue(kind) { return kind === 'REPLAY' ? 'REPLAY' : 'LIVE'; }
 
-async function readJson(fetcher, url) {
-  const response = await fetcher(url, {method: 'GET', cache: 'no-store'});
+// T-1757: every paper-ledger read goes through the decisions proxy prefix (/mia-backend/orchestrator), the one browser
+// route to decisions; the bare same-origin /api/orchestrator rewrite is deleted.
+async function readJson(fetcher, path) {
+  const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || data.reason || `Paper ledger HTTP ${response.status}`);
   return data;
