@@ -168,7 +168,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
     const body = vi.fn(() => <div>chart</div>);
     expect(renderToStaticMarkup(<ChartDrawer id="indexChart" open={false} onClose={noop}>{body}</ChartDrawer>)).toBe('');
     expect(body).not.toHaveBeenCalled();
-    expect(text(renderToStaticMarkup(<ChartDrawer id="indexChart" open onClose={noop}>{body}</ChartDrawer>))).toContain('Reference only. Kite-derived. Esc closes.');
+    expect(text(renderToStaticMarkup(<ChartDrawer id="indexChart" open onClose={noop}>{body}</ChartDrawer>))).toMatch(/Reference only\. Kite-derived\.\s*Close · Esc/);   // T-1666: the app's one drawer head
     expect(body).toHaveBeenCalledTimes(1);
     expect(Object.keys(DRAWERS).map(id => drawerBody(id, { symbol: 'NIFTY', symbols: ['NIFTY'], data: {}, renderers: FIXTURE_RENDERERS, actions, strike: null }, null) !== undefined)).not.toContain(false);
   });

@@ -233,10 +233,9 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
         {[['n50', 'Indices'], ['moves', 'Movers'], ['approve', 'Desk']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({block: 'start'})}>{label}</button>))}
       </nav>
-      <PageLayout label="Dashboard" kpis={kpis} cards={cards} />
+      <PageLayout label="Dashboard" kpis={kpis} cards={cards} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
+        item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} /> : null} />
       <p className="ui-sr">{NOT_ADVICE}</p>
-      {ui.research && <ResearchDrawer symbol={ui.research} item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name}
-        now={now} onClose={() => set.research('')} />}
     </main>
   );
 }

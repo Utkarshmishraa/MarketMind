@@ -68,7 +68,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
   const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
   const [strike, setStrike] = useState(initial.strike || null);
-  const [drawer, setDrawer] = useState(initial.pvo ? 'pvo' : null);   // T-1062: an alert link opens Price vs OI
+  // T-1666: the open chart drawers, oldest first (the app's one drawer shows the last; Back closes it). The drawer
+  // stack decides: one opened from the page replaces the others (they are closed through onClose).
+  const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
   const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false });
   const [now, setNow] = useState(() => Date.now());
@@ -77,7 +79,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
 
   const pair = pairOf(symbol);
   const symbols = PAIRS[pair].symbols;
-  const plan = requestPlan({ q, drawer });
+  const plan = requestPlan({ q, drawers });
   const on = k => plan.has(k);
 
   // T-1139 (no flicker: an empty refresh keeps the same key's last good rows) lives in the hook; chain and decision are
@@ -118,9 +120,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setSymbol: pickSymbol,
     setPair: p => pickSymbol(PAIRS[p].symbols[0]),
     setStrike: v => { setStrike(v); setChartRequest(null); },
-    openDrawer: id => setDrawer(id),
-    closeDrawer: () => setDrawer(null),
-    openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() }); setDrawer('optionChart'); },
+    openDrawer: id => setDrawers(cur => [...cur.filter(x => x !== id), id]),
+    closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
+    openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() }); setDrawers(cur => [...cur.filter(x => x !== 'optionChart'), 'optionChart']); },
     openTerm: id => setUi(u => ({ ...u, term: id })),
     closeTerm: () => setUi(u => ({ ...u, term: '' })),
     setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
@@ -152,7 +154,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }} placed={placed.current} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }} placed={placed.current} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, indices, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -256,7 +258,8 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
 
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
-  const { symbol, drawer, chartRequest = null, ui, actions, layoutToggle = null } = props;
+  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null } = props;
+  const openDrawers = drawers || (drawer ? [drawer] : []);
   const { ctx, kpis, cards, demoView } = optionsScreen(props);
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
@@ -264,12 +267,12 @@ export function InsightScreenView(props) {
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
-      <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={cards} />
-      {Object.keys(DRAWERS).map(id => (
-        <ChartDrawer key={id} id={id} open={drawer === id} onClose={actions.closeDrawer}>
+      {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
+      <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={cards} drawers={Object.keys(DRAWERS).map(id => (
+        <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
-      ))}
+      ))} />
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );

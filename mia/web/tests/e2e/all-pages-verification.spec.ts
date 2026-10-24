@@ -105,7 +105,7 @@ test('live workspaces preserve navigation and research pane controls', async ({p
   await page.getByLabel('Search tasks').fill('T-049');
   await page.getByRole('link', {name:'Ticket T-049'}).click();
   await expect(page.getByRole('dialog')).toContainText('Claude');
-  await page.getByRole('button', {name:'Close task details'}).click();
+  await page.getByRole('dialog').locator('[data-drawer-close]').click();   // T-1666: the task is in the app's one drawer
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/batches');
   await expect(page).toHaveURL(/\/system\/?$/);

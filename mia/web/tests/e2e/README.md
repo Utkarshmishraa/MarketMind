@@ -790,3 +790,15 @@ compared region by region (a script lists every differing pixel outside the allo
   (support/ops-board-fixture.ts, T-1473) now has no request latency, as live: Live signals' line "p95 180 ms" is now
   the plain service name "live signal recorder", and Jobs' line is "nightly job scheduler" with p50 / p95 shown as
   "—" instead of 42 ms / 180 ms. Region-checked (actual, expected and diff images); nothing else in the image changed.
+
+### 24 Oct 2026: one drawer in the app (T-1666), four Options drawer baselines re-taken
+
+- `t640-market-insight-drawers` chain-1280 / chain-1673 / confluence-1280 / confluence-1673: owner 24 Oct 09:42, a
+  drawer opened inside a drawer hid the data behind it. The Options chart and table drawers are no longer their own
+  overlay (own head with "Close chart", a 60 % dim over the page) but the app's one drawer (`components/ui/Drawer.tsx`):
+  the head is the shared one ("Close · Esc", the source line "from ... · Reference only. Kite-derived." in plain weight
+  beside the title) and the width is the shared wide size, 80 % of the page area, so a column of the page stays
+  readable beside it (800 px instead of 1,000 at 1280; 1,083 instead of 1,100 at 1673). The tables inside are
+  unchanged and still fit without a sideways scroller (the spec's own check). Linux Chromium in a disposable copy of
+  the worktree, fixture data only, fixed clock; old and new images opened side by side, only the head and the width
+  changed. No other baseline changed (the page drawers keep their look).
