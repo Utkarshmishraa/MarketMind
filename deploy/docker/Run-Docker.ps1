@@ -526,7 +526,7 @@ try {
                 $latest = Join-Path $LocalData 'deploy-smoke\latest.txt'
                 $folder = if (Test-Path -LiteralPath $latest) { ConvertTo-MmWindowsPath (Get-Content -LiteralPath $latest -TotalCount 1) } else { '' }
                 $outcome = if ($smokeExit -eq 0) { 'DEPLOYED, smoke passed (Run-Docker direct)' } else { "SMOKE FAILED (smoke exit $smokeExit, Run-Docker direct)" }
-                Add-MmDeployRecord -LocalData $LocalData -Sha $sha8 -Services ($Service -join ',') -Outcome $outcome -Folder $folder -Lane $DeployLane -Evidence $DeployEvidence
+                Add-MmDeployRecord -LocalData $LocalData -Sha $sha8 -Services ($Service -join ',') -Outcome $outcome -Folder $folder -Lane $DeployLane -Evidence $DeployEvidence -Repo $repoRoot
             }
         }
     }

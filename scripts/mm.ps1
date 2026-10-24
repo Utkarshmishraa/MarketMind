@@ -100,7 +100,7 @@ function LatestSmoke {
 function Record([string]$sha, [string]$service, [string]$outcome, [string]$folder = '', [string]$lane = $script:Lane, [string]$evidence = $script:LaneEvidence) {
     # T-1459: one append-only row per deploy attempt, so a self-rollback is always explainable afterwards;
     # T-1488: with the lane and the evidence it was allowed on (DeployEvidence.ps1, the one writer)
-    Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence
+    Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence -Repo $repo
 }
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
