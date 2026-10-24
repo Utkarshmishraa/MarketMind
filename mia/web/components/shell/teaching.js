@@ -7,7 +7,7 @@ import {createLearnPreference} from '../ui/learn-preference';
 // NSE/CMTR/73362 section 6.5 (closing auction, index frozen); NSE/FAOP/71777 (2026 holidays);
 // kite.trade/docs/connect/v3/user/ (token expiry 06:00, read 8 Oct 2026).
 import {hmText} from '../dashboard/schedule';
-import {KITE_TOKEN} from '../session/model';
+import {KITE_TOKEN} from '@/lib/kite-token';
 
 const at = (v) => (v === null || v === undefined ? '?' : hmText(v));
 

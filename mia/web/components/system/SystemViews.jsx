@@ -8,14 +8,21 @@
 // T-1403 P5: each tab is the one-layout template (the shell header carries the tabs, so the page's own title and tab row
 // are gone); the tab's workspace is the content zone with one scroll owner. Accounts stays reachable from the Health
 // page's Kite card and from the Kite tab (owner decision pending on the System tab list).
+// T-1655: each tab's code is downloaded when that tab is shown (server-rendered as before), not with System's first page.
+import dynamic from 'next/dynamic';
 import {PageLayout} from '@/components/ui';
-import Session from '@/components/session/Session';
-import Settings from '@/components/settings/Settings';
-import AccountsView from './AccountsView';
-import BatchWorkspace from '@/components/BatchWorkspace';
-import StorageView from './StorageView';
+import Loading from '@/components/ui/Loading';
 import {SYSTEM_VIEWS} from './system-tabs';
 import styles from './SystemScreens.module.css';
+
+const tabLoading = () => <Loading label="Loading this tab" />;
+const Session = dynamic(() => import('@/components/session/Session'), {loading: tabLoading});
+const Settings = dynamic(() => import('@/components/settings/Settings'), {loading: tabLoading});
+const AccountsView = dynamic(() => import('./AccountsView'), {loading: tabLoading});
+const BatchWorkspace = dynamic(() => import('@/components/BatchWorkspace'), {loading: tabLoading});
+const StorageView = dynamic(() => import('./StorageView'), {loading: tabLoading});
+/** System › AI (/system?tab=ai, T-1403), downloaded only for that tab. */
+export const SystemAi = dynamic(() => import('@/components/ai/AiScreens').then(m => m.SystemAi), {loading: tabLoading});
 
 export default function SystemView({view, config, kiteConfig}) {
   if (view === 'storage') return <StorageView />;   // T-1516: its own KPI strip and table on the template

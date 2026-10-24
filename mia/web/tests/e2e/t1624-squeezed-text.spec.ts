@@ -31,8 +31,11 @@ test('T-1624 Dashboard at 851 px: the heatmap card title is whole (T-1562 card t
   await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
   await page.setViewportSize({width: 851, height: 900});
   await page.goto('/dashboard');
-  const title = page.locator('[data-card="heat"] .ui-card-title');
-  await expect(title).toContainText('heatmap', {timeout: 40_000});
-  const t = await fit(page, '[data-card="heat"] .ui-card-title');
-  expect(t.client, `"${t.text}" is drawn whole`).toBeGreaterThanOrEqual(t.need - 1);
+  // T-1643: at 851 px the grid draws two readable columns (a card is never narrower than --card-min-w), so the heatmap,
+  // eighth in the Dashboard's order, is in "More (n)" there; drawn or listed, its title is whole
+  await expect(page.locator('[data-card="heat"] .ui-card-title, [data-card="more"] .ui-card-more-list').first()).toContainText('heatmap', {timeout: 40_000});
+  if (await page.locator('[data-card="heat"]').count()) {
+    const t = await fit(page, '[data-card="heat"] .ui-card-title');
+    expect(t.client, `"${t.text}" is drawn whole`).toBeGreaterThanOrEqual(t.need - 1);
+  }
 });

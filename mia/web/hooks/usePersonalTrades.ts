@@ -16,7 +16,8 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack
 import {backendFetch} from '@/lib/api-client';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {getPersonalAnalytics, getPersonalTrades, importTradebook, PERSONAL_TRADES_SESSION_POLL_MS, setPersonalStop, syncPersonal} from '@/lib/personal-trades';
+import {getPersonalAnalytics, getPersonalTrades, importTradebook, setPersonalStop, syncPersonal} from '@/lib/personal-trades';
+import {PERSONAL_TRADES_SESSION_POLL_MS} from '@/lib/personal-poll';
 import {hasOpenPosition} from '@/components/personal/live-prices';
 import {datasetKey, datasetQuery, pollState, QUERY_KEYS} from './query-core';
 
