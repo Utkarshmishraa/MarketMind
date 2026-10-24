@@ -1176,7 +1176,7 @@
   const NIFTY_CONTEXT_WHY = 'What this is: a read-only NIFTY market context from the last decision cycle on Kite data: direction, '
     + 'key levels, Kite-derived option-chain levels and the data checks: context, not a signal. The NIFTY engine does not alert '
     + '(user decision 8 Oct); the staged NIFTY ideas are the alert source. AGREES / DISAGREES is a context label only: it never '
-    + 'changes, gates or sounds an idea. Source: T-409 U1, docs/designs/T-409-nifty-engine-design.md.';
+    + 'changes, gates or sounds an idea. Source: the read-only NIFTY context design.';
   const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
   const FORECAST_WORDS = {NO_SETUP: 'no setup', WATCH_CE: 'watching the upside (context)', WATCH_PE: 'watching the downside (context)',
     ARMED_CE: 'near the upside level (context)', ARMED_PE: 'near the downside level (context)'};
@@ -1193,12 +1193,9 @@
     const now = num(opts.now) ? opts.now : null;
     const why = NIFTY_CONTEXT_WHY;
     if (opts.error) {
-      const msg = String(opts.error?.message || opts.error);
-      const missing = /HTTP 404/.test(msg);
       return {state: 'unavailable', tone: 'warn', why, sections: [], notice: null, age: null,
-        line: `NIFTY context unavailable (${missing ? 'endpoint not on this server yet: HTTP 404' : msg})`,
-        detail: missing ? 'GET /api/orchestrator/nifty-context answered 404: this Orchestrator does not serve the context card yet. Nothing is inferred.'
-          : `GET /api/orchestrator/nifty-context failed (${msg}); retrying on the desk's poll. Nothing is inferred.`};
+        line: 'NIFTY context is unavailable right now',
+        detail: 'The latest NIFTY context could not be loaded. Nothing is inferred.'};
     }
     if (payload === undefined || payload === null) {
       return {state: 'loading', tone: '', why, sections: [], notice: null, age: null, line: 'NIFTY context: loading…', detail: ''};
