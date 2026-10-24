@@ -60,6 +60,7 @@ test.describe('G10 one poll cadence from the session phase', () => {
     const perHour = (p: string) => c.n(p) * 6;
     report('requests/hour at night', {prices: perHour(PRICES), positions: perHour(POSITIONS),
       kitePositions: perHour(KITE_POS), sessionMode: perHour(SESSION), allBackend: c.total() * 6});
+    report('Trades page reads per path in 10 min at night', c.byPath());
     expect(c.n(PRICES), 'prices in 10 min (old: 600, every 1 s)').toBeLessThanOrEqual(1);
     expect(c.n(POSITIONS), 'positions in 10 min (old: 120, every 5 s)').toBeLessThanOrEqual(1);
     expect(c.n(KITE_POS), 'Kite positions in 10 min (old: 40)').toBeLessThanOrEqual(1);
