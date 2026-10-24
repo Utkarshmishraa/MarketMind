@@ -40,6 +40,8 @@ Facts moved from Claude's local auto-memory into these docs:
 | Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
 
 ## 3. Configuration to set up on the new machine
+
+Target values (WSL, Docker Desktop, containers, scheduled tasks, Tailscale, memory) are in the known-good snapshot `docs/MACHINE_BASELINE.md` (24 Oct 2026).
 - **Clone:** `git clone https://github.com/Utkarshmishraa/MarketMind.git`, then
   `git checkout develop`, then `git config core.hooksPath .githooks`.
 - **Git identity:** `git config user.name` and `user.email` (the user's own).
