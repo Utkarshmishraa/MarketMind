@@ -61,9 +61,9 @@ def test_old_complete_days_are_compressed_never_deleted(tmp_path):
 def test_client_folds_a_complete_list_and_records_failures(tmp_path):
     client = KiteClient(tmp_path)
     now = datetime(2026, 10, 15, 9, 0, tzinfo=IST)
-    asyncio.run(client._fold_into_master("NFO", now, [row(101, "NIFTY26OCT22600CE")]))
+    asyncio.run(client._fold_into_master("NFO", now.date(), now, [row(101, "NIFTY26OCT22600CE")]))
     assert client.master_error is None and client._master.status()["versions"] == 1
     broken = KiteClient(tmp_path / "file-not-dir")
     (tmp_path / "file-not-dir").write_text("x", encoding="utf-8")
-    asyncio.run(broken._fold_into_master("NFO", now, [row(1, "X")]))
+    asyncio.run(broken._fold_into_master("NFO", now.date(), now, [row(1, "X")]))
     assert broken.master_error                                           # recorded, never raised

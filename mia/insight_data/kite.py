@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import csv
+import gzip
 import hashlib
 import io
+import json
 import os
 import re
 import time
-from datetime import datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -23,7 +25,13 @@ KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
 QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
 IST = timezone(timedelta(hours=5, minutes=30))
-INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
+# T-1767 G3 #6 (audit root cause of the 6-12 s catalogue / members hang after a weekend restart): the instrument list
+# belongs to a SESSION day, not a calendar day (``instrument_day``). While Kite cannot give a list (logged out, down)
+# the newest list on disk is served, labelled with its day, and Kite is asked again at most once per this many seconds
+# (technical bound, no trading value).
+INSTRUMENTS_RETRY_S = 60.0
+_INSTRUMENT_FILE = re.compile(r"^instruments-(?P<exchange>[A-Z]+)-(?P<day>\d{4}-\d{2}-\d{2})\.csv(?:\.gz)?$")
+REJECTED_FILE = "kite_rejected_token.json"   # G3 #6: the rejection survives a restart (a one-way hash prefix only)
 # Live 24 Oct (Saturday, Kite logged out): every market-data read still sent the rejected token to Kite - 338 calls in
 # 34 min, each answered 403 after a 2-5 s wait for its limiter slot, so ~80 % of market-data's answers were slow 503s.
 # A token Kite rejected (403 TokenException) is not sent again: the same token is answered TOKEN_EXPIRED at once, with
@@ -45,6 +53,23 @@ def caller_tag(value: str | None) -> str:
     """A header value as a caller tag: lower-case [a-z0-9._-], at most 40 chars; anything else is "unknown"."""
     tag = (value or "").strip().lower()
     return tag if _CALLER_RE.fullmatch(tag) else "unknown"
+
+
+def instrument_day(now: datetime) -> date:
+    """The session day whose Kite instrument list answers a read at ``now``: in a quiet spell
+    (market_schedule.quiet_since, the one quiet-market rule) the day of the close that began it, so a Saturday, a
+    holiday or a trading morning before the pre-open keeps the last session's list (it holds every contract that can
+    trade until the next pre-open); while prices can move, or on a day the schedule cannot verify (quiet_since fails closed), today IST."""
+    import market_schedule
+    since = market_schedule.quiet_since(now)
+    return since.date() if since is not None else now.astimezone(IST).date()
+
+
+def _read_dump(path: Path) -> str:
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            return fh.read()
+    return path.read_text(encoding="utf-8")
 
 
 def _error_type(response) -> str | None:
@@ -102,13 +127,18 @@ class KiteClient:
         # task can be garbage-collected mid-call and leave its readers waiting), like chain._refresh_tasks
         self._quote_runners: set[asyncio.Task] = set()
         self.quote_batches = {"reads": 0, "batches": 0, "kite_calls": 0, "joined": 0}   # /health: how quotes were met
-        self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
+        # exchange -> (session day the list answers for, rows, day of the list served); the two days differ only while
+        # the newest list on disk is served because Kite could not give the session day's list (G3 #6)
+        self._instruments: dict[str, tuple[str, list[dict], str]] = {}
+        self._instrument_locks: dict[str, asyncio.Lock] = {}   # one load per exchange at a time (single flight)
+        self._instruments_retry_at: dict[str, float] = {}      # exchange -> monotonic time Kite is asked again
+        self.instruments_list: dict[str, dict] = {}            # exchange -> {"day", "fallback_reason"}: served label
         self._master = None                 # DF-1 versioned instrument master (created on first complete list)
         self.master_error: str | None = None
         self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
-        self._rejected: tuple[str, float] | None = None   # (token fingerprint, monotonic time Kite rejected it)
+        self._rejected: tuple[str, float] | None = self._load_rejected()   # (token fingerprint, monotonic rejected)
         self.rejected_skips = 0                           # reads answered TOKEN_EXPIRED without calling Kite
         from insight_data.history_days import HistoryDays
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
@@ -127,16 +157,44 @@ class KiteClient:
             # Telemetry must never make a read-only market-data request fail.
             pass
 
-    async def _get(self, path: str, params=None, *, raw: bool = False):
-        api_key, token = credentials()
-        if not api_key or not token:
-            raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
-        fingerprint = hashlib.sha256(token.encode()).hexdigest()[:16]   # compared in memory only, never logged
+    def _skip_rejected(self, fingerprint: str) -> None:
+        """TOKEN_EXPIRED at once, with no Kite call, for the token Kite rejected within REJECTED_TOKEN_RECHECK_S."""
         rejected = self._rejected
         if rejected and rejected[0] == fingerprint and time.monotonic() - rejected[1] < REJECTED_TOKEN_RECHECK_S:
             self.rejected_skips += 1
             self.last_error = SESSION_EXPIRED
             raise KiteError(SESSION_EXPIRED, "TOKEN_EXPIRED")
+
+    def _load_rejected(self) -> tuple[str, float] | None:
+        """G3 #6: the rejection written before a restart, while still inside its recheck window (else nothing)."""
+        try:
+            body = json.loads((self.cache_dir / REJECTED_FILE).read_text(encoding="utf-8"))
+            fingerprint, age = str(body["fingerprint"]), time.time() - float(body["rejected_at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return (fingerprint, time.monotonic() - age) if 0 <= age < REJECTED_TOKEN_RECHECK_S else None
+
+    def _set_rejected(self, rejected: tuple[str, float] | None) -> None:
+        """Remember (or forget, after a successful call) the rejected token's fingerprint, in memory and on disk. A disk
+        failure keeps the memory copy (the file only carries the rejection over a restart) and is put on last_error."""
+        self._rejected = rejected
+        path = self.cache_dir / REJECTED_FILE
+        try:
+            if rejected is None:
+                path.unlink(missing_ok=True)
+            else:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                wall = time.time() - (time.monotonic() - rejected[1])
+                path.write_text(json.dumps({"fingerprint": rejected[0], "rejected_at": wall}), encoding="utf-8")
+        except OSError as exc:
+            self.last_error = self.last_error or f"Kite rejection not stored: {type(exc).__name__}"
+
+    async def _get(self, path: str, params=None, *, raw: bool = False):
+        api_key, token = credentials()
+        if not api_key or not token:
+            raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
+        fingerprint = hashlib.sha256(token.encode()).hexdigest()[:16]   # a one-way prefix, never logged
+        self._skip_rejected(fingerprint)
         import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: mia/config/kite_limits.yaml)
         family = kite_limiter.family_for_path(path)
         # T-1520: one queue per endpoint class; the queue covers the slot grant only. Spacing is the shared limiter's
@@ -145,6 +203,8 @@ class KiteClient:
         async with self._locks.setdefault(family, asyncio.Lock()):
             await kite_limiter.acquire(family)
             self.queue_granted[family] = self.queue_granted.get(family, 0) + 1
+            # G3 #6: a read queued behind the call that got the 403 is answered at once, not sent with the same token
+            self._skip_rejected(fingerprint)
         started = time.perf_counter()
         try:
             r = await self.client.get(f"{KITE_BASE}{path}", params=params,
@@ -157,12 +217,14 @@ class KiteClient:
         if r.status_code == 403:
             self.last_error = SESSION_EXPIRED
             if _error_type(r) == "TokenException":   # the token itself (a PermissionException is one endpoint's refusal)
-                self._rejected = (fingerprint, time.monotonic())
+                self._set_rejected((fingerprint, time.monotonic()))
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
         if r.status_code != 200:
             self.last_error = f"Kite returned HTTP {r.status_code}"
             raise KiteError(self.last_error)
-        self.last_error, self.last_ok_at, self._rejected = None, time.time(), None
+        self.last_error, self.last_ok_at = None, time.time()
+        if self._rejected is not None:
+            self._set_rejected(None)
         if raw:
             return r.text
         body = r.json()
@@ -251,43 +313,75 @@ class KiteClient:
                     del self._quote_batch_of[symbol]
 
     async def instruments(self, exchange: str = "NFO") -> list[dict]:
-        """Kite instrument master (lots, strikes, expiries) — the source of truth for contract facts (R-068).
-        Kite publishes the day's list early morning; a copy fetched before INSTRUMENTS_READY on a trading day
-        is replaced once that time passes, and a new IST day always refetches."""
+        """Kite instrument master (lots, strikes, expiries) - the source of truth for contract facts (R-068).
+        G3 #6 (T-1767): the list of a SESSION day (``instrument_day``): a weekend, a holiday or a morning before the
+        pre-open keeps the last session's list (before: a calendar-day key, so a Saturday never had "today's" file and
+        every restart asked Kite, 6-12 s or a 503 when logged out). One load per exchange at a time; readers that
+        arrive meanwhile get its answer. When Kite cannot give the day's list the newest list on disk is served and
+        labelled with its day (``instruments_list``), and Kite is asked again after INSTRUMENTS_RETRY_S; with no list
+        held or on disk Kite's error is raised."""
         now = datetime.now(IST)
-        today = now.date().isoformat()
-        ready = now.time() >= INSTRUMENTS_READY
+        day = instrument_day(now).isoformat()
         cached = self._instruments.get(exchange)
-        if cached and cached[0] == today and (cached[2] or not ready):
+        if cached and cached[0] == day and (cached[2] == day or not self._instrument_retry_due(exchange)):
             return cached[1]
-        final = self.cache_dir / f"instruments-{exchange}-{today}.csv"
-        early = self.cache_dir / f"instruments-{exchange}-{today}-early.csv"
-        if final.is_file():
-            text, complete = final.read_text(encoding="utf-8"), True
-        elif early.is_file() and not ready:
-            text, complete = early.read_text(encoding="utf-8"), False
-        else:
-            text, complete = await self._get(f"/instruments/{exchange}", raw=True), ready
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            (final if complete else early).write_text(text, encoding="utf-8")
-            keep = final if complete else early
-            # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
-            from insight_data.instrument_master import compress_old_dumps
-            compress_old_dumps(self.cache_dir, exchange, keep)
-        rows = list(csv.DictReader(io.StringIO(text)))
-        if complete:
-            await self._fold_into_master(exchange, now, rows)
-        self.instruments_fetched_at = now.isoformat()
-        self._instruments[exchange] = (today, rows, complete)
-        return rows
+        async with self._instrument_locks.setdefault(exchange, asyncio.Lock()):
+            cached = self._instruments.get(exchange)
+            if cached and cached[0] == day and (cached[2] == day or not self._instrument_retry_due(exchange)):
+                return cached[1]
+            final = self.cache_dir / f"instruments-{exchange}-{day}.csv"
+            reason = None
+            if final.is_file():
+                text, served_day = final.read_text(encoding="utf-8"), day
+            else:
+                try:
+                    text, served_day = await self._get(f"/instruments/{exchange}", raw=True), day
+                except KiteError as exc:
+                    self._instruments_retry_at[exchange] = time.monotonic() + INSTRUMENTS_RETRY_S
+                    if cached:                        # the list already held (an older day's) stays; nothing re-read
+                        self._instruments[exchange] = (day, cached[1], cached[2])
+                        self.instruments_list[exchange] = {"day": cached[2], "fallback_reason": str(exc)}
+                        return cached[1]
+                    older = self._newest_dump(exchange, day)
+                    if older is None:
+                        raise
+                    text, served_day, reason = _read_dump(older[1]), older[0], str(exc)
+                else:
+                    self.cache_dir.mkdir(parents=True, exist_ok=True)
+                    final.write_text(text, encoding="utf-8")
+                    # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
+                    from insight_data.instrument_master import compress_old_dumps
+                    compress_old_dumps(self.cache_dir, exchange, final)
+            rows = list(csv.DictReader(io.StringIO(text)))
+            if served_day == day:
+                await self._fold_into_master(exchange, date.fromisoformat(day), now, rows)
+            self.instruments_fetched_at = now.isoformat()
+            self._instruments[exchange] = (day, rows, served_day)
+            self.instruments_list[exchange] = {"day": served_day, "fallback_reason": reason}
+            return rows
 
-    async def _fold_into_master(self, exchange: str, now: datetime, rows: list[dict]) -> None:
-        """DF-1: fold the day's complete list into the versioned master; a failure is recorded, never raised."""
+    def _instrument_retry_due(self, exchange: str) -> bool:
+        return time.monotonic() >= self._instruments_retry_at.get(exchange, 0.0)
+
+    def _newest_dump(self, exchange: str, before: str) -> tuple[str, Path] | None:
+        """(day, path) of the newest list on disk from a day before ``before`` (plain or compressed), else None."""
+        found = []
+        for path in self.cache_dir.glob(f"instruments-{exchange}-*.csv*"):
+            m = _INSTRUMENT_FILE.match(path.name)
+            if m and m["exchange"] == exchange and m["day"] < before:
+                found.append((m["day"], path.suffix != ".gz", path))
+        if not found:
+            return None
+        newest = max(found)
+        return newest[0], newest[2]
+
+    async def _fold_into_master(self, exchange: str, day: date, now: datetime, rows: list[dict]) -> None:
+        """DF-1: fold a session day's complete list into the versioned master; a failure is recorded, never raised."""
         try:
             from insight_data.instrument_master import InstrumentMaster
             if self._master is None:
                 self._master = InstrumentMaster(self.cache_dir / "instrument_master.sqlite3")
-            await asyncio.to_thread(self._master.ingest, exchange, now.date(), rows, now.isoformat())
+            await asyncio.to_thread(self._master.ingest, exchange, day, rows, now.isoformat())
             self.master_error = None
         except Exception as exc:
             self.master_error = f"{type(exc).__name__}: {exc}"[:200]
