@@ -6721,7 +6721,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS"],
+  - {file: mia/orchestrator/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/desk_watch_router.py, class: OPERATIONS, names: ["BUDGET_TTL_S", "HISTORY_TAIL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
