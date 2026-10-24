@@ -17,7 +17,7 @@ const ADVICE = /\b(BUY|SELL)\b (CE|PE)/;
 const ATM_PE_SB = {...F.ATM, data: [{...F.ATM.data[0], strikes_matrix: F.ATM.data[0].strikes_matrix.map((r: any) => r.strike === 25050
   ? {...r, put: {...r.put, buildup: 'SHORT_BUILDUP', reading: 'Consistent with put writing'}} : r)}, F.ATM.data[1]]};
 
-async function mockInsight(page: Page) {
+async function mockInsight(page: Page, {stale = false}: {stale?: boolean} = {}) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -30,8 +30,8 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
-  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(ATM_PE_SB)));
+  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(stale ? {...F.OI, source: 'KITE_STALE'} : F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(stale ? {...ATM_PE_SB, source: 'KITE_STALE'} : ATM_PE_SB)));
   await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
   await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
   await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
@@ -144,3 +144,15 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     expect(await q1.innerText()).not.toMatch(/iron condor/i);
   });
 }
+
+test('T-1780 stale Kite wording stays neutral on the Market Insight signal panel', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page, {stale: true});
+  await page.goto('/market-insight');
+  await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+  await page.locator('[data-card="atm"] [data-drawer-launcher="matrix"] button').click();
+  const panel = page.locator('.ui-drawer[data-open="true"]');
+  await expect(panel.getByRole('status')).toContainText('Not live: last quote is old');
+  await expect(panel).not.toContainText(/ATM option quotes older than two minutes|T-1175/);
+});
