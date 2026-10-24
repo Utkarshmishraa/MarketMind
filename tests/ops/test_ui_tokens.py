@@ -1,9 +1,9 @@
 """T-1396 (T-1394 section 4, owner 22 Oct 2026: one UI layout): one token / layout / performance-budget config,
 two generated outputs, one guard.
 
-mia/config/ui/{tokens,layout,perf-budget}.json are the only source; scripts/ui_tokens.py generates the web and the Desk
-token CSS (byte-identical) and mia/web/lib/ui-layout.js. This fails when an output was edited by hand or not regenerated
-after a config change, when the two CSS files drift apart, or when a value the spec and the tests rely on is missing.
+mia/config/ui/{tokens,layout,perf-budget}.json are the only source; scripts/ui_tokens.py generates the web token CSS and
+mia/web/lib/ui-layout.js (T-1645: the old Desk's copy of the CSS went with the old Desk). This fails when an output was
+edited by hand or not regenerated after a config change, or when a value the spec and the tests rely on is missing.
 Fix: edit the JSON and run `python scripts/ui_tokens.py`; never edit the generated files."""
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _vars(css: str, selector: str) -> dict[str, str]:
 
 def test_generated_files_equal_a_fresh_generation():
     fresh = ui_tokens.render()
-    assert set(fresh) == {ui_tokens.WEB_CSS, ui_tokens.DESK_CSS, ui_tokens.LAYOUT_JS}
+    assert set(fresh) == {ui_tokens.WEB_CSS, ui_tokens.LAYOUT_JS}
     for rel, text in fresh.items():
         assert (ROOT / rel).is_file(), f"{rel} is missing; run python scripts/ui_tokens.py"
         assert _text(rel) == text, f"{rel} was edited by hand or not regenerated; run python scripts/ui_tokens.py"
@@ -44,12 +44,6 @@ def test_every_output_says_it_is_generated():
     for rel in ui_tokens.render():
         first = _text(rel).splitlines()[0]
         assert "generated" in first and "do not edit" in first, rel
-
-
-def test_web_and_desk_token_css_are_identical():
-    web, desk = _text(ui_tokens.WEB_CSS), _text(ui_tokens.DESK_CSS)
-    assert web == desk
-    assert _vars(web, ":root") == _vars(desk, ":root")
 
 
 def test_both_themes_define_the_same_colour_names():
@@ -92,7 +86,7 @@ def test_layout_module_carries_the_layout_config():
     literal = js.split("export const LAYOUT = deepFreeze(", 1)[1].rsplit(");\nexport default", 1)[0]
     layout = json.loads((CONFIG / "layout.json").read_text(encoding="utf-8"))
     assert json.loads(literal) == {k: v for k, v in layout.items() if not k.startswith("_")}
-    assert not re.search(r"^\s*import\b", js, re.M) and "require(" not in js   # a plain ES module the Desk can load as a static file
+    assert not re.search(r"^\s*import\b", js, re.M) and "require(" not in js   # a plain ES module
 
 
 def test_perf_budget_names_every_page_and_the_spec_metrics():

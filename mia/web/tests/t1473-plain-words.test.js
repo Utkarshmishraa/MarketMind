@@ -49,10 +49,6 @@ describe('Desk parity', () => {
     for (const s of ['NO_RECORDED_REPORTS', 'gross: SINCE_ENTRY_FILLS_FIFO_V1 · charges: MIA_ESTIMATE_COSTS_YAML', 'early_exit.yaml time_stop.last_exit_ist', 'UNCALIBRATED'])
       expect(F.plainText(s)).toBe(plainText(s));
   });
-  it('the Desk page hands the shared file to its classic scripts', () => {
-    const html = readFileSync(path.join(DASH, 'index.html'), 'utf8');
-    expect(html).toMatch(/<script type="module">[^<]*import \* as P from '\/ui-core\/plain-words\.js'; globalThis\.MIA_PLAIN = P;<\/script>/);
-  });
   it('no Desk source string shows a raw config file or field path in its visible wording', () => {
     // the strings T-1473 rewrote stay rewritten (comments and tooltips are not visible text)
     const src = ['desk-review.js', 'desk-model.js'].map(f => readFileSync(path.join(DASH, f), 'utf8')).join('\n');

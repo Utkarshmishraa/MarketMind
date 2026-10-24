@@ -40,7 +40,6 @@ describe('browser writes are routed to the token-attaching proxy', () => {
     expect(serviceWritePath('DELETE', '/mia-backend/server/zerodha/holdings/manual')).toBe('/api/service-write/server/zerodha/holdings/manual');
     expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBe('/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
     expect(serviceWritePath('POST', '/api/operations/events')).toBe('/api/service-write/orchestrator/api/operations/events');
-    expect(serviceWritePath('POST', '/orchestrator-ui/api/orchestrator/alerts/a/ack')).toBe('/api/service-write/orchestrator/api/orchestrator/alerts/a/ack');
     expect(serviceWritePath('GET', '/mia-backend/orchestrator/api/orchestrator/status')).toBeNull();
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
     expect(serviceWritePath('POST', '/api/broker/kite/credentials')).toBeNull();

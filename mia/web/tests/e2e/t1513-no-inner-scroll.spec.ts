@@ -7,7 +7,7 @@ import {PAGES, MORE_VIEWS} from './support/sweep-pages';
 
 // T-1513 RECURRING (owner 23 Oct 22:25: "no scroll rule on cards is still not followed"). The rule: a collapsed card never
 // shows an inner scrollbar. When its content is larger than the space the grid can give, the card shows its top facts and
-// the rest is one click away ("Show details" / "more": the drawer on the web, the card opened in place on the Desk). Only
+// the rest is one click away ("Show details" / "more"). Only
 // the cards declared as lists in mia/config/ui/layout.json (`listCards`) may scroll inside.
 // The sweep: every page and view of the one navigation (components/shell/nav.js, so a new page is swept or this spec fails),
 // and the Desk (T-1645: the React Desk) with every case of its SIMULATED fixture, at 1366x768 and 1673x908, fixed
@@ -21,17 +21,14 @@ const VIEWS = [...PAGES.filter(p => p.path !== '/orchestrator'), ...MORE_VIEWS];
 
 /** Every card on the page (web CardGrid cards and the Desk's case cards) and the scrolling boxes inside the collapsed ones. */
 function innerScroll(lists: string[]) {
-  const SEL = ['article.ui-card[data-card]', '.dv-casebody > .dv-flow > .dv-factcard', '.dv-casebody > .dv-flow > .dv-fcols > .dv-factcard',
-    '.dv-casebody > .dv-side > *'].join(', ');
-  const keyOf = (n: HTMLElement) => n.dataset.card || n.dataset.step || (n.classList.contains('dai') ? 'ai' : n.classList.contains('dv-eventscard') ? 'events'
-    : n.classList.contains('dv-contextcard') ? 'context' : n.classList.contains('dv-score') ? 'score' : (n.querySelector('h3')?.textContent || n.className).trim().slice(0, 40));
+  const SEL = 'article.ui-card[data-card]';   // T-1645: the Desk's case cards are CardGrid cards too (the old Desk is deleted)
+  const keyOf = (n: HTMLElement) => n.dataset.card || (n.querySelector('h3')?.textContent || n.className).trim().slice(0, 40);
   const out: string[] = [];
   const seen: string[] = [];
   const hidden: string[] = [];   // cards that cut content and offer no way to the rest ("Show details" / "more")
   let cut = 0;
   for (const card of Array.from(document.querySelectorAll<HTMLElement>(SEL))) {
-    if (!card.getClientRects().length || card.classList.contains('dv-morecard')) continue;   // waiting behind "More (n)", or the More card
-    if (card.dataset.open === '1') continue;   // a Desk card the trader opened in place (not collapsed)
+    if (!card.getClientRects().length) continue;   // waiting behind "More (n)"
     const key = keyOf(card);
     seen.push(key);
     if (lists.includes(key)) continue;
@@ -47,7 +44,7 @@ function innerScroll(lists: string[]) {
     }
     if (cuts) {
       cut += 1;
-      const way = card.querySelector('[data-card-details], [data-card-more], .dv-cardopen');
+      const way = card.querySelector('[data-card-details], [data-card-more]');
       if (!way || !way.getClientRects().length) hidden.push(key);
     }
   }
@@ -57,7 +54,7 @@ function innerScroll(lists: string[]) {
 /** Waits until no card box moved for 5 animation frames (the grid's measuring pass and re-pack are done); never a sleep. */
 async function settleLayout(target: Page | Frame) {
   await target.evaluate(() => new Promise<void>((resolve) => {
-    const sig = () => Array.from(document.querySelectorAll<HTMLElement>('article.ui-card, .dv-factcard, .dv-casebody > .dv-side > *'))
+    const sig = () => Array.from(document.querySelectorAll<HTMLElement>('article.ui-card'))
       .map((n) => { const r = n.getBoundingClientRect(); return `${Math.round(r.top)},${Math.round(r.left)},${Math.round(r.width)},${Math.round(r.height)},${n.scrollHeight}`; }).join('|');
     let last = sig(), still = 0, frames = 0;
     const step = () => {

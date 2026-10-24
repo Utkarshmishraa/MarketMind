@@ -1,227 +1,67 @@
-# Removing the old framed Desk (T-1645, step 2)
+# Removing the old framed Desk (T-1645)
 
-Owner, 24 Oct 2026: "everything old should be removed". Step 1 (done, this branch) made the React Desk the Desk at
-`/orchestrator` and kept the old framed Desk only at `/orchestrator?desk=old` as a temporary fallback. Every piece of
-that fallback is labelled in code with "remove after the 26 Oct live check (T-1645)".
+Owner, 24 Oct 2026: "everything old should be removed", then "dont wait for monday retire and delete old screen now
+after chrome testing". The React Desk is the Desk at `/orchestrator`; the old framed Desk (the Orchestrator's own page
+in an iframe at `/orchestrator-ui`) is deleted. This is the record of what went, what replaced each test, and what was
+kept on purpose. The lead runs the React Desk in Chrome on the local copy before it goes live.
 
-**Do not start step 2 until** the owner or the lead has recorded the React Desk working in the live session on Monday
-26 Oct (an evidence line in the day's check list or on the T-1645 board row). Then remove everything below in one
-change, run the replacement tests named here, and do one full gate before the deploy.
+## Kept on purpose: the shared Desk logic
 
-## 0. What must NOT be deleted: the shared Desk logic
+`mia/orchestrator/dashboard/` keeps the 12 pure modules the web app imports (the web image copies the folder for them;
+`tests/ops/test_client_image_copies_desk_modules.py`): `alerts-fx.js` (the shell's alert rules and sound),
+`desk-model.js`, `desk-view.js`, `desk-format.js`, `desk-quick-view.js`, `desk-ai.js`, `desk-review.js`, `desk-watch.js`,
+`context-panel.js`, `desk-tour.js` (the React Desk, through `components/desk/desk-core.js`), `desk-rows.js` (the Charts
+list) and `desk-poll.js` (the app's one data layer). `mia/orchestrator/desk_day.py` reads two of them.
+`mia/orchestrator/tests/test_t229_dashboard.py` pins that only these 12 files are left in the folder.
 
-`mia/orchestrator/dashboard/` is not only the old Desk. The React Desk, the shell's alert sound, the Charts list and the
-one data layer import 12 of its files (pure UMD modules; the web image copies the whole folder for them,
-`deploy/docker/compose.yaml`, `tests/ops/test_client_image_copies_desk_modules.py`):
+Follow-up (separate ticket, not done here): move them into the web app (for example `mia/web/lib/desk-logic/`) and
+strip the browser halves only the old page used (`window.MIA_*` registration, `desk-review.js` BUILDERS, the DOM
+paint of `desk-watch.js` / `context-panel.js` / `desk-tour.js`, the `alerts-fx.js` browser layer), then drop the folder,
+its compose COPY lines, the `services.json` `also_copies` entries and the `dev-gate.sh` / `hotfix_plan.py` mappings.
 
-| Shared module | Imported by (web) |
+## Deleted
+
+| What | Where |
 |---|---|
-| `alerts-fx.js` | `components/alerts-global/fx.js` (the shell's alert rules and sound) |
-| `desk-model.js`, `desk-view.js`, `desk-format.js`, `desk-quick-view.js`, `desk-ai.js`, `desk-review.js`, `desk-watch.js`, `context-panel.js`, `desk-tour.js` | `components/desk/desk-core.js` (the React Desk) |
-| `desk-rows.js` | `components/chart/desk-list.js` (Charts list), `desk-model.js` |
-| `desk-poll.js` | `lib/data-hub.js`, `lib/get-json.js` (the app's one client data layer) |
-| `desk-format.js` | `hooks/useTestMode.js` |
+| The old Desk page and its own files (21) + the vendored chart library | `mia/orchestrator/dashboard/`: `index.html`, `desk-v2.js`, `desk-v2.css`, `dashboard.js`, `dashboard.css`, `desk-watch.css`, `desk-live-prices.js`, `alert-acks.js`, `alerts-fx.css`, `coach.js`, `coach.css`, `coach-content.json`, `option-alerts.js`, `related-charts.js`, `replay-view.js`, `trade-alarm.js`, `ui-drawer.js`, `ui-grid.js`, `ui-kpi.js`, `ui-tokens.css`, `workspace.js`, `vendor/` |
+| Its 15 static routes | `mia/orchestrator/api.py` (`/chart-library.js`, the panel scripts, the CSS, `/coach-content.json`, `/ui-tokens.css`, `/ui-layout.js`, `/ui-core/{name}`, the `/{name}.js` allow-list, the no-cache middleware); `/` and `/dashboard` now always redirect to the web Desk |
+| The frame and the trial switch | `mia/web/components/desk/FramedDesk.jsx`, `desk-switch.js`, `lib/orchestrator-frame.js`, `backend-transport.js` `orchestratorDashboardUrl` |
+| The frame's routes | `lib/front-door-routes.json` `desk_frame` (the page, its 35 root files, `/ui-core`), `front-door.cjs` page/root-file matchers, `orchestrator-routes.cjs` page/file rewrites, `service-write-routes.js` frame branch; recorded under `removed` |
+| The frame's sound protocol | `components/alerts-global/coordinator.js` (desk hello, verdict posts, frame wait), `useGlobalAlerts.js` (frame audio requests, gesture relay, `tellFrames`), `early-messages.js`, `desk-audio.js`, the early-message wiring in `GlobalAlerts.jsx` / `LiveAlerts.jsx` |
+| The Desk's copy of the token CSS | `scripts/ui_tokens.py` / `scripts/regen.py` output `mia/orchestrator/dashboard/ui-tokens.css` |
+| The old Desk's gate jobs | `scripts/release-gate.sh`: the O-08 "browser panels (e2e)" block (`ui_one`, `ui_aggregate`, the `*-ui.cjs` loop, the `uiagg` job), the "browser smoke (Orchestrator dashboard)" job, their `area_of` / `FAIL_ORDER` / `FIRST` / slot-weight entries; the `nodetest` guard now checks `mia/tests/*.js` instead of a deleted file |
 
-The Python side reads two of them too: `mia/orchestrator/desk_day.py` (alerts-fx.js, desk-model.js constants).
+Kept for now: the same-origin API prefixes (`/api/orchestrator|operations|market|providers`, route table
+`same_origin_api`) are still proxied to decisions. The React Desk never uses them (`t1645-react-desk-proxy.test.js`);
+whether any other page still names them without `/mia-backend/orchestrator` needs its own check before they go.
 
-So step 2 is in two parts:
+## Tests: deleted, and what replaces each
 
-- **2a (this list):** delete the old Desk's page, DOM code, CSS, routes, browser suites and their guards.
-- **2b (separate ticket, after 2a):** move the 12 shared modules out of `mia/orchestrator/dashboard/` into the web app
-  (proposal: `mia/web/lib/desk-logic/`), strip the browser halves (`window.MIA_*` registration, DOM helpers) that only the
-  old Desk used, update the imports above, `desk_day.py`, the compose COPY lines and the guards that name the folder,
-  then delete the folder. Not part of 2a, so 2a stays a pure deletion that cannot break the React Desk's facts.
+Every old Desk behaviour has a React Desk behaviour test (Playwright on mocks, fixed clock, run by the gate's client e2e).
+The old Desk's own words for the shared fixture were captured from the old page before it was deleted and are pinned:
+`mia/web/tests/fixtures/t1645-old-desk-facts.json` (KPI strip, list, every card of 5 rows; `t1574-react-desk-parity`)
+and `t1645-old-desk-context-review.json` (context card, NIFTY bias, 12 Review sections; `t1601-react-desk-context-review`).
 
-Some shared modules still carry DOM halves used only by the old Desk (for example `desk-review.js` BUILDERS,
-`desk-watch.js` paint, `context-panel.js` render, `alerts-fx.js` browser layer, `desk-tour.js` card). They go in 2b,
-not 2a; the pure parts stay tested by the mia/tests node files in section 4.
-
-## 1. Old Desk files to delete (2a)
-
-In `mia/orchestrator/dashboard/` (the 21 files the web app does not import):
-
-`index.html`, `desk-v2.js`, `desk-v2.css`, `dashboard.js`, `dashboard.css`, `desk-watch.css`, `desk-live-prices.js`,
-`alert-acks.js`, `alerts-fx.css`, `coach.js`, `coach.css`, `coach-content.json`, `option-alerts.js`, `related-charts.js`,
-`replay-view.js`, `trade-alarm.js`, `workspace.js`, `ui-drawer.js`, `ui-grid.js`, `ui-kpi.js`, `ui-tokens.css`, and
-`vendor/` (`lightweight-charts.js`, served only to the old Desk; check `grep -r "vendor/lightweight" mia` first).
-
-Before deleting `coach-content.json` and `ui-tokens.css`, check their other readers:
-
-- `coach-content.json`: `mia/orchestrator/tests/test_t887_served_labels.py`, `test_orch_polish_ui.py`, `test_t340_coach.py`
-  (all old-Desk tests, deleted below). The React Desk's glossary comes from `desk-model.js` GLOSSARY.
-- `ui-tokens.css`: generated by `scripts/ui_tokens.py` for the old Desk (the web app has its own generated tokens).
-  Remove that output from `scripts/ui_tokens.py` and its check from `tests/ops/test_ui_tokens.py`, `tests/ops/test_t1050_one_palette.py`,
-  `mia/web/tests/t1637-page-tokens.test.js` and `mia/web/tests/e2e/t1637-page-tokens.spec.ts`; keep their web-app halves.
-  `mia/config/ui/FROZEN.sha256` covers the token sources: an owner-approved `--freeze` is needed if a source changes.
-
-In the web app (the fallback itself):
-
-| File | Change |
+| Deleted | Replaced by |
 |---|---|
-| `mia/web/components/desk/FramedDesk.jsx` | delete |
-| `mia/web/components/desk/desk-switch.js` | delete (only `deskChoice`) |
-| `mia/web/app/orchestrator/page.jsx` | render `<DeskApp />` only: drop `deskChoice`, the `FramedDesk` import and the `choice` state |
-| `mia/web/components/desk/DeskApp.jsx` | delete the "Old Desk" link (`data-testid="desk-old-fallback"`) |
-| `mia/web/lib/orchestrator-frame.js` | delete (probe + "unreachable" text of the frame); its vitest `orchestrator-frame-fallback` too |
-| `mia/web/lib/backend-transport.js` | delete `orchestratorDashboardUrl` and its cases in `tests/backend-transport.test.js` |
-| `mia/web/lib/front-door-routes.json` | delete the `desk_frame` block (`/orchestrator-ui`, its `root_files`, `api_prefixes`, `ui_core_prefix`) |
-| `mia/web/lib/front-door.cjs`, `mia/web/lib/orchestrator-routes.cjs`, `mia/web/next.config.js` | delete `DESK_FRAME` and `orchestratorRewrites` ("The framed Desk's paths (retire with T-1574)") |
-| `mia/web/lib/service-write-routes.js` | delete the `DESK_FRAME.page` branch |
-| `mia/web/components/alerts-global/coordinator.js` | delete the frame half: `desk-hello`, `deskConnected`, `deskPending`, `DESK_WAIT_MS`, `tell()` / `sound-owner` posts; keep `deskInPage` |
-| `mia/web/components/alerts-global/useGlobalAlerts.js` | delete `tellFrames`, `desk-gesture`, `deskAudioRequest` replies, the `deskConnected` branches |
-| `mia/web/components/alerts-global/early-messages.js` + its use in `GlobalAlerts.jsx` | delete (it only kept the frame's early messages, T-1688) |
-| `mia/web/components/alerts-global/desk-audio.js` | delete (the frame's audio requests) |
-| `mia/web/components/chart/ContractQuickView.jsx` comment / `desk-quick-view` message path | delete the frame's `desk-quick-view` postMessage path; the React Desk opens the quick view directly |
-| `mia/web/components/shell/Shell.jsx` | nothing (the `orchestrator-layout` class stays for the React Desk) |
-| `mia/web/app/layout.jsx` | keep the head gesture script (`window.__mmGesture`): the shell's own audio unlock still uses it |
+| `tests/e2e/desk-v2-a/b/c-ui.cjs`, `desk-v2-cases.cjs` | `t1574-react-desk-parity`, `t1607-react-desk-suites` (T-652, T-856, T-863, T-590, T-1061), `t1601-react-desk-part-b` (chart, TEST, cap, flood, phone, sound) |
+| `desk-act-now-ui.cjs` | `t1574-react-desk-parity` (act-now facts in the case header) |
+| `desk-alert-focus-ui.cjs` | `t1574-react-desk-suites` desk-alert-focus |
+| `desk-alert-review-ui.cjs` | `t1601-react-desk-context-review` (Review sections), `t1607-react-desk-review` |
+| `desk-card-format-ui.cjs`, `desk-case-cards-ui.cjs`, `desk-case-order-ui.cjs` | `t1607-react-desk-suites` desk-card-format, `t1574-react-desk-suites` case-cards / case-order |
+| `desk-chase-warning-ui.cjs`, `desk-sizing-facts-ui.cjs`, `desk-reramp-ui.cjs`, `desk-left-column-ui.cjs`, `desk-list-below-ui.cjs`, `desk-lanehead-contrast-ui.cjs`, `desk-ctx-close-ui.cjs` | the same-named cases in `t1607-react-desk-suites` |
+| `desk-context-unavailable-ui.cjs`, `desk-nifty-plan-ui.cjs` | `t1601-react-desk-context-review` |
+| `desk-held-families-ui.cjs`, `desk-loss-warnings-ui.cjs`, `desk-no-timers-ui.cjs`, `desk-plain-words-ui.cjs` | `t1574-react-desk-suites`; `t1473-plain-words-sweep` (its Desk entry is the React Desk) |
+| `desk-service-alert-kinds-ui.cjs` | `t1607-react-desk-alert-kinds` |
+| `t978-backtest-freshness-ui.cjs` | `t1607-react-desk-reads` (backtest results STALE / UNAVAILABLE / current) |
+| `tests/e2e/smoke.cjs`, `run-smoke.sh`, `smoke-policy.cjs` (+ its test, `tests/ops/test_smoke_policy.py`) | `t1645-react-desk-ports` "the browser smoke, ported" (newest first, stable across a re-read, rows kept, no approve control in a row); the chart-wheel check has no counterpart: the React Desk draws no chart in the page (the quick view drawer) |
+| web specs `t650-orchestrator-frame`, `t864-desk-frame`, `t1324-standalone-link`, `t726-desk-css-readiness`, `t1394-ui-parity` | `t1574-react-desk-parity` (no frame), `t1394-feature-inventory` (DESKW-03 / 03b) |
+| `global-alert-sound.spec.ts`; the frame cases of `t803-shell-sound`, `t909-sound-button`, `t586-one-poller`, `t1475-contract-quick-view` | `t1645-react-desk-default` (two tabs one sound in the Desk tab, the Alert box mute, the ideas delta re-read), `t803-shell-sound` (rewritten: gesture, before hydration, saved mute, from another page), `t1601-react-desk-part-b` (sound, chart) |
+| `t1048-adopt-personal-trade`, `t1119-desk-family-backtest`, `t1120-desk-risk-facts`, `t758-desk-data` | `t1645-react-desk-ports` (the same SIMULATED answers on the React Desk) |
+| vitest `orchestrator-frame-fallback`, `t1398-desk-ui-routes`; frame cases of `global-alerts`, `t1655-alerts-after-paint`, `t1601-desk-part-b`, `t1575-front-door`, `t1190-service-token`, `backend-transport`, `ist-format-guard`, `t1473-plain-words`, `ui-core`, `t1637-page-tokens` | the React halves stay; `t1637` checks the React Desk's CSS modules; `global-alerts` pins that no frame protocol is left |
+| node `mia/tests`: `test_coach.js`, `test_orchestrator_chart_ui.js`, `test_t954_supertrend_parity.js`, `test_desk_live_prices.js`, `test_t938_ist_timestamps.js`, and the cases of 23 files that read the deleted page files | the shared-module cases stay in those files; the page-wiring cases went with the page |
+| Python: `test_desk_one_layout.py`, `test_t1398_ui_static.py`, `test_t340_coach.py`, `test_orch_polish_ui.py`, `test_t886_desk_view_script.py`, `tests/ops/test_t883_desk_v2_split_guard.py`; the old-page cases of `test_r101_alert_history`, `test_release`, `test_t254_desk`, `test_t283_alert_acks`, `test_t586_change_events`, `test_t978_night_schedule`, `test_ws_a_http`, `test_t1050_one_palette`, `test_t1561_gate_fail_closed` | `test_t1401_desk_framed_only` (every visit redirects, the old files 404), `test_runtime`; guards now over the shared modules and the React Desk: `test_t229_dashboard`, `test_t386_copy_fallback`, `test_t566_monitor_desk_diet`, `test_t887_served_labels`; gate guards pin the old jobs gone (`test_t929_gate_selection_guard`, `test_t1531_precheck_is_the_gate`) |
 
-Before deleting `desk_frame.api_prefixes` (`/api/orchestrator`, `/api/operations`, `/api/market`, `/api/providers`
-rewrites): `grep -rn "'/api/orchestrator\|\"/api/orchestrator\|\`/api/orchestrator" mia/web/components mia/web/lib mia/web/hooks mia/web/app`
-must show only proxy-built paths (T-1645 moved the React Desk to `/mia-backend/orchestrator/...`; guard
-`mia/web/tests/t1645-react-desk-proxy.test.js`). Any other page still reading the bare path moves to the proxy first.
-
-In the Orchestrator service (`mia/orchestrator/api.py`): delete `_DASHBOARD_DIR` and every route that serves an old-Desk
-file (`/`, `/dashboard`, `/dashboard.css`, `/dashboard.js`, `/alerts-fx.css`, `/desk-v2.css`, `/desk-watch.css`,
-`/coach.css`, `/coach-content.json`, `/ui-tokens.css`, `/option-alerts.js`, `/workspace.js`, `/replay-view.js`,
-`/vendor/lightweight-charts.js`, the `{name}.js` allow-list route) and the `revalidate_dashboard_assets` middleware.
-The JSON API routes stay. `mia/orchestrator/events.py` names `trade-alarm.js` in a comment only: update the comment.
-
-## 2. Deploy and compose
-
-| File | Change |
-|---|---|
-| `deploy/docker/compose.yaml` (web image, lines `COPY orchestrator/dashboard/ ...` in build and runtime) | keep until 2b moves the shared modules; after 2b delete both lines and the T-1608 comment |
-| `deploy/docker/compose.yaml` (decisions image) | if the decisions image COPYs the dashboard folder for `api.py`'s static routes, delete that COPY with the routes (check `grep -n dashboard deploy/docker/compose.yaml`) |
-| `deploy/docker/services.json` | `also_copies` of the web image (`alerts-fx.js`, `desk-format.js`): change with 2b; the `/orchestrator` smoke page stays (it is the React Desk now) |
-| `scripts/docker_context_check.py` | names `desk-format.js` as an example; update with 2b |
-| `scripts/page-timing.cjs` | `hasDataShown`: delete the `#desk-v2 .dv-row` alternative (keep the React Desk row); `scripts/page-timing.test.cjs` `rows` case goes |
-| `scripts/post-deploy-smoke.cjs` | the frame merge (`mergeFrames`, "the Desk runs in one" frame) can stay generic; drop the Desk-frame comment |
-
-## 3. Gate wiring (`scripts/release-gate.sh`, `scripts/dev-gate.sh`, `scripts/hotfix_plan.py`)
-
-| What | Change |
-|---|---|
-| O-08 "desk browser panels (e2e)": the `for f in tests/e2e/desk-v2-*-ui.cjs tests/e2e/*-ui.cjs` loop, `ui_one`, `ui_aggregate`, `UI_TIMEOUT_S` | delete the loop and its helpers once no `*-ui.cjs` is left (all of them are old-Desk suites, list below); the gate's verdict line "browser panels (e2e)" goes with it |
-| "browser smoke (Orchestrator dashboard)" (`tests/e2e/run-smoke.sh` + `tests/e2e/smoke.cjs`) | it drives the old dashboard served by a temp Orchestrator. Delete it, or (recommended) keep only its API half (servers start with no Kite, the write probe) if a check still wants it; the page half is covered by the client e2e on the React Desk |
-| `tests/e2e/*.test.cjs` node job | keep (post-deploy smoke, perf probe, smoke policy tests) |
-| dashboard JS node tests (`scripts/test-js.sh`, `node --test mia/tests/*.js`) | keep; the files in section 4 marked delete go |
-| `scripts/dev-gate.sh`, `scripts/hotfix_plan.py` | they map `mia/orchestrator/dashboard/` changes to the decisions and web services: after 2a only the shared modules are left there (web); after 2b remove the mapping |
-| `tests/ops/test_t929_gate_selection_guard.py`, `tests/ops/test_t1531_precheck_is_the_gate.py`, `tests/ops/test_t1561_gate_fail_closed.py`, `tests/ops/test_t1253_hotfix_lane.py` | update their expectations for the removed O-08 job / smoke / dashboard mapping (never weaken: assert the job is gone) |
-
-Touching `scripts/release-gate.sh` is the lead's lane (gate/deploy scripts); this list is the handover.
-
-## 4. Tests: delete, and what replaces each
-
-### Old Desk browser suites (`tests/e2e/*-ui.cjs`, run by gate O-08) - all delete
-
-Each was ported to a React Desk spec in `mia/web/tests/e2e` (run by the gate's client e2e, every spec, mocked, fixed clock):
-
-| Old suite | React replacement |
-|---|---|
-| `desk-v2-a-ui.cjs`, `desk-v2-b-ui.cjs`, `desk-v2-c-ui.cjs`, `desk-v2-cases.cjs` | `t1574-react-desk-parity.spec.ts`, `t1607-react-desk-suites.spec.ts` (T-652, T-856, T-863, T-590, T-1061 cases), `t1601-react-desk-part-b.spec.ts` (chart, TEST, cap, flood, phone, sound) |
-| `desk-act-now-ui.cjs` | `t1574-react-desk-parity.spec.ts` ("act-now facts sit in the case header") |
-| `desk-alert-focus-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-alert-focus |
-| `desk-alert-review-ui.cjs` | `t1601-react-desk-context-review.spec.ts` (Review sections), `t1607-react-desk-review.spec.ts` |
-| `desk-card-format-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-card-format (5 cases) |
-| `desk-case-cards-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-case-cards |
-| `desk-case-order-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-case-order |
-| `desk-chase-warning-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-chase-warning (4 cases) |
-| `desk-context-unavailable-ui.cjs` | `t1601-react-desk-context-review.spec.ts` ("Context: not available") |
-| `desk-ctx-close-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-ctx-close |
-| `desk-held-families-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-held-families + T-1572 |
-| `desk-lanehead-contrast-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-lanehead-contrast |
-| `desk-left-column-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-left-column (6 cases) |
-| `desk-list-below-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-list-below |
-| `desk-loss-warnings-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-loss-warnings |
-| `desk-nifty-plan-ui.cjs` | `t1601-react-desk-context-review.spec.ts` (NIFTY plan) |
-| `desk-no-timers-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-no-timers |
-| `desk-plain-words-ui.cjs` | `t1574-react-desk-suites.spec.ts` desk-plain-words, `t1473-plain-words-sweep.spec.ts` (the Desk entry is the React Desk) |
-| `desk-reramp-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-reramp R1 / R7 / R11 |
-| `desk-service-alert-kinds-ui.cjs` | `t1607-react-desk-alert-kinds.spec.ts` |
-| `desk-sizing-facts-ui.cjs` | `t1607-react-desk-suites.spec.ts` desk-sizing-facts |
-| `t978-backtest-freshness-ui.cjs` | **no React counterpart found**: add one (the stale-backtest line, `V.stateLines`) to `t1607-react-desk-reads.spec.ts` before deleting |
-| `cls-check.cjs` (framed Desk layout shift) | `t1648-load-no-shift.spec.ts`, `t1607-react-desk-boot.spec.ts` (boot CLS 0) |
-
-Keep `tests/e2e/desk-fixture.cjs`: it is the SIMULATED backend of every React Desk spec (`support/react-desk.ts`). Delete
-its old-page parts only (it serves `index.html` and `trade-alarm.js` from the dashboard folder for `openOld`).
-
-### Web specs and unit tests of the frame (`mia/web/tests`)
-
-| Delete | Replacement |
-|---|---|
-| `e2e/t650-orchestrator-frame.spec.ts`, `e2e/t864-desk-frame.spec.ts`, `e2e/t1324-standalone-link.spec.ts` | the React Desk is not framed: `t1574-react-desk-parity.spec.ts` (T-1645 switch case: no iframe), `t1394-feature-inventory` DESKW-03/03b |
-| `e2e/t909-sound-button.spec.ts`: the 3 frame cases (frame has no sound control, the button mutes the frame, a click in the frame) | `e2e/t1645-react-desk-default.spec.ts` (mute with the React Desk), `e2e/t1601-react-desk-part-b.spec.ts` (sound); keep the non-frame cases (one button, saved mute, T-1052 chime) |
-| `e2e/t803-shell-sound.spec.ts`: every case except the last (gesture forwarded to the frame, frame audio) | the last case (the React Desk opened from another page) stays; `mia/web/tests/root-layout`/`orchestrator-page` head-script case stays |
-| `e2e/global-alert-sound.spec.ts` (two tabs + the frame) | `e2e/t1645-react-desk-default.spec.ts` (two tabs + the React Desk: one sound, in the Desk tab) |
-| `e2e/t1475-contract-quick-view.spec.ts`: the Desk-frame case | `e2e/t1574-react-desk-parity.spec.ts` (Quick view opens the shell drawer), `e2e/t1601-react-desk-part-b.spec.ts` (chart) |
-| `e2e/t586-one-poller.spec.ts`: "the framed Desk reads through the shell" case | `e2e/t1645-react-desk-default.spec.ts` ideas delta case (the React Desk's re-read after a change event is a `since=` delta); keep the two shell cases |
-| `e2e/t1655-lazy-page-code.spec.ts`: the `?desk=old` half of the first case | the React-Desk half stays |
-| `e2e/t1574-react-desk-parity.spec.ts`: `openOld` comparisons and the `?desk=old` steps of the switch case | the parity cases compare against the old Desk page: once it is gone, keep their React assertions as fixed expected values (the figures they compared are the fixture's), or delete the comparison half and keep `t1607-react-desk-suites.spec.ts` as the fact checks; `support/react-desk.ts` `openOld` / `selectOld` go |
-| `e2e/t1607-react-desk-keys.spec.ts`: its `openOld` comparison | same rule |
-| `e2e/t726-desk-css-readiness.spec.ts`, `e2e/t758-desk-data.spec.ts`, `e2e/t1048-adopt-personal-trade.spec.ts`, `e2e/t1119-desk-family-backtest.spec.ts`, `e2e/t1120-desk-risk-facts.spec.ts`, `e2e/t739-no-sample-chart.spec.ts` (they load `desk-v2.js` / `desk-v2.css` / `index.html` into fixture pages) | port each assertion to the React Desk first if no React spec has it (T-1048 adopt: `useDeskActions.adopt` has no e2e yet; T-1119 family backtest and T-1120 risk facts: `t1574-react-desk-suites` held-families / `t1607` sizing-facts), then delete; their fixture routes `/desk-data-fixture`, `/desk-t1119-fixture`, `/desk-t1120-fixture` go with them |
-| `e2e/t1394-ui-parity.spec.ts` + `support/ui-parity-desk.html` (old Desk `ui-*.js` vs web layout) | delete; the web layout has its own specs |
-| `e2e/t1394-feature-inventory.json` stand-alone Desk entries (`"desk": true`) | move each item to its React Desk selector (the inventory's rule: never drop an entry without the owner's decision; the owner's 24 Oct "remove everything old" covers the frame-only items) |
-| `e2e/all-pages-verification.spec.ts` (live audit, not in the gate): the two framed-Desk cases | rewrite against the React Desk or delete |
-| `e2e/support/sweep-pages.ts` | nothing (its Desk entry is the React Desk already) |
-| `t1398-desk-ui-routes.test.js`, `t1575-front-door.test.js` desk_frame cases, `orchestrator-page.test.jsx` FramedDesk cases, `backend-transport.test.js` `orchestratorDashboardUrl` cases, `t1601-desk-part-b.test.js` frame-coordinator cases, `global-alerts.test.jsx` desk-hello / early-message cases | the React halves stay; frame halves deleted with their code |
-| `t1574-react-desk.test.js` desk switch block | delete with `desk-switch.js` |
-
-### Node tests of the old Desk JS (`mia/tests/*.js`)
-
-Keep every file that tests only shared modules (it moves with them in 2b): `test_desk_view.js`, `test_desk_review_closed_tracker.js`,
-`test_desk_pick_plain_2026_10_09.js`, `test_desk_plain_2026_10_09.js`, `test_rehearsal_2026_10_09.js`, `test_t1059_*`,
-`test_t1120_*`, `test_t1270_*`, `test_t1334_*`, `test_t1335_*`, `test_t1426_*`, `test_t1480_*`, `test_t1564_*`, `test_t1565_*`,
-`test_t1655_*`, `test_t386_copy.js`, `test_t394_*`, `test_t409_*`, `test_t493_*`, `test_t513_*`, `test_t553_*`, `test_t558_*`,
-`test_t560_*`, `test_t611_*`, `test_t612_*` (2), `test_t647_*`, `test_t758_*`, `test_t803_shell_audio.js`, `test_t824_*`,
-`test_t852_*`, `test_t856_*`, `test_t863_*`, `test_t871_*`, `test_t872_*`, `test_t887_*`, `test_t890_*`, `test_t905_*` (2),
-`test_t911_*`, `test_t934_*`, `test_t935_*`, `test_t959_*`, `test_t976_*`.
-
-Delete (old Desk DOM only): `test_coach.js`, `test_t954_supertrend_parity.js` (dashboard.js overlays; the web
-`components/chart/indicators.js` Supertrend has its own vitest), `test_trade_alarm_no_innerhtml.js`, `test_orchestrator_chart_ui.js`.
-
-Split (they load `desk-v2.js` / `index.html` / `dashboard.js` / `trade-alarm.js` / `alert-acks.js` / `option-alerts.js` next
-to shared modules): keep the shared-module cases, delete the old-page cases: `test_ai_chip.js`, `test_alert_flow_audit.js`,
-`test_day_strip_discipline.js`, `test_demo_already_approved.js`, `test_desk_ai.js`, `test_desk_live_prices.js` (all of it:
-`desk-live-prices.js` goes), `test_desk_poll.js`, `test_desk_watch.js`, `test_dummy_data_gate.js`, `test_hidden_counts.js`,
-`test_t1475_desk_quick_view.js`, `test_t1503_desk_server_gain.js`, `test_t1574_desk_shared.js`, `test_t1601_desk_shared_views.js`,
-`test_t341_alerts_fx.js`, `test_t389_desk_model.js`, `test_t389_review.js`, `test_t586_desk_push.js`, `test_t589_desk_small_bugs.js`,
-`test_t602_desk_detail.js`, `test_t888_alert_merge.js`, `test_t909_sound_button.js`, `test_t938_ist_timestamps.js`,
-`test_t960_ist_format.js`. `test_desk_review_2026_10_07.js` and `test_t363_wording.js` read the folder: check what they read.
-
-### Python tests and ops guards
-
-Delete (they guard the old page): `mia/orchestrator/tests/test_desk_one_layout.py`, `test_t1401_desk_framed_only.py`,
-`test_t229_dashboard.py`, `test_t254_desk.py`, `test_t283_alert_acks.py` (its `alert-acks.js` / `index.html` half; keep the
-API half), `test_r101_alert_history.py` (same), `test_t340_coach.py`, `test_orch_polish_ui.py`, `test_release.py` (its
-`index.html` / `option-alerts.js` half), `test_t978_night_schedule.py` (its `desk-v2.js` half), `test_t1398_ui_static.py`,
-`test_ws_a_http.py` (its `dashboard.js` / `trade-alarm.js` half), `test_explain_dashboard.py` (check: it may test an API),
-`tests/ops/test_t883_desk_v2_split_guard.py`, `tests/ops/test_t1182_no_desk_forwarding.py`, `tests/ops/test_app_mvc_migration_inventory.py`
-(its `ui-tokens.css` row).
-
-Update, never weaken (they keep guarding the shared modules or the web image): `tests/ops/test_client_image_copies_desk_modules.py`
-(walks the web imports; with 2b it follows the new folder), `tests/ops/test_docker_compose_contract.py`,
-`tests/ops/test_t1532_watchdog_per_tick.py`, `tests/ops/test_t979_gate_docker_images.py`, `tests/ops/test_t1575_routes_and_environments.py`
-(drop the `/orchestrator-ui` route), `tests/ops/test_t899_project_insight_retired.py`, `tests/ops/architecture/index.py` and
-`test_ui_no_domain_math.py` (the old Desk files leave the scanned set; the shared modules stay scanned),
-`mia/orchestrator/tests/test_t566_monitor_desk_diet.py`, `test_t887_served_labels.py`, `test_t386_copy_fallback.py`,
-`test_t1515_endpoint_budget.py` (their `desk-v2.js` reads go; the shared-module reads stay), `test_read_paths_no_write.py`,
-`test_t400_no_test_limits.py`, `test_t494_persistence.py`, `test_runtime.py` (check each: they read the folder for a reason).
-
-## 5. Docs
-
-`docs/COMMANDS.md` ("One Desk browser suite", the dashboard JS node tests line if it names old files, Known problem 20's
-example `mia/orchestrator/dashboard/index.html`), `docs/ARCHITECTURE.md` / `docs/architecture/owners.yaml` (the framed
-Desk entry; regenerate with `python scripts/owners_table.py --write`), `docs/architecture/routes-and-environments.md`
-(`/orchestrator-ui`), `scripts/architecture_diagrams.py` output (regenerate), `docs/CURRENT_STATE.md`, `docs/OPERATIONS.md`
-(any "open the Desk frame" step), `mia/SERVICE_RESPONSIBILITIES.md` ("Dashboard JS" row), and the T-1574 / T-1601 / T-1645
-board rows (lead).
-
-## 6. Order of work for 2a
-
-1. Live evidence of the React Desk on 26 Oct recorded (owner / lead).
-2. Port the four assertions with no React counterpart yet (T-978 stale backtest line, T-1048 adopt, T-1119, T-1120: section 4).
-3. Delete sections 1, 3 (O-08 + smoke, with the lead), 4; update section 2 and 5.
-4. Targeted: `mia/web` vitest (`t1574-react-desk`, `orchestrator-page`, `global-alerts`, `backend-transport`, `t1575-front-door`),
-   the React Desk specs (`tests/e2e/*react-desk*`, `t1645-react-desk-default`, `t803`, `t909`, `t1655`, `t1394-feature-inventory`),
-   `node --test mia/tests/*.js`, `tests/ops`, the architecture lane; then one full gate; deploy web + decisions.
-5. Live check: `/orchestrator` and `/orchestrator?desk=old` (now the React Desk too), sound with two tabs.
+The T-1394 no-loss inventory (`t1394-feature-inventory.json`) runs every DESK item on the React Desk; items drawn only in
+their own state name the spec that proves them (`provenBy`); DESK-06 (the Insight pill, never shown since 21 Oct) is
+retired with its reason (`docs/designs/T-1394-feature-inventory.md` section 4).

@@ -7,7 +7,6 @@ const TARGETS = [
   '../components/market-insight/model.js',
   '../components/personal/model.js',
   '../components/shell/model.js',
-  '../lib/orchestrator-frame.js',
   '../lib/batch-health.js',
   '../components/market-insight/lib/format.js',
 ];

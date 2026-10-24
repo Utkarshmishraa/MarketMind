@@ -15,12 +15,10 @@ def test_no_launcher_installs_starts_or_probes_the_4173_copy():
     assert "mia-insight" not in boot   # 21 Oct 2026: bootstrap installs no systemd units at all
 
 
-def test_the_friends_copies_are_deleted_and_the_chart_library_is_vendored():
-    """T-901 / R-107: both copies of the friend's site and the remote compare tool are deleted; the Desk's chart
-    library (TradingView Lightweight Charts, Apache-2.0 header kept) is served from the dashboard's vendor folder."""
-    for gone in ("mia/Project insight", "mia/insight-reference", "mia/insight_data/compare.py"):
+def test_the_friends_copies_are_deleted():
+    """T-901 / R-107: both copies of the friend's site and the remote compare tool are deleted. T-1645: the old Desk's
+    vendored chart library went with the old Desk (the web app's charts use the lightweight-charts npm package)."""
+    for gone in ("mia/Project insight", "mia/insight-reference", "mia/insight_data/compare.py", "mia/orchestrator/dashboard/vendor"):
         assert not (ROOT / gone).exists(), gone
-    lib = ROOT / "mia/orchestrator/dashboard/vendor/lightweight-charts.js"
-    assert "Apache License 2.0" in lib.read_text(encoding="utf-8")[:400]
     api = (ROOT / "mia/orchestrator/api.py").read_text(encoding="utf-8")
-    assert '_DASHBOARD_DIR / "vendor" / "lightweight-charts.js"' in api and '"Project insight"' not in api
+    assert '"Project insight"' not in api and "lightweight-charts.js" not in api

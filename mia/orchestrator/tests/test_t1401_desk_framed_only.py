@@ -1,6 +1,7 @@
 """T-1401 (owner 23 Oct 2026: "no standalone application opening"): the Desk runs only inside the web app's shell. A
 browser's top-level visit to this service's Desk page (Sec-Fetch-Dest: document) is redirected to the web app's Desk
-page; the web page's frame (Sec-Fetch-Dest: iframe) and non-browser reads still get the page. The API stays."""
+page. T-1645 (owner 24 Oct 2026): the old framed Desk page is deleted, so every visit (a frame or a non-browser read too)
+is sent to the web app's React Desk. The API stays."""
 from __future__ import annotations
 
 import tempfile
@@ -35,10 +36,11 @@ def test_top_level_visit_redirects_to_the_web_desk(monkeypatch):
         assert r.headers["location"] == "http://127.0.0.1:3000/orchestrator"
 
 
-def test_the_frame_and_api_still_answer():
+def test_every_visit_goes_to_the_web_desk_and_the_api_still_answers():
     with tempfile.TemporaryDirectory() as directory, _client(directory) as client:
-        framed = client.get("/", headers={"Sec-Fetch-Dest": "iframe"})
-        assert framed.status_code == 200 and "desk-v2.js" in framed.text
-        plain = client.get("/")   # a non-browser read (smoke checks, curl): the page, no redirect
-        assert plain.status_code == 200 and "desk-v2.js" in plain.text
+        for headers in ({"Sec-Fetch-Dest": "iframe"}, {}):   # the old frame, a non-browser read (curl): no old page left
+            r = client.get("/", headers=headers, follow_redirects=False)
+            assert r.status_code == 302 and r.headers["location"].endswith("/orchestrator"), headers
+        for path in ("/desk-v2.js", "/dashboard.css", "/index.html", "/ui-kpi.js", "/chart-library.js", "/coach-content.json"):
+            assert client.get(path).status_code == 404, path   # the old Desk's files are not served any more
         assert client.get("/api/orchestrator/status", headers={"Sec-Fetch-Dest": "document"}).status_code == 200

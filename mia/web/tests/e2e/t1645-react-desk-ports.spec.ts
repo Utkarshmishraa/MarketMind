@@ -67,6 +67,47 @@ test('T-1048 a personal position offers "Track with this plan" only for one exac
   expect(calls.some(call => /orders|place_order|modify_order|cancel_order/i.test(JSON.stringify(call)))).toBe(false);
 });
 
+// The old Desk's browser smoke (tests/e2e/smoke.cjs, deleted with it): My trades newest first and stable across a re-read,
+// the same row nodes kept (patched in place), and no approve control inside a list row, also for a lifecycle notice or a
+// watch row. SIMULATED rows, fixed clock.
+test('the browser smoke, ported: My trades newest first and stable across a re-read, rows kept in place, no approve control in a list row', async ({page}) => {
+  const T = (h: number) => `2026-10-06T0${h}:00:00+00:00`;
+  const pos = (key: string, name: string, openedAt: string) => ({key, position_id: key, name: `SIMULATED ${name}`, tradingsymbol: name.replace(/\s/g, ''),
+    exchange: 'NFO', side: 'BUY', kind: 'OPTION', quantity: 75, lots: 1, lot_size: 75, avg_price: 120, ltp: 131, stop: 100, current_stop: 100,
+    targets: [150, 180], opened_at: openedAt, opened_at_basis: 'ENTRY', source: 'PERSONAL', status: 'OPEN', alerts: [], link: null});
+  const item = (id: string, category: string, eventType: string) => ({event_id: id, category, status: 'PENDING_APPROVAL', title: `SIMULATED ${eventType}`,
+    created_at: T(5), event_at: T(5), segment: 'FNO', payload: {event_type: eventType, symbol: 'NIFTY', name: `SIMULATED ${eventType}`}, risk_gate: {verdict: 'N/A'}});
+  let ltp = 131;
+  await openDesk(page, '2026-10-06T07:00:00Z', url => {
+    if (url.pathname.endsWith('/monitor')) {
+      ltp += 3;   // every read moves the price, as the old smoke's second version did
+      return {version: `v${ltp}`, as_of: T(6), view: 'desk', config: {quote_stale_seconds: 120}, closed_today: {count: 0, items: []}, waiting: [], alerts: [],
+        active: [pos('p-old', 'NIFTY 24400 CE', T(4)), pos('p-new', 'NIFTY 24500 PE', T(6)), pos('p-mid', 'BANKNIFTY 52000 CE', T(5))].map(r => ({...r, ltp})),
+        queue: {items: [item('q-entry', 'IDEA', 'ENTRY'), item('q-stop', 'IDEA', 'STOP_HIT')], blocked: [], held: [], watch: [item('q-watch', 'INDEX_PLAN', 'WATCHLIST')], backlog: []}};
+    }
+    if (url.pathname.endsWith('/session/mode')) return SESSION;
+    return undefined;
+  });
+  const mine = page.locator('[data-testid="desk-list"] section[data-lane="active"] [data-testid="desk-row"]');
+  await expect(mine).toHaveCount(3);
+  const keys = () => mine.evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.key));
+  expect(await keys()).toEqual(['pos:p-new', 'pos:p-mid', 'pos:p-old']);   // newest first
+  await mine.evaluateAll(ns => ns.forEach((n, i) => { (n as HTMLElement).dataset.smokeId = String(i); }));
+  const before = await mine.first().textContent();
+  await page.clock.setFixedTime(new Date('2026-10-06T07:01:00Z'));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'spec', at: Date.now()}})));
+  await expect.poll(() => mine.first().textContent(), {timeout: 15_000}).not.toBe(before);   // the re-read landed (a new LTP)
+  expect(await keys()).toEqual(['pos:p-new', 'pos:p-mid', 'pos:p-old']);   // order stable across the re-read
+  expect(await mine.evaluateAll(ns => ns.every(n => (n as HTMLElement).dataset.smokeId !== undefined))).toBe(true);   // same nodes
+  await expect(page.locator('[data-testid="desk-row"] button, [data-testid="desk-row"] [role="button"]').filter({hasText: /Approve|Track this trade/})).toHaveCount(0);
+  for (const key of ['q:q-stop', 'q:q-watch']) {   // a lifecycle notice and a watch row are never approvable
+    const r = row(page, key);
+    if (!(await r.count())) continue;
+    await r.click();
+    await expect(page.getByTestId('case-decision').getByRole('button', {name: 'Track this trade'})).toHaveCount(0);
+  }
+});
+
 test('T-1119 the Desk opens the wrapped inbox evidence and shows the family backtest numbers with the small-sample qualifier', async ({page}) => {
   const AT = '2026-10-19T04:35:00Z';
   const card = {event_id: 'event-1119', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: 'SIMULATED backtest fixture', event_at: AT,

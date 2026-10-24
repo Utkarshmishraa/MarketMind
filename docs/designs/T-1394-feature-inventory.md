@@ -314,6 +314,15 @@ Endpoints: `monitor?view=desk`, `picks`, `observed-signals`, `premarket-plan`, `
 `ideas`, `ideas/config`, `inbox`, `test-mode`, `alerts/history`, `desk/day-policy`, `nifty-context`, `family-evidence`,
 `session-outcomes`, `desk/watch`, `desk/ai/*`, SSE `events`.
 
+**T-1645 (owner 24 Oct 2026: "everything old should be removed", "retire and delete old screen now"):** the old Desk
+page (`index.html`, `desk-v2.js`, its CSS and panel scripts) is deleted; every DESK row below now lives in the React Desk
+at `/orchestrator` (`mia/web/components/desk`). The guard `mia/web/tests/e2e/t1394-feature-inventory.json` checks each
+item there; an item drawn only in its own state (the alert-load, entries, backtest and loose-alerts lines, the tour chip,
+read-only, the list foot, the alert cap) names the React Desk spec that proves it (`provenBy`). DESK-06 (the Insight pill)
+is retired: its source, the old layout's provider badge, was never updated after 21 Oct, so it never showed; the
+Insight data status is the shell's Market and status panel. The facts of each card are pinned against the old Desk's
+own output, captured before it was deleted (`mia/web/tests/fixtures/t1645-old-desk-*.json`).
+
 | ID | Feature | Today where | After where | Status |
 |---|---|---|---|---|
 | DESK-01 | Desk root, boot mask, "desk could not start" | page | page | KEPT |

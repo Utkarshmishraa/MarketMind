@@ -11,7 +11,7 @@ describe('Desk page: one title (T-389.15), the React Desk and no frame (T-1645)'
   const html = renderToStaticMarkup(<OrchestratorPage />);
   const visibleText = html.replace(/<h1[^>]*>.*?<\/h1>/s, '').replace(/<[^>]+>/g, ' ');
   it('keeps the page name for screen readers only, with no visible heading of its own', () => {
-    const headings = [...html.matchAll(/<h([1-6])([^>]*)>(.*?)<\/h>/gs)];
+    const headings = [...html.matchAll(/<h([1-6])([^>]*)>(.*?)<\/h\1>/gs)];
     expect(headings).toHaveLength(1);
     expect(headings[0][1]).toBe('1');
     expect(headings[0][2]).toMatch(/srTitle/);

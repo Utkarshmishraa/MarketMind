@@ -335,11 +335,11 @@
   {
    "page": "Desk",
    "desk": true,
-   "path": "?desk=v2",
+   "path": "/orchestrator",
    "items": [
     {
      "id": "DESK-01",
-     "sel": "#desk-v2"
+     "sel": "[data-testid=\"react-desk\"]"
     },
     {
      "id": "DESK-14",
@@ -347,99 +347,101 @@
     },
     {
      "id": "DESK-18",
-     "sel": ".dv-help"
+     "sel": "data-testid=desk-help-open"
     },
     {
      "id": "DESK-20",
-     "sel": "role=group[name=\"Desk or Review\"]"
+     "sel": "data-testid=desk-review-open"
     },
     {
      "id": "DESK-22",
-     "sel": ".ui-kpi[data-kpi=\"decide\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"decide\"]"
     },
     {
      "id": "DESK-24",
-     "sel": ".ui-kpi[data-kpi=\"nifty\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"nifty\"]"
     },
     {
      "id": "DESK-26",
-     "sel": ".ui-kpi[data-kpi=\"losses\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"losses\"]"
     },
     {
      "id": "DESK-57",
-     "sel": ".ui-kpi[data-kpi=\"waiting\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"waiting\"]"
     },
     {
      "id": "DESK-38",
-     "sel": "[data-lane=\"active\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"active\"]"
     },
     {
      "id": "DESK-38b",
-     "sel": "[data-lane=\"decide\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"decide\"]"
     },
     {
      "id": "DESK-38e",
-     "sel": "[data-lane=\"entry\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"entry\"]"
     },
     {
      "id": "DESK-58",
-     "sel": "[data-lane=\"done\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"done\"]"
     },
     {
      "id": "DESK-38c",
-     "sel": "[data-lane=\"care\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"care\"]"
     },
     {
      "id": "DESK-38d",
-     "sel": "[data-lane=\"care\"] button.dv-row:has-text(\"BACKTEST SAYS THIS LOSES\")"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"care\"] [data-testid=\"desk-row\"]:has-text(\"BACKTEST SAYS THIS LOSES\")"
     },
     {
      "id": "DESK-40",
-     "sel": "button.dv-row"
+     "sel": "[data-testid=\"desk-row\"]"
     },
     {
      "id": "DESK-43",
-     "sel": "section.dv-case"
+     "sel": "[data-testid=\"desk-case\"]"
     },
     {
      "id": "DESK-06",
-     "sel": "data-testid=insight-check"
+     "sel": "data-testid=insight-check",
+     "absent": true,
+     "retired": "T-1645: the old Desk's Insight pill read the old layout's provider badge, which nothing updated after 21 Oct (always NO DATA YET, so never shown); Insight data status is the shell's Market and status panel"
     },
     {
      "id": "DESK-09",
-     "sel": "data-testid=day-discipline"
+     "provenBy": "t1607-react-desk-reads.spec.ts"
     },
     {
      "id": "DESK-10",
-     "sel": "data-testid=alert-load"
+     "provenBy": "t1607-react-desk-reads.spec.ts"
     },
     {
      "id": "DESK-13",
-     "sel": "data-testid=backtest-freshness"
+     "provenBy": "t1607-react-desk-reads.spec.ts"
     },
     {
      "id": "DESK-17",
-     "sel": ".dv-tourslot"
+     "provenBy": "t1607-react-desk-keys.spec.ts"
     },
     {
      "id": "DESK-21",
-     "sel": "data-testid=read-only"
+     "provenBy": "t1601-react-desk-part-b.spec.ts"
     },
     {
      "id": "DESK-28",
-     "sel": "data-testid=loose-alerts"
+     "provenBy": "t1607-react-desk-alert-kinds.spec.ts"
     },
     {
      "id": "DESK-31",
-     "sel": "data-testid=desk-notes"
+     "provenBy": "t1607-react-desk-reads.spec.ts"
     },
     {
      "id": "DESK-41",
-     "sel": ".dv-listgrip"
+     "sel": "data-testid=desk-listgrip"
     },
     {
      "id": "DESK-42",
-     "sel": ".dv-listfoot"
+     "provenBy": "t1607-react-desk-suites.spec.ts"
     },
     {
      "id": "DESK-02",
@@ -476,34 +478,34 @@
   {
    "page": "Desk help",
    "desk": true,
-   "path": "?desk=v2",
+   "path": "/orchestrator",
    "steps": [
     {
-     "click": ".dv-help"
+     "click": "data-testid=desk-help-open"
     }
    ],
    "items": [
     {
      "id": "DESK-18b",
-     "sel": "role=dialog[name=\"Help and settings\"]"
+     "sel": "[data-testid=\"desk-help\"]"
     },
     {
      "id": "DESK-19",
-     "sel": "#alert-cap"
+     "provenBy": "t1607-react-desk-keys.spec.ts"
     },
     {
      "id": "DESK-42b",
-     "sel": ".dv-keys"
+     "sel": "[data-testid=\"desk-help\"] dl"
     }
    ]
   },
   {
    "page": "Desk review",
    "desk": true,
-   "path": "?desk=v2",
+   "path": "/orchestrator",
    "steps": [
     {
-     "click": "role=group[name=\"Desk or Review\"] >> role=button[name=\"Review\"]"
+     "click": "data-testid=desk-review-open"
     }
    ],
    "items": [

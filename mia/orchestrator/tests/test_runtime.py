@@ -575,10 +575,8 @@ class ApiTests(unittest.TestCase):
             app = create_app(settings)
             with TestClient(app) as client:
                 health = client.get("/health")
-                dashboard = client.get("/")
-                dashboard_route = client.get("/dashboard")
-                dashboard_css = client.get("/dashboard.css")
-                dashboard_js = client.get("/dashboard.js")
+                dashboard = client.get("/", follow_redirects=False)
+                dashboard_route = client.get("/dashboard", follow_redirects=False)
                 review_js = client.get("/desk-review.js")
                 documentation = client.get("/documentation/readme")   # T-1575: no caller; removed with the web rewrite
                 status = client.get("/api/orchestrator/status")
@@ -587,20 +585,11 @@ class ApiTests(unittest.TestCase):
                 trades = client.get("/api/orchestrator/paper-trades")
 
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(dashboard.status_code, 200)
-            self.assertIn("MARKET INTELI ASSIST", dashboard.text)
-            self.assertIn("NIFTY F", dashboard.text)
-            # T-1607 (9): the hidden static audit table is retired; the page loads desk-review.js, whose Review >
-            # Diagnostics draws the decision audit trail from its own GET /history read (asserted below)
-            self.assertIn('<script src="/desk-review.js"></script>', dashboard.text)
-            self.assertEqual(review_js.status_code, 200)
-            self.assertIn("Decision audit trail", review_js.text)
-            self.assertEqual(dashboard_route.status_code, 200)
-            self.assertEqual(dashboard_css.status_code, 200)
-            self.assertIn("--surface:", dashboard_css.text)   # T-1637: --bg is the token itself (ui-tokens.css)
-            self.assertEqual(dashboard_js.status_code, 200)
-            # T-1607 (9): the old poll loop (REFRESH_INTERVAL) is retired; dashboard.js keeps the shared desk helpers
-            self.assertIn("window.MIA_IST = {", dashboard_js.text)
+            # T-1645: the old Desk page and its files are deleted; this service's page sends every visit to the web Desk
+            self.assertEqual(dashboard.status_code, 302)
+            self.assertTrue(dashboard.headers["location"].endswith("/orchestrator"))
+            self.assertEqual(dashboard_route.status_code, 302)
+            self.assertEqual(review_js.status_code, 404)
             self.assertEqual(documentation.status_code, 404)
             self.assertEqual(status.status_code, 200)
             self.assertEqual(decision.json()["decision"], "NO_TRADE")

@@ -10,7 +10,7 @@ ui-tokens.css). Generated files are never edited by hand: change the source, the
     python scripts/regen.py --list      the generators with their sources and outputs
 
 Generators (each script stays the one owner of its rendering; this file only knows how to call it):
-    ui_tokens       scripts/ui_tokens.py              mia/config/ui/*.json -> web + Desk ui-tokens.css, ui-layout.js
+    ui_tokens       scripts/ui_tokens.py              mia/config/ui/*.json -> web ui-tokens.css, ui-layout.js
     owners_table    scripts/owners_table.py --write   docs/architecture/owners.yaml -> docs/ARCHITECTURE.md section 2
     architecture    scripts/architecture_diagrams.py  compose/services/config files -> architecture SVGs + JSON
     board           scripts/tasks.py export           the task database / docs/board.json -> docs/BOARD.md
@@ -60,7 +60,7 @@ def generators(root: Path = ROOT) -> list[Generator]:
         m = _module(root, "scripts/ui_tokens.py")
         out.append(Generator("ui_tokens", "scripts/ui_tokens.py", [], ["--check"],
                              ["scripts/ui_tokens.py", _rel(root, m.CONFIG, folder=True)],
-                             [m.WEB_CSS, m.DESK_CSS, m.LAYOUT_JS]))
+                             [m.WEB_CSS, m.LAYOUT_JS]))
     if (root / "scripts/owners_table.py").is_file():
         m = _module(root, "scripts/owners_table.py")
         out.append(Generator("owners_table", "scripts/owners_table.py", ["--write"], ["--check"],

@@ -23,7 +23,6 @@ regen = importlib.util.module_from_spec(_spec)
 sys.modules["regen"] = regen   # its dataclass looks the module up by name
 _spec.loader.exec_module(regen)
 
-DESK_CSS = "mia/orchestrator/dashboard/ui-tokens.css"
 WEB_CSS = "mia/web/app/ui-tokens.css"
 
 
@@ -34,7 +33,7 @@ def _names(hits):
 def test_every_generator_is_known_with_sources_and_outputs():
     gens = {g.name: g for g in regen.generators(ROOT)}
     assert set(gens) == {"ui_tokens", "owners_table", "architecture", "board"}
-    assert {WEB_CSS, DESK_CSS, "mia/web/lib/ui-layout.js"} <= set(gens["ui_tokens"].outputs)
+    assert {WEB_CSS, "mia/web/lib/ui-layout.js"} <= set(gens["ui_tokens"].outputs)
     assert "mia/config/ui/" in gens["ui_tokens"].sources
     assert gens["owners_table"].outputs == ["docs/ARCHITECTURE.md"]
     assert "docs/BOARD.md" in gens["board"].outputs
@@ -43,7 +42,7 @@ def test_every_generator_is_known_with_sources_and_outputs():
 def test_staged_paths_pick_their_generators():
     gens = regen.generators(ROOT)
     assert _names(regen.triggered(["mia/config/ui/tokens.json"], gens)) == ["ui_tokens"]
-    assert _names(regen.triggered([DESK_CSS], gens)) == ["ui_tokens"]          # a hand edit of an output
+    assert _names(regen.triggered([WEB_CSS], gens)) == ["ui_tokens"]          # a hand edit of an output
     assert _names(regen.triggered(["docs/architecture/owners.yaml"], gens)) == ["architecture", "owners_table"]
     assert _names(regen.triggered(["docs/architecture/diagrams/services.svg"], gens)) == ["architecture"]
     assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board"]
@@ -60,7 +59,7 @@ def test_check_passes_on_the_committed_tree():
 # --- the pre-commit hook in a throwaway repository ------------------------------------------------------------------
 FILES = ["scripts/regen.py", "scripts/git_env.py", "scripts/ui_tokens.py", ".githooks/pre-commit",
          "mia/config/ui/tokens.json", "mia/config/ui/layout.json", "mia/config/ui/perf-budget.json",
-         WEB_CSS, DESK_CSS, "mia/web/lib/ui-layout.js"]
+         WEB_CSS, "mia/web/lib/ui-layout.js"]
 
 
 def _repo(tmp_path):
@@ -86,12 +85,12 @@ def _repo(tmp_path):
 
 def test_hook_replaces_a_hand_edited_output_and_says_so(tmp_path):
     repo, git = _repo(tmp_path)
-    clean = (repo / DESK_CSS).read_text(encoding="utf-8")
-    (repo / DESK_CSS).write_text(clean.replace("--gap:", "--gap: 99px; --was-gap:", 1), encoding="utf-8")
-    git("add", DESK_CSS)
+    clean = (repo / WEB_CSS).read_text(encoding="utf-8")
+    (repo / WEB_CSS).write_text(clean.replace("--gap:", "--gap: 99px; --was-gap:", 1), encoding="utf-8")
+    git("add", WEB_CSS)
     r = git("commit", "-m", "hand edit")
-    assert f"regen: ui_tokens: {DESK_CSS} staged -> regenerated and staged {DESK_CSS}" in r.stdout + r.stderr, r.stdout + r.stderr
-    committed = git("show", f"HEAD:{DESK_CSS}").stdout
+    assert f"regen: ui_tokens: {WEB_CSS} staged -> regenerated and staged {WEB_CSS}" in r.stdout + r.stderr, r.stdout + r.stderr
+    committed = git("show", f"HEAD:{WEB_CSS}").stdout
     assert committed == clean          # the generator's rendering, not the hand edit
 
 
@@ -105,7 +104,7 @@ def test_hook_regenerates_outputs_of_a_staged_source(tmp_path):
     r = git("commit", "-m", "wider gap")
     assert "regen: ui_tokens: mia/config/ui/layout.json staged -> regenerated and staged" in r.stdout + r.stderr, r.stdout + r.stderr
     changed = set(git("show", "--name-only", "--format=", "HEAD").stdout.split())
-    assert {"mia/config/ui/layout.json", WEB_CSS, DESK_CSS, "mia/web/lib/ui-layout.js"} <= changed
+    assert {"mia/config/ui/layout.json", WEB_CSS, "mia/web/lib/ui-layout.js"} <= changed
     assert f"--gap: {layout['gap']}px;" in git("show", f"HEAD:{WEB_CSS}").stdout
 
 

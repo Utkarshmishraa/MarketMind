@@ -30,7 +30,7 @@ const nextConfig = {
   async rewrites() {
     return [
       ...proxyRewrites(),
-      // The framed Desk's paths (retire with T-1574)
+      // the same-origin API prefixes (T-1645: the framed Desk's page and files are gone)
       ...orchestratorRewrites(serverBackend('orchestrator')),
     ];
   },

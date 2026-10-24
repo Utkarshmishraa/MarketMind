@@ -216,17 +216,3 @@ test('poller: refreshNow(url, {unlessPaused}) skips a hidden-paused source; refr
   assert.deepEqual(calls, ['/c']);
 });
 
-test('wiring: the desk listens on the shared stream, re-reads through the polls and opens no EventSource of its own', () => {
-  const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /POLL\.events\.on\('change'/);
-  assert.match(v2, /POLL\.events\.on\('resync'[\s\S]{0,120}POLL\.refreshAll\(\)/);
-  assert.match(v2, /POLL\.coalescer\(/);
-  assert.match(v2, /POLL\.changedUrls\(/);
-  assert.match(v2, /POLL\.refreshNow\(url, \{unlessPaused: true\}\)/);
-  assert.doesNotMatch(v2, /new EventSource/);
-  const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
-  const at = name => html.indexOf(`<script src="/${name}"></script>`);
-  assert.ok(at('desk-poll.js') > 0 && at('desk-poll.js') < at('trade-alarm.js'), 'the shared stream is installed before trade-alarm.js opens it');
-  const src = fs.readFileSync(path.join(dashboard, 'desk-poll.js'), 'utf8');
-  assert.doesNotMatch(src, /method:\s*['"](POST|PUT|DELETE)|place_order|modify_order|cancel_order|innerHTML|localStorage/);
-});
