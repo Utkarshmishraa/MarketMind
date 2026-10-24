@@ -110,6 +110,13 @@ CREATE TABLE IF NOT EXISTS sample_trades (
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, config_version TEXT NOT NULL, as_of TEXT,
     trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT, inputs_json TEXT);
+CREATE TABLE IF NOT EXISTS family_demotions (
+    family TEXT NOT NULL, side TEXT NOT NULL, demoted_at TEXT NOT NULL, session TEXT NOT NULL, reason TEXT NOT NULL,
+    approval_ref TEXT, evidence_json TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS family_demotions_no_update BEFORE UPDATE ON family_demotions
+    BEGIN SELECT RAISE(ABORT, 'family_demotions is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS family_demotions_no_delete BEFORE DELETE ON family_demotions
+    BEGIN SELECT RAISE(ABORT, 'family_demotions is append-only'); END;
 """
 
 
@@ -510,6 +517,29 @@ class GateStore:
         except sqlite3.OperationalError:   # no such table (older cache, read-only)
             return []
         return [{"family": r[0], "side": r[1], "kind": r[2], "rank": r[3], **json.loads(r[4])} for r in rows]
+
+    def record_demotion(self, row: dict) -> dict:
+        """T-1589: append one automatic demotion of a family x side (orchestrator/family_ladder.py). Append-only (the
+        table's triggers refuse UPDATE / DELETE); it never reads or changes a certification or its owner approval:
+        the gate HOLDs a family whose latest demotion is newer than its approval (DEMOTED)."""
+        record = {"family": row["family"], "side": row["side"], "demoted_at": row["demoted_at"],
+                  "session": row["session"], "reason": row["reason"], "approval_ref": row.get("approval_ref"),
+                  "evidence_json": json.dumps(row.get("evidence") or {}, sort_keys=True, default=str)}
+        with self.connect() as conn:
+            conn.execute("INSERT INTO family_demotions (family, side, demoted_at, session, reason, approval_ref, "
+                         "evidence_json) VALUES (:family, :side, :demoted_at, :session, :reason, :approval_ref, "
+                         ":evidence_json)", record)
+        return record
+
+    def latest_demotion(self, family: str, side: str) -> dict | None:
+        """T-1589: the newest demotion of one family x side, or None (also for an older cache without the table)."""
+        try:
+            with self.connect() as conn:
+                row = conn.execute("SELECT * FROM family_demotions WHERE family = ? AND side = ? "
+                                   "ORDER BY demoted_at DESC LIMIT 1", (family, side)).fetchone()
+        except sqlite3.OperationalError:   # no such table (older cache, read-only)
+            return None
+        return dict(row) if row else None
 
     def certifications(self, config_version: str | None = None) -> list[dict]:
         with self.connect() as conn:

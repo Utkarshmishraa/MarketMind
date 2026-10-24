@@ -176,6 +176,27 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it.'
+- id: ops.family_ladder
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: family_ladder
+  default:
+    min_sessions: 10
+    drift_r: 0.2
+    cusum_h: 7.0
+  label: Family ladder demotion
+  meaning: 'When a certified and approved idea family is demoted to paper because its forward paper results fell (CUSUM on session R). Research setting: it only tightens; promotion stays your click.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: orchestrator/family_ladder.py writes the demotion; orchestrator/ideas/backtest_gate.py holds DEMOTED.
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Quant review 24 Oct 2026 #9 (T-1589). Page 1954 CUSUM; thresholds tuned on simulated noise only.'
 - id: limits.no_trade_opening
   group: limits
   source:

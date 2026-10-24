@@ -476,6 +476,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ideas/router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/stock_profile.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/market_context.py, imports: insight_data, reason: *ID, ticket: T-1250}
+    - {path: mia/orchestrator/family_ladder.py, imports: replay_lab, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (replay_lab.backtest.gate_store), as backtest_gate.py does", ticket: T-1589}
     - {path: mia/orchestrator/paper_ledger.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/paper_ledger.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/paper_replay.py, imports: replay_lab, reason: *RL, ticket: T-1250}
