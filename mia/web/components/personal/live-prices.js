@@ -4,6 +4,10 @@
 // P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open
 // (hooks/usePersonalTrades.ts, paused while the tab is hidden). Display only: nothing here decides, sizes or places anything.
 import {sourceClockSkewTitle, clampAge, istClock} from '@/lib/ist-format';
+import priceWords from '@/lib/position-price-word.js';
+
+const {LIVE_WORD_MAX_S, trackerPriceWord} = priceWords;
+export {LIVE_WORD_MAX_S, trackerPriceWord};
 
 export const LIVE_PRICES_MS = 1000;
 const num = v => typeof v === 'number' && Number.isFinite(v);
@@ -13,25 +17,6 @@ export function hasOpenPosition(body) {
 }
 
 const ageWords = s => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`);
-
-// Batch 2 review #2: how long the Tracker's 'live' answer stands on screen without a newer one: 5 reads of the 1 s feed
-// (the Tracker's own tick-silent window, trade_tracker/price_freshness.py TICK_SILENT_AFTER_SECONDS, is 5 s too). A
-// display rule, not a market number. Older than this, the price reads 'last trade' with its age.
-export const LIVE_WORD_MAX_S = 5;
-
-/** T-1720 (T-1523): the Tracker's one price-state word of a position (live_ticks.position_price `state`; the 1 s feed's
- *  price_state wins as the newer answer): 'live' | 'last trade' | 'delayed' | 'market closed'; '' when none was sent.
- *  Trades, the Contract quick view and the chart show this word; none of them words a price from its source.
- *  Batch 2 review #2: 'live' only while the answer that said it is fresh at `now` (the 1 s feed's receive time stamped by
- *  mergeLivePrices, else the price's own time) - old code trusted the word alone, so a feed that stopped answering kept
- *  "live" on screen forever while the price aged. A 'live' word that is no longer vouched for reads 'last trade'. */
-export function trackerPriceWord(position, now = Date.now()) {
-  const block = position?.price && typeof position.price === 'object' ? position.price : {};
-  const word = String(position?.price_state || block.state || '');
-  if (word !== 'live') return word;
-  const answered = num(position?.price_answered_at) ? position.price_answered_at : Date.parse(position?.price_at || block.price_at || '');
-  return Number.isFinite(answered) && Number.isFinite(now) && (now - answered) / 1000 <= LIVE_WORD_MAX_S ? 'live' : 'last trade';
-}
 
 /** The price word of one open position: the Tracker's state word; in session the server's `stale` flag wins (STALE with
  *  its age), and a price that is not live carries its age. The Tracker's full label (source, time, reason) is the title. */
