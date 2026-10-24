@@ -9,7 +9,7 @@ import {useContext, useEffect, useSyncExternalStore} from 'react';
 import {QueryClientContext, useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
 import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {canonicalKey, getDataHub, pollPeriod, PUSH_SAFETY_MS} from '@/lib/data-hub';
-import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
+import {marketPhase, rebuildRetry, sessionPeriod} from '@/lib/poll-cadence';
 import {onShellSession} from '@/lib/shell-session';
 import {getJson} from '@/lib/get-json';
 import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
@@ -87,6 +87,8 @@ export interface Dataset {
   /** off-market floor of the period (lib/poll-cadence sessionPeriod; default OFF_MARKET_POLL_MS 15 min). The phase read
    * itself and the status lines keep a shorter one, so the open and a login are seen within a minute. */
   offMarketMs?: number;
+  /** T-1715: a `rebuilding: true` answer is asked again once soon (lib/poll-cadence rebuildRetry) */
+  rebuildRetry?: boolean;
 }
 export const DATASETS = {
   // the Desk's own list read (desk-v2.js polls the same URL; the Charts Desk list shows it, T-1510)
@@ -109,7 +111,7 @@ export const DATASETS = {
   shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
   // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
   shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000, offMarketMs: 60_000},
-  premarketPlan: {base: 'orchestrator', path: '/api/orchestrator/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000},
+  premarketPlan: {base: 'orchestrator', path: '/api/orchestrator/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000, rebuildRetry: true},
   // T-1227: positions every 5 s in session (or, phase unknown, while a position is open), else 15 s; prices every 1 s;
   // off-market both every 15 min (time-awareness G10 #1: was 5 s + 1 s all night with a carried position)
   personalPositions: {base: 'tracker', path: '/api/tracker/personal/positions?status=all',
@@ -164,13 +166,23 @@ export interface DatasetOptions<T> {
   load?: () => Promise<unknown>;
 }
 /** React Query options of a dataset (useDataset; also for useQueries / fetchQuery). */
+const RETRIES = new Map<DatasetName, ReturnType<typeof rebuildRetry>>();
+const retryOf = (name: DatasetName) => {
+  if (!(DATASETS[name] as Dataset).rebuildRetry) return null;
+  if (!RETRIES.has(name)) RETRIES.set(name, rebuildRetry());
+  return RETRIES.get(name)!;
+};
 export function datasetQuery<T = unknown>(name: DatasetName, {enabled = true, select, load}: DatasetOptions<T> = {}) {
+  const retry = retryOf(name);
   return {
     queryKey: datasetKey(name),
-    queryFn: () => (load ? load() : readDataset(name)),
+    queryFn: () => (load ? load() : readDataset(name, retry?.freshRead() ? {maxAgeMs: 0} : {})),
     meta: {hub: canonicalKey(datasetUrl(name))},
     enabled, select,
-    refetchInterval: (query: {state: {data?: unknown}}) => periodOf(name, query.state.data),
+    refetchInterval: (query: {state: {data?: unknown}}) => {
+      const ms = periodOf(name, query.state.data);
+      return retry && ms ? retry.period(query.state.data, ms) : ms;
+    },
     refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false,
     staleTime: Math.min(Number(basePeriod(name, undefined)) || 15_000, 15_000),
   };
