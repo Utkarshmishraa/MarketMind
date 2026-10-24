@@ -14,6 +14,8 @@ import {kitePositionsQuery} from '../hooks/usePersonalTrades';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {timelineTicks, timelineWindow} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {configContext} from './support/config-context.js';
+import {testModeRead} from '../hooks/useTestMode';
+import {kiteTodayRead} from '../lib/journal-view';
 
 const require = createRequire(import.meta.url);
 const REVIEW = require('../lib/desk-logic/desk-review.js');
@@ -79,6 +81,17 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
     expect(market.refetchInterval()).toBe(OFF_MARKET_POLL_MS);
     expect(other.refetchInterval()).toBe(30_000);
     expect(INSIGHT_QUERIES.smartOiDates('NIFTY').refetchInterval).toBe(false);   // a read-once stays read-once
+  });
+
+  it('the test-mode gate and the journal Kite-today read are market polls (old: 60 s and 30 s all night)', () => {
+    const testMode = liveQueryOptions(testModeRead());
+    const journal = liveQueryOptions(kiteTodayRead(async () => ({ok: true, json: async () => ({})})));
+    at(LIVE);
+    expect(testMode.refetchInterval()).toBe(60_000);
+    expect(journal.refetchInterval()).toBe(30_000);
+    at(NIGHT);
+    expect(testMode.refetchInterval()).toBe(OFF_MARKET_POLL_MS);
+    expect(journal.refetchInterval()).toBe(OFF_MARKET_POLL_MS);
   });
 });
 
