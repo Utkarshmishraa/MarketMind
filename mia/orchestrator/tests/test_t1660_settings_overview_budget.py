@@ -2,15 +2,15 @@
 took ~1.0 s in the page and ~0.5 s alone, on every read.
 
 Root cause (profiled on the real registry): each read parsed the settings registry and ~30 settings YAML files again,
-~95 % of the read; gate_store's implementation fingerprint walked gate_store.py's AST on every read. Both now go
-through the one parse-once-per-content cache (mia/config_cache.py, T-1515; an edit is read on the next call) and a
-per-content memo of the AST walk. These tests fail on the old code (the repeat read parsed the registry and ~30 files
-again and took ~0.6 s on the dev PC). The budget is the decisions service's
-per-endpoint p95 in mia/config/ui/perf-budget.json (apiP95Ms.decisions; one config, no literal here)."""
+~95 % of the read. They now go through the one parse-once-per-content cache (mia/config_cache.py, T-1515; an edit is
+read on the next call). These tests fail on the old code (31 files parsed again; p95 ~0.7-0.9 s on the dev PC). The
+budget is the decisions service's per-endpoint p95 in mia/config/ui/perf-budget.json (apiP95Ms.decisions; one config,
+no literal here)."""
 from __future__ import annotations
 
 import json
 import time
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,13 +24,25 @@ BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "pe
 DECISIONS_P95_MS = BUDGET["apiP95Ms"]["decisions"]
 
 
+# The backtest fingerprint (config_versions -> gate_store.gate_config_version, ideas/params.load_params) still parses
+# its inputs itself: those files are part of the fingerprinted code (gate_store.IMPLEMENTATION_FILES, T-1358), and an
+# edit to them changes the backtest version, so every stored result reads as stale until the nightly rebuild.
+FINGERPRINTED_READERS = ("replay_lab/backtest/gate_store.py", "orchestrator/ideas/params.py")
+
+
 def test_a_repeat_overview_parses_no_settings_file_again(tmp_path, monkeypatch):
     so.build_overview(data_dir=tmp_path)
-    parsed = []
+    callers = []
     real = yaml.safe_load
-    monkeypatch.setattr(yaml, "safe_load", lambda text, *a, **k: parsed.append(len(text)) or real(text, *a, **k))
+
+    def counting(text, *a, **k):
+        stack = [Path(f.filename).as_posix() for f in traceback.extract_stack()]
+        callers.append(next((r for r in FINGERPRINTED_READERS if any(f.endswith(r) for f in stack)), stack[-2]))
+        return real(text, *a, **k)
+    monkeypatch.setattr(yaml, "safe_load", counting)
     so.build_overview(data_dir=tmp_path)
-    assert parsed == [], f"the repeat read parsed {len(parsed)} YAML files again"
+    again = [c for c in callers if c not in FINGERPRINTED_READERS]
+    assert not again, f"the repeat read parsed {len(again)} settings files again: {again}"
 
 
 def test_settings_overview_answers_inside_the_decisions_budget(tmp_path):
