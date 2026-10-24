@@ -3,7 +3,7 @@
   T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
 
   Removes only rebuildable debris:
-    - Docker build cache above -KeepCacheGB (default 4 GB) and dangling images
+    - Docker build cache above -KeepCacheGB (default 4 GB, measured with docker system df: BuildCache.ps1) and dangling images
     - MarketMind images no container uses: gate leftovers, and marketmind/* older
       than -KeepImageHours (default 2; was 1 day until 23 Oct; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
       necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
@@ -50,16 +50,10 @@ function Drop([string]$path) {
 function FreeGB([string]$drive) { [math]::Round((Get-PSDrive $drive).Free / 1GB, 1) }
 $before = @{C = FreeGB 'C'; D = FreeGB 'D'}
 
-# 1. Docker build cache and dangling images (images in use and named tags stay)
+# 1. dangling images (images in use and named tags stay); the build cache is trimmed in 1d, after the image removals
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    if ($DryRun) { $removed.Add("docker builder prune --max-used-space ${KeepCacheGB}gb; docker image prune (dangling)") }
-    else {
-        # Docker 29 removed the old keep-storage flag (that call failed silently; cache stayed at 17 GB, 23 Oct): --max-used-space
-        $prune = & docker builder prune -f --max-used-space "${KeepCacheGB}gb" 2>&1
-        if ($LASTEXITCODE -ne 0) { Write-Output "WARN: build cache prune failed: $(($prune | Select-Object -Last 1))" }
-        & docker image prune -f 2>&1 | Out-Null
-        $removed.Add("docker build cache trimmed to ${KeepCacheGB} GB; dangling images removed")
-    }
+    if ($DryRun) { $removed.Add("docker image prune (dangling)") }
+    else { & docker image prune -f 2>&1 | Out-Null; $removed.Add("dangling images removed") }
 }
 
 # 1b. owner 20 Oct ("delete old docker images which is taking gb of size"): MarketMind images no container uses.
@@ -104,6 +98,15 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
         & docker container prune -f --filter "label!=com.docker.compose.project=$prodProject" 2>&1 | Out-Null
         $removed.Add('stopped one-off containers removed')
     }
+}
+
+# 1d. T-1569: the build cache, AFTER the image removals (an image's cache records are "shared" and BuildKit's
+#     --max-used-space leaves them out until the image is gone). Reports the size measured after the trim, not the target.
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    . (Join-Path $PSScriptRoot 'BuildCache.ps1')
+    $cache = Invoke-MmBuildCacheTrim -KeepGB $KeepCacheGB -DryRun:$DryRun
+    if ($cache.Line -like 'WARN:*') { Write-Output $cache.Line }
+    $removed.Add($cache.Line)
 }
 
 # 2. build contexts: keep the newest few

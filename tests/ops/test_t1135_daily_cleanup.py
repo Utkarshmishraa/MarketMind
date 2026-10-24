@@ -53,5 +53,6 @@ def test_running_image_ids_come_from_inspect_and_prod_tags_always_stay():
 
 def test_build_cache_prune_uses_the_docker_29_flag_and_reports_failure():
     """Docker 29 removed --keep-storage; the old call failed silently with its output discarded (cache stayed 17 GB)."""
-    assert '--max-used-space "${KeepCacheGB}gb"' in SCRIPT and "--keep-storage" not in SCRIPT
-    assert "WARN: build cache prune failed" in SCRIPT
+    cache = (ROOT / "deploy" / "docker" / "BuildCache.ps1").read_text(encoding="utf-8-sig")
+    assert "@('--max-used-space', \"${KeepGB}gb\")" in cache and "--keep-storage" not in SCRIPT + cache
+    assert "WARN: build cache prune failed" in cache and "Invoke-MmBuildCacheTrim -KeepGB $KeepCacheGB" in SCRIPT
