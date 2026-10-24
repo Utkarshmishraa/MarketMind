@@ -12,7 +12,8 @@ import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
-import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { configContext } from './support/config-context.js';
 
@@ -49,9 +50,10 @@ describe('T-1266 / T-1399 shared shell reads', () => {
     expect(shellIndicesPollMs(undefined)).toBe(INDICES_SESSION_MS);   // not known yet: the fast rate
     expect(shellIndicesPollMs(server('LIVE', 'ACTIVE'))).toBe(SHELL_POLL_MS);
     expect(shellIndicesPollMs(server('PRE_OPEN', 'PRE_MARKET'))).toBe(SHELL_POLL_MS);
-    expect(shellIndicesPollMs(server('CLOSED', 'POST_MARKET'))).toBe(INDICES_CLOSED_MS);
-    expect(shellIndicesPollMs({mode: 'HOLIDAY', trading_day: false})).toBe(INDICES_CLOSED_MS);
-    expect(INDICES_CLOSED_MS).toBe(60_000);
+    // time-awareness G10 #10: off-market the one slow cadence (was 60 s, its own session list)
+    expect(shellIndicesPollMs(server('CLOSED', 'POST_MARKET'))).toBe(OFF_MARKET_POLL_MS);
+    expect(shellIndicesPollMs({mode: 'HOLIDAY', trading_day: false})).toBe(OFF_MARKET_POLL_MS);
+    expect(OFF_MARKET_POLL_MS).toBe(15 * 60_000);
     expect(QUERY_KEYS.configContext).toEqual(['orchestrator', '/api/orchestrator/config-context']);   // T-1208
     expect(QUERY_KEYS.shellMachine).toEqual(['next', '/api/shell/machine']);
     expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);

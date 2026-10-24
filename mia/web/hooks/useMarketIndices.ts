@@ -4,6 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {QUERY_KEYS} from './query-core';
+import {refetchOnReturn} from '@/lib/poll-cadence';
 
 /** One read model for every page that consumes the Orchestrator's Kite-derived index snapshot. A poll reuses an answer
  * any tab of this browser fetched within 80 % of its period (one request per period for the browser). */
@@ -29,6 +30,7 @@ export function useMarketIndices(pollMs = 60_000, enabled = true, {poll = false}
     staleTime: poll ? Math.min(pollMs || 15_000, 15_000) : READER_STALE_MS,
     refetchInterval: poll && pollMs > 0 ? pollMs : false,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
+    // the poll owner re-reads at once when its tab comes back off-market (its slow poll may be minutes away)
+    refetchOnWindowFocus: poll ? refetchOnReturn : false,
   });
 }

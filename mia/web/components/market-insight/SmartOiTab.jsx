@@ -125,7 +125,10 @@ export function SmartOiView(p) {
 export default function SmartOiTab({ session, now, initialSymbol = 'NIFTY' }) {
   const [symbol, setSymbolRaw] = useState(initialSymbol);
   const [interval, setIntervalMin] = useState(5);
-  const [mode, setMode] = useState('LIVE');
+  // time-awareness G10: LIVE only while Insight's session says the market is open; closed (night, weekend, holiday) opens
+  // the last recorded day (HISTORICAL), as Price vs OI does. Unknown session stays LIVE; a pick by the trader wins.
+  const [picked, setMode] = useState(null);
+  const mode = picked || (session?.is_market_open === false ? 'HISTORICAL' : 'LIVE');
   const [date, setDate] = useState(null);
   const [range, setRange] = useState('ALL');
   const datesQ = useInsight(INSIGHT_QUERIES.smartOiDates(symbol));

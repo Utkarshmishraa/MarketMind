@@ -56,11 +56,6 @@
   // Rows whose arrival is worth an automatic explanation: new ideas to decide and index alerts.
   const isAlertRow = row => Boolean(row) && (row.kind === 'idea' || row.kind === 'watch' || row.kind === 'approaching');
 
-  function istMinutes(now) {
-    const d = new Date(now + 330 * 60000);
-    return d.getUTCHours() * 60 + d.getUTCMinutes();
-  }
-  const afterClose = now => istMinutes(now) >= 15 * 60 + 30;
   // 9 Oct 2026 (user, INOXWIND pick): watch-only rows (picks, observed signals, paper ideas, plan, index watch) have no MIA
   // idea or decision for the explain route. The panel stays open on them and explains the row from its OWN figures
   // (desk-format.js plainWatchRow: computed, never labelled AI), and a question typed below carries the row's figures.
@@ -196,5 +191,5 @@
     } finally { if (t) clearTimeout(t); }
   }
 
-  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, aiFetchJson, API, WITHHELD_VALIDATION};
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, API, WITHHELD_VALIDATION};
 });

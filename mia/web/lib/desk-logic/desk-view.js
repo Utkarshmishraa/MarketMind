@@ -347,7 +347,7 @@
     if(row.test)tags.push({text:'TEST',tone:'test'});
     const ideas=Array.isArray(src&&src.ideas)?src.ideas:[];
     const carryIdea=row.kind==='approaching'?s:row.ideaId?ideas.find(i=>i.idea_id===row.ideaId):null;
-    const carry=carryIdea?M.carryFacts(carryIdea,(src&&src.dayPolicy&&src.dayPolicy.calendar)||null,now):null;
+    const carry=carryIdea?M.carryFacts(carryIdea,(src&&src.sessionDays)||null,now):null;
     if(carry){
       tags.push({text:'CARRIED OVERNIGHT',tone:'act',tip:carry.notes.join(' ')});
       if(carry.dteText)tags.push({text:carry.dte===null?'DTE UNKNOWN':`${carry.dte} trading day${carry.dte===1?'':'s'} to expiry`,tone:carry.dteLow?'crit':'mute'});

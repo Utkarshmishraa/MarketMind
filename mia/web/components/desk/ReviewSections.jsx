@@ -5,6 +5,8 @@
 // batchHealthView, servicePerfView, auditView) and the same reads and periods: a section reads only while it is shown (React
 // Query; a source the Desk already reads shares its query, so no URL is read twice). Read-only: nothing here approves,
 // orders or hides anything.
+import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
+import {useServedSchedule} from '@/hooks/query-core';
 import {useMemo, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
@@ -25,7 +27,7 @@ import styles from './Review.module.css';
 
 // the overlays a pane draws (paneDrawing skips volume and Supertrend), with the catalogue's default on / off
 const REPLAY_OVERLAYS = CHART_INDICATORS.filter(d => d.kind === 'overlay' && d.id !== 'volume' && d.id !== 'supertrend');
-const poll = (key, url, ms, extra = {}) => ({queryKey: [DESK_KEY, 'review', key, url], queryFn: () => getJson(url), refetchInterval: ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false, ...extra});
+const poll = (key, url, ms, extra = {}) => ({queryKey: [DESK_KEY, 'review', key, url], queryFn: () => getJson(url), refetchInterval: () => sessionPeriod(ms), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false, ...extra});
 const failText = e => (e ? e.message || 'network' : '');
 
 function Status({text}) { return text ? <p className={styles.note} role="status">{text}</p> : null; }
@@ -103,12 +105,12 @@ function Paper() {
   const ideas = useQuery(poll('paper-ideas', REVIEW.paperIdeasUrl(deskApi(), st.untracked), 60000));
   const top = useQuery(poll('paper-top', `${deskApi()}/ideas/top?n=10`, 60000));
   const base = {...st, ideas: ideas.data ? ideas.data.items || [] : null, top: top.data ?? null, profiles: new Map(), err: ideas.error ? failText(ideas.error) : null};
-  const first = REVIEW.paperView(base, M, live.reads.dayPolicy?.calendar || null, live.now);
+  const first = REVIEW.paperView(base, M, live.reads.sessionDays || null, live.now);
   const want = [...new Set(first.symbols)].filter(Boolean).slice(0, 150);
   const prof = useQuery({...poll('paper-profiles', `${deskApi()}/ideas/stock-profiles?symbols=${encodeURIComponent(want.join(','))}`, false), enabled: want.length > 0, staleTime: Infinity});
   const profiles = new Map(Object.entries(prof.data?.profiles || {}));
   want.forEach(s => { if (prof.data && !profiles.has(s)) profiles.set(s, null); });
-  const v = prof.data ? REVIEW.paperView({...base, profiles}, M, live.reads.dayPolicy?.calendar || null, live.now) : first;
+  const v = prof.data ? REVIEW.paperView({...base, profiles}, M, live.reads.sessionDays || null, live.now) : first;
   // the old Desk's openChart row for a paper idea (desk-review.js chartBtn), opened by the Desk's one chart opener
   const chart = c => <button type="button" className="ui-btn" title="Reference only: opens the chart (on demand)" onClick={() => openChart({key: `paper:${c.idea.idea_id}`, kind: 'paper', name: c.name,
     ideaId: c.idea.idea_id, symbol: c.idea.contract?.tradingsymbol || c.idea.symbol, exchange: c.idea.contract ? 'NFO' : 'NSE', segment: c.idea.contract ? 'FNO' : 'STOCK', src: c.idea, test: false})}>{c.text}</button>;
@@ -193,7 +195,10 @@ function TestRuns() {
 // T-1607: Day replay (the old Desk's replay panel): a recorded NIFTY session from Kite candles against the recorded
 // decisions, on the app's one paired chart (one pane), the replay time slider and the timeframe; nothing loads by itself
 function DayReplay({now}) {
-  const [day, setDay] = useState(() => REVIEW.replayDefaultDate(now));
+  // the session before today from the shell's served exchange days (holidays, special sessions); a pick by the trader wins
+  const days = useServedSchedule()?.session_days?.days || null;
+  const [picked, setDay] = useState(null);
+  const day = picked ?? REVIEW.replayDefaultDate(now, days);
   const [tf, setTf] = useState(5);
   const [pos, setPos] = useState(0);
   const [st, setSt] = useState({text: REVIEW.REPLAY_TEXT.start, box: '', report: null, busy: false});

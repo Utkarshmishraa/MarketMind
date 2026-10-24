@@ -9,7 +9,8 @@ import Link from 'next/link';
 import {timestampAge} from '@/lib/ist-format';
 import {useMemo, useRef, useState} from 'react';
 import {alertBox, checkedView} from './alert-box';
-import {ACKED_KEY, ALERTS_POLL_MS, canAcknowledge, readDaySet} from './model';
+import {ACKED_KEY, alertsPollMs, canAcknowledge, readDaySet} from './model';
+import {useShellSession} from '@/lib/shell-session';
 import {useMonitorFeed} from './monitor-feed';
 import {alertsHref, ALERT_FOCUS_EVENT} from './alert-count';
 import {useSoundToggle} from './sound-toggle';
@@ -73,7 +74,8 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
     // version: re-read the local acknowledgements after a Seen click
   }, [feed, now, version]);
   const seen = (item) => { onAck?.(item); setVersion((v) => v + 1); };
-  const checked = checkedView(feed.at, now, ALERTS_POLL_MS);
+  const session = useShellSession();
+  const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
   const n = box?.needYou ?? 0;
   return (
     <aside className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={box?.state || 'loading'} data-sheet={sheet ? 'open' : 'closed'}>

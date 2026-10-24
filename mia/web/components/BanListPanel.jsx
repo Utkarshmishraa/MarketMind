@@ -2,14 +2,16 @@
 import {useState} from 'react';
 import {loadFnoBanList} from '@/lib/api-client';
 import {buildBanPayload,defaultBanDate,loadedMessage,parseBanListText} from '@/lib/ban-list';
+import {useServedSchedule} from '@/hooks/query-core';
 import styles from './WorkspaceOperations.module.css';
 
 // T-216: manual F&O ban-list load. Shown open while batch health says the list is missing, collapsed otherwise.
 // Nothing is stored in the browser; the Orchestrator route keeps its own cross-site guard and validation.
-export default function BanListPanel({missing=false,onLoaded=()=>{},load=loadFnoBanList,today=()=>defaultBanDate()}){
+export default function BanListPanel({missing=false,onLoaded=()=>{},load=loadFnoBanList,today=null}){
+  const schedule=useServedSchedule();   // the exchange days of the shell's config/context read (holidays, special sessions)
   const [text,setText]=useState(''),[dateEdit,setDateEdit]=useState(null),[noBans,setNoBans]=useState(false),[busy,setBusy]=useState(false),[result,setResult]=useState(null);
   const parsed=parseBanListText(text);
-  const date=dateEdit??parsed.headerDate??today();
+  const date=dateEdit??parsed.headerDate??(today?today():defaultBanDate(new Date(),schedule));
   async function submit(event){
     event.preventDefault();
     const built=buildBanPayload({text,date,noBans});

@@ -1015,46 +1015,44 @@
   // Carried option idea = an OPTION idea opened in an earlier IST session that is still open (entered, not closed). It shows:
   // the overnight gap warning; a weekend / NSE-holiday warning when the next session is after one; and the trading days left
   // to expiry (sessions after today up to and including the expiry day, the convention of orchestrator/option_guide.py
-  // trading_days_between), highlighted at 2 or fewer. Calendar = config/market_calendar.json, served by GET /desk/day-policy.
-  // A missing calendar or a year it does not cover says UNKNOWN, never a guess. Pure (the caller passes now).
+  // trading_days_between), highlighted at 2 or fewer. Days = the server schedule reader's answers (the config/context read's
+  // schedule.session_days.days, desk-format.js servedSession; time-awareness G10 #3: was GET /desk/day-policy's holiday list
+  // with its own weekday rule, so the Muhurat session Sun 8 Nov was missing: a Fri 6 Nov carry said "Next session Mon 9 Nov").
+  // A missing answer or a day it does not cover says UNKNOWN, never a guess. Pure (the caller passes now).
   const CARRY_ENDED = new Set(['CLOSED', 'EXPIRED', 'CANCELLED', 'WITHDRAWN', 'STOP_HIT', 'TARGET_HIT', 'TRAILING_STOP_HIT', 'TIME_EXIT', 'EXPIRY_EXIT', 'LAPSED', 'INVALID', 'NOT_LISTED']);
   const CARRY_NOT_ENTERED = new Set(['PENDING', 'WATCH_ONLY', 'APPROACHING', 'WATCH', 'NOT_ENTERED']);
   const GAP_TEXT = 'Carried overnight: the price can open beyond the stop (gap); the stop does not protect overnight.';
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-  const dayAdd = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const weekdayOf = iso => new Date(`${iso}T00:00:00Z`).getUTCDay();
-  const calendarOf = cal => (cal && cal.available !== false && Array.isArray(cal.holidays)
-    ? {holidays: new Set(cal.holidays), years: new Set((cal.years || []).map(Number))} : null);
-  const isTradingDay = (iso, c) => weekdayOf(iso) !== 0 && weekdayOf(iso) !== 6 && !c.holidays.has(iso);
-  function nextTradingDay(iso, c) {
-    let d = iso;
-    for (let i = 0; i < 20; i += 1) { d = dayAdd(d, 1); if (isTradingDay(d, c)) return d; }
-    return null;
-  }
-  function tradingDaysBetween(startIso, endIso, c) {   // sessions after start up to and including end
+  const {dayAddIso: dayAdd, servedDayState, servedClosed, servedSession} = F;
+  /** Sessions after start up to and including end; null when a day on the way is not covered (UNKNOWN). */
+  function tradingDaysBetween(startIso, endIso, days) {
     let n = 0, d = startIso;
-    for (let i = 0; i < 400 && d < endIso; i += 1) { d = dayAdd(d, 1); if (isTradingDay(d, c)) n += 1; }
+    for (let i = 0; i < 400 && d < endIso; i += 1) {
+      d = dayAdd(d, 1);
+      const st = servedDayState(days, d);
+      if (st === 'OPEN') n += 1;
+      else if (!servedClosed(st)) return null;
+    }
     return n;
   }
-  function carryFacts(idea, calendar, now) {
+  function carryFacts(idea, days, now) {
     if (!idea || idea.kind !== 'OPTION') return null;
     const status = String(idea.status || '').toUpperCase();
     if (CARRY_ENDED.has(status) || CARRY_NOT_ENTERED.has(status)) return null;
     const today = istDay(new Date(now).toISOString());
     const opened = ISO_DAY.test(String(idea.opened_session || '')) ? String(idea.opened_session) : istDay(idea.entry_at || idea.events?.[0]?.at || '');
     if (!opened || !today || opened >= today) return null;
-    const c = calendarOf(calendar), notes = [GAP_TEXT];
+    const c = days && typeof days === 'object' ? days : null, notes = [GAP_TEXT];
     const out = {carried: true, openedSession: opened, gap: GAP_TEXT, weekend: null, nextSession: null, dte: null, dteLow: false, dteText: null, notes};
-    if (!c) { out.weekend = 'Next session UNKNOWN: the NSE holiday calendar is not loaded'; notes.push(out.weekend); }
+    if (!c) { out.weekend = 'Next session UNKNOWN: the exchange calendar is not loaded'; notes.push(out.weekend); }
     else {
-      const next = nextTradingDay(today, c);
-      const year = next ? Number(next.slice(0, 4)) : null;
-      if (!next || (c.years.size && !c.years.has(year))) { out.weekend = `Next session UNKNOWN: the NSE holiday calendar for ${year || 'the coming days'} is not loaded`; notes.push(out.weekend); }
+      const {day: next, missing} = servedSession(c, today, 1);
+      if (!next) { out.weekend = `Next session UNKNOWN: the exchange calendar for ${missing ? missing.slice(0, 4) : 'the coming days'} is not loaded`; notes.push(out.weekend); }
       else {
         out.nextSession = next;
         const between = [];
         for (let d = dayAdd(today, 1); d < next; d = dayAdd(d, 1)) between.push(d);
-        const hols = between.filter(d => c.holidays.has(d)), weekend = between.some(d => weekdayOf(d) === 0 || weekdayOf(d) === 6);
+        const hols = between.filter(d => servedDayState(c, d) === 'HOLIDAY'), weekend = between.some(d => servedDayState(c, d) === 'WEEKEND');
         if (between.length) {
           const what = [weekend ? 'the weekend' : '', hols.length ? `the NSE holiday${hols.length > 1 ? 's' : ''} ${hols.map(dayLabel).join(', ')}` : ''].filter(Boolean).join(' and ');
           out.weekend = `Next session ${dayLabel(next)}, after ${what} (${between.length} non-trading day${between.length > 1 ? 's' : ''}): more time decay and a bigger gap risk.`;
@@ -1064,8 +1062,9 @@
     }
     const expiry = String(idea.contract?.expiry || '').slice(0, 10);
     if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry UNKNOWN: no expiry on the contract';
-    else if (!c) out.dteText = `Trading days to expiry UNKNOWN: the NSE holiday calendar is not loaded (expiry ${expiry})`;
+    else if (!c) out.dteText = `Trading days to expiry UNKNOWN: the exchange calendar is not loaded (expiry ${expiry})`;
     else if (expiry < today) out.dteText = `Contract expired on ${expiry}`;
+    else if (tradingDaysBetween(today, expiry, c) === null) out.dteText = `Trading days to expiry UNKNOWN: the exchange calendar does not cover the days to ${expiry}`;
     else {
       out.dte = tradingDaysBetween(today, expiry, c);
       out.dteLow = out.dte <= 2;
@@ -1481,7 +1480,7 @@
     return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null, plan: r.plan || null,
       ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
-      dayPolicy: r.dayPolicy || null, familyEvidence: r.familyEvidence || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
+      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
   }
   // The Desk's same-origin reads and their poll periods (ms), one list for both Desks.
   const API_BASE = '/api/orchestrator';
@@ -1582,7 +1581,7 @@
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
-    carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
+    carryFacts, tradingDaysBetween, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,
     focusTarget, srcBundle, caseEvents, rowView, entryLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});

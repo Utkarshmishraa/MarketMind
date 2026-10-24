@@ -161,8 +161,6 @@ test('Ask sends the open row as focus; Debrief calls its route', async () => {
 test('subjects: idea id, decision id, or nothing', () => {
   assert.equal(AI.subjectOf({key: 'pos:1', kind: 'position', src: {}}), null);
   assert.deepEqual(AI.subjectOf({key: 'watch:e1', kind: 'watch', src: {payload: {decision_id: 'd-1'}}}), {key: 'decision:d-1', decision_id: 'd-1', mode: 'live'});
-  assert.equal(AI.afterClose(Date.parse('2026-10-09T10:05:00Z')), true);    // 15:35 IST
-  assert.equal(AI.afterClose(Date.parse('2026-10-09T06:00:00Z')), false);   // 11:30 IST
 });
 
 test('the AI logic plays no sound and calls no approve, reject or order route', () => {

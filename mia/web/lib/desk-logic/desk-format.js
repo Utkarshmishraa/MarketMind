@@ -536,11 +536,31 @@
       badge: REVIEW_BADGE[review.verdict] || REVIEW_BADGE.MISSING};
   }
 
+  // Time-awareness G10 #3: day facts are the server schedule reader's answers (the config/context read's
+  // schedule.session_days.days: ISO day -> OPEN | WEEKEND | HOLIDAY | SPECIAL_PENDING, config/session_days.json from
+  // mia/market_schedule.py), so a served special session (Muhurat Sun 8 Nov 2026) is a session and no weekday or holiday
+  // rule lives here. The same walk as components/dashboard/schedule.js nearestSession (this file is CommonJS, node-tested).
+  const dayAddIso = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const servedDayState = (days, iso) => (days && typeof days === 'object' && typeof days[iso] === 'string' ? days[iso] : null);
+  const servedClosed = st => st === 'WEEKEND' || st === 'HOLIDAY';
+  /** The next (step 1) or previous (step -1) session from `iso`: {day} or {day: null, missing: the first day the answers
+   *  do not cover or verify}. */
+  function servedSession(days, iso, step = 1) {
+    let d = iso;
+    for (let i = 0; i < 20; i += 1) {
+      d = dayAddIso(d, step);
+      const st = servedDayState(days, d);
+      if (st === 'OPEN') return {day: d, missing: null};
+      if (!servedClosed(st)) return {day: null, missing: d};
+    }
+    return {day: null, missing: d};
+  }
+
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
   const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
+    approveBlockReason, pctText, lotsText, ageLabel, dayAddIso, servedDayState, servedClosed, servedSession, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;
 })();
