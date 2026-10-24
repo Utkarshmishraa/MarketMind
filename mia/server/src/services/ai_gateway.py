@@ -135,14 +135,20 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
         out = result.get("result") or {}
         return out.get("json") if fmt == "json" else out.get("text")
     except (httpx.HTTPError, ValueError) as exc:
-        _record(purpose, False, time.monotonic() - started, None, type(exc).__name__)
+        off = isinstance(exc, httpx.HTTPError) and ai_state.is_off(exc)
+        _record(purpose, False, time.monotonic() - started, None, ai_state.AI_OFF_TEXT if off else type(exc).__name__)
         log.info("AIAD %s unavailable: %s", purpose, type(exc).__name__)
-        return None
+        return _OFF if off else None
+
+
+_OFF = object()   # T-1812: the call never connected on an on-demand host - the AI is off, not broken (mia/ai_state)
 
 
 def generate(prompt: str, *, system: str = "", task: str | None = None, max_tokens: int = 512, **_ignored) -> str:
-    """Text from AIAD, or "" when unavailable. Model/profile arguments are ignored: AIAD chooses."""
-    return _generate(prompt, system=system, task=task, fmt="text", max_tokens=max_tokens) or ""
+    """Text from AIAD; ai_state.AI_OFF_TEXT when the AI is off (T-1812: every AI panel says so in the same words
+    instead of showing nothing); "" when it failed. Model/profile arguments are ignored: AIAD chooses."""
+    out = _generate(prompt, system=system, task=task, fmt="text", max_tokens=max_tokens)
+    return ai_state.AI_OFF_TEXT if out is _OFF else out or ""
 
 
 def summarise_news(items: list[dict], ticker: str = "", *, task: str | None = "news_summary", **_ignored) -> str:
