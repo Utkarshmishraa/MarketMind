@@ -53,7 +53,7 @@ export function firstReadDelay(startedAt, at) {
 }
 const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : NaN);
 
-export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
+export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessages = null) {
   const [items, setItems] = useState([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [announce, setAnnounce] = useState('');
@@ -257,6 +257,8 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     publish();
     const onHide = () => coord.leave();
     window.addEventListener('message', onMessage);
+    // T-1655 follow-up: the Desk frame's hello (and any other message) that came before this code arrived is not lost
+    for (const ev of earlyMessages?.take() || []) onMessage(ev);
     window.addEventListener('focus', onFocus);
     window.addEventListener('storage', onStorage);
     window.addEventListener('pagehide', onHide);
@@ -303,7 +305,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       setMonitorRequester(null);
       setTitleFlash(null);
     };
-  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound, startedAt]);
+  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound, startedAt, earlyMessages]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 
