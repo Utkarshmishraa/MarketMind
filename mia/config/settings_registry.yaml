@@ -6538,6 +6538,8 @@ code_constants:
      meaning: "volume pace exponent default; mirrors ideas.yaml equity.volume_pace_exponent (callers pass the yaml value)"}
   - {file: mia/orchestrator/ideas/evidence.py, name: COST_BAND_R, class: TRADING_VALUE, value: 0.05, status: UNCALIBRATED,
      meaning: "|realised R| at or below this after a target counts as 'at cost'"}
+  - {file: mia/orchestrator/ideas/index_plan.py, name: MIN_OPENING_BARS, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
+     meaning: "one-minute NIFTY bars before 09:30 IST needed to set the day's index plan (T-1528: was hard-coded in ideas/service.py)"}
   - {file: mia/orchestrator/ideas/options.py, name: EXPIRY_WEEK_SESSIONS, class: MARKET_FACT, value: 4, status: VALIDATED,
      meaning: "E-4 window of a physically settled stock option (delivery margins on potential ITM longs)",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf", "title": "NSE Clearing circular 109/2018 physical settlement margins", "retrieved": "2026-10-24"}, {"url": "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement", "title": "Zerodha policy on physical settlement", "retrieved": "2026-10-24"}]}

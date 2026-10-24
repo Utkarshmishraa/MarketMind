@@ -25,7 +25,7 @@ import market_schedule
 
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
-from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
+from orchestrator.ideas import backtest_gate, ban_gate, cash_short, index_plan, liquidity, ports
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -1844,12 +1844,12 @@ class IdeasService:
 
     async def _post_index_plan(self, prev, bars: list[Bar], today: date, params: dict,
                                contracts: list[Contract] | None = None) -> None:
-        opening = [b for b in bars if b.ts.astimezone(IST).time() < datetime.strptime("09:30", "%H:%M").time()]
-        if len(opening) < 15:
+        opening = [b for b in bars if b.ts.astimezone(IST).time() < index_plan.PLAN_AT]   # T-1528: one definition
+        if len(opening) < index_plan.MIN_OPENING_BARS:
             return
-        plan = index_levels("NIFTY", prev, opening, params["staged"], contracts, today)
-        at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
-        event_id = f"INDEX_PLAN:NIFTY:{today}"
+        plan = index_levels(index_plan.INDEX_PLAN_SYMBOL, prev, opening, params["staged"], contracts, today)
+        at = index_plan.plan_at(today)
+        event_id = index_plan.index_plan_event_id(today)
         # T-1428 (live 23 Oct 13:27-14:10): the plan is recomputed every fast pass; after a restart its inputs (ATR, the
         # opening bars from history instead of the engine) can differ slightly, the inbox rejects a same-id row with
         # different content and the ValueError ended the WHOLE fast pass, every pass. The 09:30 card is a fact of its

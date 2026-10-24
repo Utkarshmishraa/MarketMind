@@ -4,6 +4,8 @@
 // Pure functions only (one exception: copyPlainText, with an injectable window/document): no fetch, no storage. Loaded before ideas-view.js (window.MIA_FMT); node tests require()
 // it directly. Decision support only: nothing here sizes, approves or orders anything.
 (function () {
+  // T-1524: the ONE age rule of web and Desk (lib/ui-core/age.js): whole minutes, floored, never rounded up
+  const {coarseDuration} = require('../ui-core/age.js');   // T-1524
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
@@ -209,18 +211,11 @@
   }
   const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
   const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
-  // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date.
-  const ageLabel = (seconds, now = Date.now()) => {
-    if (!num(seconds) || !num(now)) return '';
-    const s = Math.max(0, Math.round(seconds));
-    if (s < 60) return `${s} s`;
-    if (s < 3600) return `${Math.round(s / 60)} min`;
-    if (s >= 86400) return DT_DDMON.format(new Date(now - s * 1000));
-    let hours = Math.floor(s / 3600), minutes = Math.round((s % 3600) / 60);
-    if (minutes === 60) { hours += 1; minutes = 0; }
-    return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
-  };
-  const ageText = ageLabel;
+  // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date. T-1524: the web's own ageLabel
+  // (lib/ist-format.js), no second copy; whole minutes floored like lib/ui-core/age.js.
+  const {ageLabel} = require('../ist-format.js');
+  // T-1445 / T-1524: a stale value's age in whole minutes ("STALE · 3 min"), the web's ageChip words
+  const staleAge = seconds => (num(seconds) ? `STALE · ${coarseDuration(seconds)}` : 'STALE');
   const leftText = iso => {
     const t = Date.parse(iso);
     if (Number.isNaN(t)) return 'no lapse time';
@@ -554,6 +549,6 @@
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
   const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
+    approveBlockReason, pctText, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   module.exports = MIA_FMT;
 })();

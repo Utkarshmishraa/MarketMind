@@ -19,6 +19,7 @@ import market_schedule
 from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import to_canonical
 from orchestrator.clock import ist_hhmm
+from orchestrator.ideas.index_plan import MIN_OPENING_BARS, PLAN_AT, index_plan_event_id   # T-1528: defined once
 from orchestrator.session import IST
 
 _log = logging.getLogger(__name__)
@@ -398,14 +399,8 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
 # Desk's watch lane and the paged inbox feeds; the morning brief is shown only before the open. This block keeps the day's
 # plan readable all session: today's row read by its event id (never the paged feed), its status in words, the window
 # close from the SAME lapse rule (monitor.cutoff_for, nothing re-decided here) and the last sessions' plans as history.
-INDEX_PLAN_SYMBOL = "NIFTY"
 PLAN_HISTORY_SESSIONS = 5
 PLAN_LOOKBACK_DAYS = 14   # calendar days searched for the last PLAN_HISTORY_SESSIONS plans (weekends, holidays)
-
-
-def index_plan_event_id(day: date) -> str:
-    """The id ideas/service.py `_post_index_plan` records the day's plan under."""
-    return f"INDEX_PLAN:{INDEX_PLAN_SYMBOL}:{day.isoformat()}"
 
 
 def index_plan_window() -> Callable[[dict], datetime | None]:
@@ -501,7 +496,7 @@ def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: st
            "source": "Orchestrator inbox (INDEX_PLAN by event id)", "as_of": now.isoformat()}
     if row is None:
         out.update(status="UNAVAILABLE",
-                   reason=reason or "no NIFTY plan recorded today yet (it is set at 09:30 IST from the opening 15 minutes)")
+                   reason=reason or f"no NIFTY plan recorded today yet (it is set at {PLAN_AT:%H:%M} IST from the opening {MIN_OPENING_BARS} minutes)")
     else:
         out.update(status=out["today"]["status"], reason=None)
     return out

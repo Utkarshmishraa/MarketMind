@@ -24,7 +24,11 @@ const idea = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', cate
   liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5}},
   sizing, risk_day: riskDay, ...over});
 const pos = (key, over = {}) => ({key, position_id: key, name: `SIM ${key}`, tradingsymbol: `NIFTY26O13${key}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY', quantity: 65, lots: 1, lot_size: 65,
-  avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130, 150], r_multiple_now: 1, opened_at: iso(30), quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, alerts: [], source: 'PERSONAL', ...over});
+  avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130, 150], r_multiple_now: 1, opened_at: iso(30), quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, alerts: [], source: 'PERSONAL', ...over, ...withLevels(over)});
+const DEFAULT_TARGETS = [130, 150];
+// T-1529: the Tracker always sends level_sources (personal_trades.py: mia = the row's current stop and its targets)
+const withLevels = over => ('level_sources' in over ? {} : {level_sources: {mia: {source: 'MIA_RULE',
+  stop: 'current_stop' in over ? over.current_stop : 'stop' in over ? over.stop : 90, targets: over.targets || DEFAULT_TARGETS}}});
 const linked = pos('25500', {source: 'MIA_IDEA', link: {link_id: 'L9', idea_id: 'i-L', entered_at: iso(28)}, idea: {idea_id: 'i-L', name: 'SIM 25500 CE', entry: 100, stop: 80, targets: [130, 150], contract: contract('NIFTY26O1325500CE')}});
 const src = () => ({session: {mode: 'LIVE', calendar_verified: true, schedule}, budget, riskDay, limits: {idea_gate: {mode: 'enforce', min_override_chars: 10}},
   monitor: {version: 'v1', config: {}, alerts_policy: {enabled: false}, active: [pos('25100'), linked],

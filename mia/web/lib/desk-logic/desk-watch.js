@@ -10,6 +10,7 @@
 // never as live. Server text is written with textContent only.
 (function () {
   const F = require('./desk-format.js');
+  const PLAN = require('../ui-core/nifty-plan.js');
   const str = v => (v === null || v === undefined ? '' : String(v));
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const money = v => (fin(v) ? `₹${v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—');
@@ -74,22 +75,21 @@
   // no ticking timer). T-1601: one builder for both Desks (desk-v2.js renderSessionPlan, the React Desk's NIFTY drawer).
   // {rows: [[label, value, tone]], status, history: [line], empty, note}
   const PLAN_NOTE = 'The 09:30 plan from the opening range; context, not a signal. Nothing here places an order.';
+  // T-1528: the words come from lib/ui-core/nifty-plan.js, the Dashboard card's own builder
   function sessionPlanView(sp, now) {
-    const lv = n => (fin(n) ? Number(n).toLocaleString('en-IN', {maximumFractionDigits: 2}) : null);
+    const lv = n => PLAN.planLevel(fin(n) ? Number(n) : null);
     const b = sp && sp.bias || null;
-    const mins = b && b.stale && b.as_of && Number.isFinite(Date.parse(b.as_of)) ? Math.max(0, Math.floor((now - Date.parse(b.as_of)) / 60000)) : null;
-    const staleText = b && b.stale ? (mins === null ? 'STALE' : `STALE · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h`}`) : '';
+    const staleText = PLAN.biasStale(b, now);
     const rows = [['Bias', b ? `${b.value || 'UNAVAILABLE'}${b.as_of ? ` · as of ${F.hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'UNAVAILABLE', b && b.stale ? 'warn' : '']];
     const history = ((sp && sp.history) || []).map(h => {
       const l = h.levels || {};
       return `${h.session} · set ${h.set_at_ist || '?'} · above ${lv(l.bullish_above) || 'UNAVAILABLE'} · below ${lv(l.bearish_below) || 'UNAVAILABLE'}`
-        + ` · ${h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim() : F.words(str(h.status))}`;
+        + ` · ${PLAN.historyStatus(h)}`;
     });
     const out = {history, empty: 'No earlier NIFTY plans recorded.', note: PLAN_NOTE};
     const t = sp && sp.today;
     if (!t) return {...out, rows: [...rows, ['Plan', `UNAVAILABLE (${(sp && sp.reason) || 'the premarket plan has no session plan'})`, 'mute']], status: 'UNAVAILABLE'};
-    const status = t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'UNAVAILABLE'}`
-      : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open') : F.words(str(t.status));
+    const status = PLAN.planStatus(t);
     const l = t.levels || {};
     rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)', ''],
       ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],

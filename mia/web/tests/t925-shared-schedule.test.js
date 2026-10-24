@@ -22,7 +22,8 @@ const runtime = () => ['app', 'components', 'lib', 'hooks'].flatMap(dir => sourc
 describe('guard (T-1208): the web reads no mia/config file', () => {
   it('no runtime file names a mia/config file', () => {
     const names = /["'`][^"'`]*\b(?:session_schedule\.yaml|session_days\.json|market_calendar\.json|risk\.yaml|ideas\.yaml|early_exit\.yaml|broker_rules\.yaml|batches\.yaml|market_events\.yaml|market_context\.yaml)["'`]/;
-    const readers = runtime().filter(file => names.test(code(file)) && /readFile|fs\//.test(code(file))).map(rel);
+    // T-1745: \bfs/ - the Desk's /ui-prefs/ URL (lib/desk-logic/desk-model.js) is not a file-system read
+    const readers = runtime().filter(file => names.test(code(file)) && /readFile|\bfs\//.test(code(file))).map(rel);
     expect(readers).toEqual([]);
   });
 

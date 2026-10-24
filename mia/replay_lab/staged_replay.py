@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 
 import market_schedule
+from orchestrator.ideas import index_plan
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
@@ -103,8 +104,8 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
                 raise ValueError(f"No NFO catalogue snapshot for {symbol} was available by {cutoff.isoformat()}; "
                                  "refusing a replay that would use a later catalogue")
             if symbol == "NIFTY 50":
-                opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 30)]
-                levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params, contracts, session)})
+                opening = [b for b in bars if b.ts.astimezone(IST).time() < index_plan.PLAN_AT]   # T-1528: the live window
+                levels.append({"session": session.isoformat(), **index_levels(index_plan.INDEX_PLAN_SYMBOL, prev[-1], opening, params, contracts, session)})
             # T-876: time-of-day relative volume from the earlier sessions of the same minute series
             keep = int((params.get("relative_volume") or {}).get("sessions") or 0)
             days = set(sorted({b.session for b in minutes if b.session < session})[-keep:]) if keep > 0 else set()
@@ -327,8 +328,9 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
         store.clear_replay(STAGED_FAMILIES, {"INDEX_PLAN"})
         report["inbox_items_created"] = len(store.save_ideas(ideas, label=gate["label"]))
         for plan in levels:
-            at = datetime.combine(date.fromisoformat(plan["session"]), time(9, 30), IST)
-            store.inbox.accept(event_id=f"INDEX_PLAN:{plan['symbol']}:{plan['session']}", source="REPLAY",
+            session = date.fromisoformat(plan["session"])
+            at = index_plan.plan_at(session)   # T-1528: the live pass's own id and moment
+            store.inbox.accept(event_id=index_plan.index_plan_event_id(session, plan["symbol"]), source="REPLAY",
                                category="INDEX_PLAN", title=f"[{gate['label']}] INTRADAY LEVELS · {plan['symbol']}",
                                message=render_index_levels(plan, at, test=True), payload=plan,
                                symbol=plan["symbol"], event_at=at.isoformat())

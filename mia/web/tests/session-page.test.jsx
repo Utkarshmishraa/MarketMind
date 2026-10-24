@@ -358,7 +358,7 @@ describe('4. Data health', () => {
     const closed = dataCheck({...base, routine: R('18:00:00'), now,
       indices: {indices: [{symbol: 'NIFTY', timestamp: stamp('17:35:05')}]},
       chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 375, last: stamp('15:29:00')}}}});
-    expect(closed.lines.join(' | ')).toContain('Kite quote closed · last 17:35:05 · 25 min old');
+    expect(closed.lines.join(' | ')).toContain('Kite quote closed · last 17:35:05 · 24 min old');   // T-1524: 24 min 55 s, floored
     expect(closed.lines.join(' | ')).toContain('Insight chain closed · last 15:29:00 · 2 h 31 min old');
     expect(closed.state).toBe('UNKNOWN');
     expect(closed.detail).toBe('market closed; latest readings are reference only');

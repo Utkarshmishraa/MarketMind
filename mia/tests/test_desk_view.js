@@ -6,7 +6,7 @@ const item={event_at:new Date(NOW-300000).toISOString(),payload:{symbol:'NIFTY',
 const src={monitor:{config:{quote_stale_seconds:120}},session:{mode:'LIVE'}};
 const row={key:'q:25100',kind:'idea',name:'SIMULATED NIFTY CE',src:item,idea:null,chip:{text:'DECIDE'},flags:[],test:true};
 test('age formats switch units without wall-clock input',()=>{
- assert.equal(V.fmtAge(75),'1 min');assert.equal(V.fmtAge(90),'2 min');assert.equal(V.fmtAge(2800),'47 min');assert.equal(V.fmtAge(5520),'1 h 32 min');assert.equal(V.fmtAge(null),'UNKNOWN');
+ assert.equal(V.fmtAge(75),'1 min');assert.equal(V.fmtAge(90),'1 min');/* T-1524: floored like the web */assert.equal(V.fmtAge(2800),'46 min');assert.equal(V.fmtAge(5520),'1 h 32 min');assert.equal(V.fmtAge(null),'UNKNOWN');
 });
 test('money and percent follow the Desk formatting contract',()=>{
  assert.equal(V.fmtRupees(1432.9),'₹1,433');assert.equal(V.fmtRupees(285000),'₹2,85,000');assert.equal(V.fmtRupees(62.7),'₹62.70');assert.equal(V.fmtRupees(-1300,true),'−₹1,300');assert.equal(V.fmtRupees(1950,true),'+₹1,950');assert.equal(V.fmtPct(.5),'0.5%');assert.equal(V.fmtPct(1.5,true),'+1.5%');assert.equal(V.fmtRupees(null),'UNKNOWN');
@@ -36,15 +36,15 @@ test('T-1311: a position ticket takes SL and T1 from MIA levels and shows your G
  assert.equal(none.stop.value,'NO STOP');assert.deepEqual(none.targets,[]);assert.equal(none.yours.text,'SL 8.00 / T 12.00');
 });
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
- const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
- const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE · 47 min/);assert.doesNotMatch(t.age,/\d+ s/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
+ const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],level_sources:{mia:{source:'MIA_RULE',stop:90,targets:[130]}},ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
+ const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE · 46 min/);assert.doesNotMatch(t.age,/\d+ s/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
  assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
  // T-1327: priced from the stream's last trade (no trade since): never STALE / alerts paused by its age alone
  const last=V.ticketOf({...p,src:{...p.src,quote_stale:false,price_source:'KITE_WS_TICK_LAST',price_label:'last trade 10:44:00 · Kite stream (no trade since)'},priceWord:'last trade 10:44:00 · Kite stream (no trade since)'},[],src,NOW);
  assert.notEqual(last.ageState,'stale');assert.doesNotMatch(last.age,/STALE|paused/);assert.match(last.now.sub,/last trade/);
  // code review 23 Oct #1: the Tracker says stale (dead feed / sync too old): the last trade IS stale (old code: never)
  const dead=V.ticketOf({...p,src:{...p.src,quote_stale:true,price_source:'KITE_WS_TICK_LAST',price_label:'last trade 10:44:00 · Kite stream (no trade since)'},priceWord:'last trade 10:44:00 · Kite stream (no trade since)'},[],src,NOW);
- assert.equal(dead.ageState,'stale');assert.match(dead.age,/STALE · 47 min/);
+ assert.equal(dead.ageState,'stale');assert.match(dead.age,/STALE · 46 min/);
 });
 test('waiting and watch tickets preserve their own known levels and unknowns',()=>{
  const waiting={kind:'waiting',name:'SIMULATED waiting',chip:{text:'WAITING'},src:{idea:{entry:90,stop:70,targets:[110],contract:item.payload.contract},liquidity:item.liquidity}};

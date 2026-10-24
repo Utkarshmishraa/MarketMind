@@ -49,7 +49,7 @@ test('stale events never flash or sound; old non-critical ones fade, CRITICAL st
   // T-366 (Q-009): a late CRITICAL stop STILL alerts (sound + banner) and is labelled LATE with the delay
   const old = one([alert('STOP_HIT', {event_at: iso(3600)})]);
   assert.deepEqual([old.visual, old.sound, old.banner], ['flash', 'siren', true]);
-  assert.match(old.text, /LATE: the event is 60 min old/);
+  assert.match(old.text, /LATE: the event is 1 h old/);
   const late11 = one([alert('STOP_HIT', {event_at: iso(660)})]);
   assert.equal(late11.sound, 'siren'); assert.match(late11.text, /LATE: the event is 11 min old/);
   assert.doesNotMatch(one([alert('STOP_HIT', {event_at: iso(30)})]).text, /LATE/);

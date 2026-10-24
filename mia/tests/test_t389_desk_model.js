@@ -19,7 +19,13 @@ const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROV
     detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS', limit: 10, unit: 'percent'}]}, ...over});
 const pos = (key, minAgo, over = {}) => ({key, position_id: key, name: `NIFTY 13th w OCT ${key} CE`, tradingsymbol: `NIFTY26O13${key}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
   underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], opened_at: iso(minAgo),
-  quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, pnl_basis: 'FILLS_FIFO_V1', alerts: [], ...over});
+  quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, pnl_basis: 'FILLS_FIFO_V1', alerts: [], ...over, ...withLevels(over)});
+// T-1529: the Tracker always sends level_sources (personal_trades.py: mia = the row's current stop and its targets)
+function withLevels(over) {
+  if ('level_sources' in over) return {};
+  const stop = 'current_stop' in over ? over.current_stop : 'stop' in over ? over.stop : 90;
+  return {level_sources: {mia: {source: 'MIA_RULE', stop, targets: over.targets || [130]}}};
+}
 function monitor(over = {}) {
   return {version: 'v1', config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active: [pos('25100', 90), pos('25200', 30)], waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26O1325300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'NIFTY 13th w OCT 25300 CE', entry: 90, stop: 70}}],
@@ -446,7 +452,9 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
 test('broker exit plan is visible in the personal Desk case while entry R stays unknown', () => {
   // T-1311 follow-up: the monitor's current_stop is MIA's stop only; with no MIA level the row says NO STOP and the GTT
   // rides along as "your GTT" (the old current_stop_source BROKER_GTT shape no longer exists)
+  // T-1529: your GTT comes from the Tracker's level_sources.yours (never read from broker_gtt by the Desk)
   const row = pos('gtt', 5, {stop:null,current_stop:null,current_stop_source:null,targets:[],r_multiple_now:null,
+    level_sources:{mia:{source:'MIA_RULE',stop:null,targets:[]},yours:{source:'BROKER_GTT',gtt_stop:8,gtt_target:12}},
     broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}});
   const source=src({monitor:monitor({active:[row]})});
   const desk=M.buildDesk(source,{now:NOW});
@@ -564,7 +572,7 @@ test('T-1327: a position price says live, the stream last trade or the Kite snap
   assert.match(closedRow.line2, /^LTP 9\.30 · last price 15:29 \(market closed\) · /); assert.doesNotMatch(closedRow.line2, /live/);
   // T-1445: stale shows STALE · N min (whole minutes), never a clock that ticks in seconds
   const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', age_seconds: 400, delayed: true}});
-  assert.match(stale.line2, /^LTP 110\.00 · STALE · 7 min · delayed \(Kite snapshot\) · /);
+  assert.match(stale.line2, /^LTP 110\.00 · STALE · 6 min · delayed \(Kite snapshot\) · /);
 });
 
 // T-1311 follow-up (owner 22 Oct: "system should keep its own sl and mine for reference"): T1 is MIA's first target from
@@ -576,7 +584,7 @@ test('T-1311: position SL and T1 come from level_sources.mia; your GTT from leve
   const gtt = {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true},
     {label: 'TARGET_TRIGGER', trigger: 150, price: 149.9, quantity: 65, covers_position: true}]};
   const r = pos('lv', 5, {stop: 90, current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], level_sources: ls, broker_gtt: gtt});
-  assert.deepEqual(M.positionTargets(r), [125, 140]);
+  assert.deepEqual(M.positionLevels(r).targets, [125, 140]);
   const s = src({monitor: monitor({active: [r]})});
   const row = M.buildDesk(s, {now: NOW}).byKey.get('pos:lv');
   assert.match(row.lvl, /^avg 100\.00 · SL 92\.00 · T1 125\.00 · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);

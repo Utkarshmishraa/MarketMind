@@ -139,7 +139,11 @@ const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROV
   exposure: {status: 'NONE', related: []}, ...over});
 const pos = (i, minAgo, over = {}) => ({key: `p${i}`, position_id: `p${i}`, name: `SIMULATED NIFTY 13th w OCT ${25000 + i * 50} CE`, tradingsymbol: `NIFTY26O13${25000 + i * 50}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
   underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], r_multiple_now: 1.0, opened_at: iso(minAgo), instrument_token: 4000 + i,
-  quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD', headline: 'Hold (SIMULATED)'}, pnl_basis: 'FILLS_FIFO_V1', source: 'PERSONAL', alerts: [], ...over});
+  quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD', headline: 'Hold (SIMULATED)'}, pnl_basis: 'FILLS_FIFO_V1', source: 'PERSONAL', alerts: [], ...over, ...withLevels(over)});
+const DEFAULT_TARGETS = [130];
+// T-1529: the Tracker always sends level_sources (personal_trades.py: mia = the row's current stop and its targets)
+const withLevels = over => ('level_sources' in over ? {} : {level_sources: {mia: {source: 'MIA_RULE',
+  stop: 'current_stop' in over ? over.current_stop : 'stop' in over ? over.stop : 90, targets: over.targets || DEFAULT_TARGETS}}});
 function monitor() {
   const active = Array.from({length: 12}, (_, i) => pos(i, 200 - i * 10));
   if (extra) active.push(pos(20, 0));

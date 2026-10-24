@@ -120,8 +120,9 @@
   // (config/risk.yaml entry.max_premium_chase_percent, carried in the check's `limit`; never a number of our own).
   // T-1288: a row the gate never judges (APPROACHING notice, WATCHLIST) carries the server's display-only quote
   // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
-  const QUOTE_BUDGET_S = 60;   // the server's quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS default): a quote older than this is no longer usable as live
-  function premiumFacts(item, now) {
+  // T-1524: limitS = the monitor answer's quote stale limit (config.quote_stale_seconds, ideas.yaml); no copy of it here.
+  // Unknown limit: only the server's own STALE state shows an age.
+  function premiumFacts(item, now, limitS) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
     // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
     // wins over a gate quote, which can only be NO_QUOTE then
@@ -140,8 +141,8 @@
     const reason = disp && disp.state !== 'LIVE' && !(closed && num(live)) ? String(disp.reason || '') : '';
     // T-1445 (owner 23 Oct: "we dont want timer running everywhere"): a fresh quote shows NO age; the age (coarse, minutes, no
     // seconds) shows only once the quote is older than its stale budget, as STALE. The exact time is the tooltip (asOfText).
-    const showAge = !closed && (stale || (num(ageS) && ageS > QUOTE_BUDGET_S));
-    const ageText = num(ageS) ? `${Math.max(1, Math.round(ageS / 60))} min` : 'age UNKNOWN';
+    const showAge = !closed && (stale || (num(ageS) && num(limitS) && ageS > limitS));
+    const ageText = num(ageS) ? F.coarseDuration(ageS) : 'age UNKNOWN';
     const closedAt = closed && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? F.stampAt(q.as_of, now) : 'time UNKNOWN';
     const text = closed
       ? (num(live) ? `last premium ₹${price(live)} at ${closedAt} (market closed)${num(vsEntry) ? ` · ${toEntryText(vsEntry)}` : ''}` : `market closed · ${reason.replace(/^market closed:\s*/, '') || 'no last premium stored'}`)
@@ -259,24 +260,20 @@
   // MIA's own levels; the owner's GTT triggers ride along as "your GTT", never as SL / T1
   // T-1311 follow-up: THE levels of an open position, from the monitor's one level block. mia = MIA's own SL and targets
   // (level_sources.mia; the row's current_stop is MIA's stop too); yours = your GTT stop / target and your own stop
-  // (level_sources.yours), for reference only, never SL or T1. A row without level_sources (an older answer) reads
-  // current_stop / targets (MIA's) and the covering GTT triggers.
+  // (level_sources.yours), for reference only, never SL or T1. T-1529: the Tracker always sends level_sources
+  // (personal_trades.py, passed through by monitor.py); a row without it has NO known levels: `unavailable`, shown as
+  // "levels UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels (the old fallback).
+  const LEVELS_UNAVAILABLE = 'levels UNAVAILABLE (no level block from the Tracker)';
   function positionLevels(r) {
     const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
     const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
-    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : null;
-    const stop = mia ? (num(mia.stop) ? mia.stop : null) : num(r?.current_stop) ? r.current_stop : num(r?.stop) ? r.stop : null;
-    const targets = (mia ? mia.targets || [] : r?.targets || []).filter(num);
-    let gtt;
-    if (yours) gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
-    else {
-      const g = r && r.broker_gtt && r.broker_gtt.status === 'AVAILABLE' ? r.broker_gtt.triggers || [] : [];
-      const at = label => g.find(t => t.label === label && t.covers_position);
-      gtt = {stop: at('STOP_TRIGGER')?.trigger ?? null, target: at('TARGET_TRIGGER')?.trigger ?? null, ownStop: null};
-    }
+    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : {};
+    const stop = mia && num(mia.stop) ? mia.stop : null;
+    const targets = ((mia && mia.targets) || []).filter(num);
+    const gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
     const gttParts = [num(gtt.stop) ? `SL ${price(gtt.stop)}` : '', num(gtt.target) ? `T ${price(gtt.target)}` : ''].filter(Boolean);
     const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
-    return {stop, targets, yours: gtt, yoursText};
+    return {stop, targets, yours: gtt, yoursText, unavailable: !mia};
   }
   // T-1327 follow-up: the price word of a position from its source. KITE_WS_TICK = live; KITE_WS_TICK_LAST = the stream's
   // last trade (no trade since; the Tracker's own label); KITE_REST_POSITIONS = the positions snapshot (delayed). Before,
@@ -295,7 +292,7 @@
     return r?.price_delayed ? 'delayed' : r?.price_live ? 'live' : '';
   }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
-  const staleWord = ageS => (num(ageS) ? `STALE · ${Math.max(1, Math.round(ageS / 60))} min` : 'STALE');
+  const staleWord = F.staleAge;
   function positionRow(r, cfg, now, phase, linkedIdea) {
     linkedIdea = linkedIdea || r.idea || null;
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
@@ -316,12 +313,13 @@
       side: [r.side, r.option_type].filter(Boolean).join(' ') || '',
       // T-1311 rule (owner 22 Oct ~14:50: "sl should stay unfined across"): SL is MIA's own stop; a stop read from the
       // broker GTT is the owner's, so the row shows it only as "your GTT"
-      lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
-        `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.yoursText]),
+      lvl: levels.unavailable ? levelsLine([`avg ${price(r.avg_price)}`, LEVELS_UNAVAILABLE])
+        : levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
+          `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.yoursText]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),
-      noStop: !num(stopNow)});
+      noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable});
   }
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
@@ -350,7 +348,7 @@
     if (prem && prem.closed) return prem.text;   // Closed-market fix: the last premium and its time (market closed)
     if (!prem || !num(prem.live)) return `no live quote${prem && prem.reason ? ` (${prem.reason})` : ''}`;
     // T-1445: no ticking age on a fresh quote; STALE + whole minutes once it is older than its budget
-    const age = prem.showAge && num(prem.ageS) ? `${Math.max(1, Math.round(prem.ageS / 60))} min` : '';
+    const age = prem.showAge && num(prem.ageS) ? F.coarseDuration(prem.ageS) : '';
     return [price(prem.live), age ? `STALE ${age}` : '', prem.basis].filter(Boolean).join(' · ');
   }
   function toEntryText(vsEntry) {
@@ -461,7 +459,7 @@
         : {mode: 'approve', reason: `Risk gate BLOCK shown only (gate not enforced).${exitWarn}`, short: 'risk gate BLOCK (not enforced)'};
     } else if (gate && gate.text === 'UNAVAILABLE') { chip = {text: 'UNAVAILABLE', tone: 'act'}; approval = {mode: 'approve', reason: `${gate.unavailable} risk check(s) could not run; the verdict is not PASS.`, short: `${gate.unavailable} check(s) could not run: not PASS`}; }
     else { chip = {text: 'DECIDE', tone: 'dec'}; approval = {mode: 'approve', reason: ''}; }
-    const prem = premiumFacts(item, ctx.now);
+    const prem = premiumFacts(item, ctx.now, ctx.quoteLimit);
     const flags = [];
     if (prem.chase) flags.push(num(prem.vsEntry) ? `CHASE ${distText(Math.abs(prem.vsEntry))}% past` : 'CHASE');
     const exp = expiryFacts(lv.c?.expiry, ctx.phase, ctx.now);
@@ -543,7 +541,7 @@
       const side = idx ? '' : ideaSideOf(item, null).label;
       // T-1348 audit: the live premium (item.quote_display: LIVE / STALE with its age, or why there is none) and the
       // event's spot labelled with its time and age (no live underlying is on this answer, so the distance is from it)
-      const prem = c ? premiumFacts(item, ctx.now) : null;
+      const prem = c ? premiumFacts(item, ctx.now, ctx.quoteLimit) : null;
       const sym = pay.symbol || c?.underlying || 'spot';
       const idea = pay.idea_id ? (src.ideas || []).find(x => x && x.idea_id === pay.idea_id) || null : null;
       const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now), window: entryWindowText(ctx.limits?.staged),
@@ -969,7 +967,7 @@
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
     const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
-      quoteFeed: m.quote_feed || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
+      quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
@@ -1266,12 +1264,12 @@
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
   const api = Object.freeze({stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
-    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, QUOTE_BUDGET_S, premiumFacts,
+    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
+    LEVELS_UNAVAILABLE, productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
   module.exports = api;
 })();
