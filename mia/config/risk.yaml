@@ -102,7 +102,9 @@ idea_gate:
              option_oi, quote_vs_levels, premium_chase, risk_reward, historical_expectancy]
     EQUITY: [market_session, last_entry_time, risk_reward]
   # A FAIL of these is never approvable, not even with an override reason (exchange ban, a void card, an expired
-  # contract, a closed market).
+  # contract, a closed market). T-1775 (review MM-02, lead decision 24 Oct): these are the ESSENTIAL checks, so an
+  # UNAVAILABLE one (market session, F&O ban status, live quote vs card, contract facts / expiry, an event time the
+  # card's age needs) is never approvable either; quality checks (spread, volume, OI, chase) keep the written reason.
   non_overridable_checks: [fo_ban, quote_vs_levels, expiry, market_session]
   # fo_ban: an underlying in the exchange F&O ban period FAILs; a ban list not loaded for the day is UNAVAILABLE.
   ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]

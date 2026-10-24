@@ -258,7 +258,7 @@ def project(value: Any, spec: Any) -> Any:
 # the default /monitor body.
 DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
                   "approval": ("override", "why"),
-                  "risk_gate": ("config_source", "hard_failures", "unavailable"),
+                  "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable"),
                   "risk_gate.checks": ("passed",),
                   "event_check": ("coverage", "unavailable", "notes", "checklist_item")}
 
@@ -1328,7 +1328,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 never.append(f"INVALID_LEVELS: {item.get('levels_issue')}: the entry, stop and targets are not coherent")
             from orchestrator.ideas.risk_gate import event_time
             if event_type in set(gate.get("entry_events") or []) and event_time(item.get("event_at")) is None:
-                override.append("event time missing: the card's age cannot be checked (and it never lapses)")
+                # T-1775 (review MM-02): an essential input that cannot be verified refuses; no written reason releases it
+                never.append("event time missing: the card's age cannot be checked (and it never lapses)")
             verdict = item.get("risk_gate") or {}
             if gate.get("mode") != "annotate":   # enforce, also when the mode is missing (fail closed)
                 reasons = "; ".join(verdict.get("reasons") or []) or "no reason recorded"
@@ -1337,8 +1338,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     (never if hard else override).append(
                         f"Risk gate BLOCK{' (not overridable: ' + ', '.join(hard) + ')' if hard else ''}: {reasons}")
                 elif verdict.get("verdict") == "UNAVAILABLE":
-                    unknown = ", ".join(verdict.get("unavailable") or []) or "the gate"
-                    override.append(f"Risk gate UNAVAILABLE (could not verify: {unknown}): {reasons}")
+                    # T-1775 (review MM-02): an essential check (risk.yaml idea_gate.non_overridable_checks: market
+                    # session, F&O ban, live quote vs card, contract facts / expiry) that could not be verified refuses;
+                    # only quality checks keep the written-reason override. A verdict without the list fails closed.
+                    unknown = verdict.get("unavailable") or ["the gate"]
+                    essential = verdict.get("hard_unavailable", unknown)
+                    if essential:
+                        named = "; ".join(f"{c.get('label')}: {c.get('reason')}" for c in verdict.get("checks") or []
+                                          if c.get("name") in essential) or reasons
+                        never.append(f"Risk gate UNAVAILABLE (not overridable: could not verify "
+                                     f"{', '.join(essential)}): {named}")
+                    else:
+                        override.append(f"Risk gate UNAVAILABLE (could not verify: {', '.join(unknown)}): {reasons}")
         state = "REFUSED" if never else "OVERRIDE" if override else "OK"
         return {"state": state, "never": never, "override": override,
                 "min_override_chars": int(gate.get("min_override_chars") or 10),
@@ -1724,6 +1735,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
+                                         "hard_unavailable": ["gate_error"],
                                          "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}
                     item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
@@ -1757,6 +1769,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             for item in items:
                 item.setdefault("risk_gate", {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                               "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
+                                         "hard_unavailable": ["gate_error"],
                                               "reasons": ["risk gate could not be evaluated"]})
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],

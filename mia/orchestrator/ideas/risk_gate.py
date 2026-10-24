@@ -120,7 +120,8 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
     """Gate verdict for one inbox item (or a prepared subject dict with event_type/entry/stop/targets/at).
 
     Verdicts: PASS | BLOCK (a blocking check FAILed) | UNAVAILABLE (a blocking check could not be evaluated) | N/A.
-    `hard_failures` names FAILed checks that no override reason can release (idea_gate.non_overridable_checks).
+    `hard_failures` names FAILed checks that no override reason can release (idea_gate.non_overridable_checks);
+    T-1775: `hard_unavailable` names those essential checks that could not be verified (also never approvable).
     `context["now"]` (aware datetime) is the APPROVAL / read instant: time checks use it when present (I-004);
     without it (entry stamping, replay) they use the event time. `context["quote_required"]` + `context["quote"]`
     carry the live quote fetched at approval; without `quote_required` the quote checks are N/A (not checked here)."""
@@ -130,15 +131,17 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
     source = {"file": "config/risk.yaml", "version": context.get("config_version"),
               "mode": (gate or {}).get("mode")}
     result = {"verdict": "N/A", "checks": [], "reasons": [], "config_source": source,
-              "event_type": subject.get("event_type"), "hard_failures": [], "unavailable": []}
+              "event_type": subject.get("event_type"), "hard_failures": [], "unavailable": [],
+              "hard_unavailable": []}
     if gate is None:
         return {**result, "verdict": "UNAVAILABLE", "reasons": ["idea_gate is not configured in risk.yaml"],
-                "unavailable": ["idea_gate"]}
+                "unavailable": ["idea_gate"], "hard_unavailable": ["idea_gate"]}
     if subject.get("event_type") not in set(gate.get("entry_events") or []):
         return {**result, "reasons": ["exit / update event: the entry gate does not apply"]}
     names = [n for n in (gate.get("checks") or {}).get(subject.get("kind")) or [] if n not in REMOVED_CHECKS]
     if not names:
         return {**result, "verdict": "UNAVAILABLE", "unavailable": ["idea_gate.checks"],
+                "hard_unavailable": ["idea_gate.checks"],
                 "reasons": [f"no idea_gate checks configured for {subject.get('kind') or 'unknown'} ideas"]}
     checks = [_run(name, subject, context, config, gate) for name in names]
     # non_blocking_checks: shown on the card, never decide the verdict (reward:risk display, backtest evidence).
@@ -153,6 +156,7 @@ def evaluate(item_or_idea: dict, context: dict | None, config: dict | None) -> d
     return {**result, "verdict": verdict, "checks": checks,
             "hard_failures": [c["name"] for c in failed if c["name"] in hard],
             "unavailable": [c["name"] for c in missing],
+            "hard_unavailable": [c["name"] for c in missing if c["name"] in hard],
             "reasons": [f"{c['label']}: {c['reason']}" for c in failed + missing]}
 
 

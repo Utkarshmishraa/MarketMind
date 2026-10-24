@@ -261,6 +261,8 @@ def test_waiting_link_lapses_at_session_close_or_when_the_idea_is_invalidated(en
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     simulated_eligible_evidence(monkeypatch)
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: these tests isolate linking; the essential checks are verified
     monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
     settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
     store = IdeaStore(settings.database_path, "LIVE")

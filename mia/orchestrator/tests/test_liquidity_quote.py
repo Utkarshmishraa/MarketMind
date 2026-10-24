@@ -133,6 +133,8 @@ def test_expiry_is_taken_from_the_contract_display_date():
 
 
 def test_approve_is_refused_without_a_quote_and_needs_a_reason_when_thin(tmp_path, monkeypatch):
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the liquidity rule; the essentials are verified
     from orchestrator.ideas import monitor
     from orchestrator.ideas.series import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))

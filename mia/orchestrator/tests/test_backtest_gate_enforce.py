@@ -275,6 +275,8 @@ def test_enforce_fails_closed_without_a_verdict(tmp_path, gate_root, monkeypatch
 
 
 def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_root, monkeypatch):
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the backtest gate; the essentials are verified
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
     # (which would otherwise lapse them) do not change what this test checks.
     from orchestrator.ideas import monitor

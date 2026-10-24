@@ -89,6 +89,8 @@ def test_pure_rule_uses_the_older_figure_only_on_a_version_mismatch():
 
 
 def test_held_on_the_older_figure_is_approvable_only_with_a_reason(tmp_path, older_run, monkeypatch):
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from orchestrator.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "enforce_negative", allow_override=True)

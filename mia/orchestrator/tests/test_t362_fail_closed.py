@@ -206,12 +206,14 @@ def test_event_time_missing_is_refused(app):
 
 
 # ── ban list (I-001 case A, X3) ────────────────────────────────────────────────────────────────────────────────────────
-def test_ban_list_not_loaded_needs_a_written_reason(app):
+def test_ban_list_not_loaded_is_never_approvable(app):
+    """T-1775: the ban status is essential; unverifiable, it refuses even with a written reason (was overridable)."""
     client, store, _ = app
     seed(store, "x3", contract=SBIN, entry=10.0, stop=9.0, targets=(11.0, 11.5, 12.0))
-    refused = approve(client, "x3")
-    assert refused.status_code == 409 and "F&O ban list" in refused.json()["detail"]
-    assert approve(client, "x3", OVERRIDE).status_code == 200
+    for body in (None, OVERRIDE):
+        refused = approve(client, "x3", body)
+        assert refused.status_code == 409 and "F&O ban list" in refused.json()["detail"]
+        assert "not overridable" in refused.json()["detail"]
 
 
 def test_a_banned_stock_is_never_approvable(app):
