@@ -297,10 +297,21 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ## Budget report (T-491: evening p95 per service vs mia/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
 
 ```powershell
-# The evening job (batches.yaml budget_report, 16:45); re-run one session. Report: local-data\docker\orchestrator-stateudget_reportsudget-<date>.json
+# The evening job (batches.yaml budget_report, 16:45); re-run one session. Report (T-1640, the jobs volume): /var/lib/mia/jobs/budget_reports/budget-<date>.json in marketmind-prod-jobs
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job budget_report --force-session <YYYY-MM-DD>"
 # Tests (WSL)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t491_budget_report.py'
+```
+
+## Jobs-owned volume (T-1640: jobs writes only jobs-state; decisions and market-data read it read-only)
+
+```powershell
+# What the one-time copy at the first jobs start did (sources, sizes, verified); it never deletes the old files
+docker exec marketmind-prod-jobs sh -c "cat /var/lib/mia/jobs/moved-T-1640.json"
+# Run the same copy by hand (idempotent: copies only what is missing, never overwrites, exit 1 = a copy failed)
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.store_move"
+# Tests (WSL)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1640_store_move.py ../tests/ops/test_t1640_jobs_state_volume.py ../tests/ops/architecture/test_store_mounts.py'
 ```
 
 ## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)

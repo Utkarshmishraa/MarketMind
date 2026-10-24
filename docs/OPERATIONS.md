@@ -42,7 +42,8 @@ describe the retired WSL layout and are kept as history until each section is re
 | Symptom | Do this |
 |---|---|
 | A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
-| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdogestarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
+| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdog
+estarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -109,7 +110,7 @@ operator-group scripts) are retired (T-1204).
 The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.
 After each session the `insight_archive` job (jobs container, `mia/config/batches.yaml`: 30 min after the close on
 trading days; a run missed while the stack was down catches up on the next start) exports every completed, not yet archived session to
-`/var/lib/mia/insight-data/archive/YYYY-MM-DD/`:
+`/var/lib/mia/jobs/archive/YYYY-MM-DD/` (T-1640: the jobs-owned volume `jobs-state`; market-data reads it read-only):
 
 - `chain_snapshots`, `chain_rows`, `index_snapshots` `.jsonl.gz` — that day's minute option-chain snapshots;
 - `minute_bars.jsonl.gz` — that day's candles from the `fetch_minute_history` files (added on a later run when the
@@ -128,11 +129,11 @@ its snapshots; kept days are reported in the Operations log (`insight_snapshot_p
 | Restore a day into a separate database | same command with `--restore 2026-10-05 --db /var/lib/mia/insight-data/restored.db` (without `--db` it loads into the live `snapshots.db`; minutes already there are kept) |
 
 Settings (the jobs container's environment in `deploy/docker/compose.yaml`; defaults in brackets): `MIA_ARCHIVE_DIR`
-[`/var/lib/mia/insight-data/archive`], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
+[`/var/lib/mia/jobs/archive`, also set read-only in market-data], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
 `MIA_MINUTE_HISTORY_DIR` [`/opt/mia/replay_lab/data/minute_history`], `MIA_ARCHIVE_UNTIL` [2026-11-04, for the
 estimate], `MIA_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 symbols x 375 minutes x 82 strike
 rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy the archive folder off the machine
-from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/insight-data/archive D:\MarketMind-archive`.
+from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/jobs/archive D:\MarketMind-archive`.
 
 Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and owners: [`BOARD.md`](BOARD.md).
 
@@ -186,13 +187,13 @@ Application logs: every container logs to Docker's bounded `local` driver (10 MB
 Every record goes through `market_observability`; credentials are redacted. The Operations collector
 (`orchestrator-observability.sqlite3`, T-567) keeps an index of events (requests, batch events, warnings with message and
 traceback) hot for 14 days; the batch scheduler's outcome per job and session is in
-`orchestrator-state/batch_scheduler/state.json` and on the Batch page.
+`jobs-state/batch_scheduler/state.json` (T-1640: the jobs-owned volume, read-only in decisions) and on the Batch page.
 
 The old journald layer, the `marketmind logs ...` / `marketmind session ...` commands and the 19:20 systemd session-bundle
 timer are retired with the WSL runtime, and their scripts (`mm_logs.py`, `session_bundle.py`, `session_transfer.py`) are
 deleted (P19). Raw Operations events leave the hot store only after their verified daily `ops-events` archive file holds
 them (the session-bundle prune gate went with the bundle). The evening budget report (T-491) is the `budget_report`
-jobs batch: `orchestrator-state/budget_reports/budget-<date>.json`, weighted p95 per service against
+jobs batch: `jobs-state/budget_reports/budget-<date>.json` (T-1640), weighted p95 per service against
 `mia/config/ui/perf-budget.json` `apiP95Ms`.
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
