@@ -47,7 +47,11 @@ param(
     # T-1416 (owner 22 Oct: instant rollback): when every image of this commit exists as marketmind/<service>:<sha8>,
     # retag them :prod and start them without a build (scripts/mm.ps1 rollback and the smoke rollback pass it);
     # any missing tag builds as usual. -DryRun only says whether this up would reuse or build, and changes nothing.
+    # T-1707: -ReuseImages also takes the images of another commit with the SAME tree (the develop -> main merge commit
+    # of a deployed develop commit). A full up recreates only the services whose image or compose config changed
+    # (Get-MmRestartPlan); -RestartAll recreates every service as before.
     [switch]$ReuseImages,
+    [switch]$RestartAll,
     [switch]$DryRun,
     # The Run-Docker lock (RunDockerLock.ps1) for tests only (the same two parameters as Snapshot-Retention.ps1): a behaviour test passes its own
     # lock name so it never takes, or waits on, the machine-wide lock a real deploy or the nightly snapshot holds.
@@ -77,9 +81,15 @@ if ($DryRun) {
     if ($Action -ne 'up' -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up' }
     $dryRef = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
     $dryRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-    $drySha8 = Get-MmSha8 ((& git -C $dryRepo rev-parse --verify $dryRef) | Out-String)
+    $dryFull = ((& git -C $dryRepo rev-parse --verify $dryRef) | Out-String).Trim()
+    $drySha8 = Get-MmSha8 $dryFull
     $dryServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
-    $plan = if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { 'REUSE (retag :prod, up --no-build, no build)' } else { 'BUILD' }
+    $plan = 'BUILD'
+    if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
+    elseif ($ReuseImages) {
+        $twin = Find-MmSameTreeSha8 -Services $dryServices -Repo $dryRepo -FullSha $dryFull
+        if ($twin) { $plan = "REUSE same tree as $twin (retag :$drySha8 and :prod, up --no-build, no build)" }
+    }
     Write-Output "DRY RUN up $drySha8 ($($dryServices -join ', ')): $plan"
     return
 }
@@ -109,6 +119,7 @@ if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     }
 }
 $smokeFailed = $false   # T-1133: set by the post-deploy smoke
+$skipCompose = $false; $RestartedServices = $null   # T-1707: a full up whose plan recreates nothing runs no compose up
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')) {
@@ -390,8 +401,14 @@ try {
             $reused = $false
             if ($Stack -eq 'prod' -and $ReuseImages) {
                 $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG
-                if ($reused) { Write-Host "T-1416: rollback to ${sha8} from its commit-tagged images (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
-                else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present; rebuilding $sha8." -ForegroundColor Yellow }
+                if ($reused) { Write-Host "T-1416: ${sha8} from its commit-tagged images (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
+                else {
+                    # T-1707: the main merge commit of a deployed develop commit has the same tree: its images, no build
+                    $twin = Find-MmSameTreeSha8 -Services $imageServices -Repo $repoRoot -FullSha $sha
+                    if ($twin) { $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG -SourceSha8 $twin }
+                    if ($reused) { Write-Host "T-1707: ${sha8} has the same tree as $twin; its images reused (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
+                    else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present (and no same-tree build); rebuilding $sha8." -ForegroundColor Yellow }
+                }
             }
             if (-not $reused) {
                 # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
@@ -432,6 +449,13 @@ try {
             if ($Service.Count -gt 0) {
                 $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow
+            } elseif ($Stack -eq 'prod' -and -not $RestartAll) {
+                # T-1707: recreate only the services whose image or compose config changed; the others keep running
+                $restart = Get-MmRestartPlan -Services $upServices -Prefix $Project -Tag $env:MARKETMIND_IMAGE_TAG -ComposeArgs $dockerArgs
+                $RestartedServices = $restart.Recreate
+                Write-Host "T-1707: recreate $(if ($restart.Recreate) { $restart.Recreate -join ', ' } else { 'nothing' }); unchanged, kept running: $(if ($restart.Keep) { $restart.Keep -join ', ' } else { 'none' }) (-RestartAll recreates every service)." -ForegroundColor Cyan
+                if ($restart.Recreate) { $dockerArgs += @('up', '--detach', '--no-build', '--no-deps', '--remove-orphans') + $restart.Recreate }
+                else { $skipCompose = $true }
             } else {
                 $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
             }
@@ -442,8 +466,8 @@ try {
         'ps' { $dockerArgs += $aiProfile + @('ps') }
         'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }
     }
-    & docker @dockerArgs
-    $composeExit = $LASTEXITCODE
+    $composeExit = 0
+    if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
     if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
@@ -460,10 +484,18 @@ try {
         $scheduler = @(& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}')[0]
         # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
         # decisions / jobs services) checks it; a web-only hotfix never starts a rebuild
-        if ($scheduler -and ($Service.Count -eq 0 -or @($Service | Where-Object { $_ -in @('decisions', 'jobs') }))) {
+        # T-1707: and only when decisions or jobs was really recreated (a full up keeps unchanged services running)
+        $touched = if ($null -ne $RestartedServices) { @($RestartedServices) } elseif ($Service.Count -gt 0) { @($Service) } else { @($AllServices) }
+        $btCovered = @($touched | Where-Object { $_ -in @('decisions', 'jobs') }).Count -gt 0
+        $checkExit = 0; $check = ''
+        if ($scheduler -and $btCovered) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
+            $checkExit = $LASTEXITCODE
             Write-Host "Backtest: $check" -ForegroundColor Cyan
-            if ($LASTEXITCODE -eq 3) {
+        }
+        Write-Host (Format-MmBacktestLine -Covered $btCovered -HasJobs ([bool]$scheduler) -CheckLine "$check" -CheckExit $checkExit) -ForegroundColor Cyan
+        if ($scheduler -and $btCovered) {
+            if ($checkExit -eq 3) {
                 # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority and one worker, so the live services always win
                 & docker exec -d $scheduler sh -c 'cd /opt/mia && MIA_BACKTEST_WORKERS=1 nice -n 19 python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
                 Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
@@ -482,7 +514,7 @@ try {
             if ($smokeExit -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 rollback" -ForegroundColor Red }
             # T-1488: a direct Run-Docker deploy writes the same record as scripts\mm.ps1 (which records its own deploys)
             if ($Stack -eq 'prod') {
-                if (-not $DeployEvidence) { $gateLog = Get-MmGateEvidence -LocalData $LocalData -FullSha $sha; $DeployEvidence = if ($gateLog) { "gate: $gateLog" } else { 'none: no passed gate log' } }
+                if (-not $DeployEvidence) { $gateLog = Get-MmGateEvidence -LocalData $LocalData -FullSha $sha -Repo $repoRoot; $DeployEvidence = if ($gateLog) { "gate: $gateLog" } else { 'none: no passed gate log' } }
                 $latest = Join-Path $LocalData 'deploy-smoke\latest.txt'
                 $folder = if (Test-Path -LiteralPath $latest) { ConvertTo-MmWindowsPath (Get-Content -LiteralPath $latest -TotalCount 1) } else { '' }
                 $outcome = if ($smokeExit -eq 0) { 'DEPLOYED, smoke passed (Run-Docker direct)' } else { "SMOKE FAILED (smoke exit $smokeExit, Run-Docker direct)" }
