@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, AT, MONITOR, PREMARKET_PLAN, expectInMore, mockBackends} from './support/dashboard-fixtures';
 
 // T-1536 (dataviz review 23 Oct, section 4): the Dashboard visuals finished. SIMULATED backends, fixed clock.
 // FUNCTIONAL: each index day line ends in a dot with its value (the last five-minute close, not the live price, which
@@ -36,8 +36,6 @@ test('T-1536 dashboard visuals: end value on the day lines, range and heat keys,
   expect(dot && label, 'end dot and value drawn').toBeTruthy();
   expect(Math.abs((dot!.y + dot!.height / 2) - (label!.y + label!.height / 2)), 'value level with the end dot').toBeLessThanOrEqual(8);
   expect(label!.x, 'value to the right of the line end').toBeGreaterThan(dot!.x);
-  await expect(page.locator('[data-card="bank"]').getByTestId('idx-spark-end')).toHaveText(/^56,\d{3}\.\d$/);
-
   const key = n50.getByTestId('index-range-key');
   for (const word of ['low', 'prev close', 'open', 'now', 'high']) await expect(key).toContainText(word);
 
@@ -47,6 +45,11 @@ test('T-1536 dashboard visuals: end value on the day lines, range and heat keys,
   await expect(heatKey).toContainText('full colour at ±2 % or more');
   await expect(heatKey.locator('i')).toHaveCount(6);
 
+  // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
+  // at 1920 NIFTY BANK and Breadth are listed under More; their day line end and bar gap are checked where they are drawn
+  await expectInMore(page, ['bank', 'breadth']);
+  await page.setViewportSize(ALL_CARDS_VIEWPORT);
+  await expect(page.locator('[data-card="bank"]').getByTestId('idx-spark-end')).toHaveText(/^56,\d{3}\.\d$/);
   expect(await page.getByTestId('breadth-bar').evaluate(el => getComputedStyle(el).columnGap)).toBe('2px');
 });
 

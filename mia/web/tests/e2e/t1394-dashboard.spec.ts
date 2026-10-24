@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
-import {AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
+import {AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, expectDrawnOrInMore, mockBackends} from './support/dashboard-fixtures';
 
 // T-1402 P3 (T-1394 spec 6.1; owner froze the one layout 22 Oct ~20:50): the Dashboard on the one-layout template.
 // SIMULATED backends (support/dashboard-fixtures), fixed clock, layout numbers from mia/config/ui/layout.json.
@@ -45,7 +45,10 @@ for (const [w, h, bp] of SIZES) {
     await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
     const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     expect(cards.length).toBeLessThanOrEqual(LAYOUT.maxCards);
-    expect([...cards, ...(await page.locator('[data-card="more"]').count() ? ['more'] : [])]).toEqual(expect.arrayContaining(['n50', 'bank', 'breadth', 'sectors', 'moves', 'news', 'heat']));
+    // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
+    // the heatmap is drawn; every other card is drawn or listed under More, never lost
+    expect(cards).toContain('heat');
+    await expectDrawnOrInMore(page, ['n50', 'bank', 'breadth', 'sectors', 'moves', 'news']);
     // one fact, one place: no index price, VIX or open risk on the page (the Market panel has them)
     const text = await page.locator('[data-ui-page]').innerText();
     expect(text).not.toMatch(/25,184\.3|India VIX|13\.12|Open risk|2,210/);
