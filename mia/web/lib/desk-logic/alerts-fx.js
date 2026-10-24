@@ -100,7 +100,7 @@
   }
   // IST calendar day (YYYY-MM-DD) of an instant; '' when it cannot be computed (then the day filter is skipped, the age cap stays).
   const istDayOf = ms => { try { return new Date(ms).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}); } catch { return ''; } };
-  const minutesText = F.coarseDuration;   // T-1524: the one age rule (lib/ui-core/age.js)
+  const minutesText = require('../ui-core/age.js').coarseDuration;   // T-1524: the one age rule (lib/ui-core/age.js); F is the small fmt-core.js (T-1724)
   const levelOf = type => { const m = /TARGET_(\d)/.exec(type); return m ? Number(m[1]) : null; };
   function trailHistory(row, alert) {
     if (!row || !Array.isArray(row.alerts)) return '';
