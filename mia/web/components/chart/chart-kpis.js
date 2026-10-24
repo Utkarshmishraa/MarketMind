@@ -3,6 +3,7 @@
 // (unit-tested in tests/t1403-page-screens.test.js). Levels in rupees for the position's quantity; never an index price
 // beyond the chart's own series (index prices are in the Market & status panel). Read-only: nothing here is a signal.
 import {fmtPrice, fmtQty} from './model';
+import {kpiQty} from '@/lib/ui-core/money.js';   // T-1533: compact counts (79.8 L), the full number in help
 
 const finite = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const rupees = v => `${v < 0 ? '-' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
@@ -71,7 +72,7 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
       state: 'info', help: `Low ${fmtPrice(s.low)} · high ${fmtPrice(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Day range', value: null, reason: 'no closed candle yet', help, source: 'candles high / low'},
     d?.indexSeries ? {id: 'volume', label: 'Volume today', value: null, reason: 'indices have no traded volume', help, source: 'candles volume'}
-      : s ? {id: 'volume', label: 'Volume today', value: fmtQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: 'Traded volume of the shown session', source: 'candles volume', ...base}
+      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: `Traded volume of the shown session: ${fmtQty(s.volume)}`, source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help, source: 'candles volume'},
     s ? {id: 'candle', label: 'Last candle', value: new Date(s.lastTime * 1000).toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}),
       unit: 'IST', state: 'info', help: 'When the newest closed candle of this chart started', source: 'candles time', ...base}
