@@ -35,12 +35,21 @@ Check ($r.Code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $base 'copies.
 $r = Run $copy @('-Mode', 'after-close', '-Now', '2026-10-22T15:30:00+05:30', '-CalendarFile', $calendar, '-BackupRoot', $base)
 Check ($r.Code -eq 3 -and $r.Out -match 'after 15:45') "after-close copy at 15:30 IST must be refused (got $($r.Code)): $($r.Out)"
 Check (-not (Test-Path -LiteralPath (Join-Path $base 'copies.jsonl'))) 'a refused after-close copy writes nothing'
+# G9: no second identical copy on a day without a session (Saturday 24 Oct, holiday Tuesday 10 Nov 2026)
+foreach ($closed in @('2026-10-24T16:10:00+05:30', '2026-11-10T16:10:00+05:30')) {
+    $r = Run $copy @('-Mode', 'after-close', '-Now', $closed, '-CalendarFile', $calendar, '-BackupRoot', $base)
+    Check ($r.Code -eq 0 -and $r.Out -match 'not a session day' -and -not (Test-Path -LiteralPath (Join-Path $base 'copies.jsonl'))) "after-close copy on $closed must be skipped (got $($r.Code)): $($r.Out)"
+}
 
 . (Join-Path $root 'deploy\docker\MarketHoursHold.ps1')
 $h = Get-MarketHoursHold -Now '2026-10-22T09:00:00+05:30' -CalendarFile $calendar -Start '09:00' -End '16:00'
 Check ($h.Held -and $h.TradingDay) '09:00 IST on a trading day is inside the safety window'
 $h = Get-MarketHoursHold -Now '2026-10-22T08:50:00+05:30' -CalendarFile $calendar
-Check ($h.Held) 'the default window (08:45-15:45) is unchanged for the old callers'
+Check ($h.Held -and $h.Start -eq '08:45' -and $h.End -eq '15:45') 'the default window (08:45-15:45 on a regular day) is unchanged for the old callers'
+# G9: the same default on Muhurat Sun 8 Nov 2026 is 13:50 (14:20 open - 30 min) to 15:50 (the session's end), not 08:45
+$h = Get-MarketHoursHold -Now '2026-11-08T13:49:00+05:30' -CalendarFile $calendar
+Check (-not $h.Held -and $h.Start -eq '13:50' -and $h.End -eq '15:50') "Muhurat maintenance hold must be 13:50-15:50 (got $($h.Start)-$($h.End) held $($h.Held))"
+Check ((Get-MarketHoursHold -Now '2026-11-08T15:49:00+05:30' -CalendarFile $calendar).Held) 'Muhurat 15:49 is inside the hold'
 
 Remove-Item -LiteralPath $base -Recurse -Force   # the test's own temp folder only
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }; exit 1 }

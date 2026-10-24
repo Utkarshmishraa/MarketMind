@@ -9,7 +9,7 @@
   fix it HERE and add a line to Known problems, in the same commit.
 
   Commands
-    gate                      the one lean release gate on HEAD (WSL, ~5 min; once per release; not 08:15-15:45 IST on trading days)
+    gate                      the one lean release gate on HEAD (WSL, ~5 min; once per release; not inside the change freeze, 08:15-15:45 IST on a regular trading day)
     guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
                               /dev/shm (T-1704); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
@@ -31,7 +31,7 @@
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
                               that one service only, its pages' smoke, auto rollback; evidence in
-                              local-data\deploy-smoke\hotfix. Any time; the full gate still runs after 15:45.
+                              local-data\deploy-smoke\hotfix. Any time; the full gate still runs after the freeze.
     dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
                               containers/data/images, Kite login refused; replay data, or -Mirror = production's live
                               market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
@@ -63,6 +63,12 @@ function MarketHours {
     # scripts/market_hours_guard.py holds inside release-gate.sh; $script:Freeze keeps it for the refusal texts
     $script:Freeze = Get-ChangeFreezeHold
     return $script:Freeze.Held
+}
+function FreezeEnd {
+    # G9: today's freeze end from the one hold rule (15:45 on a regular day, 15:50 on Muhurat), never a typed time
+    if (-not $script:Freeze) { [void](MarketHours) }
+    if ($script:Freeze.End) { return "$($script:Freeze.End) IST" }
+    return 'the change-freeze end'
 }
 # T-1488: MM_EVIDENCE_ONLY_ROOT (tests only) reads the deploy evidence from that folder and stops right after the
 # evidence check of deploy/rollback, so a test can never start a real deploy
@@ -330,7 +336,7 @@ switch ($Command) {
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
         $evidenceFile = Join-Path $repo 'local-data\deploy-smoke\hotfix\latest.txt'
         $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
-        if ($code -eq 3) { Say "hotfix REFUSED for $sha ($service): it waits for 15:45 IST and the full gate (mm gate, then mm deploy)"; exit 3 }
+        if ($code -eq 3) { Say "hotfix REFUSED for $sha ($service): it waits for $(FreezeEnd) and the full gate (mm gate, then mm deploy)"; exit 3 }
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
         $pages = ''
         if ($evidence -and (Test-Path -LiteralPath (Join-Path $evidence 'plan.txt'))) {
@@ -340,7 +346,7 @@ switch ($Command) {
         $script:Lane = 'hotfix'; $script:LaneEvidence = $evidence   # T-1488: the record names the check that allowed it
         $rc = DeployWithSmoke $sha $service $pages -HotfixEvidence $evidence
         if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+smoke exit $rc at $(Get-Date -Format o) pages=$(if ($pages) { $pages } else { 'all' })" -Encoding ascii }
-        Say "REMINDER: reduced gate only. After 15:45 IST run the FULL gate on $sha (mm gate) before it reaches main."
+        Say "REMINDER: reduced gate only. After $(FreezeEnd) run the FULL gate on $sha (mm gate) before it reaches main."
         exit $rc
     }
     'dev' {

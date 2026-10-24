@@ -389,7 +389,7 @@ def test_installer_schedules_both_copies_without_elevation():
     code = _code("Install-VolumeCopies.ps1")
     assert "-Mode $($t.Mode)" in code and "'MarketMind safety copy'" in code and "'MarketMind after-close copy'" in code
     assert "-RepetitionInterval (New-TimeSpan -Minutes ([int]$settings.Safety.interval_minutes))" in code
-    assert "$settings.AfterClose.times_ist | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }" in code
+    assert "$settings.AfterClose.times_ist | ForEach-Object { New-ScheduledTaskTrigger -Daily -At (ConvertTo-HostTriggerTime -Clock $_) }" in code
     assert "MultipleInstances IgnoreNew" in code
     assert "RunLevel Highest" not in code and "-User SYSTEM" not in code
 

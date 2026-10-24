@@ -103,6 +103,11 @@ def test_gate_market_hours_unreadable_or_other_year_calendar_holds_every_weekday
 
 
 def test_gate_market_hours_window_is_the_ops_conf_window():
-    # T-1521: the guard has no copy of the window; mm.ps1 reads the same file (deploy/docker/tests/Test-ChangeFreezeHold.ps1)
-    assert guard.window() == (guard.policy.load_conf()["FREEZE_START"], guard.policy.load_conf()["FREEZE_END"])
-    assert not hasattr(guard, "START") and "Get-ChangeFreezeHold" in (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
+    # T-1521 / G9: the guard has no copy of the window; ops.conf anchors resolve to 08:15-15:45 on a regular day, and
+    # mm.ps1 asks the same rule (deploy/docker/tests/Test-ChangeFreezeHold.ps1)
+    conf = guard.policy.load_conf()
+    assert (conf["FREEZE_START"], conf["FREEZE_END"]) == ("CM_CAS.open-60m", "FO.close+5m")
+    answer = guard.hold(datetime.fromisoformat("2026-10-23T12:00:00+05:30"))[2]
+    assert (answer["start"], answer["end"]) == ("08:15", "15:45")
+    assert not hasattr(guard, "START") and not hasattr(guard, "IST")
+    assert "Get-ChangeFreezeHold" in (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")

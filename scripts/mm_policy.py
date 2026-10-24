@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""MarketMind operations policy (T-255): trading-day calendar, F&O session window, machine role. Standard library only.
+"""MarketMind operations policy (T-255): ops.conf, the one hold rule of the ops tools, machine role. Standard library only.
 
-A library for the morning go/no-go (scripts/go_no_go.py), read from deploy/ops.conf and the exchange calendar. The change freeze itself is checked by scripts/market_hours_guard.py
-(T-1526: this file's own command line had no caller and is deleted).
+A library for the change-freeze guard (scripts/market_hours_guard.py, which the PowerShell holds call too), the morning
+go/no-go (scripts/go_no_go.py) and the host watchdog (deploy/docker/watchdog.py).
 
-T-1521: load_conf is the ONE ops.conf parser in Python (the guard, the go/no-go and the host watchdog load it;
-deploy/docker/MarketHoursHold.ps1 Read-MmOpsConf is its PowerShell twin, same rules) and freeze_window the one reading
-of FREEZE_START / FREEZE_END: no reader carries its own copy of the window.
+T-1521: load_conf is the ONE ops.conf parser in Python (deploy/docker/MarketHoursHold.ps1 Read-MmOpsConf is its
+PowerShell twin, same rules). G9 (time-awareness audit, 24 Oct 2026): day_window is the ONE hold rule. The day comes from
+the session schedule (mia/market_schedule.py: weekends, holidays, special sessions, unknown days); a window is 'HH:MM'
+or a schedule anchor resolved for the day (ops.conf FREEZE_START=CM_CAS.open-60m, FREEZE_END=FO.close+5m), widened to a
+special session's whole span. No caller keeps its own weekday, holiday or IST rule.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import socket
 import sys
-from datetime import date, time, timedelta
+from datetime import date, datetime, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,7 @@ DEFAULTS = {
 FREEZE_FAIL_SAFE = ("00:00", "23:59")
 _CONF_LINE = re.compile(r'^\s*([A-Z][A-Z0-9_]*)=(.*)$')
 _HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
+READ = object()   # hold_at / freeze_at default: read the schedule (session_reader); None = the caller's reader failed
 
 
 def conf_value(raw: str) -> str:
@@ -56,28 +58,6 @@ def load_conf(path: Path | None = None, root: Path = ROOT) -> dict[str, str]:
     except OSError:
         pass
     return conf
-
-
-def freeze_window(conf: dict[str, str]) -> tuple[str, str]:
-    """(start, end) "HH:MM" IST of the change freeze from ops.conf FREEZE_START / FREEZE_END. Missing, malformed or
-    start >= end: FREEZE_FAIL_SAFE, the whole trading day (a broken file never opens the session to a gate or deploy)."""
-    start, end = str(conf.get("FREEZE_START", "")).strip(), str(conf.get("FREEZE_END", "")).strip()
-    if _HHMM.match(start) and _HHMM.match(end) and start < end:
-        return start, end
-    return FREEZE_FAIL_SAFE
-
-
-def hm(value: str) -> time:
-    h, m = value.split(":")
-    return time(int(h), int(m))
-
-
-def holidays(conf: dict[str, str], root: Path = ROOT) -> set[str]:
-    try:
-        data = json.loads((root / conf["CALENDAR_FILE"]).read_text(encoding="utf-8"))
-        return set(data.get("holidays") or [])
-    except (OSError, ValueError):
-        return set()   # no calendar: weekdays only (the safe side for a freeze)
 
 
 def market_schedule(root: Path = ROOT):
@@ -114,28 +94,93 @@ def fo_close(day: date, root: Path = ROOT) -> time | None:
     return w[1] if w else None
 
 
-def special_session_span(day: date, root: Path = ROOT) -> tuple[time, time] | None:
-    """T-1613: [start, end) of a served special session on ``day`` from mia/config/session_schedule.yaml (Muhurat
-    Sun 8 Nov 2026: 14:05-15:50), else None (also when the schedule reader is missing)."""
+def session_reader(conf: dict[str, str], root: Path = ROOT):
+    """The one session schedule (mia/market_schedule.py ``load``) over ops.conf CALENDAR_FILE, or None when the reader
+    file is missing (a broken checkout). Every ops decision about the day goes through it (owner 24 Oct 2026: every
+    process is time-aware): no weekday or holiday rule lives in the scripts."""
     mod = market_schedule(root)
     if mod is None:
         return None
-    return mod.load(root / "mia" / "config" / "session_schedule.yaml").session_span(day)
+    calendar = conf.get("CALENDAR_FILE") or DEFAULTS["CALENDAR_FILE"]
+    return mod.load(root / "mia" / "config" / "session_schedule.yaml", root / calendar)
 
 
-def is_trading_day(day: date, conf: dict[str, str], root: Path = ROOT) -> bool:
-    if special_session_span(day, root) is not None:      # T-1613: a special session on an otherwise closed day
-        return True
-    return day.weekday() < 5 and day.isoformat() not in holidays(conf, root)
+def _resolve(mod, value, day: date, schedule) -> time | None:
+    """A window end from ops.conf or a caller: 'HH:MM' (a policy literal) or a schedule anchor ('CM_CAS.open-60m',
+    'FO.close+5m', market_schedule.resolve_time). None when malformed or the day's era cannot resolve it."""
+    text = str(value if value is not None else "").strip()
+    if not (_HHMM.match(text) or mod.is_anchor(text)):
+        return None
+    try:
+        return mod.resolve_time(text, day, schedule)
+    except ValueError:      # ScheduleError is a ValueError
+        return None
 
 
-def previous_trading_day(day: date, conf: dict[str, str], root: Path = ROOT) -> date:
-    cursor = day - timedelta(days=1)
-    for _ in range(14):
-        if is_trading_day(cursor, conf, root):
-            return cursor
-        cursor -= timedelta(days=1)
-    return cursor
+def day_window(day: date, start, end, schedule, root: Path = ROOT) -> dict:
+    """THE hold rule of the ops tools (G9, owner 24 Oct 2026): the change freeze, the nightly-maintenance hold, the
+    hourly safety copy and the watchdog's AI warm window all ask it. ``start`` / ``end``: 'HH:MM' or schedule anchors,
+    resolved for ``day``'s era; ``schedule``: session_reader() (None = unreadable).
+
+    {"state", "session", "verified", "start", "end", "note"}: ``session`` = the day is or may be a session (holds hold
+    on it: OPEN, a SPECIAL_PENDING day, an UNKNOWN weekday that is not a known closed day); ``verified`` = an OPEN day of
+    the verified calendar (warm-ups and loads run only then: an unknown day fails closed). On a served special session
+    (Muhurat Sun 8 Nov 2026) the window is widened to cover its whole span (session_span 14:05-15:50). Fail safe, hold
+    more never less: an unreadable reader holds every weekday whole; a malformed or unresolvable window, a start not
+    before its end, or a special session whose timings are pending holds the whole day (FREEZE_FAIL_SAFE)."""
+    mod = market_schedule(root)
+    if schedule is None or mod is None:
+        return {"state": "NO_READER", "session": day.weekday() < 5, "verified": False, "start": FREEZE_FAIL_SAFE[0],
+                "end": FREEZE_FAIL_SAFE[1],
+                "note": "session schedule unreadable (mia/market_schedule.py): every weekday is held whole"}
+    state = schedule.day_state(day)
+    out = {"state": state, "session": False, "verified": state == mod.OPEN, "start": None, "end": None, "note": ""}
+    if state == mod.OPEN:
+        out["session"] = True
+    elif state == mod.SPECIAL_PENDING:
+        out.update(session=True, start=FREEZE_FAIL_SAFE[0], end=FREEZE_FAIL_SAFE[1],
+                   note="special session with timings pending: the whole day is held")
+        return out
+    elif state == mod.UNKNOWN:
+        out["session"] = bool(schedule.may_be_session(day))
+        out["note"] = "day not covered by the verified calendar (UNKNOWN): held as a session when it may be one"
+    if not out["session"]:
+        return out
+    a, b = _resolve(mod, start, day, schedule), _resolve(mod, end, day, schedule)
+    if a is None or b is None or a >= b:
+        out.update(start=FREEZE_FAIL_SAFE[0], end=FREEZE_FAIL_SAFE[1],
+                   note=(out["note"] + "; " if out["note"] else "")
+                   + f"no valid window ({start!r}-{end!r}): the whole trading day is held")
+        return out
+    span = schedule.session_span(day)
+    if span is not None:
+        a, b = min(a, span[0]), max(b, span[1])
+        name = getattr(schedule.special_session(day), "name", "") or "special session"
+        out["note"] = f"special session {span[0]:%H:%M}-{span[1]:%H:%M} ({name}, session_schedule.yaml)"
+    out.update(start=a.strftime("%H:%M"), end=b.strftime("%H:%M"))
+    return out
+
+
+def hold_at(now: datetime, start, end, conf: dict[str, str], root: Path = ROOT, schedule=READ) -> dict:
+    """day_window at the instant ``now`` (aware), plus held / day / clock / clock_ist (IST from mia/market_schedule.py).
+    No reader file at all: held (fail safe; the IST day cannot even be named without it)."""
+    mod = market_schedule(root)
+    if mod is None:
+        return {"held": True, "state": "NO_READER", "session": True, "verified": False, "day": None, "clock": None,
+                "clock_ist": None, "start": FREEZE_FAIL_SAFE[0], "end": FREEZE_FAIL_SAFE[1],
+                "note": "mia/market_schedule.py missing: everything is held"}
+    sched = session_reader(conf, root) if schedule is READ else schedule
+    ist = now.astimezone(mod.IST)
+    w = day_window(ist.date(), start, end, sched, root)
+    clock = ist.strftime("%H:%M")
+    held = bool(w["session"]) and w["start"] is not None and w["start"] <= clock < w["end"]
+    return {**w, "held": held, "day": ist.date().isoformat(), "clock": clock, "clock_ist": ist.isoformat(timespec="seconds")}
+
+
+def freeze_at(now: datetime, conf: dict[str, str], root: Path = ROOT, schedule=READ) -> dict:
+    """The change freeze at ``now``: hold_at over ops.conf FREEZE_START / FREEZE_END (anchors: 60 min before the cash
+    open to 5 min after the F&O close; a special session's whole span)."""
+    return hold_at(now, conf.get("FREEZE_START"), conf.get("FREEZE_END"), conf, root, schedule)
 
 
 def machine_role(root: Path = ROOT, conf: dict[str, str] | None = None, hostname: str | None = None,

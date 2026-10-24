@@ -2872,11 +2872,11 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: FREEZE_START
-  default: 08:15
+  default: CM_CAS.open-60m
   label: Change freeze starts
-  meaning: No changes or restarts from this time on a trading day (IST).
-  unit: IST HH:MM
-  range: 08:00-09:15
+  meaning: 'No changes or restarts from this time on a trading day (IST). G9 (24 Oct 2026): a schedule anchor resolved for each day by mia/market_schedule.py resolve_time through the one hold rule (scripts/mm_policy.py day_window): 60 min before the cash open, 08:15 on a regular day, 13:20 on Muhurat Sun 8 Nov 2026.'
+  unit: schedule anchor (SEGMENT.open|close-Nm) or IST HH:MM
+  range: CM_CAS.open-120m to CM_CAS.open
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -2889,11 +2889,11 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: FREEZE_END
-  default: '15:45'
+  default: FO.close+5m
   label: Change freeze ends
-  meaning: Changes may resume after this time on a trading day (IST).
-  unit: IST HH:MM
-  range: 15:30-16:30
+  meaning: 'Changes may resume after this time on a trading day (IST). G9 (24 Oct 2026): a schedule anchor resolved for each day (5 min after the F&O close, 15:45 on a regular day); a special session is held to its whole span (Muhurat Sun 8 Nov 2026: 15:50).'
+  unit: schedule anchor (SEGMENT.open|close+Nm) or IST HH:MM
+  range: FO.close to FO.close+60m
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED

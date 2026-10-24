@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
   Register the nightly data-root snapshot (T-814, owner approval 15 Oct 2026) as a Windows scheduled task for the
-  current user: every day at -At (default 04:30 local = IST on this PC; T-978, owner 17 Oct 2026: after the night
+  current user: every day at -At IST (default 04:30; G9: converted to this PC's clock by ConvertTo-HostTriggerTime; T-978, owner 17 Oct 2026: after the night
   backtest jobs of mia/config/batches.yaml, 01:30-~04:00, so the snapshot holds the fresh results) it runs
   deploy/docker/Nightly-Snapshot.ps1 (consistent snapshot + restore drill, result in local-data\snapshots\nightly.jsonl).
   A missed run (PC asleep/off) starts when the PC is next available. -Remove unregisters it. -WhatIf shows the task only.
@@ -19,6 +19,7 @@ if ($Remove) {
     if ($PSCmdlet.ShouldProcess($name, 'Unregister')) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
     return
 }
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # G9: ConvertTo-HostTriggerTime (task times are IST)
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`"" -WorkingDirectory $root
 $actions = @($action)
@@ -26,9 +27,9 @@ if (-not $NoRetention) {
     $retention = Join-Path $root 'deploy\docker\Snapshot-Retention.ps1'
     $actions += New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$retention`" -Keep $RetentionKeep" -WorkingDirectory $root
 }
-$trigger = New-ScheduledTaskTrigger -Daily -At $At
+$trigger = New-ScheduledTaskTrigger -Daily -At (ConvertTo-HostTriggerTime -Clock $At)
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2) -StartWhenAvailable -Hidden   # T-1031
-if ($PSCmdlet.ShouldProcess($name, "Register (daily at $At)")) {
+if ($PSCmdlet.ShouldProcess($name, "Register (daily at $At IST)")) {
     Register-ScheduledTask -TaskName $name -Action $actions -Trigger $trigger -Settings $settings -Force | Out-Null
     Write-Host "Registered '$name' daily at $At. Results: local-data\snapshots\nightly.jsonl" -ForegroundColor Green
 }

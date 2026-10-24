@@ -107,9 +107,12 @@ class RetentionRequest(BaseModel):
 
 class ModelWarmRequest(BaseModel):
     """T-1271: MIA's market-calendar answer for today (mia/market_schedule.py), sent by the server's Start AI relay.
-    trading_day None = MIA's calendar does not cover the day (fail closed: not a session)."""
+    trading_day None = MIA's calendar does not cover the day (fail closed: not a session). G9: session_until = the end
+    'HH:MM' IST of today's session window (kept as the keep-alive end); a trading day without it keeps the end the
+    host watchdog already told today (aiad.core.warm.set_session_until)."""
     session_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     trading_day: bool | None = None
+    session_until: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class ProposeRequest(BaseModel):
@@ -582,15 +585,19 @@ def create_app(
     @app.post("/v1/model/warm", status_code=202)
     def model_warm(body: ModelWarmRequest | None = None, client: str = Depends(client_guard)) -> dict:
         """Start loading the session model (bounded keep-alive, aiad.core.warm). 429 while one runs or within a minute.
-        T-1271: ``session_day`` + ``trading_day`` are MIA's calendar answer (used instead of AIAD's weekday rule); a
-        start also clears the host's `mm ai off` marker in the data dir."""
+        T-1271 / G9: ``session_day`` + ``trading_day`` (+ ``session_until``) are MIA's calendar answer: not a trading
+        day (or unknown) clears today's keep-alive end, so the model is kept only for the idle keep-alive; a start also
+        clears the host's `mm ai off` marker in the data dir."""
         from aiad.api.model_warm import clear_manual_off
-        from aiad.core.warm import set_session_day
+        from aiad.core.warm import set_session_until
         from aiad.storage.db import default_data_dir
 
         require_capability(client, "model/warm")
         if body is not None and body.session_day:
-            set_session_day(body.session_day, body.trading_day)
+            if body.trading_day is not True:
+                set_session_until(body.session_day, None)
+            elif body.session_until:
+                set_session_until(body.session_day, body.session_until)
         clear_manual_off(default_data_dir())
         started, state = model_warmer.start()
         if not started:

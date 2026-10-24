@@ -44,7 +44,7 @@ def test_ban_list_slots_fetch_on_trading_days_and_skip_closed_days(monkeypatch):
     ban = pytest.importorskip("market_events.ban_retry")
     monkeypatch.delenv("MARKET_EVENTS_BAN_PUSH_URL", raising=False)
     config = {"sources": {"nse_fo_ban": {"evening_cutoff_ist": "16:00"}}}
-    trading = lambda d: mm_policy.is_trading_day(d, CONF)  # noqa: E731
+    trading = mm_policy.session_reader(CONF).may_be_session   # G9: the one session reader
 
     def skip(day, hhmm):
         h, m = (int(x) for x in hhmm.split(":"))

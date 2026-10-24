@@ -238,5 +238,7 @@ def test_storage_view_watchdog_step_failure_kept_and_freeze_skips(tmp_path):
                     schedule_fn=lambda: None, volumes_file=_volumes(tmp_path))
     assert docker3.calls == []
     conf = wd.POLICY.load_conf()   # T-1521: the window comes from deploy/ops.conf; a conf without one holds the whole day
-    assert wd.in_freeze(session, conf, lambda: None) and not wd.in_freeze(NOW, conf, lambda: None)
-    assert wd.in_freeze(NOW, {}, lambda: None)
+    real = wd._load_schedule
+    assert wd.freeze_now(session, conf, real)["held"] and not wd.freeze_now(NOW, conf, real)["held"]
+    assert wd.freeze_now(NOW, {}, real)["held"]
+    assert wd.freeze_now(NOW, conf, lambda: None)["held"]   # G9: no reader: every weekday is held whole (fail safe)
