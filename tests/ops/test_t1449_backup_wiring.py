@@ -45,6 +45,7 @@ def test_the_after_close_copy_encrypts_and_verifies_with_the_key():
     assert 'verify --backup "/out/$($v.Key)" @keyArgs' in after
     assert "$entry.encrypted = [bool]$key" in after and "NOT encrypted" in after  # never silent when unencrypted
     helper = (DOCKER / "DataVolumes.ps1").read_text(encoding="utf-8-sig")
-    fn = helper[helper.index("function Get-MmBackupKey"):]
+    start = helper.index("function Get-MmBackupKey")
+    fn = helper[start:helper.index("\nfunction ", start + 1)]
     assert ":${mount}:ro" in fn and "Get-Content" not in fn and "ReadAll" not in fn   # passes the path, never reads the key
     assert (DOCKER / "tests" / "Test-BackupKey.ps1").is_file()
