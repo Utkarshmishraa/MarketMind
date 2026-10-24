@@ -21,6 +21,15 @@ RETIRED = {
                                           "valueLines", "fold", "kiteUse"),
     "ai/AiBoard.module.css": ("page", "stats", "chips", "headerTile", "headerLabel", "headerNote", "reasons", "spark",
                               "filters", "storyHeading", "more", "newsPage", "newsScroll"),
+    "personal/PersonalTrades.module.css": (
+        "acts", "band", "bandLine", "bandToggle", "body", "budget", "card", "chips", "file", "fileHead",
+        "flow", "foot", "gloss", "glyph", "grid", "groupHead", "k", "kind", "kpiRow", "laneSkeleton", "list",
+        "listCol", "listHead", "loadingStrip", "lvK", "lvSecondary", "lvValues", "notes", "pageActs", "pop",
+        "pre", "rLevels", "rMain", "rName", "rSide", "rSpot", "rSub", "rTags", "rangeBox", "reconcileContainer",
+        "root", "row", "sentence", "side", "skeletonBasis", "skeletonLabel", "skeletonToggle", "skeletonValue",
+        "stHead", "stN", "statusActs", "step", "strip", "sumGrid", "summary", "summaryInfo", "tour", "two",
+        "viewFull", "viewSeg", "viewShort", "views",
+    ),
     "desk/DeskTools.module.css": ("back",),
 }
 
