@@ -356,11 +356,18 @@ try {
             $volumeMounts += @('-v', "$($v.Name):/data/$($v.HostDir)")
         }
         $volumeMounts += @('-v', "${env:MARKETMIND_DATA_ROOT}/orchestrator-state/morning-check:/data/orchestrator-state/morning-check:ro")
-        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + @('-v', "${snapMount}:/snapshots", 'decisions',
-                 'python', '-m', 'data_backup.snapshot')
-        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
+        # T-1449: encrypted when the owner has created the backup key (mounted read-only; never read here).
+        # T-1134: low priority (nice 19, idle I/O) like the after-close copy - a 22-67 min snapshot at normal priority
+        # coincided with 2-75 s event-loop lags on 24 Oct 04:29-04:40.
+        $key = Get-MmBackupKey -DataRoot $env:MARKETMIND_DATA_ROOT
+        $keyDocker = if ($key) { $key.DockerArgs } else { @() }
+        $keyTool = if ($key) { $key.ToolArgs } else { @() }
+        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + $keyDocker + @('-v', "${snapMount}:/snapshots", 'decisions',
+                 'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
+        if (-not $key) { Write-Warning 'T-1449: no backup key yet - this snapshot is NOT encrypted (create it once: docs/COMMANDS.md, backup key)' }
+        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp" @keyTool
         if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
-        $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
+        $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp" @keyTool
         $drillExit = $LASTEXITCODE
         $scratch = Join-Path $snapRoot "restore-drill-$stamp"
         if ($drillExit -ne 0) { throw "restore drill FAILED; the restored copy is kept at $scratch" }
