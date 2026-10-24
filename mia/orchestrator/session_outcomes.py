@@ -29,10 +29,11 @@ from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
 from orchestrator import regime_vocab, rule_version
 from orchestrator.ideas import journal as idea_journal
 from orchestrator.ideas import personal_match
-from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome,
+from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, compute_outcome,
                                          entry_event, exit_reason)
 from orchestrator.ideas.level_check import levels_issue
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES
@@ -127,7 +128,7 @@ def classify(first_outcome: str, entered: bool, closed: bool) -> str:
 
 
 def _exit_event(events: list[dict], first_outcome: str, entry_at) -> dict | None:
-    wanted = {"T1": lambda t: t in ("TARGET_1_HIT", "TARGET_HIT"), "STOP": lambda t: t in STOP_TYPES,
+    wanted = {"T1": lambda t: t in ("TARGET_1_HIT", "TARGET_HIT"), "STOP": lambda t: t in STOP_HIT_KINDS,
               "EXIT_OTHER": lambda t: t in OTHER_EXIT_TYPES}.get(first_outcome)
     if wanted is None:
         return None
@@ -137,7 +138,7 @@ def _exit_event(events: list[dict], first_outcome: str, entry_at) -> dict | None
 def _closing_event(events: list[dict], entry_at) -> dict | None:
     """The event that closed the position (stop, trailing stop, time / expiry exit, final target)."""
     return next((e for e in events if e["at"] >= entry_at and (
-        e["type"] in STOP_TYPES | OTHER_EXIT_TYPES | {"TARGET_HIT"}
+        e["type"] in STOP_HIT_KINDS | OTHER_EXIT_TYPES | {"TARGET_HIT"}
         or (e["type"].startswith("TARGET_") and (e.get("detail") or {}).get("final")))), None)
 
 

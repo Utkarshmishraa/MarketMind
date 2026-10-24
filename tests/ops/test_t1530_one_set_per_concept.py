@@ -23,6 +23,12 @@ CONCEPTS = {
                                                  "lifecycle.STAGED_FAMILIES once that merges",
         },
     },
+    # shared by decisions, the Tracker and research tools, so it lives in a shared module (owners.yaml `shared`)
+    "stop-hit kinds": {
+        "members": frozenset({"STOP_HIT", "TRAILING_STOP_HIT"}),
+        "home": "mia/market_contracts/event_kinds.py",
+        "known": {},
+    },
 }
 
 

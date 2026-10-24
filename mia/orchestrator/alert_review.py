@@ -535,11 +535,11 @@ def reentries(found: dict) -> dict[str, dict | None]:
     """{idea_id: {} (none) | the earlier stopped idea's fact | None (payload / events missing)} over the session's
     ideas (``read_session``): an idea is a re-entry when an earlier idea on its contract ended at its stop before this
     idea's first event. Pure."""
-    from orchestrator.ideas.store import REENTRY_STOPS
+    from market_contracts.event_kinds import STOP_HIT_KINDS
     stops: dict[tuple, list] = {}
     for idea_id in found["ids"]:
         key = _contract_key(found["payloads"].get(idea_id) or {})
-        stop = next((e for e in found["events"].get(idea_id, []) if e["type"] in REENTRY_STOPS), None)
+        stop = next((e for e in found["events"].get(idea_id, []) if e["type"] in STOP_HIT_KINDS), None)
         entry = entry_event(found["events"].get(idea_id, []))
         if key is not None and stop is not None and _at(stop["at"]) is not None:
             stops.setdefault(key, []).append((_at(stop["at"]), idea_id, stop, entry))

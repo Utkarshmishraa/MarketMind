@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
 from orchestrator.alerts.model import IST, Fact, alert_id, parse_time
 
 DESK_CHECK = "DESK_CHECK"
@@ -108,9 +109,6 @@ def _is_long(row: dict) -> bool:
     return stop < avg if stop is not None and avg is not None else True
 
 
-STOP_HIT_TYPES = ("STOP_HIT", "TRAILING_STOP_HIT")
-
-
 def levels_reached(row: dict) -> tuple[bool, int]:
     """T-1248 (RECURRING, live 22-23 Oct): (stop already hit, targets already hit) for one Desk row, from the position's
     own Tracker events (``alerts``: STOP_HIT / TARGET_<n>_HIT, each emitted at most once per leg and level). The Tracker
@@ -118,7 +116,7 @@ def levels_reached(row: dict) -> tuple[bool, int]:
     stop_hit, targets_hit = False, 0
     for event in row.get("alerts") or []:
         kind = str((event or {}).get("type") or "").upper() if isinstance(event, dict) else ""
-        if kind in STOP_HIT_TYPES:
+        if kind in STOP_HIT_KINDS:
             stop_hit = True
         elif kind.startswith("TARGET_") and kind.endswith("_HIT") and kind[7:-4].isdigit():
             targets_hit = max(targets_hit, int(kind[7:-4]))

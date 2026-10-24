@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
 from orchestrator import rule_version
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
@@ -126,7 +127,6 @@ CREATE INDEX IF NOT EXISTS idea_direction_conflicts_session ON idea_direction_co
 # was stopped carries the fact, stamped once at detection in its entry evidence. A label only: nothing is suppressed
 # (changes to alert rules are approve-first; a block is the owner's decision).
 REENTRY_KEY = "reentry_after_stop"
-REENTRY_STOPS = ("STOP_HIT", "TRAILING_STOP_HIT")
 # T-498 (audit K7): idea history is append-only in the database itself, not only by convention (as decision_evidence).
 # A stored event's facts never change and a LIVE event is never deleted (replay rows stay clearable, clear_replay);
 # INSERT OR REPLACE of a stored event is refused too (REPLACE deletes without firing delete triggers). The two
@@ -1084,7 +1084,7 @@ class IdeaStore:
                 events = conn.execute("SELECT type, at, price FROM idea_events WHERE idea_id=? AND void_reason IS NULL"
                                       " ORDER BY at, rowid", (row["idea_id"],)).fetchall()
                 entry = next((e for e in events if e["type"] in ("ACTIVATED", "NEW_IDEA")), None)
-                stop = next((e for e in events if e["type"] in REENTRY_STOPS), None)
+                stop = next((e for e in events if e["type"] in STOP_HIT_KINDS), None)
                 if entry is None or stop is None or stop["price"] is None or entry["price"] is None:
                     continue
                 stop_at = datetime.fromisoformat(stop["at"])

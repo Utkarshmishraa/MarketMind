@@ -32,6 +32,7 @@ from market_observability.service_token import service_headers   # T-1190
 from fastapi import APIRouter, Body, HTTPException, Query
 
 import market_schedule
+from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from trade_tracker import account_reads, fills_basis
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
@@ -72,8 +73,8 @@ log = logging.getLogger(__name__)
 
 # T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the MIA trailing rule
 # (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
-# labelled "Trailing stop reached" and carries the trail history; STOP_HIT = the rule stop as first set.
-STOP_EVENTS = ("STOP_HIT", "TRAILING_STOP_HIT")
+# labelled "Trailing stop reached" and carries the trail history; STOP_HIT = the rule stop as first set. The one set of
+# both kinds is market_contracts.event_kinds.STOP_HIT_KINDS (T-1530).
 
 # T-1338: levels that are an idea's plan (Orchestrator levels.apply_plan), not rule levels computed from the fill
 PLAN_BASES = ("APPROVED_PLAN", "ALERTED_IDEA_PLAN")
@@ -1437,7 +1438,7 @@ class PersonalTracker(LivePriceMixin):
                 and pos.get("status") == "OPEN" and first is not None
                 and (now - first).total_seconds() <= self.cfg.plan_link_window_seconds
                 and (now - asked).total_seconds() >= self.cfg.plan_recheck_seconds
-                and not pos.get("targets_hit") and not set(STOP_EVENTS) & set(pos.get("events_seen") or [])
+                and not pos.get("targets_hit") and not STOP_HIT_KINDS & set(pos.get("events_seen") or [])
                 and pos.get("current_stop") == levels.get("stop") and not pos.get("user_plan"))
 
     async def _ensure_levels(self, client, pos: dict, now: datetime) -> None:
@@ -1494,7 +1495,7 @@ class PersonalTracker(LivePriceMixin):
         name = pos["tradingsymbol"]
         near = await self._stop_near_inputs(client, pos, now)
         with self.repo.connect() as conn:
-            stop_hit = any(e in STOP_EVENTS for e in pos.get("events_seen", []))
+            stop_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
             for n, target in enumerate(targets, start=1):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
@@ -2503,7 +2504,7 @@ class PersonalTracker(LivePriceMixin):
         r_net = round(net / trade_risk, 2) if net is not None and trade_risk else None
         last_stop = _num(pos.get("current_stop")) if pos.get("current_stop") is not None else _num(user_plan.get("stop"))
         slip = None
-        if None not in (last_stop, exit_, quantity) and sign * (exit_ - last_stop) < 0 and set(STOP_EVENTS) & \
+        if None not in (last_stop, exit_, quantity) and sign * (exit_ - last_stop) < 0 and STOP_HIT_KINDS & \
                 {e["event_type"] for e in self.events_for(pos["id"])}:
             slip_rs = round(abs(last_stop - exit_) * quantity, 2)
             # T-887: points, rupees and the share of the trade's OWN risk (trade R); no R against a personal 1R
@@ -2514,12 +2515,12 @@ class PersonalTracker(LivePriceMixin):
                             + (f" ({slip_rs / trade_risk:.2f} of the trade's risk)" if trade_risk else "")}
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         types = [e["event_type"] for e in self.events_for(pos["id"])]
-        first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_EVENTS}), None)
+        first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
         # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the MIA rule
         # levels were AVAILABLE while it was open; a leg that opened and closed between two reads (backfilled from
         # fills) or whose levels request failed has none. Nothing is invented after the fact.
         has_stop = _num(stop) is not None
-        outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first in STOP_EVENTS
+        outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first in STOP_HIT_KINDS
                    else "NEITHER" if has_stop else "NO_STOP_RECORDED")
         levels = pos.get("levels") or {}
         no_stop_reason = None if has_stop else (
