@@ -50,7 +50,7 @@ async function mock(page: Page, tick = true) {
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({mode: 'LIVE', items: []})));
-  await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await page.route('**/mia-backend/server/broker/kite/trade-journal*', route => route.fulfill(json({status: 'AVAILABLE', items: []})));
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
     const symbol = new URL(route.request().url()).searchParams.get('symbol') || 'NIFTY';

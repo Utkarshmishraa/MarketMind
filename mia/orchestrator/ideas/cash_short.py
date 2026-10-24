@@ -73,6 +73,10 @@ def square_off_time(session: date, params: dict | None = None, schedule=None,
     close = sched.close_time(session, "CM_CAS")
     if close is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()} (cash short square-off unknown)")
+    if sched.special_session(session) is not None:
+        # T-1642: Zerodha's MIS times are for regular sessions; none is cited for a special session (Muhurat 8 Nov
+        # 2026), so no cash short is planned that day (fail closed)
+        raise ValueError(f"no cited Zerodha MIS square-off for the special session on {session.isoformat()}")
     candidates = [close]
     for value in (_broker_cas_mis(str(broker_rules or BROKER_RULES)),
                   ((params or {}).get("equity") or {}).get("cash_short_square_off")):

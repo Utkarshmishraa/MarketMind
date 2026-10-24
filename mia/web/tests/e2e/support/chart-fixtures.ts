@@ -110,7 +110,7 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
     const items = session ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
     return route.fulfill(json({mode: 'LIVE', items}));
   });
-  await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await mockDeskList(page, {positions: POSITIONS, ideas: IDEAS});
   await page.route('**/mia-backend/server/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {

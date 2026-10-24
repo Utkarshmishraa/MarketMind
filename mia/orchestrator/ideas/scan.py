@@ -2,20 +2,13 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from datetime import date, timedelta
 from typing import Callable
 
+import market_schedule
 from orchestrator.ideas.equity import DailyContext, find_setups, flash_levels
 from orchestrator.ideas.lifecycle import HORIZONS
 from orchestrator.ideas.options import Contract, choose_contract
 from orchestrator.ideas.simulate import contract_payload
-
-
-def next_weekday(day: date) -> date:
-    following = day + timedelta(days=1)
-    while following.weekday() >= 5:
-        following += timedelta(days=1)
-    return following
 
 
 def rank_universe(contexts: dict[str, DailyContext], members: dict[str, dict], params: dict,
@@ -35,7 +28,7 @@ def rank_universe(contexts: dict[str, DailyContext], members: dict[str, dict], p
             target, stop = flash_levels(setup.side, setup.trigger, ctx, params)
             contracts = contracts_for(symbol)
             contract = (choose_contract(contracts, setup.trigger, "CE" if setup.side == "BUY" else "PE",
-                                        next_weekday(ctx.session), params) if contracts else None)
+                                        market_schedule.next_session(ctx.session), params) if contracts else None)
             member = members.get(symbol, {})
             candidates.append({
                 "symbol": symbol, "company": member.get("company"), "industry": member.get("industry"),

@@ -13,6 +13,12 @@ zerodha:
     fo: "15:26"              # F&O MIS (Z1, read 8 Oct 2026; independent review verified the same day)
     cas_stocks: "15:12"      # equity MIS, stocks in the closing auction session (Z1)
     non_cas_stocks: "15:25"  # equity MIS, other stocks (Z1)
+  # T-1642 (checked 24 Oct 2026): these are regular-session times. Zerodha had published no notice for the Muhurat
+  # session of Sun 8 Nov 2026 (zerodha.com/marketintel/bulletin newest 23 Oct 2026, zerodha.com/z-connect/updates and the
+  # support page above: none mentions it; the Oct 2025 bulletin 429602 is another year's session and is not used). So
+  # on a served special session the MIS square-off is UNAVAILABLE and no cash short is planned (option_guide,
+  # cash_short: fail closed). Add a cited entry once Zerodha's 2026 "Muhurat trading session on account of Diwali"
+  # bulletin is out (url, title, retrieved date).
   # T-1546 (dated note, no value change): SEBI 15 Oct 2026 CAS review (effective 7 Dec 2026,
   # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-23) moves the CAS to
   # 15:30-15:40 and the F&O close to 15:45; re-check the Zerodha square-off times above before 7 Dec 2026.
