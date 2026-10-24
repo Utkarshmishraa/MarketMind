@@ -2,6 +2,7 @@
 // The desk frame is the real alerts-fx.js served from the repository at a mocked /orchestrator-ui; WebAudio is replaced by a
 // counter in every frame (no sound is played). Run against a dev server with this change (npm run test:e2e).
 import { expect, test } from './support/test';
+import {mockConfigContext} from './support/config-context';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -34,7 +35,7 @@ test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ con
   await context.route('**/api/orchestrator/monitor**', (route) => route.fulfill(json((route.request().url().includes('view=alerts') ? {...MONITOR, view: 'alerts'} : MONITOR))));   // T-1269: view=alerts
   await context.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
   await context.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
-  await context.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));
+  await mockConfigContext(context, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await context.route('**/api/news**', (route) => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
   // The desk at /orchestrator-ui: a minimal page that loads the real alerts-fx.js (its pure part + browser layer).
   await context.route('**/orchestrator-ui', (route) => route.fulfill({ status: 200, contentType: 'text/html',

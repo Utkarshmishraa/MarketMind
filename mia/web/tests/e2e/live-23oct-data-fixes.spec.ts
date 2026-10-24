@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {NOW, mockTrades} from './support/trades-fixtures';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
@@ -58,7 +59,7 @@ test('News › Knowledge: every "What it has read" count has a plain label', asy
 
 async function mockOptions(page: Page, oi = F.OI) {
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(new URL(r.request().url()).pathname.endsWith('/BANKNIFTY')
     ? {...oi, symbol: 'BANKNIFTY', atm_strike: 54900, spot_price: 54925.7} : oi)));

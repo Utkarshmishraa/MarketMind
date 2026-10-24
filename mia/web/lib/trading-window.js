@@ -30,7 +30,7 @@ export function inTradingWindow(hhmm, window) {
 
 // ── market session (owner 17 Oct: "STALE · fills synced 11:08" on a Saturday; T-913: the one client copy) ───────────
 // Whether the exchange session is running, from the session schedule and the NSE holiday calendar the server already
-// sends (personal/server-config.js, GET /api/shell/context: config.schedule / config.calendar), by the Dashboard's
+// sends (the Orchestrator config/context answer, T-1208: config.schedule / config.calendar), by the Dashboard's
 // phaseAt. The old checks were clock literals (Personal trades: >= '15:30:00'; the header: 09:15-15:30 weekdays;
 // Portfolio: 9.25-15.5 h), so a holiday counted as "in session" and the close was named 15:30 although F&O trades to
 // 15:40 and the cash closing auction runs to 15:35 since 3 Aug 2026 (era NSE-CAS-2026-08).

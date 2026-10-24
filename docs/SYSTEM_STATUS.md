@@ -168,14 +168,14 @@ token, user agent or body is in any row or answer. Switch off: `{"schema": ..., 
 
 One switch, shared with part B: `deploy/ops.conf` `PERF_CAPTURE_ENABLED` (missing or 0 = off). `Run-Docker.ps1` /
 `run-docker.sh` pass it to the web and decisions containers as the environment variable of that name (compose); off =
-the shell loads no beacon (`/api/shell/context` `perfCapture` false), decisions keeps no `page_timing` row, the endpoint
+the shell loads no beacon (`/api/shell/machine` `perfCapture` false), decisions keeps no `page_timing` row, the endpoint
 answers `enabled: false`, no card, no board cause. Storage: the raw `page_timing` rows live in the operations log
 (`orchestrator-observability.sqlite3`) under its existing retention (`logging.yaml retention.operations_events_days`,
 archive-before-prune); the p50/p95 are computed in memory over at most 7 days and never stored (System › Storage,
 "Operations log"). To remove part A, delete in one commit:
 
 - `mia/web/lib/page-timing.js`, its loader effect in `mia/web/components/shell/Shell.jsx`, `perfCapture` in
-  `mia/web/app/api/shell/context/route.js` and `recordEvent` in `mia/web/lib/telemetry.js`
+  `mia/web/app/api/shell/machine/route.js` and `recordEvent` in `mia/web/lib/telemetry.js`
 - `mia/web/components/system/SlowPages.jsx`, its lines in `SystemHealth.jsx` and the `.slowList` / `.slowRow` rules in
   `SystemScreens.module.css`
 - `mia/market_observability/page_timing.py`; in `mia/orchestrator/operations.py` the page_timing drop in `accept`,
@@ -188,4 +188,4 @@ archive-before-prune); the p50/p95 are computed in memory over at most 7 days an
   `mia/web/tests/e2e/t1661-slow-pages.spec.ts`, and this section
 - keep: the weighted `nearest_rank` (budget_report uses it), `ops_minutes.BUDGET_SERVICES`, the request telemetry's
   `route` / `caller` fields (`market_observability/client.py _route_and_caller`, general request metadata) and
-  `defaults.settledMs` / `defaults.readMs` (part B's budgets)
+  `defaults.settledMs` / `defaults.readMs` and the top-level `routes` page map (shared with the smoke and the probe)

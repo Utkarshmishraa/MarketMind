@@ -2,7 +2,7 @@
 // T-1227: every read of the Market insight page (components/market-insight), on React Query: one key per endpoint and
 // parameter set (QUERY_KEYS.insight), so the screen, its drawers and its tabs share one request per endpoint. All Insight
 // reads are GETs through this app's read-only relay (components/market-insight/lib/api.js -> app/api/market-insight);
-// the browser never addresses :8004 or a broker. Nothing here writes, sizes, approves or orders.
+// the browser never addresses :8004 or a broker (the page's config context is the Orchestrator's config/context read). Nothing here writes, sizes, approves or orders.
 //
 // Cadence is unchanged from the usePoll version: a poll skips while the tab is hidden; `intervalMs` 0 reads once.
 // A failed refresh keeps the last data with the reason (pollState). T-1139 no-flicker: an index price or a strike list
@@ -10,9 +10,10 @@
 // so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
 // with another symbol's rows or its own old answer.
 import {liveQueryOptions, useLiveQuery} from '@/lib/use-live-query';
-import {insightApi as relayApi, insightGet} from '@/components/market-insight/lib/api';
+import {insightApi as relayApi} from '@/components/market-insight/lib/api';
 import {keepLastList} from '@/components/market-insight/model';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {fetchConfigContext} from '@/lib/config-context';
 import {QUERY_KEYS} from './query-core';
 
 type Params = Record<string, string | number | boolean | null>;
@@ -25,6 +26,13 @@ export async function loadInstrumentCatalogue(fetcher: typeof fetch = fetch) {
   const response = await fetcher(`${orchestratorBaseUrl()}/api/orchestrator/contract-facts`, {cache: 'no-store'});
   if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
   return response.json();
+}
+
+/** The Market insight context of the Orchestrator's config/context answer; throws when that answer carries none. */
+export async function insightContext() {
+  const body = await fetchConfigContext();
+  if (!body?.insight || typeof body.insight !== 'object') throw new Error('Insight context unreadable');
+  return body.insight;
 }
 
 /** One Insight read. No AbortSignal is passed: the relay reads are small and every key is shared. */
@@ -46,7 +54,8 @@ export const OPTIONS_POLL_MS = 15_000;
 
 /** The query options per endpoint (the tests drive these through a QueryObserver). */
 export const INSIGHT_QUERIES = {
-  config: () => ({...insightQuery('context', {}, () => insightGet('context', null), {intervalMs: 300_000})}),
+  // T-1208: the Insight context is part of the Orchestrator's one config/context read (the shell's request is reused)
+  config: () => ({...insightQuery('context', {}, insightContext, {intervalMs: 300_000})}),
   catalogue: () => ({...insightQuery('contract-facts', {}, () => loadInstrumentCatalogue(), {intervalMs: 300_000}), queryKey: QUERY_KEYS.contractFacts}),
   session: () => insightQuery('market/session', {}, () => insightApi.session(), {intervalMs: 15_000}),
   // T-1402 (T-1394 perf budget "each URL at most once in the first 10 s"; owner 22 Oct "remove repetitive display"): the

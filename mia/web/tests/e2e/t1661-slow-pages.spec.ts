@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
 import {BOARD_AI_ON, BOARD_AT} from './support/ops-board-fixture';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 
 // T-1661 dev perf capture (owner 24 Oct: "capture this automatically"). SIMULATED board and reads, fixed clock.
 // 1. System › Health draws the board's `slow` section as the "Slow pages and APIs" card, worst first, in plain words,
@@ -24,12 +25,13 @@ async function mockSystem(page: Page, slow: unknown, perfCapture = true) {
   const events: {at: number; body: any[]}[] = [];
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
+    if (isConfigContext(url)) return route.fallback();   // the shared config/context fixture (support/test.ts)
     // the switch (deploy/ops.conf PERF_CAPTURE_ENABLED) as this web server reports it
-    if (url.pathname === '/api/shell/context') {
+    if (url.pathname === SHELL_MACHINE_PATH) {
       const real = await route.fetch();
       return route.fulfill({response: real, json: {...(await real.json()), perfCapture}});
     }
-    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === '/api/shell/context')) return route.continue();
+    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && !url.pathname.startsWith('/api/')) return route.continue();
     if (url.pathname.endsWith('/api/operations/events') && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '[]');
       events.push({at: Date.now(), body: Array.isArray(body) ? body : [body]});

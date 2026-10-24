@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
@@ -30,7 +31,7 @@ const ATM = {...F.ATM, data: F.ATM.data.map((e: any, i: number) => (i ? e : {...
 async function openOptions(page: Page, w = 1366, h = 768) {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(ATM)));

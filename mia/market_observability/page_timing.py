@@ -71,7 +71,7 @@ def load_capture(path: Path = BUDGET_FILE, env=None) -> dict[str, Any]:
     if not isinstance(body.get("capture"), dict):
         return {"enabled": False, "missing": True}
     capture = dict(body["capture"])
-    for key in ("defaults", "pages", "reads", "apiReads", "apiP95Ms"):
+    for key in ("defaults", "routes", "pages", "reads", "apiReads", "apiP95Ms"):
         capture[key] = body.get(key) or ({} if key != "apiReads" else [])
     capture["enabled"] = switch_on(env)
     return capture

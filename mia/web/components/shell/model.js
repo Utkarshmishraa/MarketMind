@@ -1,7 +1,7 @@
 import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/lib/ist-format';
 // T-394.2 status strip model (pure; unit-tested). Everything the strip prints comes from:
 //   - the Orchestrator's session mode (GET /api/orchestrator/session/mode, the exchange calendar) -- preferred;
-//   - mia/config read by this server (GET /api/shell/context: session_schedule.yaml, market_calendar.json, risk.yaml,
+//   - MIA's config (GET /api/orchestrator/config-context, T-1208: session_schedule.yaml, market_calendar.json, risk.yaml,
 //     ideas.yaml) -- to print the boundaries and to split phases the server reports as one (auction vs after-auction,
 //     early vs overnight);
 //   - the browser clock -- for the countdown and the IST clock only.
@@ -31,7 +31,7 @@ function nextSession(config, iso) {
 const lastHourStart = (config) => hm(config?.rules?.lastHourStart);
 
 /**
- * The shell phase. `server` = the session-mode body (null when unreachable), `config` = /api/shell/context body (null
+ * The shell phase. `server` = the session-mode body (null when unreachable), `config` = the config/context body (null
  * when unreadable), `now` = epoch ms. Returns {id, label, tone, reason, times, date, next}.
  */
 export function shellPhase({server, config, now}) {

@@ -128,7 +128,14 @@ def test_removed_routes_and_launchers_stay_removed():
     assert not (ROOT / "docs" / "RUN-AND-DEBUG.md").exists()   # duplicate of docs/OWNER-GUIDE.md + this page
     assert '"tasks"' not in (ROOT / "MarketMind.code-workspace").read_text(encoding="utf-8")   # the :3017 preview task
     assert "marketmind-local" not in (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
-    assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "POST /api/data-sources"}
+    assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "POST /api/data-sources", "/api/shell/context",
+                                                      "/api/market-insight/context"}
+    # T-1208: mia/config is read by the Orchestrator only; the web's config readers stay deleted
+    web = ROOT / "mia" / "web"
+    for rel in ("app/api/shell/context", "app/api/market-insight/context", "lib/server/mia-config.js",
+                "components/dashboard/server-config.js", "components/personal/server-config.js",
+                "components/market-insight/lib/context-config.js"):
+        assert not (web / rel).exists(), rel
 
 
 def test_live_docs_name_no_retired_address():

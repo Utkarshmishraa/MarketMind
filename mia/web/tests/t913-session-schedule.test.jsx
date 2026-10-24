@@ -9,15 +9,12 @@ import { marketSession } from '../lib/trading-window.js';
 import { marketSession as ptMarketSession } from '../components/personal/model.js';
 import { isIndiaMarketOpen } from '../components/portfolio/PortfolioPage.jsx';
 import { eventLabel } from '../lib/personal-trades.js';
-import { realSchedule } from './support/real-schedule.js';
+import { configContext } from './support/config-context.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT = path.resolve(here, '..');
-const CONFIG = path.resolve(here, '../../config');
-const config = {
-  schedule: realSchedule(CONFIG),
-  calendar: JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8')),
-};
+const { schedule, calendar } = configContext();   // the Orchestrator's config/context answer (T-1208)
+const config = { schedule, calendar };
 const ist = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);
 const THU = '2026-10-08', HOLIDAY = '2026-10-20', SAT = '2026-10-10';
 

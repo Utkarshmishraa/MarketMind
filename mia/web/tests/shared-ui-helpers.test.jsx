@@ -3,7 +3,6 @@ import {createLearnPreference} from '../components/ui/learn-preference';
 import WarningTooltip from '../components/ui/WarningTooltip';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {getJson} from '../lib/get-json';
-import {nestedValue} from '../lib/server/mia-config';
 import {createLineSeriesAdder} from '../lib/chart-line-series';
 import {loadMergedPreference} from '../lib/load-merged-preference';
 
@@ -55,12 +54,6 @@ describe('shared page helpers', () => {
     caller.abort();
     await expect(pending).rejects.toThrow('aborted');
     expect(fetch).toHaveBeenCalledWith('/fixture', expect.objectContaining({signal: expect.any(AbortSignal)}));
-  });
-
-  it('keeps nested config parsing behavior in one implementation', () => {
-    const yaml = 'zerodha:\n  mis_square_off_ist:\n    fo: "15:26" # broker\n    cas: "15:12"\nrisk:\n  entry:\n    time: "14:45"\n';
-    expect(nestedValue(yaml, 'zerodha', 'mis_square_off_ist', 'fo')).toBe('15:26');
-    expect(nestedValue(yaml, 'zerodha', 'mis_square_off_ist', 'missing')).toBeNull();
   });
 
   it('shares chart line defaults and safely merges local chart preferences', () => {

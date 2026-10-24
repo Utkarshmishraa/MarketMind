@@ -1,6 +1,6 @@
 // T-1661 dev perf capture (owner 24 Oct: "capture this automatically"): the real-user page timing beacon. Loaded by the
 // shell after the first paint (dynamic import) only while the one switch is on: deploy/ops.conf PERF_CAPTURE_ENABLED,
-// which the web server reports as /api/shell/context perfCapture. Rule numbers: mia/config/ui/perf-budget.json capture.
+// which the web server reports as /api/shell/machine perfCapture. Rule numbers: mia/config/ui/perf-budget.json capture.
 // Per page view (the first load and every in-app route change) it measures
 //   settled_ms  from the view's start until its data reads settled: the last read of the first busy period finished and
 //               no read started for capture.settleQuietMs (polls after that quiet gap are not part of loading)

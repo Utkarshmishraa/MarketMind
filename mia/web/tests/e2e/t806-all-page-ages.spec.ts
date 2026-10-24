@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, configContextFixture} from './support/config-context';
 import * as F from '../market-insight-fixtures.js';
 const NOW='2026-10-15T07:00:00Z';
 const FUTURE=new Date(Date.parse(NOW)+6000).toISOString();
@@ -26,13 +27,13 @@ async function mock(page:Page) {
     const p=new URL(route.request().url()).pathname;
     if(!p.startsWith('/api/')&&!p.startsWith('/mia-backend/')) return route.continue();
     const json=(body:any)=>route.fulfill({json:body});
-    if(p==='/api/shell/context') return route.continue();
+    if (p === SHELL_MACHINE_PATH) return route.continue();
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return json({...configContextFixture(), insight: F.CONTEXT_CONFIG});   // T-1208
     if(p.endsWith('/kite/status')) return json({connected:true,hasCredentials:true});
     if(p.endsWith('/session/mode')) return json({mode:'LIVE',session:'ACTIVE',trading_day:true,calendar_verified:true,label:'LIVE'});
     if(p.endsWith('/market/indices')) return json({...F.INDICES,indices:F.INDICES.indices.map(r=>({...r,timestamp:FUTURE}))});
     if(p.endsWith('/data-sources')) return json({selection:{market_data:'KITE'}});
     if(p.endsWith('/settings-overview')) return json({settings:[{id:'rules.trading_mode',value:'SHADOW',display:'SHADOW'}]});
-    if(p.endsWith('/market-insight/context')) return json(F.CONTEXT_CONFIG);
     if(p.endsWith('/market/session')) return json(F.OPEN);
     if(p.endsWith('/fyers/status')) return json(F.PROVIDER);
     if(p.endsWith('/analytics/NIFTY')) return json({...F.OI,timestamp:FUTURE,snapshot_last:FUTURE});

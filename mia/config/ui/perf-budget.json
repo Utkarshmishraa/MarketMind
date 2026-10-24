@@ -16,6 +16,9 @@
     "settledMs": 3000,
     "readMs": 500
   },
+  "_aboutRoutes": "T-1661: the one page path -> pages[name] map (the post-deploy smoke, the live probe and the in-app timing read it); a page not listed is held to the defaults.",
+  "routes": {"/dashboard": "dashboard", "/orchestrator": "desk", "/personal-trades": "trades", "/market-insight": "options",
+             "/chart": "charts", "/news": "news", "/backtesting": "backtest", "/system": "system"},
   "pages": {
     "dashboard": {},
     "desk": {
@@ -58,8 +61,6 @@
     "minSamples": 3,
     "incidentMinSamples": 5,
     "apiMinSamples": 20,
-    "apiIncidentMinSamples": 20,
-    "routes": {"/dashboard": "dashboard", "/orchestrator": "desk", "/personal-trades": "trades", "/market-insight": "options",
-               "/chart": "charts", "/news": "news", "/backtesting": "backtest", "/system": "system"}
+    "apiIncidentMinSamples": 20
   }
 }

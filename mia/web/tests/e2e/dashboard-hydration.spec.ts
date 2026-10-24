@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 import {existsSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 
@@ -19,7 +20,8 @@ async function mockDashboard(page: Page) {
   await page.route('**/*', route => {
     const p = new URL(route.request().url()).pathname;
     if (!p.startsWith('/api/') && !p.startsWith('/mia-backend/')) return route.continue();
-    if (p === '/api/shell/context') return route.continue();
+    if (p === SHELL_MACHINE_PATH) return route.continue();
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fallback();
     if (p.endsWith('/market/indices')) return route.fulfill({json: {
       source: 'SIMULATED', indices: [{symbol: 'NIFTY', last: 25184.3, change: 104.7, percent_change: .42, low: 25061,
         high: 25201, previous_close: 25079.6, open: 25090, timestamp: QUOTE}],
