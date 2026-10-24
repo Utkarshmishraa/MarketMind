@@ -338,7 +338,7 @@ def plan(now, final_done):
     state = sched.day_state(day)
     if state not in ('OPEN', 'WEEKEND', 'HOLIDAY'):
         return True, UNVERIFIED_CAPTURE_SECONDS
-    final = market_state_service.settled_at(now)
+    final = market_state_service.settled_since(now)
     if final is None:
         era = sched.era_for(day)
         starts = sched.at(day, mod.session_span(era.segments)[0]) if state == 'OPEN' and era else None
@@ -360,7 +360,7 @@ def _final_snapshot(taken_at, now):
     positions changed since (mark_changed: the evidence beats the calendar, the next read goes to Kite)."""
     if time.monotonic() < _changed_until:
         return False
-    final = market_state_service.settled_at(now)
+    final = market_state_service.settled_since(now)
     return final is not None and taken_at is not None and taken_at >= final
 
 
@@ -375,7 +375,7 @@ def run_once(final_done):
         result = capture()
         if run and wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
-                final_done = market_state_service.settled_at(now)
+                final_done = market_state_service.settled_since(now)
                 wait = plan(now, final_done)[1]
             else:
                 wait = UNVERIFIED_CAPTURE_SECONDS

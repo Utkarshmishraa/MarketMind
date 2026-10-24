@@ -283,12 +283,12 @@ def test_scanner_scans_once_on_final_bars_per_quiet_spell():
 def test_analysis_cache_holds_off_market_once_computed_on_final_bars(monkeypatch):
     """Old: 300 s whatever the phase, so a weekend view recomputed every 5 minutes for data that cannot change."""
     final = ist(2026, 10, 23, 16, 5)
-    monkeypatch.setattr(ms, "bars_final_at", lambda now=None, *, day_bars=False: final)
+    monkeypatch.setattr(ms, "settled_since", lambda now=None, *, day_bars=False: final)
     market_data_service._CACHE.clear()
     market_data_service._CACHE["X"] = (ist(2026, 10, 23, 17).timestamp(), {"ok": 1})
     assert market_data_service._cache_get("X") == {"ok": 1}
     market_data_service._CACHE["Y"] = (ist(2026, 10, 23, 15, 50).timestamp(), {"ok": 2})
     assert market_data_service._cache_get("Y") is None
-    monkeypatch.setattr(ms, "bars_final_at", lambda now=None, *, day_bars=False: None)
+    monkeypatch.setattr(ms, "settled_since", lambda now=None, *, day_bars=False: None)
     assert market_data_service._cache_get("X") is None
     market_data_service._CACHE.clear()

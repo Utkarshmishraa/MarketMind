@@ -2406,7 +2406,7 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
                         analyzed_dt = analyzed_dt.replace(tzinfo=timezone.utc)
                     age_seconds = (datetime.now(timezone.utc) - analyzed_dt).total_seconds()
                     # off-market a snapshot made on final bars stays valid until the next pre-open (nothing can move)
-                    final = ms.settled_at(day_bars=True)
+                    final = ms.settled_since(day_bars=True)
                     if age_seconds < 300 or (final is not None and analyzed_dt >= final):  # 5-minute TTL in session
                         try:
                             cached = json.loads(snapshot_json)
@@ -3201,7 +3201,7 @@ def _scanner_should_run(now: datetime, first: bool, done_for: object,
     from src.services import market_state_service as ms
     if ms.scan_phase(now) == "session":
         return True, done_for
-    final = ms.settled_at(now, day_bars=True)
+    final = ms.settled_since(now, day_bars=True)
     if final is not None:
         if done_for == final or (last_scan_at is not None and last_scan_at >= final):
             return False, final

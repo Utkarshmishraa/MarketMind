@@ -218,7 +218,7 @@ def _closed_session(now):
     """Off-market (``bars_final_at``: the session's bars have settled): the IST day of the session that ended, whose
     last prices hold until the next pre-open. None while prices can move or the calendar cannot say (fail closed)."""
     from src.services import market_state_service as ms
-    final=ms.settled_at(now)
+    final=ms.settled_since(now)
     return ms.ist_today(final) if final is not None else None
 
 
