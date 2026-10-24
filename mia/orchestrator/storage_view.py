@@ -109,6 +109,7 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
     at = _parse(raw.get("at"))
     when = _ist_text(at)
     state = raw.get("state")
+    verb = raw.get("verb") or "removed"   # T-1630: the Operations archive gains the days it records ("archived")
     out = {"at": raw.get("at"), "state": state, "by": raw.get("by"), "removed": raw.get("removed"),
            "compacted_late": raw.get("compacted_late"), "failed": raw.get("failed") or [],
            "kept_uncompacted": raw.get("kept_uncompacted") or []}
@@ -116,7 +117,7 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
         if state == "unreadable":
             return {**out, "text": f"record unreadable ({raw.get('error') or 'no reason'})"}, "its clean-up record could not be read"
         return {**out, "text": "never recorded"}, "no clean-up has been recorded"
-    text = f"{when}: {raw.get('removed') or 0} day(s) removed"
+    text = f"{when}: {raw.get('removed') or 0} day(s) {verb}"
     if raw.get("compacted_late"):
         text += f", {raw['compacted_late']} late day(s) turned into bars first"
     if state == "failed":
