@@ -8,7 +8,7 @@ export const LEARN = {
   kite: 'One session per API key: the live machine owns it. A Kite session ends at 06:00 the next day; a session can also be ended during the day, and then quotes, fills and positions stop until you log in again.',
   rules: 'Read the chip first: "never overridable" means no reason can approve; "override with written reason" means you may approve with a logged reason; "advisory" never blocks; "not enforced" is not a protection.',
   risk: 'The base and the Kite cash are read from Kite with their time. Cards show the lots that cash allows and the risk per lot at the stop: facts, never an instruction.',
-  data: 'Up is not the same as fresh: a source can answer while its data is old. With one provider there is nothing to switch.',
+  data: 'Up is not the same as fresh: Kite can answer while its data is old, so every price carries its age.',
   system: 'These rows describe the machine. The safe defaults (SHADOW, watch-only engine) never change from a browser or a phone.',
 };
 

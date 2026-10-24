@@ -11,7 +11,7 @@ import Shell from '../components/shell/Shell.jsx';
 import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { countdown, dataSourcePill, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
+import { countdown, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
 import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { configContext } from './support/config-context.js';
@@ -156,7 +156,6 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite: log in (expired 06:00)');
     expect(kiteView({ kite: null, now }).short).toBe('Kite status unreadable');
     expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
-    expect(dataSourcePill({ indices: 'REPLAY' }).short).toBe('Data: not Kite');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
   });
 
@@ -296,11 +295,10 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(kiteBooleans({})).toBeNull();
   });
 
-  it('a data-source pill appears only when a source is not Kite', () => {
-    expect(dataSourcePill({ indices: 'KITE', option_chain: 'KITE' })).toBeNull();
-    expect(dataSourcePill({ indices: 'REPLAY' }).text).toBe('Data: REPLAY');
-    expect(dataSourcePill({ indices: 'REPLAY' }).tone).toBe('action');
-    expect(dataSourcePill(null)).toBeNull();
+  it('T-1166: no data-source read or pill (Kite is the one provider)', async () => {
+    const model = await import('../components/shell/model.js');
+    expect('dataSourcePill' in model).toBe(false);
+    expect(() => datasetQuery('dataSources')).toThrow();
   });
 
   it('T-1283 the mode pill reads the readiness check and always says no orders, never forwarding', () => {
@@ -339,7 +337,8 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     // T-1624: the rail's data slot (about 60 px) shows a word that fits whole; the full words are its tooltip
     expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'No feed', tone: 'act'});
     expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data.full).toMatch(/Kite stream down/);
-    expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'REPLAY', tone: 'act'});
+    // T-1166: no source selection exists any more; an old selection field is ignored (Kite is the one provider)
+    expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'Data 2 s', tone: 'info'});
     expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
   });
 
@@ -395,9 +394,9 @@ describe('one shared poll every 15 s, paused while hidden', () => {
   // the shell's status reads are the query-core datasets (one leader tab per browser reads them; React Query's focus
   // manager pauses each poll while the tab is hidden and re-reads it when the tab is visible again). The old private
   // poll loop (createStatusPoller) is gone.
-  it('reads session, Kite, data source, WS line and readiness as datasets at the strip cadence, never in the background', () => {
+  it('reads session, Kite, WS line and readiness as datasets at the strip cadence, never in the background', () => {
     expect(SHELL_POLL_MS).toBe(15000);
-    for (const name of ['sessionMode', 'kiteStatus', 'dataSources', 'shellStream', 'shellHealth']) {
+    for (const name of ['sessionMode', 'kiteStatus', 'shellStream', 'shellHealth']) {
       const q = datasetQuery(name);
       expect(q.refetchInterval({state: {}})).toBe(SHELL_POLL_MS);
       expect(q.refetchIntervalInBackground).toBe(false);

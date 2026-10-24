@@ -90,7 +90,6 @@ async function mockBackends(page: Page, status: Status = 'calm') {
     : json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE', closes_in_seconds: 13_000})));
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
-  await page.route('**/data-sources*', route => route.fulfill(json({selection: warn ? {indices: 'REPLAY'} : {market_data: 'KITE'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
     {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]})));
 }

@@ -5,7 +5,7 @@ import * as F from '../market-insight-fixtures.js';
 import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, mockInsightContext} from './support/config-context';
 
 const SHELL_REASON = 'T-1399 B4 moves the shell polls';
-const SHELL_PATHS = new Set([`/mia-backend/orchestrator${CONFIG_CONTEXT_PATH}`, SHELL_MACHINE_PATH, '/api/shell/stream', '/api/shell/health', '/api/data-sources',
+const SHELL_PATHS = new Set([`/mia-backend/orchestrator${CONFIG_CONTEXT_PATH}`, SHELL_MACHINE_PATH, '/api/shell/stream', '/api/shell/health',
   '/mia-backend/orchestrator/api/orchestrator/session/mode', '/api/broker/kite/status',
   '/mia-backend/server/broker/kite/status', '/mia-backend/server/session/today',
   '/mia-backend/orchestrator/api/market/indices', '/mia-backend/orchestrator/api/operations/board',

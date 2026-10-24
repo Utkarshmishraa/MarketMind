@@ -7,7 +7,6 @@ import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/l
 //   - the browser clock -- for the countdown and the IST clock only.
 // The review's must-fix 1 phase model: EARLY · PRE-OPEN · OPENING (quiet) · IN SESSION · [LAST HOUR] · AUCTION ·
 // AFTER AUCTION · CLOSED · HOLIDAY · UNVERIFIED. A failure reads UNVERIFIED, never "open".
-import {providerLabel} from '@/lib/data-sources';
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 import {KITE_TOKEN} from '@/lib/kite-token';
 
@@ -181,17 +180,6 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
     return {text: `Kite token expired at ${KITE_TOKEN.expiresAt} next day · log in on the live PC`, short: `Kite: log in (expired ${KITE_TOKEN.expiresAt})`, tone: live ? 'critical' : 'action', kind: 'expired'};
   }
   return {text: 'Kite not logged in · log in on the live PC', short: 'Kite not logged in', tone: 'action', kind: 'none'};
-}
-
-/** The data-source pill, only while some family's source is not Kite (review must-fix 2). null when all Kite / unknown. */
-export function dataSourcePill(selection) {
-  const names = [...new Set(Object.values(selection && typeof selection === 'object' ? selection : {}).filter(Boolean))];
-  if (!names.length || names.every((n) => n === 'KITE')) return null;
-  // owner 20 Oct: the remote (Fyers-backed) Insight server is decommissioned; any non-Kite source (replay, a test
-  // source) is named and kept in view
-  const label = names.map((n) => providerLabel(n).short).join(' + ');
-  const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
-  return {text: `Data: ${label}`, label, short: 'Data: not Kite', detail, tone: 'action'};
 }
 
 /** One mode pill for a reported trading mode. "no orders" is a fixed fact of the system. */

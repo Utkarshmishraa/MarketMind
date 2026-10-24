@@ -43,7 +43,6 @@ async function mockBackends(page: Page) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE'})));
   await page.route('**/broker/kite/status*', route => route.fulfill(json({connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: []})));
-  await page.route('**/data-sources*', route => route.fulfill(json({selection: {market_data: 'KITE'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: []})));
 }
 

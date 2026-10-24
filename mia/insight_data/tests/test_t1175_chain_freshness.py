@@ -11,11 +11,10 @@ from types import SimpleNamespace
 import pytest
 
 from insight_data import chain as chain_mod
-from insight_data import providers as prov
 from insight_data.chain import ATM_BAND_STEPS, LIVE_MAX_AGE_SECONDS, InsightData
 from insight_data.kite import KiteError
 from insight_data.options import IST
-from insight_data.providers import KiteProvider, SelectionStore, SourceRouter
+from insight_data.providers import KiteSource
 
 NOW = datetime(2026, 10, 5, 11, 0, tzinfo=IST)          # a trading day, F&O session open
 FRESH, OLD = "2026-10-05 10:59:59", "2026-10-05 10:50:00"   # 1 s and 600 s before NOW
@@ -65,7 +64,6 @@ def clock(monkeypatch):
     c = Clock()
     monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: c.now)}))
     monkeypatch.setattr(chain_mod, "time", SimpleNamespace(monotonic=lambda: c.t))
-    monkeypatch.setattr(prov, "credentials", lambda: ("key", "token"))
     return c
 
 
@@ -103,7 +101,7 @@ def test_out_of_session_the_chain_is_closed(clock):
 
 def _router(kite, tmp_path):
     data = InsightData(kite, ttl=3.0)
-    return data, SourceRouter([KiteProvider(data)], SelectionStore(tmp_path / "sources.json"))
+    return data, KiteSource(data)
 
 
 def test_a_served_chain_whose_atm_band_aged_past_the_limit_is_stale(clock, tmp_path):

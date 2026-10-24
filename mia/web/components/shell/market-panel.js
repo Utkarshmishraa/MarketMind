@@ -1,12 +1,12 @@
 // T-1399 (T-1394 section 2.1): the Market & status panel model. Pure: everything comes from the shell's one status hook
-// (lib/use-shell-status.js: session mode, Kite booleans, WS stream, data source, mode, the ONE /api/market/indices poll)
+// (lib/use-shell-status.js: session mode, Kite booleans, WS stream, mode, the ONE /api/market/indices poll)
 // and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths here). Unit-tested in
 // tests/t1399-market-panel.test.js. Open risk only, never a P&L figure (owner 22 Oct).
 import {ageOf, durationText, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
-import {countdown, kiteView, phaseShort, readinessModeView, shellPhase, dataSourcePill} from './model';
+import {countdown, kiteView, phaseShort, readinessModeView, shellPhase} from './model';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
@@ -41,7 +41,6 @@ export function statusView(status, now, phase) {
   const mode = readinessModeView(status?.today);   // T-1283: one source of the mode on every page
   const kite = kiteView({kite: status?.kite, machine: status?.machine?.role ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
   const ws = wsView(status?.stream);
-  const data = dataSourcePill(status?.selection);
   const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'
     : status?.kite?.connected ? (kite.kind === 'stale' ? 'Kite STALE' : 'Kite OK')
       : kite.kind === 'expired' || kite.kind === 'none' ? 'Kite logged out' : 'Kite unverified';
@@ -51,22 +50,22 @@ export function statusView(status, now, phase) {
   const dataAge = Number.isFinite(status?.at) && Number.isFinite(now) ? Math.max(0, Math.round((now - status.at) / 1000)) : null;
   const wsDown = ws.tone === 'critical';
   // T-1624 (live: "Data: st…"): the data slot is about 60 px at 1366 (the rail's fixed slots), so its word fits it whole:
-  // a non-Kite source by its name ("REPLAY"), a stopped Kite stream "No feed"; the full words are the tooltip and "?"
+  // a stopped Kite stream "No feed"; the full words are the tooltip and "?"
   // T-1643 ("Data 12 min" cut): the Kite slot is wide only while its word is long (logged out, unverified, dev PC), so
   // the data slot has room for "Data 59 min"; the age is coarse ("Data 2 h", never "Data 2 h 15 min"). While the Kite
   // word is long the data slot is the narrow one again and an age of a minute or more reads "Data old" (the age is its
   // tooltip). Widths: Shell.module.css slotKite; check: tests/e2e/t1643-narrow-squeeze.spec.ts
   const kiteLong = kiteWord.length > KITE_SHORT_MAX;
-  const dataWord = data ? data.label : wsDown ? 'No feed' : dataAge === null ? 'Data …'
+  const dataWord = wsDown ? 'No feed' : dataAge === null ? 'Data …'
     : kiteLong && dataAge >= 60 ? 'Data old' : `Data ${durationText(dataAge)}`;
-  const dataTone = data || wsDown || (kiteLong && dataAge >= 60) ? 'act' : 'info';
+  const dataTone = wsDown || (kiteLong && dataAge >= 60) ? 'act' : 'info';
   const dataAgeWords = dataAge === null ? null : `last status read ${durationText(dataAge)} ago`;
   return {
     // a mode the server did not report reads "Mode —" here (the full words are its title); a reported mode is shown as is
     mode: {text: mode.mode ? (mode.short || mode.mode) : /…/.test(mode.text) ? 'Mode …' : 'Mode —', full: mode.text,
       tone: mode.tone === 'action' || (!mode.mode && !/…/.test(mode.text)) ? 'act' : 'info'},
     kite: {text: kiteWord, full: kite.title || kite.text, tone: kiteTone, loggedOut: kite.kind === 'expired' || kite.kind === 'none', long: kiteLong},
-    data: {text: dataWord, full: [data ? data.text : null, data ? data.detail : null, ws.title, dataWord === 'Data old' ? dataAgeWords : null].filter(Boolean).join(' · '), tone: dataTone},
+    data: {text: dataWord, full: [ws.title, dataWord === 'Data old' ? dataAgeWords : null].filter(Boolean).join(' · '), tone: dataTone},
     ws,
   };
 }

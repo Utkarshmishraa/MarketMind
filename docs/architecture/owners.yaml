@@ -36,7 +36,7 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
   market-data:
     paths: [mia/insight_data/]
     packages: [insight_data]
-    routes: [/api/market/, /api/sources, /api/instruments, /api/oi, /api/snapshots, /api/option-chart, /api/smart-oi,
+    routes: [/api/market/, /api/instruments, /api/oi, /api/snapshots, /api/option-chart, /api/smart-oi,
              /api/buildup-lab, /api/price-vs-oi, /api/confluence, /api/fyers/, /api/provider/]
   live-signals: {paths: [mia/signal_engine/], packages: [signal_engine], routes: [/ticks/, /bars/]}
   jobs:

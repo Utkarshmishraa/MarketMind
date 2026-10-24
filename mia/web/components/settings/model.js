@@ -393,7 +393,7 @@ export function frozenAt(budget) {
   return clock ? hmText(clock.minutes) : null;
 }
 
-// ── phase and data health helpers ────────────────────────────────────────────────────────────────────────────────────
+// ── phase helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
 export function phaseFor(config, now) {
   if (!config) return null;
   try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
@@ -404,13 +404,3 @@ export function initialSection(state) {
   return state?.attention ? 'kite' : 'rules';
 }
 
-/** Data-source rows, health only (the switch returns when a second provider exists, R-067). */
-export function healthRows(payload, buildRows) {
-  const rows = typeof buildRows === 'function' ? buildRows(payload) : [];
-  const providers = Array.isArray(payload?.providers) ? payload.providers : [];
-  return {
-    rows: rows.map(r => ({label: r.label, source: r.current || UNAVAILABLE, health: r.currentHealth ? `PROBLEM · ${r.currentHealth}` : r.current ? 'OK' : UNAVAILABLE, detail: r.detail})),
-    providers: providers.length,
-    switchHidden: providers.length <= 1,
-  };
-}

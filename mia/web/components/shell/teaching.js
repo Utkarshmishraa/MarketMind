@@ -63,7 +63,7 @@ export const WHY = {
     + 'modifies or cancels an order. It cannot be changed from a page.',
   readOnly: 'MarketMind provides decision support only. Approval and settings changes follow their server-side validation rules; '
     + 'the private Tailscale connection gives the same app access as the local PC.',
-  data: 'At least one data family is not read from Kite. Settings → Market data sources shows which and why.',
+  data: 'Market data comes from Kite through MIA's own market-data service (the one source). The age is when this page last heard from the server; a stopped Kite stream reads "No feed".',
 };
 
 export const TOUR = [

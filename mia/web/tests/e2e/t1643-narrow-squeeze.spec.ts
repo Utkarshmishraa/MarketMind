@@ -82,7 +82,7 @@ test(`T-1643 rail at ${W} px: the data slot holds its longest word, the Kite slo
       row.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return w;
     };
     return {data: width('[data-chip="data"]'), kite: width('[data-chip="kite"]'),
-      dataNeed: Math.max(...['Data 59 min', 'Data 59 s', 'Data 23 h', 'No feed', 'REPLAY'].map(t => need(t, '[data-chip="data"]'))),
+      dataNeed: Math.max(...['Data 59 min', 'Data 59 s', 'Data 23 h', 'No feed'].map(t => need(t, '[data-chip="data"]'))),
       kiteNeed: Math.max(...['Kite OK', 'Kite STALE', 'Kite …', 'Kite —'].map(t => need(t, '[data-chip="kite"]')))};
   });
   expect(fit.data, `the data slot (${fit.data} px) holds "Data 59 min" (${fit.dataNeed.toFixed(1)} px)`).toBeGreaterThanOrEqual(Math.ceil(fit.dataNeed));

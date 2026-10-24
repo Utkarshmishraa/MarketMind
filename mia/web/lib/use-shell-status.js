@@ -3,7 +3,6 @@
 // browser reads each and every tab shares the answer; paused while the tab is hidden, re-read when it comes back):
 //   - the Orchestrator session mode (exchange calendar)        dataset sessionMode  GET /api/orchestrator/session/mode
 //   - the Kite connection (booleans only)                      dataset kiteStatus   GET /broker/kite/status (server)
-//   - the market data source selection                         dataset dataSources  GET /api/data-sources
 //   - the Kite stream (WS) as the signal engine reports it     dataset shellStream  GET /api/shell/stream
 //   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
@@ -56,7 +55,6 @@ export const shellContextRefetch = (query) => (quoteStaleLimit(query?.state?.dat
 
 // The strip's selections of its datasets (stable functions: React Query runs each once per new body)
 const sessionOf = (body) => (body && typeof body.mode === 'string' ? body : null);
-const selectionOf = (body) => (body && typeof body === 'object' ? body.selection || null : null);
 // a failed read is "not known" at once (the strip says UNVERIFIED), never the last good answer
 const known = (q, select) => (q.isError ? null : q.data === undefined ? undefined : select(q.data));
 
@@ -71,7 +69,6 @@ export function useShellStatus() {
   const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697: the pill's lean board view
   const sessionQ = useDataset('sessionMode');
   const kiteQ = useDataset('kiteStatus');
-  const selectionQ = useDataset('dataSources');
   const streamQ = useDataset('shellStream');
   const todayQ = useDataset('sessionToday');
   const session = known(sessionQ, sessionOf);
@@ -95,7 +92,7 @@ export function useShellStatus() {
     return () => clearTimeout(timer);
   }, [session, sessionQ.refetch]);
 
-  const reload = () => Promise.all([sessionQ.refetch(), kiteQ.refetch(), selectionQ.refetch(), streamQ.refetch(), todayQ.refetch()]);
+  const reload = () => Promise.all([sessionQ.refetch(), kiteQ.refetch(), streamQ.refetch(), todayQ.refetch()]);
   useMiaRefresh(async () => {
     setBusy(true);
     // the Refresh button re-reads the status and the index prices (the one indices poll is the shell's, T-1399)
@@ -107,7 +104,7 @@ export function useShellStatus() {
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
   // when the strip last heard from the server (an answer or a failure): the clock turns amber when polls stop
   const sessionAt = Math.max(sessionQ.dataUpdatedAt || 0, sessionQ.errorUpdatedAt || 0);
-  return {session, sessionAt: sessionAt || null, kite: known(kiteQ, kiteBooleans), selection: known(selectionQ, selectionOf),
+  return {session, sessionAt: sessionAt || null, kite: known(kiteQ, kiteBooleans),
     // the WS line keeps its last answer through a failed read; the readiness checks too (they change slowly)
     stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
