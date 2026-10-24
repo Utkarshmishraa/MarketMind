@@ -13,8 +13,10 @@
 // is a WARNING with both figures (the budgets gate in the release gate's Playwright specs, not in the live smoke).
 // T-1661 (owner 24 Oct: "capture slowness automatically"): every page's SETTLED time (until no /api or /mia-backend read
 // has been in flight for 1 s, capped) and every data read's duration and size, against the budgets in the one config.
-// A data read slower than 3x its budget FAILS the smoke (a closed-market / Kite-login 503 is excepted, as for 5xx);
-// a settled time over budget stays a warning, printed first. --probe = the scheduled live perf probe (run by the host
+// T-1692 (24 Oct): slowness never fails the smoke. A deploy restarts every service, so the first reads hit cold caches
+// (24 Oct: c899f2c4 and the old 859872e2 both read 1.5-2.6 s cold, and the 3x rule rolled back a good release);
+// over budget and over 3x it are warnings printed first, and the live probe + auto-tickets follow them up (owner 22 Oct:
+// gates warn, the owner decides). Only errors (5xx, failed loads, the write probe) fail it. No screenshots (owner 24 Oct). --probe = the scheduled live perf probe (run by the host
 // watchdog through scripts/perf-probe.sh): read-only pages only (no write probe, no build stamp, no screenshot, no
 // retries), writes <out>/<UTC stamp>.json + latest.json (default local-data/perf-probe) and never fails on budgets.
 // Usage: node scripts/post-deploy-smoke.cjs [--base <url, default production's>] [--sha <deployed sha>] [--out <dir>]
@@ -212,7 +214,7 @@ const PROBE_CAP_MS = 20000;           // the probe waits a little longer than th
 // null = not budgeted) and a read's budget (reads[name] / reads.default / defaults.readMs; owner 24 Oct: 500 ms a read)
 const SETTLED_FALLBACK_MS = 3000;
 const READ_FALLBACK_MS = 500;
-const SLOW_READ_FACTOR = 3;           // a read slower than 3x its budget fails the post-deploy smoke
+const SLOW_READ_FACTOR = 3;           // a read slower than 3x its budget is listed apart (a warning; T-1692)
 
 /** A data read's stable name: its last path segment without the /mia-backend/<service>/ or /api/ prefix and without
  * id-like segments, plus ?view=... when the read is one view of a route (monitor?view=alerts). */
@@ -412,18 +414,16 @@ async function checkPage(browser, p, baseline) {
     const text = await page.locator('body').innerText();
     if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
     if (!PROBE && STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
-    if (!PROBE) await page.screenshot({path: path.join(OUT, `${p.slice(1).replace(/\W+/g, '-')}.png`)});
   } catch (e) {
     r.fails.push(`load: ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
   }
   r.ms = Date.now() - t0;
   await Promise.all(pending);
-  // T-1661: every data read against its budget; > 3x budget fails the smoke (the probe only records it)
+  // T-1661/T-1692: every data read against its budget; over it (or over 3x it) is a warning, never a failure
   const reads = readReport(await timer.done());
   r.reads = reads.rows;
-  if (!PROBE) r.fails.push(...reads.fails);
   r.slow = [...r.warnings.filter(w => w.startsWith('settled ')), ...reads.fails, ...reads.warnings];
-  r.warnings.push(...(PROBE ? reads.fails : []), ...reads.warnings);
+  r.warnings.push(...reads.fails, ...reads.warnings);
   if (PROBE) { r.failedRequests = countFailed(failedErrors); await page.close(); return r; }
   const verdict = await apiVerdicts(watch, async url => {
     const again = await page.request.get(url, {timeout: 10000, failOnStatusCode: false});
@@ -461,11 +461,11 @@ async function main() {
   const results = [];
   for (const p of PAGES) results.push(await checkPage(browser, p, baseline));
   await browser.close();
-  // T-1661: the key API reads, timed directly (browser or not); > 3x budget fails the smoke like a page's read
+  // T-1661/T-1692: the key API reads, timed directly (browser or not); slowness is a warning like a page's read
   const apiRows = await timeApiReads(BASE);
   if (PROBE) return reportProbe(results, apiRows);
   const api = apiReport(apiRows);
-  results.push({page: 'API reads', fails: api.fails, warnings: api.warnings, slow: [...api.fails, ...api.warnings], ms: 0, apiReads: api.rows});
+  results.push({page: 'API reads', fails: [], warnings: [...api.fails, ...api.warnings], slow: [...api.fails, ...api.warnings], ms: 0, apiReads: api.rows});
   const probe = await writeProbe(BASE);
   results.push({page: 'write probe', fails: probe.ok ? [] : [probe.reason], warnings: [], ms: 0, status: probe.status});
   fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({base: BASE, sha: SHA || null, at: new Date().toISOString(), baseline: baseline && baseline.sha, results}, null, 1));

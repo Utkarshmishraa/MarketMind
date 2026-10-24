@@ -195,17 +195,19 @@ test('probe: every page settled time and every read recorded in <stamp>.json + l
   });
 });
 
-test('smoke: a read slower than 3x its budget FAILS the deploy; the slowness lines print first', async () => {
+test('smoke: a read slower than 3x its budget warns and never fails the deploy (T-1692); slowness prints first', async () => {
   await withApp(async (app, dir, budgetFile) => {
     const out = path.join(dir, 'smoke');
     const r = await run(['--base', app.base, '--pages', '/dashboard', '--stamp', 'none', '--out', out, '--budget', budgetFile]);
-    assert.equal(r.code, 1, r.stdout);
+    assert.equal(r.code, 0, r.stdout);
     const result = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')).results.find(x => x.page === '/dashboard');
-    assert.ok(result.fails.some(f => /^data read slow took \d+ ms, over 3x its budget 100 ms \(\/api\/slow\?ms=450\)$/.test(f)), result.fails.join('\n'));
+    assert.deepEqual(result.fails, []);
+    assert.ok(result.warnings.some(f => /^data read slow took \d+ ms, over 3x its budget 100 ms \(\/api\/slow\?ms=450\)$/.test(f)), result.warnings.join('\n'));
     assert.match(result.warnings[0], /^settled \d+ ms over budget 300 ms$/);   // a warning, listed first
+    assert.deepEqual(fs.readdirSync(out).filter(f => f.endsWith('.png')), []);   // no screenshots (owner 24 Oct)
     const lines = r.stdout.split('\n');
     const firstSlow = lines.findIndex(l => l.startsWith('slow /dashboard'));
-    const pageLine = lines.findIndex(l => l.startsWith('FAIL /dashboard'));
+    const pageLine = lines.findIndex(l => l.startsWith('ok   /dashboard'));
     assert.ok(firstSlow >= 0 && firstSlow < pageLine, r.stdout);
     assert.match(lines[firstSlow], /settled \d+ ms over budget 300 ms/);
   });
@@ -258,13 +260,14 @@ test('probe: the key API reads are timed directly (no browser needed) and named 
   }, SLOW_API);
 });
 
-test('smoke: an API read slower than 3x its budget FAILS the deploy; a slow closed-market 503 does not', async () => {
+test('smoke: an API read slower than 3x its budget warns and never fails the deploy (T-1692)', async () => {
   await withApp(async (app, dir, budgetFile) => {
     const out = path.join(dir, 'smoke');
     const r = await run(['--base', app.base, '--pages', '/system', '--stamp', 'none', '--out', out, '--budget', budgetFile]);
-    assert.equal(r.code, 1, r.stdout);
+    assert.equal(r.code, 0, r.stdout);
     const api = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')).results.find(x => x.page === 'API reads');
-    assert.deepEqual(api.fails.map(f => f.replace(/\d+ ms,/, 'N ms,')),
+    assert.deepEqual(api.fails, []);
+    assert.deepEqual(api.warnings.filter(f => / over 3x /.test(f)).map(f => f.replace(/\d+ ms,/, 'N ms,')),
       ['API read decisions /api/slow took N ms, over 3x its budget 100 ms (/api/slow?ms=450)']);
     assert.match(r.stdout, /slow API reads\s+API read decisions \/api\/slow took/);
   }, SLOW_API);
