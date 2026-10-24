@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import time
@@ -104,6 +105,27 @@ def market_session(now: datetime | None = None) -> dict:
             "schedule_era": status.era_id, "schedule_reasons": list(status.reasons),
             "current_time_ist": now.strftime("%H:%M:%S"), "current_date_ist": day.isoformat(),
             "timestamp_iso": now.isoformat(), "weekday": now.strftime("%A"), "provider": "KITE"}
+
+
+def quiet_since(now: datetime | None = None) -> datetime | None:
+    """T-1690 / T-1701: the F&O close that began the current quiet spell (no pre-open or session between it and
+    ``now``), or None while prices can move (pre-open through the close of a trading day) or the day is not verified
+    (fail closed). A build made after this instant holds the values the exchange will show until the next pre-open."""
+    now = (now or datetime.now(IST)).astimezone(IST)
+    sched = market_schedule.load()
+    today, t = now.date(), now.time().replace(tzinfo=None)
+    state = sched.day_state(today)
+    if state not in (market_schedule.WEEKEND, market_schedule.HOLIDAY):
+        fo, pre = sched.window(today, "FO"), sched.window(today, "CM_CAS", "preopen")
+        if state != market_schedule.OPEN or fo is None:
+            return None
+        if t >= fo[1]:
+            return datetime.combine(today, fo[1], tzinfo=IST)
+        if t >= (pre or fo)[0]:
+            return None
+    last = market_schedule.previous_session(today, schedule=sched)
+    fo = sched.window(last, "FO")
+    return datetime.combine(last, fo[1], tzinfo=IST) if fo else None
 
 
 def kite_time(value) -> datetime | None:
@@ -314,6 +336,7 @@ class InsightData:
         self.ttl = ttl
         self.symbols, self.constituents = _instrument_config()
         self._cache: dict[str, tuple[float, object]] = {}
+        self._built_wall: dict[str, datetime] = {}           # T-1690: IST wall time each cached build was made
         self._locks: dict[str, asyncio.Lock] = {}
         self._refresh_tasks: dict[str, asyncio.Future] = {}               # T-951: background chain rebuilds
         self._refresh_errors: dict[str, tuple[float, str]] = {}
@@ -354,8 +377,7 @@ class InsightData:
             if hit and time.monotonic() - hit[0] < self.ttl:
                 return hit[1]
             value = await build()
-            self._cache[key] = (time.monotonic(), value)
-            self._refresh_errors.pop(key, None)
+            self._store(key, value)
             return value
 
     def _refresh_in_background(self, key: str, build) -> None:
@@ -378,10 +400,25 @@ class InsightData:
                 except Exception as exc:  # noqa: BLE001 — reported on the served value, never raised into a reader
                     self._refresh_errors[key] = (time.monotonic(), f"{type(exc).__name__}: {exc}"[:200])
                     return
-                self._cache[key] = (time.monotonic(), value)
-                self._refresh_errors.pop(key, None)
+                self._store(key, value)
 
         self._refresh_tasks[key] = asyncio.ensure_future(run())
+
+    def _store(self, key: str, value) -> None:
+        self._cache[key] = (time.monotonic(), value)
+        self._built_wall[key] = datetime.now(IST)
+        self._refresh_errors.pop(key, None)
+
+    def _serve_window(self, key: str, in_session: float) -> float:
+        """How old an expired build may be and still answer a reader at once (one background rebuild replaces it).
+        T-1690 / T-1701 (live Sat 24 Oct: OI analytics NIFTY 2.6 s and the index list ~1 s on every Options or Dashboard
+        open): off-market nothing rebuilds the cache every minute (the recorder runs in session only), so each read past
+        the in-session window waited for a full Kite rebuild of values that cannot change until the next pre-open. A
+        build made after the close that began the current quiet spell is served whatever its age; its labels and ages
+        are still judged on every read from its own Kite timestamps, and the background rebuild is the same one read
+        as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds."""
+        built, since = self._built_wall.get(key), quiet_since()
+        return math.inf if built is not None and since is not None and built >= since else in_session
 
     def config(self, symbol: str) -> dict:
         cfg = self.symbols.get(symbol.upper())
@@ -400,7 +437,8 @@ class InsightData:
         old is answered at once while ONE background rebuild runs (the chain's T-951 pattern). Each row's age and label
         are judged now from its own Kite timestamp (label_indices), ``as_of`` is the newest row's Kite timestamp and
         ``cache_age_seconds`` / ``served_stale`` / ``refresh_error`` say how old the build is, so stale is never live."""
-        payload = await self._cached("indices", self._build_indices, serve_stale=INDICES_SERVE_STALE)
+        payload = await self._cached("indices", self._build_indices,
+                                     serve_stale=self._serve_window("indices", INDICES_SERVE_STALE))
         hit = self._cache.get("indices")
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is payload else None
         failed = self._refresh_errors.get("indices")
@@ -618,7 +656,8 @@ class InsightData:
         background rebuild runs. Freshness stays the reader's judgement from the chain's own Kite quote ``timestamp``
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
         key = f"chain:{symbol.upper()}:{expiry or ''}"
-        chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry), serve_stale=CHAIN_SERVE_STALE)
+        chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
+                                   serve_stale=self._serve_window(key, CHAIN_SERVE_STALE))
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
         failed = self._refresh_errors.get(key)

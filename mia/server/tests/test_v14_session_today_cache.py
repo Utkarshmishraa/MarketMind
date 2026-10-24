@@ -1,4 +1,5 @@
-"""T-451 (02 FT-51, 03 V14): /session/today runs its slow checks concurrently and reuses them for 15 s."""
+"""T-451 (02 FT-51, 03 V14): /session/today runs its slow checks concurrently and reuses them for 15 s.
+T-1693: up to STALE_SECONDS old they are served at once while one background read replaces them."""
 import sys
 import threading
 import time
@@ -10,12 +11,21 @@ for candidate in (AI_APP_ROOT,):
         sys.path.insert(0, str(candidate))
 
 from src.controllers import news_controller, session_controller as sc  # noqa: E402
+from src.core.swr import SWRCache  # noqa: E402
 from src.services import ai_gateway  # noqa: E402
 
 DELAY = 0.3
 
 
-def _patch(monkeypatch, tmp_path, calls):
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def _patch(monkeypatch, tmp_path, calls, clock=None):
     lock = threading.Lock()
 
     def slow(name, value):
@@ -28,7 +38,8 @@ def _patch(monkeypatch, tmp_path, calls):
 
     orchestrator = {"/api/orchestrator/status": {"mode": "SHADOW"},
                     "/health": {"platform": "healthy"}}
-    monkeypatch.setattr(sc, "_cache", {"at": None, "inputs": None})
+    monkeypatch.setattr(sc, "_inputs", SWRCache("session-today", sc._read_inputs, sc.CACHE_SECONDS, sc.STALE_SECONDS,
+                                                 clock=clock or time.monotonic))
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
     monkeypatch.setattr(sc, "_orchestrator", lambda path: slow(path, orchestrator.get(path))())
     monkeypatch.setattr(news_controller.kite_auth_service, "get_status", slow("kite", {"tokenValid": True}))
@@ -56,12 +67,38 @@ def test_two_calls_within_15_seconds_run_the_checks_once(monkeypatch, tmp_path):
     assert first["checks"] == second["checks"]
 
 
-def test_checks_run_again_after_the_cache_expires(monkeypatch, tmp_path):
+def _join_refresh():
+    for thread in threading.enumerate():
+        if thread.name == "swr-session-today":
+            thread.join(5)
+
+
+def test_after_15_seconds_the_old_checks_are_served_at_once_and_refreshed_once_in_the_background(monkeypatch, tmp_path):
     calls: list[str] = []
-    _patch(monkeypatch, tmp_path, calls)
+    clock = Clock()
+    _patch(monkeypatch, tmp_path, calls, clock)
+    first = sc.session_today()
+    clock.t += sc.CACHE_SECONDS + 1
+    started = time.monotonic()
+    second = sc.session_today()
+    third = sc.session_today()
+    elapsed = time.monotonic() - started
+    assert elapsed < DELAY / 2, f"a stale read waited {elapsed:.2f}s for the checks (old: always waited {DELAY}s)"
+    assert second["checked_at"] == first["checked_at"] == third["checked_at"]   # labelled with when it was measured
+    _join_refresh()
+    assert len(calls) == 8                                   # exactly one background refresh, not one per read
+    assert sc.session_today()["checked_at"] >= first["checked_at"]
+
+
+def test_checks_older_than_the_stale_window_are_measured_again_while_the_read_waits(monkeypatch, tmp_path):
+    calls: list[str] = []
+    clock = Clock()
+    _patch(monkeypatch, tmp_path, calls, clock)
     sc.session_today()
-    sc._cache["at"] -= sc.CACHE_SECONDS + 1
+    clock.t += sc.STALE_SECONDS + 1
+    started = time.monotonic()
     sc.session_today()
+    assert time.monotonic() - started >= DELAY * 0.9
     assert len(calls) == 8
 
 

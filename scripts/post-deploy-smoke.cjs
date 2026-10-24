@@ -21,7 +21,7 @@
 // retries), writes <out>/<UTC stamp>.json + latest.json (default local-data/perf-probe) and never fails on budgets.
 // Usage: node scripts/post-deploy-smoke.cjs [--base <url, default production's>] [--sha <deployed sha>] [--out <dir>]
 //        [--pages /a,/b] [--stamp <sha|none>] [--baseline <last good run's result.json>] [--probe [--keep <n>]]
-//        [--budget <file>]
+//        [--budget <file>] [--env prod|dev (default: the environment whose loopback port --base uses)]
 // Exit 0 = PASS, 1 = FAIL (the caller rolls back). Console errors are recorded as warnings (Kite-off days log them).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -35,8 +35,22 @@ const PROBE = process.argv.includes('--probe');
 // --budget <file> is for the node tests only (a fixture budget).
 const BUDGET = JSON.parse(fs.readFileSync(arg('budget', path.join(__dirname, '..', 'mia', 'config', 'ui', 'perf-budget.json')), 'utf8'));
 // T-1575: production's URL from the one list of environments (deploy/docker/environments.json)
-const PROD_URL = require(path.join(__dirname, '..', 'deploy', 'docker', 'environments.json')).environments.prod.url;
+const ENVIRONMENTS = require(path.join(__dirname, '..', 'deploy', 'docker', 'environments.json')).environments;
+const PROD_URL = ENVIRONMENTS.prod.url;
 const BASE = arg('base', PROD_URL);
+
+/** T-1699: the environment (environments.json entry) a base URL belongs to: a loopback host on that environment's
+ * published port (Run-Docker smokes the dev stack at http://127.0.0.1:3000, its url is http://localhost:3000), else null. */
+function environmentOf(base, envs = ENVIRONMENTS) {
+  let u;
+  try { u = new URL(base); } catch { return null; }
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return null;
+  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+  return Object.values(envs).find(e => Number(e.port) === port) || null;
+}
+// --env <name> names the environment outright (the node tests' fake app runs on a random port)
+const SMOKE_ENV = arg('env', '') ? ENVIRONMENTS[arg('env', '')] || null : environmentOf(BASE);
+const KITE_LOGIN = !SMOKE_ENV || SMOKE_ENV.kite_login !== false;
 const SHA = (arg('sha', '') || '').slice(0, 8);
 // 20 Oct: a one-service hotfix (e.g. the Desk service) leaves the web app's build stamp as it was; the caller passes
 // --stamp none so the stamp is checked only when the web app itself was deployed
@@ -60,7 +74,13 @@ function isApiRead(url, base) {
 /** A 503 the services give BY DESIGN while the market session is closed or Kite is logged out (decisions'
  * tracker_quotes, candle and broker-session routes): an honest state, recorded as a warning, not a broken deploy. */
 const HONEST_503 = /market session is not active|market hours|kite|broker session|credentials unavailable/i;
-const isHonestUnavailable = (status, detail) => status === 503 && HONEST_503.test(String(detail || ''));
+/** T-1699 (24 Oct 12:12: `mm dev up` served the local copy but reported FAILED): on an environment without a Kite login
+ * (environments.json kite_login false, the dev stack) the instrument catalogues have no source BY DESIGN: the server's
+ * index catalogue ("Index catalogue unavailable; check broker connection") and decisions' watch catalogue ("Insight
+ * instrument catalogue unavailable (503)"). Production, where Kite is expected, keeps failing on them. */
+const NO_KITE_503 = /check broker connection|instrument catalogue unavailable/i;
+const isHonestUnavailable = (status, detail, kiteLogin = KITE_LOGIN) => status === 503
+  && (HONEST_503.test(String(detail || '')) || (!kiteLogin && NO_KITE_503.test(String(detail || ''))));
 
 /** The detail of an error answer: the JSON {detail} when there is one, else the start of the text. */
 function errorDetail(text) {
@@ -503,7 +523,7 @@ function reportProbe(results, apiRows = []) {
 module.exports = {readName, readBudgetMs, settledBudgetMs, readTimer, readReport, probeOver, apiReadList, apiBudgetMs,
   timeApiReads, apiReport, fileStamp, writeProbeFiles,
   SETTLED_QUIET_MS, SETTLED_FALLBACK_MS, READ_FALLBACK_MS, SLOW_READ_FACTOR,
-  pageBudget, budgetReport, mergeFrames, isApiRead, isHonestUnavailable, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};
+  pageBudget, budgetReport, mergeFrames, isApiRead, isHonestUnavailable, environmentOf, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};
 
 if (require.main === module) {
   main().then(code => process.exit(code), e => { console.log(`[FAIL] post-deploy smoke — ${e.message}`); process.exit(1); });

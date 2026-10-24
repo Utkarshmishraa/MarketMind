@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
+from src.core.swr import SWRCache
 from src.services import ai_gateway, market_feed
 from src.services.news_writer import server_writes
 
@@ -131,6 +132,34 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         return None, f"AIAD answered a malformed news page ({type(exc).__name__})"
 
 
+class _NoPage(Exception):
+    """AIAD gave no usable page; the reason is the message (never cached)."""
+
+
+def _load_page(key: tuple) -> dict:
+    page, why = _from_aiad(dict(key))
+    if page is None:
+        raise _NoPage(why)
+    return page
+
+
+# T-1689 (24 Oct: /news 0.13-0.55 s per read): every read asked AIAD for the same page again. A page is reused for
+# PAGE_FRESH_SECONDS and, up to PAGE_STALE_SECONDS old, served at once while one background read replaces it. The page
+# keeps AIAD's own ``freshness`` (status, asOf = when AIAD fetched the news), so a reused page is labelled as it was.
+PAGE_FRESH_SECONDS = 30.0
+PAGE_STALE_SECONDS = 120.0
+_PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS, stale_seconds=PAGE_STALE_SECONDS)
+
+
+def _page(params: dict) -> tuple[dict | None, str]:
+    """AIAD's page for ``params`` (a copy the caller may extend), or (None, why it could not be used)."""
+    try:
+        page = _PAGES.get(tuple(sorted(params.items()))).value
+    except _NoPage as exc:
+        return None, str(exc)
+    return {**page, "items": list(page["items"])}, ""
+
+
 def _stored(reason: str, **kw: Any) -> dict:
     """The last headlines in the server's own store, read-only, labelled STALE."""
     payload = market_feed.list_news(**kw)
@@ -152,11 +181,11 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
     query = {"region": region, "large_only": str(bool(large_only)).lower(),
              "include_us_macro": str(bool(include_us_macro)).lower(), "min_sources": min_sources,
              "window_hours": window_hours}
-    page, why = _from_aiad({**query, "offset": offset, "limit": min(limit, MAX_PAGE)})
+    page, why = _page({**query, "offset": offset, "limit": min(limit, MAX_PAGE)})
     if page is None:
         return _stored(why, **kw)
     while len(page["items"]) < limit and page["page"].get("nextOffset") is not None:   # consolidation asks for 200
-        more, _ = _from_aiad({**query, "offset": page["page"]["nextOffset"], "limit": min(limit - len(page["items"]), MAX_PAGE)})
+        more, _ = _page({**query, "offset": page["page"]["nextOffset"], "limit": min(limit - len(page["items"]), MAX_PAGE)})
         if more is None:
             break
         page["items"] += more["items"]

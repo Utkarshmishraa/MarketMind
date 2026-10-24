@@ -46,12 +46,31 @@ class IndexUniverse:
                 (result['version'], result['fetched_at'], json.dumps(result)))
 
     async def snapshot(self):
+        """T-1679: a membership older than a day is answered at once, labelled STALE (not live-alert eligible), while
+        ONE background fetch of the official list replaces it; before, the catalogue read waited for niftyindices.com
+        (up to 8 s) once a day. With nothing stored the read waits for the fetch as before."""
+        # T-564: SQLite off the event loop (9 Oct: a synchronous read here could freeze the loop for 30 s)
+        cached = await asyncio.to_thread(self._cached)
+        if cached and self._fresh(cached):
+            return {**cached, 'quality': 'FRESH'}
+        if cached:
+            task = getattr(self, 'refresh_task', None)
+            if task is None or task.done():
+                self.refresh_task = asyncio.ensure_future(self._refresh())
+                self.refresh_task.add_done_callback(lambda t: t.cancelled() or t.exception())
+            return {**cached, 'quality': 'STALE', 'live_alert_eligible': False}
+        return await self._refresh()
+
+    @staticmethod
+    def _fresh(cached):
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(cached['fetched_at'])).total_seconds() < 86400
+
+    async def _refresh(self):
         async with self.lock:
-            # T-564: SQLite off the event loop (9 Oct: a synchronous read here could freeze the loop for 30 s)
             cached = await asyncio.to_thread(self._cached)
-            now = datetime.now(timezone.utc)
-            if cached and (now - datetime.fromisoformat(cached['fetched_at'])).total_seconds() < 86400:
+            if cached and self._fresh(cached):
                 return {**cached, 'quality': 'FRESH'}
+            now = datetime.now(timezone.utc)
             try:
                 response = await self.client.get(SOURCE, timeout=8, follow_redirects=True,
                     headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'text/csv,*/*', 'Referer': 'https://niftyindices.com/'})

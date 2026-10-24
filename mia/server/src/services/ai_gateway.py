@@ -21,12 +21,14 @@ from uuid import uuid4
 
 import httpx
 
+from src.core.swr import SWRCache
+
 log = logging.getLogger(__name__)
 
 _STATUS_TTL = 20.0
+STATUS_STALE_SECONDS = 300.0
 _WAIT_SECONDS = 90
 _lock = threading.Lock()
-_status_cache: tuple[dict, float] | None = None
 _usage: dict[str, dict[str, Any]] = {}
 _last: dict[str, Any] = {}
 
@@ -62,13 +64,7 @@ def request(method: str, path: str, *, timeout: float = 10.0, **kw) -> httpx.Res
     return httpx.request(method, f"{base}{path}", headers=_headers(), timeout=timeout, **kw)
 
 
-def status() -> dict:
-    """AIAD capabilities, local models and GPU as AIAD reports them (cached), or {available: False}."""
-    global _status_cache
-    now = time.monotonic()
-    with _lock:
-        if _status_cache and now - _status_cache[1] < _STATUS_TTL:
-            return _status_cache[0]
+def _read_status(_key=None) -> dict:
     data: dict[str, Any] = {"available": False, "configured": configured(), "provider": "AIAD"}
     if configured():
         try:
@@ -79,9 +75,18 @@ def status() -> dict:
                 data["error"] = f"AIAD HTTP {r.status_code}"
         except httpx.HTTPError as exc:
             data["error"] = f"AIAD unreachable: {type(exc).__name__}"
-    with _lock:
-        _status_cache = (data, time.monotonic())
     return data
+
+
+# T-1693 (24 Oct: /session/today 0.46-0.55 s): AIAD's status answer takes ~0.4 s and expired every 20 s, so the Session
+# checks and /ai/status waited for it on most page views. Within STATUS_STALE_SECONDS the last answer is served at once
+# while one background read replaces it (src/core/swr.py).
+_status = SWRCache("aiad-status", _read_status, fresh_seconds=_STATUS_TTL, stale_seconds=STATUS_STALE_SECONDS)
+
+
+def status() -> dict:
+    """AIAD capabilities, local models and GPU as AIAD reports them (cached), or {available: False}."""
+    return _status.get().value
 
 
 def _record(task: str, ok: bool, seconds: float, model: str | None, error: str | None) -> None:

@@ -1,0 +1,13 @@
+#!/bin/sh
+# T-1705: generated files are never edited by hand. When a commit stages a generator's source (e.g.
+# mia/config/ui/tokens.json) or one of its outputs (e.g. a hand-edited ui-tokens.css), scripts/regen.py --staged
+# regenerates the outputs, stages them and prints what it did. A failing generator stops the commit. Installed with the
+# other hooks (git config core.hooksPath .githooks); never bypass with --no-verify.
+root=$(git rev-parse --show-toplevel) || exit 1
+# Known problem 12: on Windows `python3` is the Store stub that runs nothing; `python` first, then python3 (WSL / Linux)
+py=""
+for c in python python3; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" >/dev/null 2>&1; then py="$c"; break; fi
+done
+if [ -z "$py" ]; then echo "pre-commit: no Python 3.9+ found to run scripts/regen.py (T-1705)"; exit 1; fi
+"$py" "$root/scripts/regen.py" --staged || { echo "pre-commit: BLOCKED - a generator failed (scripts/regen.py --staged)"; exit 1; }
