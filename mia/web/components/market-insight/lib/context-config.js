@@ -1,81 +1,48 @@
 import {eraFor, istNow} from '../../dashboard/schedule';
+import {sectionValue, topValue} from '@/lib/server/mia-config';
 
-// T-392: the configuration the Market insight layout needs, parsed from the SAME files the Python services read.
-// Pure functions (no file access): app/api/market-insight/context/route.js reads the files and calls these.
+// T-392: the configuration the Market insight layout needs, from the SAME files the Python services read. Pure
+// functions (no file access): lib/server/market-insight/context-service reads the files once through the one web config
+// reader (lib/server/mia-config, T-1208) and calls these; the YAML readers are that module's, not copies.
 //   stale limit     mia/config/market_context.yaml  stale_after_seconds   (the Orchestrator context card's limit: one
 //                   limit for the band, every panel and the desk card, review must-fix 10)
 //   wall / corridor mia/config/market_context.yaml  walls.near_wall_pct, buildup.atm_strikes_each_side
 //   option floors   mia/config/risk.yaml            option_quality.*      (UNVALIDATED gate floors, shown as context)
-//   holidays        mia/config/market_calendar.json holidays              (expiry holiday shift, trading days left)
-//   session times   shared shell context loader, date-selected era          (index frozen window, F&O close, expiry instant)
+//   holidays        mia/config/market_calendar.json holidays              (the shell loader's parsed calendar)
+//   session times   the shell loader's schedule, date-selected era          (index frozen window, F&O close, expiry instant)
 // A value that cannot be read is null and listed in `problems`; nothing falls back to a number written here.
 
-export const CONFIG_FILES = {
-  marketContext: 'market_context.yaml',
-  risk: 'risk.yaml',
-  calendar: 'market_calendar.json',
-};
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** CRLF checkouts (Windows) read the same as LF ones. */
-export const lf = text => String(text ?? '').replace(/\r\n?/g, '\n');
-
-const num = (text, re) => {
-  const m = re.exec(text || '');
-  if (!m) return null;
-  const v = Number(m[1]);
-  return Number.isFinite(v) ? v : null;
-};
-
-/** The indented block under a top-level `key:` line (up to the next top-level key). */
-export function yamlBlock(text, key) {
-  const lines = String(text || '').split(/\r?\n/);
-  const start = lines.findIndex(l => new RegExp(`^${key}:\\s*(#.*)?$`).test(l));
-  if (start < 0) return '';
-  const out = [];
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^\S/.test(lines[i]) && !/^#/.test(lines[i])) break;
-    out.push(lines[i]);
-  }
-  return out.join('\n');
-}
-
-export function parseMarketContext(raw) {
-  const text = lf(raw);
-  const live = /^live_sources:\s*\[([^\]]*)\]/m.exec(text || '');
+export function parseMarketContext(text) {
+  const live = topValue(text, 'live_sources');
   return {
-    stale_after_seconds: num(text, /^stale_after_seconds:\s*([\d.]+)/m),
-    live_sources: live ? live[1].split(',').map(x => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean) : null,
-    near_wall_pct: num(yamlBlock(text, 'walls'), /^\s+near_wall_pct:\s*([\d.]+)/m),
-    atm_strikes_each_side: num(yamlBlock(text, 'buildup'), /^\s+atm_strikes_each_side:\s*(\d+)/m),
+    stale_after_seconds: num(topValue(text, 'stale_after_seconds')),
+    live_sources: Array.isArray(live) ? live.map(String).filter(Boolean) : null,
+    near_wall_pct: num(sectionValue(text, 'walls', 'near_wall_pct')),
+    atm_strikes_each_side: num(sectionValue(text, 'buildup', 'atm_strikes_each_side')),
   };
 }
 
-export function parseOptionQuality(raw) {
-  const block = yamlBlock(lf(raw), 'option_quality');
-  // Only the two-space keys of option_quality itself (nifty_weekly below is a nested, disabled block).
+/** The direct keys of risk.yaml option_quality (its nested nifty_weekly block is a separate, disabled set). */
+export function parseOptionQuality(text) {
   return {
-    max_bid_ask_spread_percent: num(block, /^ {2}max_bid_ask_spread_percent:\s*([\d.]+)/m),
-    min_option_volume: num(block, /^ {2}min_option_volume:\s*([\d.]+)/m),
-    min_option_oi: num(block, /^ {2}min_option_oi:\s*([\d.]+)/m),
+    max_bid_ask_spread_percent: num(sectionValue(text, 'option_quality', 'max_bid_ask_spread_percent')),
+    min_option_volume: num(sectionValue(text, 'option_quality', 'min_option_volume')),
+    min_option_oi: num(sectionValue(text, 'option_quality', 'min_option_oi')),
   };
 }
 
-export function parseCalendar(text) {
-  try {
-    const d = JSON.parse(text);
-    const holidays = Array.isArray(d.holidays) ? d.holidays.filter(h => /^\d{4}-\d{2}-\d{2}$/.test(h)) : null;
-    return { holidays, holidays_year: d.year ?? null, holidays_verified_on: d.verified_on ?? null };
-  } catch {
-    return { holidays: null, holidays_year: null, holidays_verified_on: null };
-  }
-}
-
-/** The route's answer: every value with the file it came from; missing values null and named in `problems`. */
-export function buildContextConfig(files, schedule) {
+/**
+ * The route's answer: every value with the file it came from; missing values null and named in `problems`.
+ * `files` are readConfigFiles texts (marketContext, risk); `base` is dashboardConfig over the same read (schedule, calendar).
+ */
+export function buildContextConfig(files, base) {
   const mc = parseMarketContext(files.marketContext);
   const oq = parseOptionQuality(files.risk);
-  const cal = parseCalendar(files.calendar ?? '');
-  const era = eraFor(schedule, istNow(Date.now())?.date);
+  const calendar = base?.calendar;
+  const holidays = Array.isArray(calendar?.holidays) ? calendar.holidays.filter(h => /^\d{4}-\d{2}-\d{2}$/.test(h)) : null;
+  const era = eraFor(base?.schedule, istNow(Date.now())?.date);
   const sch = {
     era: era?.id ?? null,
     index_frozen: era?.segments?.INDEX?.frozen ?? null,
@@ -84,7 +51,7 @@ export function buildContextConfig(files, schedule) {
   };
   const problems = [];
   if (mc.stale_after_seconds === null) problems.push('stale_after_seconds not readable in market_context.yaml');
-  if (!cal.holidays) problems.push('holidays not readable in market_calendar.json');
+  if (!holidays) problems.push('holidays not readable in market_calendar.json');
   if (!sch.index_frozen) problems.push('index frozen window not readable in session_schedule.yaml');
   if (oq.max_bid_ask_spread_percent === null) problems.push('option_quality not readable in risk.yaml');
   return {
@@ -94,7 +61,7 @@ export function buildContextConfig(files, schedule) {
     near_wall_pct: mc.near_wall_pct,
     atm_strikes_each_side: mc.atm_strikes_each_side,
     option_quality: { ...oq, source: 'mia/config/risk.yaml option_quality (UNVALIDATED)' },
-    holidays: cal.holidays, holidays_year: cal.holidays_year, holidays_verified_on: cal.holidays_verified_on,
+    holidays, holidays_year: calendar?.year ?? null, holidays_verified_on: calendar?.verified_on ?? null,
     holiday_source: 'mia/config/market_calendar.json',
     schedule: { ...sch, source: 'mia/config/session_schedule.yaml' },
     problems,

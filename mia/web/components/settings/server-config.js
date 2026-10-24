@@ -4,8 +4,8 @@
 // - which machine this is (live / dev / not set), from the environment (same rule as Session and checks, T-396);
 // - the session schedule and the few labelled facts (plan exit, broker MIS time, ban-exempt indices);
 // Nothing secret is read: mia.conf is scanned for two named keys only.
-import {readFile} from 'node:fs/promises';
-import {loadSessionConfig} from '../session/server-config';
+import {MIA_CONF, loadSessionConfig} from '../session/server-config';
+import {readText} from '@/lib/server/mia-config';
 
 export const REDIRECT_KEY = 'MIA_KITE_REDIRECT_URL';
 
@@ -44,8 +44,7 @@ export function runtimeKiteRedirect({redirectUrl, miaConf = null} = {}) {
 }
 
 export async function loadSettingsConfig({redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
-  let miaConf = null;
-  try { miaConf = await readFile('/etc/mia/mia.conf', 'utf8'); } catch { miaConf = null; }
+  const miaConf = await readText(MIA_CONF);
   let session = null;
   try { session = await loadSessionConfig(); } catch { session = null; }
   return {

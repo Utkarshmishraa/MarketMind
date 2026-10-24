@@ -1,21 +1,16 @@
-// T-396 (server only; imported by app/system/page.jsx): what the Session and checks page needs from MIA's own files,
-// read at request time. It reuses the Dashboard loader (session schedule, holiday calendar, risk.yaml rules) and adds
-// the few facts the checks label: min_days_to_expiry, the ban-exempt indices, the plan-exit time, the broker's F&O MIS
-// square-off, the ban-list download slots (batches.yaml loop.ban_list_slots_ist, the jobs scheduler's one schedule,
-// T-1203) and which machine this is. Nothing is hard-coded: a file or key that cannot be
-// read comes back null and the page shows UNAVAILABLE.
-import {readFile} from 'node:fs/promises';
+// T-396 (server only; imported by app/system/page.jsx and the shell context route): what the Session and checks page
+// needs from MIA's own files, read at request time through the one web config reader (lib/server/mia-config, T-1208).
+// It derives the Dashboard values (session schedule, holiday calendar, risk.yaml rules) and adds the few facts the
+// checks label: min_days_to_expiry, the ban-exempt indices, the plan-exit time, the broker's F&O MIS square-off, the
+// ban-list download slots (batches.yaml loop.ban_list_slots_ist, the jobs scheduler's one schedule, T-1203) and which
+// machine this is. Nothing is hard-coded: a file or key that cannot be read comes back null and the page shows UNAVAILABLE.
 import os from 'node:os';
 import path from 'node:path';
-import {configDir, loadDashboardConfig, sectionValue} from '../dashboard/server-config';
+import {DASHBOARD_FILES, dashboardConfig} from '../dashboard/server-config';
 import {eraFor, hmText, istNow, resolveTime} from '../dashboard/schedule';
-import {nestedYamlValue} from '@/lib/nested-yaml-value';
+import {configDir, nestedValue, readConfigFiles, readText, sectionValue} from '@/lib/server/mia-config';
 
-async function text(file) {
-  try { return await readFile(file, 'utf8'); } catch { return null; }
-}
-
-export const nestedValue = nestedYamlValue;
+export const MIA_CONF = '/etc/mia/mia.conf';
 
 /**
  * live | dev | null, with where it came from. Same order as scripts/mm_policy.py machine_role: MARKETMIND_ROLE, then
@@ -34,28 +29,27 @@ export function machineRole({env = process.env, miaConf = null, liveMachines = n
 
 export async function loadSessionConfig(dir = configDir()) {
   const root = path.resolve(dir, '../..');
-  const [base, riskText, exitText, brokerText, batchesText, miaConf, liveMachines, eventsText] = await Promise.all([
-    loadDashboardConfig(dir), text(path.join(dir, 'risk.yaml')), text(path.join(dir, 'early_exit.yaml')),
-    text(path.join(dir, 'broker_rules.yaml')), text(path.join(dir, 'batches.yaml')),
-    text('/etc/mia/mia.conf'), text(path.join(root, 'deploy', 'live-machines.txt')),
-    text(path.join(dir, 'market_events.yaml')),
+  const [files, miaConf, liveMachines] = await Promise.all([
+    readConfigFiles(dir, {keys: [...DASHBOARD_FILES, 'earlyExit', 'broker', 'batches', 'marketEvents']}),
+    readText(MIA_CONF), readText(path.join(root, 'deploy', 'live-machines.txt')),
   ]);
+  const base = dashboardConfig(files);
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const exempt = sectionValue(riskText, 'idea_gate', 'ban_exempt_underlyings');
-  const banSlots = sectionValue(batchesText, 'loop', 'ban_list_slots_ist');
-  const lastExit = sectionValue(exitText, 'time_stop', 'last_exit_ist');
+  const exempt = sectionValue(files.risk, 'idea_gate', 'ban_exempt_underlyings');
+  const banSlots = sectionValue(files.batches, 'loop', 'ban_list_slots_ist');
+  const lastExit = sectionValue(files.earlyExit, 'time_stop', 'last_exit_ist');
   // T-873: the plan exit is a session-schedule anchor ('INDEX.close'), resolved in today's era for the page
   const era = base.schedule ? eraFor(base.schedule, istNow(Date.now())?.date) : null;
   const planMinutes = typeof lastExit === 'string' ? resolveTime(era, lastExit) : null;
   return {
     ...base,
     facts: {
-      minDaysToExpiry: num(sectionValue(riskText, 'option_quality', 'min_days_to_expiry')),
+      minDaysToExpiry: num(sectionValue(files.risk, 'option_quality', 'min_days_to_expiry')),
       banExempt: Array.isArray(exempt) ? exempt.map(String) : null,
       planExit: Number.isFinite(planMinutes) ? hmText(planMinutes) : null,
-      misFo: nestedValue(brokerText, 'zerodha', 'mis_square_off_ist', 'fo'),
+      misFo: nestedValue(files.broker, 'zerodha', 'mis_square_off_ist', 'fo'),
       banSlots: Array.isArray(banSlots) ? banSlots.map(String).sort() : null,
-      banEveningCutoff: nestedValue(eventsText, 'sources', 'nse_fo_ban', 'evening_cutoff_ist'),
+      banEveningCutoff: nestedValue(files.marketEvents, 'sources', 'nse_fo_ban', 'evening_cutoff_ist'),
     },
     machine: machineRole({miaConf, liveMachines, hostname: os.hostname()}),
   };
