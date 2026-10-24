@@ -19,7 +19,7 @@ from trade_tracker.lifecycle import TrackedSetup, PriceObservation
 _DEFAULT_DB = Path(__file__).resolve().parent / "data" / "tracker.sqlite3"
 # T-261: max heartbeat silence per supervised loop (seconds). The delivery and quote loops pass every 2 s; the personal
 # sync loop every PERSONAL_TRADES_POLL_SECONDS (3). Each limit is one slow pass (HTTP timeouts, busy DB) plus margin.
-# The loops run around the clock (they only skip work outside the session), so no warm-up exemption is needed.
+# The loops beat around the clock (they only skip work while the market is closed), so no warm-up exemption is needed.
 _LOOP_SILENCE = {"deliver_events": 180.0, "monitor_quotes": 180.0}
 _PERSONAL_SILENCE_MIN = 300.0
 
@@ -86,21 +86,25 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     async def monitor_quotes():
         from trade_tracker.monitor import poll_once, poll_equity_once, QuoteCache
+        from trade_tracker.personal_trades import quiet_since
         cache = QuoteCache()   # T-374 (M-005): one quote per key per TTL, shared by every tracked item
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         async with httpx.AsyncClient(timeout=4) as client:
             while True:
                 supervisor.beat("monitor_quotes")   # T-261 heartbeat
+                # time-awareness audit G5 #5: while the market is quiet no quote is read (the last observation stands)
+                now = datetime.now(timezone.utc)
+                quiet = quiet_since(now, _personal.cfg)
                 # T-1002: each half reports its pass, so days of failures raise one incident instead of only warnings.
                 try:
-                    await poll_once(_repo,client,base,cache=cache)
+                    await poll_once(_repo,client,base,now=now,cache=cache,quiet=quiet)
                     supervisor.report("monitor_quotes")
                 except Exception as error:
                     import logging
                     logging.getLogger(__name__).warning('tracker_monitor_failed',extra={'error_class':type(error).__name__})
                     supervisor.report("monitor_quotes", error)
                 try:
-                    await poll_equity_once(_repo,client,base,cache=cache)
+                    await poll_equity_once(_repo,client,base,now=now,cache=cache,quiet=quiet)
                     supervisor.report("monitor_quotes.equity")
                 except Exception as error:
                     import logging
@@ -218,15 +222,23 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         accepted = _repo.accept_equity_idea(idea)
         return {"status": "accepted" if accepted else "already_tracked", "idea_id": idea.idea_id}
 
+    def _with_price_state(rows: list[dict]) -> list[dict]:
+        """Each item with the Tracker's price-state word of its last observation ("market closed" off-market)."""
+        from trade_tracker.monitor import price_state
+        from trade_tracker.personal_trades import quiet_since
+        now = datetime.now(timezone.utc)
+        quiet = quiet_since(now, _personal.cfg)
+        return [{**row, "price_state": price_state(row, now, quiet)} for row in rows]
+
     @app.get("/api/equity-ideas/active")
     async def active_equity_ideas():
         terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
-        return {"items": [row for row in _repo.tracked_equity_setups() if row["state"] not in terminal]}
+        return {"items": _with_price_state([row for row in _repo.tracked_equity_setups() if row["state"] not in terminal])}
 
     @app.get("/api/trades/active")
     async def active_trades():
         terminal = {"TARGET_2_HIT", "STOP_HIT", "INVALIDATED", "EXPIRED"}
-        return {"items": [row for row in _repo.tracked_trades() if row["state"] not in terminal]}
+        return {"items": _with_price_state([row for row in _repo.tracked_trades() if row["state"] not in terminal])}
 
     @app.post("/api/trades/{trade_id}/observations")
     async def observe(trade_id: str, body: PriceObservation):
@@ -240,8 +252,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     @app.get("/api/tracker/risk-day")
     async def risk_day(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict[str, Any]:
         """Account-wide daily risk state (trades, consecutive losses, loss, last stop) for Orchestrator's risk engine."""
-        from datetime import timedelta
-        day = date or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+        from market_contracts.session_date import ist_today
+        day = date or ist_today().isoformat()   # the one IST date (was its own +05:30 offset here)
         return _repo.risk_day(day)
 
     @app.get("/api/tracker/outbox")
