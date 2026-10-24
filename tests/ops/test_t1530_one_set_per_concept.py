@@ -187,12 +187,14 @@ def test_no_new_ist_constant_in_decisions():
     assert not gone, f"these import the one IST now; delete them from IST_CONSTANT_KNOWN: {gone}"
 
 
-# ── deleted test-only shims (retire means delete): a fake carries the real interface instead ─────────────────────────
+# ── deleted test-only shims and dead helpers (retire means delete): a fake carries the real interface instead ────────
 SHIMS = {
     "mia/orchestrator/system_status.py": ('hasattr(supervisor, "degraded")',
                                           "Supervisor.degraded always exists; give a test fake the method"),
     "mia/signal_engine/bars_read.py": ('getattr(engine.collector, "symbol_live"',
                                        "Collector.symbol_live always exists; give a test fake the method"),
+    "mia/orchestrator/ideas/service.py": ("def equity_triggered(",
+                                          "dead outside tests: the slow pass reads equity_shortfall directly"),
 }
 
 

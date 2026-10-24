@@ -1998,18 +1998,12 @@ def bias_level_distance(side: str | None, prev, price: float | None) -> float | 
     return max(0.0, gap / prev.atr)
 
 
-def equity_triggered(levels: dict[str, list[tuple]], prices: dict[str, float],
-                     near_atr: float, opened: dict[str, set[tuple[str, str]]] | None = None) -> set[str]:
-    """Symbols whose price is at / beyond a setup trigger (BUY: at or above, SELL: at or below) or within ``near_atr``
-    ATR short of it. Rows are (side, trigger, ATR[, family]); T-568: a row whose (side, family) is in ``opened``
-    (already opened today) can make no new entry and is ignored. Pure (alert-flow audit 9 Oct 2026, work order)."""
-    return {s for s, short in equity_shortfall(levels, prices, opened).items() if short <= near_atr}
-
-
 def equity_shortfall(levels: dict[str, list[tuple]], prices: dict[str, float],
                      opened: dict[str, set[tuple[str, str]]] | None = None) -> dict[str, float]:
-    """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger}; <= 0 = at / beyond
-    it. Symbols without a price or without an open row (ATR > 0) are left out. Pure."""
+    """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger (BUY: below it, SELL:
+    above it)}; <= 0 = at / beyond it. Rows are (side, trigger, ATR[, family]); a row whose (side, family) is in
+    ``opened`` (already opened today) can make no new entry and is ignored. Symbols without a price or without an open
+    row (ATR > 0) are left out. Pure; the slow pass marks a symbol triggered at <= tuning.hot_atr."""
     out: dict[str, float] = {}
     for symbol, rows in levels.items():
         price = prices.get(symbol)
