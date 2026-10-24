@@ -12,7 +12,7 @@ import {flushSync} from 'react-dom';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
 import {clipCard, isListCard} from '@/lib/ui-core/card-scroll.js';
-import {gridCols} from '@/lib/ui-core/breakpoint.js';
+import {fitCols, gridCols} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
@@ -53,6 +53,29 @@ const widthStore = {
 export function useGridCols(hasList: boolean): number | null {
   const width = useSyncExternalStore(widthStore.subscribe, widthStore.get, widthStore.server);
   return width === null ? null : gridCols(width, hasList, LAYOUT);
+}
+
+/**
+ * T-1643: the columns this grid draws: the breakpoint's (useGridCols), fitted to the grid's own width so no card is
+ * narrower than the grid's --card-min-w (ui.css; fitCols). At 851 px the 1366 counts gave the Dashboard 169 px cards
+ * (titles cut beside "more") and Trades 70 px cards (one word per line). Read before the first paint and on resize.
+ */
+function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null): number | null {
+  const [fit, setFit] = useState<{w: number; min: number; gap: number} | null>(null);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return undefined;
+    const read = () => {
+      const cs = getComputedStyle(grid);
+      const next = {w: grid.clientWidth, min: parseFloat(cs.getPropertyValue('--card-min-w')) || 0, gap: parseFloat(cs.columnGap) || LAYOUT.gap};
+      setFit((prev) => (prev && prev.w === next.w && prev.min === next.min && prev.gap === next.gap ? prev : next));
+    };
+    read();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
+    ro?.observe(grid);
+    return () => ro?.disconnect();
+  }, [gridRef]);
+  return cols && fit ? fitCols(cols, fit.w, fit.min, fit.gap) : cols;
 }
 
 // T-1607: a card's drawer shows the card as it is NOW. The drawer keeps the body it was opened with, so a body built from
@@ -146,7 +169,7 @@ export function growOneRow<T extends Placed>(placed: T[], id: string, rows: numb
  * and a bit) is not given a row it cannot always have: it gets tighter padding (`tight`, TIGHT_PX) so no scrollbar shows for it.
  */
 const TIGHT_PX = 14;
-function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null) {
+function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, stacked: boolean) {
   const [needs, setNeeds] = useState<Record<string, number>>({});
   const [tight, setTight] = useState<Record<string, true>>({});
   const [clipped, setClipped] = useState<string>('');
@@ -159,7 +182,7 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     // T-1513: the no-inner-scroll rule on every card (phone included); the cards that cut content show "Show details"
     const cut = els.filter((el) => clipCard(el, isListCard(el.dataset.card, LAYOUT), window)).map((el) => el.dataset.card as string).sort().join(' ');
     if (cut !== clippedRef.current) { clippedRef.current = cut; if (flush) flushSync(() => setClipped(cut)); else setClipped(cut); }
-    if (cols === 1) return;
+    if (stacked) return;
     const ref = els.find((e) => Number(e.dataset.rows) >= 1);
     if (!ref) return;
     const gap = parseFloat(getComputedStyle(grid).rowGap) || LAYOUT.gap;
@@ -198,12 +221,15 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     const mo = new MutationObserver(later);
     mo.observe(grid, {childList: true, subtree: true, characterData: true});
     return () => { ro?.disconnect(); mo.disconnect(); };
-  }, [cols]);
+  }, [cols, stacked]);
   return {needs, tight, clipped: new Set(clipped ? clipped.split(' ') : [])};
 }
 
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
-  const cols = useGridCols(hasList);
+  const screenCols = useGridCols(hasList);
+  // the phone (the breakpoint's one column) stacks cards at their natural height; a desktop grid fitted down to one
+  // column (T-1643) keeps the 4-row grid and its More card
+  const stacked = screenCols === 1;
   const now = useAgeNow();
   const drawer = useDrawer();
   const [grown, setGrown] = useState<string | null>(null);
@@ -211,14 +237,15 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   if (!store.current) store.current = createCardStore(cards);
   useEffect(() => { store.current?.set(cards); }, [cards]);
   const gridRef = useRef<HTMLDivElement>(null);
-  const {needs, tight, clipped} = useCardNeeds(gridRef, cols);
+  const cols = useFittedCols(gridRef, screenCols);
+  const {needs, tight, clipped} = useCardNeeds(gridRef, cols, stacked);
   // a card that is empty for the whole session is left out by the page; here every given card is placed
   // spec 3.6: on a phone (one column) every card is stacked at its natural height; the 4-row capacity and the More card
   // are the desktop grid's (they hid every Trades card after the third behind More on a phone)
-  const base = useMemo(() => (cols === 1 ? cards.map((c, i) => ({card: {...c, w: 1, h: 1}, r0: i, c0: 0, w: 1, h: 1})) as unknown as Placed[]
-    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1, need: needs[c.id]})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols, needs]);
+  const base = useMemo(() => (stacked ? cards.map((c, i) => ({card: {...c, w: 1, h: 1}, r0: i, c0: 0, w: 1, h: 1})) as unknown as Placed[]
+    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1, need: needs[c.id]})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols, needs, stacked]);
   // the plain layout (no measured needs): decides which cards show their extra detail
-  const plain = useMemo(() => new Map<string, number>((cols && cols > 1 ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []).map((q) => [q.card.id, q.h])), [cards, cols]);
+  const plain = useMemo(() => new Map<string, number>((cols && !stacked ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []).map((q) => [q.card.id, q.h])), [cards, cols, stacked]);
   const placed = useMemo(() => (grown ? growOneRow(base, grown, LAYOUT.rows) || base : base), [base, grown]);
   const onMore = (id: string) => {
     if (grown === id) { setGrown(null); return; }

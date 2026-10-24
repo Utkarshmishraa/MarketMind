@@ -14,7 +14,9 @@ container gets the Docker socket. Each run:
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
 4. T-1497: records a recreated container (new id: a deploy) as "recreated" with its image, a Docker that does not
    answer as one "docker" row, and an ongoing condition as one incidents.jsonl row whose count rises each run.
-5. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
+5. T-1661: the dev perf capture (deploy/docker/perf_capture.py, only while ops.conf PERF_CAPTURE_ENABLED=1): starts the
+   read-only live perf probe every 30 minutes and keeps one board ticket per slow page, read or API.
+6. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
    decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
    restarts.json plus one incidents.jsonl audit row.
 
@@ -1028,6 +1030,20 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     return {"surveyed": survey_body is not None, "error": error}
 
 
+PERF_MODULE = ROOT / "deploy" / "docker" / "perf_capture.py"
+_PERF: list = []
+
+
+def _perf():
+    """T-1661: the dev perf capture, loaded once by file (one delete retires it: docs/OPERATIONS.md)."""
+    if not _PERF:
+        spec = importlib.util.spec_from_file_location("mm_perf_capture", PERF_MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _PERF.append(module)
+    return _PERF[0]
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1109,7 +1125,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
                                     allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
-    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+    try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
+        perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
+                                      dry_run=dry_run or data_root != DATA_ROOT, paused=bool(paused or stalled),
+                                      port=PUBLISHED["web"])
+    except Exception as exc:   # noqa: BLE001
+        perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note}
@@ -1170,8 +1192,11 @@ def main(argv: list[str] | None = None) -> int:
                                                  if st.get('samples', 0) >= 2 and 'budget_gb' in st else f"({st.get('reason', '')})"))
         w = report.get("ai_warm") or {}
         print(f"  ai warm: {w.get('action')} - {w.get('reason')}{' -> ' + w.get('result', w.get('skipped', '')) if w.get('action') == 'warm' else ''}")
+        pf = report.get("perf") or {}
+        if pf.get("enabled") or pf.get("error"):   # T-1661
+            print(f"  perf probe: {pf.get('probe', pf.get('error', ''))}{'; ' + '; '.join(pf['tickets']) if pf.get('tickets') else ''}")
         for a in report["actions"]:
-            print(f"  {a['service']}: {a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
+            print(f"  {a['service']}:{a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)
 
 

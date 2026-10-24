@@ -2,8 +2,7 @@
 
 import {useState} from 'react';
 import {getTickerScanStatus, triggerTickerScan} from '@/lib/api-client';
-import {timestampAge} from '@/lib/ist-format';
-import {ageText} from '../dashboard/model';
+import {ageText, timestampAge} from '@/lib/ist-format';
 import {ORCHESTRATOR_URL, useOrchestratorIdeas, useScanStatus} from '../dashboard/useDashboardData';
 import {useOrchestratorHealth} from '@/hooks/useSystem';
 import {serviceHealthLines} from './model';

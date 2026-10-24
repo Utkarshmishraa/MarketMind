@@ -8,6 +8,9 @@ let hookState = { items: [], readOnly: false, soundBlocked: false, announce: '',
 vi.mock('next/navigation', () => ({ usePathname: () => currentPath, useRouter: () => ({ push: () => {} }) }));
 vi.mock('../components/CardGuide', async (actual) => ({ ...(await actual()), default: () => null }));   // PageHelp stays real
 vi.mock('../components/alerts-global/useGlobalAlerts', () => ({ useGlobalAlerts: () => hookState }));
+// T-1655: in the app the box's code arrives after the first paint (tests/t1655-alerts-after-paint.test.jsx covers the
+// frame drawn until then); here the shell renders the live box at once, so its content can be read from the markup.
+vi.mock('../components/alerts-global/GlobalAlerts', async () => ({ default: (await import('../components/alerts-global/LiveAlerts.jsx')).default }));
 
 import Shell from '../components/shell/Shell.jsx';
 import { alertBox, checkedView } from '../components/alerts-global/alert-box.js';

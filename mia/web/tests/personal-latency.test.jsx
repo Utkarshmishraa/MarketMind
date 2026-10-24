@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, PERSONAL_TRADES_SESSION_POLL_MS, personalPollMs } from '../lib/personal-trades';
+import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, PERSONAL_TRADES_SESSION_POLL_MS, personalPollMs } from '../lib/personal-poll';
 import { personalTradesQuery } from '../hooks/usePersonalTrades';
 import { datasetQuery } from '../hooks/query-core';
 import { stripFigures } from '../components/personal/model.js';

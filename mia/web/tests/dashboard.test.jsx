@@ -8,8 +8,9 @@ import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
 import {
-  freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView, ageText,
+  freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView,
 } from '../components/dashboard/model.js';
+import { ageText } from '../lib/ist-format.js';
 import { sectionValue } from '../lib/server/mia-config.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';

@@ -4,6 +4,8 @@ import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
 import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
 import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
+import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
+import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
 import * as F from './market-insight-fixtures.js';
 import { drawerBody, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { ChartDrawer, GlossaryCard } from '../components/market-insight/parts.jsx';
@@ -26,6 +28,9 @@ export const FIXTURE_RENDERERS = {
     active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />,
   indexChart: () => <IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />,
   confluence: () => <ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />,
+  // T-1655: the same components and props as the page's (InsightScreen DEFAULT_RENDERERS), imported at once for a static render
+  matrix: ({ symbol, atm: a, session, now, onOpenChart }) => <AtmSignalsTable {...(a || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />,
+  chain: ({ symbol, symbols, setSymbol, chain, atm: a, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={a} session={session} now={now} compact />,
 };
 
 export const SCREEN_DATA = {

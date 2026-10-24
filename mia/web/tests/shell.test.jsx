@@ -74,7 +74,8 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
     const html = renderShell({pathname: '/backtesting', local: true});
     expect(html).toContain('data-testid="shell-header"');
     expect(html).toContain('data-testid="market-panel"');
-    expect(html).toContain('data-testid="alert-box"');
+    // T-1655: the server render draws the Alert box's frame; its rules and content arrive right after the first paint
+    expect(html).toContain('data-testid="alert-box-pending"');
     expect(html).not.toContain('<footer');
     expect(html).not.toContain('data-testid="shell-strip"');
     expect(html).not.toContain('aria-label="Other pages"');
@@ -349,6 +350,19 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data.full).toMatch(/Kite stream down/);
     expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'REPLAY', tone: 'act'});
     expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
+  });
+
+  it('T-1643 the data word fits its slot: coarse ages, "Data old" beside a long Kite word', () => {
+    const phase = {id: 'SESSION'};
+    const ok = {kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]};
+    expect(statusView({...ok, at: now - 720_000}, now, phase)).toMatchObject({kite: {text: 'Kite OK', long: false}, data: {text: 'Data 12 min', tone: 'info'}});
+    // never "Data 2 h 15 min" (wider than any slot): the coarse age, the exact one is in the "?" details
+    expect(statusView({...ok, at: now - 8_100_000}, now, phase).data.text).toBe('Data 2 h');
+    const out = {kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config};
+    expect(statusView({...out, at: now - 30_000}, now, phase)).toMatchObject({kite: {text: 'Kite logged out', long: true}, data: {text: 'Data 30 s'}});
+    const old = statusView({...out, at: now - 720_000}, now, phase).data;
+    expect(old).toMatchObject({text: 'Data old', tone: 'act'});
+    expect(old.full).toContain('last status read 12 min ago');
   });
 
   it('open risk from /risk-day: count and rupees at the stops, never a P&L figure; honest when unknown', () => {
