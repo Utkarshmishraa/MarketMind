@@ -1,11 +1,11 @@
 """T-1521: one change-freeze window (deploy/ops.conf FREEZE_START / FREEZE_END), read through one parser and checked on
-every way into the full gate and the Linux deploy runner (fixed clock, MM_NOW).
+every way into the full gate (fixed clock, MM_NOW).
 
 Before: the window was written in ~8 places (the guard's own constant, release-gate.sh's 0815/1545 test with its own
 holiday heredoc, mm.ps1 / Run-Docker / Migrate / Volume-Copy literals, a weekday-only Backup check); only run-gate.sh ran
 the guard, so the pre-push hook, the collaboration release and a direct `release-gate.sh` ran the full gate in the
-session, and run-docker.sh had no guard at all. Every script here runs in a throwaway repo copy; refused cases stop
-before any work, and no allowed case starts a gate or Docker.
+session, and run-docker.sh had no guard at all (T-1527: its deploy commands are deleted since). Every script here runs
+in a throwaway repo copy; refused cases stop before any work, and no allowed case starts a gate or Docker.
 """
 from __future__ import annotations
 
@@ -43,9 +43,10 @@ def _env(**extra):
 def _repo(tmp_path: Path, conf: str | None = None) -> Path:
     root = tmp_path / "repo"
     for rel in ("scripts/release-gate.sh", "scripts/market_hours_guard.py", "scripts/mm_policy.py",
-                "deploy/docker/run-docker.sh", "deploy/docker/environments.json", "mia/config/market_calendar.json"):
+                "mia/config/market_calendar.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
+    (root / "deploy").mkdir()
     (root / "deploy" / "ops.conf").write_text(conf if conf is not None else (ROOT / "deploy" / "ops.conf").read_text(
         encoding="utf-8"), encoding="utf-8")
     return root
@@ -123,24 +124,3 @@ def test_freeze_window_pre_push_goes_through_wsl_run():
     hook = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
     calls = [line.strip() for line in hook.splitlines() if re.search(r'bash "\$w?root/scripts/', line)]
     assert len(calls) == 2 and all('scripts/wsl-run.sh" "$' in c for c in calls), calls
-
-
-# ---- the Linux deploy runner ---------------------------------------------------------------------------------------
-@needs_bash
-@pytest.mark.parametrize("action", ["up", "build", "rollback", "down"])
-def test_freeze_window_run_docker_refuses_in_the_freeze(tmp_path, action):
-    root = _repo(tmp_path)
-    env = _env(MM_NOW=EARLY, MARKETMIND_HOME=str(tmp_path / "home"), MARKETMIND_DATA_ROOT=str(tmp_path / "data"))
-    out = subprocess.run([BASH, str(root / "deploy" / "docker" / "run-docker.sh"), action], env=env,
-                         capture_output=True, text=True, timeout=60)
-    assert out.returncode != 0 and f"REFUSED: no run-docker {action} 08:15-15:45 IST" in out.stderr, out.stderr
-    assert not (tmp_path / "home").exists()   # nothing prepared, built or recorded
-
-
-@needs_bash
-def test_freeze_window_run_docker_after_the_close_reaches_its_own_checks(tmp_path):
-    root = _repo(tmp_path)
-    env = _env(MM_NOW=EVENING, MARKETMIND_HOME=str(tmp_path / "home"), MARKETMIND_DATA_ROOT=str(tmp_path / "data"))
-    out = subprocess.run([BASH, str(root / "deploy" / "docker" / "run-docker.sh"), "up"], env=env,
-                         capture_output=True, text=True, timeout=60)
-    assert "REFUSED" not in out.stderr and "missing" in out.stderr   # the data-directory check, before any docker call

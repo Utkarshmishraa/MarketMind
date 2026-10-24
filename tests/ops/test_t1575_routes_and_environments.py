@@ -85,7 +85,7 @@ def test_no_script_writes_an_app_address_or_stack_name_by_hand():
 def test_every_reader_uses_the_one_list():
     readers = {
         "deploy/docker/Run-Docker.ps1": "Get-MmEnvironment $Stack", "scripts/mm.ps1": "Get-MmEnvironment prod",
-        "deploy/docker/run-docker.sh": "environments.json", "deploy/docker/watchdog.py": "environments.json",
+        "deploy/docker/watchdog.py": "environments.json",
         "scripts/go_no_go.py": "environments.json", "scripts/post-deploy-smoke.sh": "environments.json",
         "scripts/post-deploy-smoke.cjs": "environments.json", "mia/web/playwright.verification.config.ts": "environments.json",
         "deploy/docker/Daily-Cleanup.ps1": "Get-MmEnvironment prod", "deploy/docker/Volume-Copy.ps1": "Get-MmEnvironment prod",

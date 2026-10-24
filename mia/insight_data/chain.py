@@ -116,6 +116,14 @@ def serve_window(built: datetime | None, in_session: float, since: datetime | No
     return math.inf if built is not None and since is not None and built >= since else in_session
 
 
+def completed_days(before: date, days: int) -> tuple[datetime, datetime]:
+    """The day-candle window of the ``days`` calendar days before ``before`` (completed days only): midnight to the last
+    day's 23:59:59, the edges history_days splits into day pieces (``edges_are_clear``). T-1711 / T-1713: a window
+    with other edges is an exact-window read, held in memory only, so every restart asked Kite again."""
+    return (datetime.combine(before - timedelta(days=days), dtime(0, 0)),
+            datetime.combine(before - timedelta(days=1), dtime(23, 59, 59)))
+
+
 def kite_time(value) -> datetime | None:
     """Kite sends exchange timestamps as naive IST strings."""
     if not value:
@@ -547,8 +555,7 @@ class InsightData:
                 "basis": "last completed session's close from Kite daily candles (market closed, no live Kite read)"}
 
     async def _load_last_sessions(self, day: str, today: date, symbols: list[str]) -> None:
-        start = datetime.combine(today - timedelta(days=LAST_SESSION_LOOKBACK_DAYS), dtime(0, 0))
-        end = datetime.combine(today - timedelta(days=1), dtime(23, 59, 59))   # completed days only: a stable cache key
+        start, end = completed_days(today, LAST_SESSION_LOOKBACK_DAYS)   # completed days only: a stable cache key
         for symbol in symbols:
             token = self.symbols[symbol].get("zerodha_token")
             try:
@@ -655,6 +662,25 @@ class InsightData:
         return {**labelled, "cache_age_seconds": age, "refresh_error": failed[1] if failed else None,
                 "served_stale": age is not None and age >= self.ttl}
 
+    async def warm_chains(self) -> dict[str, str | None]:
+        """T-1711 / T-1712 (live Sat 24 Oct, after the 15:19 IST deploy): off-market the recorder builds nothing, so the
+        first option-chain / OI-analytics read of each symbol after a deploy or restart waited for the whole Kite build
+        (NIFTY 1.0 s, BANKNIFTY 2.2 s, FINNIFTY 1.3 s, MIDCPNIFTY 2.5 s; one queued behind the other at the quote
+        budget). Start-up builds the served symbols' chains once, concurrently, so their quote reads share the T-1716
+        batches (fewer Kite calls than the readers' one-by-one first reads), through the same cache the readers use.
+        Only in a quiet spell (market_schedule.quiet_since): such a build is then served whatever its age (T-1690); in
+        session the minute recorder builds them and a pre-open build would expire before any reader. Returns
+        {symbol: None when warmed, else the error}; never raises a build's error."""
+        if market_schedule.quiet_since(datetime.now(IST)) is None:
+            return {}
+        symbols = sorted(self.symbols)
+        results = await asyncio.gather(*(self.option_chain(s) for s in symbols), return_exceptions=True)
+        for result in results:
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+        return {s: (f"{type(r).__name__}: {r}"[:200] if isinstance(r, BaseException) else None)
+                for s, r in zip(symbols, results)}
+
     async def _build_chain(self, symbol: str, expiry: str | None) -> dict:
         cfg = self.config(symbol)
         expiries, rows = await self.contracts(symbol)
@@ -715,9 +741,11 @@ class InsightData:
         self._prev_oi_tasks[session_day] = asyncio.create_task(self._load_prev_oi(session_day, missing, day))
 
     async def _load_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
-        """Previous session's closing OI per contract from Kite daily candles (one call per contract, cached)."""
-        start = datetime.combine(day - timedelta(days=10), dtime(9, 0))
-        end = datetime.combine(day - timedelta(days=1), dtime(23, 59))
+        """Previous session's closing OI per contract from Kite daily candles (one call per contract, cached).
+        T-1711 / T-1713 (live Sat 24 Oct: 164 Kite historical calls in the 20 min after a restart, all from these reads,
+        queued at the shared history budget ahead of the chart's reads): the window is whole completed days, so each
+        contract's days are held as day pieces on disk and a restart reads them back instead of asking Kite again."""
+        start, end = completed_days(day, LAST_SESSION_LOOKBACK_DAYS)   # the same lookback: the last session
         for token in tokens:
             try:
                 candles = await self.kite.historical(token, "day", start, end, oi=True)

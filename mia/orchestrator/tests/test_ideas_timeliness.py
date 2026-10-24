@@ -153,7 +153,7 @@ def test_one_failing_symbol_never_stops_the_pass_but_a_rejected_token_does(tmp_p
 
     async def rejected(**kwargs):
         raise PermissionError("Kite access token rejected (HTTP 403)")
-    monkeypatch.setattr("orchestrator.ideas.service.fetch_zerodha_candles", rejected)
+    monkeypatch.setattr("orchestrator.candles.fetch_zerodha_candles", rejected)
     with pytest.raises(PermissionError):
         asyncio.run(other.fast_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
 

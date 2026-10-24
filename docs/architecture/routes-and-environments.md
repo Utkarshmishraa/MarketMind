@@ -39,7 +39,7 @@ CORS and no service address ever appears in a page. The web server also checks t
 | **local** (try a change), project `marketmind-dev` | http://localhost:3000 | `scripts\mm.ps1 dev up` / `dev down` | replay copy of production's recordings, or `-Mirror` = production's market data read-only; own volumes `marketmind-dev-*`, binds in `local-data/docker-dev` | refused (role dev) | NEEDED |
 | prod overlay `compose.ai-always.yaml` | - | added by Run-Docker on an ai-mode always host | - | - | NEEDED (part of prod) |
 | local overlay `compose.dev-mirror.yaml` | - | `mm dev up -Mirror` | - | - | NEEDED (part of local) |
-| Linux runner `deploy/docker/run-docker.sh` | prod's address | Linux host (cloud move paused until 15 Nov) | - | - | NEEDED (prod on another host; reads the same list) |
+| Linux runner `deploy/docker/run-docker.sh` up/rollback/down | - | - | - | - | LEGACY, **removed** (T-1527; only its `context` command is left, for the release gate) |
 | Test builds (`scripts/client-e2e.sh`, `scripts/precheck.sh`, the gate, `scripts/collaboration-targeted-playwright.sh`) | a free port, dead backend ports | the scripts start and stop them | mocked | no | NEEDED (not an environment: nobody opens it) |
 | `next dev` on :3000 (`npm run dev`, its single-server guard, Playwright's fallback web server) | - | - | - | - | LEGACY, **removed** |
 | VS Code task "Preview UI changes" on :3017 (live data through unpublished ports: never worked on Docker) | - | - | - | - | LEGACY, **removed** |

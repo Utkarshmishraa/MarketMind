@@ -48,7 +48,8 @@ from orchestrator.ideas.simulate import fo_close_at, simulate_equity
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
-from replay_lab.backtest.data import Cache, liquidity_universe, nse_symbol, total_market_symbols
+from replay_lab.backtest.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
+                                     nse_symbol, resample, total_market_symbols)
 from replay_lab.outcomes import label_option_trade, load_costs
 from replay_lab.splits import load_validation
 
@@ -61,27 +62,7 @@ DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 
 
 # ── bars ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
-def by_session(bars: Iterable[Bar]) -> dict[date, list[Bar]]:
-    grouped: dict[date, list[Bar]] = {}
-    for bar in bars:
-        grouped.setdefault(bar.session, []).append(bar)
-    return grouped
-
-
-def resample(bars: list[Bar], minutes: int) -> list[Bar]:
-    """Aggregate finer bars into ``minutes`` buckets aligned to the session clock (open + k*minutes; T-492: the open
-    comes from config/session_schedule.yaml, 09:15 in every era so far)."""
-    out: dict[datetime, list[Bar]] = {}
-    opens: dict[date, datetime] = {}
-    for bar in bars:
-        local = bar.ts.astimezone(IST)
-        day = local.date()
-        open_at = opens.get(day) or opens.setdefault(day, market_schedule.fetch_start(day).astimezone(IST))
-        k = int((local - open_at).total_seconds() // (minutes * 60))
-        out.setdefault(open_at + timedelta(minutes=k * minutes), []).append(bar)
-    return [Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, sum(b.volume for b in g))
-            for start, g in sorted(out.items())]
+# by_session / resample / INTERVAL_MINUTES live in replay_lab.backtest.data (T-1741: one copy, used by intraday_bars).
 
 
 def as_last_minute(bars: list[Bar], minutes: int) -> list[Bar]:
@@ -227,6 +208,18 @@ def _horizon_fields(window: list[date], horizon: int) -> dict:
     split keep at least this many sessions between development and holdout (``replay_lab.splits.widen_embargo``)."""
     return {"horizon_end": window[-1].isoformat() if window else None,
             "horizon_complete": len(window) >= max(1, horizon), "horizon_sessions": max(1, int(horizon))}
+
+
+def bar_fill(filled: dict[date, str], window: list[date]) -> dict:
+    """T-1741: the label of a trade whose labelling window uses a session filled from Kite data on disk (the night
+    fetch had failed; ``data.intraday_bars``): ``bar_fill`` = {sessions, sources}. Nothing for a trade on cached sessions
+    only, so those trades stay byte-identical."""
+    used = sorted(s for s in window if s in filled)
+    if not used:
+        return {}
+    return {"bar_fill": {"sessions": [s.isoformat() for s in used], "sources": sorted({filled[s] for s in used}),
+                         "basis": "Kite bars already on disk for a session the backtest cache lacked; replaced by the "
+                                  "next Kite fetch"}}
 
 
 def _trade(layer: str, interval: str, symbol: str, family: str, side: str, session: date, entry_at: datetime,
@@ -457,11 +450,9 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     cache, model = ctx.cache, ctx.model
     symbol = nse_symbol(underlying, ctx.config)
     minutes = 5 if interval == "5minute" else 1
-    raw = cache.bars(interval, symbol)
-    if minutes == 5:  # sessions only in the 1-minute archive join the long series as resampled 5-minute bars
-        have = {b.session for b in raw}
-        extra_bars = [b for b in resample(cache.bars("minute", symbol), 5) if b.session not in have]
-        raw = sorted(raw + extra_bars, key=lambda b: b.ts)
+    # sessions only in the 1-minute archive join the long series as resampled 5-minute bars (T-1741: after the newest
+    # cached session only with a full bar count, returned as filled)
+    raw, filled = intraday_bars(cache, interval, symbol)
     daily = cache.daily(symbol)
     if not raw or len(daily) < 30:
         return []
@@ -521,7 +512,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                  "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
                               + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
                  "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
-                 **_horizon_fields(window, ctx.horizon)}
+                 **_horizon_fields(window, ctx.horizon), **bar_fill(filled, window)}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
@@ -830,8 +821,6 @@ def _has_file(cache: Cache, tradingsymbol: str) -> bool:
 
 # ── EQUITY layer (T-225) ──────────────────────────────────────────────────────────────────────────────────────
 
-INTERVAL_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
-                    "60minute": 60}
 
 
 def equity_costs(entry: float, exit: float, quantity: int, side: str, block: dict) -> dict:
@@ -965,11 +954,9 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     source = str(eq.get("source_interval", "5minute"))
     source_minutes = INTERVAL_MINUTES[source]
     minutes = int(eq.get("bar_minutes", 15))
-    raw = cache.bars(source, symbol)
-    if source_minutes > 1:  # sessions only in the 1-minute archive join, resampled to the source interval
-        have = {b.session for b in raw}
-        raw = sorted(raw + [b for b in resample(cache.bars("minute", symbol), source_minutes)
-                            if b.session not in have], key=lambda b: b.ts)
+    # sessions only in the 1-minute archive join, resampled to the source interval; T-1741: after the newest cached
+    # session only with a full bar count, else the evening Kite bars of the layer's own interval (labelled)
+    raw, filled = intraday_bars(cache, source, symbol, coarse=f"{minutes}minute" if minutes > source_minutes else None)
     daily = cache.daily(symbol)
     if not raw or len(daily) < int(eq.get("min_daily_sessions", 60)):
         return []
@@ -1044,7 +1031,8 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                        "first_touch_at": label.get("first_touch_at"), "cost_basis": label["cost_basis"],
                        "horizon": idea.horizon, "regime": regime(session),
                        "data_basis": f"stock {source} bars resampled to {minutes}-minute, cash P&L",
-                       "universe_basis": universe_basis.get(session), **_horizon_fields(window, span)})
+                       "universe_basis": universe_basis.get(session), **_horizon_fields(window, span),
+                       **bar_fill(filled, window)})
     return trades
 
 
@@ -1282,6 +1270,11 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
                 regime_rows.extend(regimes.daily_rows(sorted({date.fromisoformat(t["session"]) for t in trades})))
     finally:
         market_schedule.unpin()
+    # T-1741: sessions filled from Kite data on disk: trades on them carry bar_fill; the series read in this process
+    # (the regime's INDIA VIX) are listed from cache.filled
+    counts["filled"] = {"trades": sum(1 for t in trades if t.get("bar_fill")),
+                        "series": {f"{kind} {symbol}": {d.isoformat(): src for d, src in sorted(days.items())}
+                                   for (kind, symbol), days in sorted(cache.filled.items())}}
     if not_evaluated is not None:
         not_evaluated.extend(gaps.values())
     if summary is not None:
