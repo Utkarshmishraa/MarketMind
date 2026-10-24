@@ -24,6 +24,7 @@ RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 CHECK = ROOT / "scripts" / "docker_context_check.py"
 BASH = shutil.which("bash")
 linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
 
 _spec = importlib.util.spec_from_file_location("docker_context_check", CHECK)
 dcc = importlib.util.module_from_spec(_spec)
@@ -70,7 +71,7 @@ def _git(repo, *args):
 
 
 @pytest.fixture()
-def fixture(tmp_path, git_sandbox):
+def fixture(tmp_path):
     repo = tmp_path / "repo"
     for rel, text in {"mia/needed.js": "module.exports = 1;\n", "mia/app.py": "print('x')\n",
                       "mia/requirements/runtime.lock.txt": "pyyaml==6.0\n", "mia/web/package.json": "{}\n",

@@ -54,7 +54,6 @@ def test_the_gate_sizes_from_the_one_memory_helper_and_its_values_are_registered
         assert f"key: {key}" in registry, key
     for key in ("GATE_MEMORY_HIGH", "GATE_MEMORY_MAX"):
         assert re.search(rf"^{key}=\d+G$", conf, re.M), key
-        assert re.search(rf"^{key}=\d+$", conf, re.M), key
         assert f"key: {key}" in registry, key
 
 
