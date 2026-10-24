@@ -41,6 +41,7 @@ CREATE TABLE alert_review_runs (session TEXT, built_at TEXT);
 TRACKER_SCHEMA = """
 CREATE TABLE personal_positions (id TEXT PRIMARY KEY, status TEXT, opened_at TEXT, first_seen TEXT, closed_at TEXT);
 CREATE TABLE personal_events (event_id TEXT, position_id TEXT, at TEXT);
+CREATE TABLE personal_trade_advice (position_id TEXT, version INTEGER, advice_json TEXT);
 CREATE TABLE broker_orders (order_id TEXT PRIMARY KEY, session TEXT, tradingsymbol TEXT);
 CREATE TABLE broker_order_events (order_id TEXT, seq INTEGER, at TEXT);
 """
@@ -100,6 +101,7 @@ def fixture_day(tmp_path):
             "personal_positions": [("p1", "CLOSED", f"{D}T04:00:00+00:00", f"{D}T04:00:01+00:00", f"{D}T05:00:00+00:00"),
                                    ("p2", "CLOSED", "2026-10-20T04:00:00+00:00", None, "2026-10-21T05:00:00+00:00"),
                                    ("p3", "OPEN", "2026-10-20T04:00:00+00:00", None, None)],
+            "personal_trade_advice": [("p1", 1, "{}"), ("p1", 2, "{}"), ("p2", 1, "{}"), ("p3", 1, "{}")],
             "personal_events": [("pe1", "p1", f"{D}T04:00:00+00:00"), ("pe2", "p2", "2026-10-21T05:00:00+00:00")],
             "broker_orders": [("o1", D, CE), ("o2", "2026-10-21", CE)],
             "broker_order_events": [("o1", 1, f"{D}T09:31:00+05:30"), ("o2", 1, "2026-10-21T09:31:00+05:30")],
@@ -145,6 +147,7 @@ def test_day_snapshot_copies_only_the_sessions_live_rows(fixture_day):
     assert _rows(snap, "paper_ledger", "provenance") == ["LIVE"]
     assert _rows(snap, "alert_review_tags", "tag") == ["LATE_ENTRY"]
     assert _rows(snap, "tracker_personal_positions", "id") == ["p1", "p3"]     # alive during the session
+    assert _rows(snap, "tracker_personal_trade_advice", "position_id") == ["p1", "p1", "p3"]   # T-1828: their advice
     assert _rows(snap, "tracker_broker_orders", "order_id") == ["o1"]
     assert _rows(snap, "tracker_broker_order_events", "order_id") == ["o1"]
     assert _rows(snap, "config_snapshots", "config_id") == ["cfg21"]           # the config in force, said as a gap

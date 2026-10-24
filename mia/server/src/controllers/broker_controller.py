@@ -250,45 +250,50 @@ def kite_diagnostics() -> dict:
             "message": "Kite API key/access token not configured.",
         }
 
-    headers = {
-        "Authorization": f"token {api_key}:{access_token}",
-        "X-Kite-Version": "3",
-    }
-
+    from market_contracts import gateway_reads
     from src.services.market_state_service import ist_today
-    _today = ist_today()   # the IST day (containers run on UTC)
-    _hist_from = (_today - _td(days=30)).isoformat()
-    _hist_to = (_today - _td(days=1)).isoformat()
-    probes = [
-        ("profile", "https://api.kite.trade/user/profile"),
-        ("margins", "https://api.kite.trade/user/margins"),
-        ("quoteLtp", "https://api.kite.trade/quote/ltp?i=NSE:SBIN"),
-        ("quote", "https://api.kite.trade/quote?i=NSE:SBIN"),
-        (
-            "historical",
-            f"https://api.kite.trade/instruments/historical/779521/day"
-            f"?from={_hist_from}%2000:00:00&to={_hist_to}%2023:59:59",
-        ),
-    ]
+    if gateway_reads.on():   # T-1554: market-data runs the probe through its queues (default off until proven live)
+        from src.services import insight_data_client as gw
+        try:
+            checks = gw.kite_diagnostics()
+        except gw.GatewayReadError as exc:
+            checks = [{"name": "gateway", "ok": False, "httpStatus": None, "errorType": exc.status, "message": str(exc)}]
+    else:   # the direct probe, deleted once the gateway probe is proven live (T-1554)
+        headers = {"Authorization": f"token {api_key}:{access_token}", "X-Kite-Version": "3"}
+        _today = ist_today()   # the IST day (containers run on UTC)
+        _hist_from = (_today - _td(days=30)).isoformat()
+        _hist_to = (_today - _td(days=1)).isoformat()
+        probes = [
+            ("profile", "https://api.kite.trade/user/profile"),
+            ("margins", "https://api.kite.trade/user/margins"),
+            ("quoteLtp", "https://api.kite.trade/quote/ltp?i=NSE:SBIN"),
+            ("quote", "https://api.kite.trade/quote?i=NSE:SBIN"),
+            (
+                "historical",
+                f"https://api.kite.trade/instruments/historical/779521/day"
+                f"?from={_hist_from}%2000:00:00&to={_hist_to}%2023:59:59",
+            ),
+        ]
+        checks = []
+        for name, url in probes:
+            row = {"name": name, "ok": False, "httpStatus": None, "errorType": "", "message": ""}
+            try:
+                resp = httpx.get(url, headers=headers, timeout=8)
+                row["httpStatus"] = int(resp.status_code)
+                payload = resp.json() if resp.text else {}
+                if resp.status_code == 200 and payload.get("status") == "success":
+                    row["ok"] = True
+                else:
+                    row["errorType"] = str(payload.get("error_type", ""))
+                    row["message"] = str(payload.get("message", ""))
+            except Exception as exc:
+                row["message"] = str(exc)
+            checks.append(row)
 
-    checks: list[dict] = []
     permission_issue = False
     scope_permission_issue = False
     token_issue = False
-
-    for name, url in probes:
-        row = {"name": name, "ok": False, "httpStatus": None, "errorType": "", "message": ""}
-        try:
-            resp = httpx.get(url, headers=headers, timeout=8)
-            row["httpStatus"] = int(resp.status_code)
-            payload = resp.json() if resp.text else {}
-            if resp.status_code == 200 and payload.get("status") == "success":
-                row["ok"] = True
-            else:
-                row["errorType"] = str(payload.get("error_type", ""))
-                row["message"] = str(payload.get("message", ""))
-        except Exception as exc:
-            row["message"] = str(exc)
+    for row in checks:
         if row.get("httpStatus") == 403:
             msg = str(row.get("message", ""))
             if "Insufficient permission" in msg:
@@ -297,7 +302,6 @@ def kite_diagnostics() -> dict:
             if "token" in msg.lower() or "expired" in msg.lower() or not msg:
                 token_issue = True
                 permission_issue = True
-        checks.append(row)
 
     return {
         "connected": True,

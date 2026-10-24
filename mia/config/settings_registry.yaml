@@ -2276,6 +2276,40 @@ settings:
   enforcement_evidence: Raises alerts only (trade_tracker/personal_trades.py _time_check); never blocks or places anything.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.kite_gateway_reads
+  group: data
+  source:
+    kind: env
+    name: MIA_KITE_GATEWAY_READS
+    service: orchestrator
+  default: 'false'
+  label: Account reads through the market-data gateway
+  meaning: 'T-1554 / T-1555: on = the Server reads holdings, trades, orders, profile and margins and runs the Kite permission probe through market-data (/api/account/*, /api/diagnostics/kite), and the System Kite-use card reads the limiter usage from market-data /health; the Orchestrator and the Server read the same variable. Off = each service reads Kite as before.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment of the server and decisions containers; switch on only after a shadow comparison shows the same holdings, fills, orders and margins for a session; a restart outside market hours.'
+  note: 'T-1554 / T-1555 (25 Oct 2026): default off (owner: data-path changes ship switched off until proven live). A routing choice, not a market value. When proven, the old direct reads and their kite_gateway exceptions are deleted (docs/architecture/market-data-owner.md section 5).'
+- id: data.advice_table_only
+  group: data
+  source:
+    kind: env
+    name: PERSONAL_ADVICE_TABLE_ONLY
+    service: tracker
+  default: 'false'
+  label: Trade levels stored apart from fills only
+  meaning: 'T-1828 (T-1185 slice 3): on = a position''s advisory levels (rule levels, levels at entry, trailed stop, trail state, your plan) are stored only in personal_trade_advice, not also inside the position record next to its fills. Every Tracker read already merges the table back, so screens and P&L read the same either way.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine; switch on only after a live check that positions, levels and P&L read the same; a restart outside market hours.'
+  note: 'T-1828 (25 Oct 2026): default off (owner: data-path changes ship switched off until proven live). A storage choice, not a market value. Before switching back off after it was on, the payload no longer holds the levels: older code reading the payload would not see them.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
@@ -3014,8 +3048,13 @@ settings:
       start_ist: CM_CAS.open-25m
       stop_ist: FO.close
       max_starts: 5
+    aiad_intake:
+      session_from_ist: CM_CAS.open-30m
+      session_to_ist: FO.close+5m
+      session_every_minutes: 2
+      other_every_minutes: 30
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days 16:00, 16:20, 16:45; hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days 16:00, 16:20, 16:45; hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS

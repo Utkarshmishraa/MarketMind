@@ -4,5 +4,10 @@
     "preopen": ["open", "carried", "closedToday"],
     "session": ["open", "carried", "closedToday"],
     "closed": ["closedToday", "open", "carried"]
+  },
+  "desk": {
+    "preopen": ["active", "entry", "decide", "care", "watch", "done"],
+    "session": ["active", "decide", "care", "entry", "watch", "done"],
+    "closed": ["active", "done", "decide", "care", "entry", "watch"]
   }
 }

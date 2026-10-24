@@ -61,6 +61,15 @@ class _CallerTag:
             CALLER.reset(token)
 
 
+def _limiter_usage() -> dict:
+    """The shared Kite limiter's usage (kite_limiter.usage); the reason instead of numbers when it cannot be read."""
+    import kite_limiter
+    try:
+        return kite_limiter.usage()
+    except Exception as exc:   # the card shows the reason, the health answer still comes
+        return {"status": "UNREADABLE", "reason": type(exc).__name__, "families": {}}
+
+
 def create_app(data: InsightData | None = None, store: SnapshotStore | None = None, record: bool | None = None,
                sources: KiteSource | None = None) -> FastAPI:
     from contextlib import asynccontextmanager
@@ -166,6 +175,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
+                # T-1554: the shared limiter's per-family use (every service's Kite call), for the System Kite-use card
+                "kite_limiter_usage": _limiter_usage(),
                 # T-1716: quote reads, the shared batches that met them, their Kite calls, names that joined a call
                 "kite_quote_batches": dict(getattr(data.kite, "quote_batches", {}) or {}),
                 # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
@@ -355,6 +366,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def kite_status():
         return await provider_status()
 
+    from insight_data import account_api
+    account_api.install(app, data)            # T-1554 / T-1555: account reads + Kite permission probe (gateway)
     from insight_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 

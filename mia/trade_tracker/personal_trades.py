@@ -133,6 +133,10 @@ class PersonalConfig:
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
+    # T-1828 (T-1185 slice 3): the advisory levels are stored only in personal_trade_advice, not in the payload too.
+    # Default off (owner: a data-path change ships switched off until proven live).
+    advice_table_only: bool = field(
+        default_factory=lambda: _env("PERSONAL_ADVICE_TABLE_ONLY", "false").lower() in {"1", "true", "yes"})
     # T-887 (owner 16 Oct 2026: no personal rules): the DAILY_BUDGET_LOW / DAILY_BUDGET_USED alerts and their switch
     # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
@@ -912,7 +916,9 @@ class PersonalTracker(LivePriceMixin):
         conn.execute("INSERT OR REPLACE INTO personal_positions (id, position_key, status, opened_at, first_seen,"
                      " closed_at, updated_at, payload) VALUES (?,?,?,?,?,?,?,?)",
                      (pos["id"], pos["position_key"], pos["status"], pos.get("opened_at"), pos["first_seen"],
-                      pos.get("closed_at"), _iso(now), json.dumps(pos, sort_keys=True, allow_nan=False)))
+                      pos.get("closed_at"), _iso(now),
+                      json.dumps(trade_advice.payload_of(pos, self.cfg.advice_table_only), sort_keys=True,
+                                 allow_nan=False)))
         trade_advice.record(conn, pos, _iso(now))   # T-1185: the advice, versioned apart from the fill facts
         carry_day = pos.get("carry_day") or {}
         session = carry_day.get("day")

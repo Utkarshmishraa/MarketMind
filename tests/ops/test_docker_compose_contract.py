@@ -493,6 +493,13 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
         mount = {m["target"]: m for m in svc["volumes"]}["/run/aiad"]
         assert mount["source"].endswith("/aiad-client") and mount["read_only"] is True
     assert "AIAD_CLIENT_TOKEN:" not in COMPOSE.read_text(encoding="utf-8")   # never a token value in the compose file
+    # T-1206: jobs reads the token for the knowledge-intake request only, by its own variable, so the idea validation
+    # in jobs stays off (T-1540: AIAD_CLIENT_TOKEN_FILE stays unset there)
+    jobs = services["jobs"]
+    assert jobs["environment"]["SCHEDULER_AIAD_TOKEN_FILE"] == "/run/aiad/client-token"
+    assert "AIAD_CLIENT_TOKEN_FILE" not in jobs["environment"]
+    mount = {m["target"]: m for m in jobs["volumes"]}["/run/aiad"]
+    assert mount["source"].endswith("/aiad-client") and mount["read_only"] is True
 
 
 def test_t795_the_token_action_writes_the_file_and_never_prints_the_token():

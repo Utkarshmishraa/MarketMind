@@ -73,11 +73,15 @@ def _partitions(root: Path, day: str):
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
-def _sql(db: Path, query: str, args: tuple):
+def _sql(db: Path, query: str, args: tuple, needs: str | None = None):
+    """The query's rows; None when the store is missing, or (``needs``) when it has no such table yet (a store from
+    before that table's migration)."""
     import pandas as pd
     if not db.is_file():
         return None
     with _ro(db) as conn:
+        if needs and not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (needs,)).fetchone():
+            return None
         return pd.read_sql_query(query, conn, params=args)
 
 
@@ -121,6 +125,11 @@ def collect(day: str) -> dict:
             out[f"instruments_{exchange}"] = path
     out["account_positions"] = _sql(TRACKER_DB, "SELECT * FROM personal_positions WHERE substr(COALESCE(opened_at, ''), 1, 10) = ? "
                                                 "OR substr(COALESCE(closed_at, ''), 1, 10) = ?", (day, day))
+    # T-1828: a position's advisory levels live in personal_trade_advice (every version), archived with its rows
+    out["account_position_advice"] = _sql(TRACKER_DB, "SELECT a.* FROM personal_trade_advice a JOIN personal_positions p "
+                                                      "ON p.id = a.position_id WHERE substr(COALESCE(p.opened_at, ''), 1, 10) = ? "
+                                                      "OR substr(COALESCE(p.closed_at, ''), 1, 10) = ?", (day, day),
+                                           needs="personal_trade_advice")
     out["account_orders"] = _sql(TRACKER_DB, "SELECT * FROM broker_orders WHERE session = ?", (day,))
     out["account_order_events"] = _sql(TRACKER_DB, "SELECT e.* FROM broker_order_events e JOIN broker_orders o "
                                                    "ON o.order_id = e.order_id WHERE o.session = ?", (day,))

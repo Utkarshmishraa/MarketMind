@@ -72,6 +72,10 @@ LEDGER_TABLES = [
 TRACKER_TABLES = [
     ("tracker_personal_positions", "trk", "personal_positions",
      "ist_date(COALESCE(opened_at, first_seen)) <= :d AND (closed_at IS NULL OR ist_date(closed_at) >= :d)"),
+    # T-1828: the advisory levels of those positions (every version), stored apart from the payload
+    ("tracker_personal_trade_advice", "trk", "personal_trade_advice",
+     "position_id IN (SELECT id FROM trk.personal_positions WHERE ist_date(COALESCE(opened_at, first_seen)) <= :d "
+     "AND (closed_at IS NULL OR ist_date(closed_at) >= :d))"),
     ("tracker_personal_events", "trk", "personal_events", "ist_date(at) = :d"),
     ("tracker_broker_orders", "trk", "broker_orders", "session = :d"),
     ("tracker_broker_order_events", "trk", "broker_order_events",
