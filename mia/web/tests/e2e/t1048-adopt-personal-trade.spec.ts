@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const DASH = path.resolve(process.cwd(), '../orchestrator/dashboard');
 const AT = '2026-10-05T04:35:00Z';
-const assets = ['desk-format.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
+const assets = ['desk-format.js', 'desk-rows.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
 
 test('personal position offers Track with this plan only for one exact hint and records after-entry adoption', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});

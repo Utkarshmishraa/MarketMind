@@ -13,7 +13,7 @@ test('Desk v2 stays hidden until its stylesheet has loaded', async ({page}) => {
   // its own hand-written script list; it now loads the Desk's scripts in index.html's own order, so a new dependency
   // of the page is a dependency here too
   const html = readFileSync(deskFile('index.html'), 'utf8');
-  const DESK = ['desk-format.js', 'desk-poll.js', 'desk-model.js', 'desk-view.js', 'desk-v2.js'];
+  const DESK = ['desk-format.js', 'desk-poll.js', 'desk-rows.js', 'desk-model.js', 'desk-view.js', 'desk-v2.js'];
   const order = [...html.matchAll(/<script src="\/?([\w.-]+\.js)"/g)].map(m => m[1]).filter(n => DESK.includes(n));
   expect(order).toEqual(DESK);
   const scripts = order.map(name => readFileSync(deskFile(name), 'utf8'));
