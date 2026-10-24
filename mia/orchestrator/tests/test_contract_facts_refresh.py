@@ -228,7 +228,7 @@ def _pipeline_inputs(tmp_path, store, monkeypatch):
     repo.initialize()
 
     async def run():
-        with patch("orchestrator.pipeline.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
+        with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
              patch("orchestrator.pipeline.fetch_zerodha_batch_quotes", AsyncMock(return_value=[])):
             async with httpx.AsyncClient() as client:
                 return await pipeline.run_analysis(http_client=client, settings=make_settings(tmp_path / 'pipe.db'),

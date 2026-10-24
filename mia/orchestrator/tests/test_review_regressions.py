@@ -69,7 +69,7 @@ async def test_analysis_runs_with_real_indicators_and_higher_timeframe(tmp_path)
                       now - timedelta(minutes=5 * (99-i)),
                       25000+i, 25002+i, 24998+i, 25001+i, 1000, True, "5m")
                for i in range(90)]
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
+    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
          patch("orchestrator.pipeline.fetch_zerodha_batch_quotes", AsyncMock(return_value=[])):
         async with httpx.AsyncClient() as client:
             result = await run_analysis(http_client=client,

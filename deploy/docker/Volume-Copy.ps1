@@ -138,7 +138,8 @@ try {
         # read-write mount as the nightly snapshot: the tool opens every database read-only (mode=ro) itself
         $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out") + $keyMount + @($image,
                    'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
-        $snap = & docker @args1 snapshot --source /src --dest "/out/$($v.Key)" @keyArgs
+        # T-1558: --volume names the one volume mounted at /src, so its refetchable caches are left out like in the nightly snapshot
+        $snap = & docker @args1 snapshot --source /src --volume $v.Key --dest "/out/$($v.Key)" @keyArgs
         if ($LASTEXITCODE -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $(@($snap) -join ' '); the unfinished copy is kept at $partial" }
         $check = & docker @args1 verify --backup "/out/$($v.Key)" @keyArgs
         if ($LASTEXITCODE -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(@($check) -join ' '); kept at $partial" }

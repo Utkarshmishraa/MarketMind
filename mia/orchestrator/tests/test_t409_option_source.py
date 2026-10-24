@@ -68,7 +68,7 @@ def _run(tmp_path, monkeypatch, settings):
     async def go():
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         manager = ProviderManager(settings, repo, client)
-        with patch("orchestrator.pipeline.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
+        with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
              patch("orchestrator.pipeline.fetch_zerodha_batch_quotes", AsyncMock(return_value=[])):
             try:
                 return await pipeline.run_analysis(http_client=client, settings=settings, repo=repo,

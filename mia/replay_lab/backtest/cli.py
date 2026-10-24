@@ -16,6 +16,11 @@ that label the evening's session, which run before it.
 
 `fetch --session YYYY-MM-DD` (the nightly batch passes its session) records that session as missed when the run stops
 for a dead Kite login or a down market-data (T-1739), in <data root>/backtest/fetch_progress.json "missed".
+`fetch --tail --session D --finish-by 17:00` (T-1740, the evening `backtest_tail` batch job) takes session D in the same
+evening, while the day's Kite login is known to be good: only once D's day bars are final
+(market_schedule.bars_final_at, ~16:05 IST; earlier = deferred), forward from each series' coverage only, stopping at the
+finish time; D is recorded as provisional, so the 01:30 night fetch re-reads it (late corrections) and backfills the rest.
+Every fetch records coverage only up to bar finality (data.coverage_end).
 
 Exit codes: 0 done (a fetch stopped by the blackout / runtime cap is resumable and still 0), 1 error (also: market-data
 not reachable or not serving history, the run stopped at once; its last stderr line names the error), 2 no data root,
@@ -230,6 +235,36 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
     return 0
 
 
+def _tail_start(args, now=None) -> dict | int:
+    """T-1740: the fetch arguments of an evening tail run ({} for a normal fetch), or the exit code when it does not
+    run: day bars not final yet = DEFERRED (the next batch pass tries again); past the finish time = done (exit 0, the
+    night fetch brings the session). Exit 2 for a tail without --session / --finish-by (configuration error)."""
+    if not getattr(args, "tail", False):
+        return {}
+    from datetime import date, datetime, timezone
+
+    from batch_scheduler.result import report
+    from replay_lab.backtest.data import finish_time, tail_decision
+    if not args.session or not args.finish_by:
+        print("fetch --tail needs --session YYYY-MM-DD and --finish-by", file=sys.stderr)
+        return 2
+    session = date.fromisoformat(args.session)
+    try:
+        stop_at = finish_time(session, args.finish_by)
+    except ValueError as exc:
+        print(f"fetch --tail: {exc}", file=sys.stderr)
+        return 2
+    decision = tail_decision(session, now or datetime.now(timezone.utc), stop_at)
+    if decision["state"] == "NOT_FINAL":
+        report(0, 0, None, detail=decision["detail"], deferred=True)
+    elif decision["state"] == "TOO_LATE":
+        report(0, 0, 0, detail=decision["detail"])   # expected 0: nothing due, not a failure
+    if decision["state"] != "RUN":
+        print(decision["detail"], flush=True)
+        return 0
+    return {"tail": session, "stop_at": decision["stop_at"]}
+
+
 def single_run_lock(root):
     """One backtest replay at a time per data root (owner 20 Oct: every deploy started its own gate rebuild, three ran
     at once at 400% CPU; the version check missed them because each version has its own store file). An exclusive,
@@ -260,6 +295,10 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--budget-minutes", type=float, default=None,
                    help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")
     f.add_argument("--session", help="the batch session (YYYY-MM-DD) to record as missed when the run stops early")
+    f.add_argument("--tail", action="store_true",
+                   help="T-1740 evening tail: only the newest session (--session), once its day bars are final; "
+                        "the night fetch re-reads it")
+    f.add_argument("--finish-by", help="with --tail: stop at this IST time of the session (HH:MM or a schedule anchor)")
     r = sub.add_parser("run", help="replay the idea families and write trades + statistics")
     r.add_argument("--symbols", nargs="*")
     r.add_argument("--intervals", nargs="*", choices=["5minute", "minute"])
@@ -294,9 +333,13 @@ def main(argv: list[str] | None = None) -> int:
         from replay_lab.backtest.data import fetch
         if args.budget_minutes:
             config = {**config, "fetch": {**(config.get("fetch") or {}), "max_runtime_minutes": args.budget_minutes}}
+        tail = _tail_start(args)
+        if isinstance(tail, int):
+            return tail
         telemetry = configure("BACKTEST")
         try:
-            summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only, session=args.session))
+            summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only, session=args.session,
+                                        **tail))
         finally:
             telemetry.close()
         print(json.dumps(summary, indent=1))
@@ -342,7 +385,9 @@ def main(argv: list[str] | None = None) -> int:
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
                 # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
                 "not_evaluated": engine.not_evaluated_summary(not_evaluated),
-                "data_coverage": data_coverage}
+                "data_coverage": data_coverage,
+                # T-1741: sessions filled from Kite data on disk because the backtest cache lacked them (labelled)
+                "filled": summary.get("filled")}
         result = stats.build(trades, config, meta)
         stats.write(result, root / data.get("stats_file", "backtest/stats.json"))
         print(report(result))

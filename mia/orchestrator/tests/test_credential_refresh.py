@@ -80,7 +80,7 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
 async def test_pipeline_uses_current_saved_session(tmp_path):
     settings = make_settings(tmp_path / "test.db")
     save_session(settings.server_kite_env_file)
-    with patch("orchestrator.pipeline.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
+    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
         await run_analysis(http_client=None, settings=settings, repo=Repository(settings.database_path),
                            candle_manager=CandleManager(), forecast_engine=ForecastEngine(),
                            risk_engine=RiskEngine(), level_tracker=LevelTracker(), provider_agreement=False)
@@ -104,7 +104,7 @@ def test_chart_gateway_observes_reconnect_on_running_app(tmp_path, monkeypatch):
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
     settings = make_settings(tmp_path / "test.db")
     save_session(settings.server_kite_env_file)
-    with patch("orchestrator.api.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
+    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
         with TestClient(create_app(settings)) as client:
             assert client.get("/api/orchestrator/chart-data?symbol=NIFTY").status_code == 200
             save_session(settings.server_kite_env_file, "rotated-token")

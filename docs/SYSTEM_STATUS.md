@@ -166,8 +166,8 @@ token, user agent or body is in any row or answer. Switch off: `{"schema": ..., 
 
 ### Retire the dev perf capture
 
-One switch, shared with part B: `deploy/ops.conf` `PERF_CAPTURE_ENABLED` (missing or 0 = off). `Run-Docker.ps1` /
-`run-docker.sh` pass it to the web and decisions containers as the environment variable of that name (compose); off =
+One switch, shared with part B: `deploy/ops.conf` `PERF_CAPTURE_ENABLED` (missing or 0 = off). `Run-Docker.ps1`
+passes it to the web and decisions containers as the environment variable of that name (compose); off =
 the shell loads no beacon (`/api/shell/machine` `perfCapture` false), decisions keeps no `page_timing` row, the endpoint
 answers `enabled: false`, no card, no board cause. Storage: the raw `page_timing` rows live in the operations log
 (`orchestrator-observability.sqlite3`) under its existing retention (`logging.yaml retention.operations_events_days`,

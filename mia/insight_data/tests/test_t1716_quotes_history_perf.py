@@ -184,6 +184,28 @@ def test_a_reader_that_goes_away_does_not_cancel_the_batch_others_wait_for(mock_
     assert state["calls"] == [["NSE:A", "NSE:B"]]
 
 
+def test_t1734_a_running_batch_is_held_by_a_strong_reference_and_released_when_done(mock_kite):
+    """T-1734 (review nit): the batch runner was started with a bare ensure_future and no reference kept; the event loop
+    holds tasks weakly, so a collected runner would leave every reader of its batch waiting. It is now held (like
+    chain._refresh_tasks) until it ends."""
+    import gc
+    kite, state = mock_kite
+
+    async def run():
+        reader = asyncio.ensure_future(kite.quote(["NSE:A"]))
+        await _until(lambda: len(state["calls"]) == 1)
+        gc.collect()
+        held = [t for t in kite._quote_runners if not t.done()]
+        state["gates"][0].set()
+        answer = await reader
+        await _until(lambda: not kite._quote_runners)
+        return held, answer
+
+    held, answer = asyncio.run(bounded(run()))
+    assert len(held) == 1, "the running batch runner is referenced while its Kite call is in flight"
+    assert answer == {"NSE:A": {"last_price": 100.0}}
+
+
 def test_a_failed_batch_raises_to_each_reader_and_is_not_stored(mock_kite):
     kite, state = mock_kite
     state["fail"] = True
