@@ -900,10 +900,14 @@ def get_evidence_coverage(symbol: str, fundamentals: dict | None = None) -> list
             return {"layer": layer_name, "status": "pending_data", "displayStatus": "Pending data", "completion": 0}
         completion = int(evidence.get("completion") or 0)
         if completion >= 100:
-            return {"layer": layer_name, "status": "available", "displayStatus": "Complete", "completion": 100}
+            layer = {"layer": layer_name, "status": "available", "displayStatus": "Complete", "completion": 100}
         elif completion > 0:
-            return {"layer": layer_name, "status": "partial", "displayStatus": "Partial", "completion": completion}
-        return {"layer": layer_name, "status": "pending_data", "displayStatus": "Pending data", "completion": 0}
+            layer = {"layer": layer_name, "status": "partial", "displayStatus": "Partial", "completion": completion}
+        else:
+            layer = {"layer": layer_name, "status": "pending_data", "displayStatus": "Pending data", "completion": 0}
+        if evidence.get("freshness"):   # T-1259: the News layer says whether its AIAD-fed events are current
+            layer["freshness"] = evidence["freshness"]
+        return layer
 
     def _layer(name: str, score: int) -> dict[str, Any]:
         if score == 0:

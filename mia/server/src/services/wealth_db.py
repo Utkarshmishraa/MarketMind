@@ -87,7 +87,7 @@ def apply_preferred_sqlite_pragmas(conn: sqlite3.Connection) -> None:
         pass
 
 
-def connect_db(path: str | None = None, timeout: float = 30) -> sqlite3.Connection:
+def connect_db(path: str | None = None, timeout: float = 30, read_only: bool = False) -> sqlite3.Connection:
     """
     Single entry point for opening the shared news.db connection with the
     pragmas that make concurrent reads/writes safe (WAL + busy_timeout).
@@ -95,8 +95,17 @@ def connect_db(path: str | None = None, timeout: float = 30) -> sqlite3.Connecti
     codebase — a connection opened without these pragmas can hold (or get
     stuck behind) a rollback-journal write lock and block unrelated reads
     such as /settings for the full request timeout.
+
+    ``read_only`` (T-1257) opens the file with SQLite's ``mode=ro``: no statement can write, the file is never
+    created, and closing the connection never checkpoints the WAL into the store (a plain connection's last close
+    does), so the store's bytes stay exactly as they were.
     """
-    conn = sqlite3.connect(path or db_path(), timeout=timeout)
+    target = path or db_path()
+    if read_only:
+        conn = sqlite3.connect(Path(target).resolve().as_uri() + "?mode=ro", timeout=timeout, uri=True)
+        conn.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
+        return conn
+    conn = sqlite3.connect(target, timeout=timeout)
     apply_preferred_sqlite_pragmas(conn)
     return conn
 
