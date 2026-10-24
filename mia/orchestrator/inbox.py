@@ -228,6 +228,19 @@ class Inbox:
                     found[row["event_id"]] = self._row(row)
         return found
 
+    def statuses(self, event_ids: Iterable[str]) -> dict[str, str]:
+        """T-1680: {event_id: status} only. The ideas list needs each event's inbox status; get_many decoded every
+        row's payload and history JSON for it (37-90 ms on a 400-idea list)."""
+        ids = sorted(set(event_ids))
+        found: dict[str, str] = {}
+        with self.connect() as conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                for row in conn.execute("SELECT event_id, status FROM notification_inbox WHERE event_id IN"
+                                        f" ({','.join('?' * len(chunk))})", chunk):
+                    found[row["event_id"]] = row["status"]
+        return found
+
     @staticmethod
     def _visible(conn: sqlite3.Connection, include_quarantined: bool) -> str:
         """T-365: SQL condition hiding REPLAYED_INTO_LIVE rows (empty when shown or the column does not exist)."""
@@ -253,11 +266,15 @@ class Inbox:
 
     def select(self, *, statuses: Iterable[str], categories: Iterable[str] | None = None,
                segment: str | None = None, oldest_first: bool = True, limit: int = 500,
-               include_quarantined: bool = False) -> list[dict]:
+               include_quarantined: bool = False, not_before: str | None = None) -> list[dict]:
         """T-229 read for the approval queue and the alerts feed. Oldest first (event time, then arrival) keeps the
-        queue order fixed: new items append below and nothing reorders on refresh."""
+        queue order fixed: new items append below and nothing reorders on refresh. T-1703: ``not_before`` (an ISO
+        date or time) leaves out rows whose stored event time (else arrival) sorts before it; rows without either stay."""
         statuses = sorted(statuses)
         clauses, values = [f"status IN ({','.join('?' * len(statuses))})"], list(statuses)
+        if not_before:
+            clauses.append("(COALESCE(event_at, received_at) IS NULL OR COALESCE(event_at, received_at) >= ?)")
+            values.append(not_before)
         if categories is not None:
             cats = sorted(categories)
             clauses.append(f"category IN ({','.join('?' * len(cats))})")

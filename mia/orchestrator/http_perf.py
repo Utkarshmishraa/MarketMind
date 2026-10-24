@@ -117,6 +117,10 @@ DELTA_READS = {"/api/orchestrator/ideas": "idea_id", "/api/orchestrator/inbox": 
 DELTA_ROWS = "items"
 DELTA_KEEP = 8          # cursors kept per query (a tab that missed a few changes still gets a delta)
 _DELTA_QUERIES_MAX = 64
+# T-1680: the ETag / row index of the last body of each versioned query, kept with the body's digest; a handler that
+# answers the very same bytes again (a reused list body, an unchanged inbox) skips the 1 MB parse and canonical hash
+# (20-70 ms). At most this many queries (each holds one parsed body).
+_ANSWER_MEMO_MAX = 8
 
 
 def split_since(query_string: bytes) -> tuple[bytes, str | None]:
@@ -240,7 +244,24 @@ class JsonETag:
         self.deltas = DELTA_READS if deltas is None else deltas
         self.memo: OrderedDict = OrderedDict()   # (path, query) -> (etag, version, monotonic at)
         self.snapshots: OrderedDict = OrderedDict()   # T-1565: (path, query) -> OrderedDict(cursor -> row index)
-        self.stats = {"read_304_fast": 0, "read_304_hash": 0, "read_200": 0, "delta_200": 0, "delta_miss": 0}
+        self.answers: OrderedDict = OrderedDict()   # T-1680: (path, query) -> (body digest, (etag, parsed, index))
+        self.stats = {"read_304_fast": 0, "read_304_hash": 0, "read_200": 0, "delta_200": 0, "delta_miss": 0,
+                      "answer_reused": 0}
+
+    async def _answer(self, key, name: str, body: bytes, id_field: str | None):
+        """_read_answer of ``body``, reused when this query's last body had the same bytes (T-1680)."""
+        digest = hashlib.blake2b(body, digest_size=16).digest()
+        hit = self.answers.get(key)
+        if hit is not None and hit[0] == digest:
+            self.stats["answer_reused"] += 1
+            self.answers.move_to_end(key)
+            return hit[1]
+        answer = await asyncio.to_thread(_read_answer, name, body, id_field)
+        self.answers[key] = (digest, answer)
+        self.answers.move_to_end(key)
+        while len(self.answers) > _ANSWER_MEMO_MAX:
+            self.answers.popitem(last=False)
+        return answer
 
     def _remember(self, key, cursor: str, index: dict) -> None:
         kept = self.snapshots.setdefault(key, OrderedDict())
@@ -314,7 +335,7 @@ class JsonETag:
                 parsed = index = None
                 if name:
                     # 1 MB parse + hash off the event loop (T-1565: the same parse indexes the rows of a delta read)
-                    etag, parsed, index = await asyncio.to_thread(_read_answer, name, body, id_field)
+                    etag, parsed, index = await self._answer(memo_key, name, body, id_field)
                     if version is not None:
                         self.memo[memo_key] = (etag, version, time.monotonic())
                         self.memo.move_to_end(memo_key)
