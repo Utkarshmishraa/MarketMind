@@ -192,4 +192,16 @@ test('Options explains index-day gaps without internal codes', async ({page}) =>
   await expect(info).toContainText('Previous session high and low are not available');
   await expect(info).toContainText('An index has no traded volume, so VWAP does not apply');
   await expect(info).not.toContainText(/UNAVAILABLE|D-002|event_calendar\.yaml/);
+test('Options labels a liquidity check with missing volume in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map(row => row.strikePrice === F.CHAIN.atm_strike
+    ? {...row, CE: {...row.CE, totalTradedVolume: null}} : row)};
+  await page.route('**/api/market-insight/market/option-chain/*', route => route.fulfill(json(chain)));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const volume = page.locator('.ui-drawer[data-open="true"] [data-question="q3"] [data-check="Volume today"]');
+  await expect(volume).toContainText('Not available');
+  await expect(volume).toContainText('volume missing from this snapshot');
+  await expect(volume).not.toContainText('UNAVAILABLE');
 });

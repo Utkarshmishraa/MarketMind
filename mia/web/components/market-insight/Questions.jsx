@@ -463,9 +463,9 @@ function CheckRow({ name, check, unit, kind, value, age, ageTitle, meterLabel })
   return (
     <li className={s.check} data-check={name} data-status={check.status}>
       <span className={s.checkName}>{name}</span>
-      <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status}</Pill>
+      <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status === 'UNAVAILABLE' ? 'Not available' : check.status}</Pill>
       <LimitMeter value={check.value} limit={check.limit} kind={kind} label={meterLabel} />
-      <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `UNAVAILABLE: ${check.reason}` : value}</span>
+      <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `Not available: ${check.reason}` : value}</span>
       <span className={s.checkAge} title={ageTitle}>{isNum(check.limit) ? `limit ${kind === 'max' ? '≤' : '≥'} ${check.limit.toLocaleString('en-IN')}${unit === '%' ? '%' : ` ${unit}`}` : 'limit n/a'} · {age}</span>
     </li>
   );
