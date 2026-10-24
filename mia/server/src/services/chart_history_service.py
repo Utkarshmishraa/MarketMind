@@ -486,9 +486,9 @@ def remember_cache(symbol: str, interval: str, rows: list[dict], base: Path | No
     """T-1714 (dev perf capture 24 Oct: candles/history 1.25 s): in session every chart read refetches the tail and the
     forming bar has always moved, so the whole file (NIFTY minute/5minute: 11 MB, ~80 000 rows) was serialised and
     rewritten on every read (~120 ms CPU on a tmpfs copy, more on the live disk). When only the newest bar moved, the
-    rows are kept as the parsed cache of the file as it is on disk instead; the file is written when a bar completes
-    (a new newest bar) and the next read refetches the tail from the newest bar as before, so nothing is lost on a
-    restart. Any other writer changes the file's stamp and the next read parses the file again."""
+    rows are kept as the parsed cache of the file as it is on disk instead; the file is written when a new bar appears
+    (or an older bar moved), and the next read refetches the tail from the newest bar as before, so nothing is lost on
+    a restart. Any other writer changes the file's stamp and the next read parses the file again."""
     p = cache_path(symbol, interval, base)
     with _lock_for(p):
         stamp = _stamp(p)
@@ -593,22 +593,25 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                             merged = {}
                             windows = [(from_dt, to_dt)]
                     reset = not merged            # a re-adjusted (reset) cache is always rewritten
-                    moved_at: set[int] = set()
+                    added, moved_at = False, set()
                     for start, end in windows:
                         for c in await fetch_kite_pages(client, tok, interval, start, end):
                             if interval == "day":   # T-1714: the stored day-row shape, or every unchanged row "moved"
                                 c["date"] = c["date"][:10]
-                            if merged.get(c["time"]) != c:
+                            old = merged.get(c["time"])
+                            if old != c:
+                                added = added or old is None
+                                if old is not None:
+                                    moved_at.add(c["time"])
                                 merged[c["time"]] = c
-                                moved_at.add(c["time"])
                             fetched += 1
                 finally:
                     close = getattr(client, "aclose", None)
                     if close:
                         await close()
-                if reset or moved_at:   # T-1660: an unchanged tail (a closed market's last candle again) rewrites nothing
+                if reset or added or moved_at:   # T-1660: an unchanged tail (a closed market's last candle) rewrites nothing
                     cached = [merged[t] for t in sorted(merged)]
-                    if reset or moved_at - {cached[-1]["time"]}:
+                    if reset or added or moved_at - {cached[-1]["time"]}:
                         await asyncio.to_thread(save_cache, symbol, interval, cached, cache_base)
                     else:   # T-1714: only the forming bar moved: keep it in memory, the file is written once per new bar
                         await asyncio.to_thread(remember_cache, symbol, interval, cached, cache_base)

@@ -6,7 +6,7 @@ read refetches the tail, and (1) the forming bar has always moved, so the whole 
 every tail read even when nothing moved, because fetched day rows carry an ISO timestamp as ``date`` while the stored
 rows carry YYYY-MM-DD, so every row compared unequal; the rewrite also dropped the parsed copy (a re-parse per read).
 Now a day row is compared in its stored shape, and a move of only the forming bar is kept in memory: the file is
-written when a bar completes. These tests fail on the old code. Every candle is SIMULATED; no Kite, no network."""
+written when a new bar appears (or an older bar moved). These tests fail on the old code. Every candle is SIMULATED; no Kite, no network."""
 from __future__ import annotations
 
 import asyncio
