@@ -384,22 +384,24 @@ def chart_ttl_seconds(timeframe: str, now: datetime | None = None, grace: float 
     closing-auction era from 3 Aug 2026, 15:30 before; NSE/CMTR/74466). No schedule row -> 60 s."""
     now = (now or datetime.now(timezone.utc)).astimezone(IST)
     schedule = market_schedule.load()
+    today = now.date()
+    # F1: session times are day-aware (None on a weekend / holiday / unknown day): the next change on a day with no
+    # session is the next session's (a Saturday read keeps until Monday, capped at a day; unknown -> 60 s).
+    following = market_schedule.next_session(today, schedule=schedule)
     if timeframe == "day":
-        known = schedule.at(now.date(), schedule.official_close_known_at(now.date(), "CM_CAS"))
-        if known is None:
-            return 60.0
-        if known <= now:
-            tomorrow = now.date() + timedelta(days=1)
-            known = schedule.at(tomorrow, schedule.official_close_known_at(tomorrow, "CM_CAS"))
+        known = schedule.at(today, schedule.official_close_known_at(today, "CM_CAS"))
+        if known is None or known <= now:
+            known = schedule.at(following, schedule.official_close_known_at(following, "CM_CAS"))
             if known is None:
                 return 60.0
         return max(5.0, min((known - now).total_seconds(), 86400.0))
     minutes = _BAR_MINUTES.get(timeframe)
     if minutes is None:
         return 60.0
-    anchor = market_schedule.session_open_at(now.date())
+    anchor = market_schedule.session_open_at(today, schedule=schedule)
     if anchor is None:
-        return 60.0
+        opens = market_schedule.session_open_at(following, schedule=schedule)
+        return 60.0 if opens is None else max(5.0, min((opens - now).total_seconds() + grace, 86400.0))
     since_anchor = (now - anchor).total_seconds()
     step = minutes * 60
     into_bar = since_anchor % step          # python modulo: valid before 09:15 too

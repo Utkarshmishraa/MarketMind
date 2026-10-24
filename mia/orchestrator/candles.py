@@ -127,7 +127,7 @@ def parse_zerodha_candles(
             # T-360: a day candle is final once the official close is known (schedule: 15:30 before 3 Aug 2026,
             # 15:35 after the closing auction since); no schedule row -> end of day (never 'closed' early).
             day_ist = open_time_ist.astimezone(IST)
-            known = market_schedule.load().official_close_known_at(day_ist.date(), "CM_CAS") or time(23, 59)
+            known = market_schedule.load().official_close_known_at(day_ist.date(), "CM_CAS", any_day=True) or time(23, 59)
             close_time_utc = day_ist.replace(hour=known.hour, minute=known.minute, second=0).astimezone(UTC)
         candles.append(
             Candle(

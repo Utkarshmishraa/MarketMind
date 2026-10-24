@@ -103,7 +103,7 @@ def test_signal_engine_session_and_scanner_capacity():
     assert is_trading_day(UNVERIFIED_DAY, cal) is False
     # the scanner's fixed minute capacity must hold the longest continuous session of every era
     s = ms.load()
-    longest = max(s.session_minutes(e.valid_from, seg) for e in s.eras for seg in ("CM_CAS", "INDEX"))
+    longest = max(s.session_minutes(e.valid_from, seg, any_day=True) for e in s.eras for seg in ("CM_CAS", "INDEX"))
     assert scanner.SESSION_MINUTES >= longest == 375
 
 

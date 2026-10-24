@@ -304,7 +304,7 @@ def session_minutes(day: date) -> int | None:
     config/session_schedule.yaml: 360 minutes (09:15-15:15) since the closing auction (3 Aug 2026, NSE/CMTR/74466),
     375 before. None when the schedule has no era for the day (the caller then has no volume pace)."""
     import market_schedule
-    return market_schedule.load().session_minutes(day, "CM_CAS")
+    return market_schedule.load().session_minutes(day, "CM_CAS", any_day=True)   # F1: the bars' session
 
 
 def expected_volume_share(elapsed_minutes: float, exponent: float = VOLUME_PACE_EXPONENT_DEFAULT,

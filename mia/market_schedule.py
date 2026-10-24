@@ -23,6 +23,11 @@ Behaviour:
     OPEN with the special session's OWN windows (``era_for`` returns it), so every consumer of this module (session
     clock, anchors such as ``FO.close``, history fetch bounds, session counts) uses them. A row that fails any check
     leaves its day SPECIAL_PENDING (fail closed) with the problem in ``special_problems``.
+  * Day-aware session times (F1, 24 Oct 2026): ``era_for`` / ``window`` / ``open_time`` / ``close_time`` and every other
+    "times of this day" method answer None (``in_continuous`` False) on a day that is not a verified trading day
+    (WEEKEND, HOLIDAY, SPECIAL_PENDING, UNKNOWN), so a caller can never see a session on a Saturday. The times of the
+    ERA of a date are asked for explicitly: ``era_of(day)`` or ``any_day=True`` (replays of recorded bars, contract
+    instants, fetch bounds, config times through ``resolve_time``).
   * ``check_observed`` compares observed last-bar times with the schedule and returns contradictions
     (data-contradicts-schedule alert), which is how an unannounced or missed change is caught within a day.
 """
@@ -430,7 +435,12 @@ class Schedule:
         sp = self.special_session(day)
         return sp.span if sp else None
 
-    def era_for(self, day: date) -> Era | None:
+    def era_of(self, day: date) -> Era | None:
+        """The TIMES OF THE ERA (F1, 24 Oct 2026): the served special session of ``day`` or the effective-dated era whose
+        [valid_from, valid_to] covers the date, WHETHER OR NOT the day trades. Only for callers that need an era's
+        timings of a date on purpose: a replay / backtest of recorded bars (the bars prove the session; a year before
+        the first verified holiday list is UNKNOWN), a contract instant (an expiry), fetch bounds, a config time
+        (``resolve_time``), configuration display. Never use it to decide the market is in session (``era_for``)."""
         sp = self.special.get(day.isoformat())
         if sp is not None:
             return sp
@@ -439,39 +449,51 @@ class Schedule:
                 return era
         return None
 
-    def _seg(self, day: date, segment: str) -> dict | None:
+    def era_for(self, day: date, *, any_day: bool = False) -> Era | None:
+        """The SESSION of ``day`` (F1, 24 Oct 2026): the era whose timings apply because ``day`` is a verified trading
+        day (``day_state`` OPEN); None on a WEEKEND, HOLIDAY, SPECIAL_PENDING or UNKNOWN day (fail closed: no session
+        times on a day that does not trade or cannot be verified). Every day-time method below (window, open_time,
+        close_time, last_bar_open, session_minutes, trading_window, day_bar_end, official_close_known_at,
+        minutes_before_close, in_continuous) answers through it. ``any_day=True``: the times of the era (``era_of``)."""
+        if any_day:
+            return self.era_of(day)
+        return self.era_of(day) if self.day_state(day) == OPEN else None
+
+    def _seg(self, day: date, segment: str, any_day: bool = False) -> dict | None:
         if segment not in SEGMENTS:
             raise ValueError(f"unknown segment {segment!r}")
-        era = self.era_for(day)
+        era = self.era_for(day, any_day=any_day)
         return era.segments[segment] if era else None
 
-    def window(self, day: date, segment: str, phase: str = "continuous") -> tuple[time, time] | None:
-        """[start, end) of a phase for that day's era, or None (no era / phase not defined)."""
-        seg = self._seg(day, segment)
+    def window(self, day: date, segment: str, phase: str = "continuous", *,
+               any_day: bool = False) -> tuple[time, time] | None:
+        """[start, end) of a phase of ``day``'s session, or None (not a verified trading day, no era, phase not
+        defined). ``any_day``: the era's phase for the date whether or not it trades (``era_of``)."""
+        seg = self._seg(day, segment, any_day)
         return seg.get(phase) if seg else None
 
-    def open_time(self, day: date, segment: str) -> time | None:
-        w = self.window(day, segment)
+    def open_time(self, day: date, segment: str, *, any_day: bool = False) -> time | None:
+        w = self.window(day, segment, any_day=any_day)
         return w[0] if w else None
 
-    def close_time(self, day: date, segment: str) -> time | None:
-        """End (exclusive) of CONTINUOUS trading for the segment on that day."""
-        w = self.window(day, segment)
+    def close_time(self, day: date, segment: str, *, any_day: bool = False) -> time | None:
+        """End (exclusive) of CONTINUOUS trading for the segment on that day (None: no session that day)."""
+        w = self.window(day, segment, any_day=any_day)
         return w[1] if w else None
 
-    def last_bar_open(self, day: date, segment: str) -> time | None:
+    def last_bar_open(self, day: date, segment: str, *, any_day: bool = False) -> time | None:
         """Open time of the last continuous-session 1-minute bar."""
-        c = self.close_time(day, segment)
+        c = self.close_time(day, segment, any_day=any_day)
         return (datetime.combine(day, c) - timedelta(minutes=1)).time() if c else None
 
-    def session_minutes(self, day: date, segment: str) -> int | None:
-        w = self.window(day, segment)
+    def session_minutes(self, day: date, segment: str, *, any_day: bool = False) -> int | None:
+        w = self.window(day, segment, any_day=any_day)
         return _minutes(*w) if w else None
 
-    def trading_window(self, day: date) -> tuple[time, time] | None:
+    def trading_window(self, day: date, *, any_day: bool = False) -> tuple[time, time] | None:
         """[earliest continuous open, latest end of continuous trading or closing auction] over all segments: the
         span in which a user's fill can be valid (CAS era 09:15-15:40: F&O trades to 15:40; pre-CAS 09:15-15:30)."""
-        era = self.era_for(day)
+        era = self.era_for(day, any_day=any_day)
         if era is None:
             return None
         starts, ends = [], []
@@ -482,21 +504,23 @@ class Schedule:
                 ends.append(seg["auction"][1])
         return min(starts), max(ends)
 
-    def day_bar_end(self, day: date) -> time | None:
+    def day_bar_end(self, day: date, *, any_day: bool = False) -> time | None:
         """End of the last phase that trades on ``day`` over all segments (continuous, closing auction, CM post-close
-        session): until then the day's volume can still change (CAS era: CM post-close 15:50-16:00). None: no era."""
-        era = self.era_for(day)
+        session): until then the day's volume can still change (CAS era: CM post-close 15:50-16:00). None: no session."""
+        era = self.era_for(day, any_day=any_day)
         if era is None:
             return None
         return max(max(_trading_end(s), s["postclose"][1]) if "postclose" in s else _trading_end(s)
                    for s in era.segments.values())
 
-    def official_close_known_at(self, day: date, segment: str) -> time | None:
-        seg = self._seg(day, segment)
+    def official_close_known_at(self, day: date, segment: str, *, any_day: bool = False) -> time | None:
+        seg = self._seg(day, segment, any_day)
         return seg.get("official_close_known_at") if seg else None
 
     def index_option_expiry_instant(self, day: date) -> time | None:
-        era = self.era_for(day)
+        """A CONTRACT fact of the era (the pricing instant of an index option expiring on ``day``), so it reads the
+        times of the era (``era_of``): a listed expiry in a year whose holiday list is not out yet still prices."""
+        era = self.era_of(day)
         return era.index_option_expiry_instant if era else None
 
     def at(self, day: date, t: time | None) -> datetime | None:
@@ -510,15 +534,15 @@ class Schedule:
         t = ist.time().replace(tzinfo=None)
         return w[0] <= t < w[1]
 
-    def minutes_before_close(self, day: date, segment: str, minutes: int) -> time | None:
+    def minutes_before_close(self, day: date, segment: str, minutes: int, *, any_day: bool = False) -> time | None:
         """Anchor helper: e.g. 'last new entry = 30 minutes before the F&O stock continuous close'."""
-        c = self.close_time(day, segment)
+        c = self.close_time(day, segment, any_day=any_day)
         return (datetime.combine(day, c) - timedelta(minutes=int(minutes))).time() if c else None
 
     # ---- verification ----
     def status(self, day: date) -> DayStatus:
         reasons = list(self.errors)
-        era = self.era_for(day)
+        era = self.era_of(day)
         if era is not None and era.special:
             pass                                     # T-1613: cited and complete by construction (_parse_special)
         elif era is None:
@@ -603,7 +627,7 @@ class Schedule:
     def health(self, now: datetime | None = None) -> dict:
         now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
         st = self.status(now_ist.date())
-        era = self.era_for(now_ist.date())
+        era = self.era_of(now_ist.date())          # the era's facts, shown with the day's state (not a session claim)
         out = st.as_dict()
         out.update({"schedule_file": self.path, "new_alerts_allowed": st.state != UNVERIFIED,
                     "verified_on": era.verified_on if era else None,
@@ -637,7 +661,10 @@ class Schedule:
             base = {"severity": "HIGH", "code": "DATA_CONTRADICTS_SCHEDULE", "symbol": ob.get("symbol"),
                     "segment": seg, "date": day.isoformat()}
             if expected is None:
-                out.append({**base, "reason": "no schedule row for this date",
+                state = self.day_state(day)
+                reason = ("no schedule row for this date" if self.era_of(day) is None
+                          else f"bars on a day with no verified session ({state})")
+                out.append({**base, "reason": reason, "day_state": state,
                             "observed_last_bar": last.strftime("%H:%M"), "expected_last_bar": None})
                 continue
             diff = _minutes(expected, last)
@@ -665,8 +692,10 @@ def is_anchor(value: Any) -> bool:
 
 def resolve_time(value: Any, day: date, schedule: Schedule | None = None) -> time | None:
     """A config time: either a fixed 'HH:MM' (a policy literal) or a schedule anchor such as 'FO.close',
-    'CM_CAS.close-30m' or 'CM_CAS.official_close+5m', resolved for ``day``'s era. None when the anchor's era/segment
-    is missing (callers fail closed). Raises ScheduleError for anything else."""
+    'CM_CAS.close-30m' or 'CM_CAS.official_close+5m', resolved in the ERA of ``day`` (``Schedule.era_of``: a config
+    value's clock time whether or not ``day`` trades; F1: a caller that acts on it asks ``is_trading_day`` /
+    ``day_state`` / ``quiet_since`` first). None when no era covers the date (callers fail closed). Raises
+    ScheduleError for anything else."""
     text = str(value).strip()
     m = _ANCHOR.match(text)
     if not m:
@@ -674,31 +703,35 @@ def resolve_time(value: Any, day: date, schedule: Schedule | None = None) -> tim
     sched = schedule or load()
     seg, what, sign, mins = m.groups()
     base = {"open": sched.open_time, "close": sched.close_time,
-            "official_close": sched.official_close_known_at}[what](day, seg)
+            "official_close": sched.official_close_known_at}[what](day, seg, any_day=True)
     if base is None:
         return None
     delta = int(mins or 0) * (-1 if sign == "-" else 1)
     return (datetime.combine(day, base) + timedelta(minutes=delta)).time()
 
 
-def session_open_at(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> datetime | None:
+def session_open_at(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None, *,
+                    any_day: bool = False) -> datetime | None:
     """T-492: IST datetime of the continuous-session open of ``segment`` on ``day`` (09:15 in every era so far).
-    None when no era covers the day (callers that compute with it fail closed)."""
+    None when ``day`` has no session (F1: not a verified trading day, or no era; callers fail closed).
+    ``any_day``: the era's open for the date (a replay of recorded bars)."""
     sched = schedule or load()
-    return sched.at(day, sched.open_time(day, segment))
+    return sched.at(day, sched.open_time(day, segment, any_day=any_day))
 
 
 def fetch_start(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> datetime:
-    """T-492: lower bound for a history fetch of ``day``: the segment's open, or 00:00 IST when no era covers the day
-    (a wider fetch bound never invents an open; nothing trades before the real open)."""
-    return session_open_at(day, segment, schedule) or datetime.combine(day, time(0, 0), IST)
+    """T-492: lower bound for a history fetch of ``day``: the era's open of the segment, or 00:00 IST when no era
+    covers the date (a wider fetch bound never invents an open; nothing trades before the real open). A bound, not a
+    session claim, so it reads the times of the era (a day that did not trade simply returns no bars)."""
+    return session_open_at(day, segment, schedule, any_day=True) or datetime.combine(day, time(0, 0), IST)
 
 
 def fetch_end(day: date, schedule: Schedule | None = None) -> datetime:
-    """T-492: upper bound for a history fetch of ``day``: the end of the day's trading window over all segments
-    (CAS era 15:40 = F&O close; pre-CAS 15:30), or 23:59 IST when no era covers the day."""
+    """T-492: upper bound for a history fetch of ``day``: the end of the era's trading window over all segments
+    (CAS era 15:40 = F&O close; pre-CAS 15:30), or 23:59 IST when no era covers the date (times of the era, as
+    ``fetch_start``)."""
     sched = schedule or load()
-    window = sched.trading_window(day)
+    window = sched.trading_window(day, any_day=True)
     return datetime.combine(day, window[1] if window else time(23, 59), IST)
 
 
@@ -825,6 +858,17 @@ def bars_final_at(now: datetime, schedule: Schedule | None = None, *, day_bars: 
     if end is None:
         return None
     return sched.at(since.date(), end) + timedelta(seconds=BAR_SETTLE_SECONDS)
+
+
+def settled_since(now: datetime, schedule: Schedule | None = None, *, day_bars: bool = False) -> datetime | None:
+    """THE "bars are final now" answer (batch 3, 24 Oct 2026): ``bars_final_at`` only once it has PASSED (<= ``now``),
+    else None. ``bars_final_at`` alone is not that answer: right after the F&O close it already returns the instant the
+    bars WILL be final (close + settle; for day bars the CM post-close end + settle), which is still in the future.
+    Not None: a read made at or after the returned instant holds the values Kite serves until the next pre-open (one
+    read per quiet spell). None while prices can move, while the bars are settling, or when the calendar cannot say."""
+    final = bars_final_at(now, schedule, day_bars=day_bars)
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    return final if final is not None and final <= ist else None
 
 
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:

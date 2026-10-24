@@ -24,7 +24,8 @@ class AllocationEngine:
 class ForecastEngine:
     @staticmethod
     def project(daily_net: float, opening_balance: float, window_days: int = 14) -> list[dict]:
-        now = datetime.now(timezone.utc).date()
+        from market_contracts.session_date import ist_today   # F4: the IST day, not the container's UTC day
+        now = ist_today()
         points = []
         for idx in range(window_days):
             date = now + timedelta(days=idx)
