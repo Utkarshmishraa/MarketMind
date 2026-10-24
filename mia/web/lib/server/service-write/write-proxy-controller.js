@@ -1,5 +1,5 @@
-import { NextResponse } from 'next/server';
 import { writeProxyService } from './write-proxy-service.server.js';
+import { backendUnavailable } from '../backend-unavailable.cjs';
 
 // T-1190: /api/service-write/<backend>/<path> (reached through middleware.js) -> the backend write route.
 // T-1273 (22 Oct, live): the backend and path come from the route's own params. After the middleware rewrite,
@@ -17,7 +17,7 @@ export const writeProxyController = {
       const body = await request.arrayBuffer();
       return await service.forward(backend, path, request.nextUrl.search, request.method, request.headers, body);
     } catch {
-      return NextResponse.json({ detail: 'The MarketMind service is unavailable.' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+      return backendUnavailable(backend);   // T-1627: 503 + Retry-After; the write never reached the service
     }
   },
 };

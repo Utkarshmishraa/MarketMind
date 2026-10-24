@@ -3,6 +3,7 @@
 import type {Page, Request} from '@playwright/test';
 import {BASE_URL} from './env';
 import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, rememberShellConfig} from './config-context';
+import {SHELL_HEALTH_PATH, shellHealth} from '../../../lib/shell-health';
 
 export const SHELL_NOW = new Date('2026-10-23T12:03:00+05:30');
 const json = (body: unknown, headers: Record<string, string> = {}) => ({status: 200, contentType: 'application/json', headers, body: JSON.stringify(body)});
@@ -66,6 +67,8 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith('/api/data-sources')) return route.fulfill(json({selection: {indices: 'KITE', option_chain: 'KITE'}}));
     if (p.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [{id: 'rules.trading_mode', value: 'SHADOW'}]}));
     if (p.endsWith('/api/operations/board')) return route.fulfill(json({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)}));
+    // T-1697: the System pill reads the web server's lean view of that board
+    if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)})));
     if (p.endsWith('/api/orchestrator/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
     if (p.endsWith('/api/orchestrator/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
     if (p.endsWith('/api/orchestrator/alerts/acks')) return route.fulfill(json({acks: []}));

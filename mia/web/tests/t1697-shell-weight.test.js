@@ -1,0 +1,85 @@
+// T-1697 (live 24 Oct: every page paid ~260-280 KB for the shared shell before its own code): what the shell loads on
+// EVERY page. Fails on the old app: (1) the shell's static imports reached the Charts view model and the candle-history
+// rules (components/chart/model.js, lib/chart-history.js through quick-view-model.js; ~14 KB gzip on every page) only to
+// clean a contract for <ContractLink>; (2) the System pill read the whole operations board (~57 KB, 10 KB gzip) every 15 s
+// for three facts. No network: fetch is mocked; SIMULATED board.
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {GET} from '../app/api/shell/health/route.js';
+import {OPS_BOARD_SCHEMA, SHELL_HEALTH_SCHEMA, shellHealth, shellHealthOf} from '../lib/shell-health';
+import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
+
+const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const EXTS = ['', '.js', '.jsx', '.ts', '.tsx', '.cjs', '/index.js', '/index.ts'];
+
+function resolve(from, spec) {
+  const base = spec.startsWith('@/') ? path.join(WEB, spec.slice(2)) : spec.startsWith('.') ? path.resolve(path.dirname(from), spec) : null;
+  if (!base) return null;   // a package
+  for (const ext of EXTS) { const f = base + ext; if (fs.existsSync(f) && fs.statSync(f).isFile()) return f; }
+  return null;
+}
+
+/** Every file the entry's STATIC imports reach (import ... from, export ... from, require; never `import()` or types). */
+function staticClosure(entry) {
+  const seen = new Set();
+  const todo = [path.join(WEB, entry)];
+  while (todo.length) {
+    const file = todo.pop();
+    if (seen.has(file) || !/\.(m?[jt]sx?|cjs)$/.test(file)) continue;
+    seen.add(file);
+    const src = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const specs = [...src.matchAll(/^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm),
+      ...src.matchAll(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g)].map(m => m[1]);
+    for (const spec of specs) { const f = resolve(file, spec); if (f) todo.push(f); }
+  }
+  return [...seen].map(f => path.relative(WEB, f).split(path.sep).join('/'));
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('T-1697 the shell loads only what every page needs', () => {
+  it('the layout reaches neither the Charts model, the candle-history rules nor the full board hook', () => {
+    const closure = staticClosure('app/layout.jsx');
+    expect(closure).toContain('components/shell/Shell.jsx');
+    expect(closure).toContain('components/chart/quick-contract.js');   // the light contract rule <ContractLink> needs
+    for (const heavy of ['components/chart/model.js', 'lib/chart-history.js', 'components/chart/quick-view-model.js',
+      'hooks/useOpsBoard.ts']) expect(closure, heavy).not.toContain(heavy);
+  });
+
+  it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
+    const {default: nextConfig} = await import('../next.config.js');
+    class CssChunkingPlugin {}
+    class OtherPlugin {}
+    const build = nextConfig.webpack({plugins: [new CssChunkingPlugin(), new OtherPlugin()], module: {}}, {dev: false});
+    expect(build.plugins.map(p => p.constructor.name)).toEqual(['OtherPlugin']);
+  });
+
+  it('the System pill reads a lean view of the board: overall, incidents today, computed at', () => {
+    const lean = shellHealth(BOARD_AI_ON);
+    expect(lean).toEqual({schema: SHELL_HEALTH_SCHEMA, computed_at: BOARD_AI_ON.computed_at,
+      header: {overall: BOARD_AI_ON.header.overall, incidents_today: {count: BOARD_AI_ON.header.incidents_today.count}}});
+    expect(JSON.stringify(lean).length).toBeLessThan(JSON.stringify(BOARD_AI_ON).length / 20);
+    expect(shellHealth({...BOARD_AI_ON, schema: 'something.else'})).toBeNull();   // never "OK" from an unknown body
+    expect(shellHealthOf(BOARD_AI_ON)).toBeNull();   // the full board is not the pill's answer
+    expect(shellHealthOf(lean)).toBe(lean);
+    expect(BOARD_AI_ON.schema).toBe(OPS_BOARD_SCHEMA);
+  });
+
+  it('GET /api/shell/health answers the lean view; 503 + Retry-After while decisions is down; no "OK" from a wrong body', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(BOARD_AI_ON), {status: 200, headers: {'content-type': 'application/json'}}));
+    vi.stubGlobal('fetch', fetchMock);
+    let res = await GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(shellHealth(BOARD_AI_ON));
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/operations\/board$/);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new TypeError('fetch failed'), {cause: {code: 'ECONNREFUSED'}}); }));
+    res = await GET();
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect((await res.json()).detail).toMatch(/^The decisions service is not answering/);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({schema: 'x'}), {status: 200})));
+    expect((await GET()).status).toBe(502);
+  });
+});
