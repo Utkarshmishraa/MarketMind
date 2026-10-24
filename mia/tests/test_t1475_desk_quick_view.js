@@ -1,25 +1,11 @@
-// T-1475: the Desk opens the app shell's ONE Contract quick view through a postMessage (it draws no drawer of its own).
-// desk-quick-view.js with a fake parent / frame window pair (SIMULATED rows, never market evidence). Fails on the old Desk:
-// there was no desk-quick-view.js, so nothing was posted to the shell and focus had nothing to come back to.
+// T-1475: the Desk row's contract for the app's ONE Contract quick view (SIMULATED rows, never market evidence).
+// T-1758: only contractOf is left; the framed Desk's postMessage request / focus bridge is deleted with the old Desk.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../web/lib/desk-logic');
-const {create, contractOf, OPEN, CLOSED} = require(path.join(dashboard, 'desk-quick-view.js'));
+const QV = require(path.join(__dirname, '../web/lib/desk-logic/desk-quick-view.js'));
+const {contractOf} = QV;
 
-const ORIGIN = 'http://127.0.0.1:3000';
-function frames({framed = true} = {}) {
-  const posted = [];
-  const listeners = [];
-  const parent = {postMessage: (data, origin) => posted.push({data, origin})};
-  const focused = [];
-  const win = {location: {origin: ORIGIN}, document: {querySelector: () => null}, addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn); }};
-  win.parent = framed ? parent : win;
-  const deliver = ev => listeners.forEach(fn => fn(ev));
-  const node = name => ({name, isConnected: true, focus() { focused.push(name); }});
-  return {win, parent, posted, deliver, focused, node};
-}
 const ROW = {key: 'pos:p3', kind: 'position', symbol: 'NIFTY26O2725000CE', exchange: 'NFO', positionId: 'p3', ideaId: 'I9', segment: 'FNO',
   src: {display_name: 'NIFTY 27th w OCT 25000 CE (SIMULATED)', underlying: 'NIFTY'}};
 
@@ -30,45 +16,6 @@ test('contractOf: only plain contract fields of a Desk row cross to the shell', 
   assert.equal(contractOf({symbol: 'RELIANCE', segment: 'STOCK', src: {}}).kind, 'EQUITY');
 });
 
-test('request posts {mm: desk-quick-view, v: 1, contract} to the same-origin parent', () => {
-  const f = frames();
-  const qv = create({win: f.win});
-  assert.equal(qv.framed(), true);
-  assert.equal(qv.request(ROW, f.node('quick-view-button')), true);
-  assert.equal(f.posted.length, 1);
-  assert.deepEqual(f.posted[0], {data: {mm: OPEN, v: 1, contract: contractOf(ROW)}, origin: ORIGIN});
+test('T-1758: no framed-Desk bridge is shipped (no request, no message listener)', () => {
+  assert.deepEqual(Object.keys(QV), ['contractOf']);
 });
-
-test('shell-quick-view-closed from the parent puts focus back on the button; other senders are ignored', () => {
-  const f = frames();
-  const qv = create({win: f.win});
-  qv.request(ROW, f.node('quick-view-button'));
-  f.deliver({source: {}, origin: ORIGIN, data: {mm: CLOSED, v: 1}});                     // not the parent
-  f.deliver({source: f.parent, origin: 'http://evil.example', data: {mm: CLOSED, v: 1}});  // another origin
-  f.deliver({source: f.parent, origin: ORIGIN, data: {mm: CLOSED, v: 2}});                 // unknown version
-  assert.deepEqual(f.focused, []);
-  f.deliver({source: f.parent, origin: ORIGIN, data: {mm: CLOSED, v: 1}});
-  assert.deepEqual(f.focused, ['quick-view-button']);
-  assert.equal(qv.opener, null);
-  f.deliver({source: f.parent, origin: ORIGIN, data: {mm: CLOSED, v: 1}});                 // nothing pending: no second focus
-  assert.deepEqual(f.focused, ['quick-view-button']);
-});
-
-test('a redrawn case card: focus goes to its new Quick view button', () => {
-  const f = frames();
-  const fresh = f.node('new-button');
-  f.win.document.querySelector = sel => (sel === '[data-quick-view="desk"]' ? fresh : null);
-  const qv = create({win: f.win});
-  qv.request(ROW, {...f.node('old-button'), isConnected: false});
-  f.deliver({source: f.parent, origin: ORIGIN, data: {mm: CLOSED, v: 1}});
-  assert.deepEqual(f.focused, ['new-button']);
-});
-
-test('outside the shell (the Desk opened on its own) nothing is posted and no button is drawn', () => {
-  const f = frames({framed: false});
-  const qv = create({win: f.win});
-  assert.equal(qv.framed(), false);
-  assert.equal(qv.request(ROW, f.node('b')), false);
-  assert.equal(f.posted.length, 0);
-});
-
