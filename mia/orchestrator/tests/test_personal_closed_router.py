@@ -13,6 +13,8 @@ BODY = {"as_of": "2026-10-08T06:00:00+00:00", "items": [
      "anchor_entry": 192.0, "levels": {"stop": 139.0}, "risk_inputs": {"charges": 295.02}, "user_plan": None,
      "review": {"checks": [{"id": "plan", "label": "Exit before the plan time 15:15", "status": "KEPT", "detail": "exit 11:29"}],
                 "broken": [], "verdict": "PARTLY_CHECKED", "learn": "Nothing broken."},
+     "r_multiple": 1.4, "r_gross": 1.4, "r_net": 1.12, "r_basis": "R basis", "r_stop": 139.0, "r_stop_source": "MIA_RULE",
+     "r_anchor": 192.0, "risk_per_unit": 53.0,
      "account": {"secret": "never passed on"}},
     {"id": "open1", "status": "OPEN", "closed_at": None},
     {"id": "old", "status": "CLOSED", "closed_at": "2026-10-07T09:00:00+00:00"}]}
@@ -41,3 +43,10 @@ def test_closed_legs_of_the_day_only_listed_fields_and_the_trackers_review_as_is
 def test_tracker_unreachable_is_unavailable_with_the_reason_never_an_empty_clean_day():
     d = client(None, "Trade Tracker unreachable (ConnectError)").get("/api/orchestrator/personal/closed").json()
     assert d["available"] is False and d["items"] == [] and d["reason"] == "Trade Tracker unreachable (ConnectError)"
+
+
+def test_t1813_the_trackers_trade_r_is_passed_through_unchanged():
+    item = client().get("/api/orchestrator/personal/closed").json()["items"][0]
+    src = BODY["items"][0]
+    for k in ("r_multiple", "r_gross", "r_net", "r_basis", "r_stop", "r_stop_source", "r_anchor", "risk_per_unit"):
+        assert item[k] == src[k], k

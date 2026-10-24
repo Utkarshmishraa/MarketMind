@@ -132,11 +132,9 @@
     const lot = isNum(c.lot_size) && c.lot_size > 0 ? c.lot_size : null;
     const avg = isNum(c.avg_price) ? c.avg_price : null, exit = isNum(c.exit_price) ? c.exit_price : null;
     const first = isNum(c.anchor_entry) ? c.anchor_entry : null;
-    const plan = c.user_plan && typeof c.user_plan === 'object' ? c.user_plan : null;
-    const ownStop = plan ? (isNum(plan.initial_stop) ? plan.initial_stop : isNum(plan.stop) ? plan.stop : null) : null;
-    const ruleStop = isNum(lv.stop) ? lv.stop : null;
-    // R is measured from the stop recorded first: your own if you set one in MarketMind, else the MIA rule stop
-    const stop0 = isNum(ownStop) ? ownStop : ruleStop;
+    // T-1813: the stop R is measured from, its entry and the R itself are the Tracker's (personal_trades.closed_r, passed
+    // through by /personal/closed); this card keeps no stop rule of its own
+    const stop0 = isNum(c.r_stop) ? c.r_stop : null;
     const events = Array.isArray(c.events) ? c.events : [];
     const adds = events.filter(e => e.type === 'POSITION_ADDED');
     const openedMs = tsOf(c.opened_at), closedMs = tsOf(c.closed_at);
@@ -167,21 +165,15 @@
     if (hasContract) {
       kv('P&L basis', `gross: ${c.gross_since_entry_basis || '—'} · charges: ${c.charges_source || '—'}${c.charges_since_entry_basis ? ` (${c.charges_since_entry_basis})` : ''} · net: ${c.net_since_entry_basis || '—'}`);
     }
-    // trade R (T-400 5.5): risk per unit from the entry the stop was set from
-    const base = isNum(ownStop) ? (isNum(plan.entry_at_set) ? plan.entry_at_set : first ?? avg) : first ?? avg;
-    const baseLabel = isNum(ownStop) ? (isNum(plan.entry_at_set) ? 'entry when you set your stop' : 'first entry') : isNum(first) ? 'first entry' : 'average entry (first entry not recorded)';
-    const riskPts = isNum(base) && isNum(stop0) ? (base - stop0) * sign : null;
-    let tradeR = null, rNet = null;
-    if (!isNum(stop0)) kv('Trade R', `trade R ${U('the Tracker record carries no stop at entry (levels.stop) and you set none')}`);
-    else if (!isNum(base)) kv('Trade R', `trade R ${U('no entry price in the Tracker record')}`);
-    else if (!(riskPts > 0)) kv('Trade R', `trade R ${U(`the stop at entry ${px(stop0)} is not on the loss side of the ${baseLabel} ${px(base)}`)}`);
-    else if (!isNum(qty) || !isNum(gross)) kv('Trade R', `trade R ${U(!isNum(qty) ? 'no quantity in the Tracker record' : `no gross P&L: ${pnlWhy('gross_since_entry')}`)}`);
+    // trade R (T-400 5.5; T-1813: read from the Tracker, never recomputed here)
+    const base = isNum(c.r_anchor) ? c.r_anchor : null;
+    const riskPts = isNum(c.risk_per_unit) && c.risk_per_unit > 0 ? c.risk_per_unit : null;
+    const tradeR = isNum(c.r_multiple) ? c.r_multiple : null, rNet = isNum(c.r_net) ? c.r_net : null;
+    const stopFrom = c.r_stop_source === 'USER_AT_ENTRY' ? 'your stop as first recorded' : 'the MIA rule stop at entry';
+    if (!isNum(stop0)) kv('Trade R', `trade R ${U('the Tracker record carries no stop at entry and you set none')}`);
+    else if (!isNum(tradeR)) kv('Trade R', `trade R ${U('the Tracker gives no trade R for this leg')}`);
     else {
-      const risk = riskPts * qty;
-      tradeR = gross / risk; rNet = isNum(net) ? net / risk : null;
-      const addText = adds.length ? ` With ${adds.length} add${adds.length === 1 ? '' : 's'} (average entry ${px(avg)}), the risk per unit stays measured from the ${baseLabel} the stop was set from and applies to the whole quantity ${qty}; MIA's levels stay anchored to that entry (adds never move the stop).` : '';
-      kv('Trade R', `R-multiple ${sNum(tradeR)} gross${isNum(rNet) ? ` · ${sNum(rNet)} net` : ' · net UNAVAILABLE (charges unknown)'}. Formula (T-400 5.5): risk per unit = ${baseLabel} ${px(base)} − stop at entry ${px(stop0)} = ${px(riskPts)}; `
-        + `trade risk = ${px(riskPts)} × ${qty} qty = ${rupees(risk)}; R = result ÷ trade risk (${sRupees(gross)} gross${isNum(net) ? `, ${sRupees(net)} net` : ''}).${addText}`,
+      kv('Trade R', `R-multiple ${sNum(tradeR)} gross${isNum(rNet) ? ` · ${sNum(rNet)} net` : ' · net UNAVAILABLE (charges unknown)'}. From the Tracker: risk per unit = ${px(riskPts)} (entry ${px(base)}, ${stopFrom} ${px(stop0)})${c.r_basis ? `; ${c.r_basis}` : ''}.`,
         tradeR >= 0 ? 'up' : 'down');   // T-887: no "budget unit" line (no personal 1R, T-882)
     }
     // entries (fills basis): first entry and each add, with the R-multiple at the add

@@ -30,7 +30,9 @@ KEEP = ("id", "tradingsymbol", "display_name", "name", "exchange", "instrument_t
         "avg_price", "avg_basis", "entry_price", "anchor_entry", "realised", "pnl_basis", "opened_at",
         "opened_at_basis", "first_seen", "status", "closed_at", "exit_price", "exit_price_basis", "levels", "risk",
         "user_plan", "risk_inputs", "events", "fills", "fill_count", "fills_reason", "exit_source",
-        "exit_source_reason", "review")
+        "exit_source_reason", "review",
+        # T-1813: the Tracker's one trade R of the leg (trade_tracker.personal_trades.closed_r), shown as is
+        "r_multiple", "r_gross", "r_net", "r_basis", "r_stop", "r_stop_source", "r_anchor", "risk_per_unit")
 
 
 async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | None]:
