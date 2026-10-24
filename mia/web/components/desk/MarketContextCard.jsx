@@ -24,9 +24,12 @@ export default function MarketContextCard({row}) {
   useEffect(() => { setWaited(false); if (!url) return undefined; const t = setTimeout(() => setWaited(true), CTX.CONTEXT_WAIT_MS); return () => clearTimeout(t); }, [url]);
   const data = CTX.usable(q.data) ? q.data : null;
   if (!data) {
-    const state = !spec ? 'nosymbol' : (waited || (q.isFetched && !q.isFetching)) ? 'none' : 'loading';
-    return <p className={styles.empty} data-testid="ctx-msg" data-state={state === 'loading' ? 'loading' : 'unavailable'} title={F.contextText(state, spec?.symbol)}>
-      {state === 'loading' ? 'Context: loading…' : 'Context: not available'}</p>;
+    // T-1559: the one wait rule (context-panel.js waitState, shared with the old Desk): the answer, available or not, ends
+    // the wait (a re-read in flight no longer flips it back to loading); its reason is the tooltip
+    const answer = q.data !== undefined ? q.data : q.isError ? {available: false, reason: q.error?.status ? `HTTP_${q.error.status}` : 'NETWORK'} : undefined;
+    const s = spec ? CTX.waitState(answer, waited ? CTX.CONTEXT_WAIT_MS : 0) : {state: 'nosymbol', reason: null};
+    return <p className={styles.empty} data-testid="ctx-msg" data-state={s.state === 'loading' ? 'loading' : 'unavailable'} title={F.contextText(s.state, spec?.symbol, s.reason)}>
+      {s.state === 'loading' ? 'Context: loading…' : 'Context: not available'}</p>;
   }
   const texts = CTX.chipTexts(data);
   const hint = CTX.hintView(data.position_hint);

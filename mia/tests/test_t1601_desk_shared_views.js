@@ -69,6 +69,21 @@ test('Market context: what a row asks for, the chips with their basis, the hint,
   assert.equal(C.usable({available: false}), false);
 });
 
+test('T-1559 / T-1326: one wait rule for both Desks: an answer, available or not, ends the wait; no answer gives up after the wait', () => {
+  const F = require(path.join(dash, 'desk-format.js'));
+  assert.deepEqual(C.waitState({available: true, symbol: 'NIFTY'}, 0), {state: 'ok', reason: null, leftMs: 0});
+  assert.deepEqual(C.waitState({symbol: 'KALYANKJIL', available: false, reason: 'NO_OPTION_DATA'}, 29), {state: 'none', reason: 'NO_OPTION_DATA', leftMs: 0});
+  assert.deepEqual(C.waitState(undefined, 2000), {state: 'loading', reason: null, leftMs: C.CONTEXT_WAIT_MS - 2000});
+  assert.deepEqual(C.waitState(undefined, C.CONTEXT_WAIT_MS), {state: 'none', reason: 'NO_ANSWER', leftMs: 0});
+  assert.equal(F.contextText('none', 'KALYANKJIL', 'NO_OPTION_DATA'), 'Market context unavailable: Insight returned no context for KALYANKJIL: it has no option data for this symbol. Nothing is inferred.');
+  assert.match(F.contextText('none', 'NIFTY', 'HTTP_503'), /: the request failed \(HTTP 503\)\. Nothing is inferred\.$/);
+  // the old Desk's card has no give-up timer of its own any more (it restarted on every case-file redraw)
+  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
+  assert.doesNotMatch(v2, /setTimeout\([^)]*CONTEXT_WAIT_MS/);
+  assert.match(v2, /CTX\.stateOf\(spec\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../web/components/desk/MarketContextCard.jsx'), 'utf8'), /CTX\.waitState\(/);
+});
+
 test('Review views: results by day, why no alert, flaws, alert history, watching, scanner, signal engine and the map as blocks', () => {
   const out = R.outcomesView({session: 'SIMULATED', as_of: '2026-10-16T11:30:00+05:30', note: 'SIMULATED',
     summary: {counts: {triggered: 2, t1_before_stop: 1, entered: 1}, win_rate: 1, excluded_from_live: {SIMULATED: 2}},

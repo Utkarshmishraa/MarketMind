@@ -1990,25 +1990,30 @@
     const spec = CTX ? CTX.rowSpec(row, M) : null;
     const symbol = spec ? spec.symbol : null;
     // 9 Oct 2026 (user: "Market context (Insight)" with nothing under it): the card always says something. context-panel
-    // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
-    // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
+    // keeps its block hidden until Insight answers; the line below says loading, then hides when the block is shown or
+    // says "not available" with the reason. T-1559 / T-1326: the state is context-panel's per-URL record (CTX.stateOf:
+    // the answer ends the wait at once; no answer = unavailable CONTEXT_WAIT_MS after the FIRST ask), so a case-file
+    // redraw (every /monitor change, ~5 s live) no longer restarts the wait.
     const panel = window.MIA_CONTEXT?.evidence;
     // T-886 spec 3: one short line ("Context: loading…" / "Context: not available", T-1512 sentence case); the full sentence is its tooltip
-    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: not available'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
+    const say = (state, reason) => { const t = F.contextText(state, symbol, reason); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: not available'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
     const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
     say(!CTX ? 'nopanel' : !symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);
-    const block = spec && panel ? panel(spec) : null;
+    let timer = 0, block = null;
+    const shown = () => { const v = block && block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
+    const apply = () => {   // on build, when the view asks and when it is answered; a loading state re-checks when its wait ends
+      clearTimeout(timer);
+      const s = CTX.stateOf(spec);
+      if (!s) return;   // not asked yet: the view asks once the card is on screen
+      msg.hidden = s.state === 'ok' && shown();   // ok but this draw's block not filled yet: "loading" until its read returns
+      if (s.state === 'none') say('none', s.reason);
+      else if (s.state === 'loading') timer = setTimeout(apply, s.leftMs);
+    };
+    block = spec && panel ? panel(spec, {onState: apply}) : null;
     if (!block) { if (symbol && panel) say('none'); return card; }
     card.appendChild(block);
-    const shown = () => { const v = block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
-    const sync = () => { msg.hidden = shown(); };
-    new MutationObserver(sync).observe(block, {subtree: true, attributes: true, attributeFilter: ['hidden']});
-    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CTX.CONTEXT_WAIT_MS);
-    if (typeof IntersectionObserver === 'function') {
-      const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); giveUp(); } });
-      io.observe(card);
-    } else giveUp();
+    apply();   // an earlier draw of this card may already hold the answer, or part of the wait
     return card;
   }
 
