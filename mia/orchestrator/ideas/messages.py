@@ -1,6 +1,7 @@
 """Notification text for idea events. Our own branding; replay events carry an explicit TEST label."""
 from __future__ import annotations
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator import reward_risk
 from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
@@ -29,7 +30,6 @@ STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED"
 # inbox to the one alert service (in-app only; nothing is forwarded outside the app).
 NO_TRADE_YET = "⏸ No trade yet: the engine is waiting for its entry level; there is nothing to act on until an entry alert."
 WHOLE_PLAN = "The plan tracks the whole position to the next target or the stop; exit or hold is your decision."
-CLOSING_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT", "TARGET_HIT"}
 FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
           "(do not trade on this message alone) · most retail F&O traders lose money (SEBI FY25: 91%) · "
           "Education, not advice · no orders placed")
@@ -69,7 +69,7 @@ def name(idea: Idea) -> str:
 
 def is_final(event: IdeaEvent) -> bool:
     """The event that closes the idea (a stop, a time / expiry exit, the last target)."""
-    return event.type in CLOSING_EVENTS or (event.type.startswith("TARGET_") and event.type.endswith("_HIT")
+    return event.type in TERMINAL_EVENT_KINDS or (event.type.startswith("TARGET_") and event.type.endswith("_HIT")
                                             and bool((event.detail or {}).get("final")))
 
 

@@ -26,6 +26,13 @@ CONCEPTS = {
         "home": "mia/market_contracts/event_kinds.py",
         "known": {},
     },
+    # T-1653: the kinds that end an idea; was five copies (ideas store / review / messages, replay_ideas,
+    # exit_experiments) with the same members
+    "terminal event kinds": {
+        "members": frozenset({"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}),
+        "home": "mia/market_contracts/event_kinds.py",
+        "known": {},
+    },
 }
 
 

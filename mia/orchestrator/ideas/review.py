@@ -9,15 +9,14 @@ from datetime import datetime
 from math import isfinite
 
 import market_schedule
-from market_contracts.event_kinds import STOP_HIT_KINDS
+from market_contracts.event_kinds import STOP_HIT_KINDS, TERMINAL_EVENT_KINDS
 from orchestrator.ideas.series import IST, Bar
 
-CLOSING = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 
 
 def _closing_event(idea: dict) -> dict | None:
     for event in idea["events"]:
-        if event["type"] in CLOSING or (event["type"].startswith("TARGET_") and event["detail"].get("final")):
+        if event["type"] in TERMINAL_EVENT_KINDS or (event["type"].startswith("TARGET_") and event["detail"].get("final")):
             return event
     return None
 
