@@ -58,8 +58,9 @@ describe('relay route', () => {
   it('labels an unreachable service and passes the service detail on errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
     let res = await GET(new Request('http://localhost/x'), { params: { path: ['market', 'session'] } });
-    expect(res.status).toBe(502);
-    expect((await res.json()).detail).toMatch(/unavailable/);
+    expect(res.status).toBe(503);   // T-1627: not answering = 503 + Retry-After
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toMatchObject({ detail: expect.stringMatching(/market-data service is not answering .*Retrying in 5 s/), status: 'UNAVAILABLE', provider: 'KITE' });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ detail: 'Kite session expired', status: 'TOKEN_EXPIRED', provider: 'KITE', secret: 'x' }) }));
     res = await GET(new Request('http://localhost/x'), { params: { path: ['oi', 'analytics', 'NIFTY'] } });
     expect(res.status).toBe(503);

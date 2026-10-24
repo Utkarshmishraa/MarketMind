@@ -104,10 +104,12 @@ describe('the Node proxy attaches the token server-side', () => {
     expect(forward.mock.calls[0].slice(0, 2)).toEqual(['server', 'ai/model/warm']);
   });
 
-  it('answers 502 when the backend cannot be reached', async () => {
+  it('answers 503 + Retry-After when the backend cannot be reached (T-1627)', async () => {
     const reply = await writeProxyController.forward(request('/api/service-write/tracker/api/trades', { method: 'POST' }),
       { params: { backend: 'tracker', path: ['api', 'trades'] } }, { forward: () => Promise.reject(new Error('down')) });
-    expect(reply.status).toBe(502);
+    expect(reply.status).toBe(503);
+    expect(reply.headers.get('retry-after')).toBe('5');
+    expect((await reply.json()).detail).toMatch(/^The trades service is not answering/);
   });
 
   it('the broker credentials save carries the token too', async () => {

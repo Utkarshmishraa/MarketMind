@@ -1,0 +1,84 @@
+// T-1627 (22 Oct 12:18:44, live: a read through the front door answered 500 while the decisions service restarted): the
+// ONE "backend not answering" answer of the web server. When a service cannot be reached (connection refused, reset,
+// timed out: it is restarting or down), the front door answers 503 Service Unavailable with a Retry-After header and a
+// plain `detail` that names the service, so every page's read error (lib/get-json readError shows `detail`) says
+// "restarting, retrying" instead of a bare 500 / "Internal Server Error". Used by
+//   - the route handlers (app/api/*, lib/server/*): backendUnavailable(service) is their answer when fetch() throws;
+//   - the proxied paths (next.config.js rewrites of /mia-backend/*): Next's rewrite proxy answers every proxy error with
+//     a hard-coded 500 (next/dist/server/lib/router-utils/proxy-request.js), so installProxyUnavailable() turns that
+//     answer into this one for a connection error. Pinned by tests/t1627-backend-unavailable.test.js, which drives Next's
+//     own proxyRequest against a closed port (a Next upgrade that changes the proxy fails that test, not production).
+// CommonJS so next.config.js can require it. Read-only: it only shapes an error answer.
+const {SERVICES, proxyTarget, isProxiedPath} = require('../front-door.cjs');
+
+/** Seconds a client should wait before it reads again (a container restart takes a few seconds; pages poll anyway). */
+const RETRY_AFTER_S = 5;
+// errors that mean "nobody answered" (the service is restarting or down), as opposed to a bad answer
+const UNREACHABLE = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET']);
+
+/** The service's name as the stack and the System page call it (compose name: decisions, server, trades, ...). */
+function serviceLabel(service) {
+  return (SERVICES[service] && SERVICES[service].compose) || 'MarketMind';
+}
+
+/** The service a front-door path goes to (a /mia-backend/<name> prefix or the framed Desk's paths), else null. */
+function serviceOfPath(url) {
+  const path = String(url || '').split('?')[0];
+  const target = proxyTarget(path);
+  if (target) return target[0];
+  return isProxiedPath(path) ? 'orchestrator' : null;   // the framed Desk's own paths go to decisions
+}
+
+function unavailableBody(service) {
+  return {
+    detail: `The ${serviceLabel(service) === 'server' ? 'MarketMind server' : `${serviceLabel(service)} service`} is not answering (it may be restarting). Retrying in ${RETRY_AFTER_S} s.`,
+    status: 'UNAVAILABLE', service: serviceLabel(service), retry_after_s: RETRY_AFTER_S,
+  };
+}
+
+const unavailableHeaders = () => ({'Retry-After': String(RETRY_AFTER_S), 'Cache-Control': 'no-store', 'Content-Type': 'application/json'});
+
+/** A route handler's answer when its backend did not answer: 503 + Retry-After. `extra` adds fields (e.g. provider). */
+function backendUnavailable(service, extra = {}) {
+  return new Response(JSON.stringify({...unavailableBody(service), ...extra}), {status: 503, headers: unavailableHeaders()});
+}
+
+/** True for a fetch / socket error that means the service did not answer (also a fetch() TypeError wrapping one). */
+function isUnreachable(error) {
+  if (!error) return false;
+  const code = error.code || (error.cause && error.cause.code);
+  return UNREACHABLE.has(code) || error.name === 'TimeoutError' || error.name === 'AbortError';
+}
+
+/**
+ * Wraps the error listeners of Next's rewrite proxy (next/dist/compiled/http-proxy, the only user is proxyRequest):
+ * for a connection error on an HTTP response not yet started, the 500 "Internal Server Error" Next writes becomes the
+ * 503 answer above. WebSocket upgrades (no ServerResponse) and errors after the answer started are left as they are.
+ * Idempotent. `HttpProxy`: the proxy class (tests pass Next's own).
+ */
+function installProxyUnavailable(HttpProxy = require('next/dist/compiled/http-proxy')) {
+  const proto = HttpProxy && HttpProxy.prototype;
+  if (!proto || proto.__mmUnavailable) return false;
+  const on = proto.on;
+  proto.on = function patchedOn(event, listener, ...rest) {
+    if (event !== 'error' || typeof listener !== 'function') return on.call(this, event, listener, ...rest);
+    return on.call(this, event, function proxyError(err, req, res, ...more) {
+      if (isUnreachable(err) && res && typeof res.setHeader === 'function' && !res.headersSent && !res.writableEnded) {
+        const end = res.end;
+        const body = JSON.stringify(unavailableBody(serviceOfPath(req && req.url)));
+        res.end = function unavailableEnd() {   // Next's listener sets statusCode 500 and ends with its text: answer 503
+          res.end = end;
+          res.statusCode = 503;
+          for (const [k, v] of Object.entries(unavailableHeaders())) res.setHeader(k, v);
+          return end.call(res, body);
+        };
+      }
+      return listener.call(this, err, req, res, ...more);
+    }, ...rest);
+  };
+  Object.defineProperty(proto, '__mmUnavailable', {value: true});
+  return true;
+}
+
+module.exports = {RETRY_AFTER_S, serviceLabel, serviceOfPath, unavailableBody, backendUnavailable, isUnreachable, installProxyUnavailable};

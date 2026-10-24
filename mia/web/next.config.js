@@ -4,6 +4,9 @@
 const { orchestratorRewrites } = require('./lib/orchestrator-routes.cjs');
 const { pageRedirects, proxyRewrites, serverBackend } = require('./lib/front-door.cjs');
 const {marketMindVersion} = require('./lib/version-source.cjs');
+// T-1627: a proxied read whose service is restarting answers 503 + Retry-After, not Next's hard-coded proxy 500
+// (this file is loaded by the server process that runs the rewrite proxy)
+require('./lib/server/backend-unavailable.cjs').installProxyUnavailable();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -39,6 +42,11 @@ const nextConfig = {
     // import is undefined at run time (T-586 moved getJson out of hooks/query-core; four Desk files kept importing
     // it from there, so the TEST switch, alert cap, chart, Market context and Review reads threw silently).
     config.module = {...config.module, strictExportPresence: true};
+    // T-1697: Next 14's CSS chunking (next/dist/build/webpack/plugins/css-chunking-plugin.js, production client build
+    // only, no switch to turn it off) merges the CSS modules of DIFFERENT pages into one file until it is 30 KB, so every
+    // page downloaded the Development board's, System's, Options' and Backtest's styles (16.5 KB gzip, live 24 Oct).
+    // Without it each page loads its own CSS modules only, the same split `next dev` always uses.
+    if (!dev) config.plugins = config.plugins.filter(plugin => plugin?.constructor?.name !== 'CssChunkingPlugin');
     if (dev) {
       config.watchOptions = {
         ...config.watchOptions,

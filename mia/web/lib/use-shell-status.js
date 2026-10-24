@@ -9,6 +9,7 @@
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/orchestrator/config-context (T-1208; on start and on visibility)
 //   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
+//   - the System pill: the operations board's lean view        dataset shellHealth  GET /api/shell/health (T-1697)
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
 import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
@@ -18,7 +19,7 @@ import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS, SHELL_MACHINE_PATH, useDataset} from '@/hooks/query-core';
 import {fetchConfigContext} from './config-context';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
-import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {shellHealthOf} from './shell-health';
 import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
@@ -67,7 +68,7 @@ export function useShellStatus() {
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
-  const operationsQuery = useOpsBoard();
+  const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697: the pill's lean board view
   const sessionQ = useDataset('sessionMode');
   const kiteQ = useDataset('kiteStatus');
   const selectionQ = useDataset('dataSources');

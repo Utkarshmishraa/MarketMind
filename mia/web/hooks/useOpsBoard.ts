@@ -7,6 +7,7 @@
 import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
+import {OPS_BOARD_SCHEMA} from '@/lib/shell-health';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
 export type BoardHealth = 'OK' | 'WARN' | 'FAULT' | 'UNAVAILABLE';
@@ -87,7 +88,6 @@ export interface OpsBoard {
   sources: Record<string, string>;
 }
 
-export const OPS_BOARD_SCHEMA = 'mm.operations_board.v1';
 export const OPS_BOARD_POLL_MS = 15_000;
 
 export async function fetchOpsBoard(): Promise<OpsBoard> {

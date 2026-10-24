@@ -5,7 +5,7 @@
 import {createContext, useCallback, useContext, useMemo, useRef, useState} from 'react';
 import dynamic from 'next/dynamic';
 import {DrawerEntry} from '@/components/ui/Drawer';
-import {quickContract} from './quick-view-model';
+import {quickContract} from './quick-contract';
 import styles from './ContractQuickView.module.css';
 
 export const QUICK_VIEW_DRAWER_ID = 'quick-view';

@@ -2,7 +2,7 @@ import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
 import { RANGES, LEVEL_GROUPS, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
@@ -34,13 +34,19 @@ export function Why({ text, label }) {
 }
 
 // T-1510: the rail is the indices, then the Desk's own list (same lanes, rows and order as the Desk; footer lanes folded)
-function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
+function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef, onOpenSection, historyNote = '' }) {
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
+  // the list is held still under the pointer, except for the answer the trader asked for by opening a waiting lane
+  useEffect(() => { setHeldSections(held => (held && held.some(s => s.pending) && !sections.some(s => s.pending) ? sections : held)); }, [sections]);
   const section = sec => (
-    <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)}>
-      <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}>{sec.items.length}</span></summary>
-      {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
+    <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)} data-pending={sec.pending ? 'true' : undefined}
+      onToggle={event => { if (event.currentTarget.open) onOpenSection?.(sec); }}>
+      {/* T-1698: a lane whose read waits for it to be opened (Finished) shows no final count until then */}
+      <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}
+        title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span></summary>
+      {sec.pending && historyNote && <p className={styles.dim} role="status" data-testid="live-chart-history-note">{historyNote}</p>}
+      {sec.items.length === 0 && !sec.pending && <p className={styles.dim}>{sec.empty}</p>}
       {items(sec.items)}
     </details>
   );
@@ -369,7 +375,7 @@ export function LiveChartView(p) {
         indOn={p.indOn} onToggleInd={p.onToggleInd} onAllOff={p.onAllOff} groupsOn={p.groupsOn} onToggleGroup={p.onToggleGroup} why={why} />
       <div className={styles.grid}>
         <Rail sections={p.sections} listError={p.listError} listLoading={p.listLoading} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
-          onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
+          onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} onOpenSection={p.onOpenSection} historyNote={p.historyNote} />
         <section className={styles.main} aria-label="Chart">
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
               the chart. Every other note sits below the chart. */}
