@@ -406,7 +406,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
   run_day in a one-off container of the dev decisions image (no network) over the day's after-close backup (read-only;
   `-BackupDir <folder>` for another copy), into the dev replay volume (`replay_lab/data/test-a-day/<date>`), points the
   dev Desk's TEST store (`replay.sqlite3`) at it, waits, then writes the report into the run folder. Watch it play:
-  `<dev url>/orchestrator?desk=old` -> **TEST data** (banner TEST / HISTORICAL REPLAY; the left list says "TEST OF <day>";
+  `<dev url>/orchestrator` -> **TEST data** (banner TEST / HISTORICAL REPLAY; the left list says "TEST OF <day>";
   every card TEST, never approvable). `-Speed N` slows it (flat out ~6x real time, ~1 h a day); `-NoWait` returns at
   once (`docker logs -f marketmind-dev-replay-day`). The URL comes from `deploy/docker/environments.json`.
   Read the report: `docker run --rm -v marketmind-dev-replay-data:/d marketmind/decisions:dev cat /d/test-a-day/<date>/REPORT.md`

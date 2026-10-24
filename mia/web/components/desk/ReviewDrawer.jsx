@@ -23,16 +23,15 @@ export const REVIEW_KEY = 'mia.desk.review';   // the old Desk's key: the last o
 const readPref = () => { try { return window.localStorage.getItem(REVIEW_KEY); } catch { return null; } };
 const writePref = v => { try { window.localStorage.setItem(REVIEW_KEY, v); } catch { /* preference only */ } };
 
-function ClosedTrades({src, now}) {
+function ClosedTrades({src}) {
   const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(deskApi('/personal/closed'), {maxAgeMs: 24_000}), refetchInterval: () => sessionPeriod(30000), retry: false});
   if (q.error) return <p className={styles.state}>Tracker closed legs UNAVAILABLE: {q.error.message}</p>;
   if (!q.data) return <p className={styles.state}>Reading the Tracker closed legs…</p>;
   const recs = q.data.items || [];
-  const m = src.monitor || {};
-  const rules = M.rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.hard_to_exit || []), ...(m.queue?.held || []), ...(src.history || [])], true);
   if (!recs.length) return <p className={styles.state}>No trade of yours closed today (from your Kite fills).</p>;
   return <>{recs.map(rec => {
-    const rv = REVIEW.closedTrackerReview(rec, {plan: q.data.plan_exit, candles: null, candlesReason: 'not read in this view', rules, seen: src.seen?.get?.(String(rec.id)) || null, now});
+    // T-1755: only what closedTrackerReview reads (the rules / plan / now arguments were read by nothing since T-1525)
+    const rv = REVIEW.closedTrackerReview(rec, {candles: null, candlesReason: 'not read in this view', seen: src.seen?.get?.(String(rec.id)) || null});
     return <section key={rec.id} data-testid="review-closed-leg" data-leg={rec.id}><h3>{rv.name}</h3><FactRows facts={kv(rv.lines)} label={rv.name} /></section>;
   })}</>;
 }
@@ -67,7 +66,7 @@ export default function ReviewDrawer({src, now}) {
       <section key={id} className={rs.sec} data-review={id}>
         <h2>{s.title}</h2>
         <p className={styles.state}>{s.blurb}</p>
-        {id === 'closed' ? <ClosedTrades src={liveSrc} now={liveNow} /> : id === 'dayreview' ? <DayReview />
+        {id === 'closed' ? <ClosedTrades src={liveSrc} /> : id === 'dayreview' ? <DayReview />
           : Ported && live ? <Ported onOpen={open} now={liveNow} /> : null}
       </section>
     </div>
