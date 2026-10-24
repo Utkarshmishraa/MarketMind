@@ -13,7 +13,7 @@ from datetime import date, timedelta
 SWITCH = "MIA_KITE_GATEWAY_READS"
 # the account reads market-data serves (GET /api/account/<name>) and the Kite path each one reads
 ACCOUNT_PATHS = {"holdings": "/portfolio/holdings", "trades": "/trades", "orders": "/orders",
-                 "profile": "/user/profile", "margins": "/user/margins"}
+                 "profile": "/user/profile", "margins": "/user/margins/equity"}
 
 
 def on(env=None) -> bool:

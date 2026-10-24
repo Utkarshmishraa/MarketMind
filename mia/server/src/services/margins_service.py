@@ -83,6 +83,14 @@ def normalise(data) -> dict:
 
 
 def _read(client: httpx.Client | None) -> dict:
+    from market_contracts import gateway_reads
+    if client is None and gateway_reads.on():   # T-1555: through the market-data gateway (default off)
+        from src.services import insight_data_client as gw
+        try:
+            return normalise(gw.account("margins"))
+        except gw.GatewayReadError as error:
+            code = {"TOKEN_EXPIRED": SESSION_INVALID, "UNCONFIGURED": UNCONFIGURED}.get(error.status, UNAVAILABLE)
+            raise MarginsError(code) from None
     try:
         headers = bp._headers()
     except bp.KiteUnconfigured:

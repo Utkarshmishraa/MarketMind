@@ -149,20 +149,39 @@ def order_evidence(fill, order, user_id, account):
                                  "(kite.trade orders docs)"}
 
 
-def order_book(client, headers, cache_key=None, need=()):
+def _gateway_read(name):
+    """T-1555: one account read through the market-data gateway (MIA_KITE_GATEWAY_READS on); a rejected session raises
+    the same 403 HTTPStatusError as a direct read, so the failure memory treats both alike."""
+    from src.services import insight_data_client as gw
+    try:
+        return gw.account(name)
+    except gw.GatewayReadError as error:
+        if error.status == 'TOKEN_EXPIRED':
+            request = httpx.Request('GET', f'{gw.base_url()}/api/account/{name}')
+            raise httpx.HTTPStatusError(str(error), request=request, response=httpx.Response(403, request=request)) from error
+        raise
+
+
+def order_book(client, headers, cache_key=None, need=(), gateway=False):
     """{order_id: order row fields used by order_evidence} from Kite GET /orders (read-only), through the shared
     limiter ('other' family) and cached for TRADE_JOURNAL_ORDERS_CACHE_SECONDS (5) per session key. A cached book
-    missing any order_id in `need` is re-read (a fill whose order arrived after the cache)."""
+    missing any order_id in `need` is re-read (a fill whose order arrived after the cache). ``gateway``: read through
+    market-data instead (T-1555)."""
     cached = _order_books.get(cache_key) if cache_key else None
     if cached and time.monotonic()-cached[0] < _seconds('TRADE_JOURNAL_ORDERS_CACHE_SECONDS', 5) \
             and all(str(oid) in cached[1] for oid in need):
         return cached[1]
-    _kite_wait('other')
-    response = client.get('https://api.kite.trade/orders', headers=headers); response.raise_for_status()
-    body = response.json()
-    if body.get('status') != 'success' or not isinstance(body.get('data'), list): raise ValueError('Broker rejected read')
+    if gateway:
+        rows = _gateway_read('orders')
+    else:
+        _kite_wait('other')
+        response = client.get('https://api.kite.trade/orders', headers=headers); response.raise_for_status()
+        body = response.json()
+        if body.get('status') != 'success': raise ValueError('Broker rejected read')
+        rows = body.get('data')
+    if not isinstance(rows, list): raise ValueError('Broker rejected read')
     keep = ('placed_by','tag','variety','status','status_message')
-    book = {str(row['order_id']):{k:row.get(k) for k in keep} for row in body['data']
+    book = {str(row['order_id']):{k:row.get(k) for k in keep} for row in rows
             if isinstance(row, dict) and row.get('order_id')}
     if cache_key:
         _order_books.clear(); _order_books[cache_key] = (time.monotonic(), book)
@@ -214,21 +233,31 @@ def capture(client=None, session_date=None):
                     'retry_in_seconds':None if wait == math.inf else round(wait),'items':[],'pairs':[]}
     client=client or _client()
     headers={'Authorization':f'token {key}:{token}','X-Kite-Version':'3'}
+    from market_contracts import gateway_reads
+    gateway = owned and gateway_reads.on()   # T-1555: profile, trades and orders through market-data (default off)
     try:
-        _kite_wait('other')
-        profile=client.get('https://api.kite.trade/user/profile',headers=headers); profile.raise_for_status()
-        user_id=profile.json().get('data',{}).get('user_id')
+        if gateway:
+            user_id=(_gateway_read('profile') or {}).get('user_id')
+        else:
+            _kite_wait('other')
+            profile=client.get('https://api.kite.trade/user/profile',headers=headers); profile.raise_for_status()
+            user_id=profile.json().get('data',{}).get('user_id')
         if not user_id: raise ValueError('Missing account identity')
         account=hashlib.sha256(str(user_id).encode()).hexdigest()
-        _kite_wait('other')
-        response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
-        if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
+        if gateway:
+            trades=_gateway_read('trades')
+        else:
+            _kite_wait('other')
+            response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
+            if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
+            trades=response.json()['data']
+        if not isinstance(trades, list): raise ValueError('Broker rejected read')
         now=wall; today=now.astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
         selected=session_date or today
         if selected>today: raise ValueError('Future session unavailable')
-        fills=[project_fill(raw) for raw in response.json()['data']]
+        fills=[project_fill(raw) for raw in trades]
         if fills:   # T-406: join each fill to its order; an unreadable order book leaves the source UNKNOWN
-            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills})
+            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills},gateway)
             except Exception: book=None
             fills=join_orders(fills,book,user_id,account)
         with _lock:
