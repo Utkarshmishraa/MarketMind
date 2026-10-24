@@ -46,9 +46,9 @@ describe('System overview mapper', () => {
   });
 
   it('the cash line says why it is unavailable, never a number it does not have', () => {
-    expect(cashLine(null, 'timed out')).toBe('UNAVAILABLE: timed out');
-    expect(cashLine(null)).toBe('UNAVAILABLE');
-    expect(cashLine({equity: null, unavailable: {base: 'no capital row'}})).toBe('UNAVAILABLE: no capital row');
+    expect(cashLine(null, 'timed out')).toBe('not available: timed out');
+    expect(cashLine(null)).toBe('not available');
+    expect(cashLine({equity: null, unavailable: {base: 'no capital row'}})).toBe('not available: no capital row');
   });
 
   it('a group of reads is stamped only once every read has settled', () => {

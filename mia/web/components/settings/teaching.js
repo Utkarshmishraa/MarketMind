@@ -31,7 +31,7 @@ export function releaseRule(rows) {
   const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
   const hhmm = v => (/^\d{2}:\d{2}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
   const start = hhmm(byId['ops.freeze_start']?.value), end = hhmm(byId['ops.freeze_end']?.value);
-  const freeze = start && end ? `No changes ${start}-${end} IST on trading days` : 'No changes during the trading-day freeze (freeze times UNAVAILABLE: settings registry unreadable)';
+  const freeze = start && end ? `No changes ${start}-${end} IST on trading days` : 'No changes during the trading-day freeze (freeze times not available: settings registry unreadable)';
   return {
     term: 'Release window',
     plain: `${freeze}; releases any other time, after a passed full release gate.`,

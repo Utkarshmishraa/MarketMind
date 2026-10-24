@@ -7,9 +7,9 @@
 // later new ideas into one line (desk-model.js capFold). Same query layer and keys family as useDeskReads.js; /test-mode
 // is the app's one shared read (hooks/useTestMode).
 import {useCallback, useEffect, useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
-import {useTestMode} from '@/hooks/useTestMode';
+import {refreshTestMode, useTestMode} from '@/hooks/useTestMode';
 import {M, F, deskSource} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 
@@ -31,7 +31,13 @@ export function useDeskTest() {
   const queue = on && tq.data ? F.testQueueRows(tq.data, F.todayIst()) : null;   // FT-07: today's rows, else the latest replay day
   const error = on && !tq.data && tq.error ? tq.error.message || 'unavailable' : null;
   const loading = Boolean(on && !tq.data && !tq.error);
-  const set = useCallback(next => setWant(Boolean(next)), []);
+  const client = useQueryClient();
+  // A toggle re-reads the gate (and the replay queue) at once: off-market both poll slowly (lib/poll-cadence).
+  const set = useCallback(next => {
+    setWant(Boolean(next));
+    refreshTestMode(client);
+    if (next) client.invalidateQueries({queryKey: [DESK_KEY, 'testQueue']});
+  }, [client]);
   const toggleCap = useCallback(() => setCapOpen(o => !o), []);
   const capAnswered = Boolean(capQ.dataUpdatedAt || capQ.errorUpdatedAt);   // T-1607: the phone boot hold waits for it
   return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap, capAnswered,

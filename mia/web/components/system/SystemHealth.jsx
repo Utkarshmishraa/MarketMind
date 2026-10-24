@@ -18,6 +18,11 @@ import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
+import {plainCode} from '@/lib/plain-words';
+
+// T-1801: the board's watchdog verdict (components/ai/model healthChip) in words; data-state keeps the code
+const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but reports a problem', FAULT: 'not checking services',
+  UNAVAILABLE: 'not reporting to the board'};
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
@@ -115,7 +120,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
       {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
       <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
-        Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+        Watchdog: {WATCHDOG_WORDS[head.watchdog.state] || plainCode(head.watchdog.state)}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
       {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
     </div>;
   }

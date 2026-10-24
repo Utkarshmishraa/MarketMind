@@ -3,6 +3,7 @@
 // from the services, nothing here computes a P&L.
 //   kpiMoney:      KPI values, rupee sign, compact so the value fits the KPI text budget: "₹42,264", "−₹2,161",
 //                  "+₹4,821" (sign: true), "₹12.4 L" from 1 lakh, "₹1.25 Cr" from 1 crore.
+//   kpiQty:      the same compact count without the rupee sign (contracts, shares): "79.8 L".
 //   sentenceMoney: inside sentences, "Rs" and the full whole-rupee amount: "Rs 42,264", "−Rs 625", "+Rs 750".
 // A loss uses the true minus sign U+2212 like the Desk (desk-format.js). Not a number -> "—" (the caller says why).
 
@@ -20,14 +21,23 @@ const short = x => {
   return String(Number(x.toFixed(digits)));
 };
 
-export function kpiMoney(value, {sign = false} = {}) {
-  if (!isNum(value)) return NO_VALUE;
-  const a = Math.abs(value);
+// the compact magnitude both KPI formats share: "42,264", "12.4 L", "1.25 Cr"
+function compact(a) {
   const rounded = Math.round(a);
   const lakhs = short(a / LAKH);   // "99.99 L" rounds to "100": show it in crore instead
-  const body = rounded >= CRORE || Number(lakhs) >= 100 ? `${short(a / CRORE)} Cr`
+  return rounded >= CRORE || Number(lakhs) >= 100 ? `${short(a / CRORE)} Cr`
     : rounded >= LAKH ? `${lakhs} L` : WHOLE.format(rounded);
-  return rounded === 0 ? '₹0' : `${signOf(value, sign)}₹${body}`;
+}
+
+export function kpiMoney(value, {sign = false} = {}) {
+  if (!isNum(value)) return NO_VALUE;
+  return Math.round(Math.abs(value)) === 0 ? '₹0' : `${signOf(value, sign)}₹${compact(Math.abs(value))}`;
+}
+
+/** T-1533: a KPI count (contracts, shares) compact like kpiMoney, no rupee sign: "79.8 L" for 79,78,230. */
+export function kpiQty(value, {sign = false} = {}) {
+  if (!isNum(value)) return NO_VALUE;
+  return Math.round(Math.abs(value)) === 0 ? '0' : `${signOf(value, sign)}${compact(Math.abs(value))}`;
 }
 
 export function sentenceMoney(value, {sign = false} = {}) {

@@ -101,7 +101,8 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
 export function KpiCard({kpi, now, hidden = false, extra = []}: {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]}) {
   const drawer = useDrawer();
   const v = kpiView(kpi, now);
-  const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : ''].filter(Boolean).join(' · ');
+  const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : '',
+    extra.length ? `${extra.length} more: ${extra.map((k) => k.label).join(', ')}` : ''].filter(Boolean).join(' · ');
   const open = () => drawer.open({id: `kpi:${kpi.id}`, title: kpi.label, state: v.ageText ? <span className="ui-age" data-state={v.ageState}>{v.ageText}</span> : null,
     body: <>{basis(kpi, v)}{extra.map((k) => <section key={k.id} data-kpi-extra={k.id}><h3>{k.label}</h3>{basis(k, kpiView(k, now))}</section>)}</>});
   return (
@@ -111,6 +112,8 @@ export function KpiCard({kpi, now, hidden = false, extra = []}: {kpi: Kpi; now: 
       <span className="ui-kpi-l1">
         <span className="ui-kpi-label">{kpi.label}{kpi.help ? <span className="ui-q" aria-hidden="true">?</span> : null}</span>
         <span className="ui-kpi-age">{v.ageText}</span>
+        {/* T-1533: the strip folded KPIs into this tile's drawer: say how many, so none is hidden without a hint */}
+        {extra.length ? <span className="ui-kpi-more" data-kpi-more={extra.length} title={`${extra.length} more in this drawer: ${extra.map((k) => k.label).join(', ')}`}>+{extra.length}</span> : null}
       </span>
       <span className="ui-kpi-l2">
         <span className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <span className="ui-kpi-unit">{kpi.unit}</span> : null}</span>

@@ -188,7 +188,7 @@ function TradesList(props) {
   const sel = {ctx, selectedId, onSelect, viewed};
   return <>
     {/* two fixed lines (CLS 0): the actions and the two red chips, then the status pills (their text changes, ellipsis) */}
-    <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status">
+    <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status" data-fixed-height="">
       <div className={styles.lline}>
         <button type="button" className={styles.pill} onClick={onSync} disabled={syncing} data-control="sync" title="Ask the Trade Tracker to read your Kite fills now">{syncing ? 'Syncing…' : 'Sync now'}</button>
         {RED_CHIPS.map(([k, label]) => <button key={k} type="button" className={styles.chip} data-tone="crit" data-filter={k} aria-pressed={filter === k}

@@ -122,6 +122,14 @@ def slow_causes(slow: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [{"id": "slow", "label": "Slow pages and APIs", "status": WARN, "reason": f"{items[0]['text']}{more}"[:200]}]
 
 
+def _seconds_2sf(ms: float) -> str:
+    """A latency in seconds to two significant figures (T-1533: '4.0 s', '0.10 s', '12 s'; never '3990.42 ms')."""
+    s = float(ms) / 1000.0
+    if s >= 99.5:   # 2 s.f. would print 1.0e+02
+        return f"{round(s):d} s"
+    return f"{f'{s:#.2g}'.rstrip('.')} s"
+
+
 def _iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
@@ -364,8 +372,8 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
         p95, bp95 = current.get("p95_ms"), base.get("p95_ms")
         if isinstance(p95, (int, float)) and isinstance(bp95, (int, float)) and bp95 > 0 \
                 and p95 > DEGRADING_RATIO * bp95:
-            reasons.append(f"p95 {p95:g} ms is over {DEGRADING_RATIO:g}x the {BASELINE_DAYS}-day same-hour "
-                           f"baseline ({bp95:g} ms)")
+            reasons.append(f"slow: p95 {_seconds_2sf(p95)} vs usual {_seconds_2sf(bp95)} (over {DEGRADING_RATIO:g}x "
+                           f"the {BASELINE_DAYS}-day same-hour baseline)")
         requests = _requests(current)
         rate = (int(current.get("errors") or 0) / requests) if requests else 0.0
         brate = base.get("rate_5xx") or 0.0

@@ -30,6 +30,9 @@ test('T-1665 System > Health shows the memory guard line under the Watchdog', as
   await page.locator('[data-kpi="overall"]').click();
   await expect(page.getByTestId('board-watchdog')).toContainText('checked 40 s ago');
   await expect(page.getByTestId('board-memory')).toHaveText(HELD);
+  // T-1801: the verdict in words (old: "Watchdog: OK", the board's code); the code stays in data-state
+  await expect(page.getByTestId('board-watchdog')).toContainText('Watchdog: checking every service · checked 40 s ago');
+  await expect(page.getByTestId('board-watchdog')).toHaveAttribute('data-state', 'OK');
 });
 
 test('T-1665 no memory line when the watchdog publishes none', async ({page}) => {

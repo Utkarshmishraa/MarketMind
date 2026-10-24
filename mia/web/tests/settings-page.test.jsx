@@ -154,7 +154,7 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(enforcementChip({ id: 'x.y' }, gate).code).toBe('UNKNOWN');
   });
   it('the override rule is never assumed when risk.yaml idea_gate is unreadable', () => {
-    expect(enforcementChip(SETTINGS.find(r => r.id === 'rules.max_spread_pct'), null).label).toMatch(/override rule UNAVAILABLE/);
+    expect(enforcementChip(SETTINGS.find(r => r.id === 'rules.max_spread_pct'), null).label).toMatch(/override rule not available/);
   });
   it('the key rows include the gates the review found missing, with values from the data', () => {
     const rows = keyRows(SETTINGS, { times: TIMES, eraId: 'NSE-CAS-2026-08' });
@@ -164,6 +164,8 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(by.market_session).toMatchObject({ value: 'F&O 09:15-15:40' });
     expect(by.market_session.chip.code).toBe('NEVER');
     expect(by['rules.min_days_to_expiry_option'].value).toBe('1 day minimum');
+    // T-1450 (left from T-878): the check counts calendar days, and the label says so (old: 'Days to expiry')
+    expect(by['rules.min_days_to_expiry_option'].label).toBe('Calendar days to expiry (minimum)');
     expect(by['rules.min_option_volume'].value).toBe('100 contracts');
     expect(by['rules.min_option_oi'].value).toBe('500 contracts');
     expect(by['rules.risk_gate_mode'].value).toBe('enforce');
@@ -179,10 +181,10 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(rows.map(r => `${r.label} ${r.value} ${r.meaning} ${r.rec}`).join(' ')).not.toMatch(/1R|[Dd]aily (loss )?budget|[Cc]apital cap|trades per day|cooldown|[Gg]uardrail/);
     expect(by['alerts.quote_stale'].meaning).toContain('A pause is itself a risk');
   });
-  it('a missing registry row reads UNAVAILABLE; the count comes from the data', () => {
+  it('a missing registry row reads not available (T-1801: in words); the count comes from the data', () => {
     const rows = keyRows([], { times: null });
-    expect(rows.find(r => r.key === 'rules.min_option_oi').value).toMatch(/^UNAVAILABLE/);
-    expect(rows.find(r => r.key === 'market_session').value).toMatch(/UNAVAILABLE/);
+    expect(rows.find(r => r.key === 'rules.min_option_oi').value).toMatch(/^not available/);
+    expect(rows.find(r => r.key === 'market_session').value).toMatch(/not available/);
     const html = renderToStaticMarkup(<RulesRegistry overview={OVERVIEW} rows={keyRows(SETTINGS, { times: TIMES })} learn={false} />);
     expect(html).toContain(`data-testid="rules-count">${keyRows(SETTINGS, { times: TIMES }).length}<`);
     expect(html).toContain(`${SETTINGS.length} registry settings in all`);
@@ -206,7 +208,7 @@ describe('T-1080: Accounts and imports leaves Kite details to the Kite tab', () 
 // ── 3. account facts (T-885: replaces the T-397 risk % change panel; no 1R, daily budget or capital cap) ───────────
 describe('T-885: Rules and limits shows account facts only', () => {
   it('base and Kite cash with their read times; no risk percent input, no 1R / budget / cap figures', () => {
-    expect(baseLine(BUDGET)).toBe('Base ₹2,50,000 · Kite opening balance ₹2,60,000 − collateral ₹10,000 (collateral relation UNVERIFIED)');
+    expect(baseLine(BUDGET)).toBe('Base ₹2,50,000 · Kite opening balance ₹2,60,000 − collateral ₹10,000 (collateral relation not verified)');
     expect(liveCashLine(BUDGET)).toBe('Kite cash ₹54,773 · read 09:29');
     const html = renderToStaticMarkup(<AccountFactsPanel budget={BUDGET} learn={false} />);
     const t = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -217,9 +219,9 @@ describe('T-885: Rules and limits shows account facts only', () => {
     expect(t).not.toMatch(/1R|[Dd]aily budget|[Cc]apital cap|your cap|binding|[Rr]isk per trade|streak|recommended|%/);
   });
   it('no margins read: base and cash are UNAVAILABLE with the reason, never a default figure', () => {
-    expect(baseLine(BUDGET_NO_CASH)).toMatch(/^Base UNAVAILABLE \(Kite margins unavailable/);
-    expect(liveCashLine(BUDGET_NO_CASH)).toBe('Kite cash UNAVAILABLE: Kite live cash unknown');
-    expect(liveCashLine(null)).toBe('Kite cash UNAVAILABLE: risk-budget unreadable');
+    expect(baseLine(BUDGET_NO_CASH)).toMatch(/^Base not available \(Kite margins unavailable/);
+    expect(liveCashLine(BUDGET_NO_CASH)).toBe('Kite cash not available: Kite live cash unknown');
+    expect(liveCashLine(null)).toBe('Kite cash not available: risk-budget unreadable');
     const html = renderToStaticMarkup(<AccountFactsPanel budget={null} budgetError="HTTP 502" learn={false} />);
     expect(html).toContain('Account facts unreadable: HTTP 502');
   });
@@ -338,7 +340,7 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     expect(visible).not.toMatch(/INDEX\.close|policy/);
     expect(html).toMatch(/title="[^"]*INDEX\.close/);
     // an anchor the server did not resolve is UNAVAILABLE, never the raw anchor
-    expect(anchoredTime(row('limits.last_entry_time', 'INDEX.close', 'ENFORCED')).text).toMatch(/^UNAVAILABLE/);
+    expect(anchoredTime(row('limits.last_entry_time', 'INDEX.close', 'ENFORCED')).text).toMatch(/^not available/);
     expect(anchoredTime(row('limits.last_entry_time', '14:45', 'ENFORCED')).text).toBe('14:45');
     expect(registryValue(ANCHORED[0])).toBe('15:15');
     expect(registryValue(ANCHORED[1])).toBe('enabled: true, last_exit_ist: 15:15, minutes_before: 20');
@@ -350,7 +352,7 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
   });
   it('the release rule is one text, built from deploy/ops.conf through the registry', () => {
     expect(releaseRule(ANCHORED).plain).toBe('No changes 08:15-15:45 IST on trading days; releases any other time, after a passed full release gate.');
-    expect(releaseRule([]).plain).toMatch(/UNAVAILABLE/);
+    expect(releaseRule([]).plain).toMatch(/not available/);
     const items = glossaryItems(ANCHORED);
     expect(items.filter(([t]) => t === 'Release window')).toHaveLength(1);
     const all = JSON.stringify([GLOSSARY, items]);

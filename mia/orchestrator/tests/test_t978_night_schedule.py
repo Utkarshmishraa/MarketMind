@@ -162,14 +162,24 @@ def test_the_backtest_jobs_run_at_night_for_the_previous_session():
     assert names.index("backtest_fetch") < names.index("backtest_run") < names.index("backtest_certify")
     assert {f"{jobs[n].at_ist:%H:%M}" for n in times} <= {f"{t:%H:%M}" for t in loop.NIGHT_SLOTS}
 
+# T-1774: settle_reconcile compares held bars with minute_history's archive, which can run until ~17:45, so it is due at
+# 18:00 and runs in the 20:00 evening slot. Every other small job stays due before 17:00.
+EVENING_JOBS = {"settle_reconcile"}
+
 def test_the_small_jobs_stay_after_the_close_and_are_due_before_1700():
     s = real()
+    slots = loop.SCHEDULE.on(FRI).batch_slots
     for j in s.jobs:
         if j.previous_session:
             continue
         due = j.due_at(FRI, s.close_on(FRI))
+        assert due.date() == FRI and any(due.time() <= slot for slot in slots), f"no pass on the day for {j.name}"
+        if j.name in EVENING_JOBS:
+            assert due.time() >= time(17, 45), j.name          # after minute_history's latest finish
+            continue
         assert due.time() < time(17, 0), j.name
-        assert any(due.time() <= slot < time(17, 0) for slot in loop.SCHEDULE.on(FRI).batch_slots), f"no pass before 17:00 for {j.name}"
+        assert any(due.time() <= slot < time(17, 0) for slot in slots), f"no pass before 17:00 for {j.name}"
+    assert EVENING_JOBS <= {j.name for j in s.jobs}
     for name in ("scoreboard", "paper_ledger", "signal_outcomes", "live_reconcile"):
         assert not {j.name: j for j in s.jobs}[name].previous_session
 
