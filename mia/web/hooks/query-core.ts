@@ -10,9 +10,9 @@ import {useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-q
 import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {canonicalKey, getDataHub, pollPeriod} from '@/lib/data-hub';
 import {getJson} from '@/lib/get-json';
-import {personalPollMs} from '@/lib/personal-trades';
+import {personalPollMs} from '@/lib/personal-poll';
 import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
-import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/model';
+import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/monitor-paths';
 
 export const QUERY_KEYS = {
   // T-1266: shell and page readers share the same endpoint cache; these tuples also match the System page keys.

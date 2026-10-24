@@ -88,7 +88,7 @@ def test_every_exception_is_still_a_foreign_read_write_mount_with_reason_and_tic
 def test_no_ticketless_growth(spec):
     """Shrink-only, as measured on 24 Oct 2026 (T-1567): six foreign read-write mounts (jobs x3 into the decisions and
     market-data stores, three tape / engine writers into replay-data). Lower this number when an exception goes."""
-    assert len(spec["exceptions"]) <= 6
+    assert len(spec["exceptions"]) <= 4   # T-1640: the two jobs mounts of orchestrator-state are read-only now
 
 
 def test_the_guard_catches_a_foreign_read_write_mount(spec, compose):

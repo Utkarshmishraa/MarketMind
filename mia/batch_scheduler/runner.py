@@ -17,6 +17,11 @@ Rules:
   final); a catch-up runs only inside the night window it belongs to, otherwise it waits for the next night window
   (batch_scheduler.jobs.night_start_decision). A pass re-plans when it ends, so a job that became due while an
   earlier one ran (backtest_run at 02:00 behind a 75-minute backtest_fetch) runs in the same chain, after it.
+- T-1659: a failure because an internal service the job depends on was not running (DEPENDENCY_DOWN: name not
+  resolved / connection refused) waits inside the pass for the service to come back and then tries again; when it
+  stays down, later passes try every `dependency_retry_minutes` while the job's window is open (a night job: until the
+  night hold; others: until the next live session opens). Those tries do not use up the job's attempts or back-off
+  passes, and the failure is a WARNING until the window is missed (then an INCIDENT).
 - State is written after every job, atomically, under an exclusive lock so the timer and the on-boot
   recovery run cannot overlap.
 """
@@ -80,6 +85,7 @@ class Outcome:
     stopped: bool = False
     round_session: str | None = None
     retry_status: str | None = None   # plain words: "stopped after N attempt(s): ...; will try again ..."
+    plain_reason: str | None = None   # T-1659: the failure in plain words when it has a known cause (DEPENDENCY_DOWN)
 
 
 def module_available(module: str) -> tuple[bool, str | None]:
@@ -230,12 +236,14 @@ class Runner:
                  module_check: Callable[[str], tuple[bool, str | None]] = module_available,
                  sleep: Callable[[float], None] = _time.sleep,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 emit: Callable[..., None] | None = None):
+                 emit: Callable[..., None] | None = None,
+                 dependency_probe: Callable[[str], bool | None] = retry_policy.probe):
         self.settings = settings
         self.calendar = ExchangeCalendar(settings.calendar_file)
         self.state = StateStore(settings.state_file)
         self.executor, self.module_check, self.sleep, self.clock = executor, module_check, sleep, clock
         self.emit = emit or _log_event
+        self.dependency_probe = dependency_probe
 
     # ------------------------------------------------------------------ planning
     def plan(self, now: datetime, state: dict, only: set[str] | None = None) -> list[tuple[Job, date]]:
@@ -310,16 +318,52 @@ class Runner:
         starts = night_hold_starts(self.settings, now, now + timedelta(days=4), is_trading)
         return (starts[0] - now).total_seconds() if starts else None
 
+    DEPENDENCY_POLL_SECONDS = 30.0
+    MAX_DEPENDENCY_RETRIES = 2   # per pass: a service that is "back" but still fails the job is not waited for again
+
+    def window_end(self, job: Job, now: datetime) -> datetime | None:
+        """T-1659: until when a DEPENDENCY_DOWN job may still be retried: a night job until the next night hold, any
+        other job until the next live session opens (the one after today's while it is open now)."""
+        if job.previous_session:
+            ahead = self.seconds_to_night_hold(now)
+        else:
+            ahead = self.seconds_to_live_window(now)
+            if ahead == 0:   # inside the live window: until the session after this one opens
+                local = now.astimezone(IST)
+                end = datetime.combine(local.date(), self.settings.live_end_on(local.date()), IST)
+                later = self.seconds_to_live_window(end + timedelta(minutes=1))
+                return end + timedelta(minutes=1, seconds=later) if later is not None else None
+        return now + timedelta(seconds=ahead) if ahead else None
+
+    def wait_for_dependency(self, service: str, until: datetime | None) -> bool:
+        """Poll the service every DEPENDENCY_POLL_SECONDS for at most dependency_wait_minutes (never past ``until``).
+        True as soon as it answers; False when it stays down or its address is unknown (nothing to wait for)."""
+        limit = self.clock() + timedelta(minutes=self.settings.dependency_wait_minutes)
+        if until is not None:
+            limit = min(limit, until)
+        while True:
+            answer = self.dependency_probe(service)
+            if answer is None:
+                return False
+            if answer:
+                return True
+            remaining = (limit - self.clock()).total_seconds()
+            if remaining <= 0:
+                return False
+            self.sleep(min(self.DEPENDENCY_POLL_SECONDS, remaining))
+
     def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True,
                  latest_due: date | None = None, forced: bool = False, hold_heavy: bool = False) -> Outcome:
         started = self.clock()
         prev = previous or {}
         # T-930: continue the current retry round, or start a new one (first run, after a SUCCESS, a stopped round
         # whose next session is now due, a pre-T-930 record, or a deliberate --force-session).
-        carry = (not forced and int(prev.get("passes") or 0) > 0 and not prev.get("stopped")
-                 and prev.get("status") in (FAILED, TIMEOUT, DEFERRED, SKIPPED))
+        # T-1659: a DEPENDENCY_DOWN failure keeps its round (attempt count) without having used a pass.
+        carry = (not forced and (int(prev.get("passes") or 0) > 0
+                                 or prev.get("failure_class") == retry_policy.DEPENDENCY_DOWN)
+                 and not prev.get("stopped") and prev.get("status") in (FAILED, TIMEOUT, DEFERRED, SKIPPED))
         if carry:
-            prior_attempts, passes_before = int(prev.get("attempts") or 0), int(prev["passes"])
+            prior_attempts, passes_before = int(prev.get("attempts") or 0), int(prev.get("passes") or 0)
             round_session = prev.get("round_session") or session.isoformat()
         else:
             prior_attempts = int(prev.get("attempts") or 0) if prev.get("status") in (DEFERRED, SKIPPED) else 0
@@ -354,11 +398,14 @@ class Runner:
         failure_class, permanent_why, stderr_tail = retry_policy.TRANSIENT, None, None
         result_file = self.state.path.parent / "results" / f"{job.name}_{session.isoformat()}.json"
         # The first pass of a round keeps the in-run retries; a later (back-off) pass is a single attempt.
-        for attempt in range(job.max_retries + 1 if passes_before == 0 else 1):
-            if attempt:
+        budget, attempt, dependency_retries, waited = (job.max_retries + 1 if passes_before == 0 else 1), 0, 0, False
+        while attempt < budget:
+            if attempt and not waited:
                 self.sleep(self.settings.retry_delay_seconds)
+            waited = False
             attempts += 1
             self.emit("batch_job_start", job=job.name, session=session.isoformat(), attempt=attempt + 1)
+            attempt += 1
             result_file.unlink(missing_ok=True)
             previous_env = os.environ.get(job_result.ENV)
             os.environ[job_result.ENV] = str(result_file)
@@ -420,24 +467,48 @@ class Runner:
                               "job needs today's Kite login; it is tried again later)")
                 break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
-            failure_class, permanent_why = retry_policy.classify(code, stderr_tail, job.config_error_exit_codes)
+            failure_class, permanent_why = retry_policy.classify(code, stderr_tail, job.config_error_exit_codes,
+                                                                 job.depends_on)
             if failure_class == retry_policy.PERMANENT:
                 break                          # T-930: a retry cannot fix it; not even the in-run retries
+            if failure_class == retry_policy.DEPENDENCY_DOWN:
+                # T-1659: wait for the service instead of spending the job's attempts on a service that is not there
+                service = retry_policy.dependency_service(stderr_tail, job.depends_on)
+                if (dependency_retries < self.MAX_DEPENDENCY_RETRIES
+                        and self.wait_for_dependency(service, self.window_end(job, self.clock()))):
+                    dependency_retries += 1
+                    budget += 1                # this try is not counted against the job's own retries
+                    waited = True
+                    self.emit("batch_dependency_back", job=job.name, session=session.isoformat(), service=service)
+                    continue
+                break                          # still down: later passes try again while the window is open
         total = prior_attempts + attempts
         finished = self.clock()
         passes = passes_before + (1 if attempts else 0)
         retry = {"passes": passes, "round_session": round_session}
-        if status in (FAILED, TIMEOUT):
+        plain_reason, window_end, retry_at = None, None, None
+        if status in (FAILED, TIMEOUT) and failure_class == retry_policy.DEPENDENCY_DOWN:
+            # T-1659: not the job's fault: retried every dependency_retry_minutes while its window is open, without
+            # using a back-off pass; once the window is missed the round stops (INCIDENT).
+            plain_reason, passes = permanent_why, passes_before
+            window_end = self.window_end(job, finished)
+            retry_at = finished + timedelta(minutes=self.settings.dependency_retry_minutes)
+            if window_end is None or retry_at >= window_end:
+                retry_at = None
+        elif status in (FAILED, TIMEOUT):
             retry_at = (None if failure_class == retry_policy.PERMANENT
                         else retry_policy.next_attempt(finished, passes, self.settings.retry_backoff_minutes))
+        if status in (FAILED, TIMEOUT):
             error_line = retry_policy.last_error_line(stderr_tail) if code not in (None, 0) else None
             base = reason or status.lower()
             if error_line and error_line not in base:
                 base = f"{base}: {error_line}"
+            if plain_reason:
+                base = f"{plain_reason} ({base})"
             reason = base
-            retry.update(retry_status=retry_policy.stop_text(total, failure_class, permanent_why, retry_at),
+            retry.update(retry_status=retry_policy.stop_text(total, failure_class, permanent_why, retry_at, window_end),
                          failure_class=failure_class, next_attempt_at=retry_at.isoformat() if retry_at else None,
-                         stopped=retry_at is None)
+                         stopped=retry_at is None, passes=passes, plain_reason=plain_reason)
         elif status == DEFERRED:
             retry.update(passes=passes_before, failure_class=keep["failure_class"])
         return Outcome(job.name, session.isoformat(), status, total, code, reason,
@@ -501,13 +572,16 @@ class Runner:
                     if outcome.status in (FAILED, TIMEOUT):
                         # T-216: a failed nightly job is an incident in the Operations collector, not just a
                         # journal line; the Batch page reads the same state (orchestrator/batch_health.py).
-                        soft = job.name in advisory
+                        # T-1659: a service that was not running is a WARNING while the job can still run in its window
+                        soft = job.name in advisory or (outcome.failure_class == retry_policy.DEPENDENCY_DOWN
+                                                        and not outcome.stopped)
                         self.emit("batch_job_failed", severity="WARNING" if soft else "INCIDENT", advisory=soft,
                                   job=job.name, session=outcome.session,
                                   status=outcome.status, attempts=outcome.attempts, exit_code=outcome.exit_code,
                                   reason=outcome.reason, finished_at=outcome.finished_at,
                                   failure_class=outcome.failure_class, next_attempt_at=outcome.next_attempt_at,
-                                  stopped=outcome.stopped, retry_status=outcome.retry_status)
+                                  stopped=outcome.stopped, retry_status=outcome.retry_status,
+                                  plain_reason=outcome.plain_reason)
                     if not queue and force_session is None:
                         # T-978: jobs that became due while this chain ran (each job once per pass), in plan order.
                         queue = [(j, d) for j, d in self.plan(self.clock(), state, only)
@@ -517,7 +591,8 @@ class Runner:
             self.emit("batch_runner_busy", reason=str(exc))
             return EXIT_BUSY, [], []
         # An ADVISORY job's failure is a WARNING and does not mark the whole chain FAILED (exit 0).
-        failed = [o for o in outcomes if o.status in (FAILED, TIMEOUT) and o.job not in advisory]
+        failed = [o for o in outcomes if o.status in (FAILED, TIMEOUT) and o.job not in advisory
+                  and not (o.failure_class == retry_policy.DEPENDENCY_DOWN and not o.stopped)]
         return (EXIT_FAILED if failed else EXIT_OK), outcomes, pairs
 
     def status(self) -> dict:

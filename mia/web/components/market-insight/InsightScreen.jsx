@@ -13,20 +13,25 @@ import { ChartDrawer, DrawerLauncher, GlossaryCard, Seg, Term, TourBanner } from
 import { TOUR } from './teach';
 import { DRAWERS, buildupCounts, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
-import AtmSignalsTable from './AtmSignalsTable';
 import { OiSymbolBlock } from './OiAnalyticsTab';
-import StrikeLabTab from './StrikeLabTab';
-import SmartOiTab from './SmartOiTab';
-import PriceVsOiTab from './PriceVsOiTab';
-import OptionChartTab from './OptionChartTab';
-import IndexChartTab from './IndexChartTab';
-import OptionConfluenceTab from './OptionConfluenceTab';
-import { ChainView } from './OptionChainTab';
 import { useMarketInsight } from '@/hooks/useMarketInsight';
 import { StaleAfterContext } from './ui';
 import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
+import dynamic from 'next/dynamic';
+import Loading from '@/components/ui/Loading';
+
+// T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
+const panelLoading = () => <Loading label="Loading this view" />;
+const AtmSignalsTable = dynamic(() => import('./AtmSignalsTable'), { loading: panelLoading });
+const StrikeLabTab = dynamic(() => import('./StrikeLabTab'), { loading: panelLoading });
+const SmartOiTab = dynamic(() => import('./SmartOiTab'), { loading: panelLoading });
+const PriceVsOiTab = dynamic(() => import('./PriceVsOiTab'), { loading: panelLoading });
+const OptionChartTab = dynamic(() => import('./OptionChartTab'), { loading: panelLoading });
+const IndexChartTab = dynamic(() => import('./IndexChartTab'), { loading: panelLoading });
+const OptionConfluenceTab = dynamic(() => import('./OptionConfluenceTab'), { loading: panelLoading });
+const ChainView = dynamic(() => import('./OptionChainTab').then(m => m.ChainView), { loading: panelLoading });
 
 // T-1402 (T-1394 spec 6.4): Options (was Market insight) on the one-layout template: a KPI strip from ONE read of
 // oi/analytics (At the money, Most puts at, Most calls at, Puts vs calls, ATM straddle, OI share), the cards (OI ladder,
@@ -36,7 +41,7 @@ import {createLearnPreference} from '@/components/ui/learn-preference';
 // Read-only: every request is a GET through this app's relays; nothing here writes, sizes, approves or orders.
 // T-1227: container = hooks/useMarketInsight (React Query) -> screen-model.js (mapper) -> InsightScreenView.
 
-/** Self-fetching panels: created only when their drawer / question is open. Tests inject fixture-bound views. */
+/** Drawer panels: created only when their drawer / question is open. Tests inject fixture-bound views. */
 export const DEFAULT_RENDERERS = {
   lab: ({ symbols, session, now }) => <StrikeLabTab key={symbols.join('|')} symbols={symbols} session={session} now={now} />,
   smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
@@ -44,6 +49,9 @@ export const DEFAULT_RENDERERS = {
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
+  // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
+  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />,
+  chain: ({ symbol, symbols, setSymbol, chain, atm, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={atm} session={session} now={now} compact />,
 };
 
 // the readings' "why" lines (were the context band's), now in the KPI drawers and the cards
@@ -173,7 +181,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     atm: <div data-testid="expiry-detail">
       <p>Expiry {expiry.known ? expiry.label : `UNAVAILABLE (${expiry.reason})`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
       {expiry.known ? <p>{expiry.sessionsLeft !== null ? `${expiry.sessionsLeft} trading sessions incl. today.` : `Sessions left n/a (${expiry.holidaysReason}).`}</p> : null}
-      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'market_calendar.json'}).</p> : null}
+      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'session_days.json'}).</p> : null}
       {expiry.next ? <p>Next series {expiry.next.label}.</p> : null}
       <p>{EXPIRY_WHY}</p>
     </div>,
@@ -273,7 +281,7 @@ export function drawerBody(id, ctx, chartRequest) {
   const request = chartRequest || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 });
   if (id === 'oiTable') return <OiTable ctx={ctx} />;
   if (id === 'oi') return <OiSymbolBlock symbol={symbol} {...(data.oi || {})} session={session} now={now} />;
-  if (id === 'matrix') return <AtmSignalsTable {...(data.atm || {})} session={session} now={now} onOpenChart={actions.openChart} initialSymbol={symbol} />;
+  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
   if (id === 'lab') return renderers.lab({ symbols, session, now });
   if (id === 'smartOi') return renderers.smartOi({ symbol, session, now });
   if (id === 'pvo') return renderers.pvo({ symbol, session, now, pvo: ctx.pvoLink || null });
@@ -281,7 +289,7 @@ export function drawerBody(id, ctx, chartRequest) {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }
   if (id === 'indexChart') return renderers.indexChart({ symbol, session, now });
-  if (id === 'chain') return <ChainView symbols={symbols} active={symbol} setActive={actions.setSymbol} chain={data.chain || {}} atm={data.atm} session={session} now={now} compact />;
+  if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
   if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
   return null;
 }

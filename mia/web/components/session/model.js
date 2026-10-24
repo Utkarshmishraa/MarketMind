@@ -1,18 +1,16 @@
 // T-396 Session and checks: pure read models. Every check reads an EXISTING endpoint or MIA's own config (passed in by
 // The server page); a missing input is UNKNOWN or UNAVAILABLE with its reason, never a guess and never 0. Nothing here
 // approves, sizes, sends or orders anything, and no check changes the system ("I read the checks" only records a time).
-import {istClock, timestampAge} from '@/lib/ist-format';
+import {ageSeconds, ageText, istClock, timestampAge} from '@/lib/ist-format';
 import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
-import {ageSeconds, ageText, eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
-import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
+import {KITE_TOKEN} from '@/lib/kite-token';
+import {eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
+import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession, phaseAt, specialSession} from '../dashboard/schedule';
 
 export {UNAVAILABLE};
 
-// Kite Connect: "The access token ... expires at 6 AM on the next day" (https://kite.trade/docs/connect/v3/user/, read
-// 8 Oct 2026). A broker fact, not an exchange timing, so it is not in session_schedule.yaml.
-export const KITE_TOKEN = Object.freeze({expiresAt: '06:00', source: 'kite.trade/docs/connect/v3/user/ (read 8 Oct 2026)'});
 export const ROUTINE_OPENS = KITE_TOKEN.expiresAt;   // the routine is live from the moment yesterday's token dies
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -274,7 +272,12 @@ export function calendarCheck({config, routine, facts: cf, factsError = '', plan
   }
   if (expiringToday.length) {
     const close = hmText(routine?.phase?.times?.foCont?.[1]) || UNAVAILABLE;
-    lines.unshift(`${expiringToday.join(', ')} EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry ${f.minDaysToExpiry ?? UNAVAILABLE}) · plan exit ${f.planExit || UNAVAILABLE} (early_exit.yaml) · Zerodha MIS ${f.misFo || UNAVAILABLE} (broker_rules.yaml) · F&O close ${close}`);
+    // T-1652 (as option_guide, T-1642): broker_rules.yaml holds Zerodha's REGULAR-session square-off; on a served
+    // special session (the server reader's answer) no cited Zerodha notice gives it, so it is UNAVAILABLE, never 15:26
+    const special = specialSession(config?.schedule, today);
+    const mis = special ? `${UNAVAILABLE} (Zerodha has not published MIS square-off times for ${special.name || 'this special session'})`
+      : `${f.misFo || UNAVAILABLE} (broker_rules.yaml)`;
+    lines.unshift(`${expiringToday.join(', ')} EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry ${f.minDaysToExpiry ?? UNAVAILABLE}) · plan exit ${f.planExit || UNAVAILABLE} (early_exit.yaml) · Zerodha MIS ${mis} · F&O close ${close}`);
   }
   const ev = eventsView(plan, planError);
   lines.push(`events today: ${ev.text}`);

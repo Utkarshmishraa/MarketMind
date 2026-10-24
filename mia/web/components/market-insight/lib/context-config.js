@@ -1,4 +1,5 @@
 import {eraFor, istNow} from '../../dashboard/schedule';
+import {parseSessionDays} from '../../dashboard/server-config';
 import {sectionValue, topValue} from '@/lib/server/mia-config';
 
 // T-392: the configuration the Market insight layout needs, from the SAME files the Python services read. Pure
@@ -8,7 +9,8 @@ import {sectionValue, topValue} from '@/lib/server/mia-config';
 //                   limit for the band, every panel and the desk card, review must-fix 10)
 //   wall / corridor mia/config/market_context.yaml  walls.near_wall_pct, buildup.atm_strikes_each_side
 //   option floors   mia/config/risk.yaml            option_quality.*      (UNVALIDATED gate floors, shown as context)
-//   holidays        mia/config/market_calendar.json holidays              (the shell loader's parsed calendar)
+//   session days    mia/config/session_days.json    days                  (T-1652: the server schedule reader's answer
+//                   per day, mia/market_schedule.py; a served special session such as Muhurat is OPEN)
 //   session times   the shell loader's schedule, date-selected era          (index frozen window, F&O close, expiry instant)
 // A value that cannot be read is null and listed in `problems`; nothing falls back to a number written here.
 
@@ -40,8 +42,7 @@ export function parseOptionQuality(text) {
 export function buildContextConfig(files, base) {
   const mc = parseMarketContext(files.marketContext);
   const oq = parseOptionQuality(files.risk);
-  const calendar = base?.calendar;
-  const holidays = Array.isArray(calendar?.holidays) ? calendar.holidays.filter(h => /^\d{4}-\d{2}-\d{2}$/.test(h)) : null;
+  const sessionDays = parseSessionDays(files.sessionDays)?.days || null;
   const era = eraFor(base?.schedule, istNow(Date.now())?.date);
   const sch = {
     era: era?.id ?? null,
@@ -51,7 +52,7 @@ export function buildContextConfig(files, base) {
   };
   const problems = [];
   if (mc.stale_after_seconds === null) problems.push('stale_after_seconds not readable in market_context.yaml');
-  if (!holidays) problems.push('holidays not readable in market_calendar.json');
+  if (!sessionDays) problems.push('session days not readable in session_days.json');
   if (!sch.index_frozen) problems.push('index frozen window not readable in session_schedule.yaml');
   if (oq.max_bid_ask_spread_percent === null) problems.push('option_quality not readable in risk.yaml');
   return {
@@ -61,8 +62,8 @@ export function buildContextConfig(files, base) {
     near_wall_pct: mc.near_wall_pct,
     atm_strikes_each_side: mc.atm_strikes_each_side,
     option_quality: { ...oq, source: 'mia/config/risk.yaml option_quality (UNVALIDATED)' },
-    holidays, holidays_year: calendar?.year ?? null, holidays_verified_on: calendar?.verified_on ?? null,
-    holiday_source: 'mia/config/market_calendar.json',
+    session_days: sessionDays,
+    holiday_source: 'mia/config/session_days.json',
     schedule: { ...sch, source: 'mia/config/session_schedule.yaml' },
     problems,
   };

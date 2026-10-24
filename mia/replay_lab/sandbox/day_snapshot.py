@@ -7,8 +7,9 @@ Reads, read-only (every source attached as ``file:...?mode=ro``; nothing is writ
 
 * the decisions store (``--orchestrator-db``, default ``$ORCHESTRATOR_DB_PATH``): the session's LIVE ideas, idea events,
   in-app inbox rows, idea notify log, alerts + alert events, idea outcomes and config snapshots;
-* its paper-ledger side file (``--ledger-db``, default ``<db stem>-paper-ledger`` next to it, the side-store naming rule
-  of orchestrator.side_stores): the LIVE paper-ledger rows and runs, the alert-review tags and runs;
+* its paper-ledger side file (``--ledger-db``, default orchestrator.paper_ledger.ledger_path: ``<db stem>-paper-ledger``
+  next to it, or the jobs-owned volume for the live store, T-1640): the LIVE paper-ledger rows and runs, the
+  alert-review tags and runs;
 * the tracker store (``--tracker-db``, default ``$MIA_TRACKER_DB_ARCHIVE``, the read-only tracker mount the Kite
   archive also reads; unset = a TRACKER_STORE_UNAVAILABLE gap): the owner's positions alive that session, broker
   orders + order events and position events, copied as ``tracker_<table>``;
@@ -93,8 +94,10 @@ def ist_date(value) -> str | None:
 
 
 def ledger_path(orchestrator_db: Path) -> Path:
-    """``<folder>/<stem>-paper-ledger.sqlite3`` next to the decisions store (orchestrator.side_stores.side_path rule)."""
-    return orchestrator_db.with_name(f"{orchestrator_db.stem}-paper-ledger.sqlite3")
+    """The paper-ledger file of the decisions store: the ONE rule of orchestrator.paper_ledger.ledger_path (next to it,
+    or the jobs-owned volume for the live store, T-1640)."""
+    from orchestrator.paper_ledger import ledger_path as owner_rule   # lazy: the snapshot imports nothing else of it
+    return owner_rule(orchestrator_db)
 
 
 def default_tracker_db() -> Path | None:

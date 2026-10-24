@@ -9,6 +9,7 @@
 data_dir: orchestrator/data/market_events   # git-ignored runtime folder
 
 # Cache of raw HTTP responses (polite: a re-run within `cache_ttl_minutes` re-uses the cached body).
+# With MARKET_EVENTS_DIR set the cache is <MARKET_EVENTS_DIR>/cache (T-1640, market_events.store.cache_dir).
 cache_dir: orchestrator/data/market_events/cache
 cache_ttl_minutes: 120
 
