@@ -97,7 +97,7 @@ test.describe('G10 one poll cadence from the session phase', () => {
     const setHidden = (hidden: boolean) => page.evaluate((h) => {
       Object.defineProperty(document, 'hidden', {configurable: true, get: () => h});
       Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => (h ? 'hidden' : 'visible')});
-      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange', {bubbles: true}));   // a real one bubbles to window (React Query listens there)
     }, hidden);
     await setHidden(true);
     await run(page, 5 * 60_000, 20_000);
@@ -114,9 +114,16 @@ test.describe('G10 the Desk polls at the slow cadence off-market', () => {
   async function openDesk(page: Page, at: string, session: Record<string, unknown>, c: ReturnType<typeof counter>) {
     await page.setViewportSize({width: 1920, height: 1080});
     await page.clock.install({time: new Date(at)});
+    // an event stream that never opens (no push, no reconnect churn): every read is a poll
+    await page.addInitScript(() => {
+      class QuietEventSource extends EventTarget { readyState = 0; url: string; onopen = null; onerror = null; onmessage = null;
+        constructor(url: string) { super(); this.url = String(url); } close() { this.readyState = 2; } }
+      Object.defineProperty(window, 'EventSource', {configurable: true, writable: true, value: QuietEventSource});
+    });
     page.on('request', c.on);
     await page.route('**/mia-backend/orchestrator/api/orchestrator/**', route => {
       const p = new URL(route.request().url()).pathname;
+      if (p.endsWith('/config-context')) return route.fallback();   // MIA's config fixture (support/test.ts)
       return route.fulfill({json: p.endsWith('/session/mode') ? session : EMPTY});
     });
     await page.goto('/orchestrator');
