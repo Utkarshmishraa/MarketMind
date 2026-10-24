@@ -15,9 +15,9 @@ For each ACTIVE user strategy (latest version), at most once per night:
 4. The run is stored in the user store and appended to the trial ledger (``backtest/trials.jsonl``, scope USER), so
    every attempt counts in the multiple-testing record. Results are never ranked against the approved families.
 
-Limits: refuses to start inside the batch market-day hold (batch_scheduler.jobs.night_hold_reason: the Kite blackout
-08:45-15:45 IST and the 30 min before the open on a day that is or may be a session, UNKNOWN included; G8 item 7: the
-one hold rule every night job obeys, no clock of its own) and stops when it would begin; a per-strategy
+Limits: refuses to start inside the Kite / market-hours blackout (batch_scheduler.blackout: backtest.yaml
+fetch.blackout_ist, 08:45-15:45 IST, on a day that is or may be a session, UNKNOWN included; G8 item 7: the one rule
+the night jobs obey, no clock of its own) and stops when it would begin; a per-strategy
 and a per-night time budget (research_strategies.yaml ``user_strategies.night_job``); low CPU priority (nice 10).
 """
 from __future__ import annotations
@@ -67,10 +67,10 @@ class UserTrade:
 
 
 def hold_reason(now: datetime) -> str | None:
-    """Why no user strategy may run at ``now`` (the batch night hold, market_schedule's tri-state day answer), or None."""
-    import market_schedule
-    from batch_scheduler.jobs import load_settings, night_hold_reason
-    return night_hold_reason(load_settings(), now, market_schedule.load().is_trading_day)
+    """Why no user strategy may run at ``now`` (the one Kite / market-hours blackout rule, market_schedule's tri-state
+    day answer), or None. batch_scheduler.blackout imports no live module."""
+    from batch_scheduler import blackout
+    return "inside the market-hours blackout (config/backtest.yaml fetch.blackout_ist)" if blackout.active_now(now) else None
 
 
 def history_dir() -> Path:
@@ -261,7 +261,7 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
     keep = int(budget.get("history_sessions", 250))
     held = hold_reason(clock())
     if held:
-        return {"night": night, "status": "DEFERRED", "reason": f"user strategies never run in the market-day hold: {held}",
+        return {"night": night, "status": "DEFERRED", "reason": f"user strategies never run in market hours: {held}",
                 "runs": []}
     loader = loader or (lambda symbol, tf: load_bars(history_dir() / f"{symbol.replace(' ', '_')}.json", tf))
     ledger = ledger or _trial_ledger_path()

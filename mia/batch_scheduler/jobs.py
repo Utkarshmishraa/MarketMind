@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 import market_schedule
+from batch_scheduler import blackout
 from config_cache import load_yaml
 from orchestrator.session import MarketSessionEngine
 
@@ -212,7 +213,7 @@ class Settings:
     retry_backoff_minutes: tuple[float, ...] = (15.0, 60.0)
     # T-978: the night hold. Night jobs (Job.previous_session) never START inside it, and a catch-up waits for the next
     # night window once a hold began after the job's night window opened. Hold = the Kite history blackout
-    # (config/backtest.yaml fetch.blackout_ist: the one source the fetch itself obeys, kite_blackout) plus the
+    # (config/backtest.yaml fetch.blackout_ist: the one source the fetch itself obeys, batch_scheduler.blackout) plus the
     # `night_hold_before_open_minutes` before the continuous open (OPEN_SPEC). G8 #9: both apply on any day that is or
     # may be a session (market_schedule trading-day answer True or UNKNOWN): an unverified day keeps the holds on.
     night_blackout_start: str = "CM_CAS.open-30m"   # anchors or HH:MM, resolved per day (blackout_on)
@@ -237,32 +238,11 @@ class Settings:
 
     def blackout_on(self, day: date) -> tuple[time, time] | None:
         """The Kite blackout window of ``day``'s era; None when no era covers it (the whole day is then held)."""
-        return blackout_window(day, self.night_blackout_start, self.night_blackout_end)
+        return blackout.window(day, self.night_blackout_start, self.night_blackout_end)
 
     def opens_on(self, day: date) -> datetime | None:
         opens = market_schedule.resolve_time(OPEN_SPEC, day)
         return datetime.combine(day, opens, IST) if opens is not None else None
-
-
-def blackout_window(day: date, start_spec, end_spec) -> tuple[time, time] | None:
-    """[start, end) of the Kite history blackout on ``day``: each bound 'HH:MM' or a schedule anchor resolved in that
-    day's era. None when an anchor has no era that day (callers hold the whole day: fail closed)."""
-    start, end = market_schedule.resolve_time(start_spec, day), market_schedule.resolve_time(end_spec, day)
-    return (start, end) if start is not None and end is not None else None
-
-
-def kite_blackout(now: datetime, start_spec, end_spec, is_trading_day=None) -> bool:
-    """G8 #5: THE Kite history blackout rule (the backtest fetch, the replay run and the batch night hold use this one
-    function): inside the window on any day that is or may be a session (``is_trading_day(day)`` True or None =
-    UNKNOWN: fail closed; default market_schedule's answer). A verified weekend / holiday has no blackout, a served
-    special session (Muhurat Sunday) has one around its own times; no weekday list."""
-    local = now.astimezone(IST)
-    day = local.date()
-    answer = (is_trading_day or market_schedule.load().is_trading_day)(day)
-    if answer is False:
-        return False
-    window = blackout_window(day, start_spec, end_spec)
-    return window is None or window[0] <= local.time().replace(tzinfo=None) < window[1]
 
 
 def night_hold_reason(settings: Settings, now: datetime, is_trading_day) -> str | None:
@@ -274,7 +254,7 @@ def night_hold_reason(settings: Settings, now: datetime, is_trading_day) -> str 
     if answer is False:
         return None
     unverified = " (trading day not verified: held)" if answer is None else ""
-    if kite_blackout(local, settings.night_blackout_start, settings.night_blackout_end, lambda _d: answer):
+    if blackout.active(local, settings.night_blackout_start, settings.night_blackout_end, lambda _d: answer):
         window = settings.blackout_on(day)
         span = f"{window[0]:%H:%M}-{window[1]:%H:%M} IST" if window else "all-day (no session schedule row)"
         return f"inside the {span} market-hours Kite blackout{unverified}"
@@ -417,7 +397,7 @@ def _minutes(value) -> int:
 
 def _night_blackout(value) -> dict:
     """T-978: the night hold's blackout. A file path (default "config/backtest.yaml") = that file's fetch.blackout_ist,
-    the window the history fetch already obeys (one source, one rule: kite_blackout); a mapping {start, end} =
+    the window the history fetch already obeys (one source, one rule: batch_scheduler.blackout); a mapping {start, end} =
     explicit (tests). Bounds are 'HH:MM' or schedule anchors. An unreadable source is a config error, never a guessed
     window."""
     value = value if value is not None else "config/backtest.yaml"
@@ -435,7 +415,7 @@ def _night_blackout(value) -> dict:
     if set(window) != {"start", "end"}:
         raise ConfigError("night_blackout_ist needs exactly start and end (the trading-day answer replaces weekdays)")
     start, end = _spec(window["start"], "night_blackout_ist.start"), _spec(window["end"], "night_blackout_ist.end")
-    today = blackout_window(datetime.now(IST).date(), start, end)
+    today = blackout.window(datetime.now(IST).date(), start, end)
     if today is None or not today[0] < today[1]:
         raise ConfigError("night_blackout_ist: start before end")
     return {"night_blackout_start": start, "night_blackout_end": end}

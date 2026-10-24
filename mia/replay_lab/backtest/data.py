@@ -506,13 +506,13 @@ def priority_symbols(root: Path, config: dict, today: date | None = None) -> lis
 # ── blackout and pacing ───────────────────────────────────────────────────────────────────────────────────────
 
 def in_blackout(now: datetime, config: dict) -> bool:
-    """backtest.yaml fetch.blackout_ist through the one blackout rule (batch_scheduler.jobs.kite_blackout, G8 #5):
-    on any day that is or may be a session (UNKNOWN fails closed), bounds resolved in that day's schedule era."""
-    from batch_scheduler.jobs import kite_blackout
+    """backtest.yaml fetch.blackout_ist through the one blackout rule (batch_scheduler.blackout, G8 #5): on any day
+    that is or may be a session (UNKNOWN fails closed), bounds resolved in that day's schedule era."""
+    from batch_scheduler import blackout
     window = (config.get("fetch") or {}).get("blackout_ist") or {}
     if not window:
         return False
-    return kite_blackout(now, window["start"], window["end"])
+    return blackout.active(now, window["start"], window["end"])
 
 
 class Pacer:

@@ -10,7 +10,7 @@ QUALITY_STATES = ("VALID", "DELAYED", "INCOMPLETE", "SUSPECT", "UNAVAILABLE")
 SEGMENT_FOR_KIND = {"STOCK": "CM_CAS", "INDEX": "INDEX"}     # F&O stocks and NSE indices (config/session_schedule.yaml)
 
 
-def session_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:
+def _continuous_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:
     """[open, close) of the continuous session for ``day`` from the single effective-dated schedule (D-003; G8 #6:
     the day's own era, so Muhurat's 14:20 open is not ~305 "missing" bars from 09:15); None when no verified era
     covers the day (callers must then say UNVERIFIED, never guess 09:15 / 15:30)."""
@@ -22,7 +22,7 @@ def session_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:
 
 
 def session_close(day, kind: str = "STOCK") -> Optional[time]:
-    window = session_window(day, kind)
+    window = _continuous_window(day, kind)
     return window[1] if window else None
 
 
@@ -63,7 +63,7 @@ def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, ki
         reasons.append("zero daily volume on a stock")
     if interval_minutes < 1440:
         t = ts.time()
-        window = session_window(ts.date(), kind)
+        window = _continuous_window(ts.date(), kind)
         end = close if close is not None else (window[1] if window else None)
         if window is None or end is None:
             reasons.append("no verified session schedule for this day")
@@ -141,7 +141,7 @@ def series_report(timestamps: Iterable[datetime], *, interval_minutes: int = 1, 
         by_day.setdefault(ts.date(), set()).add(ts.hour * 60 + ts.minute)
     sessions = {}
     for day, minutes in sorted(by_day.items()):
-        window = session_window(day, kind)
+        window = _continuous_window(day, kind)
         if window is None:
             sessions[day.isoformat()] = {"bars": len(minutes), "missing": None, "state": "UNAVAILABLE",
                                          "first_missing": ["no verified session schedule"]}

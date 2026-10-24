@@ -10,7 +10,8 @@ import pytest
 
 import market_schedule
 from batch_scheduler import loop
-from batch_scheduler.jobs import IST, CONFIG_PATH, kite_blackout, load_settings, night_hold_reason
+from batch_scheduler import blackout
+from batch_scheduler.jobs import IST, CONFIG_PATH, load_settings, night_hold_reason
 from batch_scheduler.runner import DEFERRED, SUCCESS
 from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 
@@ -90,7 +91,8 @@ def test_one_blackout_rule_for_the_fetch_and_the_night_hold():
     s = load_settings(CONFIG_PATH)
     for moment, held in ((ist(TUE, 8, 45), True), (ist(TUE, 15, 45), False), (ist(HOLIDAY, 10, 0), False),
                          (ist(MUHURAT, 13, 50), True), (ist(MON_4_JAN, 12, 0), True), (ist(date(2026, 10, 24), 12, 0), False)):
-        assert kite_blackout(moment, s.night_blackout_start, s.night_blackout_end) is held, moment
+        assert blackout.active(moment, s.night_blackout_start, s.night_blackout_end) is held, moment
+        assert blackout.active_now(moment) is held, moment                     # the fetch / user-strategy reading
         assert (night_hold_reason(s, moment, market_schedule.load().is_trading_day) is not None) is held, moment
 
 
