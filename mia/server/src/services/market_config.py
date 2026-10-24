@@ -207,8 +207,10 @@ def _fetch_equity_list() -> list[dict]:
 # Build helpers
 # ---------------------------------------------------------------------------
 
-def _name_to_keywords(name: str) -> list[str]:
-    """Generate 1-3 searchable keywords from a company name."""
+def _name_to_keywords(name: str, symbol: str = "") -> list[str]:
+    """Searchable keywords from a company name: the full name and the name without filler words ("bata india limited",
+    "bata"). T-1631: no first-word shorthand ("indian" from Indian Bank, "bank" from Bank of Baroda tagged the wrong
+    stock in news) unless it is a hand-made alias of this symbol in _STATIC_KEYWORD_MAP ("maruti")."""
     stop = {"limited", "ltd", "india", "industries", "corporation", "company",
             "enterprises", "holdings", "group", "and", "the", "of", "private",
             "public", "pvt", "co", "inc", "plc"}
@@ -219,7 +221,8 @@ def _name_to_keywords(name: str) -> list[str]:
     candidates: list[str] = []
     if full: candidates.append(full)
     if words: candidates.append(" ".join(words))
-    if len(words) >= 2: candidates.append(words[0])  # first-word shorthand
+    if len(words) >= 2 and (words[0], symbol) in _STATIC_KEYWORD_MAP:
+        candidates.append(words[0])  # curated first-word alias only
     # Deduplicate preserving order
     seen: set[str] = set()
     result: list[str] = []
@@ -242,7 +245,7 @@ def _build_from_nifty500(rows: list[dict]) -> _Config:
         industry = r.get("industry", "")
 
         # Keyword → ticker mapping
-        for kw in _name_to_keywords(name):
+        for kw in _name_to_keywords(name, symbol):
             if kw not in seen_kw:
                 seen_kw.add(kw)
                 keyword_map.append((kw, symbol))
