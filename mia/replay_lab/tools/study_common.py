@@ -71,6 +71,14 @@ def summary(rows: list[dict], skipped: dict[str, int]) -> dict:
     out.update(exp_net=round(sum(nets) / len(nets), 1), ci_net=session_bootstrap(rows), exp_net_r=round(
         sum(r["net_r"] for r in rows) / len(rows), 3), win_rate=round(sum(n > 0 for n in nets) / len(nets), 3),
         worst=round(min(nets), 1), best=round(max(nets), 1), total=round(sum(nets), 1), max_dd=max_drawdown(ordered))
+    wins, losses = [n for n in nets if n > 0], [-n for n in nets if n <= 0]
+    mean_win = sum(wins) / len(wins) if wins else None
+    mean_loss = sum(losses) / len(losses) if losses else None
+    # T-1590: the win rate at which this payoff shape breaks even after costs (mean loss / (mean win + mean loss))
+    out.update(mean_win=None if mean_win is None else round(mean_win, 1),
+               mean_loss=None if mean_loss is None else round(mean_loss, 1),
+               breakeven_win=round(mean_loss / (mean_win + mean_loss), 3) if mean_win and mean_loss is not None
+               and mean_win + mean_loss > 0 else None)
     return out
 
 

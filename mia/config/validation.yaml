@@ -61,6 +61,15 @@ backtest_gate:
   # The gate's own as-of track record in the report: the last N months, cells recomputed as of each month start.
   track_record_months: 6
   report_file: backtest/gate_report.json
+  # T-1262: PBO by CSCV (report only, never a gate): the development months of every trial are cut into at most this
+  # many contiguous groups (even; C(8, 4) = 70 splits). Bailey, Borwein, Lopez de Prado, Zhu 2017 use S = 16; 8 keeps
+  # at least one month per group on a short history. UNCALIBRATED.
+  pbo_max_groups: 8
+  # T-1585: independent variants per family per year before the certification report warns (never a gate). The
+  # quant review (24 Oct 2026) puts the bar at about 10-15 per family per year of real data from the minimum
+  # backtest length of Bailey, Borwein, Lopez de Prado, Zhu 2014 ("Pseudo-mathematics and financial charlatanism",
+  # Notices of the AMS 61(5)). UNCALIBRATED.
+  trial_budget_per_family_year: 15
 
 # T-293 reporting baseline (replay_lab/baseline.py). Reporting only: nothing here changes how ideas are generated
 # or gated. Every T1 / hit rate shown to a user carries n, the no-skill baseline and an interval; below min_n the

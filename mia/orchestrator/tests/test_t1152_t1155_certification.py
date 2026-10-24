@@ -154,3 +154,49 @@ def test_dsr_hand_computed_fixture():
     assert expected_max_sharpe(10, 1.0) == pytest.approx(1.5745, abs=1e-3)
     assert trial_sharpe({"t_stat": 3.0, "t_stat_sessions": 9}) == pytest.approx(1.0)
     assert trial_sharpe({"t_stat": None}) is None
+
+
+# ── T-1262: probability of backtest overfitting (CSCV, report only) ────────────────────────────────────────────
+
+def test_pbo_hand_computed_fixtures():
+    from strategy_lab.stats import pbo_cscv
+    months = ["2026-06", "2026-07", "2026-08", "2026-09"]
+    # A wins every month: the in-sample best is A in all C(4, 2) = 6 splits and A ranks 2 of 2 out of sample
+    # (w = 2/3, logit +0.69) -> PBO 0
+    clean = pbo_cscv({"A": dict.fromkeys(months, 1.0), "B": dict.fromkeys(months, 0.0)}, 4)
+    assert clean["state"] == "OK" and clean["splits"] == 6 and clean["pbo"] == 0.0
+    # A made everything in one lucky month: whenever June is in-sample A is picked and is last out of sample; when
+    # June is out of sample B is picked and A beats it -> every split's logit ln(1/2) < 0 -> PBO 1
+    lucky = pbo_cscv({"A": dict(zip(months, [3.0, -1.0, -1.0, -1.0])), "B": dict.fromkeys(months, 0.0)}, 4)
+    assert lucky["pbo"] == 1.0 and lucky["median_logit"] == pytest.approx(-0.6931, abs=1e-4)
+
+
+def test_pbo_groups_blocks_and_leaves_out_incomplete_trials():
+    from strategy_lab.stats import pbo_cscv
+    months = ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09"]
+    matrix = {"A": dict.fromkeys(months, 1.0), "B": dict.fromkeys(months, 0.0), "C": {"2026-09": 5.0}}
+    out = pbo_cscv(matrix, 4)
+    # C lacks four of the five months: it is left out (never padded); 5 months are cut into 4 groups (2, 1, 1, 1)
+    assert out["state"] == "OK" and out["left_out"] == 1 and out["trials"] == 2
+    assert out["groups"] == 4 and out["blocks"] == 5 and out["pbo"] == 0.0
+    assert pbo_cscv(matrix, 4, ["2026-09"])["state"] == "UNAVAILABLE"           # one block cannot be split
+    assert pbo_cscv({"A": dict.fromkeys(months, 1.0)}, 4)["state"] == "UNAVAILABLE"   # one trial
+
+
+def test_certification_output_carries_pbo_and_month_rows():
+    validation = load_validation()
+    assert int(validation["backtest_gate"]["pbo_max_groups"]) % 2 == 0
+    rows = trades()
+    one = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: None)
+    scored = [t for t in one["trial_ledger"] if t["month_r"]]
+    assert scored, "a trial that reached development scoring records its per-month session R"
+    lo, hi = one["development"]["from"], one["development"]["to"]
+    dev_months = sorted({t["session"][:7] for t in rows if lo <= t["session"] <= hi})
+    assert all(sorted(t["month_r"]) == dev_months for t in scored)
+    full = scored[0]["month_r"]
+    prior = [dict(full), {m: v + 1.0 for m, v in full.items()}, {dev_months[0]: 9.0}]   # the last one is incomplete
+    two = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v2", lambda k: None, prior_trial_months=prior)
+    pbo = two["pbo"]
+    assert pbo["note"] == "report only: never a gate" and pbo["blocks"] == len(dev_months)
+    assert pbo["trials"] == 2 + len(scored) and pbo["left_out"] == 1
+    assert (pbo["state"] == "OK") == (len(dev_months) >= 2)
