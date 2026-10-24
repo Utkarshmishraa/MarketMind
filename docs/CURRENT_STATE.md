@@ -1,6 +1,9 @@
 # MarketMind: current state (one document, read top to bottom)
 
-Updated 21 Oct 2026, night. **The single read-through document.** The owner, 21 Oct: "don't create many documentation
+Last checked 24 Oct 2026 against develop `2e72b119`. This is a historical hand-off snapshot, not the current runbook;
+current command and runtime procedures are in [docs/COMMANDS.md](COMMANDS.md) and [docs/OPERATIONS.md](OPERATIONS.md).
+
+Historical snapshot: 21 Oct 2026, night. **The single read-through document.** The owner, 21 Oct: "don't create many documentation
 files, try to keep all details together so one can read through for entire details". Session notes and hand-offs go
 into this file. Do not start a new file for them. Ticket detail lives only in the task database
 (`python scripts/tasks.py list|show`, or the Development page). This file never copies ticket rows.

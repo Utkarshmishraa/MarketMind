@@ -27,3 +27,10 @@ def test_agent_docs_link_to_the_list_instead_of_copying_commands():
         blocks = re.findall(r"```(?:powershell|bash|sh)?\n(.*?)```", text, flags=re.S)
         copies = [b for b in blocks if re.search(r"wsl(\.exe)? -d|release-gate\.sh|run-gate\.sh|Run-Docker\.ps1|pytest", b)]
         assert not copies, f"{rel} has its own command block; move it to docs/COMMANDS.md"
+
+
+def test_current_state_discloses_its_historical_snapshot_and_current_runbooks():
+    text = (ROOT / "docs" / "CURRENT_STATE.md").read_text(encoding="utf-8")
+    assert "Last checked 24 Oct 2026 against develop `2e72b119`" in text
+    assert "This is a historical hand-off snapshot, not the current runbook" in text
+    assert "[docs/COMMANDS.md](COMMANDS.md)" in text and "[docs/OPERATIONS.md](OPERATIONS.md)" in text
