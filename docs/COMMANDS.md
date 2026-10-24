@@ -260,7 +260,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolu
 # replaces the task's triggers (24 Oct: drops the old 20:30 run)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
 # T-1449 backup encryption: create the key ONCE (owner; prints only a key id, never the key; never overwrites), then keep
-# a second copy of local-data\docker\secretsackup-key OFF this PC (without it no backup can be read if the PC dies).
+# a second copy of local-data\docker\secrets\backup-key OFF this PC (without it no backup can be read if the PC dies).
 # Until it exists, snapshots and after-close copies stay unencrypted and say so (warning / incident).
 #   docker run --rm --network none -v D:/MarketMind/local-data/docker/secrets:/k marketmind/decisions:prod python -m data_backup.snapshot keygen --key-file /k/backup-key
 # The external-disk copy: the newest verified backup (nightly snapshot with DRILL_OK, or after-close copy) to another
