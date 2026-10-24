@@ -11,23 +11,22 @@ import Shell from '../components/shell/Shell.jsx';
 import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { countdown, dataSourcePill, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
+import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
-import { realSchedule } from './support/real-schedule.js';
+import { configContext } from './support/config-context.js';
 
 function renderShell(props = {}, children = 'content') {
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
   return renderToStaticMarkup(<QueryClientProvider client={client}><Shell {...props}>{children}</Shell></QueryClientProvider>);
 }
 
-const CONFIG_DIR = path.resolve(__dirname, '../../config');
+const REAL = configContext();   // the Orchestrator's config/context answer over MIA's real files (T-1208)
 const config = {
-  schedule: realSchedule(CONFIG_DIR),
-  calendar: JSON.parse(readFileSync(path.join(CONFIG_DIR, 'market_calendar.json'), 'utf8')),
+  schedule: REAL.schedule,
+  calendar: REAL.calendar,
   rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
   staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
-  machine: 'live',
   facts: { misFo: '15:26' },
 };
 const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
@@ -46,18 +45,15 @@ describe('T-931 / T-1399 shared IST clock formatting', () => {
 });
 
 describe('T-1266 / T-1399 shared shell reads', () => {
-  it('loads settings overview only on System/Settings routes; ONE indices poll at the session cadence; shared keys', () => {
-    expect(needsSettingsOverview('/system')).toBe(true);
-    expect(needsSettingsOverview('/settings')).toBe(true);
-    expect(needsSettingsOverview('/system?view=accounts')).toBe(true);
-    expect(needsSettingsOverview('/dashboard')).toBe(false);
+  it('ONE indices poll at the session cadence; shared keys', () => {
     expect(shellIndicesPollMs(undefined)).toBe(INDICES_SESSION_MS);   // not known yet: the fast rate
     expect(shellIndicesPollMs(server('LIVE', 'ACTIVE'))).toBe(SHELL_POLL_MS);
     expect(shellIndicesPollMs(server('PRE_OPEN', 'PRE_MARKET'))).toBe(SHELL_POLL_MS);
     expect(shellIndicesPollMs(server('CLOSED', 'POST_MARKET'))).toBe(INDICES_CLOSED_MS);
     expect(shellIndicesPollMs({mode: 'HOLIDAY', trading_day: false})).toBe(INDICES_CLOSED_MS);
     expect(INDICES_CLOSED_MS).toBe(60_000);
-    expect(QUERY_KEYS.shellContext).toEqual(['next', '/api/shell/context']);
+    expect(QUERY_KEYS.configContext).toEqual(['orchestrator', '/api/orchestrator/config-context']);   // T-1208
+    expect(QUERY_KEYS.shellMachine).toEqual(['next', '/api/shell/machine']);
     expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);
     expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/orchestrator/settings-overview']);
   });
@@ -74,7 +70,8 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
     const html = renderShell({pathname: '/backtesting', local: true});
     expect(html).toContain('data-testid="shell-header"');
     expect(html).toContain('data-testid="market-panel"');
-    expect(html).toContain('data-testid="alert-box"');
+    // T-1655: the server render draws the Alert box's frame; its rules and content arrive right after the first paint
+    expect(html).toContain('data-testid="alert-box-pending"');
     expect(html).not.toContain('<footer');
     expect(html).not.toContain('data-testid="shell-strip"');
     expect(html).not.toContain('aria-label="Other pages"');
@@ -161,7 +158,6 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
     expect(dataSourcePill({ indices: 'REPLAY' }).short).toBe('Data: not Kite');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
-    expect(modeView(null).short).toBe('Mode not reported');
   });
 
   it('page name rule: in-page titles hidden except on the Kite callback page', () => {
@@ -171,10 +167,9 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
 });
 
 describe('shell phase (review must-fix 1)', () => {
-  it('reads the config files it relies on', () => {
-    const risk = readFileSync(path.join(CONFIG_DIR, 'risk.yaml'), 'utf8');
-    expect(risk).toMatch(/opening_session_no_trade_minutes: null\b/);        // T-874: removed
-    expect(risk).toMatch(/last_new_entry_time_ist: "INDEX.close"/);           // T-874: the sourced boundary
+  it('reads the config values it relies on (the config/context answer)', () => {
+    // T-874: the opening window is removed; the last entry is the sourced boundary
+    expect(REAL.rules).toEqual({ openingMinutes: null, lastEntry: 'INDEX.close' });
   });
 
   it('08:00 on a trading day is EARLY with the Kite 06:00 expiry', () => {
@@ -308,13 +303,10 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(dataSourcePill(null)).toBeNull();
   });
 
-  it('the mode pill reads the settings overview and always says no orders', () => {
-    const overview = { settings: [{ id: 'rules.trading_mode', display: 'SHADOW' }] };
-    expect(modeView(overview)).toMatchObject({ text: 'SHADOW · no orders', short: 'SHADOW', tone: 'info' });
-    expect(modeView(overview).phone).toBe('SHADOW');
-    expect(modeView(null).text).toBe('Mode not reported · no orders');
-    for (const view of [modeView(overview), modeView(null)]) expect(`${view.text} ${view.short} ${view.phone}`).not.toMatch(/forwarding|fwd/i);   // T-1183
-    expect(modeView({settings: [{id: 'rules.trading_mode', value: 'LIVE'}]}).short).not.toContain('?');
+  it('T-1283 the mode pill reads the readiness check and always says no orders, never forwarding', () => {
+    const view = readinessModeView({checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]});
+    expect(view).toMatchObject({text: 'SHADOW \u00b7 no orders', short: 'SHADOW', phone: 'SHADOW', tone: 'info'});
+    expect(`${view.text} ${view.short} ${view.phone}`).not.toMatch(/forwarding|fwd/i);   // T-1183
   });
 });
 
@@ -328,13 +320,13 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(live.tone).toBe('ok');
   });
 
-  it('T-1266 / T-1291 the mode comes from the readiness read on pages without the settings overview', () => {
-    expect(statusView({overviewNotRequested: true, today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
-    expect(statusView({overviewNotRequested: true}, now, null).mode.text).toBe('Mode …');
+  it('T-1266 / T-1291 / T-1283 the mode comes from the readiness read on every page', () => {
+    expect(statusView({today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
+    expect(statusView({}, now, null).mode.text).toBe('Mode …');
     const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
-    expect(statusView({overviewNotRequested: true, today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
+    expect(statusView({today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
     const paper = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
-    expect(statusView({overviewNotRequested: true, today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
+    expect(statusView({today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
   });
 
   it('Kite in one word with its full text; logged out is red; WS folds into Data', () => {
@@ -342,13 +334,26 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(statusView({kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]}, now, phase).kite).toMatchObject({text: 'Kite OK', tone: 'ok'});
     expect(statusView({kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config}, now, phase).kite)
       .toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
-    expect(statusView({kite: undefined, context: {machine: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
+    expect(statusView({kite: undefined, machine: {role: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
     expect(statusView({at: now - 2000, stream: {connected: true, subscribed: 42, lastTickAgeS: 1}}, now, phase).data.text).toBe('Data 2 s');
     // T-1624: the rail's data slot (about 60 px) shows a word that fits whole; the full words are its tooltip
     expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'No feed', tone: 'act'});
     expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data.full).toMatch(/Kite stream down/);
     expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'REPLAY', tone: 'act'});
     expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
+  });
+
+  it('T-1643 the data word fits its slot: coarse ages, "Data old" beside a long Kite word', () => {
+    const phase = {id: 'SESSION'};
+    const ok = {kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]};
+    expect(statusView({...ok, at: now - 720_000}, now, phase)).toMatchObject({kite: {text: 'Kite OK', long: false}, data: {text: 'Data 12 min', tone: 'info'}});
+    // never "Data 2 h 15 min" (wider than any slot): the coarse age, the exact one is in the "?" details
+    expect(statusView({...ok, at: now - 8_100_000}, now, phase).data.text).toBe('Data 2 h');
+    const out = {kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config};
+    expect(statusView({...out, at: now - 30_000}, now, phase)).toMatchObject({kite: {text: 'Kite logged out', long: true}, data: {text: 'Data 30 s'}});
+    const old = statusView({...out, at: now - 720_000}, now, phase).data;
+    expect(old).toMatchObject({text: 'Data old', tone: 'act'});
+    expect(old.full).toContain('last status read 12 min ago');
   });
 
   it('open risk from /risk-day: count and rupees at the stops, never a P&L figure; honest when unknown', () => {

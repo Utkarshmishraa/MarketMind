@@ -15,15 +15,25 @@ Rules (per job and session, one "round"):
 - a stopped round starts again only when a newer session of that job is due ("next session"); a `catch_up: latest`
   job simply moves to the new session's own fresh record. ``--force-session`` always runs.
 The failure stays FAILED in the state and stays an INCIDENT on the Operations page; only the re-running stops.
+
+T-1659 (owner, 24 Oct 2026: "Backtest Fetch: failed with exit code 1" at 02:46 while market-data was stopped on purpose):
+- a DEPENDENCY_DOWN failure (the job's last error is a connection failure - name not resolved, connection refused - to
+  an internal service the job depends on, ``depends_on`` in config/batches.yaml) is not the job's fault. The runner
+  waits for the service to come back and then tries again without using up the job's attempts; while the job's
+  window is still open it is a WARNING, an INCIDENT only once it misses that window.
 """
 from __future__ import annotations
 
+import os
 import re
+import socket
 from datetime import datetime, timedelta
+from typing import Mapping
+from urllib.parse import urlparse
 
 from batch_scheduler.jobs import IST
 
-PERMANENT, TRANSIENT = "PERMANENT", "TRANSIENT"
+PERMANENT, TRANSIENT, DEPENDENCY_DOWN = "PERMANENT", "TRANSIENT", "DEPENDENCY_DOWN"
 
 # (pattern on the job's stderr tail, plain-language class). First match wins.
 PERMANENT_PATTERNS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), why) for p, why in (
@@ -34,6 +44,14 @@ PERMANENT_PATTERNS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), w
     (r"\bConfigError\b|\bValidationError\b|\byaml\.\w*Error\b|config(uration)? error", "configuration error"),
     (r"(?m)^usage: [\s\S]*?^\S+: error: ", "invalid command-line arguments"),
 ))
+
+# T-1659: the job could not reach a service at all (Docker DNS has no name for a stopped container; a restarting one
+# refuses the connection). Matched on the job's LAST error line only, so a logged warning about an optional service
+# never re-labels a failure that had another cause.
+_NOT_RESOLVED = re.compile(r"Name or service not known|Temporary failure in name resolution|\[Errno -[23]\]|"
+                           r"getaddrinfo failed|nodename nor servname")
+_REFUSED = re.compile(r"Connection refused|\[Errno 111\]|ConnectionRefusedError")
+_CONNECT = re.compile(r"ConnectError|ConnectionError|ConnectTimeout")
 
 _EXCEPTION_LINE = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt)\b.*$", re.M)
 _SECRET_KV = re.compile(r"(?i)\b(\w*(token|secret|password|passwd|api[_-]?key|authorization|cookie)\w*)(\s*[=:]\s*)\S+")
@@ -56,11 +74,70 @@ def last_error_line(stderr_tail: str | None) -> str | None:
     return line[:200] or None
 
 
-def classify(exit_code: int | None, stderr_tail: str | None, config_error_exit_codes: tuple[int, ...] = ()
-             ) -> tuple[str, str | None]:
-    """(PERMANENT|TRANSIENT, plain-language reason of a permanent class or None)."""
+def internal_services(env: Mapping[str, str] | None = None) -> dict[str, tuple[str, int]]:
+    """Host name -> (host, port) of every service URL in the environment (compose sets e.g.
+    INSIGHT_DATA_BASE_URL=http://market-data:8004 in the jobs container). Only single-label names (Docker service
+    names) count: loopback, IP addresses and outside sites (a dotted name) are no internal service."""
+    found: dict[str, tuple[str, int]] = {}
+    for key, value in (os.environ if env is None else env).items():
+        if not key.endswith("_URL") or not str(value).startswith(("http://", "https://")):
+            continue
+        try:
+            url = urlparse(str(value))
+            host, port = url.hostname, url.port or (443 if url.scheme == "https" else 80)
+        except ValueError:
+            continue
+        if host and "." not in host and ":" not in host and host != "localhost":
+            found.setdefault(host, (host, port))
+    return found
+
+
+def dependency_service(stderr_tail: str | None, depends_on: tuple[str, ...] = (),
+                       env: Mapping[str, str] | None = None) -> str | None:
+    """The internal service a connection failure was about: one named in the stderr (``market-data:8004``), else the
+    job's only declared dependency, else None (not a dependency failure: e.g. an outside site was unreachable)."""
+    line = last_error_line(stderr_tail) or ""
+    if not (_NOT_RESOLVED.search(line) or _REFUSED.search(line) or _CONNECT.search(line)):
+        return None
+    tail = stderr_tail or ""
+    for name in (*depends_on, *internal_services(env)):
+        named = re.escape(name)   # as an address only (//market-data, market-data:8004, 'market-data'), never a plain word
+        if re.search(rf"//{named}(?![\w.-])|(?<![\w.-]){named}:\d+|['\"]{named}['\"]", tail):
+            return name
+    return depends_on[0] if len(depends_on) == 1 else None
+
+
+def dependency_text(service: str, stderr_tail: str | None) -> str:
+    """Plain words for a DEPENDENCY_DOWN failure."""
+    line = last_error_line(stderr_tail) or ""
+    how = ("its address could not be found" if _NOT_RESOLVED.search(line)
+           else "it refused the connection" if _REFUSED.search(line)
+           else "it could not be reached")
+    return f"{service} was not running (stopped or restarting): {how}"
+
+
+def probe(service: str, env: Mapping[str, str] | None = None, timeout: float = 3.0) -> bool | None:
+    """Is the service reachable now (a TCP connect to its address from the environment)? None = its address is not
+    known here, so there is nothing to wait for."""
+    address = internal_services(env).get(service)
+    if address is None:
+        return None
+    try:
+        with socket.create_connection(address, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def classify(exit_code: int | None, stderr_tail: str | None, config_error_exit_codes: tuple[int, ...] = (),
+             depends_on: tuple[str, ...] = (), env: Mapping[str, str] | None = None) -> tuple[str, str | None]:
+    """(PERMANENT|DEPENDENCY_DOWN|TRANSIENT, plain-language reason of that class or None for TRANSIENT)."""
     if exit_code is not None and exit_code != 0 and exit_code in config_error_exit_codes:
         return PERMANENT, f"configuration error (exit code {exit_code})"
+    if exit_code is not None and exit_code != 0:
+        service = dependency_service(stderr_tail, depends_on, env)
+        if service:
+            return DEPENDENCY_DOWN, dependency_text(service, stderr_tail)
     if exit_code is not None and exit_code != 0 and stderr_tail:
         for pattern, why in PERMANENT_PATTERNS:
             if pattern.search(stderr_tail):
@@ -80,8 +157,16 @@ def next_attempt(finished: datetime, passes: int, backoff_minutes: tuple[float, 
     return None
 
 
-def stop_text(attempts: int, failure_class: str, permanent_why: str | None, retry_at: datetime | None) -> str:
+def stop_text(attempts: int, failure_class: str, permanent_why: str | None, retry_at: datetime | None,
+              window_end: datetime | None = None) -> str:
     """The status suffix the Operations page shows after the job's own reason."""
+    if failure_class == DEPENDENCY_DOWN:
+        window = f" (its window lasts until about {ist_hhmm(window_end)})" if window_end else ""
+        if retry_at is not None:
+            return (f"attempt {attempts} could not reach it; not counted against the job, will try again at about "
+                    f"{ist_hhmm(retry_at)}{window}")
+        return (f"stopped after {attempts} attempt(s): the service was still down when the job's window ended{window}; "
+                "will try again next session")
     if retry_at is not None:
         return f"attempt {attempts} failed; will try again at about {ist_hhmm(retry_at)}"
     if failure_class == PERMANENT:

@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {VISUAL, expectScreen, linuxOnly} from './support/visual';
+import {mockInsightContext} from './support/config-context';
 import * as F from '../market-insight-fixtures.js';
 
 // T-1087: fixed-clock, mocked Dashboard and Insight checks for the shared dark text token.
@@ -44,7 +44,7 @@ async function mockDashboard(page: Page) {
 }
 
 async function mockInsight(page: Page) {
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG, {shell: 'fixture'});   // the old shell context was the real route
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
@@ -56,8 +56,7 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 }
 
-test('T-1087 Dashboard uses the softer shared dark text token', VISUAL, async ({page}) => {
-  linuxOnly();
+test('T-1087 Dashboard uses the softer shared dark text token', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(NOW));
   await mockDashboard(page);
@@ -66,11 +65,9 @@ test('T-1087 Dashboard uses the softer shared dark text token', VISUAL, async ({
   await expect(dashboard).toBeVisible({timeout: 30_000});
   await expect.poll(() => dashboard.evaluate(el => getComputedStyle(el).getPropertyValue('--tx').trim())).toBe('#cdd5df');
   await expect.poll(() => page.locator(':root').evaluate(el => getComputedStyle(el).getPropertyValue('--text').trim())).toBe('#cdd5df');
-  await expectScreen(page, 'dashboard-1366x768');
 });
 
-test('T-1087 Insight uses the softer shared dark text token', VISUAL, async ({page}) => {
-  linuxOnly();
+test('T-1087 Insight uses the softer shared dark text token', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page);
@@ -79,5 +76,4 @@ test('T-1087 Insight uses the softer shared dark text token', VISUAL, async ({pa
   await expect(insight).toBeVisible({timeout: 30_000});
   await expect.poll(() => insight.evaluate(el => getComputedStyle(el).getPropertyValue('--tx').trim())).toBe('#cdd5df');
   await expect.poll(() => page.locator(':root').evaluate(el => getComputedStyle(el).getPropertyValue('--text').trim())).toBe('#cdd5df');
-  await expectScreen(page, 'insight-1366x768');
 });

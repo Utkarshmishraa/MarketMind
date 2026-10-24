@@ -8,9 +8,9 @@ import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
 import {
-  freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView, ageText,
+  freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView,
 } from '../components/dashboard/model.js';
-import { sectionValue } from '../lib/server/mia-config.js';
+import { ageText } from '../lib/ist-format.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
@@ -20,20 +20,14 @@ import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawe
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
 import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
-import { realSchedule } from './support/real-schedule.js';
+import { configContext } from './support/config-context.js';
 
-// T-395 Dashboard. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
-// schedule change moves these phases with it. Market payloads below are SIMULATED.
+// T-395 Dashboard. Config is the Orchestrator's config/context answer over MIA's REAL config files (schedule, calendar,
+// risk.yaml, ideas.yaml; tests/support/config-context.js, T-1208), so a schedule change moves these phases with it. Market payloads below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG = path.resolve(here, '../../config');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
-const schedule = realSchedule(CONFIG);
-const calendar = JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8'));
-const riskText = readFileSync(path.join(CONFIG, 'risk.yaml'), 'utf8');
-const config = {
-  schedule, calendar, staleSeconds: sectionValue(readFileSync(path.join(CONFIG, 'ideas.yaml'), 'utf8'), 'monitoring', 'quote_stale_seconds'),
-  rules: { openingMinutes: sectionValue(riskText, 'session_rules', 'opening_session_no_trade_minutes'), lastEntry: sectionValue(riskText, 'entry', 'last_new_entry_time_ist') },
-};
+const { schedule, calendar, staleSeconds, rules } = configContext();
+const config = { schedule, calendar, staleSeconds, rules };
 const ist = (day, hms) => Date.parse(`${day}T${hms}+05:30`);
 const D = '2026-10-08';   // a Thursday trading day in the CAS era
 const at = hms => phaseAt(config, ist(D, hms));

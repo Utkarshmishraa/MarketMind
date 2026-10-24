@@ -11,8 +11,8 @@
   change freeze; the hourly safety copy runs 09:00-16:00); the default stays 08:45-15:45. TradingDay says whether the
   IST day is a trading day at all.
   T-1521: the change freeze itself (08:15-15:45 today) is NOT passed as -Start/-End by its callers any more: every gate
-  and deploy entry (scripts\mm.ps1, Run-Docker.ps1, Migrate-ToVolumes.ps1, Volume-Copy.ps1 after-close,
-  scripts\Backup-MarketMindData.ps1) calls Get-ChangeFreezeHold, which reads FREEZE_START / FREEZE_END and CALENDAR_FILE
+  and deploy entry (scripts\mm.ps1, Run-Docker.ps1, Migrate-ToVolumes.ps1, Volume-Copy.ps1 after-close) calls
+  Get-ChangeFreezeHold, which reads FREEZE_START / FREEZE_END and CALENDAR_FILE
   from deploy\ops.conf, the same file and rules as scripts/market_hours_guard.py (scripts/mm_policy.py load_conf and
   freeze_window). An ops.conf without a valid window holds the whole trading day (fail safe).
   T-1613: a special session in session_schedule.yaml (next to the calendar file) makes its otherwise closed day a

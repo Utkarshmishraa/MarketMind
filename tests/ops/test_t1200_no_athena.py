@@ -28,7 +28,6 @@ HISTORY = (
     "mia/docs/PROJECT_TRACKER.md",          # superseded tracker, kept for its history
     "aiad/docs/audits/",                    # AIAD's founding reuse audit
     "aiad/docs/trials/",                    # trial records
-    "aiad/docs/governance/",                # change record
     "aiad/docs/MASTER_BUILD_SPECIFICATION.md",   # AIAD's founding specification
     "aiad/docs/CLAUDE_REVIEW.md",           # founding review
     "aiad/docs/INITIAL_BOARD.md",           # founding board

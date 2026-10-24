@@ -100,6 +100,8 @@ const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVA
   risk_gate: {verdict: 'PASS', checks: []}, sizing, risk_day: riskDay});
 // T-409 / U1: the NIFTY market-context card (shape of GET /api/orchestrator/nifty-context, nifty_context.assemble), SIMULATED
 let niftyCtx = 'ok';
+let marketCtx = 'off', marketCtxCalls = 0;   // T-1559 (route below)
+const heldCtx = [];
 const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), information_only: true, entry_alerts: false,
   source: {state: 'SINGLE_SOURCE', keys: ['ZERODHA'], label: 'Single live source: Kite'},
   summary: {bias: 'BULLISH', strength: 2, text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TREND_UP', regime_confidence: 'MODERATE', regime_15m: 'TREND_UP', trend_60m: 'ABOVE_EMA20', forecast_state: 'WATCH_CE', breadth: 'POSITIVE'},
@@ -295,6 +297,16 @@ document.getElementById('shell').style.gridTemplateColumns='minmax(0,1fr) '+L.bp
     if (t1220) { body.tracking = trackingBlock(); if (t1220Closed) body.watchlist = {available: true, shown: false, reason: 'shown 08:00–15:00 IST', rows: []}; }
     return json(res, body);
   }
+  // T-1559: GET /api/orchestrator/market-context (market_context.py shape). Default off: no route (404), as before.
+  // /__fixture/marketctx?mode=unavailable answers {available: false, NO_OPTION_DATA} at once (KALYANKJIL live, 29 ms);
+  // mode=hang never answers (held until the mode changes). marketCtxCalls counts the reads.
+  if (p === '/__fixture/marketctx') { marketCtx = u.searchParams.get('mode') || 'off'; heldCtx.splice(0).forEach(r => r.destroy()); marketCtxCalls = 0; return json(res, {marketCtx}); }
+  if (p === '/api/orchestrator/market-context' && marketCtx !== 'off') {
+    marketCtxCalls += 1;
+    if (marketCtx === 'hang') { heldCtx.push(res); return; }
+    return json(res, {symbol: u.searchParams.get('symbol'), available: false, reason: 'NO_OPTION_DATA'});
+  }
+  if (p === '/__fixture/marketctx-calls') return json(res, {calls: marketCtxCalls});
   if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
   if (p === '/__fixture/t589') { t589 = u.searchParams.get('on') === '1'; return json(res, {t589}); }
   if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, t589 ? {...niftyContext(), as_of: iso(47), age_seconds: 2820, stale: true} : niftyContext()) : json(res, {detail: 'Not Found'}, 404);

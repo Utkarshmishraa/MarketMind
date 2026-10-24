@@ -24,7 +24,8 @@ without a verified archive while INSIGHT_ARCHIVE_REQUIRED is on (default).
     python -m insight_data.archive --restore 2026-10-05 --db /tmp/restored.db
 
 Configuration (environment, documented in docs/OPERATIONS.md):
-    MIA_ARCHIVE_DIR          default <INSIGHT_DATA_CACHE>/archive (deployed: /var/lib/mia/insight-data/archive)
+    MIA_ARCHIVE_DIR          default <INSIGHT_DATA_CACHE>/archive (deployed, T-1640: /var/lib/mia/jobs/archive, the
+                             jobs-owned volume; market-data reads it read-only for the prune check)
     INSIGHT_DATA_CACHE       the service's data directory (holds snapshots.db), as for mia-insight-data
     MIA_MINUTE_HISTORY_DIR   default <repo>/replay_lab/data/minute_history (where fetch_minute_history writes)
     INSIGHT_ARCHIVE_REQUIRED default on: pruning keeps any day without a verified archive

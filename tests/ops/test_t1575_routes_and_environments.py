@@ -31,8 +31,7 @@ COMMENT = re.compile(r"^\s*(#|//|\*|<#|\.SYNOPSIS)")
 LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
              "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
              "docs/AI_MIGRATION_PLAN.md", "docs/missions/2026-10-ui-quality-mission.md", "mia/README.md", "mia/AGENTS.md",
-             "mia/CLAUDE.md", "mia/SKILL.md", "mia/SERVICE_RESPONSIBILITIES.md", "mia/.claude/agents/mia-architecture.md",
-             "mia/.codex/agents/mia-architecture.toml", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
+             "mia/CLAUDE.md", "mia/SERVICE_RESPONSIBILITIES.md", "aiad/AGENTS.md", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
              "docs/architecture/routes-and-environments.md", "docs/transformation/README.md",
              ".claude/skills/mm-live-check/SKILL.md"]
 # T-1603 (owner 24 Oct 2026): live 127.0.0.1:4000, local copy localhost:3000. The old live/local ports 3300 and 3400
@@ -94,8 +93,7 @@ def test_every_reader_uses_the_one_list():
         "scripts/go_no_go.py": "environments.json", "scripts/post-deploy-smoke.sh": "environments.json",
         "scripts/post-deploy-smoke.cjs": "environments.json", "mia/web/playwright.verification.config.ts": "environments.json",
         "deploy/docker/Daily-Cleanup.ps1": "Get-MmEnvironment prod", "deploy/docker/Volume-Copy.ps1": "Get-MmEnvironment prod",
-        "deploy/docker/Migrate-ToVolumes.ps1": "Get-MmEnvironment prod", "deploy/docker/Session-Latency.ps1": "Get-MmEnvironment prod",
-        "scripts/Backup-MarketMindData.ps1": "Get-MmEnvironment prod",
+        "deploy/docker/Migrate-ToVolumes.ps1": "Get-MmEnvironment prod",
     }
     for rel, needle in readers.items():
         assert needle in (ROOT / rel).read_text(encoding="utf-8-sig"), rel
@@ -128,7 +126,14 @@ def test_removed_routes_and_launchers_stay_removed():
     assert not (ROOT / "docs" / "RUN-AND-DEBUG.md").exists()   # duplicate of docs/OWNER-GUIDE.md + this page
     assert '"tasks"' not in (ROOT / "MarketMind.code-workspace").read_text(encoding="utf-8")   # the :3017 preview task
     assert "marketmind-local" not in (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
-    assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "POST /api/data-sources"}
+    assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "POST /api/data-sources", "/api/shell/context",
+                                                      "/api/market-insight/context"}
+    # T-1208: mia/config is read by the Orchestrator only; the web's config readers stay deleted
+    web = ROOT / "mia" / "web"
+    for rel in ("app/api/shell/context", "app/api/market-insight/context", "lib/server/mia-config.js",
+                "components/dashboard/server-config.js", "components/personal/server-config.js",
+                "components/market-insight/lib/context-config.js"):
+        assert not (web / rel).exists(), rel
 
 
 def test_live_docs_name_no_retired_address():

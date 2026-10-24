@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 test.use({channel: process.platform === 'win32' ? 'chrome' : undefined});
@@ -24,7 +25,9 @@ function fixture(pathname: string): unknown {
   if (pathname.endsWith('/operations/batches')) return {observed_at: '2026-10-08T11:41:58+05:30', jobs: []};
   if (pathname.endsWith('/api/orchestrator/batch/daily')) return {items: []};
   if (pathname.endsWith('/api/orchestrator/batch-health')) return {jobs: [], alerts: []};
-  if (pathname.endsWith('/api/shell/context')) return {lan: false, readOnly: false};
+  // T-1208: no config (the old shell context body carried none); the machine route's read-only flag
+  if (pathname.endsWith(CONFIG_CONTEXT_PATH)) return {};
+  if (pathname === SHELL_MACHINE_PATH) return {readOnly: false};
   return {items: [], checks: [], jobs: [], alerts: [], indices: [], status: 'SIMULATED', mode: 'SIMULATED'};
 }
 

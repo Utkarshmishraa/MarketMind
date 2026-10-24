@@ -1,5 +1,11 @@
 // T-387 SIMULATED fixtures in the shapes MIA's Insight data service (:8004) returns (insight_data/api.py, signals_api.py,
 // atm_api.py, history_api.py, chain.py). Test data only: not market data, not a recommendation.
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+
+// T-1652 / T-1208: the server schedule reader's day answers (mia/market_schedule.py over MIA's real config; exchange
+// calendar config, not market data), as the Orchestrator's config/context answer serves them (the generated fixture).
+export const SESSION_DAYS = JSON.parse(readFileSync(path.resolve(__dirname, 'fixtures/config-context.json'), 'utf8')).insight.session_days;
 export const NOW = Date.parse('2026-10-07T10:05:00+05:30');
 export const OPEN = { session_state: 'OPEN', is_market_open: true, current_time_ist: '10:05:00', provider: 'KITE' };
 export const CLOSED = { session_state: 'CLOSED', is_market_open: false, current_time_ist: '18:00:00', provider: 'KITE' };
@@ -175,13 +181,14 @@ export const CANDLES = { success: true, data: { symbol: 'NIFTY', strike: 25000, 
   indicators: {}, signals: [], current_state: {}, source: 'KITE_LIVE', provider: 'KITE' } };
 
 
-// T-392: the read-only config route's answer (app/api/market-insight/context), in its shape. The real values are read
-// from mia/config by tests/market-insight-screen.test.jsx; these are SIMULATED test values.
+// T-392 / T-1208: the Insight context (the `insight` block of GET /api/orchestrator/config-context), in its shape
+// (tests/t925-shared-schedule.test.js compares it with the generated tests/fixtures/config-context.json). These are
+// SIMULATED test values; e2e specs serve them with mockConfigContext (tests/e2e/support/config-context.ts).
 export const CONTEXT_CONFIG = {
   stale_after_seconds: 180, stale_source: 'mia/config/market_context.yaml stale_after_seconds (shared with the Orchestrator market-context card)',
   live_sources: ['KITE_LIVE'], near_wall_pct: 0.3, atm_strikes_each_side: 2,
   option_quality: { max_bid_ask_spread_percent: 2, min_option_volume: 100, min_option_oi: 500, source: 'mia/config/risk.yaml option_quality (UNVALIDATED)' },
-  holidays: ['2026-10-02', '2026-10-20', '2026-11-10'], holidays_year: 2026, holidays_verified_on: '2026-10-02', holiday_source: 'mia/config/market_calendar.json',
+  session_days: SESSION_DAYS, holiday_source: 'mia/config/session_days.json',
   schedule: { era: 'NSE-CAS-2026-09', index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30', source: 'mia/config/session_schedule.yaml' },
   problems: [],
 };

@@ -1,54 +1,39 @@
-# Instructions for all coding agents
+# MIA folder notes (every coding agent)
 
-These rules apply to Codex, Claude Code, Copilot and any other agent working in this repository.
+Everything else (who does what, branches, worktrees, the board, workflow, tests, releases) is in the repository-root
+`CLAUDE.md`; commands are in `docs/COMMANDS.md`. Domain ownership is `docs/architecture/owners.yaml` (generated into
+`docs/ARCHITECTURE.md` section 2). Where this file and `CLAUDE.md` disagree, `CLAUDE.md` wins.
 
-## Checkout and branch policy
+## Service boundaries
 
-- Work only in the existing checkout at `D:\Projects\Market Inteli Assist`.
-- Do not create Git worktrees, alternate checkouts, clones or agent worktree directories unless the human user explicitly requests one.
-- After the current development checkpoint, the working branch is `enable-notification`. Stay on that branch for ongoing development.
-- Check the current branch before edits. Do not switch branches, create another branch or merge without explicit user instructions.
-- Parallel agents, if used, must use this checkout and branch with non-overlapping file ownership. Do not create a worktree for an agent.
-- Preserve pre-existing worktree directories; this policy is not permission to delete their uncommitted work.
+All services run in the one Docker stack (`deploy/docker/compose.yaml`). Only the web app has a published port: the
+live app on http://127.0.0.1:4000, the local copy on http://localhost:3000 (container port 3000;
+`docs/architecture/routes-and-environments.md`). The other services are reached only inside the stack, by service name,
+and the browser reaches them only through the web app's routes (`mia/web/lib/front-door-routes.json`). Never start a
+service by hand on another port.
 
-## Runtime rule (user, 3 Oct 2026)
+| Service (compose name) | Port inside the stack | Must NOT |
+|---|---|---|
+| Server API (`server`) | 8000 | import Orchestrator packages; expose tokens to the browser |
+| Orchestrator (`decisions`) | 8001 | place orders; read the Server database directly; import Server packages |
+| Trade Tracker (`trades`) | 8002 | make trading decisions; approve signals |
+| Insight data, Kite (`market-data`) | 8004 | place orders; return credentials; count as independent of Kite |
+| Signal engine (`live-signals`) | 8005 | approve or execute trades (observe-only) |
+| Web app (`web`) | 3000 (published 4000 live / 3000 local) | call broker APIs from the browser; keep sensitive data in localStorage |
 
-- Superseded (T-1204, T-1575): the services run in Docker Desktop, in two environments only: the live app on
-  127.0.0.1:4000 and the local copy on localhost:3000 (`docs/architecture/routes-and-environments.md` at the
-  repository root). The web app is the only published port; never start a service by hand on another port.
-- AI responsibility (models, AI runtime, RAG/knowledge, chat, AI/Data views) is moving to AIAD (user, 4 Oct
-  2026). Do not add new AI features to MIA; see the migration plan in MarketMind `docs/AI_MIGRATION_PLAN.md`.
-- Verify UI changes against what Windows `localhost` actually serves, not only from inside WSL.
+New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
 
-## Ownership and verification
+## MIA safety rules
 
-- Project Insight stays independent and is consumed through its existing APIs. Preserve Server AI/research behaviour.
-- Orchestrator alone approves F&O setups; Tracker monitors approved trades.
-- No automatic broker order execution. Demo, replay and manual charts cannot silently approve live trades.
-- Keep live alerts blocked when required evidence, risk checks or strategy validation is missing.
-- Update the implementation ledger with verified work and pending requirements. Run affected tests and report failures honestly.
-- Route operational logging through `market_observability` and Orchestrator's central Operations collector. Do not introduce another logging backend or per-service file logger.
-- Never log or commit credentials, tokens, raw account/portfolio bodies, runtime databases or caches. Operational logs are separate from immutable trading evidence.
-
-## Skills
-
-All agents must read and apply `SKILL.md`. It defines five shared skills:
-- **peer-code-review** — cross-agent review before any task is marked done
-- **mia-context-load** — load service boundaries at session start
-- **safe-edit-preflight** — pre-edit safety check
-- **screenshot-intake** — structured intake of trade screenshots shared by the user
-- **task-update** — keep `docs/PROJECT_TRACKER.md` current after every change
-
-Claude Code agents may also invoke these as `/skill peer-code-review` etc. via `.claude/agents/`.
-
-## Shared task ownership and collaboration
-
-- Before each batch, read the repository-root `CLAUDE.md`, `docs/COLLABORATION.md` and your tickets in the task database (`python scripts/tasks.py`), then the current code. `mia/docs/PROJECT_TRACKER.md` is a superseded history record, not the task list.
-- Record new user requirements, changed decisions and outstanding questions in the shared tracker during the same session. Link requirements to tasks, acceptance criteria and evidence. Preserve earlier requirements as superseded rather than erasing their history.
-- Claude leads architecture, Orchestrator/risk/contracts, AI/RAG/chat, replay/backtesting and Insight API integration. Codex leads the web UI, batch jobs, heatmap/dashboard market data, news, portfolio, settings and launcher operations. Each reviews the other's changes. Insight itself remains untouched.
-- Claim a task and its exact files before edits. Same-checkout subagents must have non-overlapping file ownership; prefer read-only context gathering and independent review. Check for concurrent edits before applying patches. Never attribute a subagent's review to the other product/agent.
-- For an out-of-lane request, record it for the owning agent and supply a concrete handoff prompt. If the user explicitly asks this agent to take over, including when the other session has expired, record the reassignment and check for active overlapping edits before proceeding. Shared coordination documents may be updated by either agent.
-- Completed implementation is `IN REVIEW` until a named independent reviewer checks the change and evidence. Tests passing alone do not establish financial accuracy or permission for live alerts. Log inconsistencies with severity, resolution and verification; do not silently tune trading rules to resolve them.
-- Save shared screenshots and analysis with hashes in `evidence/`; preserve originals, capture-time uncertainty and duplicate identities. Reference screenshots are comparison evidence, not verified broker executions or a sufficient training/validation dataset.
-- Use subagents, suitable local AI models and primary-source web research when useful. Record model/version, input scope, source links and limitations for material results. AI may explain evidence but cannot approve trades, fabricate measurements or automatically promote trained models.
-- Follow the latest explicit user commit/push instruction; older no-commit entries must be marked superseded. Never guess a Git remote. Never commit screenshots containing personal information, credentials, runtime databases or caches.
+- **No order execution.** Never call `place_order`, `modify_order` or `cancel_order`; demo, replay and manual charts
+  never approve a live trade.
+- **Orchestrator approval first.** Only the Orchestrator approves F&O setups; the Tracker monitors approved trades.
+  Live alerts stay blocked while required evidence, risk checks or strategy validation is missing (alert-quality gates
+  fail closed).
+- **Insight data is Kite-derived.** `mia/insight_data` builds market data from Kite, so it is never independent
+  confirmation of Kite.
+- **Honest data.** DEMO, MOCK, REPLAY and SIMULATED data is labelled and never looks like a live recommendation.
+- **Shared plumbing.** Operational logging goes only through `market_observability` (no per-service file loggers);
+  SQLite connections go only through `connect_db()` or `Repository.connect()` (WAL + busy_timeout).
+- **No secrets anywhere.** Never log or commit credentials, tokens, raw account or portfolio bodies, runtime databases
+  or caches. Operational logs are separate from immutable trading evidence (`evidence/`).

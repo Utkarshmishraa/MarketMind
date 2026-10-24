@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {installProbe, readProbe} from './support/stability';
 import * as F from '../market-insight-fixtures.js';
@@ -21,7 +22,7 @@ async function mockInsight(page: Page) {
     }
     return route.fulfill(json({detail: 'T-1145 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/market/indices*', r => r.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', r => r.fulfill(json(F.PROVIDER)));

@@ -44,7 +44,8 @@ def test_dev_gate_runs_the_architecture_lane_on_every_push_within_budget():
     lane = DEV_GATE.index('run "architecture lane"')
     assert lane < DEV_GATE.index('if [ "${DEV_GATE_TESTS:-0}" != 1 ]'), "the lane must run before the syntax-only exit"
     for part in ("../tests/ops/architecture", "orchestrator/tests/test_settings_registry.py",
-                 "orchestrator/tests/test_settings_enforcement.py"):
+                 "orchestrator/tests/test_settings_enforcement.py", "orchestrator/tests/test_t400_no_test_limits.py",
+                 "../tests/ops/test_t1530_one_set_per_concept.py"):   # T-1687: repo-wide guards agents' merges missed
         assert part in DEV_GATE[lane:lane + 400], part
     budget = int(re.search(r'ARCH_LANE_BUDGET_S="\$\{ARCH_LANE_BUDGET_S:-(\d+)\}"', DEV_GATE).group(1))
     assert budget <= BUDGET_S

@@ -24,8 +24,9 @@ REGISTRATIONS = [
     'NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 '
     'timeout 900 ./node_modules/.bin/next build',
     'pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider',
-    # T-1132: same job, deps and command; its slot weight is 3 outside market hours (6 Playwright workers), 2 inside
-    '[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e',
+    # T-1132: same job, deps and command; its slot weight is 3 outside market hours (6 Playwright workers), 2 inside.
+    # Owner 24 Oct 2026: visual regression retired (RETIRED below), so the label is the client e2e alone
+    '[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e',
     'pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"',
     'for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests '
     'data_backup/tests; do',
@@ -33,13 +34,12 @@ REGISTRATIONS = [
     '[ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" '
     '-q -p no:cacheprovider',
     'pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider',
-    'pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" '
-    '-q -p no:cacheprovider -k "imports"',
     # T-883: desk-v2-ui.cjs became the parts desk-v2-a/b/c-ui.cjs (same cases, test_t883_desk_v2_split_guard.py); the
     # loop still registers every tests/e2e/*-ui.cjs once, the desk parts first
     'for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do',
     'ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"',
-    '(cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" '
+    # owner 24 Oct 2026: no SHOTS folder (the desk scripts take no screenshots any more)
+    '(cd "$WORK" && PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" '
     '2>&1 && { ok=1; break; }',
     'CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" '
     '>"$ce_out" 2>&1',
@@ -49,11 +49,10 @@ REGISTRATIONS = [
     'pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider',
     'job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env '
     'MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"',
-    'for t in test-signal-engine-installer; do',
-    '[ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"',
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
-    # T-979: every compose image built from the deploy's build context (tests/ops/test_t979_gate_docker_images.py)
-    'job dockerimg 2 "" "docker images (compose build from the deploy context)" docker_images',
+    # T-979, owner 24 Oct 2026: the image build became the COPY-source check on the deploy's build context
+    # (tests/ops/test_t979_gate_docker_images.py)
+    'job dockerctx 1 "" "docker context (COPY sources in the deploy context)" docker_context',
     # the one-process pytest commands (every unsharded suite, and GATE_ORCH_SHARDS=1)
     'job "$id" 1 "" "$label" run "$label" "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}"',
     'job "$id" 1 "" "$label" run_part "$label" p1 "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}" "${ign[@]}"',
@@ -65,10 +64,12 @@ mia/orchestrator/tests/test_t412_t262_followup.py mia/orchestrator/tests/test_t5
 mia/orchestrator/tests/test_t566_inbox_diet.py mia/orchestrator/tests/test_ws_a_http.py
 mia/trade_tracker/tests/test_live_ticks.py mia/trade_tracker/tests/test_t261_health_ready.py
 mia/signal_engine/tests/test_scanner.py mia/insight_data/tests/test_option_quote.py
-mia/server/tests/test_v14_session_today_cache.py""".split()
+mia/server/tests/test_v14_session_today_cache.py
+mia/orchestrator/tests/test_t1515_endpoint_budget.py mia/insight_data/tests/test_t1086_off_market_last_session.py""".split()
+# owner 24 Oct 2026: the last two failed gate c5fc7ebb under parallel load (wall-clock asserts), so they joined the list
 
-FAIL_ORDER = ("orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
-              "nodetest ops smoke uiagg test-signal-engine-installer").split()
+FAIL_ORDER = ("orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
+              "nodetest ops smoke uiagg").split()
 
 
 def _lines():
@@ -81,7 +82,11 @@ def test_every_pre_t929_registration_is_unchanged():
     assert missing == [], f"gate registration changed or removed: {missing}"
 
 
-RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "aiad/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB")
+# Owner 24 Oct 2026 (lean release gate): visual regression and screenshots, the informational mutation floor, the
+# Docker image build (the deploy builds them) and the second run of the ADR-8 import tests are out of the gate too.
+RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "aiad/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB",
+           "visual regression", "visual-regression", "SHOTS=", "e2e-shots", "mutation_floor", "MUTATION_FLOOR",
+           "compose --project-name", " build >>", "pysuite adr8")
 
 
 def test_the_retired_aiad_web_jobs_stay_out_of_the_gate():

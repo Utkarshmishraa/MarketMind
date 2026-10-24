@@ -15,7 +15,12 @@
   row-gap: var(--gap); padding: var(--pad); box-sizing: border-box; overflow: hidden; overflow: clip; font-family: var(--font-sans); font-size: var(--f14); line-height: 1.4; color: var(--text); }
 .ui-page[data-kpis="none"] { grid-template-rows: minmax(0, 1fr); }
 .ui-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; min-width: 0; }
-.ui-content[data-list="list"] { grid-template-columns: var(--list-w) minmax(0, 1fr); }
+/* T-1643: the list column takes at most 45% of the content, so in a narrow window (851 px: 571 px of content) the cards
+   beside it stay readable (the 400 px list left them 147 px, 70 px each). From about 1190 px up the layout's --list-w
+   applies unchanged. The Desk's list is sized by the viewer's drag (T-1645 ListGrip: its own narrowest list and case
+   pane), so it keeps --list-w as set. */
+.ui-content[data-list="list"] { grid-template-columns: min(var(--list-w), 45%) minmax(0, 1fr); }
+.ui-content[data-list="list"]:where([data-ui-page="Desk"] *) { grid-template-columns: var(--list-w) minmax(0, 1fr); }
 .ui-content[data-list="picker"] { grid-template-columns: var(--picker-w) minmax(0, 1fr); }
 .ui-list { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: calc(var(--space)); padding-right: var(--gap);
   border-right: 1px solid var(--line); scrollbar-width: thin; }
@@ -62,6 +67,11 @@
 .ui-tone[data-tone="info"] { color: var(--muted); }
 
 /* ---- card grid (section 3.3): cols x rows equal half-height rows that fill the grid area; placement from layoutCards ---- */
+/* T-1643: --card-min-w = the narrowest card the grid draws (CardGrid fits its columns to it: lib/ui-core/breakpoint.js
+   fitCols), so a card title of about 22 characters ("To approve on the Desk") and "more" share its head on one line.
+   250 px keeps every breakpoint's column count at 1280 px and up; below that the grid draws fewer, wider cards and
+   the rest is in "More (n)" (851 px: two Dashboard columns, one beside the Trades list). */
+.ui-grid { --card-min-w: 250px; }
 .ui-grid { flex: 1; min-height: 0; min-width: 0; display: grid; gap: var(--gap); grid-template-columns: repeat(var(--cols, var(--cols-full)), minmax(0, 1fr));
   grid-template-rows: repeat(var(--grid-rows), minmax(0, 1fr)); }
 .ui-card { box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text);
@@ -124,6 +134,13 @@
   border-left: 1px solid var(--lineStrong); box-shadow: -14px 0 28px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: var(--gap);
   padding: var(--pad); transform: translateX(103%); visibility: hidden; transition: transform .2s ease-out, visibility 0s linear .2s; }
 .ui-drawer[data-open="true"] { transform: none; visibility: visible; transition: transform .2s ease-out; }
+/* T-1666: one drawer in the app; a chart or a wide table takes the wide size, and the page still shows beside it */
+.ui-drawer[data-size="wide"] { width: var(--drawer-w-wide); }
+/* every stacked drawer stays mounted (its state kept for Back); only the top panel is attached */
+.ui-drawer-panels { display: contents; }
+.ui-drawer-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.ui-drawer-back { flex: none; }
+.ui-drawer-head .ui-state { font-weight: 400; }   /* a line of state beside the title (the Options chart source) */
 .ui-drawer-head { display: flex; gap: 8px; align-items: center; font-size: var(--f16); font-weight: 700; white-space: nowrap; min-width: 0; }
 .ui-drawer-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; margin: 0; font-size: var(--f16); }
 .ui-drawer-close { margin-left: auto; }

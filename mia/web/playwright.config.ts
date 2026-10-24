@@ -14,23 +14,8 @@ export default defineConfig({
   retries: 0,   // a flaky spec is a defect to fix at its root cause, never retried away (CLAUDE.md, 9 Oct)
   workers: process.env.CI ? Number(process.env.PW_WORKERS || 4) : undefined,   // T-1132: the gate raises it outside market hours
   reporter: 'list',
-  // Visual baselines: one PNG per page and viewport, rendered by Linux Chromium (the gate's browser).
-  snapshotPathTemplate: '{testDir}/__screenshots__/{testFileName}/{arg}-{platform}{ext}',
-  expect: {
-    toHaveScreenshot: {
-      // maxDiffPixelRatio 0.0002 = 0.02% of the viewport: about 210 px at 1366x768 and 300 px at 1673x908.
-      // Measured on 9 Oct (T-618): 50 renders of the same build on the gate machine differed from the baseline by at most
-      // 10 px even at threshold 0 (anti-aliasing on the chart canvas and one glyph edge), and by 0 px at threshold 0.2, so
-      // the margin is ~20x the noise. A real layout change is far larger: moving the Dashboard v2 top bar's padding by 4 px
-      // changed 2,739 px at each size. The first try, 0.002 (3,100 px at 1673x908), let that same 4 px shift PASS at
-      // 1673x908, so it was too loose. A Chromium or font update that moves text is a re-baseline with a stated reason.
-      maxDiffPixelRatio: 0.0002,
-      threshold: 0.2,   // per-pixel colour distance (Playwright default): sub-pixel text smoothing is not a diff
-      animations: 'disabled',
-      caret: 'hide',
-      scale: 'css',
-    },
-  },
+  // Owner 24 Oct 2026: no screenshot baselines (visual regression retired); specs assert behaviour, and the look of a
+  // page is checked live in Chrome (the mm-live-check skill).
   use: {
     baseURL: BASE_URL,
     trace: 'retain-on-failure',

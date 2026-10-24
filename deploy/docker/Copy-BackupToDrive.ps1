@@ -1,0 +1,128 @@
+<#
+Owner 24 Oct 2026 ("everything old should be removed"; one backup copy): copy the NEWEST VERIFIED backup the machine
+already made to another drive (an external disk), check every file's SHA-256 there against its manifest, and keep the
+newest -Keep copies this script wrote on that drive. Replaces scripts\Backup-MarketMindData.ps1, which copied the
+local-data bind folders with the stack stopped and missed the Docker named volumes (T-946).
+
+Sources (only finished, verified ones; nothing is stopped, nothing on D: is changed):
+  local-data\snapshots\<stamp>\         the 04:30 nightly snapshot: COMPLETE + DRILL_OK (the restore drill passed)
+  local-data\volume-backup\<date>\      the 16:10 after-close copy: COMPLETE (written after every volume verified)
+The newer of the two (by its COMPLETE marker) is copied; -Kind snapshot | volume-backup picks one kind.
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Target E:\MarketMind-Backups
+    powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Verify E:\MarketMind-Backups\<folder>
+
+On the target: <PC>-<kind>-<name>\ (built as .partial, renamed only after every file verified) and copy_status.json.
+A missing drive changes nothing (exit 2). Secrets are not in either source (the snapshot tool leaves them out).
+Exit 0 = copied and verified (or already there), 1 = no verified source / copy or checksum failed, 2 = target missing.
+#>
+[CmdletBinding(DefaultParameterSetName = 'Copy')]
+param(
+    [Parameter(ParameterSetName = 'Copy')][string]$Target = 'E:\MarketMind-Backups',
+    [Parameter(ParameterSetName = 'Copy')][ValidateSet('newest', 'snapshot', 'volume-backup')][string]$Kind = 'newest',
+    [Parameter(ParameterSetName = 'Copy')][ValidateRange(1, 30)][int]$Keep = 2,
+    [Parameter(ParameterSetName = 'Copy')][string]$LocalData = '',
+    # tests or a second internal disk; a copy on the source drive does not survive that drive failing
+    [Parameter(ParameterSetName = 'Copy')][switch]$AllowSameDrive,
+    [Parameter(ParameterSetName = 'Verify', Mandatory = $true)][string]$Verify
+)
+$ErrorActionPreference = 'Stop'
+
+# every manifest.json under the folder (one for a snapshot, one per volume for an after-close copy); each lists
+# {path, sha256} of the files below its own data\ folder
+function Test-Copy([string]$dir) {
+    # only <dir>\manifest.json and <dir>\<volume>\manifest.json: files of that name inside a data\ folder are data
+    $found = @(Get-Item -LiteralPath (Join-Path $dir 'manifest.json') -ErrorAction SilentlyContinue) +
+             @(Get-ChildItem -LiteralPath $dir -Directory | ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName 'manifest.json') -ErrorAction SilentlyContinue })
+    $manifests = @($found | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_.DirectoryName 'COMPLETE')) })
+    if (-not $manifests.Count) { return @("no finished manifest.json under $dir") }
+    $problems = @(); $checked = 0
+    foreach ($m in $manifests) {
+        $body = Get-Content -LiteralPath $m.FullName -Raw | ConvertFrom-Json
+        foreach ($e in @($body.files)) {
+            $file = Join-Path (Join-Path $m.DirectoryName 'data') ($e.path -replace '/', '\')
+            if (-not (Test-Path -LiteralPath $file)) { $problems += "missing: $($e.path)"; continue }
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower() -ne "$($e.sha256)".ToLower()) { $problems += "changed: $($e.path)" }
+            $checked++
+        }
+    }
+    if (-not $problems.Count -and -not $checked) { $problems += "the manifests under $dir list no files" }
+    return $problems
+}
+
+if ($PSCmdlet.ParameterSetName -eq 'Verify') {
+    $problems = @(Test-Copy $Verify)
+    if ($problems.Count) { $problems | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }; Write-Host "$($problems.Count) problem(s): this copy is not intact."; exit 1 }
+    Write-Host "Every file of $Verify matches its manifest." -ForegroundColor Green
+    exit 0
+}
+
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $LocalData) { $LocalData = Join-Path $repoRoot 'local-data' }
+$candidates = @()
+if ($Kind -ne 'volume-backup') {
+    $snapRoot = Join-Path $LocalData 'snapshots'
+    if (Test-Path -LiteralPath $snapRoot) {
+        $candidates += @(Get-ChildItem -LiteralPath $snapRoot -Directory | Where-Object {
+            $_.Name -match '^\d{8}-\d{6}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'DRILL_OK'))
+        } | ForEach-Object { [pscustomobject]@{ Kind = 'snapshot'; Dir = $_; At = (Get-Item -LiteralPath (Join-Path $_.FullName 'COMPLETE')).LastWriteTimeUtc } })
+    }
+}
+if ($Kind -ne 'snapshot') {
+    $volRoot = Join-Path $LocalData 'volume-backup'
+    if (Test-Path -LiteralPath $volRoot) {
+        $candidates += @(Get-ChildItem -LiteralPath $volRoot -Directory | Where-Object {
+            $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE'))
+        } | ForEach-Object { [pscustomobject]@{ Kind = 'volume-backup'; Dir = $_; At = (Get-Item -LiteralPath (Join-Path $_.FullName 'COMPLETE')).LastWriteTimeUtc } })
+    }
+}
+if (-not $candidates.Count) { Write-Host "No verified backup under $LocalData (snapshots with DRILL_OK, or volume-backup with COMPLETE)." -ForegroundColor Red; exit 1 }
+$pick = $candidates | Sort-Object At | Select-Object -Last 1
+$source = $pick.Dir.FullName
+
+$drive = Split-Path -Qualifier $Target
+if (-not (Test-Path -LiteralPath "$drive\")) { Write-Host "Target drive $drive is not connected: nothing copied (newest backup: $source)." -ForegroundColor Yellow; exit 2 }
+if (-not $AllowSameDrive -and [IO.Path]::GetPathRoot($Target) -eq [IO.Path]::GetPathRoot($source)) {
+    Write-Host "The target is on the same drive as the backup ($([IO.Path]::GetPathRoot($source))). Choose the external disk." -ForegroundColor Red; exit 1
+}
+New-Item -ItemType Directory -Force -Path $Target | Out-Null
+$name = "$env:COMPUTERNAME-$($pick.Kind)-$($pick.Dir.Name)"
+$dest = Join-Path $Target $name
+$statusPath = Join-Path $Target 'copy_status.json'
+function Write-Status($state, $note) {
+    @{ state = $state; at = (Get-Date).ToString('o'); source = $source; copy = $dest; note = $note } | ConvertTo-Json |
+        Set-Content -LiteralPath $statusPath -Encoding utf8
+}
+if (Test-Path -LiteralPath (Join-Path $dest 'COPIED_FROM')) {
+    Write-Status 'OK' 'already copied'
+    Write-Host "Already on the drive: $dest" -ForegroundColor Green
+    exit 0
+}
+$partial = "$dest.partial"
+if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's own copy
+$sourceBytes = (Get-ChildItem -LiteralPath $source -Recurse -File | Measure-Object Length -Sum).Sum
+$free = (Get-PSDrive ($drive.TrimEnd(':'))).Free
+if ($free -lt [long]($sourceBytes * 1.1)) {
+    Write-Status 'NO_SPACE' ("{0:N1} GB free, {1:N1} GB needed" -f ($free / 1GB), ($sourceBytes * 1.1 / 1GB))
+    Write-Host "Not enough space on ${drive}: $([math]::Round($free / 1GB, 1)) GB free." -ForegroundColor Red; exit 1
+}
+& robocopy $source $partial /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { Write-Status 'COPY_FAILED' "robocopy exit $LASTEXITCODE; unfinished copy kept at $partial"; Write-Host "Copy failed (robocopy $LASTEXITCODE)." -ForegroundColor Red; exit 1 }
+$problems = @(Test-Copy $partial)
+if ($problems.Count) {
+    Set-Content -LiteralPath (Join-Path $partial 'FAILED') -Value ($problems -join "`r`n") -Encoding utf8
+    Write-Status 'VERIFY_FAILED' "$($problems.Count) problem(s); kept at $partial"
+    $problems | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    exit 1
+}
+Set-Content -LiteralPath (Join-Path $partial 'COPIED_FROM') -Value $source -Encoding utf8
+Rename-Item -LiteralPath $partial -NewName $name
+# retention: only this script's verified copies (COPIED_FROM) of this PC; anything else on the drive is never touched
+$mine = @(Get-ChildItem -LiteralPath $Target -Directory | Where-Object {
+    $_.Name -like "$env:COMPUTERNAME-*" -and $_.Name -notlike '*.partial' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COPIED_FROM'))
+} | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'COPIED_FROM')).LastWriteTimeUtc })
+$removed = @()
+if ($mine.Count -gt $Keep) { foreach ($d in $mine[0..($mine.Count - $Keep - 1)]) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name } }
+Write-Status 'OK' ("copied and verified; removed: " + ($(if ($removed.Count) { $removed -join ', ' } else { 'none' })))
+Write-Host "Copied and verified $source -> $dest (keeping the newest $Keep copies; removed $($removed.Count))." -ForegroundColor Green
+exit 0

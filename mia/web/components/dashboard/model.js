@@ -1,4 +1,4 @@
-import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-format';
+import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // T-395 Dashboard: pure read models. Every figure comes from an existing endpoint; a missing input reads
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
@@ -43,13 +43,7 @@ export const dir = v => (!isNum(v) ? 'flat' : n(v) > 0 ? 'up' : n(v) < 0 ? 'down
 /** "HH:MM:SS" IST of an instant, '' when unreadable. */
 export const istClockSeconds = value => istClock(value, true);
 
-// ── data age (review must-fix 6): from the quote timestamp, counting up between polls ───────────────────────────
-export function ageSeconds(stamp, now) {
-  const t = Date.parse(stamp);
-  if (!Number.isFinite(t)) return null;
-  return clampAge(Math.floor((now - t) / 1000));
-}
-export const ageText = (seconds, now = Date.now()) => isNum(seconds) ? sharedAgeLabel(Number(seconds), Number(now)) : 'age unknown';
+// ── data age (review must-fix 6): from the quote timestamp, counting up between polls (ageSeconds / ageText: lib/ist-format)
 /** The newest of several timestamps (ISO strings), or null. */
 export function newestStamp(stamps) {
   let best = null, bestT = -Infinity;

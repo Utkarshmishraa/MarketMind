@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime
 
 from fastapi import FastAPI, Query
 
@@ -268,16 +269,38 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
     cfg = cfg or sg.load_config()
 
     cache: dict = {}
+    inflight: dict = {}
 
     async def model_for(symbol: str, show: int) -> dict:
-        """compute() behind a 3-second cache: the UI polls every 2.5 s from every open tab."""
+        """compute() behind a cache, one computation per key at a time.
+
+        T-1660 (owner 24 Oct: Options settled at 6.5 s; atm-signals 1.5 s, smart-money 1.2 s, decision 1.0 s live, off-market):
+        the old 3-second cache missed on every page open, and the page's parallel reads each computed the same symbol again
+        (atm-signals computes all four, smart-money and decision NIFTY once more), all on threads behind one GIL. Now:
+        - market open: the 3-second cache as before (the UI polls every 2.5 s; a live chain changes every read);
+        - market closed: the model is a pure function of the recorded snapshots, so it is kept until a snapshot is
+          recorded or pruned for the symbol (store.chain_version), the IST date changes (the "today" wording) or the
+          market opens;
+        - concurrent callers of one key share one computation instead of each starting their own."""
         key = (symbol.strip().upper(), show)
+        session_open = bool(market_session()["is_market_open"])
+        stamp = None
+        if not session_open:
+            stamp = (datetime.now(sg.IST).date().isoformat(), await asyncio.to_thread(store.chain_version, key[0]))
         hit = cache.get(key)
-        if hit and time.monotonic() - hit[0] < 3.0:
-            return hit[1]
-        value = await _model(symbol, show)
-        cache[key] = (time.monotonic(), value)
-        return value
+        if hit and hit[1] == stamp and (stamp is not None or time.monotonic() - hit[0] < 3.0):
+            return hit[2]
+        task = inflight.get((key, stamp))
+        if task is None:
+            task = asyncio.ensure_future(_model(symbol, show))
+            inflight[(key, stamp)] = task
+
+            def _done(t, k=key, st=stamp):
+                inflight.pop((k, st), None)
+                if not t.cancelled() and t.exception() is None:
+                    cache[k] = (time.monotonic(), st, t.result())
+            task.add_done_callback(_done)
+        return await asyncio.shield(task)
 
     async def _model(symbol: str, show: int) -> dict:
         cfg_now = cfg
@@ -312,3 +335,29 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
     from insight_data import atm_api, history_api
     atm_api.install(app, model_for, cfg)
     history_api.install(app, store, cfg)
+
+    async def warm(symbols=atm_api.SYMBOLS, show: int = 2) -> list[str]:
+        """T-1670: fill the closed-market model cache for what the Options page opens first, so its first read after a
+        deploy or restart is not the ~1.1 s computation. The page's atm-signals read computes atm_api.SYMBOLS at
+        show 2, and its default index (NIFTY, web InsightScreen) reads decision / smart-money / confluence(range 2)
+        with the same key. Goes through model_for itself (same cache, same in-flight sharing; no second compute path).
+        Market closed only: the model then comes from the recorded snapshots alone (no Kite read, no login), and with
+        the market open the 3-second cache would expire before any reader. Returns the symbols warmed."""
+        if market_session()["is_market_open"]:
+            log.info("insight signals warm-up skipped: market open (3-second live cache; nothing to keep)",
+                     extra={"log_event": "insight_signal_warm_skipped", "log_fields": {"reason": "market_open"}})
+            return []
+        done, started = [], time.monotonic()
+        for symbol in symbols:
+            try:
+                await model_for(symbol, show)
+                done.append(symbol)
+            except Exception as exc:    # one symbol's failure must not stop the others or the service; logged, not hidden
+                log.warning("insight signals warm-up failed for %s (%s): the first read computes it instead", symbol,
+                            type(exc).__name__, extra={"log_event": "insight_signal_warm_failed",
+                                                       "log_fields": {"symbol": symbol, "error": type(exc).__name__}})
+        log.info("insight signals warm-up done", extra={"log_event": "insight_signal_warm_done", "log_fields": {
+            "symbols": ",".join(done), "duration_ms": round((time.monotonic() - started) * 1000)}})
+        return done
+
+    app.state.warm_signals = warm

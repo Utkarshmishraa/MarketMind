@@ -4,13 +4,12 @@
 // across 20 polls, hover freeze, no Approve on watch / pick / observed / TEST / BLOCKED / HELD rows, keys (j/k/a/f/t/Esc,
 // none while typing), the chart overlay (no instance and no candle request until opened, then ONE instance), the
 // critical banner + Show, the phone read-only layout, and the section-12 budgets that are measurable here.
-// Run (WSL): node tests/e2e/desk-v2-a-ui.cjs (b, c: the other parts; T-883)   env: PLAYWRIGHT_MODULE, SHOTS. Exit 0 = all passed.
+// Run (WSL): node tests/e2e/desk-v2-a-ui.cjs (b, c: the other parts; T-883)   env: PLAYWRIGHT_MODULE. Exit 0 = all passed.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test';
-const SHOTS = process.env.SHOTS || path.join(require('node:os').tmpdir(), 'desk-v2-shots');
 const BUDGET = {renderMs: 4, domNodes: 3000};   // section 12: poll diff + patch <= 4 ms for 100 rows; DOM <= 3,000 nodes
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let browser = null;
@@ -107,7 +106,6 @@ C('framed', async () => {
       assert.ok(out.h >= 7.5 * out.lh && out.h <= 9 * out.lh && out.fixed, `AI answer box: ${JSON.stringify(out)}`);
       // T-531: selecting rows never scrolls the desk box itself (only the page may, in this 640 px frame)
       assert.equal(await frame.evaluate(() => document.getElementById('desk-v2').scrollTop), 0, 'framed: the desk box never scrolls');
-      await page.screenshot({path: path.join(SHOTS, 'v2-framed-1366.png')});
       await fetchFixture('/__fixture/slowmon?on=0');
       await page.context().close();
       console.log('[ok] framed');
@@ -176,7 +174,6 @@ C('T-546', async () => {
             }
             if (c.decbar) assert.ok(c.decbar.b <= c.ih, `${tag}: ${what}: the decision bar is inside the viewport`);
             assert.ok(c.docH <= c.ih + 2, `${tag}: ${what}: still no page scroll (${c.docH})`);
-            if (what === 'To-approve row' && [1366, 1673].includes(vp.width)) await page.screenshot({path: path.join(SHOTS, `t546-desk-${vp.width}-approve.png`)});
           }
           // CLS 0 across polls (ages and alert lines change on every poll)
           await page.mouse.move(vp.width - 5, vp.height - 5);
@@ -186,12 +183,10 @@ C('T-546', async () => {
           const cls2 = await page.evaluate(() => window.__cls2);
           assert.ok(cls2 < 0.001, `${tag}: CLS ${cls2} across polls (list + case file)`);
           measures[`${tag} CLS`] = cls2;
-          if (vp.width === 1673) await page.screenshot({path: path.join(SHOTS, 'desk-layout-1673-idea.png')});
         } else {
           assert.equal(g.three, false, `${tag}: stacked layout on a phone`);
           assert.ok(g.hdrAboveList, `${tag}: the KPI row comes first, then the list (the stacked order)`);
         }
-        if (vp.width !== 1180) await page.screenshot({path: path.join(SHOTS, `desk-layout-${vp.width}.png`), fullPage: vp.width <= 700});
         await fetchFixture('/__fixture/flood?on=0');
         await ctx.close();
       }
@@ -246,7 +241,6 @@ C('T-611', async () => {
             assert.ok(m.head.h <= 92, `${tag}: header ${Math.round(m.head.h)} px (three short lines at most)`);
           } else assert.equal(m.dec.length, 0, `${tag} ${key}: no decision buttons on a ${key} row`);
           if (vp.width === 1366) assert.ok(m.caseW >= 900, `${tag}: T-846 the case file takes the old right column's width (${Math.round(m.caseW)} px)`);
-          if ([1366, 1673].includes(vp.width) && key !== 'wait:w1') await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-${key.replace(/[^a-z0-9]/gi, '_')}.png`)});
         }
         // T-622: no desk text below 12 px (the sound button is the web shell's since T-1401)
         const snd = await page.evaluate(() => ({small: [...document.querySelectorAll('#desk-v2 *')].filter(n => n.offsetParent && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.tagName}.${n.className}:${getComputedStyle(n).fontSize}`).slice(0, 8)}));
@@ -292,7 +286,6 @@ C('T-611', async () => {
         const cls3 = await page.evaluate(() => window.__cls3);
         assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls with a card flashed`);
         measures[`${tag} CLS`] = cls3;
-        if ([1366, 1673].includes(vp.width)) await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-pos-open6.png`)});
         await page.keyboard.press('Escape');
         await ctx.close();
       }
@@ -310,8 +303,6 @@ C('T-612', async () => {
       await fetchFixture('/__fixture/t603?on=1');
       await fetchFixture('/__fixture/t612?on=1');
       await fetchFixture('/__fixture/flood?on=1');
-      const SHOT612 = process.env.SHOTS_T612 || SHOTS;
-      fs.mkdirSync(SHOT612, {recursive: true});
       for (const vp of [{width: 1366, height: 768}, {width: 1536, height: 730}, {width: 1673, height: 908}]) {
         const tag = `T-612 ${vp.width}x${vp.height}`;
         const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
@@ -388,15 +379,6 @@ C('T-612', async () => {
         const c7 = await page.evaluate(() => window.__cls7);
         measures[`${tag} CLS`] = c7;
         assert.ok(c7 < 0.001, `${tag}: CLS ${c7} across polls`);
-        if ([1366, 1673].includes(vp.width)) {   // fixture screenshots (SIMULATED data, no live P&L)
-          await page.evaluate(() => { document.querySelector('.dv-list').scrollTop = 0; });
-          await sleep(200);
-          await page.screenshot({path: path.join(SHOT612, `after-${vp.width}-idea.png`)});
-          await page.locator('.dv-row[data-key="pos:p3"]').scrollIntoViewIfNeeded();
-          await page.locator('.dv-row[data-key="pos:p3"]').click();
-          await sleep(300);
-          await page.screenshot({path: path.join(SHOT612, `after-${vp.width}-personal-position.png`)});
-        }
         await ctx.close();
       }
       await fetchFixture('/__fixture/acks?reset=1');
@@ -471,7 +453,6 @@ C('T-652', async () => {
       assert.match(ideaText, /premium above 100\.00|premium trades above 100\.00/, 'T-652: the entry is premium ABOVE');
       assert.match(ideaText, /\+₹1,950/, 'T-652: Target 1 is a profit per lot ((130 − 100) × 65)');
       assert.doesNotMatch(ideaText, /SELL|premium below|premium trades below/, `T-652: no SELL and no "below" entry in the long-put idea box (${ideaText.slice(0, 300)})`);
-      if (process.env.SHOTS) await page.screenshot({path: path.join(SHOTS, 't652-long-put-1366.png')});
       await ctx.close();
       await fetchFixture('/__fixture/t652?on=0');
       console.log('[ok] T-652 a bearish option idea reads BUY PE · bearish (row, case header, idea box), entry above, targets a profit');
@@ -545,7 +526,6 @@ C('T-531', async () => {
         assert.ok(m.chip && !/loading/i.test(m.chip) && m.ctx, `${tag}: D7 the context and bias chips are filled ${JSON.stringify({ctx: m.ctx, chip: m.chip})}`);
         assert.ok(m.docH <= m.ih + 1, `${tag}: D10 the page itself never scrolls (document ${m.docH} > ${m.ih}) ${JSON.stringify(m.tall)}`);
         assert.ok(m.caseBottom <= m.ih + 1, `${tag}: D10 the case file ends inside the viewport (${m.caseBottom})`);
-        await page.screenshot({path: path.join(SHOTS, `t531-desk-${vp.width}.png`)});
         // CLS 0 across polls (distances, ages and the server order change on every poll)
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls3 = 0; window.__cls3t = Math.round(document.timeline.currentTime); window.__cls3e = []; });
@@ -648,7 +628,6 @@ C('T-937', async () => {
     assert.ok(v.phone && v.mask === 0 && v.rows > 10 && v.sw <= v.iw, `${tag}: phone desk shown, mask gone, no page scroll ${JSON.stringify(v)}`);
     assert.deepEqual(v.shown.filter(([, s]) => s !== 'visible'), [], `${tag}: every region visible after the boot`);
     assert.equal(v.banners, 0, `${tag}: no alert bar or CRITICAL banner of its own (T-1399 / T-1401: the shell's Alert box)`);
-    await page.screenshot({path: path.join(SHOTS, `v2-${framed ? 'framed-' : ''}390-boot.png`)});
     await ctx.close();
   }
   // wider screens never hold (their rows are fixed-height and their late regions have reserved boxes)
@@ -781,7 +760,6 @@ C('T-602', async () => {
       await fetchFixture('/__fixture/detail?mode=fail');
       await page.locator('.dv-row[data-key="q:25150"]').click();
       await page.waitForFunction(() => /evidence read failed \(HTTP 503\)/.test(document.querySelector('.dv-case')?.textContent || ''), null, {timeout: 5000});
-      await page.screenshot({path: path.join(SHOTS, 't602-detail-failed.png')});
       await fetchFixture('/__fixture/detail?mode=ok');
       await ctx.close();
       console.log('[ok] T-602 evidence on card open');
@@ -827,7 +805,6 @@ C('T-826', async () => {
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row');
       await page.waitForFunction(() => /Option quotes unavailable: Kite session expired: log in to Kite again after 07:35 IST/.test(document.body.innerText), null, {timeout: 6000});
-      await page.screenshot({path: path.join(SHOTS, 't826-quote-feed-banner.png')});
       await fetchFixture('/__fixture/quotefeed');
       await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
       await page.waitForFunction(() => !/Option quotes unavailable/.test(document.body.innerText), null, {timeout: 6000});
@@ -975,7 +952,6 @@ C('T-863', async () => {
       const ctxOv = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(ctxOv <= 1, `${tag}: context panel overflow ${ctxOv}`);
       assert.match(await page.locator('.ui-drawer .dv-ctxwhytext').textContent(), /context, not a signal.*staged NIFTY ideas are the alert source/);
-      await page.screenshot({path: path.join(SHOTS, `v2-${tag}-nifty-context.png`)});
       // 9 Oct 2026: the stable NIFTY bias chip (rule's contract, truth checks) is in the same drawer
       await page.waitForFunction(() => /calls side since 10:05/.test(document.querySelector('.ui-drawer .dw-chiptext')?.textContent || ''));
       assert.match(await page.locator('.ui-drawer .dw-chip').textContent(), /Checks: 2\/2 pass · Market Insight: 1 disagrees/);
@@ -1045,7 +1021,6 @@ C('T-863', async () => {
         assert.equal(await page.locator('.dv-whytext').isHidden(), true);
         await page.locator('.dv-whybtn').click();
         assert.match(await page.locator('.dv-whytext').textContent(), /reached the rule stop, so it is CRITICAL.*Source: alerts\.yaml tiers\.critical/);
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-critical.png`)});
         // layout shift 0 across 20 polls (every poll changes LTP / P&L / ages) and rows never move
         const before = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join());
         await page.mouse.move(vp.width - 5, vp.height - 5);
@@ -1080,7 +1055,6 @@ C('T-863', async () => {
         assert.match(await page.locator('.dv-step[data-step="risk"] .dv-lead').textContent(), /^If the price falls to the stop ₹90\.00, you lose about ₹650 before charges\.$/);
         assert.match(await trade.textContent(), /Fills.*LTP.*Current stop.*Targets/s, 'every line is still in the step');
         assert.doesNotMatch(await trade.textContent(), /P&L|open profit|open loss/, 'T-612.7: no P&L in the My trade step');
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-steps.png`)});
         // T-886: the long plain sentences are not rendered on the desk (spec 3); the step nodes holding them stay hidden
         assert.equal(await page.locator('.dv-case .dv-lead:visible, .dv-case details.dv-details:visible').count(), 0, 'T-886: no plain sentence or Details on the desk');
         // an unchanged poll writes nothing in the list except age labels (the second line of a row carries the quote age)
@@ -1161,12 +1135,10 @@ C('T-863', async () => {
         assert.match(riskText, /Theta.*Not available: IV unavailable/);
         assert.match(await page.locator('.dv-step[data-step="evidence"]').textContent(), /bid 101\.00 \/ ask 101\.50/);
         assert.match(await page.locator('.dv-casehead').textContent(), /exp 27th Oct/, 'monthly name carries the expiry date');
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea.png`)});
         // tokens v1.1 light theme (html[data-theme=light], the v2 pages' switch): same layout, light surfaces
         const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
         await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
         assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(246, 247, 249)', 'light bg token');
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea-light.png`)});
         await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
         assert.equal(darkBg, 'rgb(14, 17, 22)', 'dark bg token');
         for (const key of ['q:25200', 'q:25250', 'watch:W1', 'pick:1', 'obs:o1', 'plan:today']) {
@@ -1211,7 +1183,6 @@ C('T-863', async () => {
         measures[`${tag} chart overlay`] = `${Math.round(box.width)}x${Math.round(box.height)}`;
         if (vp.width >= 1366) assert.ok(box.width >= 1000 && box.width <= 1100 + 2, `${tag}: overlay width ${box.width}`);
         await sleep(400);
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-chart.png`)});
         await page.evaluate(() => window.MIA_DESK_V2.select('pos:p1'));
         await sleep(400);
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.stats.chartInstances), 1, 'one chart instance');
@@ -1230,7 +1201,6 @@ C('T-863', async () => {
         await page.locator('.dv-row.is-test').first().click();
         assert.equal(await approveCount(), 0, 'TEST rows are never approvable');
         assert.match(await page.locator('.dv-banner.is-test').textContent(), /TEST DATA/);
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-test.png`)});
         await page.locator('.dv-seg button', {hasText: 'Live'}).click();
         // T-400 / T-612.7 / T-882 / T-1401: the open risk is the web shell's Market panel; the Desk shows no day budget, no R and
         // never a P&L figure (Q3)
@@ -1250,7 +1220,6 @@ C('T-863', async () => {
         assert.match(capLine, /^\+1 more today \(cap reached\)$/);
         await page.locator('.dv-lane[data-lane="decide"] .dv-capline').click();
         assert.ok(await page.locator('.dv-row.is-capped').count() >= 1, 'capped rows shown on click');
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-capline.png`)});
         await page.locator('.dv-lane[data-lane="decide"] .dv-capline').click();
         await page.evaluate(async () => { await fetch('/__fixture/cap'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
         // flood mode: ACTION grouped by type in one line above the lanes; CRITICAL banner unchanged
@@ -1261,7 +1230,6 @@ C('T-863', async () => {
         await page.locator('[data-testid="loose-alerts"]').click();
         await page.waitForSelector('.ui-drawer[data-open="true"] .dv-alertline');
         assert.match(await page.locator('.dv-alertline').textContent(), /Flood mode.*more than 10 alerts in 10 min.*target 1 hit ×1 on 1 row/i);
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-flood.png`)});
         await page.evaluate(async () => { await fetch('/__fixture/flood?on=0'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); });
         await page.waitForSelector('[data-testid="loose-alerts"]', {state: 'hidden'});
         // T-612 (Q4): a closed trade is no longer a desk row; its "what happened, what to learn" review lives in Review ›
@@ -1278,7 +1246,6 @@ C('T-863', async () => {
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p1');
         await page.locator('.dv-tour button', {hasText: 'Next'}).click();
         await page.locator('.dv-tour button', {hasText: 'Next'}).click();
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-tour.png`)});
         await page.locator('.dv-tour button', {hasText: 'Skip'}).click();
         assert.equal(await page.locator('.dv-tour:not([hidden])').count(), 0);
         assert.equal(await page.evaluate(() => { try { return localStorage.getItem('mia.desk.tour'); } catch { return null; } }), 'desk-v2-tour-1');
@@ -1295,7 +1262,6 @@ C('T-863', async () => {
           await page.locator(`.dv-rnav button[data-section="${id}"]`).click();
           await page.waitForFunction(([sid, src]) => new RegExp(src, 's').test(document.querySelector(`.dv-rsec[data-section="${sid}"]`)?.textContent || ''), [id, re.source], {timeout: 8000})
             .catch(async () => { throw new Error(`Review › ${id}: ${(await page.locator('.dv-rsec').textContent()).slice(0, 300)}`); });
-          if (['outcomes', 'alerts', 'operations'].includes(id)) await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review-${id}.png`)});
         }
         // T-647: the closed-trade card shows the contract's gross / charges / net (not realised − charges), and a leg without
         // the contract says UNAVAILABLE with the reason; never a derived figure
@@ -1315,7 +1281,6 @@ C('T-863', async () => {
           await noC.locator('details.dv-details > summary').click();
           assert.match(await noC.locator('.dv-kv').textContent(), /net UNAVAILABLE: this Trade Tracker build sends no P&L contract \(T-620\); figure unknown/);
           assert.match(await noC.locator('summary').first().textContent(), /—/, 'no contract: no gross figure in the card head');
-          await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review-closed-t647.png`)});
         }
         await page.locator('.dv-rnav button[data-section="alerts"]').click();
         assert.match(await page.locator('.dv-rsec a', {hasText: 'Download CSV'}).getAttribute('href'), /\/api\/orchestrator\/alerts\/history\.csv\?date=\d{4}-\d{2}-\d{2}/);
@@ -1354,7 +1319,6 @@ C('T-863', async () => {
         // phone: read-only cards, no write control rendered, Copy still offered, full-screen case file
         assert.equal(await page.locator('.dv-tabs').isVisible(), true);
         assert.equal(await page.locator('#desk-v2 button', {hasText: /^(Approve|Reject|Acknowledge|Snooze)/}).count(), 0, 'no write control on the phone');
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-list.png`), fullPage: true});
         await page.locator('.dv-row[data-key="pos:p3"]').click();
         assert.equal(await page.locator('.dv-case').isVisible(), true);
         assert.equal(await page.locator('.dv-step[data-state="na"]').first().isVisible(), false, 'N/A steps hidden on the phone');
@@ -1362,7 +1326,6 @@ C('T-863', async () => {
         assert.equal(await page.locator('#desk-v2 button', {hasText: /^(Approve|Reject|Acknowledge|Snooze)/}).count(), 0);
         const ov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         assert.ok(ov <= 1, `phone case file overflow ${ov}`);
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-case.png`), fullPage: true});
         await page.locator('.dv-case button', {hasText: 'Back'}).click();
         await page.locator('.dv-tabs button', {hasText: 'Ideas'}).click();
         await page.locator('.dv-row[data-key="q:25100"]').click();
@@ -1377,7 +1340,6 @@ C('T-863', async () => {
         await page.locator('.dv-rnav button[data-section="closed"]').click();
         const rov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         assert.ok(rov <= 1, `phone Review overflow ${rov}`);
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review.png`), fullPage: true});
         assert.equal(posts.length, 0, 'the phone never posts');
       }
       console.log(`[ok] ${tag}`);
@@ -1405,10 +1367,8 @@ C('T-863', async () => {
         await page.waitForFunction(() => /Today's summary ·.*Alerts today.*Paper ideas by rank tier \(paper, UNPROVEN rules, gross; not your trades\).*Your trades today.*Advisory rules broken/s
           .test(document.querySelector('.dv-rsec[data-section="summary"]')?.textContent || ''), null, {timeout: 8000})
           .catch(async () => { throw new Error(`Review › summary at ${hm}: ${(await page.locator('.dv-rsec').textContent()).slice(0, 400)}`); });
-        await page.screenshot({path: path.join(SHOTS, 'v2-1920-review-summary-1630.png')});
         await page.locator('.dv-viewseg button', {hasText: 'Desk'}).click();
       }
-      await page.screenshot({path: path.join(SHOTS, `v2-1920-tools-${hm.replace(':', '')}.png`)});
       await ctx.close();
       console.log(`[ok] tools one row at ${hm} ${mode}`);
     await fetchFixture('/__fixture/session?mode=LIVE');
@@ -1454,7 +1414,6 @@ C('T-586', async () => {
         await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25350"]', {timeout: 20000});
         measures['T-586 stream down: new idea delivered by the poll (ms)'] = Date.now() - t1;
         assert.ok(Number(await page.evaluate(u => window.MIA_DESK_POLL.stats()[u].intervalMs, MON)) === 15000, 'the poll cadence is unchanged');
-        await page.screenshot({path: path.join(SHOTS, 'v2-t586-push.png')});
       } finally {
         await fetchFixture('/__fixture/newidea?on=0'); await fetchFixture('/__fixture/sse?mode=off');
         await ctx.close();
@@ -1626,7 +1585,6 @@ C('T-976', async () => {
     }
     assert.equal(await page.locator('.dv-case button', {hasText: /Track anyway \(write a reason\)/}).count() > 0, true, 'owner 22 Oct: trackable with a written reason');
     assert.match((await page.locator('.dv-step[data-step="decision"]').innerText()).replace(/\s+/g, ' '), /Hard to exit: spread 3\.49% above maximum 2%/);
-    await page.screenshot({path: path.join(SHOTS, 't976-thin-approvable-card.png')});
     const p2 = page.locator('.dv-row[data-key="pos:p2"]');
     assert.match(await p2.textContent(), /exit bid /, 'T-976: the open leg row shows its exit at the best bid');
     await p2.click();
@@ -1679,7 +1637,6 @@ C('T-911', async () => {
     await page.waitForFunction(() => /ACKNOWLEDGED/.test(document.querySelector('.dv-factcard[data-step="alert"]')?.textContent || ''));
     const keys = posts.filter(p => p.path.endsWith('/alerts/ack')).map(p => p.key);
     assert.deepEqual(keys, [B, A], `T-911 one acknowledgement per alert key: ${JSON.stringify(keys)}`);
-    await page.screenshot({path: path.join(SHOTS, 't911-alert-keys.png')});
   } finally {
     await ctx.close();
     resetAcks();
@@ -1699,7 +1656,6 @@ C('throwaway Orchestrator', async () => {
       await page.goto(`${real}/?desk=v2`, {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-lane');
       assert.equal(await page.evaluate(() => Boolean(window.MIA_DESK_REVIEW && window.MIA_DESK_TOUR)), true, 'desk-review.js and desk-tour.js served by the allow-list');
-      await page.screenshot({path: path.join(SHOTS, 'v2-orch-load.png')});
       measures['orch tour on load (outside the session it is offered once)'] = await page.locator('.dv-tour:not([hidden])').count();
       await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 5000});
       for (const id of ['summary', 'outcomes', 'closed', 'alerts', 'replay', 'test', 'paper', 'scanner', 'markets', 'diagnostics', 'operations', 'map']) {
@@ -1707,9 +1663,7 @@ C('throwaway Orchestrator', async () => {
         await sleep(700);
         measures[`orch Review ${id}`] = (await page.locator('.dv-rsec').textContent()).replace(/\s+/g, ' ').slice(0, 90);
       }
-      await page.screenshot({path: path.join(SHOTS, 'v2-orch-review-map.png')});
       await page.locator('.dv-viewseg button', {hasText: 'Desk'}).click();
-      await page.screenshot({path: path.join(SHOTS, 'v2-orch-desk.png')});
       assert.deepEqual(writes, [], 'opening the desk and every Review section writes nothing');
       await page.context().close();
       console.log('[ok] throwaway Orchestrator');
@@ -1723,7 +1677,6 @@ async function run(part, names) {
   assert.deepEqual([unknown, dup], [[], []], `${part}: unknown or repeated case names`);
   ({server, posts, requests, detailCalls, resetAcks} = createServer());
   const {chromium} = require(PW);
-  fs.mkdirSync(SHOTS, {recursive: true});
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   BASE = `http://127.0.0.1:${server.address().port}/`;
   fetchFixture = p => new Promise(r => http.get(BASE + p.replace(/^\//, ''), res => { res.resume(); res.on('end', r); }));
@@ -1740,7 +1693,7 @@ async function run(part, names) {
     assert.deepEqual(errors, [], 'page errors: ' + errors.join('\n'));
     assert.deepEqual(external, [], 'no external requests');
     console.log('measures:', JSON.stringify(measures));
-    console.log(`${part}: all assertions passed (${names.length} cases); screenshots in ${SHOTS}`);
+    console.log(`${part}: all assertions passed (${names.length} cases)`);
   } finally { await browser.close(); server.close(); }
 }
 C('T-1059', async () => {

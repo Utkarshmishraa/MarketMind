@@ -54,9 +54,9 @@ fi
 
 # 5. committed debris (repo cleanup, 22 Oct 2026): patches, merge leftovers, backups, logs and screenshots belong in
 #    git history or the ignored evidence folders, not in the tree. Allowed: the historical records (docs/audit,
-#    docs/reviews, docs/designs, evidence, mia/evidence) and test baselines / static web assets.
+#    docs/reviews, docs/designs, evidence, mia/evidence) and static web assets.
 debris="$("${G[@]}" ls-files | grep -Ei '\.(png|jpe?g|gif|webp|patch|orig|rej|bak|log)$' \
-  | grep -vE '^(docs/(audit|reviews|designs)/|evidence/|mia/evidence/)|/__screenshots__/|-snapshots/|/public/' \
+  | grep -vE '^(docs/(audit|reviews|designs)/|evidence/|mia/evidence/)|-snapshots/|/public/' \
   | while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done)"
 [ -z "$debris" ] || say "committed debris (delete it; git history keeps it):"$'\n'"$(printf '%s\n' "$debris" | head -20 | sed 's/^/  /')"
 

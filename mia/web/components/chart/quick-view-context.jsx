@@ -4,6 +4,7 @@
 // opens (about 25 KB gzip that every page shipped before). Read-only.
 import {createContext, useCallback, useContext, useMemo, useRef, useState} from 'react';
 import dynamic from 'next/dynamic';
+import {DrawerEntry} from '@/components/ui/Drawer';
 import {quickContract} from './quick-view-model';
 import styles from './ContractQuickView.module.css';
 
@@ -31,12 +32,23 @@ export function ContractQuickViewProvider({children, staleSeconds = null, closed
   return <QuickViewContext.Provider value={api}>{children}</QuickViewContext.Provider>;
 }
 
-const QuickViewDrawer = dynamic(() => import('./ContractQuickView').then(m => m.QuickViewDrawer), {ssr: false});
+const QuickViewBody = dynamic(() => import('./ContractQuickView').then(m => m.ContractQuickView), {ssr: false});
 
-/** Where the shell draws the quick view: nothing (and no download) until one is open. */
+/**
+ * Where the shell draws the quick view: in the app's one drawer (ui/Drawer, T-1666), nothing (and no download) until
+ * one is open. Opened from inside another drawer it stacks (Back returns); from the page it replaces any drawer. A new
+ * contract re-opens it (openKey), so a page link while it is stacked starts the stack again.
+ */
 export function ContractQuickViewDrawer() {
-  const {current} = useContractQuickView();
-  return current ? <QuickViewDrawer /> : null;
+  const {current, close} = useContractQuickView();
+  const c = current?.contract || null;
+  return (
+    <DrawerEntry open={Boolean(c)} id={QUICK_VIEW_DRAWER_ID} openKey={c?.key} onClose={close}
+      title={c ? <span data-testid="quick-view-title">{c.label}</span> : null}
+      state={c?.exchange ? <span className="ui-chip" data-tone="info">{c.exchange}</span> : null}>
+      {c ? <QuickViewBody key={c.key} contract={c} /> : null}
+    </DrawerEntry>
+  );
 }
 
 /**

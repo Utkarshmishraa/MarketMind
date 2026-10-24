@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import {NOW, OPEN_A, OPEN_B, POSITIONS, mockTrades} from './support/trades-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -10,7 +11,7 @@ import * as F from '../market-insight-fixtures.js';
 // Options chain, the Alert box and the Desk framed in the shell (its postMessage). SIMULATED backends, fixed clock.
 // FUNCTIONAL: today's 5-minute chart is drawn, the last price names its source, MIA levels and YOUR GTT are listed apart,
 // OI / IV / spread show for a chain leg, "Open full chart" points at the Charts page for that contract. UX: Enter / Space
-// open it, Esc closes only it (an Options chart overlay under it stays open), focus returns to what opened it, a fresh
+// open it, Esc closes it (opened from an Options chart drawer it replaced, Esc goes back to that one: T-1666), focus returns to what opened it, a fresh
 // price shows no ticking age. Fails on the old app: no quick view existed (no `.ui-drawer[data-drawer="quick-view"]`),
 // the Desk had no way to open one, and a contract name was plain text everywhere but the Charts page.
 
@@ -91,13 +92,13 @@ test('T-1475 Trades: the list row name and the trade file title open the quick v
   await expect(head).toBeFocused();
 });
 
-test('T-1475 Options chain: a leg opens its quick view over the chain overlay with OI / IV / spread; Esc closes only the quick view', async ({page}) => {
+test('T-1475 Options chain: a leg opens its quick view in place of the chain drawer with OI / IV / spread; Esc goes back to the chain', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await page.setViewportSize({width: 1366, height: 768});
   await mockShell(page);
   const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map((r: {strikePrice: number; CE: object; PE: object}) => ({...r,
     CE: {...r.CE, tradingsymbol: `NIFTY26O13${r.strikePrice}CE`}, PE: {...r.PE, tradingsymbol: `NIFTY26O13${r.strikePrice}PE`}}))};
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
@@ -121,11 +122,14 @@ test('T-1475 Options chain: a leg opens its quick view over the chain overlay wi
   await expect(drawer.locator('[data-fact="iv"] dd')).toHaveText('11.8%');
   await expect(drawer.locator('[data-fact="spread"] dd')).toContainText('0.17%');
   await expect(drawer.getByTestId('quick-view-full-chart')).toHaveAttribute('href', '/chart?symbol=NIFTY26O1325000CE&exchange=NFO');
-  // the quick view is on top: its Close button takes a real click (not covered by the chain overlay)
+  // T-1666: the quick view REPLACES the chain drawer (one drawer in the app, never one over another) and keeps a Back step
   await drawer.locator('[data-drawer-close]').click({trial: true});
-  await page.keyboard.press('Escape');
+  await expect(page.locator('.ui-drawer')).toHaveCount(1);
+  await expect(overlay).toHaveCount(0);
+  await expect(drawer.locator('[data-drawer-back]')).toBeVisible();
+  await page.keyboard.press('Escape');   // Esc steps back to the chain drawer, focus on the leg that opened the quick view
   await expect(page.locator(QV)).toHaveCount(0);
-  await expect(overlay).toBeVisible();   // the chain overlay under it stays open
+  await expect(overlay).toBeVisible();
   await expect(leg).toBeFocused();
 });
 

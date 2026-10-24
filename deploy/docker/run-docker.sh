@@ -48,7 +48,7 @@ CLIENT_DIRS=()
 DATA_VOLUMES=(orchestrator-state:10001:orchestrator-state tracker-state:10001:tracker-state
               insight-data-state:10001:insight-data-state replay-data:10001:replay-data server-state:10001:server-state
               server-candles:10001:server-candles/zerodha kite-limiter:10001:kite-limiter aiad-state:10001:aiad-state
-              client-cache:1000:client-cache)
+              client-cache:1000:client-cache jobs-state:10001:jobs-state)
 
 die() { echo "run-docker: $*" >&2; exit 1; }
 
@@ -220,6 +220,9 @@ export_env() {  # compose variables for one commit
     export MARKETMIND_DATA_ROOT="$DATA_ROOT"
     export MARKETMIND_NAME_PREFIX="$PROJECT" MARKETMIND_WEB_PORT="$(prod_env port)"   # T-1575
     export MARKETMIND_ROLE="$(machine_role)"   # resolved on the host: a container's hostname is its id
+    # T-1661: the dev perf capture's one switch, deploy/ops.conf PERF_CAPTURE_ENABLED (missing = off), for web and decisions
+    local perf; perf="$(sed -n 's/^PERF_CAPTURE_ENABLED=\([^ #]*\).*/\1/p' "$REPO_ROOT/deploy/ops.conf" 2>/dev/null | tail -1 | tr -d "\"'" | tr 'A-Z' 'a-z')"
+    case "$perf" in 1|true|yes|on) export PERF_CAPTURE_ENABLED=1 ;; *) export PERF_CAPTURE_ENABLED=0 ;; esac
     export MARKETMIND_KITE_REDIRECT_URL="$(cat "$DEPLOY_STATE/kite-redirect-url" 2>/dev/null || true)"
     ai_host_mode
 }

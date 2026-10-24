@@ -1,10 +1,9 @@
 // T-467 (T-403 MF6): the Development page's copied handoff names this repository, the active branch and the real
 // freeze window, never the old D:\ path, "branch develop" or 09:00-15:35.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-vi.mock('@/lib/api-client', () => ({ getDevelopmentBoard: async () => ({ items: [] }) }));
 const { HANDOFF_WHERE, HANDOFF_FREEZE } = await import('../components/DevelopmentBoard.jsx');
 
 describe('Development handoff text', () => {

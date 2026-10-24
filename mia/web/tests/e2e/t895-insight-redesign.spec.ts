@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
@@ -10,7 +11,6 @@ import * as F from '../market-insight-fixtures.js';
 // seven font sizes, no freshness word per block, the OI chart showed ATM ±4 with no spot line, max pain or largest markers,
 // and the OI panel stayed 300+ px of blank when OI was unavailable.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t895-insight-redesign
-//   T895_SHOTS=<dir> (T895_TAG=before|after) also writes the screenshots for the lead.
 // T-1394 port (spec 6.4, owner froze the one layout 22 Oct): the context band became the KPI strip, the question rail and
 // its views became cards on one grid (q2 "Change in open interest today", q3 "Liquidity and cost", q5 "<index> today",
 // ref "Rules · Reference"; q1 is the detail of "What this means"), and the Spot card and the all-indices list moved to the
@@ -27,7 +27,7 @@ async function mockInsight(page: Page, over: Over = {}) {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-895 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(over.session ?? F.OPEN)));
   // the index prices are the shell's ONE /api/market/indices read (Market & status panel)
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(over.indices ?? F.INDICES)));
@@ -319,9 +319,6 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       await ask(page, q);
       results[q] = await measure(page, '.ui-drawer[data-open="true"]');
       results[q].pageTall = await page.evaluate(() => document.documentElement.scrollHeight > innerHeight + 1);
-    }
-    if (process.env.T895_SHOTS && width !== 1920) {
-      await page.screenshot({path: `${process.env.T895_SHOTS}/${process.env.T895_TAG || 'after'}-${width}x${height}.png`});
     }
     log(`${width}x${height}`, results);
     for (const [q, m] of Object.entries(results)) {

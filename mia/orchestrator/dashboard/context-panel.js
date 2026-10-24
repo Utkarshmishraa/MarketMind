@@ -92,7 +92,16 @@
   }
   const usable = data => Boolean(data && typeof data === 'object' && data.available === true);
   const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
-  const api = {insightLink, urlFor, chipTexts, CHIP_ORDER, hintView, metaText, staleText, rowSpec, usable, whenText, CONTEXT_WAIT_MS, POLL_MS, ENDPOINT};
+  // T-1559 / T-1326: the one wait rule of both Desks' Market context card. An answer ends the wait at once: usable = ok,
+  // anything else (available:false NO_OPTION_DATA, an HTTP error, no network) = none with its reason. With no answer yet
+  // it is loading until waitedMs (since the FIRST ask of this URL, not since the card was drawn) reaches CONTEXT_WAIT_MS.
+  // answer: the parsed body or {available: false, reason}; undefined = not answered yet.
+  function waitState(answer, waitedMs) {
+    if (usable(answer)) return {state: 'ok', reason: null, leftMs: 0};
+    if (answer && typeof answer === 'object') return {state: 'none', reason: answer.reason || 'UNAVAILABLE', leftMs: 0};
+    return waitedMs >= CONTEXT_WAIT_MS ? {state: 'none', reason: 'NO_ANSWER', leftMs: 0} : {state: 'loading', reason: null, leftMs: CONTEXT_WAIT_MS - Math.max(0, waitedMs)};
+  }
+  const api = {insightLink, urlFor, chipTexts, CHIP_ORDER, hintView, metaText, staleText, rowSpec, usable, waitState, whenText, CONTEXT_WAIT_MS, POLL_MS, ENDPOINT};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -137,16 +146,35 @@
 
   // One request per URL at a time and a 5 s memo, so the dock and several cards never multiply the polling.
   const memo = new Map();
+  // T-1559 / T-1326 (root cause): the answer itself was dropped here (anything but available:true became null, the same as
+  // "not answered yet") and the give-up clock lived in each drawn card, so a Desk redrawing its case file faster than
+  // CONTEXT_WAIT_MS never gave up. Now each URL keeps when it was FIRST asked and its newest answer (a usable one is kept
+  // over a later failure, as the view keeps showing it), shared by every card and redraw; stateOf() reads it.
+  const asks = new Map();   // url -> {since, answer}
   function load(spec) {
     const url = urlFor(spec);
     const hit = memo.get(url);
     if (hit && Date.now() - hit.at < 5000) return hit.promise;
+    if (!asks.has(url)) {
+      if (asks.size >= 200) asks.delete(asks.keys().next().value);
+      asks.set(url, {since: performance.now(), answer: undefined});   // monotonic: a wall-clock jump never ends or stretches the wait
+    }
+    const ask = asks.get(url);
     const promise = fetch(url, {cache: 'no-store'})
-      .then(r => (r.ok ? r.json() : null))
-      .then(data => (data && typeof data === 'object' && data.available === true ? data : null))
-      .catch(() => null);
+      .then(r => (r.ok ? r.json().catch(() => ({available: false, reason: 'BAD_ANSWER'})) : {available: false, reason: `HTTP_${r.status}`}))
+      .catch(() => ({available: false, reason: 'NETWORK'}))   // recorded as the answer, shown as the card's reason
+      .then(body => {
+        const answer = body && typeof body === 'object' ? body : {available: false, reason: 'BAD_ANSWER'};
+        if (usable(answer) || !usable(ask.answer)) ask.answer = answer;
+        return usable(answer) ? answer : null;
+      });
     memo.set(url, {at: Date.now(), promise});
     return promise;
+  }
+  /** waitState of this spec's URL: {state: 'ok' | 'none' | 'loading', reason, leftMs}; null before its first ask. */
+  function stateOf(spec, now = performance.now()) {
+    const ask = spec ? asks.get(urlFor(spec)) : null;
+    return ask ? waitState(ask.answer, now - ask.since) : null;
   }
 
   // ── rendering ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -209,11 +237,14 @@
       if (!view.spec || view.busy) return;
       view.busy = true;
       const spec = view.spec;
-      const data = await load(spec);
+      const pending = load(spec);
+      opts.onState?.(spec);                             // T-1559: asked (the wait clock runs from the first ask)
+      const data = await pending;
       view.busy = false;
       if (spec !== view.spec) return;                   // the selection moved on while this was loading
       if (data) view.render(data);
       else if (!view.last) view.node.hidden = true;     // never loaded: absent; loaded before: keep the last answer (its age keeps showing)
+      opts.onState?.(spec);                             // T-1559: answered (available or not)
     };
     view.setSpec = spec => {
       const changed = JSON.stringify(spec) !== JSON.stringify(view.spec);
@@ -251,10 +282,11 @@
 
   // ── idea evidence: the same condensed context, read when the card / queue row is opened ────────────────────────────
   // (The context is read from the endpoint at READ time: ideas do not store a snapshot of it at creation.)
-  function evidence(spec) {
+  // onState(spec): called when the read starts and when it is answered (T-1559: the Desk card reads stateOf(spec) then)
+  function evidence(spec, opts = {}) {
     if (!spec || !spec.symbol) return null;
     const wrap = el('div', 'ctx-evidence');
-    const view = createView({title: 'Market context · read now'});
+    const view = createView({title: 'Market context · read now', onState: opts.onState});
     wrap.appendChild(view.node);
     views.add(view);
     const start = () => { if (!view.spec) view.setSpec({...spec}); };
@@ -265,6 +297,6 @@
     return wrap;
   }
 
-  window.MIA_CONTEXT = {...api, evidence, specFromDesc, createView, refreshAll: () => { views.forEach(v => { if (live(v)) v.refresh(); }); }};
+  window.MIA_CONTEXT = {...api, evidence, stateOf, specFromDesc, createView, refreshAll: () => { views.forEach(v => { if (live(v)) v.refresh(); }); }};
   mountDock();
 })();

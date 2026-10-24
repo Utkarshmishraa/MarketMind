@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import * as F from '../market-insight-fixtures.js';
 
 // T-1394 port: the Options page's Spot card moved to the shell's Market & status panel (spec 6.4: the spot price is not on
@@ -6,7 +7,7 @@ import * as F from '../market-insight-fixtures.js';
 // envelope here carries no observed_at, so only the row stamp can give "8 s". The page itself shows no spot card.
 test('Options spot uses the selected index quote timestamp, not an unstamped envelope', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
-  await page.route('**/api/market-insight/context*', route => route.fulfill({json: F.CONTEXT_CONFIG}));
+  await mockInsightContext(page, F.CONTEXT_CONFIG, {shell: 'fixture'});   // the old shell context was the real route
   await page.route('**/api/market-insight/market/session*', route => route.fulfill({json: F.OPEN}));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill({json: {
     ...F.INDICES, indices: F.INDICES.indices.map(row => ({...row, timestamp: new Date(F.NOW - 8000).toISOString()})),

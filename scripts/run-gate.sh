@@ -51,12 +51,24 @@ export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbi
 mkdir -p "$GATE_RUNS" || exit 2
 exec 9>"$GATE_RUNS/run-gate.lock"
 flock -n 9 || { echo "another release gate is running (lock $GATE_RUNS/run-gate.lock): one gate at a time"; exit 3; }
+# T-1665: the gate takes both heavy-run slots (it waits, with the reason printed, for other test runs to finish)
+source "$REPO/scripts/heavy-run.sh"
+heavy_run_acquire 2 "release gate"
 # 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
 ref="${1:-HEAD}"
 sha=$(git -c safe.directory='*' rev-parse --short=8 "$ref") || exit 2
 log="$SHM/gate-$sha.log"
 rootfile="$(mktemp "$GATE_RUNS/root.XXXXXX")"
-GATE_ROOT_FILE="$rootfile" bash scripts/release-gate.sh "$ref" >"$log" 2>&1 9>&-
+# owner 24 Oct 2026: when the distro's cgroup has the memory controller, the gate runs in a systemd scope with
+# deploy/ops.conf GATE_MEMORY_HIGH / GATE_MEMORY_MAX (the limit counts page cache, so the gate cannot grow the VM to its
+# cap); without it, or without systemd, it runs as before. GATE_NO_SCOPE=1 skips the scope.
+scope=()
+if [ "${GATE_NO_SCOPE:-0}" != 1 ] && grep -qw memory "${GATE_CGROUP_CONTROLLERS:-/sys/fs/cgroup/cgroup.controllers}" 2>/dev/null \
+   && command -v systemd-run >/dev/null 2>&1 && systemd-run --scope --quiet true >/dev/null 2>&1; then
+  scope=(systemd-run --scope --quiet -p "MemoryHigh=$(heavy__conf GATE_MEMORY_HIGH 5G)" -p "MemoryMax=$(heavy__conf GATE_MEMORY_MAX 6G)")
+fi
+{ [ "${#scope[@]}" -gt 0 ] && echo "memory limit: ${scope[*]:3}" || echo "memory limit: none (no cgroup memory controller or systemd)"; } >"$log"
+GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&-
 rc=$?
 echo "EXIT=$rc" >>"$log"
 grep -E '^\[(FAIL|RETRY)|^FAILED|RELEASE GATE|Jobs reported|Total wall time|EXIT=' "$log" | tail -30
@@ -67,4 +79,7 @@ mkdir -p "$out" && cp "$log" "$out/" && { [ -z "$work" ] || cp -r "$work/logs/."
 [ -z "$work" ] || rm -rf "$work"                                   # evidence copied; free the work dir
 ls -dt "$REPO"/local-data/gate-logs/*/ 2>/dev/null | tail -n +6 | xargs -r rm -rf   # keep the last 5 runs
 echo "logs kept in $out"
+# owner 24 Oct 2026 (a gate left the VM at 76 % memory, 7.3 GB of it page cache): hand the caches back with the one
+# reclaim step. Run through scripts/wsl-run.sh (mm gate, the pre-push hook) that step already runs after the script.
+[ "${MM_WSL_RUN:-0}" = 1 ] || [ "${MM_KEEP_CACHE:-0}" = 1 ] || sh "$REPO/deploy/docker/wsl-cache-drop.sh" --always || true
 exit "$rc"

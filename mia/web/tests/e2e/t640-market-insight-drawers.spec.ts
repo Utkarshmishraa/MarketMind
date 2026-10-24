@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
@@ -12,7 +13,7 @@ async function mockInsight(page: Page) {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-640 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
@@ -58,12 +59,11 @@ for (const width of [1280, 1673]) {
     expect(drawerBounds.top, 'drawer starts below the header').toBeCloseTo(drawerBounds.contentTop, 0);
     expect(drawerBounds.bottom, 'drawer reaches the bottom of the content area').toBeCloseTo(drawerBounds.contentBottom, 0);
     expect(drawerBounds.right, 'drawer stays left of the Market panel and Alert box').toBeLessThanOrEqual(drawerBounds.railLeft + 1);
-    const closeChart = chainDialog.getByRole('button', {name: 'Close chart'});
+    const closeChart = chainDialog.locator('[data-drawer-close]');   // T-1666: the app's one drawer head
     await expect(closeChart).toBeFocused();
     await expect(closeChart).toHaveCSS('outline-style', 'solid');
     await expect(chainDialog.getByText('Strike', {exact: true}).first()).toBeVisible();
     expect(await sideways(page, '[data-drawer="chain"]'), 'full option chain fits without an inner sideways scroller').toEqual([]);
-    await expect(chainDialog).toHaveScreenshot(`chain-${width}.png`);
     await chainDialog.getByRole('group', {name: 'Metric'}).getByRole('button', {name: 'OI', exact: true}).click();
     expect(await sideways(page, '[data-drawer="chain"]'), 'selecting another chain metric still fits').toEqual([]);
     await chainDialog.getByRole('group', {name: 'Metric'}).getByRole('button', {name: 'Signals'}).click();
@@ -77,7 +77,6 @@ for (const width of [1280, 1673]) {
     await expect(confluence.getByRole('group', {name: 'Confluence columns'}).getByRole('button', {name: 'Key'})).toBeVisible();
     await expect(confluence.locator('th').first()).toContainText('Strike');
     expect(await sideways(page, '[data-drawer="confluence"]'), 'option confluence fits without an inner sideways scroller').toEqual([]);
-    await expect(confluence).toHaveScreenshot(`confluence-${width}.png`);
     for (const columnChoice of ['Calls', 'Puts']) {
       await confluence.getByRole('group', {name: 'Confluence columns'}).getByRole('button', {name: columnChoice}).click();
       expect(await sideways(page, '[data-drawer="confluence"]'), `${columnChoice} columns fit`).toEqual([]);

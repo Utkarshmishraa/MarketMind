@@ -1,5 +1,6 @@
 """T-400.3: the per-trade and daily rupee test values are removed completely (user, 8 Oct 2026), with review M5 and
-should-fix 8 (key-name grep plus a hand-reviewed numeric grep)."""
+should-fix 8 (key-name grep; the hand-reviewed numeric grep was removed 24 Oct 2026 with the owner's approval: the
+rupee-limit intent stays covered by the key-name grep and the config tests below)."""
 from __future__ import annotations
 
 import importlib
@@ -85,37 +86,6 @@ def test_key_name_grep_finds_no_test_limit_key_in_code_config_or_ui():
     for rel in _files():
         for n, line in enumerate((REPO / rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if KEY_NAMES.search(line):
-                hits.append(f"{rel}:{n}: {line.strip()[:120]}")
-    assert not hits, "\n".join(hits)
-
-
-# Hand-reviewed numeric grep (review section 6 "correctly left alone"): each remaining match is a delay, a size, a
-# token count, a CSS width, a price or a byte count, never a rupee limit.
-NUMERIC_ALLOWED = {
-    "aiad/src/aiad/core/staging.py": "THINK_MAX_TOKENS",
-    "aiad/src/aiad/intelligence/text.py": "max_tokens",
-    "mia/orchestrator/candles.py": ("bars", "MAX_SIZE"),
-    "mia/orchestrator/operations.py": "[:1500]",
-    "mia/orchestrator/market_context.py": "analytics + confluence 400s a session",   # a count of failed requests (T-1573 comment)
-    "mia/web/components/desk/DeskTools.jsx": "}, 1500);",   # display-marks post debounce in ms (T-1601), not a rupee limit
-    "mia/web/components/personal/CopyKiteSymbol.jsx": "setTimeout",
-    "mia/web/components/shell/Shell.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
-    "scripts/client-e2e.sh": "1509-1892 ms against 1500",   # comment: measured page-load times vs the 1500 ms page budget (gate aaab946c), not a rupee limit
-    "mia/web/components/desk/DeskKeys.jsx": "gPending = false; }, 1500);",   # React Desk g-key chord window in ms (T-1607), not a rupee limit
-    "mia/web/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (!s.lastPoll && coo',   # first-poll timer in ms (T-394.3; T-1181 guard), not a rupee limit
-}
-NUMERIC = re.compile(r"(?<![\d,.])(1,?500|2,?500)(?![\d,])")
-
-
-def test_numeric_grep_matches_only_the_reviewed_non_limit_uses():
-    hits = []
-    for rel in _files():
-        if rel.endswith(".css"):
-            continue
-        for n, line in enumerate((REPO / rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            needles = NUMERIC_ALLOWED.get(rel, ())
-            needles = (needles,) if isinstance(needles, str) else needles
-            if NUMERIC.search(line) and not any(n in line for n in needles):
                 hits.append(f"{rel}:{n}: {line.strip()[:120]}")
     assert not hits, "\n".join(hits)
 

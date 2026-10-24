@@ -31,8 +31,8 @@
 @keyframes fx-banner { 0%, 100% { background-color: rgba(var(--fx-critical), .14); } 50% { background-color: rgba(var(--fx-critical), .5); } }
 .fx-banner-list { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0; }
 .fx-banner-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.fx-banner-label { font-size: 13px; letter-spacing: .06em; padding: 1px 8px; border-radius: 10px; background: rgb(var(--fx-good)); color: #04210f; }
-.fx-banner-item.fx-critical .fx-banner-label, .fx-banner-item.fx-warn .fx-banner-label { background: rgb(var(--fx-critical)); color: #fff; }
+.fx-banner-label { font-size: 13px; letter-spacing: .06em; padding: 1px 8px; border-radius: 10px; background: rgb(var(--fx-good)); color: var(--bg); }
+.fx-banner-item.fx-critical .fx-banner-label, .fx-banner-item.fx-warn .fx-banner-label { background: rgb(var(--fx-critical)); color: var(--bg); }
 .fx-banner-text { font-weight: 700; overflow-wrap: anywhere; }
 .fx-banner-note { font-size: 13px; opacity: .85; }
 .fx-ack, .fx-ack-all { cursor: pointer; }
@@ -44,7 +44,7 @@
 /* T-909: the stand-alone desk's ONE sound on / off button (framed by the app, the shell's top bar has it and the desk none).
    Every state keeps the same width (the widest label is reserved), so turning sound on or off moves nothing. */
 .fx-ctl { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; font-size: 13px; }
-.fx-ctl button { font: inherit; font-size: 13px; padding: 2px 8px; border-radius: 10px; cursor: pointer; border: 1px solid rgba(148, 163, 184, .5); background: transparent; color: inherit;
+.fx-ctl button { font: inherit; font-size: 13px; padding: 2px 8px; border-radius: 10px; cursor: pointer; border: 1px solid color-mix(in srgb, var(--muted) 50%, transparent); background: transparent; color: inherit;
   min-width: 13ch; white-space: nowrap; }
 .fx-ctl[data-sound="blocked"] .fx-sound { border-color: rgb(var(--fx-warn)); background: rgba(var(--fx-warn), .18); font-weight: 700; }
 .fx-ctl[data-sound="off"] .fx-sound { opacity: .8; text-decoration: line-through; }
@@ -59,7 +59,7 @@
 
 /* approval queue: an idea waiting for the user's decision (static tint + marker; slow pulse only without reduced motion; no sound) */
 .queue-row.fx-decide { background-color: rgba(var(--fx-info), .14); outline: 2px solid rgb(var(--fx-info)); outline-offset: -2px; animation: fx-decide 3s ease-in-out infinite; }
-.queue-row.fx-decide > summary::after { content: 'Needs your decision'; margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .04em; padding: 0 8px; border-radius: 10px; background: rgb(var(--fx-info)); color: #04122b; }
+.queue-row.fx-decide > summary::after { content: 'Needs your decision'; margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .04em; padding: 0 8px; border-radius: 10px; background: rgb(var(--fx-info)); color: var(--bg); }
 @keyframes fx-decide { 0%, 100% { background-color: rgba(var(--fx-info), .10); } 50% { background-color: rgba(var(--fx-info), .22); } }   /* 0.33 Hz */
 @media (prefers-reduced-motion: reduce) { .queue-row.fx-decide { animation: none !important; } }
 .fx-reduced .queue-row.fx-decide { animation: none !important; }

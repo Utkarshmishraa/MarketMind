@@ -10,18 +10,22 @@
 #        or --area all, is the full gate. The area comes from the command line only, never from the environment, so the
 #        pre-push hook's `release-gate.sh <sha>` is always the full gate.
 #
-# env: GATE_JOBS (worker capacity, default 3/4 of the CPUs, half inside the change freeze, capped by free memory
-#      at GATE_SLOT_MB per slot; a next build, the client e2e and the mutation floor take 2-4 each),
+# The release tier (owner 24 Oct 2026, docs/PROCESS.md "Test tiers"): ONE lean full gate per release (develop -> main,
+# before a deploy). While developing run targeted tests of the changed area; a develop push runs scripts/dev-gate.sh.
+# No screenshots or visual baselines (the owner checks the UI live in Chrome) and no Docker build (the deploy builds the
+# images; the gate checks the Dockerfiles' COPY sources against the deploy context instead, scripts/docker_context_check.py).
+#
+# env: GATE_JOBS (worker capacity; default 3/4 of the CPUs, half inside the change freeze, capped by free memory:
+#      scripts/heavy-run.sh heavy_gate_jobs, deploy/ops.conf GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB; a next build and
+#      the client e2e take 2-4 each; no new job starts while free memory is below GATE_MIN_FREE_MB),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), MIA_PY, AIAD_PY,
-#      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER,
-#      GATE_ALLOW_NO_DOCKER=1 (T-979: an unreachable Docker is a SKIP, not a failure), GATE_DOCKER_PARALLEL (images
-#      built at once), GATE_DOCKER_KEEP_IMAGES=1 (keep the throwaway gate-tagged images).
+#      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, GATE_ALLOW_NO_BROWSER.
 #
 # How the parallel run keeps the verdicts of one serial run:
-#  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
+#  * Two trees of the commit (one extraction, web/ hard-linked): src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
 #    and the client e2e, so tree-walking tests (test_t360, test_t400, ADR-8 imports) never walk a .next that a build is
 #    rewriting.
-#  * Logs, screenshots and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
+#  * Logs and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
 #  * Wall-clock-sensitive test files (TIMING below: they assert "took < 1 s" and failed under parallel load, e.g.
 #    test_t530_loop_stall) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
 #    process per file (they leak state into each other without the rest of the suite), in a
@@ -40,7 +44,7 @@ case "$GATE_AREA" in
 esac
 COMMIT="${1:-HEAD}"
 # T-1521: the change freeze is refused HERE, at the top, so every way into the full gate passes the one guard: run-gate.sh,
-# the pre-push hook, the collaboration release (collaboration.py / collaboration-wsl-check.sh) and a direct call. The
+# the pre-push hook, collaboration-wsl-check.sh and a direct call. The
 # python and ops areas stay allowed in the session (precheck.sh, T-1494); GATE_IN_SESSION=1 + a reason overrides, logged.
 if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "release gate$([ "$GATE_AREA" = all ] || echo " --area $GATE_AREA")" || exit 2
@@ -63,14 +67,14 @@ if [ -z "${GATE_JOBS:-}" ]; then
   if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
   [ "$GATE_JOBS" -lt 4 ] && GATE_JOBS=4
-  # T-1406 (owner 22 Oct: WSL capped at 6 CPUs / 6 GB, then 12 / 8 GB, shared with the live Docker stack): the slots
-  # must also fit the VM's free memory, or the gate swaps and gets slower, not faster. One slot is about GATE_SLOT_MB
-  # (default 450 MB: a pytest shard ~350 MB, a desk Chromium ~500 MB; 22 Oct on 12 CPUs / 8 GB, 8 slots swapped ~1.5 GB
-  # out over two gates but stalled on memory for only ~2 s in all (/proc/pressure/memory)); never fewer than 3 slots.
-  _mem_mb="$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
-  _mem_jobs=$(( ${_mem_mb:-0} / ${GATE_SLOT_MB:-450} ))
-  if [ "${_mem_mb:-0}" -gt 0 ] && [ "$_mem_jobs" -lt "$GATE_JOBS" ]; then GATE_JOBS=$(( _mem_jobs < 3 ? 3 : _mem_jobs )); fi
+  # T-1406, owner 24 Oct 2026 (gate b8f013fb: GATE_JOBS=16 at 450 MB a slot took the VM to 76 %, page cache 7.3 GB +
+  # 5.8 GB used): the slots fit the VM's free memory after a reserve for the live Docker stack (heavy-run.sh, the one
+  # memory helper; deploy/ops.conf GATE_MB_PER_SLOT / GATE_MEM_RESERVE_MB); never fewer than 3 slots.
+  GATE_JOBS="$(source "$REPO/scripts/heavy-run.sh" && heavy_gate_jobs "$GATE_JOBS")"
 fi
+# owner 24 Oct 2026: while the gate runs, no new job starts when free memory is below deploy/ops.conf GATE_MIN_FREE_MB
+# (the running jobs finish first and free it); GATE_MIN_FREE_MB=0 switches it off
+GATE_MIN_FREE_MB="${GATE_MIN_FREE_MB:-$(source "$REPO/scripts/heavy-run.sh" && heavy__conf GATE_MIN_FREE_MB 1024)}"
 # T-929: the orchestrator suite (about 3,250 tests, 5.5 min in one process) runs as GATE_ORCH_SHARDS pytest processes,
 # whole files per process (scripts/gate_shards.py; GATE_ORCH_SHARDS=1 runs it as one process as before).
 # T-1406: two shards per three slots, 4..8 (4 slots: 4, 9 slots: 6, 12 slots: 8); the scheduler fills the rest.
@@ -101,14 +105,16 @@ sha="$(git -c safe.directory='*' -C "$REPO" rev-parse --short "$COMMIT")" || { e
 # T-1628 (25 Oct: test git runs rewrote the SHARED .git/config): read-only snapshot of its core.worktree and [user];
 # the verdict fails when a core.worktree is there or the user changed during the run (scripts/git_env.py).
 SHARED_GITCFG_SNAPSHOT="$(python3 "$REPO/scripts/git_env.py" snapshot "$REPO")" || { echo "cannot read the shared git config"; exit 2; }
-# T-1253: one git archive (5 s on /mnt/d), extracted into both trees at once (was two archives, ~10 s)
-git -c safe.directory='*' -C "$REPO" archive "$COMMIT" >"$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
-tar -x -C "$WORK" -f "$ROOT/commit.tar" & _x1=$!
-tar -x -C "$WEB" -f "$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
-wait "$_x1" || { echo "git archive failed"; exit 2; }
-rm -f "$ROOT/commit.tar"
+# T-1253: one git archive (5 s on /mnt/d). Owner 24 Oct 2026 (memory): extracted ONCE into src/; web/ is a hard-link copy
+# of it (cp -al: no second copy of the files and no second page cache of them; a build's NEW files, .next, stay in web/).
+# The files a next build rewrites in place (tsconfig.json, next-env.d.ts) get their own copy, so src/ never changes.
+git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WORK" || { echo "git archive failed"; exit 2; }
+cp -al "$WORK/." "$WEB/" || { echo "hard-link copy of the commit failed"; exit 2; }
+for _f in mia/web/tsconfig.json mia/web/next-env.d.ts; do
+  [ -f "$WEB/$_f" ] && cp --remove-destination "$WORK/$_f" "$WEB/$_f"
+done
 echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS$([ "$GATE_AREA" = all ] || echo ", area $GATE_AREA only"))"
-echo "Sizing: $_cpus CPUs, ${_mem_mb:-$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)} MB free memory, load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null); orchestrator shards $GATE_ORCH_SHARDS"
+echo "Sizing: $_cpus CPUs, $(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null) MB free memory (new jobs wait below $GATE_MIN_FREE_MB MB), load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null); orchestrator shards $GATE_ORCH_SHARDS"
 T_START=$(date +%s)
 shopt -s nullglob
 
@@ -126,7 +132,11 @@ TIMING=(
   mia/signal_engine/tests/test_scanner.py
   mia/insight_data/tests/test_option_quote.py
   mia/server/tests/test_v14_session_today_cache.py
+  mia/orchestrator/tests/test_t1515_endpoint_budget.py
+  mia/insight_data/tests/test_t1086_off_market_last_session.py
 )
+# The last two (owner 24 Oct 2026): gate c5fc7ebb failed the T-1515 endpoint budgets and the T-1086 overnight read under
+# parallel load; both assert wall-clock time, so they run in the serial phase like the rest of this list.
 
 # ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
 # FAILED_FILE is set per job; a failed suite name is appended there.
@@ -260,13 +270,13 @@ ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=(
 declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS")
 # T-1531: the area of every job: the one table `--area` (scripts/precheck.sh client|python|ops) selects from, so a
 # precheck runs exactly the gate's suites of that area. client = the browser and JavaScript suites, python = the pytest
-# suites of mia/ and aiad/, ops = tests/ops, the shell tests and the deploy images. A job with no area here stops the
+# suites of mia/ and aiad/, ops = tests/ops, the shell tests and the Docker context check. A job with no area here stops the
 # gate (exit 2): it can never drop silently out of a precheck.
 area_of() {
   case "$1" in
     clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
-    orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad|adr8|mutation) echo python ;;
-    ops|dockerimg|winps|test-signal-engine-installer) echo ops ;;
+    orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad) echo python ;;
+    ops|dockerctx|winps) echo ops ;;
     *) echo none ;;
   esac
 }
@@ -311,14 +321,14 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
   fi
 }
 
-# --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e + visual (T-1225: no AIAD web app)
+# --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e (T-1225: no AIAD web app)
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
   # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
   mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
-client_e2e() {   # scripts/client-e2e.sh (client e2e + visual regression) and its verdict lines
+client_e2e() {   # scripts/client-e2e.sh (the Playwright specs, every backend mocked) and its verdict line
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
     CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
@@ -326,7 +336,6 @@ client_e2e() {   # scripts/client-e2e.sh (client e2e + visual regression) and it
     cat "$ce_out"
     [ "$ce_rc" = 0 ] || fail "client-e2e-runner"
     grep -q '^\[FAIL\] client e2e' "$ce_out" && fail "client-e2e"
-    grep -q '^\[FAIL\] visual regression' "$ce_out" && fail "visual-regression"
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
@@ -340,6 +349,14 @@ web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"
   if [ -x "$CLIENT_NM/.bin/next" ]; then
+    # owner 24 Oct 2026: one Next build cache shared by gate runs (next keeps .next/cache across builds), so a gate does
+    # not recompile every page from nothing. Only the run holding its lock uses it (a precheck beside a gate builds
+    # with its own cache); over GATE_NEXT_CACHE_MAX_MB it starts empty again.
+    NEXT_CACHE="${GATE_NEXT_CACHE:-/var/tmp/mm-next-cache}"
+    if mkdir -p "$NEXT_CACHE" 2>/dev/null && exec 8>"$NEXT_CACHE.lock" && flock -n 8; then
+      [ "$(du -sm "$NEXT_CACHE" 2>/dev/null | cut -f1)" -gt "${GATE_NEXT_CACHE_MAX_MB:-2048}" ] && rm -rf "${NEXT_CACHE:?}"/* 2>/dev/null
+      mkdir -p "$WEB_C/.next" && ln -sfn "$NEXT_CACHE" "$WEB_C/.next/cache"
+    fi
     job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
     web_deps="clientbuild"
   fi
@@ -348,13 +365,17 @@ WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
 # --- Python suites, in src/ (long ones first)
 pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
-# T-1132 (owner 20 Oct: faster gate): the client e2e + visual chain (~210 s at 4 workers) is the gate's critical path;
+# T-1132 (owner 20 Oct: faster gate): the client e2e chain (~210 s at 4 workers) is the gate's critical path;
 # outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
 # T-1406: outside market hours one client-e2e slot per three gate slots (2..4) and two Playwright workers per slot: 6 workers
 # plus the next server on a 4-slot (6-CPU) gate was oversubscribed; 8-9 slots keep the old 3 slots / 6 workers.
 if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4
-else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W" -gt 4 ] && E2E_W=4; export PW_WORKERS=$(( E2E_W * 2 )); fi
-[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e
+else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W" -gt 3 ] && E2E_W=3; export PW_WORKERS=$(( E2E_W * 2 )); fi
+# owner 24 Oct 2026: at most 4 Playwright workers in the gate (6-8 Chromium took 948 CPU-s on 3 slots and most of the memory)
+[ "$PW_WORKERS" -gt 4 ] && PW_WORKERS=4
+# T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
+PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
+[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e
 pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
@@ -370,29 +391,8 @@ pysuite restart "restart mid-session over a recorded store" "$WORK/mia" replay_l
 pysuite replay "replay_lab" "$WORK/mia" replay_lab/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=replay_lab/tests/test_restart_midday.py
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
 pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
-pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" -q -p no:cacheprovider -k "imports"
-# T-375 (N-009): informational only, never adds to the failed list (MUTATION_FLOOR_SKIP=1 skips it).
-MUT_WORKERS=$(( GATE_JOBS / 2 )); [ "$MUT_WORKERS" -lt 2 ] && MUT_WORKERS=2; [ "$MUT_WORKERS" -gt 4 ] && MUT_WORKERS=4   # T-1406: its 2 slots
-# T-1406: the floor's result depends only on the commit's mia/ Python side (mia/web/ excluded: the mutants run Python
-# tests only), the mutant catalogue, the script and the interpreter. When those git objects are identical to a run that
-# already produced a score, that score is printed again, marked cached (it was ~220 CPU-s on 2 slots, 81 s, in every
-# gate; a web-only commit changes none of them). GATE_MUTATION_RERUN=1 always runs. No cache dir: always runs.
-mutation_key() {
-  { git -c safe.directory='*' -C "$REPO" ls-tree -r "$COMMIT" -- mia scripts/mutation_floor.py docs/audit/2026-10/tools/N/mutants.py \
-      | awk -F '\t' '$2 !~ /^mia\/web\//'; echo "$MIA_PY semantic 0.5"; } | sha256sum | cut -c1-24
-}
-mutation_floor() {
-  local key="" stamp="" line
-  if [ -n "${GATE_CACHE:-}" ] && [ "${GATE_MUTATION_RERUN:-0}" != 1 ] && key="$(mutation_key)" && [ -n "$key" ]; then
-    stamp="$GATE_CACHE/mutation-ok/$key"
-    if [ -s "$stamp" ]; then echo "[INFO] $(cat "$stamp") (cached: same mia Python tree, catalogue and script, key $key; GATE_MUTATION_RERUN=1 reruns)"; return 0; fi
-  fi
-  line="$(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers "$MUT_WORKERS" 2>&1 | tail -1)"
-  echo "[INFO] $line"
-  case "$line" in "mutation floor: "*) [ -n "$stamp" ] && mkdir -p "${stamp%/*}" && printf '%s\n' "$line" >"$stamp" ;; esac
-  return 0
-}
-[ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || job mutation 2 "" "mutation floor (INFO)" mutation_floor
+# The ADR-8 import-boundary tests (orchestrator/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
+# separate "-k imports" job ran the same tests a second time (owner 24 Oct 2026: no duplicate gate items).
 
 # --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
 # UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into one "browser panels (e2e)" line.
@@ -403,7 +403,7 @@ UI_TIMEOUT_S="${UI_TIMEOUT_S:-420}"
 ui_one() {   # script name, path
   local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt rc first_rc=""
   for attempt in 1 2; do
-    (cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" 2>&1 && { ok=1; break; }
+    (cd "$WORK" && PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" 2>&1 && { ok=1; break; }
     rc=$?
     if [ "$attempt" = 1 ]; then first_rc=$rc; cp "$ulog" "$LOGS/e2e-$n.attempt1.log"; fi
     retried=1
@@ -433,96 +433,28 @@ if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwrigh
   UI_ON=1
 else UI_ON=0; fi
 
-# --- T-979 docker images: begin
-# Every image in deploy/docker/compose.yaml is built from the commit's own Docker build context, the one a deploy
-# builds from (17 Oct: gate 23ec67ad passed, then the web (client) image failed to build: desk-format.js was not COPYed; the
-# gate's next builds ran on the full tree). The context comes from the commit's deploy/docker/run-docker.sh `context`
-# (one source of truth with the deploy), the images get a throwaway tag gate-<sha> under the compose project
-# marketmind-gate and are untagged afterwards: no container is created, started or stopped, the deploy tags (dev,
-# <sha12>) are never written, and BuildKit's layer cache (shared with deploys) keeps a warm build short.
-# Docker: the distro's own (DOCKER_HOST / default socket), else Docker Desktop's proxy socket that every WSL distro
-# sees under /mnt/wsl, else the Windows docker.exe through WSL interop. None reachable: SKIPPED, counted as a failure
-# unless GATE_ALLOW_NO_DOCKER=1. In market hours one image at a time (half the CPUs, like GATE_JOBS), else all at once.
-GATE_DOCKER_SOCKETS="${GATE_DOCKER_SOCKETS-/mnt/wsl/docker-desktop/shared-sockets/guest-services/docker.proxy.sock}"
-GATE_DOCKER_EXE="${GATE_DOCKER_EXE-$(command -v docker.exe 2>/dev/null || echo /mnt/c/Program\ Files/Docker/Docker/resources/bin/docker.exe)}"
-GATE_DOCKER_PARALLEL="${GATE_DOCKER_PARALLEL:-$( [ "$GATE_MARKET_HOURS" = 1 ] && echo 1 || echo 4)}"
-DK=(); DK_WIN=0
-docker_find() {   # sets DK (the docker command) and DK_WIN (1 = Windows docker.exe: paths in Windows form); 1 = none
-  local s
-  if command -v docker >/dev/null 2>&1 && timeout 20 docker version >/dev/null 2>&1; then DK=(docker); return 0; fi
-  for s in $GATE_DOCKER_SOCKETS; do
-    [ -S "$s" ] && command -v docker >/dev/null 2>&1 && timeout 20 docker -H "unix://$s" version >/dev/null 2>&1 \
-      && { DK=(env DOCKER_HOST="unix://$s" docker); return 0; }
-  done
-  if [ -n "$GATE_DOCKER_EXE" ] && [ -x "$GATE_DOCKER_EXE" ] && timeout 20 "$GATE_DOCKER_EXE" version >/dev/null 2>&1; then
-    DK=("$GATE_DOCKER_EXE"); DK_WIN=1; return 0
+# --- T-979 docker context: begin
+# Owner 24 Oct 2026: the gate no longer builds the 7 images (the deploy builds them again, Run-Docker builds before it
+# replaces anything, and mm.ps1 deploy refuses a commit without this gate's PASSED log). What the build caught (17 Oct:
+# gate 23ec67ad passed, then the web image failed to build because desk-format.js was not COPYed) is checked here in
+# seconds: the commit's own deploy/docker/run-docker.sh `context` (one source of truth with the deploy) unpacks the build
+# context, and scripts/docker_context_check.py fails when any COPY / ADD source of any compose image is missing from it.
+docker_context() {
+  local log="$LOGS/docker-context.log" full ctx rc
+  full="$(git -c safe.directory='*' -C "$REPO" rev-parse --verify "$COMMIT^{commit}")" || { echo "[FAIL] docker context — unknown commit"; fail "docker-context"; return 0; }
+  if [ ! -f "$WORK/deploy/docker/run-docker.sh" ] || [ ! -f "$WORK/deploy/docker/compose.yaml" ] || [ ! -f "$WORK/scripts/docker_context_check.py" ]; then
+    echo "[FAIL] docker context — run-docker.sh, compose.yaml or docker_context_check.py missing from this commit"; fail "docker-context"; return 0
   fi
-  return 1
-}
-docker_images() {
-  local log="$LOGS/docker-images.log" full ctx file data rc img n
-  if ! docker_find; then
-    if [ "${GATE_ALLOW_NO_DOCKER:-0}" = 1 ]; then echo "[SKIP] docker images — Docker unreachable (GATE_ALLOW_NO_DOCKER=1)"
-    else echo "[FAIL] docker images — SKIPPED: Docker unreachable (no docker in this distro, no Docker Desktop socket, no docker.exe); counted as a failure, GATE_ALLOW_NO_DOCKER=1 allows it"; fail "docker-images"; fi
-    return 0
-  fi
-  full="$(git -c safe.directory='*' -C "$REPO" rev-parse --verify "$COMMIT^{commit}")" || { echo "[FAIL] docker images — unknown commit"; fail "docker-images"; return 0; }
-  if [ ! -f "$WORK/deploy/docker/run-docker.sh" ] || [ ! -f "$WORK/deploy/docker/compose.yaml" ]; then
-    echo "[FAIL] docker images — deploy/docker/run-docker.sh or compose.yaml missing from this commit"; fail "docker-images"; return 0
-  fi
-  # the commit's own runner builds the context, from the real repository (git safe.directory: the gate runs as root)
   ctx="$(MARKETMIND_REPO_ROOT="$REPO" MARKETMIND_CONTEXT_BASE="$ROOT/docker-context" GIT_CONFIG_COUNT=1 \
          GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' bash "$WORK/deploy/docker/run-docker.sh" context --ref "$full" 2>"$log")" \
-    || { echo "[FAIL] docker images — build context"; tail -5 "$log"; fail "docker-images"; return 0; }
-  data="$ROOT/docker-data"; file="$WORK/deploy/docker/compose.yaml"; mkdir -p "$data"   # bind sources only, never mounted
-  # T-1253: a build context and compose file identical (byte for byte) to ones whose images already built in an earlier
-  # gate give the same build: the result is reused, named, and keyed by content. Left out of the key: .source-sha and
-  # mia/web/lib/build-info.json, the two files that only carry the commit id (export-subst; trial 22 Oct: every other
-  # file of two commits' contexts was identical).
-  # GATE_DOCKER_REBUILD=1 always builds. No cache dir (GATE_CACHE unset): always builds.
-  local key="" stamp=""
-  if [ -n "${GATE_CACHE:-}" ] && [ "${GATE_DOCKER_REBUILD:-0}" != 1 ]; then
-    key="$( { (cd "$ctx" && find . \( -path ./.source-sha -o -path ./mia/web/lib/build-info.json \) -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum);
-              sha256sum <"$file"; } 2>/dev/null | sha256sum | cut -c1-24)"
-    stamp="$GATE_CACHE/docker-ok/$key"
-    if [ -n "$key" ] && [ -s "$stamp" ]; then
-      echo "[PASS] docker images — identical deploy context and compose file already built at $(cat "$stamp") (content key $key; GATE_DOCKER_REBUILD=1 rebuilds)"
-      echo "docker: skipped, content key $key built at $(cat "$stamp")" >>"$log"
-      return 0
-    fi
-  fi
-  export MARKETMIND_DOCKER_CONTEXT="$ctx" MARKETMIND_DATA_ROOT="$data" MARKETMIND_BUILD_SHA="${full:0:8}" \
-         MARKETMIND_IMAGE_TAG="gate-${full:0:12}" COMPOSE_PARALLEL_LIMIT="$GATE_DOCKER_PARALLEL" MARKETMIND_ROLE="" \
-         MARKETMIND_KITE_REDIRECT_URL="" DOCKER_BUILDKIT=1
-  if [ "$DK_WIN" = 1 ]; then   # docker.exe reads Windows paths and only the variables WSLENV forwards
-    file="$(wslpath -w "$file")"
-    export WSLENV="${WSLENV:+$WSLENV:}MARKETMIND_DOCKER_CONTEXT/p:MARKETMIND_DATA_ROOT/p:MARKETMIND_BUILD_SHA:MARKETMIND_IMAGE_TAG:COMPOSE_PARALLEL_LIMIT:MARKETMIND_ROLE:MARKETMIND_KITE_REDIRECT_URL:DOCKER_BUILDKIT"
-  fi
-  # Docker Desktop's WSL config names a Windows credential helper (credsStore) that the gate's trimmed PATH cannot see;
-  # the gate pulls only public base images, so it then builds with its own empty config (anonymous pulls, no logins read)
-  if [ "$DK_WIN" = 0 ]; then
-    local store; store="$(sed -n 's/.*"credsStore"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null | head -1)"
-    if [ -n "$store" ] && ! command -v "docker-credential-$store" >/dev/null 2>&1; then
-      mkdir -p "$ROOT/docker-config" && echo '{}' >"$ROOT/docker-config/config.json" && export DOCKER_CONFIG="$ROOT/docker-config"
-      echo "docker: credential helper docker-credential-$store not on PATH; gate config without logins ($DOCKER_CONFIG)" >>"$log"
-    fi
-  fi
-  local dc=("${DK[@]}" compose --project-name marketmind-gate --file "$file")
-  echo "docker: ${DK[*]}; context $ctx; tag $MARKETMIND_IMAGE_TAG; parallel $GATE_DOCKER_PARALLEL" >>"$log"
-  timeout 2400 "${dc[@]}" --progress plain build >>"$log" 2>&1; rc=$?
-  n="$("${dc[@]}" config --images 2>/dev/null | sort -u | grep -c ":gate-${full:0:12}$")"
-  if [ "$rc" = 0 ]; then echo "[PASS] docker images — $n images built from the deploy context (tag gate-${full:0:12})"
-    [ -n "$stamp" ] && mkdir -p "${stamp%/*}" && echo "${full:0:12}" >"$stamp"
-  else echo "[FAIL] docker images — docker compose build exited $rc"; grep -E 'ERROR|failed to|not found' "$log" | tail -8; tail -15 "$log"; fail "docker-images"; fi
-  if [ "${GATE_DOCKER_KEEP_IMAGES:-0}" != 1 ]; then   # untag only this run's throwaway tag (never dev / <sha12>)
-    for img in $("${dc[@]}" config --images 2>/dev/null | sort -u); do
-      case "$img" in *":gate-${full:0:12}") "${DK[@]}" image rm "$img" >/dev/null 2>&1 ;; esac
-    done
-  fi
+    || { echo "[FAIL] docker context — build context"; tail -5 "$log"; fail "docker-context"; return 0; }
+  "$MIA_PY" "$WORK/scripts/docker_context_check.py" --compose "$WORK/deploy/docker/compose.yaml" --context "$ctx" >>"$log" 2>&1; rc=$?
+  if [ "$rc" = 0 ]; then echo "[PASS] docker context — every COPY source of $(grep -c 'COPY source(s) present' "$log") images is in the deploy context"
+  else echo "[FAIL] docker context — a Dockerfile COPY source is missing from the deploy context (exit $rc)"; grep -v 'present$' "$log" | tail -10; fail "docker-context"; fi
   return 0
 }
-job dockerimg 2 "" "docker images (compose build from the deploy context)" docker_images
-# --- T-979 docker images: end
+job dockerctx 1 "" "docker context (COPY sources in the deploy context)" docker_context
+# --- T-979 docker context: end
 
 # --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go
 dashboard_js() {
@@ -549,10 +481,6 @@ e2e_node=("$WORK"/tests/e2e/*.test.cjs)
 [ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
-# O-07: shell tests on temp trees (no root, no network, no machine changes).
-for t in test-signal-engine-installer; do
-  [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
-done
 # T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
 # ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
 # scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
@@ -600,15 +528,15 @@ if [ "$WEB_ON" = 1 ]; then
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
 
 # The order of the failed-suite list in the final line (jobs not listed here follow in start order).
-FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
-            smoke uiagg test-signal-engine-installer)
+FAIL_ORDER=(orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
+            smoke uiagg)
 
 # T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
 # (T-883: now three parts of ~75-110 s),
-# the next build then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
+# the next build then the client e2e ~200 s, aiad ~90 s, desk-reramp ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
-FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch mutation aiad ui-desk-reramp-ui)
+FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui clientbuild cliente2e
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch aiad ui-desk-reramp-ui)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.
@@ -620,10 +548,9 @@ FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clien
 for _p in a b; do [ -n "${JS[ui-desk-v2-$_p-ui]:-}" ] && JW[ui-desk-v2-$_p-ui]=2; done
 # CPU priority (T-929): the browser suites assert render time, layout shift (CLS) and timeouts on a real Chromium and
 # failed under the extra parallel load (17 Oct trials: desk-v2-ui "render median 5 ms > 4", "CLS 0.18 across polls").
-# The throughput-only jobs (the parallel-phase pytest runs and the informational mutation floor) therefore run at nice 10:
+# The throughput-only jobs (the parallel-phase pytest runs) therefore run at nice 10:
 # they use every idle core but yield to the browser suites and to the live Docker stack. Commands and verdicts are
 # unchanged; the TIMING files still run afterwards at normal priority with nothing else running.
-JNICE[mutation]=10
 declare -A _seen=(); _order=()
 for id in "${FIRST[@]}" "${ORDER[@]}"; do
   [ -n "${JS[$id]:-}" ] && [ -z "${_seen[$id]:-}" ] && { _order+=("$id"); _seen[$id]=1; }
@@ -728,7 +655,10 @@ deps_end() {     # id -> the latest expected end of its running dependencies (a 
   echo "$best"
 }
 while :; do
-  _rsv=""; _now=$(date +%s)
+  _rsv=""; _now=$(date +%s); _memlow=0
+  if [ "${GATE_MIN_FREE_MB:-0}" -gt 0 ] && [ "$(awk '/^MemAvailable:/ {print int($2 / 1024)}' "${MM_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 999999)" -lt "$GATE_MIN_FREE_MB" ]; then
+    _memlow=1; [ -z "${_memsaid:-}" ] && { echo "[INFO] free memory below $GATE_MIN_FREE_MB MB: new jobs wait for running ones to finish"; _memsaid=1; }
+  fi
   for id in "${ORDER[@]}"; do
     [ "${JS[$id]}" = pending ] || continue
     _w="${JW[$id]}"
@@ -739,6 +669,9 @@ while :; do
       else [ "$_t" -lt "$SHADOW" ] && SHADOW="$_t"; SPARE=$((SPARE - _w)); fi
       continue
     fi
+    # owner 24 Oct 2026: below GATE_MIN_FREE_MB free memory nothing new starts until a running job ends (never a stall:
+    # with nothing running the job starts anyway)
+    if [ "$running" -gt 0 ] && [ "$_w" != 0 ] && [ "${_memlow:-0}" = 1 ]; then continue; fi
     if [ -z "$_rsv" ]; then
       if [ $((used + _w)) -le "$GATE_JOBS" ] || [ "$used" = 0 ]; then start_job "$id"; continue; fi
       _rsv="$id"; shadow_for "$_w"; SPARE="$EXTRA"; continue
@@ -818,8 +751,8 @@ echo "Total wall time: $(( (T_END - T_START) / 60 ))m $(( (T_END - T_START) % 60
 
 # ---------------------------------------------------------------- verdict
 # T-1561: the gate fails CLOSED. Every registered job must have reported (its marker, output and failed list read when it
-# finished; a split suite's timing-sensitive phase too); every suite (not its shards, plan, single desk scripts or the
-# informational mutation floor) must have printed a [PASS]/[FAIL]/[SKIP] line; any [FAIL] line fails the gate even
+# finished; a split suite's timing-sensitive phase too); every suite (not its shards, plan or single desk scripts)
+# must have printed a [PASS]/[FAIL]/[SKIP] line; any [FAIL] line fails the gate even
 # when no suite name was recorded for it; and the work dir must still exist.
 failed=(); declare -A _fseen=(); _reported=0; _suites=0
 for id in "${ORDER[@]}"; do
@@ -829,7 +762,7 @@ for id in "${ORDER[@]}"; do
     case "${RFAIL[$id]:-}" in *"$id-no-result"*) ;; *) RFAIL[$id]="${RFAIL[$id]:-}$id-timing-phase-no-result"$'\n' ;; esac
   fi
   if [ -n "${RFAILLINE[$id]:-}" ] && [ -z "${RFAIL[$id]:-}" ]; then RFAIL[$id]="$id-fail-line"$'\n'; fi
-  case "$id" in *-plan|ui-*|mutation) continue ;; esac
+  case "$id" in *-plan|ui-*) continue ;; esac
   [[ "$id" =~ ^(.+)-s[0-9]+$ ]] && [ -n "${SHARDED[${BASH_REMATCH[1]}]:-}" ] && continue
   _suites=$((_suites + 1))
   if [ -z "${RVERD[$id]:-}" ]; then

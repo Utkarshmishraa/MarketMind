@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import path from 'node:path';
-import {clampAge, timestampAge, sourceClockSkewTitle, refreshedAgo} from '../lib/ist-format';
-import {ageSeconds, ageText as dashboardAge, freshness} from '../components/dashboard/model';
+import {ageSeconds, ageText as dashboardAge, clampAge, timestampAge, sourceClockSkewTitle, refreshedAgo} from '../lib/ist-format';
+import {freshness} from '../components/dashboard/model';
 import {ageText as personalAge, stripFigures, underlyingLine} from '../components/personal/model';
 import {positionPriceStatus, livePriceLine} from '../components/personal/live-prices';
 import {ageState} from '../components/chart/model';
@@ -9,14 +8,14 @@ import {dataState} from '../components/market-insight/lib/labels';
 import {fmtAge, ageText as insightAge} from '../components/market-insight/model';
 import {kiteView} from '../components/shell/model';
 import {dataCheck, routineAt} from '../components/session/model';
-import {loadSessionConfig} from '../components/session/server-config';
+import {configContext} from './support/config-context.js';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
 import {computeIndicatorTally} from '../lib/indicator-tally';
 import {formatPublishedAt} from '../components/ai/news/model';
 
 const NOW = Date.parse('2026-10-15T07:00:00Z'), FUTURE = '2026-10-15T07:00:06Z';
 const TITLE = 'source clock ahead of this PC by 6 s';
-const config = await loadSessionConfig(path.resolve(__dirname, '../../config'));
+const config = configContext();   // the Orchestrator's config/context answer (T-1208)
 
 describe('T-806 one age clamp, signed skew metadata', () => {
   it('preserves unknown and positive ages and clamps negative ages once', () => {

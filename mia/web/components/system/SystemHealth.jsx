@@ -23,6 +23,7 @@ import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
 import {healthKpis, healthTone, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
+import {slowCard} from './SlowPages';
 import styles from './SystemScreens.module.css';
 
 /** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
@@ -115,6 +116,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
       <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
         Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+      {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
     </div>;
   }
   // Kite API use per family (quotes, candle history, other calls) is the drawer of its KPI
@@ -123,6 +125,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
   if (useKpi) useKpi.detail = <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
     <p className={styles.line} data-tone={summary.tone}>{summary.text}</p><Rows rows={kiteUseRows(board.data)} /></div>;
   const missingBan = Boolean(banListHint(batch.data));
+  // T-1661 dev perf capture: something over budget is act-now and sits right after the Kite card; all within budget is
+  // information and goes last (no card when the capture is off)
+  const slow = slowCard(board.data);
 
   const cards = [
     {id: 'kite', title: 'Kite and ban list', chip: missingBan ? <Chip tone="crit">ban list missing</Chip> : null, body: <>
@@ -131,6 +136,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <BanListPanel missing={missingBan} onLoaded={() => batch.refetch()} />
       <p className={styles.links}><a href="/system?view=checks">Today's checks and readiness →</a><a href="/system?view=accounts">Broker accounts and imports →</a></p>
     </>},
+    ...(slow && slow.urgent ? [slow] : []),
     // T-1623: the same answer as the Nightly jobs tile and the Jobs service card (system-screens jobsHealth)
     {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{jobs.health}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
       body: <>
@@ -146,6 +152,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
       : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined,
         body: <p className="ui-state" role="status">Reading the operations board…</p>}]),
+    ...(slow && !slow.urgent ? [slow] : []),
     {id: 'settings', title: 'Every setting', body: <>
       <p className={styles.line}>Grouped values from the read-only settings overview, with search. Secret values are never shown.</p>
       <OpenSettings />

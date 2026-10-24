@@ -68,13 +68,13 @@ ps_parse() {   # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed): a .ps1 
   powershell.exe -NoProfile -NonInteractive -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$w', [ref]\$null, [ref]\$e); exit [int](\$e.Count -gt 0)" >/dev/null 2>&1
 }
 # Always-run architecture lane (T-1241, owner 22 Oct 2026: "how we can enforce the rules going forward so no future
-# changes can revert it"): the ownership / import / UI-maths / citation guards and the settings-registry tests run on
-# EVERY develop push, whatever changed and whatever DEV_GATE_TESTS says. Budget ARCH_LANE_BUDGET_S (<= 20 s): over it
+# changes can revert it"): the ownership / import / UI-maths / citation guards, the settings-registry tests and (T-1687)
+# the repo-wide one-set-per-concept and test-limit key (T-400) guards run on EVERY develop push, whatever changed and whatever DEV_GATE_TESTS says. Budget ARCH_LANE_BUDGET_S (<= 20 s): over it
 # the lane fails, so it can never quietly grow into a slow gate that people skip.
 ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-20}"
 arch_started="$(date +%s)"
 run "architecture lane" "$WORK/mia" "$MIA_PY" -m pytest ../tests/ops/architecture orchestrator/tests/test_settings_registry.py \
-  orchestrator/tests/test_settings_enforcement.py -q -p no:cacheprovider
+  orchestrator/tests/test_settings_enforcement.py orchestrator/tests/test_t400_no_test_limits.py   ../tests/ops/test_t1530_one_set_per_concept.py -q -p no:cacheprovider
 arch_seconds=$(( $(date +%s) - arch_started ))
 if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
   echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")

@@ -108,6 +108,15 @@ export function istTickFormatter(time, tickType) {
 export function clampAge(seconds) {
   return Number.isFinite(seconds) ? Math.max(0, seconds) : null;
 }
+/** Whole seconds from an ISO stamp to `now` (ms), clamped at 0; null when the stamp is unreadable. */
+export function ageSeconds(stamp, now) {
+  const t = Date.parse(stamp);
+  if (!Number.isFinite(t)) return null;
+  return clampAge(Math.floor((now - t) / 1000));
+}
+/** An age in seconds as text (ageLabel), 'age unknown' when it is not a number. */
+export const ageText = (seconds, now = Date.now()) => seconds !== null && seconds !== undefined && seconds !== '' && typeof seconds !== 'boolean'
+  && Number.isFinite(Number(seconds)) ? ageLabel(Number(seconds), Number(now)) : 'age unknown';
 export function ageReading(seconds) {
   const title = sourceClockSkewTitle(seconds);
   return {seconds: clampAge(seconds), ...(title ? {title} : {})};

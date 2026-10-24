@@ -69,11 +69,12 @@ CORS and no service address ever appears in a page. The web server also checks t
 | `/api/service-write/[backend]/[...path]` | server, decisions, trades | NEEDED: every browser write; middleware.js sends it here and the web server adds the service token |
 | `/api/broker/kite/credentials` | server | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
 | `/api/broker/kite/login` | server | NEEDED: redirect to Kite with a login URL the server builds |
+| `/api/development/board` (GET) | server :8000 | NEEDED (T-1283): the Development page's board with lean rows; a ticket's details (`?ticket=`) and the search (`?q=`) on demand |
 | `/api/data-sources` (GET) | market-data :8004 | NEEDED: the status bar's data source (T-1166 retires the whole selector) |
 | `/api/data-sources` (POST) | market-data | DEAD (no caller since T-1198), **removed** |
 | `/api/market-insight/[...path]` | market-data | NEEDED: an allow-list of read paths only |
-| `/api/market-insight/context` | none (mia/config) | NEEDED: the Market insight page's config |
-| `/api/shell/context` | none (mia/config) | NEEDED: the status bar's schedule and machine role |
+| `/api/market-insight/context`, `/api/shell/context` | none (mia/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads `GET /api/orchestrator/config-context` through `/mia-backend/orchestrator` (server-rendered pages through the internal origin); the web parses no mia/config file |
+| `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `deploy/live-machines.txt`), not mia/config, so it stays in the web |
 | `/api/shell/stream` | live-signals :8005 | NEEDED: the status bar's WS state (live-signals has no proxy prefix) |
 | `/api/zerodha/prices/stream` | server | NEEDED: the live-price event stream, passed through unbuffered |
 | Framed Desk: `/orchestrator-ui/*`, `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*`, 35 root files (`/desk-v2.js` ...), `/ui-core/:file` | decisions | LEGACY: the Desk is the Orchestrator's own page with absolute paths; **retires with T-1574** (Desk merge). The morning check moved off these paths to `/mia-backend/orchestrator`; so did the React Desk (T-1645: every read and write through `/mia-backend/orchestrator`, guard `mia/web/tests/t1645-react-desk-proxy.test.js`), so only the framed Desk still uses them |

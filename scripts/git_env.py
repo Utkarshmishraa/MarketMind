@@ -4,7 +4,7 @@
 25 Oct 2026: the SHARED D:\\MarketMind\\.git\\config got `core.worktree = /mnt/d/MarketMind/.claude/worktrees/agent-...`
 and `[user] Fixture <fixture@example.invalid>`. Root cause: tests ran in WSL from a shell inside a Windows worktree with
 GIT_DIR / GIT_WORK_TREE exported (Linux git cannot read the worktree's `gitdir: D:/...` pointer). Git obeys those
-variables over `-C <dir>`, so tests/ops/test_collaboration.py's fixture `git -C <tmp> init` re-initialised the real
+variables over `-C <dir>`, so a test fixture's `git -C <tmp> init` re-initialised the real
 repository (writing core.worktree = GIT_WORK_TREE) and its `git -C <tmp> config user.*` wrote the real [user].
 
 Library:

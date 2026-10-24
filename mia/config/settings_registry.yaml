@@ -3001,6 +3001,8 @@ settings:
     - 60
     night_blackout_ist: config/backtest.yaml
     night_hold_before_open_minutes: 30
+    dependency_wait_minutes: 10
+    dependency_retry_minutes: 15
   label: Heavy Kite batch jobs wait for the close
   meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 weekday Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
   unit: IST time window
@@ -3090,6 +3092,278 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.dev_memory_guard
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DEV_MEMORY_GUARD
+  default: '1'
+  label: Dev memory guard
+  meaning: One on/off switch for the development memory guard (T-1665) - the heavy-test-run limit, the orphan test-process reaper and the low-memory hold. Development tooling; retirement steps in docs/OPERATIONS.md.
+  unit: 1 = on, 0 = off
+  range: 0-1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next test run and watchdog run read it.
+- id: ops.heavy_run_slots
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HEAVY_RUN_SLOTS
+  default: '2'
+  label: Heavy test runs at once
+  meaning: Machine-wide limit on heavy test runs (Playwright, precheck); the release gate takes every slot. Others wait, never fail.
+  unit: runs
+  range: 1-4
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.pw_gb_per_worker
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PW_GB_PER_WORKER
+  default: '1.5'
+  label: Free memory per Playwright worker
+  meaning: Playwright workers are sized at start from free WSL memory, one per this many GB (at least 1, at most the run's default).
+  unit: GB
+  range: 0.5-4
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.gate_mb_per_slot
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MB_PER_SLOT
+  default: '750'
+  label: Free memory per release gate slot
+  meaning: The release gate sizes its parallel slots at start from free WSL memory (after the reserve), one per this many MB (at least 3, at most 3/4 of the CPUs and GATE_MAX_JOBS).
+  unit: MB
+  range: 300-2000
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_max_jobs
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MAX_JOBS
+  default: '10'
+  label: Most release gate slots
+  meaning: Upper limit on the release gate's parallel slots whatever the CPUs and memory allow.
+  unit: slots
+  range: 3-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_mem_reserve_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MEM_RESERVE_MB
+  default: '2048'
+  label: Memory kept back from the release gate
+  meaning: Free WSL memory the gate's slot sizing leaves for the live Docker stack and the OS.
+  unit: MB
+  range: 0-8192
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_min_free_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MIN_FREE_MB
+  default: '1024'
+  label: Free memory floor for new gate jobs
+  meaning: While the release gate runs it starts no new job when free WSL memory is below this; running jobs finish first (0 = off).
+  unit: MB
+  range: 0-4096
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_memory_high
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MEMORY_HIGH
+  default: '5G'
+  label: Release gate memory soft limit
+  meaning: systemd scope MemoryHigh for the release gate (page cache included) when the WSL cgroup has the memory controller; above it the gate's memory is reclaimed first.
+  unit: bytes (systemd size)
+  range: 2G-12G
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_memory_max
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MEMORY_MAX
+  default: '6G'
+  label: Release gate memory hard limit
+  meaning: systemd scope MemoryMax for the release gate when the memory controller is there; a job over it is stopped and the gate fails closed.
+  unit: bytes (systemd size)
+  range: 3G-13G
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.perf_capture_enabled
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_CAPTURE_ENABLED
+  default: '1'
+  label: Automatic slowness capture
+  meaning: When on, the watchdog regularly opens every page in one headless browser (read-only) and records slow pages and slow reads, one board ticket per slow item. Development tooling only (T-1661); retirement steps in docs/OPERATIONS.md "Retire the dev perf probe".
+  unit: on/off
+  range: 0 | 1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.perf_probe_every_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_PROBE_EVERY_MINUTES
+  default: '30'
+  label: Minutes between slowness checks
+  meaning: How often the watchdog starts the read-only page-speed probe while slowness capture is on. Development tooling only (T-1661).
+  unit: minutes
+  range: 10-240
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.perf_probe_keep
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_PROBE_KEEP
+  default: '48'
+  label: Slowness probe files kept
+  meaning: How many probe result files are kept in local-data/perf-probe besides latest.json (48 = one day at one probe every 30 minutes); older ones are deleted. Development tooling only (T-1661).
+  unit: files
+  range: 1-500
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next probe reads it.
+- id: ops.memory_guard_free_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_GUARD_FREE_PCT
+  default: '20'
+  label: Low-memory trigger
+  meaning: Below this Windows free memory the host watchdog drops the WSL page cache and holds new heavy test runs (owner 24 Oct 2026, "make it 20%").
+  unit: '% free'
+  range: 5-40
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf (keep it below MEMORY_GUARD_RESUME_PCT); the next watchdog run reads it.
+- id: ops.memory_guard_resume_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MEMORY_GUARD_RESUME_PCT
+  default: '30'
+  label: Low-memory recovery
+  meaning: Held heavy test runs start again once Windows free memory is above this; kept above the trigger so the hold cannot flap.
+  unit: '% free'
+  range: 10-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf (keep it above MEMORY_GUARD_FREE_PCT); the next watchdog run reads it.
+- id: ops.heavy_hold_max
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HOLD_MAX_MIN
+  default: '15'
+  label: Memory hold expiry
+  meaning: A low-memory hold the watchdog stopped refreshing expires after this, so a stopped watchdog never blocks test runs for good.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.orphan_max_age
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: ORPHAN_MAX_AGE_MIN
+  default: '90'
+  label: Leftover test process age
+  meaning: The reaper stops test servers, browsers and runners older than this (or whose folder was deleted), never one under a running gate or a held heavy-run slot.
+  unit: minutes
+  range: 30-480
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next reaper run reads it.
+- id: ops.reaper_every
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: REAPER_EVERY_MINUTES
+  default: '15'
+  label: Leftover test process check
+  meaning: How often the host watchdog runs the orphan test-process reaper.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
 - id: ops.batch_jobs
   group: ops
   source:
@@ -3098,6 +3372,8 @@ settings:
     path: jobs
   default:
   - name: replay_catalogue
+    depends_on:
+    - market-data
     kite_heavy: true
     module: replay_lab.tools.catalogue
     args: []
@@ -3108,6 +3384,8 @@ settings:
     timeout_seconds: 600
     max_retries: 2
   - name: market_events
+    depends_on:
+    - decisions
     kite_heavy: true
     module: market_events.cli
     args:
@@ -3131,6 +3409,8 @@ settings:
     max_retries: 1
     kite_heavy: false
   - name: minute_history
+    depends_on:
+    - market-data
     module: replay_lab.tools.fetch_minute_history
     args:
     - --from
@@ -3158,6 +3438,8 @@ settings:
     max_retries: 1
     kite_heavy: false
   - name: vix_history
+    depends_on:
+    - market-data
     module: replay_lab.tools.vix_history
     args:
     - --from
@@ -3199,6 +3481,8 @@ settings:
     kite_heavy: true
     require_output: true
   - name: replay_universe
+    depends_on:
+    - market-data
     module: replay_lab.tools.fetch_universe
     args:
     - --end-date
@@ -3316,6 +3600,8 @@ settings:
     max_retries: 1
     require_output: true
   - name: backtest_fetch
+    depends_on:
+    - market-data
     config_error_exit_codes:
     - 2
     module: replay_lab.backtest.cli
@@ -6310,6 +6596,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
+  - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_API_DAY_SECONDS", "SLOW_CACHE_SECONDS"],
+     reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/alert_review.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
@@ -6434,6 +6722,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/replay_lab/backtest/incremental.py, class: PROTOCOL, names: ["STORE_SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/backtest/stale_check.py, class: OPERATIONS, names: ["PROGRESS_STALE_MINUTES"],
+     reason: "a rebuild progress file not updated for this many minutes is considered stale (the rebuild was killed): plumbing with no trading value"}
   - {file: mia/replay_lab/backtest/stats.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/replay_lab/kite_session.py, class: PROTOCOL, names: ["EXIT_KITE_SESSION"],

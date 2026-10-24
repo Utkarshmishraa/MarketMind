@@ -1,5 +1,5 @@
-import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
@@ -18,7 +18,7 @@ const FIVE = {...F.ATM, data: [{...nifty, strikes_matrix: [...nifty.strikes_matr
 async function openOptions(page: Page, atm: unknown, w: number, h: number) {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(atm)));
@@ -60,8 +60,6 @@ for (const [w, h] of SIZES) {
       // no inner scroll: the card body holds its content
       expect(await card.locator('.ui-card-body').evaluate(b => b.scrollHeight <= b.clientHeight + 1), 'card body does not overflow').toBe(true);
       await expect(card).not.toHaveAttribute('data-clipped', /.*/);
-      await mkdir('test-results/t1609', {recursive: true});
-      await card.screenshot({path: `test-results/t1609/change-${label}-${w}.png`});
     });
   }
 
@@ -81,7 +79,5 @@ for (const [w, h] of SIZES) {
       }).map(e => `${e.closest('[data-strike]')!.getAttribute('data-strike')}:${e.textContent}`);
     });
     expect(hits, 'values under the spot label').toEqual([]);
-    await mkdir('test-results/t1609', {recursive: true});
-    await ladder.screenshot({path: `test-results/t1609/ladder-${w}.png`});
   });
 }

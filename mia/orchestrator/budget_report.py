@@ -5,7 +5,8 @@ endpoint test uses)?
     python -m orchestrator.budget_report --session YYYY-MM-DD [--db PATH] [--out DIR]
 
 Reads the Operations collector's `http_request` rows of that day from orchestrator-observability.sqlite3 (next to the
-trading database; read only) and writes `<db folder>/budget_reports/budget-<session>.json`. Only GET requests count,
+trading database; read only) and writes `budget-<session>.json` into `$MIA_BUDGET_REPORT_DIR` (T-1640, deployed: the
+jobs-owned volume) or else `<db folder>/budget_reports`. Only GET requests count,
 streaming answers and the /health probes do not. Fast successful GETs are recorded for a fraction only (each kept row
 carries its `sampled` rate, market_observability.client), so every row is weighted 1 / rate: an unweighted p95 would
 be too slow. A service with no recorded read that day says NO DATA, never WITHIN. Runs as the `budget_report` jobs
@@ -23,11 +24,12 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from market_observability.ops_minutes import BUDGET_SERVICES, request_weight
+from market_observability.percentile import nearest_rank
+
 IST = ZoneInfo("Asia/Kolkata")
 BUDGET_FILE = Path(__file__).resolve().parents[1] / "config" / "ui" / "perf-budget.json"
 EXIT_CONFIG_ERROR = 2
-# Operations service id -> the perf-budget.json apiP95Ms key (the service names in deploy/docker/services.json)
-SERVICES = {"ORCHESTRATOR": "decisions", "INSIGHT_DATA": "market-data", "TRACKER": "trades", "SERVER": "server"}
 TOP_PATHS = 5
 MIN_PATH_READS = 20     # a path needs this many (weighted) reads before its own p95 is listed as over budget
 
@@ -51,37 +53,22 @@ def day_window(session: date, now: datetime | None = None) -> tuple[datetime, da
 
 
 def weighted_p95(samples: list[tuple[float, float]]) -> float | None:
-    """p95 of (duration_ms, weight) pairs: the smallest duration whose cumulative weight reaches 95 % of the total."""
-    total = sum(w for _, w in samples)
-    if total <= 0:
-        return None
-    need, seen = 0.95 * total, 0.0
-    for duration, weight in sorted(samples):
-        seen += weight
-        if seen >= need - 1e-9:
-            return round(duration, 1)
-    return round(max(d for d, _ in samples), 1)
-
-
-def _weight(sampled) -> float:
-    try:
-        rate = float(sampled)
-    except (TypeError, ValueError):
-        return 1.0                      # no `sampled` field: the row was always kept
-    return 1.0 / rate if 0 < rate < 1 else 1.0
+    """p95 of (duration_ms, weight) pairs (the shared weighted nearest rank), to 0.1 ms."""
+    p95 = nearest_rank([d for d, _ in samples], 0.95, [w for _, w in samples])
+    return None if p95 is None else round(p95, 1)
 
 
 def build(rows, budgets: dict[str, float], session: str, window: tuple[datetime, datetime]) -> dict:
     """The report from (service, path, duration_ms, sampled) rows. Pure."""
-    per: dict[str, dict[str, list[tuple[float, float]]]] = {name: {} for name in SERVICES.values()}
+    per: dict[str, dict[str, list[tuple[float, float]]]] = {name: {} for name in BUDGET_SERVICES.values()}
     for service, path, duration, sampled in rows:
-        name = SERVICES.get(str(service))
+        name = BUDGET_SERVICES.get(str(service))
         path = str(path or "?")
         if name is None or path.startswith("/health"):
             continue
-        per[name].setdefault(path, []).append((float(duration), _weight(sampled)))
+        per[name].setdefault(path, []).append((float(duration), request_weight(sampled)))
     services = []
-    for name in SERVICES.values():
+    for name in BUDGET_SERVICES.values():
         budget = budgets.get(name)
         paths = per[name]
         samples = [s for rows_ in paths.values() for s in rows_]
@@ -123,7 +110,7 @@ def main(argv=None) -> int:
     parser.add_argument("--session", required=True, help="IST session date YYYY-MM-DD")
     parser.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH or "
                                                    "orchestrator/data/orchestrator.sqlite3)")
-    parser.add_argument("--out", default=None, help="report folder (default: <db folder>/budget_reports)")
+    parser.add_argument("--out", default=None, help="report folder (default: $MIA_BUDGET_REPORT_DIR or <db folder>/budget_reports)")
     args = parser.parse_args(argv)
     session = date.fromisoformat(args.session)
     db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
@@ -141,7 +128,7 @@ def main(argv=None) -> int:
     with observability_store(db).connect() as conn:
         rows = conn.execute(_ROWS, (window[0].isoformat(), window[1].isoformat())).fetchall()
     report = build(rows, budgets, session.isoformat(), window)
-    out = Path(args.out) if args.out else db.parent / "budget_reports"
+    out = Path(args.out or os.getenv("MIA_BUDGET_REPORT_DIR", "").strip() or db.parent / "budget_reports")
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"budget-{session.isoformat()}.json"
     tmp = target.with_suffix(".json.tmp")

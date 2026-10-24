@@ -1,13 +1,14 @@
 'use client';
-import {timestampAge} from '@/lib/ist-format';
+import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // T-395 company research drawer: opens on demand only (nothing is requested before it opens), Esc closes. Price and
 // age from the heatmap quote, cited research from /api/knowledge/ask, and a link to the Live chart page: no chart is
-// drawn or requested here (charts on demand).
-import {useEffect, useRef, useState} from 'react';
+// drawn or requested here (charts on demand). T-1666: shown in the app's one drawer (ui/Drawer), no overlay of its own.
+import {useEffect, useState} from 'react';
+import {DrawerEntry} from '@/components/ui/Drawer';
 import {askResearch} from '@/lib/api-client';
 import AiLabel from '@/components/ui/AiLabel';
 import styles from './Dashboard.module.css';
-import {ageSeconds, ageText, istClockSeconds, isNum, price, signedPct} from './model';
+import {istClockSeconds, isNum, price, signedPct} from './model';
 
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
 const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
@@ -49,16 +50,6 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
 export default function ResearchDrawer({symbol, item, indexName, now, onClose}) {
   const [research, setResearch] = useState(null);
   const [error, setError] = useState('');
-  const closeRef = useRef(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {   // once per opening (the page re-renders every second for the data ages; focus is not moved again)
-    const previous = document.activeElement;
-    closeRef.current?.focus({preventScroll: true});
-    const onKey = e => { if (e.key === 'Escape') onCloseRef.current(); };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus({preventScroll: true}); };
-  }, []);
   useEffect(() => {
     let active = true;
     setResearch(null); setError('');
@@ -68,13 +59,8 @@ export default function ResearchDrawer({symbol, item, indexName, now, onClose}) 
     return () => { active = false; };
   }, [symbol]);
   return (
-    <aside className={styles.drawer} role="dialog" aria-modal="false" aria-labelledby="dash2-drawer-title">
-      <div className={styles.cardHead}>
-        <h2 id="dash2-drawer-title">{symbol} · company research</h2>
-        <span className={styles.grow} />
-        <button ref={closeRef} type="button" className={styles.btn} onClick={onClose}>Close (Esc)</button>
-      </div>
+    <DrawerEntry open={Boolean(symbol)} id="research" openKey={symbol} onClose={onClose} title={`${symbol} · company research`}>
       <DrawerBody symbol={symbol} item={item} indexName={indexName} now={now} research={research} error={error} />
-    </aside>
+    </DrawerEntry>
   );
 }

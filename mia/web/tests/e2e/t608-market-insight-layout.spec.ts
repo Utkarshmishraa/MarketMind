@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
-import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
+import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
+import {INSIGHT_ROOT, emptyAreaRatio} from './support/empty-area';
 import * as F from '../market-insight-fixtures.js';
 
 // T-608 + current follow-up: one Insight layout, full OI strike-table visibility, and the OI visual uses its panel height.
@@ -8,7 +9,6 @@ import * as F from '../market-insight-fixtures.js';
 // unmocked fails closed, so no live market data is read. The clock is fixed to a trading-day session time.
 // Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t608-market-insight-layout   (the gate: bash scripts/client-e2e.sh)
-// MI_SHOTS=<dir> (and MI_TAG=before|after) also writes the 1536x730 and 1673x908 screenshots.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 async function mockInsight(page: Page) {
@@ -16,7 +16,7 @@ async function mockInsight(page: Page) {
   // the shell's reads (Market & status panel, Alert box) and the index prices of "<index> today" come from the shell
   // fixtures, so the page and its baselines show fixture data, not "not readable yet"; anything unmocked answers 503
   await mockShell(page, {indices: F.INDICES});
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
   await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
@@ -42,43 +42,6 @@ async function sideways(page: Page) {
   });
 }
 
-/** Largest unoccupied rectangle in the primary Insight surface; cards and charts count as useful visual content. */
-async function emptyAreaRatio(page: Page) {
-  return page.evaluate(() => {
-    const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
-    const r = root.getBoundingClientRect(), step = 8;
-    const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
-    const grid = Array.from({length: rows}, () => new Uint8Array(cols));
-    const mark = (box: DOMRect) => {
-      if (box.width < 1 || box.height < 1) return;
-      const x0 = Math.max(0, Math.floor((box.left - r.left) / step)), x1 = Math.min(cols - 1, Math.floor((box.right - r.left) / step));
-      const y0 = Math.max(0, Math.floor((box.top - r.top) / step)), y1 = Math.min(rows - 1, Math.floor((box.bottom - r.top) / step));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = 1;
-    };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent?.trim()) continue;
-      const range = document.createRange(); range.selectNodeContents(node);
-      for (const box of range.getClientRects()) mark(box);
-    }
-    root.querySelectorAll('button, select, input, svg, canvas, [role="img"], [data-viz], [class*="card"]').forEach(el => mark(el.getBoundingClientRect()));
-    const heights = new Array(cols).fill(0); let best = 0;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) heights[x] = grid[y][x] ? 0 : heights[x] + 1;
-      const stack: number[] = [];
-      for (let x = 0; x <= cols; x++) {
-        const cur = x === cols ? 0 : heights[x];
-        while (stack.length && heights[stack[stack.length - 1]] >= cur) {
-          const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
-          best = Math.max(best, heights[top] * (x - left));
-        }
-        stack.push(x);
-      }
-    }
-    return best * step * step / (innerWidth * innerHeight);
-  });
-}
-
 const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
 const QUESTIONS = ['q1', 'q2', 'q3', 'q5', 'ref'];   // T-895: q4 (rule readings) merged into Reference
 // T-1394 port (spec 6.4): the question rail is gone; each question is a card on the one screen (q1 is the detail of "What
@@ -94,18 +57,13 @@ for (const [width, height] of SIZES) {
     await mockInsight(page);
     await page.goto('/market-insight?mi=v1');   // legacy links must still land on the only supported (new) screen
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-    const emptyArea = await emptyAreaRatio(page);
+    // cards count as useful visual content on the Insight surface
+    const emptyArea = (await emptyAreaRatio(page, INSIGHT_ROOT, {surfaces: '[class*="card"]'})).ratio;
     expect(emptyArea, `largest empty rectangle stays below 10% at ${width}x${height}`).toBeLessThanOrEqual(0.10);
     await expect(page.getByText('Back to old page', {exact: false})).toHaveCount(0);
     await expect(page.getByText('Use the new layout (v2)', {exact: false})).toHaveCount(0);
     await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
     await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
-
-    const shots = process.env.MI_SHOTS;
-    if (shots && ((width === 1536 && height === 730) || (width === 1673 && height === 908))) {
-      await page.waitForTimeout(500);
-      await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}.png`});
-    }
 
     // 1. Every question's card lies fully inside the viewport and its title is not truncated (was: the question tabs).
     const cards = await page.evaluate(ids => ids.map(id => {
@@ -172,10 +130,6 @@ for (const [width, height] of SIZES) {
     expect(s.out, 'cards: elements scrolling sideways').toEqual([]);
     expect(s.docWide, 'cards: document wider than the viewport').toBe(false);
     expect(s.pageTall, 'cards: page-level vertical scroll').toBe(false);
-    if (shots && width === 1536) {
-      await page.locator('[data-viz="liquidity"]').first().scrollIntoViewIfNeeded();
-      await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}-liquidity.png`});
-    }
     await page.locator('[data-card="means"] .ui-card-title').click();
     await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeVisible();
     await page.waitForTimeout(300);
@@ -208,17 +162,3 @@ test('T-608 question cards work from the keyboard (Tab, Enter, Esc)', async ({pa
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
   await expect(title).toBeFocused();
 });
-
-// T-618 visual regression: Market insight on tests/market-insight-fixtures.js (fixed clock, every backend mocked).
-for (const [width, height] of VISUAL_SIZES) {
-  test(`visual: market insight v2 at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await page.setViewportSize({width, height});
-    await page.clock.setFixedTime(new Date(F.NOW));
-    await mockInsight(page);
-    await page.goto('/market-insight');
-    await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-    await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
-    await expectScreen(page, `market-insight-v2-${width}x${height}`);
-  });
-}

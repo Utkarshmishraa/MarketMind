@@ -11,17 +11,29 @@
 // T-1404 (T-1394 section 10, F2): a read-only performance probe per page, reported against that page's budget in the one
 // config (mia/config/ui/perf-budget.json): first content, LCP, CLS, transfer / JS / CSS / data KB, DOM nodes. Over budget
 // is a WARNING with both figures (the budgets gate in the release gate's Playwright specs, not in the live smoke).
+// T-1661 (owner 24 Oct: "capture slowness automatically"): every page's SETTLED time (until no /api or /mia-backend read
+// has been in flight for 1 s, capped) and every data read's duration and size, against the budgets in the one config.
+// T-1692 (24 Oct): slowness never fails the smoke. A deploy restarts every service, so the first reads hit cold caches
+// (24 Oct: c899f2c4 and the old 859872e2 both read 1.5-2.6 s cold, and the 3x rule rolled back a good release);
+// over budget and over 3x it are warnings printed first, and the live probe + auto-tickets follow them up (owner 22 Oct:
+// gates warn, the owner decides). Only errors (5xx, failed loads, the write probe) fail it. No screenshots (owner 24 Oct). --probe = the scheduled live perf probe (run by the host
+// watchdog through scripts/perf-probe.sh): read-only pages only (no write probe, no build stamp, no screenshot, no
+// retries), writes <out>/<UTC stamp>.json + latest.json (default local-data/perf-probe) and never fails on budgets.
 // Usage: node scripts/post-deploy-smoke.cjs [--base <url, default production's>] [--sha <deployed sha>] [--out <dir>]
-//        [--pages /a,/b] [--stamp <sha|none>] [--baseline <last good run's result.json>]
+//        [--pages /a,/b] [--stamp <sha|none>] [--baseline <last good run's result.json>] [--probe [--keep <n>]]
+//        [--budget <file>]
 // Exit 0 = PASS, 1 = FAIL (the caller rolls back). Console errors are recorded as warnings (Kite-off days log them).
 const fs = require('node:fs');
 const path = require('node:path');
 const {writeProbe} = require('./smoke-write-probe.cjs');
-const {trackQuiet, firstContentMs, isStream} = require('./page-timing.cjs');
-// T-1515: the per-page budgets (one config, mia/config/ui/perf-budget.json): over budget is a WARNING with the figure
-const BUDGET = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
+const {trackQuiet, firstContentMs, isStream, CAP_MS} = require('./page-timing.cjs');
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
+// T-1661: the scheduled read-only perf probe (no write probe, no stamp, no screenshots)
+const PROBE = process.argv.includes('--probe');
+// T-1515: the per-page budgets (one config, mia/config/ui/perf-budget.json): over budget is a WARNING with the figure.
+// --budget <file> is for the node tests only (a fixture budget).
+const BUDGET = JSON.parse(fs.readFileSync(arg('budget', path.join(__dirname, '..', 'mia', 'config', 'ui', 'perf-budget.json')), 'utf8'));
 // T-1575: production's URL from the one list of environments (deploy/docker/environments.json)
 const PROD_URL = require(path.join(__dirname, '..', 'deploy', 'docker', 'environments.json')).environments.prod.url;
 const BASE = arg('base', PROD_URL);
@@ -29,7 +41,8 @@ const SHA = (arg('sha', '') || '').slice(0, 8);
 // 20 Oct: a one-service hotfix (e.g. the Desk service) leaves the web app's build stamp as it was; the caller passes
 // --stamp none so the stamp is checked only when the web app itself was deployed
 const STAMP = (arg('stamp', SHA) || '').slice(0, 8);
-const OUT = arg('out', path.join(__dirname, '..', 'local-data', 'deploy-smoke', SHA || 'latest'));
+const OUT = arg('out', PROBE ? path.join(__dirname, '..', 'local-data', 'perf-probe')
+  : path.join(__dirname, '..', 'local-data', 'deploy-smoke', SHA || 'latest'));
 const ALL_PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio'];
 // T-1253: a one-service hotfix smokes that service's pages (--pages /a,/b from scripts/hotfix_plan.py); default every page
 const ASKED = String(arg('pages', '') || '').split(',').map(p => p.trim()).filter(p => p.startsWith('/'));
@@ -117,13 +130,10 @@ function compareFailed(pagePath, failed, baseline) {
 }
 
 // --- T-1404: the per-page performance probe against the budget config -------------------------------------------
-/** The smoke's page -> its name in perf-budget.json (a page not listed there is held to the defaults). */
-const BUDGET_PAGE = {'/dashboard': 'dashboard', '/orchestrator': 'desk', '/personal-trades': 'trades', '/market-insight': 'options',
-  '/chart': 'charts', '/news': 'news', '/backtesting': 'backtest', '/system': 'system'};
-
-/** A page's budget = the defaults overridden by pages[name]; a null value = that figure is not budgeted there. */
+/** A page's budget = the defaults overridden by pages[name]; a null value = that figure is not budgeted there. The page's
+ * name comes from perf-budget.json routes, the one page -> budget map (T-1661; a page not listed is held to the defaults). */
 function pageBudget(pagePath, budget = BUDGET) {
-  const name = BUDGET_PAGE[pagePath];
+  const name = (budget.routes || {})[pagePath];
   const own = name && budget.pages[name];
   return {...budget.defaults, ...(own || {}), name: own ? name : 'defaults'};
 }
@@ -197,6 +207,166 @@ async function measurePerf(page, firstContent) {
   return mergeFrames(frames, firstContent);
 }
 
+// --- T-1661: settled time and every data read against its budget ------------------------------------------------
+const SETTLED_QUIET_MS = 1000;        // settled = no /api or /mia-backend read in flight for 1 s
+const PROBE_CAP_MS = 20000;           // the probe waits a little longer than the smoke (Options took 6 s on 24 Oct)
+// Fallbacks while perf-budget.json has no figure: a page's settled budget (pages[name].settledMs / defaults.settledMs;
+// null = not budgeted) and a read's budget (reads[name] / reads.default / defaults.readMs; owner 24 Oct: 500 ms a read)
+const SETTLED_FALLBACK_MS = 3000;
+const READ_FALLBACK_MS = 500;
+const SLOW_READ_FACTOR = 3;           // a read slower than 3x its budget is listed apart (a warning; T-1692)
+
+/** A data read's stable name: its last path segment without the /mia-backend/<service>/ or /api/ prefix and without
+ * id-like segments, plus ?view=... when the read is one view of a route (monitor?view=alerts). */
+function readName(url) {
+  let u;
+  try { u = new URL(url); } catch { return String(url); }
+  const segs = u.pathname.split('/').filter(Boolean);
+  if (segs[0] === 'mia-backend') segs.splice(0, 2); else if (segs[0] === 'api') segs.splice(0, 1);
+  const named = segs.filter(x => !/^\d+$/.test(x) && !/^[0-9a-f-]{12,}$/i.test(x));
+  const name = named.at(-1) || u.pathname;
+  const view = u.searchParams.get('view');
+  return view ? `${name}?view=${view}` : name;
+}
+
+/** A read's budget in ms from the one config: reads[name], reads.default, defaults.readMs, else 500. */
+function readBudgetMs(name, budget = BUDGET) {
+  const own = budget.reads || {};
+  const v = own[name] ?? own.default ?? (budget.defaults || {}).readMs;
+  return typeof v === 'number' ? v : READ_FALLBACK_MS;
+}
+
+/** A page's settled budget in ms (its merged pageBudget): settledMs, null = not budgeted, absent = the fallback. */
+const settledBudgetMs = pb => (pb.settledMs === null ? null : typeof pb.settledMs === 'number' ? pb.settledMs : SETTLED_FALLBACK_MS);
+
+/** Times every same-origin API GET of a page (not the streams): {name, path, status, ms, bytes, honest}. */
+function readTimer(page, base, now = Date.now) {
+  const started = new Map();
+  const reads = [];
+  const pending = [];
+  page.on('request', req => {
+    if (req.method() === 'GET' && isApiRead(req.url(), base) && !isStream(req)) started.set(req, now());
+  });
+  const finish = (req, failed) => {
+    if (!started.has(req)) return;
+    const ms = Math.round(now() - started.get(req));
+    started.delete(req);
+    pending.push((async () => {
+      let status = null, bytes = null, detail = '';
+      if (!failed) {
+        try {
+          const resp = await req.response();
+          if (resp) { status = resp.status(); if (status >= 500) detail = errorDetail(await resp.text().catch(() => '')); }
+        } catch { /* the page closed */ }
+        try { bytes = (await req.sizes()).responseBodySize; } catch { /* no sizes for this request */ }
+      }
+      const u = new URL(req.url());
+      reads.push({name: readName(req.url()), path: u.pathname + u.search, status, ms, bytes, honest: isHonestUnavailable(status, detail)});
+    })());
+  };
+  page.on('requestfinished', req => finish(req, false));
+  page.on('requestfailed', req => finish(req, true));
+  return {done: async () => { await Promise.all(pending); return reads; }};
+}
+
+/** Timed rows (each with budgetMs) against their budgets. Counted: answered, and not an honest closed-market /
+ * Kite-off 503. fails = slower than factor x budget (the smoke fails on them); warnings = over budget within that. */
+function overReport(rows, label, factor = SLOW_READ_FACTOR) {
+  const counted = rows.filter(r => r.status != null && !r.honest);
+  const fails = counted.filter(r => r.ms > factor * r.budgetMs)
+    .map(r => `${label(r)} took ${r.ms} ms, over ${factor}x its budget ${r.budgetMs} ms (${r.path})`);
+  const warnings = counted.filter(r => r.ms > r.budgetMs && r.ms <= factor * r.budgetMs)
+    .map(r => `${label(r)} ${r.ms} ms over budget ${r.budgetMs} ms`);
+  return {rows, fails, warnings};
+}
+
+/** A page's data reads against their budgets (overReport). */
+function readReport(reads, budget = BUDGET, factor = SLOW_READ_FACTOR) {
+  return overReport(reads.map(r => ({...r, budgetMs: readBudgetMs(r.name, budget)})), r => `data read ${r.name}`, factor);
+}
+
+// --- T-1661 (owner 24 Oct: "similar check for our api response time"): key API reads timed directly ---------------
+/** The key API reads of the one config (perf-budget.json apiReads: {service, route, path}), GET paths only. */
+const apiReadList = (budget = BUDGET) => (Array.isArray(budget.apiReads) ? budget.apiReads : [])
+  .filter(e => e && typeof e.path === 'string' && e.path.startsWith('/') && e.service && e.route);
+
+/** An API read's budget: its own budgetMs, else apiP95Ms[service], else the read budget of its name. */
+function apiBudgetMs(entry, budget = BUDGET) {
+  const own = entry.budgetMs ?? (budget.apiP95Ms || {})[entry.service];
+  return typeof own === 'number' ? own : readBudgetMs(readName(`http://x${entry.path}`), budget);
+}
+
+/** Each key API read once, in turn, through the front door (GET, 15 s cap): {kind: 'api', key, ..., ms, status}. */
+async function timeApiReads(base, budget = BUDGET, {get = fetch, now = Date.now} = {}) {
+  const rows = [];
+  for (const e of apiReadList(budget)) {
+    const t0 = now();
+    let status = null, bytes = null, detail = '';
+    try {
+      const resp = await get(base + e.path, {method: 'GET', signal: AbortSignal.timeout(15000)});
+      const text = await resp.text();
+      status = resp.status;
+      bytes = Buffer.byteLength(text);
+      if (status >= 500) detail = errorDetail(text);
+    } catch (err) {
+      detail = String(err.message || err).split('\n')[0].slice(0, 160);
+    }
+    rows.push({kind: 'api', key: `[perf] api ${e.service} ${e.route}`, service: e.service, route: e.route, path: e.path,
+      status, ms: Math.round(now() - t0), bytes, budgetMs: apiBudgetMs(e, budget), honest: isHonestUnavailable(status, detail),
+      ...(status == null ? {error: detail} : {})});
+  }
+  return rows;
+}
+
+/** The key API reads against their budgets (overReport). */
+const apiReport = (rows, factor = SLOW_READ_FACTOR) => overReport(rows, r => `API read ${r.service} ${r.route}`, factor);
+
+/** The probe's over-budget list with the stable keys the watchdog's auto-ticket uses: one row per slow page
+ * ("[perf] /market-insight settled") and per slow read name, its slowest answer ("[perf] read atm-signals"). */
+function probeOver(results, apiRows = []) {
+  const over = new Map();
+  for (const a of apiRows) {
+    if (a.status == null || a.honest || !(a.ms > a.budgetMs)) continue;
+    over.set(a.key, {key: a.key, kind: 'api', name: `${a.service} ${a.route}`, service: a.service, route: a.route, ms: a.ms, budgetMs: a.budgetMs});
+  }
+  for (const r of results) {
+    if (r.settledMs != null && r.settledBudgetMs != null && r.settledMs > r.settledBudgetMs) {
+      const key = `[perf] ${r.page} settled`;
+      over.set(key, {key, kind: 'page', name: r.page, page: r.page, ms: r.settledMs, budgetMs: r.settledBudgetMs});
+    }
+    for (const x of r.reads || []) {
+      if (x.status == null || x.honest || !(x.ms > x.budgetMs)) continue;
+      const key = `[perf] read ${x.name}`;
+      const prev = over.get(key);
+      if (!prev || x.ms > prev.ms) over.set(key, {key, kind: 'read', name: x.name, page: r.page, ms: x.ms, budgetMs: x.budgetMs});
+    }
+  }
+  return [...over.values()];
+}
+
+/** UTC stamp for a probe file name: 20261024T093000Z. */
+const fileStamp = (d = new Date()) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+
+const PROBE_FILE = /^\d{8}T\d{6}Z\.json$/;
+// owner 24 Oct: "i dont want unnecessary things left around": newest --keep probe files (ops.conf PERF_PROBE_KEEP, 48 =
+// one day) plus latest.json; scripts/cleanup-check.sh flags more, Daily-Cleanup.ps1 is the backstop
+const PROBE_KEEP = Math.max(1, Number(arg('keep', 48)) || 48);
+
+/** <out>/<stamp>.json and latest.json (whole file or none: written to a temp name, then renamed), then the folder
+ * trimmed to the newest `keep` probe files. Returns the names removed. */
+function writeProbeFiles(out, body, stamp = fileStamp(), keep = PROBE_KEEP) {
+  fs.mkdirSync(out, {recursive: true});
+  const text = JSON.stringify(body, null, 1);
+  fs.writeFileSync(path.join(out, `${stamp}.json`), text);
+  const tmp = path.join(out, 'latest.json.tmp');
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, path.join(out, 'latest.json'));
+  const files = fs.readdirSync(out).filter(n => PROBE_FILE.test(n)).sort();
+  const gone = files.slice(0, Math.max(0, files.length - keep));
+  for (const n of gone) fs.rmSync(path.join(out, n), {force: true});
+  return gone;
+}
+
 const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
 // --- one page --------------------------------------------------------------------------------------------------
@@ -219,8 +389,11 @@ async function checkPage(browser, p, baseline) {
   page.on('requestfailed', req => { if (READ_METHODS.includes(req.method())) failedErrors.push((req.failure() || {}).errorText || 'failed'); });
   await page.route('**/*', route => (READ_METHODS.includes(route.request().method()) ? route.continue() : route.abort()));
   const t0 = Date.now();
-  // T-1515: settled = no data read in flight for 500 ms; the page's long-lived event streams are named, not waited for
-  const quiet = trackQuiet(page);
+  // T-1661: settled = no /api or /mia-backend read in flight for 1 s (T-1515: event streams are named, not waited for)
+  const quiet = trackQuiet(page, {quietMs: SETTLED_QUIET_MS, capMs: PROBE ? PROBE_CAP_MS : CAP_MS, counts: req => isApiRead(req.url(), BASE)});
+  const timer = readTimer(page, BASE);
+  const budget = pageBudget(p);
+  r.settledBudgetMs = settledBudgetMs(budget);
   try {
     const resp = await page.goto(BASE + p, {waitUntil: 'domcontentloaded', timeout: 30000});
     if (!resp || resp.status() >= 400) r.fails.push(`HTTP ${resp ? resp.status() : 'no response'}`);
@@ -228,23 +401,30 @@ async function checkPage(browser, p, baseline) {
     r.firstContentMs = content;
     r.settledMs = settle.settledMs;
     r.streams = settle.streams;
+    r.timedOut = settle.timedOut;
+    // T-1661: a settled time over budget is a warning, listed (and printed) first
+    if (r.settledBudgetMs != null && settle.settledMs > r.settledBudgetMs) r.warnings.unshift(`settled ${settle.settledMs} ms over budget ${r.settledBudgetMs} ms`);
     if (settle.timedOut) r.warnings.push(`data reads still running after ${settle.settledMs / 1000} s: ${settle.busy.join(' ')}`);
     if (content == null) r.warnings.push('no card or main content with text within 15 s');
     // T-1404: every budgeted figure of this page against its budget (over = a warning with both figures)
-    const budget = pageBudget(p);
     const perf = await measurePerf(page, content);
     const report = budgetReport(perf, budget);
     r.perf = {budget: budget.name, ...perf, checks: report.checks};
     r.warnings.push(...report.warnings);
     const text = await page.locator('body').innerText();
     if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
-    if (STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
-    await page.screenshot({path: path.join(OUT, `${p.slice(1).replace(/\W+/g, '-')}.png`)});
+    if (!PROBE && STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
   } catch (e) {
     r.fails.push(`load: ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
   }
   r.ms = Date.now() - t0;
   await Promise.all(pending);
+  // T-1661/T-1692: every data read against its budget; over it (or over 3x it) is a warning, never a failure
+  const reads = readReport(await timer.done());
+  r.reads = reads.rows;
+  r.slow = [...r.warnings.filter(w => w.startsWith('settled ')), ...reads.fails, ...reads.warnings];
+  r.warnings.push(...reads.fails, ...reads.warnings);
+  if (PROBE) { r.failedRequests = countFailed(failedErrors); await page.close(); return r; }
   const verdict = await apiVerdicts(watch, async url => {
     const again = await page.request.get(url, {timeout: 10000, failOnStatusCode: false});
     return {status: again.status(), detail: again.status() >= 500 ? errorDetail(await again.text().catch(() => '')) : ''};
@@ -264,10 +444,16 @@ async function main() {
   const baseline = readBaseline(arg('baseline', ''));
   // 20 Oct (first prod/dev switchover): the container reported healthy before its port answered from WSL, so every page
   // failed with ERR_CONNECTION_REFUSED and the deploy rolled back. Wait up to 90 s for the app to answer, then test.
-  const ready = Date.now() + 90000;
+  const waitS = PROBE ? 20 : 90;
+  const ready = Date.now() + waitS * 1000;
   for (;;) {
     try { const r = await fetch(BASE + '/dashboard', {signal: AbortSignal.timeout(5000)}); if (r.status < 500) break; } catch { /* not up yet */ }
-    if (Date.now() > ready) { console.log(`[FAIL] post-deploy smoke — ${BASE} did not answer within 90 s`); return 1; }
+    if (Date.now() > ready) {
+      // T-1661: an app that does not answer is not a slow app: the probe file says so and the watchdog skips it
+      if (PROBE) writeProbeFiles(OUT, {schema: 'mm.perf_probe.v1', base: BASE, at: new Date().toISOString(), error: `${BASE} did not answer within ${waitS} s`, results: [], over: []});
+      console.log(`[FAIL] ${PROBE ? 'perf probe' : 'post-deploy smoke'} — ${BASE} did not answer within ${waitS} s`);
+      return 1;
+    }
     await new Promise(r => setTimeout(r, 2000));
   }
   const {chromium} = require('playwright');
@@ -275,10 +461,17 @@ async function main() {
   const results = [];
   for (const p of PAGES) results.push(await checkPage(browser, p, baseline));
   await browser.close();
+  // T-1661/T-1692: the key API reads, timed directly (browser or not); slowness is a warning like a page's read
+  const apiRows = await timeApiReads(BASE);
+  if (PROBE) return reportProbe(results, apiRows);
+  const api = apiReport(apiRows);
+  results.push({page: 'API reads', fails: [], warnings: [...api.fails, ...api.warnings], slow: [...api.fails, ...api.warnings], ms: 0, apiReads: api.rows});
   const probe = await writeProbe(BASE);
   results.push({page: 'write probe', fails: probe.ok ? [] : [probe.reason], warnings: [], ms: 0, status: probe.status});
   fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({base: BASE, sha: SHA || null, at: new Date().toISOString(), baseline: baseline && baseline.sha, results}, null, 1));
   const failed = results.filter(r => r.fails.length);
+  // T-1661: slowness first (settled over budget, reads over budget or over 3x it)
+  for (const r of results) for (const line of r.slow || []) console.log(`slow ${r.page.padEnd(17)} ${line}`);
   for (const r of results) {
     const timing = r.settledMs == null ? '' : ` · first content ${r.firstContentMs ?? '-'} ms, settled ${r.settledMs} ms`;
     const failedReq = r.failedRequests && r.failedRequests.total ? ` · ${r.failedRequests.total} failed request(s)` : '';
@@ -292,7 +485,25 @@ async function main() {
   return failed.length ? 1 : 0;
 }
 
-module.exports = {pageBudget, budgetReport, mergeFrames, isApiRead, isHonestUnavailable, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};
+/** T-1661: the probe's file (local-data/perf-probe/<stamp>.json + latest.json) and its one-line summary. Exit 0. */
+function reportProbe(results, apiRows = []) {
+  const over = probeOver(results, apiRows);
+  const body = {schema: 'mm.perf_probe.v1', base: BASE, at: new Date().toISOString(),
+    results: results.map(r => ({page: r.page, ms: r.ms, firstContentMs: r.firstContentMs, settledMs: r.settledMs,
+      settledBudgetMs: r.settledBudgetMs, timedOut: !!r.timedOut, streams: r.streams, reads: r.reads, fails: r.fails, warnings: r.warnings})),
+    apiReads: apiRows, over};
+  writeProbeFiles(OUT, body);
+  for (const r of results) console.log(`probe ${r.page.padEnd(17)} settled ${r.settledMs ?? '-'} ms (budget ${r.settledBudgetMs ?? '-'}), ${(r.reads || []).length} reads`);
+  for (const o of over) console.log(`over  ${o.key}: ${o.ms} ms, budget ${o.budgetMs} ms`);
+  for (const a of apiRows) console.log(`api   ${a.service} ${a.route}: ${a.status ?? a.error} in ${a.ms} ms (budget ${a.budgetMs})`);
+  console.log(`[DONE] perf probe — ${results.length} pages, ${apiRows.length} API reads, ${over.length} over budget (${OUT})`);
+  return 0;
+}
+
+module.exports = {readName, readBudgetMs, settledBudgetMs, readTimer, readReport, probeOver, apiReadList, apiBudgetMs,
+  timeApiReads, apiReport, fileStamp, writeProbeFiles,
+  SETTLED_QUIET_MS, SETTLED_FALLBACK_MS, READ_FALLBACK_MS, SLOW_READ_FACTOR,
+  pageBudget, budgetReport, mergeFrames, isApiRead, isHonestUnavailable, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};
 
 if (require.main === module) {
   main().then(code => process.exit(code), e => { console.log(`[FAIL] post-deploy smoke — ${e.message}`); process.exit(1); });

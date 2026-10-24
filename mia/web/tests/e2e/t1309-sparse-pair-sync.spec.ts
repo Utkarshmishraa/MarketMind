@@ -70,7 +70,5 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
     await expect(main).toHaveAttribute('data-levels', '0');
     await show.locator('[data-quick="ideas"]').click();
     await expect(main).toHaveAttribute('data-levels', '5');
-
-    await expect(pair).toHaveScreenshot(`t1309-sparse-pair-${width}.png`);
   });
 }

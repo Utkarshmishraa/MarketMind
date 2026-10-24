@@ -1,5 +1,4 @@
 import {test, expect, type Page} from './support/test';
-import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 
 // T-610 (user 9 Oct ~19:05): on the Live chart (chart v2) the left and right side panels are wider, the chart a little
@@ -9,7 +8,6 @@ import {BASE_URL} from './support/env';
 // market data and no live personal trade is read or captured. The clock is fixed to a trading-day session time.
 // Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t610-live-chart-layout   (the gate: bash scripts/client-e2e.sh)
-// CHART_SHOTS=<dir> (and CHART_TAG=before|after) also writes the screenshots.
 //
 // Measured on this fixture (shell header of 9 Oct, comfort density), BEFORE (b16448c) -> AFTER:
 //   1536x730: rail 240 -> 337 px, context 280 -> 337 px, chart 898 -> 745 px wide, toolbar->chart gap 52 -> 8 px,
@@ -292,13 +290,6 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
     await page.waitForTimeout(600);
-    const shot = await page.screenshot();
-    await info.attach(`live-chart-${width}`, {body: shot, contentType: 'image/png'});
-    if (process.env.CHART_SHOTS) {
-      const fs = await import('node:fs');
-      fs.mkdirSync(process.env.CHART_SHOTS, {recursive: true});
-      fs.writeFileSync(`${process.env.CHART_SHOTS}/${process.env.CHART_TAG || 'after'}-${width}x${height}.png`, shot);
-    }
     const f = await layout(page);
     console.log(`T-610 ${width}x${height}`, JSON.stringify({rail: Math.round(f.rail.width), context: Math.round(f.context.width), chart: Math.round(f.frame.width),
       chartH: Math.round(f.frame.height), gap: Math.round(f.frame.top - f.toolbar.bottom), grid: Math.round(f.grid.width), scrollers: f.scrollers, minFont: f.minFont}));
@@ -350,10 +341,9 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
   });
 }
 
-// T-618 visual regression: Live chart (chart v2) on this fixture (fixed clock, every backend mocked).
-for (const [width, height] of VISUAL_SIZES) {
-  test(`visual: option idea paired chart panes at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
+// An option idea stacks its contract chart under the underlying's, same left edge and width, inside the frame.
+for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`option idea paired chart panes at ${width}x${height}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
@@ -373,18 +363,6 @@ for (const [width, height] of VISUAL_SIZES) {
     expect(Math.abs(option!.x - underlying!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(option!.width - underlying!.width)).toBeLessThanOrEqual(1);
     expect(option!.y + option!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height + 1);
-    await expectScreen(page, `live-chart-option-pair-${width}x${height}`);
-  });
-
-  test(`visual: live chart at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await page.setViewportSize({width, height});
-    await page.clock.setFixedTime(new Date(AT));
-    await mockBackends(page);
-    await page.goto('/chart');
-    await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
-    await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
-    await expectScreen(page, `live-chart-${width}x${height}`);
   });
 }
 

@@ -1,12 +1,12 @@
 @echo off
-rem Copy MarketMind's data (local-data) to an external disk as a dated, SHA-256 verified backup (T-769).
-rem Usage: double-click and type the drive letter, or: Backup-MarketMind-Data.cmd E:\
+rem Copy the newest verified MarketMind backup (nightly snapshot or after-close copy) to an external disk, SHA-256 checked.
+rem Usage: double-click (E:\MarketMind-Backups), or: Backup-MarketMind-Data.cmd F:\MarketMind-Backups
 title MarketMind - Backup to external disk
 cd /d "%~dp0"
 if "%~1"=="" (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Backup-MarketMindData.ps1"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy\docker\Copy-BackupToDrive.ps1"
 ) else (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Backup-MarketMindData.ps1" -Destination "%~1"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy\docker\Copy-BackupToDrive.ps1" -Target "%~1"
 )
 echo.
 pause

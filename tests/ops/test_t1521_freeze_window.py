@@ -102,7 +102,7 @@ def test_freeze_window_held_flag(now, held):
 @pytest.mark.parametrize("now", [EARLY, NOON])
 @pytest.mark.parametrize("args, what", [([], "release gate"), (["--area", "client"], "release gate --area client")])
 def test_freeze_window_release_gate_refuses_a_direct_call(tmp_path, now, args, what):
-    # the pre-push hook, collaboration.py and collaboration-wsl-check.sh call release-gate.sh directly
+    # the pre-push hook and collaboration-wsl-check.sh call release-gate.sh directly
     root = _repo(tmp_path)
     out = subprocess.run([BASH, str(root / "scripts" / "release-gate.sh"), *args, "HEAD"], env=_env(MM_NOW=now),
                          capture_output=True, text=True, timeout=60)

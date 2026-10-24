@@ -71,7 +71,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     fn = re.search(r"^area_of\(\) \{\n.*?^\}\n", GATE, re.S | re.M)
     assert fn, "release-gate.sh lost area_of"
     ids = _registered_ids()
-    assert {"orch", "server", "aiad", "restart", "replay", "ops", "vitest", "cliente2e", "uiagg", "dockerimg",
+    assert {"orch", "server", "aiad", "restart", "replay", "ops", "vitest", "cliente2e", "uiagg", "dockerctx",
             "winps"} <= set(ids), ids
     script = fn.group(0) + 'for id in "$@"; do echo "$id $(area_of "$id")"; done\n'
     out = subprocess.run([BASH, "-c", script, "x", *ids], capture_output=True, text=True, timeout=30)
@@ -81,7 +81,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     # the area split the precheck modes promise (scripts/precheck.sh header)
     assert areas["vitest"] == areas["cliente2e"] == areas["uiagg"] == areas["ui-desk-v2-a-ui"] == areas["e2enode"] == "client"
     assert areas["orch"] == areas["orch-s1"] == areas["aiad"] == areas["replay"] == areas["restart"] == "python"
-    assert areas["ops"] == areas["dockerimg"] == areas["winps"] == "ops"
+    assert areas["ops"] == areas["dockerctx"] == areas["winps"] == "ops"
 
 
 @linux

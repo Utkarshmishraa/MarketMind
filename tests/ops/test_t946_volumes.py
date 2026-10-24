@@ -385,7 +385,9 @@ def test_safety_copy_runs_only_inside_the_session_window():
 
 def test_after_close_copy_runs_only_after_the_close_and_raises_incidents():
     assert all(_minutes(t) >= _minutes("15:45") for t in SPEC["after_close"]["times_ist"])
-    assert SPEC["after_close"]["keep_days"] == 5 and SPEC["after_close"]["folder"] == "local-data\\volume-backup"
+    # owner 24 Oct ("one backup copy"): once a day at 16:10, two days kept; the 04:30 nightly snapshot stays
+    assert SPEC["after_close"]["times_ist"] == ["16:10"]
+    assert SPEC["after_close"]["keep_days"] == 2 and SPEC["after_close"]["folder"] == "local-data\\volume-backup"
     code = _code("Volume-Copy.ps1")
     assert "$freeze = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile" in code   # T-1521: ops.conf window
     assert "if ($freeze.Held -and -not $Force)" in code and code.index("exit 3") < code.index("& docker")

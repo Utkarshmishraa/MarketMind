@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {VISUAL, expectScreen, linuxOnly} from './support/visual';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 
 // T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades at
@@ -9,7 +9,6 @@ import {BASE_URL} from './support/env';
 // answered here (a catch-all refuses anything unmocked), so no live market data and no live personal P&L is read or
 // captured. The clock is fixed to a trading-day session time. Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t607   (the gate: bash scripts/client-e2e.sh)
-// T607_SHOTS=<dir> (and T607_TAG=before|after) also writes the screenshots.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, mid-session
@@ -69,7 +68,8 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   const base = new URL(BASE_URL);
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(u)) return route.fallback();
     return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
   });
   const warn = status === 'warnings';
@@ -138,15 +138,5 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     await views.getByRole('button', {name: 'Selected trade', exact: true}).click();
     await expect(root.locator('.ui-grid')).toBeVisible();
     expect(await realised.evaluate((node, old) => node === old, original)).toBe(true);
-  });
-}
-for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
-  test(`T-1018 stable summary after switching at ${width}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await open(page, width, height, '/personal-trades?tab=history');   // T-1394: Performance is a view of History
-    await expect(page.locator('[data-kpi="net"]')).toBeVisible({timeout: 30_000});
-    await page.getByTestId('history-views').getByRole('button', {name: 'Performance', exact: true}).click();
-    await expect(page.getByTestId('coverage')).toContainText('1 closed');
-    await expectScreen(page, `performance-tab-${width}x${height}`);
   });
 }

@@ -54,7 +54,6 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
         await expect(link).toHaveAttribute('aria-current', 'page');
         if (tab) await expect(page.getByTestId('page-tabs').getByRole('link', {name: tab, exact: true})).toHaveAttribute('aria-current', 'page');
       }
-      await info.attach(`${name}-${width}`, {body: await page.screenshot(), contentType: 'image/png'});
     }
   });
 }

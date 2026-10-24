@@ -2,7 +2,7 @@
 
 25 Oct 2026 the SHARED D:\\MarketMind\\.git\\config got `core.worktree = /mnt/d/MarketMind/.claude/worktrees/agent-...`
 and `[user] Fixture <fixture@example.invalid>`: tests ran in WSL with GIT_DIR / GIT_WORK_TREE exported (Linux git
-cannot read a Windows worktree's `gitdir: D:/...` pointer), git obeys them over `-C <tmp>`, so test_collaboration's
+cannot read a Windows worktree's `gitdir: D:/...` pointer), git obeys them over `-C <tmp>`, so a test's
 fixture `git -C <tmp> init` re-initialised the real repository (core.worktree = GIT_WORK_TREE) and its
 `git -C <tmp> config user.*` wrote the real [user].
 
@@ -33,7 +33,6 @@ ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "tests" / "ops"
 HELPER = ROOT / "scripts" / "git_env.py"
 GIT_INIT = re.compile(r"""["']init["']|\bgit init\b""")
-SCRIPTS = [ROOT / "scripts" / "collaboration-smoke.py"]
 
 
 def _writers() -> list[Path]:
@@ -72,12 +71,9 @@ def decoy(tmp_path):
 
 def test_every_git_writer_uses_the_one_sandbox_helper():
     writers = _writers()
-    assert any(p.name == "test_collaboration.py" for p in writers), "the writer scan found no git-init test"
+    assert any(p.name == "test_t1625_status_dates.py" for p in writers), "the writer scan found no git-init test"
     missing = [p.name for p in writers if 'usefixtures("git_sandbox")' not in p.read_text(encoding="utf-8")]
     assert not missing, f"tests that create git repositories without the git_sandbox fixture: {missing}"
-    for script in SCRIPTS + [ROOT / "scripts" / "collaboration.py"]:
-        text = script.read_text(encoding="utf-8")
-        assert "import git_env" in text, f"{script.name} must build its git environment with scripts/git_env.py"
     # one helper, no copies: nobody else filters GIT_* variables in Python
     copies = [p.relative_to(ROOT).as_posix() for p in list(OPS.glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
               if p not in (HELPER, Path(__file__)) and re.search(r"""startswith\(\s*["']GIT_""", p.read_text(encoding="utf-8"))]
@@ -103,10 +99,6 @@ def test_git_writers_leave_an_inherited_git_dir_untouched(decoy, tmp_path):
     run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x", *writers],
                          cwd=tmp_path, env=decoy["env"], capture_output=True, text=True, timeout=900)
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-2000:]
-    for script in SCRIPTS:
-        out = subprocess.run([sys.executable, str(script)], cwd=tmp_path, env=decoy["env"], capture_output=True,
-                             text=True, timeout=300)
-        assert out.returncode == 0, f"{script.name}: {out.stdout[-1500:]}{out.stderr[-1500:]}"
     assert (decoy["git_dir"] / "config").read_bytes() == decoy["config"], "a git run wrote the inherited GIT_DIR's config"
     assert _digest(decoy["git_dir"]) == decoy["digest"], "a git run changed the inherited GIT_DIR"
 

@@ -268,7 +268,7 @@ def select_web(changed: list[str], sources: dict[str, str], specs: dict[str, str
         if f in unit:
             vitest.add(f)
             continue
-        if not f.endswith(SRC_EXT) or f.startswith("tests/e2e/__screenshots__/"):
+        if not f.endswith(SRC_EXT):
             continue
         reached = _reach(f, rev)
         v = reached & unit

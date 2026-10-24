@@ -1,5 +1,5 @@
 {
-  "_about": "T-1394 section 4 / T-1396: the ONE source of layout values (the mockup's LAYOUT object). Code and tests read these numbers, never literal pixels (owner 22 Oct). FROZEN (T-1395): a change needs 'UI-CHANGE approved by owner (T-xxxx)'. Generated into the two ui-tokens.css files and mia/web/lib/ui-layout.js by scripts/ui_tokens.py.",
+  "_about": "T-1394 section 4 / T-1396: the ONE source of layout values (the mockup's LAYOUT object). Code and tests read these numbers, never literal pixels (owner 22 Oct). Generated into the two ui-tokens.css files and mia/web/lib/ui-layout.js by scripts/ui_tokens.py.",
   "topH": 36,
   "mktH": 186,
   "kpiH": 60,
@@ -11,6 +11,7 @@
   "rowCard": 86,
   "rowLine": 46,
   "drawerPct": 45,
+  "drawerWidePct": 80,
   "kpiMax": 6,
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",

@@ -646,7 +646,7 @@ def load_all() -> tuple[Frame, Market, dict]:
     fr = build_frame(by_session)
     model = (config.get("engine") or {}).get("modelled") or {}
     ref = daily[-1].close
-    archive = Path(os.getenv("MIA_ARCHIVE_DIR", "/var/lib/mia/insight-data/archive"))
+    archive = Path(os.getenv("MIA_ARCHIVE_DIR", "/var/lib/mia/jobs/archive"))   # T-1640: the jobs-owned volume
     mk = Market(daily, model, load_costs(), int(cat[0].lot_size), float(strike_step(cat, ref) or 50.0), ref,
                 load_pcr(archive))
     meta = {"bars5": len(bars5), "bars5_kept": len(fr.b5), "bars15": len(fr.b15), "sessions": len(by_session),

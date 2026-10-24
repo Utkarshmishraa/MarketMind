@@ -170,18 +170,13 @@ def test_runner_is_low_priority_records_evidence_and_reminds_of_the_full_gate():
 
 # ---------------------------------------------------------------- the faster full gate
 def test_gate_speedups_change_only_order_and_slots():
-    # one archive of the commit, extracted into both trees
-    assert GATE.count('archive "$COMMIT"') == 1 and 'tar -x -C "$WORK" -f "$ROOT/commit.tar"' in GATE
+    # one archive of the commit, extracted once (owner 24 Oct 2026: web/ is a hard-link copy of src/)
+    assert GATE.count('archive "$COMMIT"') == 1 and 'archive "$COMMIT" | tar -x -C "$WORK"' in GATE
+    assert 'cp -al "$WORK/." "$WEB/"' in GATE
     # timing files: still one process per file; only the start order (longest first) and the lanes changed
     assert '-m pytest "$f" "$@") >"$log.one.$k" 2>&1' in GATE
     assert '[ "$GATE_MARKET_HOURS" = 1 ] && par=1' in GATE
     assert 'if [ "$GATE_MARKET_HOURS" = 1 ] || [ "${GATE_TIMING_LANES:-2}" = 1 ]; then timing_lane' in GATE
 
-
-def test_docker_reuse_is_keyed_by_content_and_can_be_forced():
-    assert r"find . \( -path ./.source-sha -o -path ./mia/web/lib/build-info.json \) -prune -o -type f -print0" in GATE
-    # the two left-out files carry only the commit id; build-info.json is the one export-subst file
-    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
-    assert [ln.split()[0] for ln in attrs.splitlines() if "export-subst" in ln] == ["mia/web/lib/build-info.json"]
-    assert 'GATE_DOCKER_REBUILD:-0}" != 1' in GATE
-    assert 'if [ -n "${GATE_CACHE:-}" ]' in GATE                      # no cache dir (tests, CI): always builds
+# (the gate's content-keyed Docker build reuse is gone with the build itself, owner 24 Oct 2026:
+#  tests/ops/test_t979_gate_docker_images.py covers the COPY-source check that replaced it)

@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 import type {Locator} from '@playwright/test';
-import {VISUAL, expectScreen, linuxOnly} from './support/visual';
 
 const NOW = '2026-10-08T11:41:58+05:30';
 
@@ -14,7 +14,8 @@ async function mockTools(page: Page, active = true) {
       server: 'healthy', orchestrator: 'healthy', tracker: 'healthy', insight: 'healthy', zerodha: 'connected',
     }});
     if (!p.startsWith('/api/') && !p.startsWith('/mia-backend/')) return route.continue();
-    if (p === '/api/shell/context') return route.continue();
+    if (p === SHELL_MACHINE_PATH) return route.continue();
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fallback();
     if (p.endsWith('/system/links')) return route.fulfill({json: {observed_at: NOW, items: [
       {name: 'Research service', group: 'Market data', status: 'UP', ms: 18},
       {name: 'Nightly scheduler', group: 'Operations', status: 'UP', ms: 21},
@@ -121,25 +122,5 @@ for (const query of ['?dash=v1', '']) {
     await expect(page.locator('main[data-page="dashboard"]')).toBeVisible();   // T-1394: the one-layout Dashboard
     await expect(page.locator('a[href="?dash=v1"]')).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Run research scan', exact: true})).toHaveCount(0);
-  });
-}
-
-
-for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
-  test(`visual: Session research tools at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await page.setViewportSize({width, height});
-    await mockTools(page);
-    await page.goto('/system');
-    await openScans(page);
-    const research = page.getByTestId('session-research');
-    await expect(research.getByTestId('replay-mode')).toContainText('SIMULATED replay');
-    await expect(page.getByTestId('session-services').getByText('healthy', {exact: true})).toHaveCount(4);
-    await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
-    await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
-    // the clock is paused, so the shell's refused first reads (alerts, index prices: unmocked here) wait on their one retry
-    // timer; step the clock until the Market panel and the Alert box have settled, then compare
-    await expect.poll(async () => { await page.clock.runFor(1000); return page.locator('[data-testid="alert-box"][data-state="loading"], [data-testid="market-panel"][data-state="loading"]').count(); }, {timeout: 20_000}).toBe(0);
-    await expectScreen(page, `session-research-tools-${width}x${height}`);
   });
 }

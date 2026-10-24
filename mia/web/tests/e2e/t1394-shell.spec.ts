@@ -23,6 +23,8 @@ for (const [w, h, bp] of SIZES) {
       await page.goto(path);
       await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first(), `${path}: NIFTY price`).toHaveText('22,687.65', {timeout: 30_000});
       await expect(page.locator('[data-chip="clock"]'), `${path}: the clock is in the header`).toHaveText('12:03');
+      // T-1655: the box's rules arrive right after the first paint (its frame holds the place until then)
+      await expect(page.getByTestId('alert-box'), `${path}: the Alert box is live`).toBeVisible();
       const f = await page.evaluate(() => {
         const hdr = document.querySelector('[data-testid="shell-header"]') as HTMLElement;
         const rail = document.querySelector('[data-testid="shell-rail"]') as HTMLElement;

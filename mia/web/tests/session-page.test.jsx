@@ -4,8 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { loadSessionConfig, machineRole } from '../components/session/server-config.js';
-import { nestedValue } from '../lib/server/mia-config.js';
+import { machineRole } from '../components/session/server-config.js';
+import { configContext } from './support/config-context.js';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
   readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, tradingDaysTo, validateBanPaste,
@@ -16,11 +16,12 @@ import AfterMount from '../components/ui/AfterMount.jsx';
 // T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
 const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
-// T-396 Session and checks. Config comes from MIA's REAL files (schedule, calendar, risk.yaml, broker_rules.yaml, the
-// batches.yaml ban-list slots), so a config change moves these tests with it. Endpoint bodies below are SIMULATED.
+// T-396 Session and checks. Config is the Orchestrator's config/context answer over MIA's REAL files (schedule,
+// calendar, risk.yaml, broker_rules.yaml, the batches.yaml ban-list slots; T-1208), so a config change moves these tests
+// with it; the machine role is the web server's environment (here: live). Endpoint bodies below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
-const config = await loadSessionConfig(CONFIG);
+const config = { ...configContext(), machine: machineRole({ env: { MARKETMIND_ROLE: 'live' } }) };
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const ist = (day, hms) => Date.parse(`${day}T${hms}+05:30`);
 const D = '2026-10-08';   // Thursday, a trading day in the CAS era
@@ -84,9 +85,6 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.banEveningCutoff).toBe('16:00');
     expect(config.schedule.eras.length).toBeGreaterThan(0);
     expect(config.calendar.holidays).toContain('2026-10-20');
-  });
-  it('nestedValue', () => {
-    expect(nestedValue('zerodha:\n  mis_square_off_ist:\n    fo: "15:26"   # x\n    cas: "15:12"\n', 'zerodha', 'mis_square_off_ist', 'fo')).toBe('15:26');
   });
   it('machine role: environment, mia.conf, live-machines list; nothing found is "not set", never guessed', () => {
     expect(machineRole({ env: { MARKETMIND_ROLE: 'dev' } }).role).toBe('dev');
@@ -285,6 +283,21 @@ describe('3. Calendar, expiries and events', () => {
   it('expiry day: EXPIRES TODAY with no fresh entry, plan exit, MIS and F&O close from config', () => {
     const c = calendarCheck({ config, routine: R('08:52:00', '2026-10-13'), facts: FACTS, plan: null, planError: 'x' });
     expect(c.lines[0]).toBe('NIFTY EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry 1) · plan exit 15:15 (early_exit.yaml) · Zerodha MIS 15:26 (broker_rules.yaml) · F&O close 15:40');
+  });
+  // T-1652: the MIS square-off follows the server schedule reader's day answer, not the raw regular-day broker_rules.yaml
+  // value. The 8 Nov expiry is a SIMULATED contract (whether an expiry can fall on a Muhurat session is an open rule
+  // question, not decided here); 9 Nov is a regular Monday.
+  it('expiry on a served special session: Zerodha MIS UNAVAILABLE (no cited notice); regular Monday keeps 15:26', () => {
+    const facts = day => ({ ...FACTS, symbols: { NIFTY: { ...FACTS.symbols.NIFTY, expiries: [day, '2026-11-17'], nearest_expiry: day } } });
+    const at = (day, hms) => calendarCheck({ config, routine: R(hms, day), facts: facts(day), plan: null, planError: 'x' });
+    expect(at('2026-11-07', '10:00:00').state).toBe('N/A');                     // Sat 7 Nov: a weekend
+    for (const hms of ['14:30:00', '16:00:00']) {                                 // Sun 8 Nov, Muhurat (NSE/FAOP/76940)
+      const c = at('2026-11-08', hms);
+      expect(c.state).toBe('PASS');
+      expect(c.lines[0]).toMatch(/^NIFTY EXPIRES TODAY .* Zerodha MIS UNAVAILABLE \(Zerodha has not published MIS square-off times for Diwali Muhurat trading\) · F&O close 15:40$/);
+      expect(c.lines[0]).not.toMatch(/15:26/);
+    }
+    expect(at('2026-11-09', '10:00:00').lines[0]).toMatch(/Zerodha MIS 15:26 \(broker_rules.yaml\) · F&O close 15:40$/);
   });
   it('facts unreadable: UNKNOWN with expiries UNAVAILABLE; a year without a verified calendar FAILs closed', () => {
     expect(calendarCheck({ config, routine: R('08:52:00'), facts: null, factsError: 'HTTP 503' }).state).toBe('UNKNOWN');

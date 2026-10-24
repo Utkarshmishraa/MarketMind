@@ -44,7 +44,9 @@ async function mock(page, base) {
       const ext = path.extname(asset);
       return route.fulfill({path: asset, contentType: ext === '.js' ? 'application/javascript' : ext === '.css' ? 'text/css' : ext === '.html' ? 'text/html' : undefined});
     }
-    if (url.origin === origin && pathname === '/api/shell/context') return route.continue();
+    // T-1208: MIA's config is the Orchestrator's config/context read (the generated fixture); the machine role is this server's route
+    if (url.origin === origin && pathname === '/api/shell/machine') return route.continue();
+    if (pathname.endsWith('/api/orchestrator/config-context')) return route.fulfill({contentType: 'application/json', body: fs.readFileSync(path.join(CLIENT, 'tests/fixtures/config-context.json'))});
     if (url.origin === origin && !pathname.startsWith('/api/') && !pathname.startsWith('/mia-backend/')) return route.continue();
     if (request.resourceType() === 'eventsource') return route.fulfill({contentType: 'text/event-stream', body: ': SIMULATED connected\n\n'});
     let body = {};

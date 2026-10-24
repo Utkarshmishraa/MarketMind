@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# T-1665 (owner 24 Oct 2026: "again memory is throttling ... we should cleanup this automatically"). Development
+# tooling: one machine-wide limit on heavy test runs (Playwright, precheck, the release gate) inside WSL.
+# Measured 24 Oct: Windows 25.9 / 31.4 GB used, WSL 12.1 GB of its 14 GB cap, one agent's Playwright run alone held
+# ~12 headless Chromium + a next-server.
+#
+# Library (source it):
+#   heavy_run_acquire <slots> <label>   wait (printing why) for <slots> of the HEAVY_RUN_SLOTS machine-wide slots and
+#                                       for no memory hold; the slots are held until the calling script exits. Never fails.
+#   heavy_run_held                      0 while the guard is on and a memory hold is active (never waits): a periodic
+#                                       run that must not queue (the perf probe) skips instead
+#   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
+#                                       MemAvailable, at least 1, at most the default (PW_WORKERS or 4)
+#   heavy_gate_jobs <cpu cap>           release gate slots from free memory (GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB)
+#   heavy_mem_low                       0 while free memory is below GATE_MIN_FREE_MB (the gate starts no new job then)
+# CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
+#   bash scripts/heavy-run.sh hold "<reason>"   new heavy runs wait (expires HOLD_MAX_MIN after the last refresh)
+#   bash scripts/heavy-run.sh release           lift the hold
+#   bash scripts/heavy-run.sh status            slots in use and the hold
+# Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS, PW_GB_PER_WORKER, GATE_*); registered in
+# mia/config/settings_registry.yaml. Retirement: docs/OPERATIONS.md "Dev memory guard".
+# How a slot is held: a small background holder takes flock on <dir>/slot.<n> and lives while the caller's shell does,
+# so no test process inherits the lock and a crashed caller frees its slot within 2 s. A run that already holds slots
+# exports MM_HEAVY_SLOT_HELD, so nested callers (gate -> client-e2e.sh) never wait for themselves.
+HEAVY_DIR="${MM_HEAVY_LOCK_DIR:-/var/lock/marketmind-heavy}"
+HEAVY__CONF="${MM_OPS_CONF:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deploy/ops.conf}"
+HEAVY_POLL_S="${MM_HEAVY_POLL_S:-5}"
+
+heavy__conf() {   # key default -> the ops.conf value (quotes stripped) or the default
+  local v
+  v="$(sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$HEAVY__CONF" 2>/dev/null | tail -1)"
+  echo "${v:-$2}"
+}
+heavy_run_enabled() { [ "${MM_DEV_MEMORY_GUARD:-$(heavy__conf DEV_MEMORY_GUARD 1)}" = 1 ]; }
+
+heavy__hold_active() {   # 0 while a hold file exists and was refreshed within HOLD_MAX_MIN
+  local f="$HEAVY_DIR/hold" max
+  [ -f "$f" ] || return 1
+  max="$(heavy__conf HOLD_MAX_MIN 15)"
+  [ -n "$(find "$f" -mmin -"$max" 2>/dev/null)" ]
+}
+
+heavy_run_held() { heavy_run_enabled && heavy__hold_active; }
+
+heavy__busy() {   # the labels of the slots in use, for the waiting line
+  local o out=""
+  for o in "$HEAVY_DIR"/slot.*.owner; do
+    [ -f "$o" ] && out="$out${out:+; }$(cut -d' ' -f3- "$o" 2>/dev/null) (pid $(cut -d' ' -f1 "$o" 2>/dev/null))"
+  done
+  echo "${out:-unknown}"
+}
+
+heavy__alive() {   # pid -> 0 while it runs (an exited caller its parent has not reaped yet is a zombie: gone)
+  local st
+  st="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+  st="${st##*) }"
+  [ "${st:0:1}" != Z ]
+}
+
+heavy__try() {   # slot index -> 0 when this run now holds it
+  local f="$HEAVY_DIR/slot.$1" ready="$HEAVY_DIR/.ready.$$.$1" owner=$$ hp _
+  rm -f "$ready"
+  (
+    exec 9>>"$f"
+    flock -n 9 || exit 1
+    printf '%s %s %s\n' "$owner" "$(date +%s)" "$HEAVY__LABEL" >"$f.owner"
+    : >"$ready"
+    while heavy__alive "$owner"; do sleep 2; done
+    rm -f "$f.owner"
+  ) </dev/null >/dev/null 2>&1 &
+  hp=$!
+  for _ in $(seq 1 100); do
+    if [ -f "$ready" ]; then rm -f "$ready"; HEAVY__HOLDERS="${HEAVY__HOLDERS:-} $hp"; return 0; fi
+    kill -0 "$hp" 2>/dev/null || return 1
+    sleep 0.05
+  done
+  kill "$hp" 2>/dev/null; rm -f "$ready"; return 1
+}
+
+heavy__say() {   # print a waiting line at most once a minute
+  local now; now=$(date +%s)
+  if [ $((now - ${HEAVY__SAID:-0})) -ge 60 ]; then echo "[heavy-run] $HEAVY__LABEL waits: $1" >&2; HEAVY__SAID=$now; fi
+}
+
+heavy_run_acquire() {
+  local want="${1:-1}" max i
+  HEAVY__LABEL="${2:-heavy run}"; HEAVY__SAID=0
+  heavy_run_enabled || return 0
+  [ -n "${MM_HEAVY_SLOT_HELD:-}" ] && return 0
+  max="$(heavy__conf HEAVY_RUN_SLOTS 2)"
+  [ "$want" -gt "$max" ] && want="$max"
+  mkdir -p "$HEAVY_DIR" 2>/dev/null || { echo "[heavy-run] no lock folder $HEAVY_DIR: running without the limit" >&2; return 0; }
+  while heavy__hold_active; do
+    heavy__say "memory is low ($(head -c 200 "$HEAVY_DIR/hold" 2>/dev/null)); new heavy runs wait until it recovers"
+    sleep "$HEAVY_POLL_S"
+  done
+  # slots in index order for a multi-slot run (two such runs can never each hold half), any free slot for one
+  i=0
+  while [ "$i" -lt "$want" ]; do
+    if [ "$want" -gt 1 ]; then
+      heavy__try "$i" && { i=$((i + 1)); continue; }
+    else
+      local s
+      for s in $(seq 0 $((max - 1))); do heavy__try "$s" && { i=1; break; }; done
+      [ "$i" = 1 ] && break
+    fi
+    heavy__say "all $max heavy-run slots are busy ($(heavy__busy)); waiting for one to finish"
+    sleep "$HEAVY_POLL_S"
+  done
+  export MM_HEAVY_SLOT_HELD=1
+  [ "${HEAVY__SAID:-0}" = 0 ] || echo "[heavy-run] $HEAVY__LABEL starts ($want slot(s))" >&2
+  return 0
+}
+
+heavy_pw_workers() {
+  local def="${1:-${PW_WORKERS:-4}}" kb n
+  heavy_run_enabled || { echo "$def"; return 0; }
+  kb="$(awk '/^MemAvailable:/{print $2}' "${MM_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+  [ -n "$kb" ] || { echo "$def"; return 0; }
+  n="$(awk -v kb="$kb" -v per="$(heavy__conf PW_GB_PER_WORKER 1.5)" 'BEGIN{printf "%d", kb / 1048576 / per}')"
+  [ "$n" -lt 1 ] && n=1
+  [ "$n" -gt "$def" ] && n="$def"
+  echo "$n"
+}
+
+heavy__avail_mb() { awk '/^MemAvailable:/{print int($2 / 1024)}' "${MM_MEMINFO:-/proc/meminfo}" 2>/dev/null; }
+
+heavy_gate_jobs() {   # cpu_cap -> release gate slots: (MemAvailable - GATE_MEM_RESERVE_MB) / GATE_MB_PER_SLOT,
+  # at least 3, at most cpu_cap and GATE_MAX_JOBS
+  # Owner 24 Oct 2026: a gate sized 16 slots from CPUs (450 MB per slot, no reserve) took the VM to 76 % memory. Applies
+  # whatever DEV_MEMORY_GUARD says: the gate always fitted its slots to memory (T-1406), this only makes the fit honest.
+  local cap="${1:-4}" mb n max
+  max="$(heavy__conf GATE_MAX_JOBS 10)"; [ "$cap" -gt "$max" ] && cap="$max"
+  mb="$(heavy__avail_mb)"
+  [ -n "$mb" ] || { echo "$cap"; return 0; }
+  n=$(( (mb - $(heavy__conf GATE_MEM_RESERVE_MB 2048)) / $(heavy__conf GATE_MB_PER_SLOT 750) ))
+  [ "$n" -lt 3 ] && n=3
+  [ "$n" -gt "$cap" ] && n="$cap"
+  echo "$n"
+}
+
+heavy_mem_low() {   # 0 when free WSL memory is below GATE_MIN_FREE_MB (0 = never): the gate then starts no new job
+  local floor mb
+  floor="$(heavy__conf GATE_MIN_FREE_MB 1024)"
+  [ "${floor:-0}" -gt 0 ] || return 1
+  mb="$(heavy__avail_mb)"
+  [ -n "$mb" ] && [ "$mb" -lt "$floor" ]
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -u
+  case "${1:-status}" in
+    hold) mkdir -p "$HEAVY_DIR" && printf '%s\n' "${2:-memory low}" >"$HEAVY_DIR/hold" && echo "heavy-run hold set";;
+    release) rm -f "$HEAVY_DIR/hold"; echo "heavy-run hold released";;
+    status)
+      if heavy__hold_active; then echo "hold: $(cat "$HEAVY_DIR/hold")"; else echo "hold: none"; fi
+      echo "slots in use: $(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null | wc -l) of $(heavy__conf HEAVY_RUN_SLOTS 2)"
+      if [ -n "$(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null)" ]; then echo "held by: $(heavy__busy)"; fi;;
+    *) echo "usage: heavy-run.sh hold <reason> | release | status" >&2; exit 2;;
+  esac
+fi

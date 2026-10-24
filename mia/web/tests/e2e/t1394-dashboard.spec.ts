@@ -1,4 +1,3 @@
-import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
@@ -54,8 +53,6 @@ for (const [w, h, bp] of SIZES) {
     expect(hits.length, 'the shell reads the indices once; the page reads its copy').toBe(1);
     const scroll = await page.evaluate(() => document.scrollingElement!.scrollHeight > document.scrollingElement!.clientHeight + 1);
     expect(scroll).toBe(false);
-    await mkdir('test-results/t1394', {recursive: true});
-    await page.screenshot({path: `test-results/t1394/dashboard-${bp}.png`});
   });
 }
 
@@ -71,7 +68,7 @@ test('T-1402 Dashboard keeps every feature (inventory DASH-xx): heatmap controls
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('dashboard-pnl-contract')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="heatmap"] button[aria-label*="Open research"]').first().click();
-  await expect(page.getByRole('dialog').getByRole('button', {name: 'Close (Esc)'})).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', {name: 'Close · Esc'})).toBeVisible();   // T-1666: in the app's one drawer
 });
 
 test('T-1402 Dashboard before the open: the Morning brief is a card (DASH-05)', async ({page}) => {

@@ -1,21 +1,20 @@
-/* T-395 Dashboard. Colours from docs/designs/design-system/tokens.json (T-393; dark default, light complete).
-   Up/down are blue/orange and always carry a sign. Fixed tile and row heights keep CLS at 0. */
+/* T-395 Dashboard. T-1637: every colour comes from the generated UI tokens (app/ui-tokens.css from
+   mia/config/ui/tokens.json; dark default, light under [data-theme='light']), never a value of its own. The short names
+   below are this module's aliases of those tokens; --s3, primary and learn have no token and are mixed from tokens
+   (tokens.json is frozen; --s3 is the live chart's mix). Up/down are blue/orange and always carry a sign.
+   Fixed tile and row heights keep CLS at 0. */
 .root, .scope {
-  --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --line: #2b3340; --line2: #6e7887;
-  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
-  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236;
-  --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9;
-  --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
+  --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%); --line2: var(--lineStrong);
+  --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
+  --pri: color-mix(in srgb, var(--up) 30%, var(--bg)); --priL: color-mix(in srgb, var(--up) 50%, var(--bg)); --onpri: var(--text);
+  --learn: color-mix(in srgb, var(--ok) 60%, var(--text)); --learnBg: var(--okBg); --learnL: var(--okL);
   color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
 }
 :is(.root, .scope) {
   background: var(--bg); max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
 }
 :global([data-theme='light']) :is(.root, .scope) {
-  --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
-  --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308; --crit: #b3261e;
-  --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3; --decBg: #ece6fa;
-  --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f; --learnBg: #e4f4ec; --learnL: #a8d8c2;
+  --pri: var(--up); --priL: color-mix(in srgb, var(--up) 75%, var(--text)); --onpri: var(--panel);
 }
 :is(.root, .scope) *, :is(.root, .scope) *::before, :is(.root, .scope) *::after { box-sizing: border-box; }
 :is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
@@ -59,7 +58,7 @@
 .whyWrap { position: relative; display: inline-flex; }
 .why { background: none; border: 1px dotted var(--line2); border-radius: 4px; color: var(--dim); font-size: 12px; padding: 0 4px; cursor: pointer; }
 .whyText { position: absolute; z-index: 30; top: 120%; left: 0; width: min(300px, 80vw); background: var(--s3); border: 1px solid var(--line2); border-radius: 6px; padding: 8px 10px; font-size: 13px; color: var(--tx); box-shadow: 0 6px 18px rgba(0,0,0,.35); letter-spacing: 0; text-transform: none; font-weight: 400; }
-.glossary { position: absolute; z-index: 30; top: 48px; right: 12px; width: min(640px, calc(100% - 24px)); box-shadow: 0 8px 24px #0008; background: var(--s1); border: 1px solid var(--learnL); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; flex-shrink: 0; }
+.glossary { position: absolute; z-index: 30; top: 48px; right: 12px; width: min(640px, calc(100% - 24px)); box-shadow: 0 8px 24px rgba(0, 0, 0, .53); background: var(--s1); border: 1px solid var(--learnL); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; flex-shrink: 0; }
 .glossary dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; }
 .glossary dt { font-weight: 600; font-size: 14px; }
 .glossary dd { margin: 0; font-size: 13.5px; color: var(--mu); }
@@ -242,7 +241,6 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .chip[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .chip[data-tone='decide'] b { color: var(--dec); }
 
-.drawer { position: fixed; z-index: 20; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); overflow-y: auto; background: var(--s1); border-left: 1px solid var(--line2); padding: 14px 16px; box-shadow: 0 16px 48px rgba(0,0,0,.55); }
 .sources { padding-left: 18px; font-size: 13.5px; }
 .sources a { color: var(--dec); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -290,7 +288,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
   .phoneTabs { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .phoneTabs button { flex: 1; min-height: 44px; background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
   .phoneTabs button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
-  .optCol, .drawer { display: none !important; }
+  .optCol { display: none !important; }
   .phoneAge { display: block; font-size: 12px; color: var(--dim); }
   .board { grid-template-columns: minmax(0, 1fr); }
   .root [data-region='heat'], :is(.root, .scope) [data-region='sec'] { display: none; }

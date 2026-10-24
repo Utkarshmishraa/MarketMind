@@ -1,0 +1,53 @@
+import { serverBackend } from '@/lib/front-door.cjs';
+import { NextResponse } from 'next/server';
+import { leanItem, searchText } from '@/lib/dev-board-view';
+import { jsonResponse } from '@/lib/server/json-response.server.js';
+
+// T-1283: the Development page's board read. The server's GET /development/board (the task database's rows, read-only,
+// local-only) is 1.7 MB, 463 KB gzipped, re-read every 30 s; 1.1 MB of it are the tickets' details, which the page shows
+// only in a ticket's drawer and searches only in All tickets. This handler (same origin, web server side) answers:
+//   GET                the board with lean rows (lib/dev-board-view.js leanItem: no details, what they decide derived)
+//   GET ?ticket=<id>   {item}: one ticket's full row (the drawer)
+//   GET ?q=<words>     {ids}: the tickets whose words, details included, contain the words (the search)
+// The lean answer carries an ETag (the board's revision + the IST day the derived ages are capped at), so the page's
+// 30 s re-read is a 304 while the board is unchanged. Nothing is written; the server's own local-only rule still applies
+// (this web server is its caller, as for the /mia-backend/server proxy). Answers are gzipped (lib/server/json-response).
+
+const istDay = now => new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+async function fullBoard() {
+  const response = await fetch(`${serverBackend('server')}/development/board`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body || !Array.isArray(body.items)) {
+    const detail = body && typeof body.detail === 'string' ? body.detail : `Development board returned HTTP ${response.status}`;
+    return { error: NextResponse.json({ detail }, { status: response.ok ? 502 : response.status }) };
+  }
+  return { body };
+}
+
+export async function GET(request) {
+  const url = new URL(request.url);
+  let read;
+  try {
+    read = await fullBoard();
+  } catch {
+    return NextResponse.json({ detail: 'MarketMind server unavailable' }, { status: 502 });
+  }
+  if (read.error) return read.error;
+  const { body } = read;
+  const ticket = url.searchParams.get('ticket');
+  if (ticket !== null) {
+    const item = body.items.find(row => row.id === ticket);
+    return item ? jsonResponse(request, { item }) : NextResponse.json({ detail: `No ticket ${ticket}` }, { status: 404 });
+  }
+  const query = url.searchParams.get('q');
+  if (query !== null) {
+    const words = query.toLowerCase();
+    return jsonResponse(request, { q: query, ids: body.items.filter(row => searchText(row).includes(words)).map(row => row.id) });
+  }
+  const now = Date.now();
+  const etag = `"${body.revision || 'none'}-${istDay(now)}"`;
+  const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
+  if (request.headers.get('if-none-match') === etag) return new NextResponse(null, { status: 304, headers });
+  return jsonResponse(request, { ...body, lean: true, items: body.items.map(row => leanItem(row, now)) }, { headers });
+}

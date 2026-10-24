@@ -32,7 +32,7 @@ PY_EXCLUDED = ("mia/web",)
 JS_ROOTS = ("mia/web", "mia/orchestrator/dashboard")
 JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", "tests", "test", "e2e", "build", "dist",
-             "local-data", "out", "coverage", "__screenshots__", ".docker-context", "site-packages", "public"}
+             "local-data", "out", "coverage", ".docker-context", "site-packages", "public"}
 JS_SKIP_FILES = re.compile(r"\.(test|spec)\.|^(playwright|vitest|next)\.[\w.]*config\.|\.d\.ts$")
 
 KITE_HISTORY_LINE = re.compile(r"/instruments/historical|\.historical_data\(|[\"']get_historical_data[\"']")

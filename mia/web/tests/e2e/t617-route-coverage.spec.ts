@@ -1,5 +1,3 @@
-import {mkdir} from 'node:fs/promises';
-import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import {test, expect, type Page, type TestInfo} from './support/test';
 
@@ -125,9 +123,6 @@ async function inspect(page: Page, name: string, pathname: string, width: number
         .filter(el => el.getClientRects().length > 0).map(el => el.title).join(' ')}`
         .match(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\b/g) || []};
   });
-  const dir = path.join(process.env.T617_SCREENSHOT_DIR || 'test-results/t617', `${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`);
-  await mkdir(path.dirname(dir), {recursive: true});
-  await page.screenshot({path: `${dir}.png`, fullPage: true});
   expect(errors, `${name}: browser exceptions`).toEqual([]);
   expect(failures, `${name}: failed requests`).toEqual([]);
   expect(badResponses, `${name}: unsuccessful responses`).toEqual([]);
@@ -144,9 +139,6 @@ async function inspect(page: Page, name: string, pathname: string, width: number
     expect(serious.map(issue => ({id: issue.id, impact: issue.impact, help: issue.help, nodes: issue.nodes.map(node => ({target: node.target, failure: node.failureSummary}))})),
       `${name}: axe-core serious/critical accessibility violations`).toEqual([]);
   }
-  await info.attach(`${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`, {
-    body: await page.screenshot(), contentType: 'image/png',
-  });
 }
 
 for (const route of APP_ROUTES) {

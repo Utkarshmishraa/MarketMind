@@ -31,8 +31,8 @@ Back ends the UI reads (only through the web app, `docs/architecture/routes-and-
   Tracker). Push to the desk is ticket T-586 (SSE on `/api/orchestrator/events`). Audit polling cost and stale-state handling instead.
 - **React-specific checks** (re-renders, effect deps, stale closures) apply to the Next.js apps only; the desk is plain JS (check full
   re-renders, timers, listener cleanup, DOM size: T-585 hidden old dashboard has 11k nodes).
-- **Visual regression:** Playwright screenshots on MOCKED/fixture data with a fixed clock (the t552 pattern). Never commit screenshots
-  with live personal P&L (gitignore those folders). Baselines are proposals until the user accepts them.
+- **Visual regression (retired by the owner, 24 Oct 2026):** no screenshot baselines; Playwright specs on MOCKED/fixture data
+  with a fixed clock assert behaviour, and the look is checked live in Chrome (`mm-live-check`).
 - **Testing never touches the live machine's state:** read-only GETs on the live services at most; fixes run on a clean copy
   (`precheck.sh`) or the gate's throwaway Orchestrator. No restarts in the 08:15-15:45 freeze (hotfix lane excepted).
 - **Trading-truth rules apply to the UI:** demo/replay/simulated data always labelled; UNAVAILABLE never shown as PASS; premium vs

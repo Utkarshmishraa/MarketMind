@@ -24,6 +24,13 @@ settings:
   # next session. A permanent failure (read-only folder, missing module, config error, a declared
   # config_error_exit_codes exit) stops at once. Total per session: max_retries + 1 + len(this list).
   retry_backoff_minutes: [15, 60]
+  # T-1659: a job whose internal service was not running (DEPENDENCY_DOWN: `depends_on` below; e.g. market-data stopped
+  # during a deploy) waits up to this many minutes inside the pass for it to come back, then tries again; while it
+  # stays down, later passes try every `dependency_retry_minutes` until the job's window ends (night job: the night
+  # hold; others: the next live session). Not counted against max_retries / the back-off; a WARNING until the window
+  # is missed, then an INCIDENT.
+  dependency_wait_minutes: 10
+  dependency_retry_minutes: 15
   # State entries older than this many days are pruned.
   state_retention_days: 120
   # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
@@ -76,6 +83,8 @@ loop:
 #   require_output     true => the job must report what it produced (batch_scheduler.result); exit 0 with
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
 #   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
+#   depends_on         internal services (Docker service names) the job calls; a connection failure to one is
+#                      DEPENDENCY_DOWN: waited for, not counted against the job (T-1659)
 # Jobs run in the order listed (oldest session first). Evidence first: archives, labels, THEN the long
 # backtest jobs.
 jobs:
@@ -83,6 +92,7 @@ jobs:
     # T-201: index members (public NSE CSVs) + Kite NFO option catalogue, so a new machine builds its own
     # replay data instead of copying it; runs before the minute-history job that reads it.
     module: replay_lab.tools.catalogue
+    depends_on: [market-data]
     args: []
     schedule: {after_close_minutes: 25}      # 15:55 IST
     trading_days_only: true
@@ -95,6 +105,7 @@ jobs:
   - name: market_events
     # T-012: NSE results/board meetings, F&O ban list (pushed to the Orchestrator), RBI MPC, Kite expiries.
     module: market_events.cli
+    depends_on: [decisions]
     args: ["download"]
     schedule: {after_close_minutes: 30}      # 16:00 IST
     trading_days_only: true
@@ -121,6 +132,7 @@ jobs:
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
     module: replay_lab.tools.fetch_minute_history
+    depends_on: [market-data]
     args: ["--from", "{session}", "--to", "{session}"]
     schedule: {after_close_minutes: 45}      # 16:15 IST, after Kite finalises the day's candles
     trading_days_only: true
@@ -148,6 +160,7 @@ jobs:
     # T-344: India VIX daily + 5-minute bars (append-only CSV under replay_lab/data/vix) so the variants study can
     # test a volatility regime. Two small Kite historical requests; first back-fill: --days 400 (docs/designs/T-344).
     module: replay_lab.tools.vix_history
+    depends_on: [market-data]
     args: ["--from", "{session}", "--to", "{session}"]
     schedule: {after_close_minutes: 47}      # 16:17 IST, right after minute_history
     trading_days_only: true
@@ -191,6 +204,7 @@ jobs:
     # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
     # every machine from its own Kite data instead of a copy from another machine.
     module: replay_lab.tools.fetch_universe
+    depends_on: [market-data]
     args: ["--end-date", "{session}"]
     schedule: {after_close_minutes: 55}      # 16:25 IST, after minute_history / session_options
     trading_days_only: true
@@ -311,6 +325,7 @@ jobs:
     # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout
     # (config/backtest.yaml fetch.blackout_ist) and stays below Kite's 3 requests/second.
     module: replay_lab.backtest.cli
+    depends_on: [market-data]
     # T-978: at night for the previous session (01:30-~02:50 IST at the 75-minute budget). The night's Kite token is
     # valid until about 06:00 IST; an expired token (a morning catch-up) exits 77, one clear reason, retried later.
     args: ["fetch", "--budget-minutes", "75"]   # T-252: a per-night budget below the job timeout; resumable over several nights

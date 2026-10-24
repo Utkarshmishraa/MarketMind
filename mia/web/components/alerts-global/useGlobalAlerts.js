@@ -45,7 +45,15 @@ function dashboardOrigin() {
   try { return new URL(orchestratorDashboardUrl(window.location), window.location.href).origin; } catch { return null; }
 }
 
-export function useGlobalAlerts(pathname, readOnly) {
+/** The first read's delay: FIRST_READ_MS after the shell mounted the rail (`startedAt`, performance.now()), so loading this
+ *  code after the first paint (T-1655) never moves the first read later; FIRST_READ_MS from now without it. */
+export const FIRST_READ_MS = 1500;
+export function firstReadDelay(startedAt, at) {
+  return Number.isFinite(startedAt) && Number.isFinite(at) ? Math.max(0, Math.min(FIRST_READ_MS, FIRST_READ_MS - (at - startedAt))) : FIRST_READ_MS;
+}
+const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : NaN);
+
+export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessages = null) {
   const [items, setItems] = useState([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [announce, setAnnounce] = useState('');
@@ -249,6 +257,8 @@ export function useGlobalAlerts(pathname, readOnly) {
     publish();
     const onHide = () => coord.leave();
     window.addEventListener('message', onMessage);
+    // T-1655 follow-up: the Desk frame's hello (and any other message) that came before this code arrived is not lost
+    for (const ev of earlyMessages?.take() || []) onMessage(ev);
     window.addEventListener('focus', onFocus);
     window.addEventListener('storage', onStorage);
     window.addEventListener('pagehide', onHide);
@@ -258,7 +268,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     // T-803 RECURRING: a gesture made before hydration reached no listener; the root layout's head script kept it.
     if (window.__mmGesture) unlock(window.__mmGesture);
     // the desk frame says hello first; T-1181: skipped when a page's early request already read it
-    const first = setTimeout(() => { if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll(); }, 1500);
+    const first = setTimeout(() => { if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll(); }, firstReadDelay(startedAt, perfNow()));
     const tick = setInterval(() => {
       coord.tick();
       publish();   // T-909: the button follows the browser suspending or resuming audio
@@ -295,7 +305,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       setMonitorRequester(null);
       setTitleFlash(null);
     };
-  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound]);
+  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound, startedAt, earlyMessages]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 

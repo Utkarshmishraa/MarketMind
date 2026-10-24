@@ -2,7 +2,7 @@
 // T-1227: every read of the Market insight page (components/market-insight), on React Query: one key per endpoint and
 // parameter set (QUERY_KEYS.insight), so the screen, its drawers and its tabs share one request per endpoint. All Insight
 // reads are GETs through this app's read-only relay (components/market-insight/lib/api.js -> app/api/market-insight);
-// the browser never addresses :8004 or a broker. Nothing here writes, sizes, approves or orders.
+// the browser never addresses :8004 or a broker (the page's config context is the Orchestrator's config/context read). Nothing here writes, sizes, approves or orders.
 //
 // Cadence is unchanged from the usePoll version: a poll skips while the tab is hidden; `intervalMs` 0 reads once.
 // A failed refresh keeps the last data with the reason (pollState). T-1139 no-flicker: an index price or a strike list
@@ -10,9 +10,10 @@
 // so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
 // with another symbol's rows or its own old answer.
 import {liveQueryOptions, useLiveQuery} from '@/lib/use-live-query';
-import {insightApi as relayApi, insightGet} from '@/components/market-insight/lib/api';
+import {insightApi as relayApi} from '@/components/market-insight/lib/api';
 import {keepLastList} from '@/components/market-insight/model';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {fetchConfigContext} from '@/lib/config-context';
 import {QUERY_KEYS} from './query-core';
 
 type Params = Record<string, string | number | boolean | null>;
@@ -25,6 +26,13 @@ export async function loadInstrumentCatalogue(fetcher: typeof fetch = fetch) {
   const response = await fetcher(`${orchestratorBaseUrl()}/api/orchestrator/contract-facts`, {cache: 'no-store'});
   if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
   return response.json();
+}
+
+/** The Market insight context of the Orchestrator's config/context answer; throws when that answer carries none. */
+export async function insightContext() {
+  const body = await fetchConfigContext();
+  if (!body?.insight || typeof body.insight !== 'object') throw new Error('Insight context unreadable');
+  return body.insight;
 }
 
 /** One Insight read. No AbortSignal is passed: the relay reads are small and every key is shared. */
@@ -46,7 +54,8 @@ export const OPTIONS_POLL_MS = 15_000;
 
 /** The query options per endpoint (the tests drive these through a QueryObserver). */
 export const INSIGHT_QUERIES = {
-  config: () => ({...insightQuery('context', {}, () => insightGet('context', null), {intervalMs: 300_000})}),
+  // T-1208: the Insight context is part of the Orchestrator's one config/context read (the shell's request is reused)
+  config: () => ({...insightQuery('context', {}, insightContext, {intervalMs: 300_000})}),
   catalogue: () => ({...insightQuery('contract-facts', {}, () => loadInstrumentCatalogue(), {intervalMs: 300_000}), queryKey: QUERY_KEYS.contractFacts}),
   session: () => insightQuery('market/session', {}, () => insightApi.session(), {intervalMs: 15_000}),
   // T-1402 (T-1394 perf budget "each URL at most once in the first 10 s"; owner 22 Oct "remove repetitive display"): the
@@ -55,9 +64,11 @@ export const INSIGHT_QUERIES = {
   // cadence as the shell's index poll in session (was 5 s: three reads of each in the first 10 s, 692 KB measured 22 Oct).
   oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {intervalMs: OPTIONS_POLL_MS, keep: keepList('strike_comparison')}),
   atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {intervalMs: OPTIONS_POLL_MS, keep: keepList('data')}),
-  smartMoney: (s: string, enabled = true) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s), {enabled}),
-  chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, keep: keepList('strikes')}),
-  decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled}),
+  // T-1283 (live 24 Oct: the 42 KB chain, smart money and the rule decision read twice in the first 10 s at the 5 s
+  // default): the cards' reads follow the OI read's cadence, as T-1402 set it for OI and ATM ±2
+  smartMoney: (s: string, enabled = true) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s), {enabled, intervalMs: OPTIONS_POLL_MS}),
+  chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, intervalMs: OPTIONS_POLL_MS, keep: keepList('strikes')}),
+  decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled, intervalMs: OPTIONS_POLL_MS}),
   smartOiTrend: (s: string, interval: number, date: string | null, range: string, intervalMs: number) =>
     insightQuery('smart-oi/trend', {symbol: sym(s), interval, date, range}, () => insightApi.smartOiTrend(s, interval, date, range), {intervalMs}),
   smartOiDates: (s: string) => insightQuery('smart-oi/dates', {symbol: sym(s)}, () => insightApi.smartOiDates(s), {intervalMs: 0}),

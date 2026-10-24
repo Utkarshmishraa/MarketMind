@@ -90,7 +90,7 @@ test('T-1612 one click opens a ticket, and a ticket link reopens it', async ({pa
   await expect(dialog).toContainText(/raise the paper-cost spread to the measured value/i);
   await expect(dialog).toContainText('ticket T-9009');
   await expect(page).toHaveURL(/[?&]ticket=T-9009/);
-  await page.getByRole('button', {name: 'Close task details'}).click();
+  await dialog.locator('[data-drawer-close]').click();   // T-1666: the task is in the app's one drawer
   await expect(dialog).toHaveCount(0);
   await expect(page).not.toHaveURL(/ticket=/);
   await page.goto('/development?ticket=D-90');

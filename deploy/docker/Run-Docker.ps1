@@ -232,6 +232,10 @@ $env:MARKETMIND_NAME_PREFIX = $StackEnv.name
 $env:MARKETMIND_IMAGE_TAG = $StackEnv.image_tag
 $env:MARKETMIND_WEB_PORT = [string]$StackEnv.port
 $env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source
+# T-1661: the dev perf capture's one switch, deploy\ops.conf PERF_CAPTURE_ENABLED (missing = off), for web and decisions
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Read-MmOpsConf
+$perfCapture = "$((Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf'))['PERF_CAPTURE_ENABLED'])".Trim().ToLowerInvariant()
+$env:PERF_CAPTURE_ENABLED = if ($perfCapture -in @('1', 'true', 'yes', 'on')) { '1' } else { '0' }
 if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
 if ($Stack -eq 'dev') {
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
@@ -325,7 +329,7 @@ try {
     if ($Action -eq 'snapshot') {
         # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
         # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are
-        # kept under local-data\snapshots (copy-only; Backup-MarketMindData.ps1 copies them to an external disk).
+        # kept under local-data\snapshots (copy-only; Copy-BackupToDrive.ps1 copies the newest verified one to an external disk).
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $snapRoot = Join-Path $repoRoot 'local-data\snapshots'
         New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null

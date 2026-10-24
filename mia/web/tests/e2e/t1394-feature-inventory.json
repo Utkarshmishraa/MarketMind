@@ -260,7 +260,7 @@
    "items": [
     {
      "id": "DASH-28",
-     "sel": "role=dialog >> role=button[name=\"Close (Esc)\"]"
+     "sel": "role=dialog >> role=button[name=\"Close · Esc\"]"
     }
    ]
   },

@@ -42,7 +42,8 @@ describe the retired WSL layout and are kept as history until each section is re
 | Symptom | Do this |
 |---|---|
 | A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
-| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdogestarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
+| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdog
+estarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -94,12 +95,12 @@ and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `sc
 `local-data/docker/` are the frozen pre-migration copy (the rollback), not live data: never edit them.
 
 Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
-volume `marketmind-prod-safety` (newest 3); after the close (16:10, 20:30) a verified copy of every volume to
-`local-data/volume-backup/<date>/<volume>/` (newest 5 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
+volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) a verified copy of every volume to
+`local-data/volume-backup/<date>/<volume>/` (newest 2 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
 the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
 `insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `mia/config/storage_stores.json`).
-`Backup-MarketMindData.ps1` (robocopy of `local-data` to the external disk) therefore carries the
-snapshots and after-close copies, not the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
+`deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
+drill, or after-close copy) to the external disk, never the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
 operator-group scripts) are retired (T-1204).
@@ -109,7 +110,7 @@ operator-group scripts) are retired (T-1204).
 The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.
 After each session the `insight_archive` job (jobs container, `mia/config/batches.yaml`: 30 min after the close on
 trading days; a run missed while the stack was down catches up on the next start) exports every completed, not yet archived session to
-`/var/lib/mia/insight-data/archive/YYYY-MM-DD/`:
+`/var/lib/mia/jobs/archive/YYYY-MM-DD/` (T-1640: the jobs-owned volume `jobs-state`; market-data reads it read-only):
 
 - `chain_snapshots`, `chain_rows`, `index_snapshots` `.jsonl.gz` — that day's minute option-chain snapshots;
 - `minute_bars.jsonl.gz` — that day's candles from the `fetch_minute_history` files (added on a later run when the
@@ -128,11 +129,11 @@ its snapshots; kept days are reported in the Operations log (`insight_snapshot_p
 | Restore a day into a separate database | same command with `--restore 2026-10-05 --db /var/lib/mia/insight-data/restored.db` (without `--db` it loads into the live `snapshots.db`; minutes already there are kept) |
 
 Settings (the jobs container's environment in `deploy/docker/compose.yaml`; defaults in brackets): `MIA_ARCHIVE_DIR`
-[`/var/lib/mia/insight-data/archive`], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
+[`/var/lib/mia/jobs/archive`, also set read-only in market-data], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
 `MIA_MINUTE_HISTORY_DIR` [`/opt/mia/replay_lab/data/minute_history`], `MIA_ARCHIVE_UNTIL` [2026-11-04, for the
 estimate], `MIA_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 symbols x 375 minutes x 82 strike
 rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy the archive folder off the machine
-from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/insight-data/archive D:\MarketMind-archive`.
+from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/jobs/archive D:\MarketMind-archive`.
 
 Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and owners: [`BOARD.md`](BOARD.md).
 
@@ -186,13 +187,13 @@ Application logs: every container logs to Docker's bounded `local` driver (10 MB
 Every record goes through `market_observability`; credentials are redacted. The Operations collector
 (`orchestrator-observability.sqlite3`, T-567) keeps an index of events (requests, batch events, warnings with message and
 traceback) hot for 14 days; the batch scheduler's outcome per job and session is in
-`orchestrator-state/batch_scheduler/state.json` and on the Batch page.
+`jobs-state/batch_scheduler/state.json` (T-1640: the jobs-owned volume, read-only in decisions) and on the Batch page.
 
 The old journald layer, the `marketmind logs ...` / `marketmind session ...` commands and the 19:20 systemd session-bundle
 timer are retired with the WSL runtime, and their scripts (`mm_logs.py`, `session_bundle.py`, `session_transfer.py`) are
 deleted (P19). Raw Operations events leave the hot store only after their verified daily `ops-events` archive file holds
 them (the session-bundle prune gate went with the bundle). The evening budget report (T-491) is the `budget_report`
-jobs batch: `orchestrator-state/budget_reports/budget-<date>.json`, weighted p95 per service against
+jobs batch: `jobs-state/budget_reports/budget-<date>.json` (T-1640), weighted p95 per service against
 `mia/config/ui/perf-budget.json` `apiP95Ms`.
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
@@ -280,6 +281,38 @@ published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `
 **Self-healing.** `deploy/docker/watchdog.py` restarts a container that stays `unhealthy` for `READY_FAIL_LIMIT` runs,
 at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired
 (T-1204).
+
+**Dev perf probe and slowness tickets (T-1661 part B, owner 24 Oct: "capture slowness automatically ... keep these
+checks till we are developing").** Only while `PERF_CAPTURE_ENABLED=1` in `deploy/ops.conf` (missing or 0 = off), the
+watchdog (`deploy/docker/perf_capture.py`, called once per run; no other scheduled task):
+- every `PERF_PROBE_EVERY_MINUTES` (30), in session and off-market, but never during a deploy (maintenance flag), starts
+  `scripts/perf-probe.sh` in WSL, detached: ONE headless browser opens every page of the live app in turn, read-only
+  (`post-deploy-smoke.cjs --probe`: no write probe, no screenshots, every non-GET aborted), and records each page's
+  settled time (no `/api` or `/mia-backend` read in flight for 1 s, 20 s cap) and every data read's time and size, plus
+  the key API reads of `mia/config/ui/perf-budget.json` `apiReads`, timed directly through the front door. Output:
+  `local-data\perf-probe\<UTC stamp>.json` + `latest.json` (+ `probe.log`); the probe keeps the newest
+  `PERF_PROBE_KEEP` (48 = one day) itself (the one trim; `tests/e2e/perf-probe.test.cjs` guards it).
+- Budgets: `perf-budget.json` (page `settledMs`, else 3000 ms; read `reads[name]` / `reads.default` /
+  `defaults.readMs`, else 500 ms; API `budgetMs`, else `apiP95Ms[service]`).
+- A page, read or API over budget in 2 probes in a row, or a row of `GET /mia-backend/orchestrator/api/operations/slow`
+  (part A, when built; kinds page / read / api) over budget for 15 minutes, gets ONE board ticket owned by Claude, with a
+  stable key at the start of its title: `[perf] /market-insight settled`, `[perf] read atm-signals`,
+  `[perf] api market-data /api/market/option-chain/{symbol}` (+ " over budget"). It runs
+  `python -X utf8 scripts/tasks.py add` / `update --note` on the checkout (`D:\MarketMind`); later numbers are appended at
+  most every 2 hours; 24 h within budget (measured by a probe) adds one "Recovered" note. It never closes a ticket (the
+  lead does, after a live check); a ticket the lead closed is never reused (a new regression gets a new row).
+- **The watchdog leaves `docs/board.json` and `docs/BOARD.md` changed and uncommitted in the checkout.** The lead commits
+  them with the next board change (`git status` in `D:\MarketMind` shows them). State: `local-data\docker\watchdog\perf-capture.json`.
+
+**Retire the dev perf probe** (when development ends; one clean delete, owner 24 Oct "i dont want unnecessary things
+left around"): set `PERF_CAPTURE_ENABLED=0` first if it has to stop at once, then in one commit delete
+`deploy/docker/perf_capture.py`, `scripts/perf-probe.sh`, `tests/ops/test_t1661_perf_capture.py`, the `_perf()` loader
+and its one call in `deploy/docker/watchdog.py` (and its `perf probe:` print line), the three `PERF_*` keys and their
+comment in `deploy/ops.conf`,
+the `--probe` / `--keep` branch of `scripts/post-deploy-smoke.cjs` (`reportProbe`, `writeProbeFiles`, `probeOver`,
+`fileStamp`, `PROBE*`) with its tests in `tests/e2e/perf-probe.test.cjs`, this paragraph and the COMMANDS.md line; then
+remove `local-data\perf-probe` and `local-data\docker\watchdog\perf-capture.json`. Keep the smoke's settled time, the
+per-read / API-read budgets and the 3x-budget deploy failure (they are the release check, not the dev probe).
 
 **Release gate.** `scripts/release-gate.sh` now also runs the dashboard behaviour test (`node --test`), the ops tests and
 a **browser smoke**: Orchestrator and Tracker from the archived commit on spare ports, temp databases, SIMULATED
@@ -485,6 +518,41 @@ added here. (The WSL session report that showed these outcomes was deleted with 
   `unavailable`, with the time of the check). Start: `POST /ai/model/warm` (needs the service token; the web app adds
   it): one load at a time, at most one start a minute (429 otherwise). The server tells AIAD whether today is a
   session, so a Start AI on an NSE holiday keeps the model only for the idle 30 minutes, not to 15:45.
+
+## Dev memory guard (T-1665, development tooling)
+
+Owner 24 Oct 2026: "again memory is throttling ... we should cleanup this automatically" (Windows 25.9 / 31.4 GB used,
+WSL 12.1 GB of its 14 GB cap; one Playwright run with ~12 headless Chromium; an orphan next-server from a deleted
+`/var/tmp` copy ran 5.7 h). Three parts, one switch (`DEV_MEMORY_GUARD` in `deploy/ops.conf`, all values there and in
+the settings registry):
+- **Heavy-run limit** (`scripts/heavy-run.sh`): at most `HEAVY_RUN_SLOTS` (2) heavy test runs at once on the machine
+  (`client-e2e.sh`, `collaboration-targeted-playwright.sh`, `precheck.sh` one slot each, `precheck all` and
+  `run-gate.sh` both). A caller waits and prints why; it never fails. Playwright workers are sized from free WSL memory
+  (one per `PW_GB_PER_WORKER` = 1.5 GB, at least 1, at most the run's default).
+- **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
+  watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
+  and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
+  running gate or a held slot, never one in `/opt`. Log: `/var/log/marketmind-reaper.log` (last 500 lines).
+- **Memory guard** (`deploy/docker/watchdog.py`): below `MEMORY_GUARD_FREE_PCT` (20 %, owner 24 Oct "make it 20%")
+  Windows free memory it sets the hold in WSL through `scripts/wsl-run.sh` (which drops the WSL page cache), again every
+  5 minutes while low; new heavy runs wait until free memory is above `MEMORY_GUARD_RESUME_PCT` (30 %). A hold the
+  watchdog stops refreshing expires after `HOLD_MAX_MIN` (15). System > Health, Overall drawer, shows one plain line
+  under the Watchdog line. It never touches a container.
+- **WSL cache drop** (T-1279, not part of the guard and not switched by `DEV_MEMORY_GUARD`): every 30 minutes, while the
+  Ubuntu distro is up, the watchdog's memory step runs `deploy/docker/wsl-cache-drop.sh` through `scripts/wsl-run.sh`;
+  the script drops only when the cache holds over a quarter of the VM or an eighth is free but stranded. It replaced the
+  'MarketMind WSL cache drop' scheduled task (24 Oct). Keep it when the guard is retired.
+
+**Retirement (one step per part, nothing left around):** delete `scripts/heavy-run.sh` and its `source` /
+`heavy_run_acquire` / `heavy_pw_workers` lines in `client-e2e.sh`, `collaboration-targeted-playwright.sh`,
+`precheck.sh`, `run-gate.sh` and `release-gate.sh`; delete the reaper block in `scripts/agent-scratch-cleanup.sh`; delete
+the T-1665 section and `memory` lines in `deploy/docker/watchdog.py` (keep the T-1279 cache drop and the `memory`
+state it writes), the `memory` field in
+`mia/orchestrator/system_status.py` / `ops_board.py`, `mia/web/components/ai/model.ts` and the `board-memory` line in
+`mia/web/components/system/SystemHealth.jsx`; delete the "Dev memory guard" keys in `deploy/ops.conf` and their
+settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `mia/web/tests/e2e/t1665-system-memory-line.spec.ts`,
+this section and the COMMANDS.md block. Until then `DEV_MEMORY_GUARD=0` turns all three off (a held state is lifted on
+the next watchdog run).
 
 ## Reporting baseline for hit rates (T-293)
 

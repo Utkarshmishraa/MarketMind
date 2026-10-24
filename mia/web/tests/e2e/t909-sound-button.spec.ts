@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockConfigContext} from './support/config-context';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -34,7 +35,7 @@ async function setup(page: Page, alerts: () => unknown[]) {
   await page.route('**/api/orchestrator/monitor**', route => route.fulfill(json({alerts: alerts(), active: ACTIVE, queue: {items: []}})));
   await page.route('**/api/orchestrator/alerts/acks**', route => route.fulfill(json({acks: []})));
   await page.route('**/api/orchestrator/desk/day-policy', route => route.fulfill(json({})));
-  await page.route('**/api/shell/context', route => route.fulfill(json({lan: false, readOnly: false})));
+  await mockConfigContext(page, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await page.route('**/orchestrator-ui', route => route.fulfill({status: 200, contentType: 'text/html',
     body: '<!doctype html><html><body><div id="app"><div class="topbar"></div></div><script src="/t909-alerts-fx.js"></script></body></html>'}));
   await page.route('**/t909-alerts-fx.js', route => route.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(FX, 'utf8')}));

@@ -1,10 +1,10 @@
-"""T-1396 (T-1394 section 4, owner 22 Oct 2026: one UI layout, frozen): one token / layout / performance-budget config,
+"""T-1396 (T-1394 section 4, owner 22 Oct 2026: one UI layout): one token / layout / performance-budget config,
 two generated outputs, one guard.
 
 mia/config/ui/{tokens,layout,perf-budget}.json are the only source; scripts/ui_tokens.py generates the web and the Desk
 token CSS (byte-identical) and mia/web/lib/ui-layout.js. This fails when an output was edited by hand or not regenerated
 after a config change, when the two CSS files drift apart, or when a value the spec and the tests rely on is missing.
-Fix: edit the JSON (owner-approved, T-1395) and run `python scripts/ui_tokens.py`; never edit the generated files."""
+Fix: edit the JSON and run `python scripts/ui_tokens.py`; never edit the generated files."""
 from __future__ import annotations
 
 import importlib.util

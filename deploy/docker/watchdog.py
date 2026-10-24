@@ -14,9 +14,16 @@ container gets the Docker socket. Each run:
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
 4. T-1497: records a recreated container (new id: a deploy) as "recreated" with its image, a Docker that does not
    answer as one "docker" row, and an ongoing condition as one incidents.jsonl row whose count rises each run.
-5. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
+5. T-1661: the dev perf capture (deploy/docker/perf_capture.py, only while ops.conf PERF_CAPTURE_ENABLED=1): starts the
+   read-only live perf probe every 30 minutes and keeps one board ticket per slow page, read or API.
+6. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
    decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
    restarts.json plus one incidents.jsonl audit row.
+7. T-1665 (dev tooling, DEV_MEMORY_GUARD): below MEMORY_GUARD_FREE_PCT Windows free memory, drops the WSL page cache and
+   holds new heavy test runs until it is above MEMORY_GUARD_RESUME_PCT; every REAPER_EVERY_MINUTES stops leftover test
+   processes in WSL (scripts/agent-scratch-cleanup.sh --processes). One plain line in status.json for System > Health.
+   T-1279 (not dev tooling, always on): every 30 minutes while the WSL distro is up, the one reclaim step
+   deploy/docker/wsl-cache-drop.sh (it drops only when the cache or stranded free memory is large).
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -378,20 +385,24 @@ def _expires(raw) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, day_open: bool | None,
+def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, day_open: bool,
                      window: str = AI_WARM_WINDOW, last_try: float | None = None, now_epoch: float | None = None,
-                     manual_off: str | None = None) -> dict:
-    """Pure. {"action": "warm" | "none", "reason", "name"?}. ``day_open``: Schedule.is_trading_day (None = the calendar
-    does not cover the day: weekday rule). ``models``: Ollama /api/ps models, None = Ollama not answering.
+                     manual_off: str | None = None, special_span=None) -> dict:
+    """Pure. {"action": "warm" | "none", "reason", "name"?}. ``day_open``: the schedule reader's answer for the day
+    (warm_step: Schedule.may_be_session; T-1652: no weekday rule here). ``special_span``: Schedule.session_span of the
+    day (T-1652: a served special session, Muhurat Sun 8 Nov 2026 14:05-15:50, is warmed over its own span instead of
+    AI_WARM_WINDOW_IST). ``models``: Ollama /api/ps models, None = Ollama not answering.
     ``manual_off``: the IST day of the last `mm ai off` (T-1271); today's means no load for the rest of the window."""
     local = now.astimezone(IST)
     ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
     if ai is None:
         return {"action": "none", "reason": "ai container not running"}
-    trading = (local.weekday() < 5) if day_open is None else bool(day_open)
-    if not trading:
+    if not day_open:
         return {"action": "none", "reason": "not a trading day"}
-    span = parse_warm_window(window)
+    if special_span is not None:
+        span = ((special_span[0].hour, special_span[0].minute), (special_span[1].hour, special_span[1].minute))
+    else:
+        span = parse_warm_window(window)
     if span is None:
         return {"action": "none", "reason": f"AI_WARM_WINDOW_IST {window!r} is not HH:MM-HH:MM"}
     (sh, sm), (eh, em) = span
@@ -485,10 +496,10 @@ def kernel_state(paged_bytes: int | None, handles: int | None, top: dict | None 
     return out
 
 
-def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
-    """(paged pool bytes, total handles, {name, pid, handles} of the biggest holder when asked); Nones off Windows."""
+def _perf_info():
+    """Windows GetPerformanceInfo (pages; PageSize bytes each), or None off Windows / on a failed call."""
     if os.name != "nt":
-        return None, None, None
+        return None
     import ctypes
     from ctypes import wintypes
 
@@ -499,8 +510,24 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
                     ("KernelNonpaged", ctypes.c_size_t), ("PageSize", ctypes.c_size_t), ("HandleCount", wintypes.DWORD),
                     ("ProcessCount", wintypes.DWORD), ("ThreadCount", wintypes.DWORD)]
     info = PerfInfo(); info.cb = ctypes.sizeof(info)
-    if not ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb):
+    return info if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb) else None
+
+
+def windows_free_pct() -> float | None:
+    """T-1665: Windows free (available) physical memory in percent of the total; None off Windows."""
+    info = _perf_info()
+    if info is None or not info.PhysicalTotal:
+        return None
+    return round(100.0 * info.PhysicalAvailable / info.PhysicalTotal, 1)
+
+
+def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
+    """(paged pool bytes, total handles, {name, pid, handles} of the biggest holder when asked); Nones off Windows."""
+    info = _perf_info()
+    if info is None:
         return None, None, None
+    import ctypes
+    from ctypes import wintypes
     top = None
     if find_top:
         k32 = ctypes.windll.kernel32
@@ -825,11 +852,18 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
 
 
 # ── side effects ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# T-1031/T-1691: on Windows every console child (docker.exe, wsl.exe) opens its own window unless told not to; this
+# task runs every minute, so each unhidden child flashed a console on the owner's desktop. Every child goes through here.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def hidden_run(argv: list[str], **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, creationflags=NO_WINDOW, **kwargs)
+
+
 def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
-    # T-1031: on Windows a console child (docker.exe) opens its own window unless told not to
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, check=False, creationflags=flags)
+    return hidden_run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                      timeout=timeout, check=False)
 
 
 def inspect_project() -> list[dict] | None:
@@ -865,8 +899,8 @@ def diagnose(name: str, diag_dir: Path, stamp: str, *, docker=None, sleep=time.s
 
 def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool,
               models_fn=None, schedule_fn=_load_schedule, docker=None, data_root: Path = DATA_ROOT) -> dict:
-    """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs, the calendar only
-    inside the window; the load runs `ai-router warm` in the ai container. ``new_state['ai_warm_try']`` carries the
+    """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs inside the day's
+    window (the regular one, or a special session's span from the schedule reader, T-1652); the load runs `ai-router warm` in the ai container. ``new_state['ai_warm_try']`` carries the
     last attempt so a failure is retried after AI_WARM_RETRY_S."""
     docker = docker or _docker
     models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
@@ -876,14 +910,26 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
         new_state["ai_warm_try"] = last_try
     at = datetime.fromtimestamp(now, timezone.utc)
     off = manual_off_day(data_root)
-    pre = ai_warm_decision(at, rows, [], day_open=True, window=window, manual_off=off)   # cheap gates first: container, clock, marker
-    if pre["action"] == "none":
+    # cheap gates first: container, marker, clock. Outside the regular window the calendar is still read, because a
+    # served special session can lie outside it (T-1652: Muhurat 14:05-15:50 runs past 15:45)
+    pre = ai_warm_decision(at, rows, [], day_open=True, window=window, manual_off=off)
+    if pre["action"] == "none" and pre["reason"] != "outside the market window":
         return pre
     schedule = schedule_fn()
     if schedule is None:
+        if pre["action"] == "none":
+            return pre
         return {"action": "none", "reason": "market calendar could not load (mia/market_schedule.py)"}
-    decision = ai_warm_decision(at, rows, models_fn(), day_open=schedule.is_trading_day(at.astimezone(IST).date()),
-                                window=window, last_try=last_try, now_epoch=now, manual_off=off)
+    day = at.astimezone(IST).date()
+    try:   # T-1652: the one schedule reader decides the day and a special session's span
+        special_span = schedule.session_span(day)
+        day_open = bool(schedule.may_be_session(day))
+    except Exception:   # noqa: BLE001 - a reader that cannot answer means "no automatic load", never a crash
+        return {"action": "none", "reason": "market calendar could not answer for today (mia/market_schedule.py)"}
+    if pre["action"] == "none" and special_span is None:
+        return pre                                       # outside the regular window and no special session today
+    decision = ai_warm_decision(at, rows, models_fn(), day_open=day_open, window=window, last_try=last_try,
+                                now_epoch=now, manual_off=off, special_span=special_span)
     if decision["action"] != "warm":
         return decision
     if dry_run:
@@ -892,6 +938,156 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     result = docker("exec", decision["name"], "ai-router", "warm", timeout=240)
     decision["result"] = "loaded" if result.returncode == 0 else f"load failed: {redact(result.stderr.strip()[:200])}"
     return decision
+
+
+# ── T-1665: the dev memory guard (owner 24 Oct 2026: "again memory is throttling ... cleanup this automatically") ──
+# Development tooling, one switch (deploy/ops.conf DEV_MEMORY_GUARD; retirement: docs/OPERATIONS.md "Dev memory guard").
+# Below MEMORY_GUARD_FREE_PCT Windows free memory (owner: "make it 20%") the watchdog sets the heavy-run hold in WSL
+# through scripts/wsl-run.sh, which drops the WSL page cache after the run; new heavy test runs (scripts/heavy-run.sh)
+# wait until free memory is above MEMORY_GUARD_RESUME_PCT. Every REAPER_EVERY_MINUTES it runs the orphan reaper
+# (scripts/agent-scratch-cleanup.sh --processes) when the WSL distro is up. Never touches a container.
+WSL_DISTRO = "Ubuntu-22.04"
+MEMORY_REFRESH_S = 300        # while held, the hold (and so a cache drop) is sent again every 5 minutes
+MEMORY_RESUME_GAP = 5.0       # a resume value at or below the trigger is raised to trigger + 5 (no flapping)
+# T-1279 / T-1671 (owner 22 Oct: "on machine startup only my usage is crossing 70%"): the WSL cache drop that a separate
+# scheduled task ran every 30 minutes now runs here (owner 24 Oct: "everything old should be removed"). Live-machine
+# care, not dev tooling: it runs whatever DEV_MEMORY_GUARD says, only while the distro is up, and
+# deploy/docker/wsl-cache-drop.sh itself does nothing while the cache and the stranded free memory are small.
+CACHE_DROP_EVERY_S = 1800
+CACHE_DROP_SCRIPT = "deploy/docker/wsl-cache-drop.sh"
+
+
+def memory_conf(conf: dict) -> dict:
+    def num(key: str, default: float) -> float:
+        try:
+            return float(str(conf.get(key, default)).strip())
+        except ValueError:
+            return default
+    trigger = num("MEMORY_GUARD_FREE_PCT", 20)
+    resume = num("MEMORY_GUARD_RESUME_PCT", 30)
+    return {"enabled": str(conf.get("DEV_MEMORY_GUARD", "1")).strip() == "1", "free_pct": trigger,
+            "resume_pct": resume if resume > trigger else trigger + MEMORY_RESUME_GAP,
+            "reap_every_s": 60 * num("REAPER_EVERY_MINUTES", 15)}
+
+
+def memory_decision(free_pct: float | None, mem: dict, now: float, cfg: dict) -> dict:
+    """Pure. {"action": off | none | hold | refresh | release, "hold": the state after it}."""
+    held = bool(mem.get("hold"))
+    if not cfg["enabled"]:
+        return {"action": "release" if held else "off", "hold": False}
+    if free_pct is None:
+        return {"action": "none", "hold": held}
+    if free_pct < cfg["free_pct"]:
+        if not held:
+            return {"action": "hold", "hold": True}
+        if now - float(mem.get("refresh_at") or 0) >= MEMORY_REFRESH_S:
+            return {"action": "refresh", "hold": True}
+        return {"action": "none", "hold": True}
+    if held and free_pct > cfg["resume_pct"]:
+        return {"action": "release", "hold": False}
+    return {"action": "none", "hold": held}
+
+
+def _ist_clock(ts) -> str:
+    return datetime.fromtimestamp(float(ts), IST).strftime("%H:%M") if ts else "?"
+
+
+def memory_line(free_pct: float | None, mem: dict, cfg: dict) -> str:
+    """The plain line System > Health shows (no codes)."""
+    if not cfg["enabled"]:
+        return "Memory guard for test runs is switched off."
+    if free_pct is None:
+        line = "Memory: not measured on this machine."
+    elif mem.get("hold"):
+        line = (f"Memory low: {free_pct:.0f}% free. New test runs wait until it is above {cfg['resume_pct']:.0f}%; "
+                f"the WSL cache was cleared at {_ist_clock(mem.get('refresh_at'))}.")
+    else:
+        line = f"Memory: {free_pct:.0f}% free. Test runs are not held (they wait below {cfg['free_pct']:.0f}%)."
+    if isinstance(mem.get("reaped"), int):
+        line += f" Leftover test processes stopped at {_ist_clock(mem.get('reap_at'))}: {mem['reaped']}."
+    return line
+
+
+def wsl_path(path: Path) -> str:
+    """D:\\MarketMind\\scripts\\x.sh -> /mnt/d/MarketMind/scripts/x.sh (a POSIX path is returned as is)."""
+    drive = path.drive
+    if not drive:
+        return path.as_posix()
+    return f"/mnt/{drive[0].lower()}{path.as_posix()[len(drive):]}"
+
+
+def wsl_running(timeout: float = 15) -> bool:
+    try:
+        out = hidden_run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    text = out.stdout.decode("utf-16-le", errors="ignore").replace("\x00", "")
+    return WSL_DISTRO in {ln.strip() for ln in text.splitlines()}
+
+
+def wsl_script(script: str, *args: str, keep_cache: bool, timeout: float = 120) -> subprocess.CompletedProcess:
+    """One repo script (path from the repo root) in WSL through scripts/wsl-run.sh (keep_cache=False: wsl-run drops the
+    page cache after it)."""
+    run_sh = wsl_path(ROOT / "scripts" / "wsl-run.sh")
+    return hidden_run(["wsl.exe", "-d", WSL_DISTRO, "-u", "root", "--", "env", f"MM_KEEP_CACHE={int(keep_cache)}",
+                       "bash", run_sh, wsl_path(ROOT / script), *args],
+                      capture_output=True, text=True, timeout=timeout)
+
+
+def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run: bool, free_fn=None,
+                runner=None, running_fn=None) -> dict:
+    """The guard and the reaper schedule. ``runner`` None (tests, off Windows) = decide only, nothing runs in WSL."""
+    cfg = memory_conf(conf)
+    mem = dict(state.get("memory") or {})
+    free = (free_fn or windows_free_pct)()
+    decision = memory_decision(free, mem, now, cfg)
+    out = {"free_pct": free, "action": decision["action"]}
+    act = runner is not None and not dry_run
+    if decision["action"] in ("hold", "refresh", "release") and act:
+        args = ("release",) if decision["action"] == "release" else (
+            "hold", f"{free:.0f}% free on Windows at {_ist_clock(now)}, below {cfg['free_pct']:.0f}%")
+        try:
+            res = runner("scripts/heavy-run.sh", *args, keep_cache=decision["action"] == "release")
+            ok, why = res.returncode == 0, redact((res.stderr or "").strip()[-200:])
+        except (OSError, subprocess.SubprocessError) as exc:
+            ok, why = False, type(exc).__name__
+        out["result"] = "done" if ok else f"failed: {why or 'no output'}"
+        if ok:   # a failed call leaves the state as it was, so the next run tries again
+            mem["hold"] = decision["hold"]
+            if decision["action"] != "release":
+                mem["refresh_at"] = now
+    up = None   # asked once per run, only when a WSL job is due
+
+    def distro_up() -> bool:
+        nonlocal up
+        if up is None:
+            up = bool((running_fn or wsl_running)())
+        return up
+
+    if cfg["enabled"] and act and now - float(mem.get("reap_at") or 0) >= cfg["reap_every_s"]:
+        mem["reap_at"] = now
+        if distro_up():
+            try:
+                res = runner("scripts/agent-scratch-cleanup.sh", "--processes", keep_cache=True)
+                lines = (res.stdout or "").splitlines()
+                summary = next((ln for ln in reversed(lines) if ln.startswith("orphan reaper: stopped ")), "")
+                mem["reaped"] = int(summary.split()[3]) if summary else None
+                out["stopped"] = [redact(ln)[:220] for ln in lines if ln.startswith("stopped ")][:10]
+            except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+                mem["reaped"] = None
+    if act and now - float(mem.get("cache_drop_at") or 0) >= CACHE_DROP_EVERY_S:
+        mem["cache_drop_at"] = now   # due again in 30 minutes, run or not (never wakes a stopped distro)
+        if distro_up():
+            try:   # no --always: the script's own thresholds decide; keep_cache: wsl-run must not force a second drop
+                res = runner(CACHE_DROP_SCRIPT, keep_cache=True)
+                mem["cache_drop"] = "done" if res.returncode == 0 else "failed"
+            except (OSError, subprocess.SubprocessError):
+                mem["cache_drop"] = "failed"
+            out["cache_drop"] = mem["cache_drop"]
+    new_state["memory"] = mem
+    out["hold"] = bool(mem.get("hold"))
+    out["line"] = memory_line(free, mem, cfg)
+    return out
 
 
 # ── T-1516: the storage survey behind System > Storage ───────────────────────────────────────────────────────────────
@@ -914,17 +1110,28 @@ def _load_survey(path: Path = SURVEY_MODULE):
 
 
 def in_freeze(now: datetime, conf: dict, schedule_fn=_load_schedule) -> bool:
-    """Inside the ops.conf freeze window IST (scripts/mm_policy.py freeze_window: no valid window = the whole day) on a
-    weekday that may be a session (an unreadable calendar counts as one)."""
-    local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    """Inside the change freeze. T-1652: the day comes from the one schedule reader (mia/market_schedule.py): a served
+    special session (Muhurat Sun 8 Nov 2026) is frozen over its own span (14:05-15:50), the rule of
+    scripts/market_hours_guard.py and MarketHoursHold.ps1; any other day that may be a session over the ops.conf window
+    (scripts/mm_policy.py freeze_window: no valid window = the whole day). Only an unreadable calendar falls back to
+    "every weekday is a session" (fail safe: no load)."""
+    local = now.astimezone(IST)
+    clock = local.strftime("%H:%M")
     start, end = POLICY.freeze_window(conf)
-    if local.weekday() >= 5 or not start <= local.strftime("%H:%M") < end:
-        return False
-    schedule = schedule_fn()
+    in_window = start <= clock < end
     try:
-        return schedule is None or bool(schedule.may_be_session(local.date()))
+        schedule = schedule_fn()
+    except Exception:   # noqa: BLE001 - treated as an unreadable calendar
+        schedule = None
+    if schedule is None:
+        return local.weekday() < 5 and in_window
+    try:
+        span = schedule.session_span(local.date())
+        if span is not None:
+            return span[0].strftime("%H:%M") <= clock < span[1].strftime("%H:%M")
+        return in_window and bool(schedule.may_be_session(local.date()))
     except Exception:   # noqa: BLE001 - unknown day: treat it as a session (no load)
-        return True
+        return in_window
 
 
 def data_volume_keys(path: Path = VOLUMES_FILE) -> tuple[list[str], dict]:
@@ -999,6 +1206,20 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
         tmp.write_text(json.dumps(body), encoding="utf-8")
         os.replace(tmp, path)
     return {"surveyed": survey_body is not None, "error": error}
+
+
+PERF_MODULE = ROOT / "deploy" / "docker" / "perf_capture.py"
+_PERF: list = []
+
+
+def _perf():
+    """T-1661: the dev perf capture, loaded once by file (one delete retires it: docs/OPERATIONS.md)."""
+    if not _PERF:
+        spec = importlib.util.spec_from_file_location("mm_perf_capture", PERF_MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _PERF.append(module)
+    return _PERF[0]
 
 
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
@@ -1077,15 +1298,27 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused, data_root=data_root)
+    try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
+        memory = memory_step(conf, state, new_state, now, dry_run=dry_run,
+                             runner=wsl_script if os.name == "nt" and data_root == DATA_ROOT else None)
+    except Exception as exc:   # noqa: BLE001
+        memory = {"line": "Memory guard could not run this time.", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
                                     allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
-    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+    try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
+        perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
+                                      dry_run=dry_run or data_root != DATA_ROOT, paused=bool(paused or stalled),
+                                      port=PUBLISHED["web"])
+    except Exception as exc:   # noqa: BLE001
+        perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note}
+              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
+              "memory": memory}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
@@ -1115,7 +1348,8 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
     level = "warn" if failing and code == 0 else PLATFORM_WORDS.get(code, "warn")   # a reported container is not ok
     return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,
             "required_failing": " ".join(failing), "maintenance": bool(report.get("maintenance")),
-            "disk": (report.get("disk") or {}).get("level")}
+            "disk": (report.get("disk") or {}).get("level"),
+            "memory": (report.get("memory") or {}).get("line")}   # T-1665: one plain line for System > Health
 
 
 def exit_code(report: dict) -> int:
@@ -1143,8 +1377,11 @@ def main(argv: list[str] | None = None) -> int:
                                                  if st.get('samples', 0) >= 2 and 'budget_gb' in st else f"({st.get('reason', '')})"))
         w = report.get("ai_warm") or {}
         print(f"  ai warm: {w.get('action')} - {w.get('reason')}{' -> ' + w.get('result', w.get('skipped', '')) if w.get('action') == 'warm' else ''}")
+        pf = report.get("perf") or {}
+        if pf.get("enabled") or pf.get("error"):   # T-1661
+            print(f"  perf probe: {pf.get('probe', pf.get('error', ''))}{'; ' + '; '.join(pf['tickets']) if pf.get('tickets') else ''}")
         for a in report["actions"]:
-            print(f"  {a['service']}: {a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
+            print(f"  {a['service']}:{a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)
 
 

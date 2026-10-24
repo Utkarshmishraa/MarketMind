@@ -1,5 +1,7 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
+import {INSIGHT_ROOT, emptyAreaRatio} from './support/empty-area';
 import * as F from '../market-insight-fixtures.js';
 
 // T-595: mocked market payloads only; every unmocked backend request fails closed.
@@ -18,7 +20,7 @@ async function mockInsight(page: Page, overrides: {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-595 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', async route => route.fulfill(json(await fixture(overrides.session, F.OPEN))));
   // T-1402: the index prices are the shell's ONE /api/market/indices read (Market & status panel), not this page's own
   await page.route('**/mia-backend/orchestrator/api/market/indices*', async route => route.fulfill(json(await fixture(overrides.indices, F.INDICES))));
@@ -111,42 +113,6 @@ test('T-584 closed Market insight shows a neutral CLOSED chip (T-895: the payloa
   await expect(row).not.toHaveAttribute('data-age-state', 'stale');
 });
 
-async function emptyAreaRatio(page: Page) {
-  return page.evaluate(() => {
-    const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
-    const r = root.getBoundingClientRect(), step = 8;
-    const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
-    const grid = Array.from({length: rows}, () => new Uint8Array(cols));
-    const mark = (box: DOMRect) => {
-      if (box.width < 1 || box.height < 1) return;
-      const x0 = Math.max(0, Math.floor((box.left - r.left) / step)), x1 = Math.min(cols - 1, Math.floor((box.right - r.left) / step));
-      const y0 = Math.max(0, Math.floor((box.top - r.top) / step)), y1 = Math.min(rows - 1, Math.floor((box.bottom - r.top) / step));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = 1;
-    };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent?.trim()) continue;
-      const range = document.createRange(); range.selectNodeContents(node);
-      for (const box of range.getClientRects()) mark(box);
-    }
-    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz]').forEach(el => mark(el.getBoundingClientRect()));
-    const heights = new Array(cols).fill(0); let best = 0;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) heights[x] = grid[y][x] ? 0 : heights[x] + 1;
-      const stack: number[] = [];
-      for (let x = 0; x <= cols; x++) {
-        const cur = x === cols ? 0 : heights[x];
-        while (stack.length && heights[stack[stack.length - 1]] >= cur) {
-          const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
-          best = Math.max(best, heights[top] * (x - left));
-        }
-        stack.push(x);
-      }
-    }
-    return best * step * step / (innerWidth * innerHeight);
-  });
-}
-
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
   test(`Market insight v2 at ${width}x${height}: OI visual and answer fit beneath the shell`, async ({page}, info) => {
     await page.setViewportSize({width, height});
@@ -160,8 +126,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     // answer card are both on the first screen; the strike table still opens as a drawer (tools card launcher)
     await expect(page.locator('[data-card="change"]')).toBeVisible();
     await expect(page.locator('[data-card="tools"] [data-drawer-launcher="oiTable"]')).toBeVisible();
-    const shot = await page.screenshot();
-    await info.attach(`market-insight-v2-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => {
       const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
       const pageScroll = document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1;
@@ -176,6 +140,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     expect(facts.visual && facts.question && facts.question.x > facts.visual.x, 'the answer panel sits beside the OI chart').toBeTruthy();
     // 10 % -> 15 % (measured 0.123 at 1673x908 with the card fit): the free space under a short card is the shared card
     // layout's (cards grow into free cells; the shell owner is changing it); 1366x768 still measures below 10 %
-    expect(await emptyAreaRatio(page), 'no empty rectangle exceeds 15% of the viewport').toBeLessThanOrEqual(0.15);
+    expect((await emptyAreaRatio(page, INSIGHT_ROOT)).ratio, 'no empty rectangle exceeds 15% of the viewport').toBeLessThanOrEqual(0.15);
   });
 }

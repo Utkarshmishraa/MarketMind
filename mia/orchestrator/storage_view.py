@@ -39,7 +39,7 @@ DEFAULT_THRESHOLDS = {"headroom_act_days": 14, "headroom_check_days": 60, "after
                       "survey_old_hours": 26}
 BACKUP_KINDS = (
     ("after_close", "After-close copy", "after_close_old_hours",
-     "every volume copied and verified to the backup drive after the close (16:10 and 20:30 IST)"),
+     "every volume copied and verified to the backup drive after the close (16:10 IST)"),
     ("nightly", "Nightly snapshot", "nightly_old_hours",
      "a consistent snapshot of all data with a restore drill (04:30 IST)"),
     ("safety", "Hourly safety copy", "safety_old_hours",
