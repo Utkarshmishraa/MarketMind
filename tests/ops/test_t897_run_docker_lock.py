@@ -33,3 +33,16 @@ def test_r106_run_docker_can_build_exactly_the_gated_commit():
     assert "[string]$Ref = ''" in text
     assert "$refSpec = if ($Ref) { \"$Ref^{commit}\" } else { 'HEAD' }" in text
     assert "rev-parse --verify $refSpec" in text and "rev-parse --verify HEAD" not in text
+
+
+def test_behaviour_tests_never_take_the_machine_wide_lock():
+    """24 Oct: the Windows behaviour tests took the real lock and failed (or waited 30 min per case) while the 04:30
+    nightly snapshot held it. Run-Docker takes the lock by -LockName; the tests pass a test-only name, and the
+    retention test dot-sources its script only in a child scope (its param defaults would replace the test's name)."""
+    text = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    assert "[string]$LockName = 'Global\\MarketMind-RunDocker'" in text
+    assert "Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes -Name $LockName" in text
+    hold = (DOCKER / "tests" / "Test-RunDockerCaptureHold.ps1").read_text(encoding="utf-8-sig")
+    assert '$lockName = "Global\\MarketMind-RunDocker-t1130-test-$PID"' in hold and "& $rd @p @lockArgs" in hold
+    retention = (DOCKER / "tests" / "Test-SnapshotRetention.ps1").read_text(encoding="utf-8-sig")
+    assert "\n    . $script" not in retention and "        . $script" in retention
