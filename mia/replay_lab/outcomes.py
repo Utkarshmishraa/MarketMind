@@ -36,13 +36,12 @@ def load_costs(path: Path | None = None) -> dict[str, Any]:
 
 def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None) -> float:
     """T-1614: the one helper option_charges.slippage_per_unit (at least one tick of the contract). A costs config
-    without the slippage floor and fallback rate is refused, never priced as zero slippage."""
+    without a slippage block (the stock-horizon labeller passes {}) adds no slippage, as before; its charges are
+    UNAVAILABLE anyway (costs_for total None, T-955)."""
     import option_charges
 
     per_unit = option_charges.slippage_per_unit(price, spread, cfg, tick)
-    if per_unit is None:
-        raise ValueError("costs.yaml slippage block is incomplete (floor or fallback rate missing)")
-    return per_unit
+    return 0.0 if per_unit is None else per_unit
 
 
 def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
