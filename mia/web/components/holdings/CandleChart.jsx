@@ -3,7 +3,12 @@
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries } from 'lightweight-charts';
 import { chartInteractionOptions, wireChartInteraction } from '@/lib/chart-interaction';
 import { useEffect, useRef, useState } from 'react';
-import { candleColors, chartPalette } from '@/lib/chart-palette';
+import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
+import { INDICATORS, indicatorColor } from '@/lib/chart-history';
+
+// T-1637: the overlay colours are the live chart's indicator tones (lib/chart-history.js INDICATORS, tokens through
+// lib/chart-palette.js), never colours of their own. EMA 21 here takes the EMA 20 tone; Bollinger bands its tone.
+const tone = id => indicatorColor(INDICATORS.find(i => i.id === id));
 
 export default function CandleChart({ candles = [], signals = [], srLevels = [], height = 390 }) {
   const priceRef = useRef(null);
@@ -93,15 +98,15 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
       return s;
     };
 
-    if (showEMA9)   addLine('ema9',   '#ffd700', 1);
-    if (showEMA21)  addLine('ema21',  '#c9b3ff', 1);
-    if (showEMA50)  addLine('ema50',  '#00bcd4', 1.5);
-    if (showEMA200) addLine('ema200', '#e040fb', 1.5);
+    if (showEMA9)   addLine('ema9',   tone('ema9'), 1);
+    if (showEMA21)  addLine('ema21',  tone('ema20'), 1);
+    if (showEMA50)  addLine('ema50',  tone('ema50'), 1.5);
+    if (showEMA200) addLine('ema200', tone('ema200'), 1.5);
 
     if (showBB) {
-      addLine('bbUpper', 'rgba(84,209,138,0.75)', 1);
-      addLine('bbMid',   'rgba(84,209,138,0.40)', 1);
-      addLine('bbLower', 'rgba(84,209,138,0.75)', 1);
+      addLine('bbUpper', tone('bb'), 1);
+      addLine('bbMid',   chartColor(INDICATORS.find(i => i.id === 'bb').tone, { alpha: 0.5 }), 1);
+      addLine('bbLower', tone('bb'), 1);
     }
 
     if (showST) {
@@ -150,11 +155,11 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
   }, [candles, signals, srLevels, showEMA9, showEMA21, showEMA50, showEMA200, showBB, showST, height]);
 
   const OVERLAYS = [
-    { label: 'EMA 9',   state: showEMA9,   set: setShowEMA9,   color: '#ffd700' },
-    { label: 'EMA 21',  state: showEMA21,  set: setShowEMA21,  color: '#c9b3ff' },
-    { label: 'EMA 50',  state: showEMA50,  set: setShowEMA50,  color: '#00bcd4' },
-    { label: 'EMA 200', state: showEMA200, set: setShowEMA200, color: '#e040fb' },
-    { label: 'BB Bands',state: showBB,     set: setShowBB,     color: '#54d18a' },
+    { label: 'EMA 9',   state: showEMA9,   set: setShowEMA9,   color: tone('ema9') },
+    { label: 'EMA 21',  state: showEMA21,  set: setShowEMA21,  color: tone('ema20') },
+    { label: 'EMA 50',  state: showEMA50,  set: setShowEMA50,  color: tone('ema50') },
+    { label: 'EMA 200', state: showEMA200, set: setShowEMA200, color: tone('ema200') },
+    { label: 'BB Bands',state: showBB,     set: setShowBB,     color: tone('bb') },
     { label: 'Supertrend',state: showST,   set: setShowST,     color: 'var(--up)' },
   ];
 

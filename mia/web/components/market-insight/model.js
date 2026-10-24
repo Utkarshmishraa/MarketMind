@@ -95,44 +95,62 @@ const utc = iso => new Date(`${iso}T00:00:00Z`);
 export const addDays = (iso, n) => { const d = utc(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const dayLabel = iso => (isIso(iso) ? `${DAY[utc(iso).getUTCDay()]} ${utc(iso).getUTCDate()} ${MON[utc(iso).getUTCMonth()]}` : DASH);
 export const shortDate = iso => (isIso(iso) ? `${String(utc(iso).getUTCDate()).padStart(2, '0')} ${MON[utc(iso).getUTCMonth()]}` : DASH);
-const weekend = iso => [0, 6].includes(utc(iso).getUTCDay());
-export const isTradingDay = (iso, holidays) => isIso(iso) && !weekend(iso) && !(holidays || []).includes(iso);
+// T-1652: whether a day is a session is the server schedule reader's answer (`days`: ISO date -> OPEN | WEEKEND |
+// HOLIDAY | SPECIAL_PENDING, config/session_days.json written by mia/market_schedule.py), so a served special session
+// (Muhurat Sun 8 Nov 2026) is a session and this file holds no weekday / holiday rule. A day the map does not cover is
+// unknown: the walk stops and the count is null (shown as n/a), never a guess.
+const dayState = (days, iso) => (days && typeof days === 'object' && typeof days[iso] === 'string' ? days[iso] : null);
+export const isTradingDay = (iso, days) => isIso(iso) && dayState(days, iso) === 'OPEN';
 
 /** IST calendar date of an ISO stamp. */
 export function istDate(stamp) {
   return istDateKey(stamp);
 }
 
-export function previousTradingDay(iso, holidays) {
-  if (!isIso(iso) || !Array.isArray(holidays)) return null;
-  let d = addDays(iso, -1);
-  for (let i = 0; i < 15 && !isTradingDay(d, holidays); i += 1) d = addDays(d, -1);
-  return d;
+/** The session before `iso` from the reader's day answers; null when a day on the way is not covered. */
+export function previousTradingDay(iso, days) {
+  if (!isIso(iso) || !days) return null;
+  let d = iso;
+  for (let i = 0; i < 15; i += 1) {
+    d = addDays(d, -1);
+    const state = dayState(days, d);
+    if (state === 'OPEN') return d;
+    if (state === null) return null;
+  }
+  return null;
 }
 
-/** Trading sessions from `from` to `to`, both included (today counts while it is a trading day). */
-export function tradingSessions(from, to, holidays) {
-  if (!isIso(from) || !isIso(to) || !Array.isArray(holidays) || to < from) return null;
+/** Trading sessions from `from` to `to`, both included (today counts while it is a trading day); null when the
+ *  reader's day answers do not cover every day of the span. */
+export function tradingSessions(from, to, days) {
+  if (!isIso(from) || !isIso(to) || !days || to < from) return null;
   let n = 0;
-  for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i += 1) if (isTradingDay(d, holidays)) n += 1;
+  for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i += 1) {
+    const state = dayState(days, d);
+    if (state === null) return null;
+    if (state === 'OPEN') n += 1;
+  }
   return n;
 }
 
 /**
  * Expiry as Kite lists it (the contract's real date; never inferred from a weekday rule, instruments.yaml) with the
- * holiday it was moved for: when the next calendar day is a weekday exchange holiday (market_calendar.json), the
- * series expires on the previous trading day (NSE/FAOP/68747, design section 16: Mon 19 Oct because 20 Oct is a holiday).
+ * holiday it was moved for: when the next calendar day is an exchange holiday (the reader's HOLIDAY: a weekday that is
+ * not a session), the series expires on the previous trading day (NSE/FAOP/68747, design section 16: Mon 19 Oct
+ * because 20 Oct is a holiday). `sessionDays`: the reader's day answers (config route `session_days`).
  */
-export function expiryInfo({ expiry, today, holidays, holidaysYear, nextExpiry = null }) {
+export function expiryInfo({ expiry, today, sessionDays, nextExpiry = null }) {
   if (!isIso(expiry)) return { known: false, reason: 'expiry not in the Insight payload' };
-  const yearOk = Array.isArray(holidays) && (!holidaysYear || Number(expiry.slice(0, 4)) === Number(holidaysYear));
+  const covered = dayState(sessionDays, expiry) !== null;
   const next = addDays(expiry, 1);
-  const shift = yearOk && !weekend(next) && holidays.includes(next) ? { holiday: next, label: dayLabel(next) } : null;
-  const sessionsLeft = yearOk && isIso(today) ? tradingSessions(today, expiry, holidays) : null;
+  const shift = covered && dayState(sessionDays, next) === 'HOLIDAY' ? { holiday: next, label: dayLabel(next) } : null;
+  const sessionsLeft = covered && isIso(today) ? tradingSessions(today, expiry, sessionDays) : null;
   return {
     known: true, date: expiry, label: dayLabel(expiry), isExpiryDay: today === expiry, shift, sessionsLeft,
-    holidaysKnown: yearOk,
-    holidaysReason: yearOk ? '' : `no verified holiday list for ${expiry.slice(0, 4)} in market_calendar.json`,
+    holidaysKnown: covered,
+    holidaysReason: !covered ? `the verified session calendar does not cover ${expiry} (session_days.json)`
+      : sessionsLeft === null && isIso(today) ? `the verified session calendar does not cover every day from ${today}`
+        : sessionsLeft === null ? "today's date is not known" : '',
     next: isIso(nextExpiry) ? { date: nextExpiry, label: dayLabel(nextExpiry) } : null,
   };
 }

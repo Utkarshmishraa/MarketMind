@@ -29,6 +29,9 @@ class Schedule:
     def may_be_session(self, day):   # the change-freeze rule (watchdog.in_freeze) asks this
         return self.open and day.weekday() < 5
 
+    def session_span(self, day):     # and this (T-1652: a special session holds its own span)
+        return None
+
 
 class FakeDocker:
     def __init__(self, code=0):

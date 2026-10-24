@@ -8,29 +8,134 @@ market is closed.
 The deploy (deploy/docker/Run-Docker.ps1 -Action up) runs it detached in the scheduler container after every deploy.
 Inside the live window it never starts the CPU-heavy rebuild (T-374: hours of CPU beside the live stack); the nightly
 backtest_run then rebuilds it. Read-only apart from the rebuild itself; no Kite calls, no orders.
+
+T-1659 (owner 24 Oct: System said "backtest version mismatch (no further reason recorded)" while this rebuild was at
+97/219): the status names the inputs that changed since the stored run (gate_store.version_inputs, recorded per run),
+and a rebuild started here writes its progress to <data root>/backtest/rebuild_progress.json (symbols done of total),
+which the System page reads.
 """
 from __future__ import annotations
 
 import argparse
+import io
+import json
+import os
+import re
 import sys
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 
 IST_OPEN_GUARD = (time(8, 15), time(15, 45))   # the change-freeze window (docs/PROCESS.md): no heavy jobs inside it
+PROGRESS_FILE = "backtest/rebuild_progress.json"
+# a RUNNING progress file not updated for this long belongs to a rebuild that was killed (one symbol takes minutes)
+PROGRESS_STALE_MINUTES = 45
+# the replay's progress lines (replay_lab.backtest.engine.run): "97/219 NIFTY: 12 trades", "equity 50/400 ABB: 3 trades"
+_PROGRESS_LINE = re.compile(r"^(?P<equity>equity )?(?P<done>\d+)/(?P<total>\d+) \S")
 
 
-def status() -> dict:
+def status(now: datetime | None = None) -> dict:
+    """CURRENT / STALE, and for STALE: which inputs changed since the stored run (``changed``; None when that run is
+    older than the per-input record) and the progress of a rebuild running now (``rebuild``; None when none runs)."""
     from replay_lab.backtest import data_root, gate_store, load_config
     bt = load_config()
     root = data_root(bt)
     path = gate_store.store_path(root, bt) if root is not None else None
     version = gate_store.gate_config_version()
+    rebuild = rebuild_progress(root, now) if root is not None else None
     if path is None or not path.is_file():
-        return {"state": "STALE", "version": version, "built_for": None, "reason": "no backtest cache yet"}
+        return {"state": "STALE", "version": version, "built_for": None, "reason": "no backtest cache yet",
+                "changed": None, "rebuild": rebuild}
     run = gate_store.GateStore(path, read_only=True).latest_run("COMPLETE") or {}
     built = run.get("config_version")
-    return {"state": "CURRENT" if built == version else "STALE", "version": version, "built_for": built,
-            "finished_at": run.get("finished_at"),
-            "reason": "" if built == version else f"latest complete run is for version {built}, this code computes {version}"}
+    if built == version:
+        return {"state": "CURRENT", "version": version, "built_for": built, "finished_at": run.get("finished_at"),
+                "reason": "", "changed": [], "rebuild": None}
+    try:
+        stored = json.loads(run.get("inputs_json") or "null")
+    except ValueError:
+        stored = None
+    changed = gate_store.changed_inputs(stored, gate_store.version_inputs())
+    if changed:
+        why = "changed since the stored run: " + ", ".join(changed)
+    elif changed is None:
+        why = "the stored run is older than the record of which files changed"
+    else:
+        why = "no single input changed (the version rule itself changed)"
+    return {"state": "STALE", "version": version, "built_for": built, "finished_at": run.get("finished_at"),
+            "reason": f"latest complete run is for version {built}, this code computes {version}; {why}",
+            "changed": changed, "rebuild": rebuild}
+
+
+def progress_path(root) -> Path:
+    return Path(root) / PROGRESS_FILE
+
+
+def rebuild_progress(root, now: datetime | None = None) -> dict | None:
+    """The progress of a rebuild started by this module that is running now, or None (none, finished, failed, or a
+    RUNNING file not updated for PROGRESS_STALE_MINUTES: that rebuild was killed). Read-only."""
+    try:
+        data = json.loads(progress_path(root).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        return {"state": "UNREADABLE", "error": type(exc).__name__}
+    if not isinstance(data, dict) or data.get("state") != "RUNNING":
+        return None
+    try:
+        updated = datetime.fromisoformat(str(data.get("updated_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if (now or datetime.now(timezone.utc)) - updated > timedelta(minutes=PROGRESS_STALE_MINUTES):
+        return None
+    return data
+
+
+class ProgressWriter(io.TextIOBase):
+    """Wraps stdout during a rebuild: every line still goes to the log, and each replay progress line updates the
+    progress file. The file is claimed on the first progress line only, so a run that refuses to start (another
+    rebuild holds the run lock) never overwrites the running one's progress."""
+
+    def __init__(self, stream, root, version: str, built_for: str | None, clock=lambda: datetime.now(timezone.utc)):
+        super().__init__()
+        self.stream, self.path, self.clock = stream, progress_path(root), clock
+        self.data = {"state": "RUNNING", "version": version, "built_for": built_for,
+                     "started_at": clock().isoformat(), "updated_at": None, "fo": None, "equity": None}
+        self.claimed, self._buffer = False, ""
+
+    def write(self, text: str) -> int:
+        self.stream.write(text)
+        self._buffer += text
+        *lines, self._buffer = self._buffer.split("\n")
+        for line in lines:
+            match = _PROGRESS_LINE.match(line.strip())
+            if match:
+                key = "equity" if match.group("equity") else "fo"
+                self.data[key] = {"done": int(match.group("done")), "total": int(match.group("total"))}
+                self.claimed = True
+                self._save()
+        return len(text)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+    def fileno(self) -> int:   # code that writes to the real descriptor (subprocesses) still reaches the log
+        return self.stream.fileno()
+
+    @property
+    def encoding(self):
+        return getattr(self.stream, "encoding", "utf-8")
+
+    def finish(self, state: str) -> None:
+        if self.claimed:
+            self.data["state"] = state
+            self._save()
+
+    def _save(self) -> None:
+        self.data["updated_at"] = self.clock().isoformat()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
 
 
 def rebuild_running(now: datetime | None = None, max_hours: float = 3.0) -> bool:
@@ -89,9 +194,11 @@ def main(argv: list[str] | None = None) -> int:
     if in_live_window():
         print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
         return 3
+    from replay_lab.backtest import data_root, load_config
+    root = data_root(load_config())
+    writer = ProgressWriter(sys.stdout, root, s["version"], s.get("built_for")) if root is not None else None
     stop_at = seconds_until_live_window()
     if stop_at is not None:   # owner 20 Oct (jobs load): a rebuild started before the open never runs into the session
-        import os
         import signal
         import threading
         try:
@@ -101,11 +208,22 @@ def main(argv: list[str] | None = None) -> int:
 
         def _stop() -> None:
             print("the live window opens: rebuild stopped; the nightly backtest_run finishes it", flush=True)
+            if writer is not None:
+                writer.finish("STOPPED")
             os.killpg(os.getpgrp(), signal.SIGTERM)   # this rebuild and its worker processes only
         threading.Timer(stop_at, _stop).start()
     from replay_lab.backtest import cli
     print("rebuilding the backtest gate cache for the new version (replay_lab.backtest.cli run --gate)")
-    return cli.main(["run", "--gate"])
+    if writer is None:
+        return cli.main(["run", "--gate"])
+    original, sys.stdout = sys.stdout, writer
+    code = 1
+    try:
+        code = cli.main(["run", "--gate"])
+    finally:
+        sys.stdout = original
+        writer.finish("FINISHED" if code == 0 else "FAILED")
+    return code
 
 
 if __name__ == "__main__":
