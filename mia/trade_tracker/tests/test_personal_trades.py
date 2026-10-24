@@ -894,9 +894,10 @@ def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_t
     assert v["rules_broken"][0]["text"] == "entry 15:15 at or after the last entry time 15:15, at or after the plan exit 15:15"
     assert v["rules_basis"].startswith("advisory rules")
     # T-1728: the Tracker's texts are a trader's words at the source: no decision id (old: "D-001", "(D-006)") and no raw
-    # status word (old: "UNKNOWN: no stop set"); this leg has no stop
-    assert item["risk_now"]["text"] == "risk not known: no stop set"
-    texts = [v["rules_basis"], item["risk_now"]["text"], *(r["text"] for r in v["rules_broken"]),
+    # status word (old risk_now text "UNKNOWN: no stop set", checked on a leg without a stop below)
+    no_stop = tracker._risk_now({"side": "BUY", "avg_price": 51.0, "ltp": 52.0}, {"current_stop": None}, None)
+    assert no_stop["text"] == "risk not known: no stop set"
+    texts = [v["rules_basis"], no_stop["text"], *(r["text"] for r in v["rules_broken"]),
              *(r["source"] for r in v["rules_broken"])]
     assert [t for t in texts if re.search(r"\b[TD]-\d{3,}\b|\b(?:UNKNOWN|UNAVAILABLE|UNVERIFIED)\b", t)] == []
     # the same price after the close is "market closed · last price at close", never STALE
