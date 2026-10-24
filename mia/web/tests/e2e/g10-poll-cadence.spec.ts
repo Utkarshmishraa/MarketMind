@@ -13,13 +13,17 @@ const LIVE = {mode: 'LIVE', label: 'In session', session: 'ACTIVE', trading_day:
 const PRICES = '/api/tracker/personal/prices', POSITIONS = '/api/tracker/personal/positions', KITE_POS = '/broker/kite/positions';
 const SESSION = '/api/orchestrator/session/mode';
 
-/** Counts backend GETs by path; `reset()` starts a new window. */
+/** Counts backend GETs (the proxies and the web's own API routes) by path; `reset()` starts a new window. */
 function counter() {
   let seen: string[] = [];
   return {
-    on: (r: Request) => { if (r.method() === 'GET') seen.push(pathOf(r.url())); },
+    on: (r: Request) => {
+      const p = new URL(r.url()).pathname;
+      if (r.method() === 'GET' && (p.startsWith('/mia-backend/') || p.startsWith('/api/'))) seen.push(pathOf(r.url()));
+    },
     n: (p: string) => seen.filter(s => s === p).length,
     total: () => seen.length,
+    byPath: () => seen.reduce((acc: Record<string, number>, p) => ({...acc, [p]: (acc[p] || 0) + 1}), {}),
     reset: () => { seen = []; },
   };
 }
@@ -36,7 +40,8 @@ async function run(page: Page, ms: number, step: number) {
 async function openTrades(page: Page, at: string, session: () => Record<string, unknown>, c: ReturnType<typeof counter>) {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.install({time: new Date(at)});
-  await mockTrades(page, {onRequest: c.on});
+  page.on('request', c.on);   // every backend GET (a later route answers some before the shell fixture sees them)
+  await mockTrades(page);
   // the phase source: a later route wins over the shell fixture's, so a test can change the phase
   await page.route(`**${SESSION}`, r => r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(session())}));
   await page.goto('/personal-trades');
@@ -125,6 +130,7 @@ test.describe('G10 the Desk polls at the slow cadence off-market', () => {
     await run(page, 10 * 60_000, 20_000);
     const nightTotal = night.total();
     report('Desk page backend requests/hour', {night: nightTotal * 6});
+    report('Desk page reads per path in 10 min at night', night.byPath());
     // every Desk source is 10-60 s in session (desk-model.js SOURCES); at night each reads at most once in 10 min, the
     // phase read once a minute
     expect(night.n(SESSION)).toBeLessThanOrEqual(11);
