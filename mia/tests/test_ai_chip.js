@@ -22,8 +22,3 @@ test('the chip says just AI with the short tooltip and is focusable', () => {
   assert.deepEqual(FMT.AI_CHIP, {text: 'AI', title: 'AI-written — please verify.'});
 });
 
-test('deterministic Desk text does not carry the AI chip', () => {
-  for (const file of ['desk-v2.js', 'desk-model.js', 'dashboard.js']) {
-    assert.doesNotMatch(fs.readFileSync(path.join(dashboard, file), 'utf8'), /aiChip|ai-chip/, file);
-  }
-});

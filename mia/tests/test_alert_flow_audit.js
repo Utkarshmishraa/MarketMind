@@ -59,25 +59,6 @@ test('a second CRITICAL event whose siren was coalesced still gets its own repea
   assert.match(src, /else if \(eff\.sound\) armRepeats\(rec, eff, maybePlay\(eff\), now\);/);
 });
 
-test('alerts-fx flashes reach desk v2 rows: held positions (data-pos) and the approve-lane row of a notice', () => {
-  const fxSrc = fs.readFileSync(path.join(dash, 'alerts-fx.js'), 'utf8');
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(fxSrc, /\.dv-row\[data-pos="\$\{esc\(eff\.positionId\)\}"\]/);
-  assert.match(fxSrc, /\.dv-row\[data-key="q:\$\{esc\(eff\.eventId\)\}"\]/);
-  assert.match(v2, /n\.dataset\.pos = row\.positionId/);
-});
-
-test('two flags never cut the row status chip (BLOCKED / HELD / DECIDE stays visible)', () => {
-  // T-1574: the list card's chips are desk-model.js rowView (both Desks draw them)
-  const run = row => M.rowView({kind: 'pick', name: 'SIM', ...row}).chips;
-  const chips = run({flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}});
-  assert.equal(chips.length, 2);
-  assert.deepEqual(chips.map(c => c.text), ['CHASE', 'BLOCKED']);
-  assert.deepEqual(run({flags: [], chip: {text: 'HELD', tone: 'act'}, snoozed: true}).map(c => c.text), ['HELD', 'SNOOZED']);   // unchanged when it fits
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /M\.rowView\(row, plainGlossary\(\), ui\.selected === row\.key\)/);
-});
-
 test('contract refusals are named on the desk silenced line', () => {
   const line = M.silencedLine({by_segment: {FNO: {shown: 3, silenced: 1, by_reason: {contract_expired: 1}}}}, 'FNO', {});
   assert.match(line[0].text, /1 contract already expired/);

@@ -137,28 +137,6 @@ test('sound budget: non-CRITICAL sounds are rate limited, CRITICAL never gap-lim
   for (let i = 0; i < 100; i++) if (fx.soundBudget(f, i * 10000, 'warn', 'k' + i)) played += 1;   // a 1000 s flood of warnings
   assert.ok(played <= Math.ceil(1000 / 300) * fx.CONFIG.sound.noncritical_per_5min);
 });
-test('static checks: no HTML string building, no Notification API, no order calls, no audio files', () => {
-  for (const f of ['alerts-fx.js', 'alerts-fx.css', 'trade-alarm.js']) {
-    const src = fs.readFileSync(path.join(dashboard, f), 'utf8');
-    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(f === 'trade-alarm.js' ? src.replace(/enable\.innerHTML=[^;]*;/g, '') : src), f);
-    assert.ok(!/place_order|modify_order|cancel_order/.test(src), f);
-    assert.ok(!/new Notification|Notification\.requestPermission/.test(src), f);
-  }
-  const js = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.ok(!/\.(mp3|wav|ogg)\b|new Audio\(/.test(js));
-  assert.ok(/UNCALIBRATED/.test(js));
-  assert.ok(/prefers-reduced-motion/.test(fs.readFileSync(path.join(dashboard, 'alerts-fx.css'), 'utf8')));
-  assert.ok(!/fetch\([^)]*method:\s*['"](POST|PUT|DELETE)/.test(js));   // read-only GETs; the acknowledge goes through alert-acks.js
-});
-test('wiring: routes and allowlists carry both new files', () => {
-  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/front-door-routes.json'), 'utf8');
-  assert.match(routes, /"alerts-fx\.js"/);
-  assert.match(routes, /"alerts-fx\.css"/);
-  const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
-  assert.match(api, /'alerts-fx'/);
-  assert.match(api, /"\/alerts-fx\.css"/);
-  assert.match(fs.readFileSync(path.join(dashboard, 'trade-alarm.js'), 'utf8'), /alerts-fx\.js/);
-});
 test('stop-related alert types use plan-framed wording, not an instruction', () => {
   assert.equal(one([alert('STOP_HIT')]).text, 'NIFTY 24500 CE: Stop level reached: your plan says exit');
   assert.match(one([alert('TRAILING_STOP_HIT')]).text, /Trailing stop reached: your plan says exit/);
@@ -214,21 +192,6 @@ test('T-909 (replaces T-366 X4c): no volume any more; the one button says Sound 
   assert.doesNotMatch(src, /prefs\.volume|type = 'range'|fx-volume/);
   assert.equal(fx.soundButton({muted: true, ready: true}).text, 'Sound off');
   assert.equal(fx.soundButton({muted: true, ready: false}).text, 'Sound off');
-});
-test('2026-10-07 desk review item 3: STALE PRICE banner is red danger, never a green NOTE, and only while the market is open', () => {
-  const row = {position_id: 'P9', key: 'P9', name: 'X CE', tradingsymbol: 'X', side: 'BUY', avg_price: 100, ltp: 91.5, stop: 90, targets: [112], quote_stale: true, quote_age_seconds: 900};
-  const blind = fx.plan(fx.classify({now: NOW, active: [row], marketOpen: true}), ctx());
-  const tone = fx.bannerTone(blind.filter(e => e.banner));
-  assert.equal(tone.sev, 'danger'); assert.deepEqual(tone.labels, ['STALE PRICE']);
-  assert.equal(fx.classify({now: NOW, active: [row], marketOpen: false}).length, 0);   // market closed: no stale banner
-  assert.equal(fx.classify({now: NOW, active: [], marketOpen: true}).length, 0);       // no open taken trade: nothing
-  for (const mode of ['PRE_OPEN', 'CLOSED', 'HOLIDAY']) assert.equal(fx.marketOpenFor(mode), false, mode);
-  for (const mode of ['LIVE', 'CLOSING', undefined]) assert.equal(fx.marketOpenFor(mode), true, String(mode));
-  assert.equal(fx.bannerTone([{severity: 'good', event: 'TARGET_HIT'}]).sev, 'good');
-  assert.equal(fx.bannerTone([{severity: 'critical', event: 'STOP_HIT'}, {severity: 'warn', event: 'QUOTE_STALE'}]).sev, 'critical');
-  const css = fs.readFileSync(path.join(dashboard, 'alerts-fx.css'), 'utf8');
-  assert.match(css, /\.fx-banner\[data-sev="danger"\] \{ border-color: rgb\(var\(--fx-critical\)\)/);
-  assert.match(css, /\.fx-banner-item\.fx-warn \.fx-banner-label \{ background: rgb\(var\(--fx-critical\)\)/);
 });
 test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critical / action / info)', () => {
   const yaml = fs.readFileSync(path.join(__dirname, '../config/alerts.yaml'), 'utf8');

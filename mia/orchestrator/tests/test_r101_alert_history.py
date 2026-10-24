@@ -27,17 +27,14 @@ ALERTS = [
     {"event_id": "old", "event_at": "2026-10-05T04:06:00+00:00", "tier": "info", "event_type": "IDEA_EXPIRED"},
 ]
 
-
 @pytest.fixture
 def repo(tmp_path):
     return Repository(tmp_path / "o.sqlite3")
-
 
 @pytest.fixture
 def hist(repo):
     clock = lambda: datetime(2026, 10, 6, 10, 0, tzinfo=timezone.utc)  # noqa: E731
     return AlertHistory(repo, source=lambda day: [a for a in ALERTS if a["event_at"].startswith(day)], clock=clock)
-
 
 def test_every_tier_is_recorded_once_and_never_rewritten(hist, repo):
     body = hist.day(DAY)
@@ -50,7 +47,6 @@ def test_every_tier_is_recorded_once_and_never_rewritten(hist, repo):
         assert c.execute("SELECT COUNT(*) FROM alert_history").fetchone()[0] == 4
         assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
-
 def test_display_marks_and_acks_are_reported(hist, repo):
     hist.day(DAY)
     assert hist.mark([{"event_id": "e2", "state": "capped"}, {"event_id": "e3", "state": "COLLAPSED"}]) == 2
@@ -61,13 +57,11 @@ def test_display_marks_and_acks_are_reported(hist, repo):
     rows = {r["event_id"]: r for r in hist.day(DAY)["items"]}
     assert rows["e1"]["acked"] and rows["e2"]["capped"] and rows["e3"]["collapsed"] and not rows["e2"]["acked"]
 
-
 def test_csv_export_has_every_alert(hist):
     text = hist.csv(DAY)
     lines = text.strip().splitlines()
     assert lines[0].startswith("event_id,session,event_at,tier") and len(lines) == 4
     assert lines[1].startswith("e1,") and ",critical," in lines[1]
-
 
 def test_cap_is_server_side_and_validated(hist, tmp_path):
     assert hist.cap()["value"] is None and hist.cap()["choices"]
@@ -78,7 +72,6 @@ def test_cap_is_server_side_and_validated(hist, tmp_path):
     with pytest.raises(HistoryError):
         hist.set_cap(100000)
     assert "never capped" in hist.cap()["rule"]
-
 
 def test_router(hist):
     app = FastAPI(); app.include_router(build_router(hist))
@@ -92,19 +85,3 @@ def test_router(hist):
     assert client.post("/api/orchestrator/ui-prefs/alert-cap", json={"value": 0}).json()["value"] is None
     assert client.post("/api/orchestrator/ui-prefs/alert-cap", json={"value": 999}).status_code == 400
 
-
-def test_dashboard_wiring():
-    html = (DASH / "index.html").read_text(encoding="utf-8")
-    assert 'class="topbar-row topbar-row1"' in html and 'class="topbar-row topbar-row2"' in html
-    assert "<h2>Markets" not in html and "<h2>NIFTY day replay" not in html          # no page titles under the header
-    # served through the :3000 proxy's existing file list (alert-acks.js), so no new root file is needed
-    js = (DASH / "alert-acks.js").read_text(encoding="utf-8")
-    hist = js[js.index("R-101 alert history"):]
-    assert "const BASE = '/api/orchestrator'" in hist and "'/alerts/history?date='" in hist and "'/alerts/history.csv?date='" in hist
-    assert "'/ui-prefs/alert-cap'" in hist and "'/alerts/history/marks'" in hist
-    assert "localStorage" not in hist
-    assert "Snooze ' + m + 'm'" not in js and "aria-haspopup" in js
-    api = (ROOT / "mia" / "orchestrator" / "api.py").read_text(encoding="utf-8")
-    assert "build_alert_history_router" in api
-    for bad in ("place_order", "modify_order", "cancel_order"):
-        assert bad not in js and bad not in (Path(__file__).resolve().parents[1] / "alert_history.py").read_text(encoding="utf-8")

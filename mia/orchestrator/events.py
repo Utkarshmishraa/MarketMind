@@ -2,7 +2,7 @@
 
 One stream, ``GET /api/orchestrator/events`` (SSE), carries three event names:
 
-* ``decision``: the full decision payload after it is persisted (unchanged; trade-alarm.js reads it).
+* ``decision``: the full decision payload after it is persisted (unchanged).
 * ``change``: a small invalidation hint ``{type, ids, seq, epoch, at, schema}`` published AFTER the write commits
   (new_idea, idea_state_changed, inbox_changed, alert_raised, alert_acked, position_changed, decision_recorded).
   It carries no data a page renders: the page re-reads its normal endpoint, so there is no second source of truth.

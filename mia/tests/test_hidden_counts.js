@@ -21,12 +21,6 @@ test('Ended today (T-612.4, was Done today) flags the 200-row history limit', ()
   assert.equal(M.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'done').historyCapped, false);
 });
 
-test('desk-v2.js shows the history note in the section head count (T-1348: no segment or tab chips hide rows)', () => {
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(v2, /segHidden|segOther/);
-  assert.match(v2, /lane\.historyCapped \? ' · newest 200 shown'/);
-});
-
 test('sound note explains runtime reasons a new-idea chime was suppressed', () => {
   const why = FX.chimeSuppressionReason;
   assert.equal(why({flood: true}), 'no chime: flood mode');

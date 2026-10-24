@@ -1,26 +1,25 @@
 'use client';
 // T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
 //   - reads the Orchestrator's compact view=alerts payload: the monitorAlerts dataset (hooks/query-core: one leader tab of
-//     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). It does NOT
-//     read it while this tab shows the desk frame (the frame polls it and shows its own banner). A hidden tab never polls
+//     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). A hidden tab never polls
 //     while push works: the stream's monitor_changed event wakes the tab that owns sound (review must-fix 3); only while the
 //     stream is down does that hidden owner tab keep polling;
 //   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, the new-idea
 //     chime policy) to decide the banner and the sounds;
-//   - plays the siren / coins / chime ONLY when this tab owns sound and no desk frame plays for it (coordinator.js);
+//   - plays the siren / coins / chime ONLY when this tab owns sound (coordinator.js; T-1645: the Desk is the React Desk in
+//     the page, so the shell plays its sounds too);
 //   - T-909: owns the ONE sound on / off button of the app (shown in the top bar through sound-toggle.js). Its click is the
-//     browser's audio gesture; on / off is saved (mia-fx-prefs) and told to the Desk frame; sounds play at full level.
+//     browser's audio gesture; on / off is saved (mia-fx-prefs); sounds play at full level.
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {setTitleFlash} from './tab-title';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
-import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, getDataHub, PUSH_SAFETY_MS} from '@/lib/data-hub';
 import {datasetUrl, readDataset} from '@/hooks/query-core';
 import fx from './fx';
 import {createShellSound} from './coordinator';
-import {deskAudioRequest} from './desk-audio';
 import {deskInPage, onDeskInPage} from './desk-presence';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, PREFS_KEY, ackBody, bannerItems,
   bannerLine, criticalAlertKeys, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
@@ -41,10 +40,6 @@ export async function readAlerts(last) {
   return {unchanged: data === last, data};
 }
 
-function dashboardOrigin() {
-  try { return new URL(orchestratorDashboardUrl(window.location), window.location.href).origin; } catch { return null; }
-}
-
 /** The first read's delay: FIRST_READ_MS after the shell mounted the rail (`startedAt`, performance.now()), so loading this
  *  code after the first paint (T-1655) never moves the first read later; FIRST_READ_MS from now without it. */
 export const FIRST_READ_MS = 1500;
@@ -53,7 +48,7 @@ export function firstReadDelay(startedAt, at) {
 }
 const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : NaN);
 
-export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessages = null) {
+export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
   const [items, setItems] = useState([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [announce, setAnnounce] = useState('');
@@ -76,15 +71,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
 
   // T-909: what the top-bar button shows (on / off, and whether the browser still blocks audio)
   const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
-  // T-803 / T-909: tell every Desk frame this shell's audio state and the on / off (it plays through this audio)
-  const tellFrames = useCallback(() => {
-    const msg = {mm: 'shell-audio', v: 1, running: soundReady(), muted: readPrefs(storage()).muted};
-    const origins = [window.location.origin, dashboardOrigin()].filter(Boolean);
-    for (let i = 0; i < window.frames.length; i++) {
-      for (const origin of origins) { try { window.frames[i].postMessage(msg, origin); } catch { /* other origin */ } }
-    }
-  }, [s]);
-
   const playEffect = useCallback((e, repeat) => {
     if (readPrefs(storage()).muted || !soundReady()) return false;
     if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
@@ -151,7 +137,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
         const p = await readOrNull(`${base}${DAY_POLICY_PATH}`, POLICY_MS);
         if (p && typeof p === 'object') s.policy = p;
       }
-      if (s.coord?.deskConnected()) return;   // the desk frame took over while this was loading
       ingest(monitor);
     } finally { s.polling = false; }
   }, [s, ingest]);
@@ -163,7 +148,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
     } catch { /* needs a user gesture; retried on the next one */ }
     publish();
     if (!soundReady()) return;
-    tellFrames();   // T-803 RECURRING: tell the Desk frame at once (it plays through this audio; it asked once at its load)
     const now = Date.now(), store = storage();
     const acked = readDaySet(store, ACKED_KEY, today());
     for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
@@ -172,7 +156,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
         && playEffect(p.eff, false) && p.eff.repeat) s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
     }
     setSoundBlocked(false);
-  }, [s, playEffect, publish, tellFrames]);
+  }, [s, playEffect, publish]);
 
   // T-909: the top-bar button. Sound off -> on (this click is also the browser's audio gesture); on but the browser still
   // blocks audio -> only unlock; on -> off. CRITICAL banners never depend on it (only audio is muted).
@@ -180,16 +164,16 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
     const act = fx.soundAction({muted: readPrefs(storage()).muted, ready: soundReady()});
     if (act === 'off') {
       writePrefs(storage(), true);
-      publish(); tellFrames();
+      publish();
       return;
     }
     if (act === 'on') writePrefs(storage(), false);
     await enableSound();
-    publish(); tellFrames();
+    publish();
     // T-1052 (owner 18 Oct: "Sound button does not work"): turning sound on gave no sound at all until the next alert, so it
     // looked broken. One short chime confirms it (only when the browser allows audio and sound is on).
     if (soundReady() && !readPrefs(storage()).muted) fx.synth(s.audio, 'chime', 1);
-  }, [s, enableSound, publish, tellFrames]);
+  }, [s, enableSound, publish]);
 
   const ack = useCallback((item) => {
     const store = storage(), day = today();
@@ -204,34 +188,17 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
 
   // Mount: the coordinator, window listeners, the 1-second tick (heartbeat, polling schedule, repeats, title).
   useEffect(() => {
-    const allowed = new Set([window.location.origin, dashboardOrigin()].filter(Boolean));
     const coord = createShellSound({
       isPhone: () => { try { return window.matchMedia('(pointer: coarse) and (max-width: 779px)').matches; } catch { return false; } },
       storage: storage(),
-      deskInPage,   // T-1601: the React Desk in this page (no frame): the shell plays the Desk's sounds itself
+      deskInPage,   // T-1601: the React Desk in this page: a desk tab in the election; the shell plays the Desk's sounds itself
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
-      post: (target, msg, origin) => target.postMessage(msg, origin),
-      originAllowed: (o) => allowed.has(o),
-      onFired: (ids) => { const store = storage(), day = today(), set = readDaySet(store, FIRED_KEY, day); ids.forEach((id) => set.add(id)); writeDaySet(store, FIRED_KEY, day, set); },
     });
     s.coord = coord;
     coord.start();
     // T-1181: a subscriber's early read (the Dashboard opening with no answer from the last interval); never a second loop
     setMonitorRequester(() => { if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
     if (document.hasFocus && document.hasFocus()) coord.focus();
-    const onMessage = (ev) => {
-      // T-1052: a click inside the framed Desk unlocks this audio too (the browser counts the frame's gesture for the page)
-      if (ev && ev.data && ev.data.mm === 'desk-gesture' && ev.data.v === 1 && allowed.has(ev.origin)) { enableSound(); return; }
-      // T-803 RECURRING: the framed Desk plays through this AudioContext (it lives for the app session; the frame's
-      // own needs a new gesture on every visit). Only from a same-origin / desk-origin frame, only known tones.
-      const ask = deskAudioRequest(ev, window, allowed, fx.TONES);
-      if (ask) {
-        if (ask.kind === 'state') ev.source.postMessage({mm: 'shell-audio', v: 1, running: soundReady(), muted: readPrefs(storage()).muted}, ev.origin);
-        else if (soundReady() && !readPrefs(storage()).muted) fx.synth(s.audio, ask.name, 1, ask.times);   // T-909: the shell's button decides
-        return;
-      }
-      if (coord.handleMessage(ev) && coord.deskConnected() && s.items.length) show([]);
-    };
     const onFocus = () => coord.focus();
     const onVisible = () => {
       if (document.hidden) return;
@@ -242,12 +209,12 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
     const alertsKey = canonicalKey(datasetUrl('monitorAlerts'), window.location.origin);
     const offEvents = getDataHub()?.onEvent((type, ev) => {
       if (type !== 'resync' && !(type === 'change' && (ev?.stale || []).includes(alertsKey))) return;
-      if (coord.shouldPoll(document.hidden) || (coord.deskConnected() && !document.hidden)) poll();
+      if (coord.shouldPoll(document.hidden)) poll();
     });
     const onStorage = (ev) => {
       coord.onStorage(ev);
-      if (ev && ev.key === PREFS_KEY) { publish(); tellFrames(); }   // T-909: the button was pressed in another tab
-      if (ev && ev.key === ACKED_KEY && s.monitor && !coord.deskConnected()) ingest(s.monitor);   // acknowledged in another tab
+      if (ev && ev.key === PREFS_KEY) publish();   // T-909: the button was pressed in another tab
+      if (ev && ev.key === ACKED_KEY && s.monitor) ingest(s.monitor);   // acknowledged in another tab
     };
     // the first gesture anywhere unlocks audio; the sound button's own click is left to the button (it acts on what it showed)
     const unlock = (ev) => { if (!isSoundToggleEvent(ev)) enableSound(); };
@@ -256,9 +223,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
     const offDesk = onDeskInPage(() => { coord.tick(); if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
     publish();
     const onHide = () => coord.leave();
-    window.addEventListener('message', onMessage);
-    // T-1655 follow-up: the Desk frame's hello (and any other message) that came before this code arrived is not lost
-    for (const ev of earlyMessages?.take() || []) onMessage(ev);
     window.addEventListener('focus', onFocus);
     window.addEventListener('storage', onStorage);
     window.addEventListener('pagehide', onHide);
@@ -267,18 +231,16 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
     document.addEventListener('keydown', unlock, true);
     // T-803 RECURRING: a gesture made before hydration reached no listener; the root layout's head script kept it.
     if (window.__mmGesture) unlock(window.__mmGesture);
-    // the desk frame says hello first; T-1181: skipped when a page's early request already read it
+    // T-1181: skipped when a page's early request already read it
     const first = setTimeout(() => { if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll(); }, firstReadDelay(startedAt, perfNow()));
     const tick = setInterval(() => {
       coord.tick();
       publish();   // T-909: the button follows the browser suspending or resuming audio
       const now = Date.now();
-      if (coord.deskConnected() && s.items.length) show([]);
-      // T-1399: the shell's Alert box is the one alert list on every page, the Desk too: while the Desk frame is connected
-      // (it plays the sounds) the compact alerts view is still read for the box while this tab is visible (ETag, cheap)
-      // the timer poll; a hidden tab polls only while the event stream is down (with push, the event above wakes it)
+      // T-1399: the shell's Alert box is the one alert list on every page, the Desk too. The timer poll; a hidden tab
+      // polls only while the event stream is down (with push, the event above wakes it)
       const hidden = document.hidden;
-      const due = (coord.shouldPoll(hidden) && (!hidden || !pushWorks())) || (coord.deskConnected() && !hidden);
+      const due = coord.shouldPoll(hidden) && (!hidden || !pushWorks());
       if (due && now - s.lastPoll >= (pushWorks() ? PUSH_SAFETY_MS : ALERTS_POLL_MS)) poll();
       for (const [id, rep] of s.repeats) {   // the bounded repeats of a CRITICAL event (alerts-fx repeat rule)
         if (!coord.shellPlays() || readDaySet(storage(), ACKED_KEY, today()).has(id) || s.serverAcked.has(id)) { s.repeats.delete(id); continue; }
@@ -293,7 +255,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
     }, 1000);
     return () => {
       clearTimeout(first); clearInterval(tick); offEvents?.();
-      window.removeEventListener('message', onMessage);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pagehide', onHide);
@@ -305,10 +266,9 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null, earlyMessa
       setMonitorRequester(null);
       setTitleFlash(null);
     };
-  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound, startedAt, earlyMessages]);
+  }, [s, poll, ingest, show, enableSound, playEffect, publish, toggleSound, startedAt]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 
-  const deskHere = Boolean(s.coord?.deskConnected());
-  return {items: deskHere ? [] : items, readOnly, soundBlocked, announce, ack};
+  return {items, readOnly, soundBlocked, announce, ack};
 }

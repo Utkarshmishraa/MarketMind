@@ -86,30 +86,22 @@ describe('desk-view.js: TEST data, the daily cap and the flood line', () => {
 describe('the React Desk in the page: the shell plays the Desk\'s sounds at once (no frame to wait for)', () => {
   const make = (inPage, storage = memStore()) => {
     let t = 1000;
-    const s = createShellSound({storage, id: 'S0', now: () => t, deskInPage: () => inPage.on, originAllowed: () => true});
+    const s = createShellSound({storage, id: 'S0', now: () => t, deskInPage: () => inPage.on});
     s.start();
     return {s, step: ms => { t += ms; }};
   };
-  it('on /orchestrator without a frame hello: plays and reads alerts immediately while the React Desk is drawn', () => {
+  it('on /orchestrator: plays and reads alerts immediately while the React Desk is drawn', () => {
     const inPage = {on: true};
     const {s} = make(inPage);
     s.focus(); s.setPath('/orchestrator');
-    expect(s.deskPending()).toBe(false);
     expect(s.shouldPoll(false)).toBe(true);
     expect(s.shellPlays()).toBe(true);
-  });
-  it('the framed Desk is unchanged: the shell waits for the frame and stays quiet meanwhile', () => {
-    const {s} = make({on: false});
-    s.focus(); s.setPath('/orchestrator');
-    expect(s.deskPending()).toBe(true);
-    expect(s.shellPlays()).toBe(false);
-    expect(s.shouldPoll(false)).toBe(false);
   });
   it('the React Desk tab is a desk tab in the election: it owns sound before a more recently focused tab', () => {
     const storage = memStore();
     let t = 1000;
-    const a = createShellSound({storage, id: 'A', now: () => t, deskInPage: () => true, originAllowed: () => true});
-    const b = createShellSound({storage, id: 'B', now: () => t, originAllowed: () => true});
+    const a = createShellSound({storage, id: 'A', now: () => t, deskInPage: () => true});
+    const b = createShellSound({storage, id: 'B', now: () => t});
     a.start(); b.start(); a.setPath('/orchestrator'); b.setPath('/dashboard');
     t += 1000; a.focus(); t += 1000; b.focus();
     [a, b].forEach(x => x.onStorage({key: fx.OWNER_PREFIX}));

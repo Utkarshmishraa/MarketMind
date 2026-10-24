@@ -3,7 +3,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
 const CLIENT = path.join(ROOT, 'mia/web');
-const DESK = path.join(ROOT, 'mia/orchestrator/dashboard');
 const NOW = '2026-10-08T11:41:58+05:30';
 const VIEWPORTS = [{width: 1366, height: 768}, {width: 1673, height: 908}, {width: 390, height: 844}];
 function routes(dir = path.join(CLIENT, 'app'), prefix = '') {
@@ -38,11 +37,6 @@ async function mock(page, base) {
       const response = await route.fetch({maxRedirects: 0});
       if (response.status() !== 307) throw new Error('Chat redirect no longer returns 307');
       return route.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><title>SIMULATED redirect target</title><main><h1>Knowledge</h1><p>SIMULATED redirect target; AIAD layout is audited separately.</p></main>'});
-    }
-    const asset = path.resolve(DESK, pathname.replace(/^\/orchestrator-ui\/?/, '').replace(/^\//, '') || 'index.html');
-    if ((pathname.startsWith('/orchestrator-ui') || /\.(js|css|svg|woff2?)$/.test(pathname)) && asset.startsWith(DESK + path.sep) && fs.existsSync(asset) && fs.statSync(asset).isFile()) {
-      const ext = path.extname(asset);
-      return route.fulfill({path: asset, contentType: ext === '.js' ? 'application/javascript' : ext === '.css' ? 'text/css' : ext === '.html' ? 'text/html' : undefined});
     }
     // T-1208: MIA's config is the Orchestrator's config/context read (the generated fixture); the machine role is this server's route
     if (url.origin === origin && pathname === '/api/shell/machine') return route.continue();
@@ -98,10 +92,9 @@ async function audit(page, base, route, viewport) {
   const metrics = await measure(page);
   let desk = null;
   if (route === '/orchestrator') {
-    const handle = await page.waitForSelector('iframe[title="Market Orchestrator dashboard"]');
-    const frame = await handle.contentFrame();
-    await frame.waitForSelector('#desk-v2');
-    desk = await measure(frame);
+    // T-1645: the Desk is the React Desk drawn in the page (no frame); measured again once it is there
+    await page.waitForSelector('[data-testid="react-desk"]', {state: 'attached'});
+    desk = await measure(page);
   }
   return {route, ...viewport, metrics, desk, browserErrors, writes};
 }

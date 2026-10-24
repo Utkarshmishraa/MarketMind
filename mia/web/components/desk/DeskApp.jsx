@@ -2,8 +2,8 @@
 // T-1574 (owner 24 Oct 2026: merge the Desk into the web app, staged): the Desk as a React page on the one page template
 // (components/ui/PageLayout: KPI strip, list column, the case header over the card grid, the one drawer). Every row,
 // lane, step, fact, word and number comes from the Desk's own pure logic (desk-core.js imports desk-model.js,
-// desk-view.js, desk-format.js, desk-ai.js, desk-review.js); the reads and writes are the old Desk's endpoints. Shown at
-// /orchestrator?desk=new (or the saved choice) while the framed Desk stays the default. Decision support only:
+// desk-view.js, desk-format.js, desk-ai.js, desk-review.js); the reads and writes are the old Desk's endpoints. T-1645:
+// the Desk at /orchestrator (the old framed Desk is deleted). Decision support only:
 // nothing is ordered; Track / Reject record a decision.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
@@ -33,6 +33,7 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 // T-1607 (part C): keys, the help sheet, the first-run tour and the tab title's CRITICAL count
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
+import {readLearn, writeLearn} from '@/components/shell/teaching';
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -95,7 +96,7 @@ function DeskKeys({ctx, tour, src, now}) {
 function useHelp(tour, src, now) {
   const drawer = useDrawer();
   return () => (drawer.openId === 'desk-help' ? drawer.close()
-    : drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} onReview={() => openReview(drawer, src, now)} />}));
+    : drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} onReview={() => openReview(drawer, src, now)} learn={tour.learn} onLearn={tour.toggleLearn} />}));
 }
 function HelpButton({tour, src, now}) {
   const onHelp = useHelp(tour, src, now);
@@ -103,8 +104,7 @@ function HelpButton({tour, src, now}) {
     title="Desk keys, the glossary, the tour, Learn mode and the alert settings" onClick={onHelp}>?</button>;
 }
 
-export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
-  const [byDefault, setByDefault] = useState(Boolean(savedNew));
+export default function DeskApp() {
   const now = useDeskNow();
   const [phase, setPhase] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -127,6 +127,10 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const actions = useDeskActions(env.readOnly);
   const refresh = useDeskRefresh();
   const aiCore = useAiCore();
+  // T-1645: the old Desk's Learn mode (one Learn line per case step), on the app's ONE Learn preference (the header's
+  // Learn mode, components/shell/teaching.js); the Desk's help sheet switches it too
+  const [learn, setLearnOn] = useState(() => readLearn());
+  const toggleLearn = useCallback(() => setLearnOn(on => { writeLearn(!on); return !on; }), []);
   useMiaRefresh(() => refresh());
   useEffect(() => { if (reads.at.monitor) markRefreshed(reads.at.monitor); }, [reads.at.monitor]);
 
@@ -175,13 +179,17 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
   const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
-  const lines = V.stateLines({desk, monitor: reads.monitor, monitorError: reads.monitorError, src, now});   // T-1607: the old Desk's state lines
+  // T-1607: the old Desk's state lines; T-1645: + its tools-line pills as lines: the alert load (amber / red), the advisory
+  // entry count once reached, "backtest results not current" (T-978)
+  const lines = [...V.stateLines({desk, monitor: reads.monitor, monitorError: reads.monitorError, src, now}), V.alertLoadLine(reads.monitor),
+    V.entriesLine(M.stripFacts(src, now, desk.phase)), V.backtestLine(reads.dayPolicy)].filter(Boolean);
   const back = useCallback(() => setSelected(null), []);
   usePhoneBack(env.phone && Boolean(row), back);
   useAlertMarks(desk, {test: test.on, readOnly: env.readOnly});
   const offQueueRow = () => setSelected(s => (s && /^q:/.test(s) ? null : s));   // a live / TEST idea row leaves with its data
   // T-1601: on a phone the tabs and the list sit under the Desk's tools; a tapped row's case replaces them (‹ Back)
-  const tour = useDeskTour(desk.phase?.id || null);
+  const tourState = useDeskTour(desk.phase?.id || null);
+  const tour = useMemo(() => ({...tourState, learn, toggleLearn}), [tourState, learn, toggleLearn]);   // the help sheet's Learn switch rides along
   const cardIds = row && T ? V.factCards(steps, T).map(c => c.id) : [];
   const keyCtx = {desk, row, selected, cardIds, isAcked, actions, readOnly: env.readOnly, select: setSelected, folds,
     unfold: id => setFolds(f => ({...f, [id]: false}))};
@@ -194,10 +202,6 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const top = (
     <>
       <div className={styles.switchbar} data-testid="desk-switch">
-        <span>New Desk (trial)</span>
-        <label><input type="checkbox" checked={byDefault} data-testid="desk-new-default"
-          onChange={e => { setByDefault(e.target.checked); onSaveNew?.(e.target.checked); }} /> Open the new Desk by default</label>
-        <button type="button" className="ui-btn" onClick={onUseOld}>Back to the current Desk</button>
         <ReviewButton src={src} now={now} />
         <TestSwitch test={test} onChange={offQueueRow} />
         <TourChip tour={tour} />
@@ -220,7 +224,7 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set}), [desk, reads, src, now, env.readOnly, test.set]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
-  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly}) : undefined;
+  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn}) : undefined;
   return (
     <div ref={rootRef} className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
       <BootMask state={boot} />

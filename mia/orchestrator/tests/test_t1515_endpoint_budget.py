@@ -23,7 +23,7 @@ BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "pe
 API_P95_MS = BUDGET["apiP95Ms"]["decisions"]
 DESK_REFRESH_MS = BUDGET["pages"]["desk"]["refreshP95Ms"]
 API = "/api/orchestrator"
-# The Desk's load reads (mia/orchestrator/dashboard/desk-v2.js URLS), each read once per poll.
+# The Desk's load reads (desk-model.js SOURCES + the shell's alerts view; T-1645: the React Desk), each read once per poll.
 DESK_READS = [
     f"{API}/monitor?mode=live&view=desk", f"{API}/monitor?mode=live&view=alerts", f"{API}/picks",
     f"{API}/observed-signals", f"{API}/premarket-plan", f"{API}/session/mode", f"{API}/risk-budget",

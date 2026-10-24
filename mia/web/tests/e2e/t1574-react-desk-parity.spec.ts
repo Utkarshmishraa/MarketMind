@@ -1,14 +1,18 @@
 import {test, expect, type Page} from './support/test';
-import {BASE_URL} from './support/env';
-import {type DeskFixture, openNew as openNewWith, openOld as openOldWith, readyNew, selectNew, selectOld, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
+import {type DeskFixture, openNew as openNewWith, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
+// T-1645: the old Desk's facts for this fixture and clock, captured from the old Desk page (mia/orchestrator/dashboard, desk-v2.js)
+// on 24 Oct 2026 just before it was deleted: the KPI strip, the list lines and every card of KEYS. Never regenerated from the
+// React Desk; a deliberate change of a fact updates this file with its reason in the commit.
+import OLD from '../fixtures/t1645-old-desk-facts.json';
 
-// T-1574 (owner 24 Oct 2026: merge the Desk into the web app, staged): the React Desk (/orchestrator?desk=new) shows the
+// T-1574 (owner 24 Oct 2026: merge the Desk into the web app, staged): the React Desk (/orchestrator, T-1645) shows the
 // SAME facts as the old Desk (mia/orchestrator/dashboard, the framed /orchestrator-ui) on the SAME SIMULATED fixture
 // (tests/e2e/desk-fixture.cjs, the old Desk's 21 browser suites' backend), with the same fixed clock (11:30 IST). For each
 // card of a selected row (case header, Levels, Four questions, Money, Alert, Idea, Evidence, Risk and size, Decision,
-// My trade, Outcome, this row's events), the KPI strip and the list, the words and figures are read from both pages and
-// compared. Then the React Desk's own behaviour: Track / Reject / Acknowledge post to the old Desk's endpoints (recorded
-// only), the quick view opens the shell's one drawer, the switch keeps the framed Desk the default.
+// My trade, Outcome, this row's events), the KPI strip and the list, the words and figures are compared with the old Desk's
+// (T-1645: captured from it before it was deleted, tests/fixtures/t1645-old-desk-facts.json). Then the React Desk's own
+// behaviour: Track / Reject / Acknowledge post to the old Desk's endpoints (recorded only), the quick view opens the shell's
+// one drawer; T-1645: /orchestrator is the React Desk, no frame.
 // Fails on the old app: /orchestrator?desk=new showed the framed Desk only (no [data-testid="react-desk"]).
 
 let fx: DeskFixture;
@@ -25,32 +29,9 @@ test.afterAll(async () => { await fx.close(); });
 test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
 
-const norm = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, ' ').trim();
-const openOld = (page: Page) => openOldWith(page, fx);
-const openNew = (page: Page, query = '?desk=new') => openNewWith(page, fx, {query});
+const openNew = (page: Page, query = '') => openNewWith(page, fx, {query});
 
 type Facts = Record<string, string[]>;
-/** Every card's facts of the old Desk's open case. */
-async function oldCase(page: Page): Promise<Facts> {
-  return page.evaluate(() => {
-    const t = (n: Element | null) => (n?.textContent || '').replace(/\s+/g, ' ').trim();
-    const all = (sel: string, f: (n: Element) => string) => Array.from(document.querySelectorAll(sel)).map(f);
-    const out: Record<string, string[]> = {
-      head: [t(document.querySelector('.dv-ticket h2[data-field="instrument"]')), t(document.querySelector('.dv-ticket [data-field="status"]'))],
-      ticketLevels: all('.dv-ticket .dv-levels .dv-lvl', n => n.getAttribute('aria-label') || ''),
-      levels: all('[data-testid="levels-card"] li', n => `${t(n.querySelector('.dv-moneyk'))} | ${t(n.querySelector('.dv-moneyv'))}`),
-      plain: all('[data-testid="plain-card"] li', n => `${t(n.querySelector('.dv-plainqq'))} | ${t(n.querySelector('.dv-plaina'))}`),
-      money: all('[data-testid="money-card"] li', n => t(n)),
-      events: all('.dv-eventscard li', n => Array.from(n.children).map(t).filter(Boolean).join(' ')),
-    };
-    for (const card of Array.from(document.querySelectorAll('.dv-flow .dv-factcard[data-step]'))) {
-      const id = (card as HTMLElement).dataset.step as string;
-      if (['levels', 'plain', 'money'].includes(id)) continue;
-      out[`step:${id}`] = [t(card.querySelector('.dv-fchead h3')), ...Array.from(card.querySelectorAll(':scope > dl.dv-frows > .dv-frow')).map(r => `${t(r.querySelector('dt'))} | ${t(r.querySelector('dd'))}`)];
-    }
-    return out;
-  });
-}
 /** The same facts of the React Desk's open case (a card behind "More (n)" is read from the More drawer). */
 async function newCase(page: Page): Promise<Facts> {
   const more = page.locator('[data-testid="react-desk"] .ui-card-more');
@@ -86,10 +67,6 @@ async function kpis(page: Page, scope: string) {
     return `${(n as HTMLElement).dataset.kpi} | ${t(n.querySelector('.ui-kpi-label'))} | ${t(n.querySelector('.ui-kpi-value'))} | ${t(n.querySelector('.ui-kpi-change'))}`;
   }), scope);
 }
-async function listOld(page: Page) {
-  return page.evaluate(() => Array.from(document.querySelectorAll('.dv-lane')).filter(l => !(l as HTMLElement).hidden && (l as HTMLElement).dataset.lane && ['active', 'decide', 'care', 'entry', 'watch'].includes((l as HTMLElement).dataset.lane as string))
-    .map(l => `${(l as HTMLElement).dataset.lane}: ${Array.from(l.querySelectorAll('.dv-row')).map(r => [r.querySelector('.dv-rname'), r.querySelector('.dv-rsub'), r.querySelector('.dv-rlvl')].map(x => (x?.textContent || '').replace(/\s+/g, ' ').trim()).join(' / ')).join(' ; ')}`));
-}
 async function listNew(page: Page) {
   return page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="desk-list"] section[data-lane]')).filter(l => ['active', 'decide', 'care', 'entry', 'watch'].includes((l as HTMLElement).dataset.lane as string))
     .map(l => `${(l as HTMLElement).dataset.lane}: ${Array.from(l.querySelectorAll('[data-testid="desk-row"]')).map(r => [r.querySelector('[data-field="name"]'), r.querySelector('[data-field="line2"]'), r.querySelector('[data-field="line3"]')].map(x => (x?.textContent || '').replace(/\s+/g, ' ').trim()).join(' / ')).join(' ; ')}`));
@@ -101,26 +78,23 @@ const KEYS = ['pos:p3', 'q:25100', 'q:25200', 'wait:w1', 'watch:W1'];
 
 test('T-1574 parity: the React Desk shows the old Desk\'s facts on every card, the KPI strip and the list (same fixture, same clock)', async ({browser}) => {
   test.setTimeout(240_000);
-  const oldCtx = await browser.newContext({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
-  const oldPage = await oldCtx.newPage();
-  await openOld(oldPage);
   // a second context (not the `page` fixture): mockShell answers every backend read the app makes (503 when not mocked)
-  const newCtx = await browser.newContext({baseURL: BASE_URL, viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
+  const newCtx = await browser.newContext({baseURL: process.env.PLAYWRIGHT_BASE_URL, viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
   const newPage = await newCtx.newPage();
   await openNew(newPage);
   await readyNew(newPage);
+  const old = OLD as {kpis: string[]; list: string[]; cases: Record<string, Facts>};
   try {
-    expect(await kpis(newPage, '[data-testid="react-desk"]'), 'KPI strip: same six facts').toEqual(await kpis(oldPage, 'body'));
-    expect(await listNew(newPage), 'list: same lanes, rows and row lines').toEqual(await listOld(oldPage));
+    expect(await kpis(newPage, '[data-testid="react-desk"]'), 'KPI strip: same six facts').toEqual(old.kpis);
+    expect(await listNew(newPage), 'list: same lanes, rows and row lines').toEqual(old.list);
     for (const key of KEYS) {
-      await selectOld(oldPage, key);
       await selectNew(newPage, key);
-      const [o, n] = [await oldCase(oldPage), await newCase(newPage)];
+      const [o, n] = [old.cases[key], await newCase(newPage)];
       expect(Object.keys(o).length, `${key}: the old Desk drew its cards`).toBeGreaterThan(4);
       for (const card of Object.keys(o)) expect(n[card], `${key} › ${card}`).toEqual(o[card]);
       expect(Object.keys(n).sort(), `${key}: no card the old Desk lacks`).toEqual(Object.keys(o).sort());
     }
-  } finally { await oldCtx.close(); await newCtx.close(); }
+  } finally { await newCtx.close(); }
 });
 
 test('T-1574 the React Desk records decisions through the old Desk\'s endpoints: Track this trade, Reject, Acknowledge (nothing ordered)', async ({page}) => {
@@ -169,18 +143,16 @@ test('T-1574 the React Desk: the act-now facts sit in the case header, Quick vie
   await expect(page.getByTestId('ai-note').first()).toContainText('SIMULATED', {timeout: 15_000});
 });
 
-test('T-1574 switch: /orchestrator keeps the framed Desk by default; ?desk=new shows the React Desk; the saved choice and "Back" switch it', async ({page}) => {
-  await openNew(page, '');
-  await expect(page.getByTestId('orchestrator-frame-page')).toBeVisible();
-  await expect(page.getByTestId('react-desk')).toHaveCount(0);
-  await page.goto('/orchestrator?desk=new');
+// T-1645 switch-over. Fails on the old app: /orchestrator showed the framed Desk (an iframe, no [data-testid="react-desk"]),
+// and a browser that had pressed "Back to the current Desk" in the trial kept the framed Desk.
+test('T-1645 /orchestrator is the React Desk with no frame, also for a browser that chose the old Desk in the trial; ?desk=old too', async ({page}) => {
+  await page.addInitScript(() => { try { localStorage.setItem('mm.desk.layout', 'old'); } catch { /* storage blocked */ } });   // the trial's saved "old"
+  await openNew(page);
   await readyNew(page);
-  await page.getByTestId('desk-new-default').check();
-  await page.goto('/orchestrator');
-  await readyNew(page);   // saved: the React Desk without ?desk=new
-  await page.getByRole('button', {name: 'Back to the current Desk'}).click();
-  await expect(page.locator('iframe[title="Market Orchestrator dashboard"]')).toBeAttached();
-  await page.goto('/orchestrator');
-  await expect(page.getByTestId('react-desk')).toHaveCount(0);
-  expect(norm(await page.evaluate(() => localStorage.getItem('mm.desk.layout')))).toBe('old');
+  await expect(page.getByTestId('orchestrator-desk-page')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.getByTestId('desk-new-default')).toHaveCount(0);   // the trial's "Open the new Desk by default" is gone
+  await page.goto('/orchestrator?desk=old');   // an old bookmark of the deleted framed Desk
+  await readyNew(page);
+  await expect(page.locator('iframe')).toHaveCount(0);
 });

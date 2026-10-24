@@ -91,19 +91,6 @@ test('a full row (no view=desk, e.g. replay) is unchanged: no loading state with
   assert.match(text(step(all, 'risk')), /Lots that fit: 1/);
 });
 
-test('desk-v2, alerts-fx and desk-live-prices poll ONE /monitor url with view=desk', () => {
-  const read = f => fs.readFileSync(path.join(DASH, f), 'utf8');
-  // T-1574: desk-v2.js reads the Desk's sources from desk-model.js SOURCES (shared with the React Desk)
-  assert.match(read('desk-v2.js'), /Object\.entries\(M\.SOURCES\)/);
-  assert.equal(M.SOURCES.monitor.url, '/api/orchestrator/monitor?mode=live&view=desk');
-  const urls = ['desk-model.js', 'alerts-fx.js', 'desk-live-prices.js'].map(f => {
-    const found = [...read(f).matchAll(/\/monitor\?mode=live[^'`"\s)]*/g)].map(m => m[0]);
-    assert.ok(found.length, `${f} reads /monitor`);
-    return [f, [...new Set(found)]];
-  });
-  for (const [f, list] of urls) assert.deepEqual(list, ['/monitor?mode=live&view=desk'], `${f}: ${JSON.stringify(list)}`);
-});
-
 test('T-501: an unlinked fill with no stop names the approved idea stop, labelled not yours', () => {
   assert.equal(M.ideaStopText({idea_stop: {stop: 84.5}}), 'NO STOP · idea stop 84.50 (not yours)');
   assert.equal(M.ideaStopText({}), 'NO STOP');

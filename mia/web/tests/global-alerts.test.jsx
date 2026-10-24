@@ -15,8 +15,7 @@ vi.mock('../components/alerts-global/GlobalAlerts', async () => ({ default: (awa
 import Shell from '../components/shell/Shell.jsx';
 import { alertBox, checkedView } from '../components/alerts-global/alert-box.js';
 import fx from '../components/alerts-global/fx.js';
-import { deskAudioRequest } from '../components/alerts-global/desk-audio.js';
-import { createShellSound, DESK_WAIT_MS } from '../components/alerts-global/coordinator.js';
+import { createShellSound } from '../components/alerts-global/coordinator.js';
 import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, soundsToPlay,
   unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
@@ -152,23 +151,22 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
   });
 });
 
-describe('sound ownership: exactly one tab or frame plays', () => {
+// T-1645: the Desk is the React Desk in the page (desk-presence.js); the framed Desk's hello / verdict protocol is deleted
+describe('sound ownership: exactly one tab plays', () => {
   const origin = () => {
     const m = new Map();
     return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(k) ? m.get(k) : null),
       setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
   };
-  const WEB = 'http://127.0.0.1:3000', DESK = 'http://127.0.0.1:8001';
-  function shells(n) {
+  function shells(n, deskTabs = []) {
     let t = 1000;
-    const storage = origin(), posts = [];
+    const storage = origin();
     const now = () => t;
-    const list = Array.from({ length: n }, (_, i) => createShellSound({ storage, id: `S${i}`, now,
-      post: (target, msg, o) => posts.push({ target, msg, o }), originAllowed: (o) => o === WEB || o === DESK }));
+    const list = Array.from({ length: n }, (_, i) => createShellSound({ storage, id: `S${i}`, now, deskInPage: () => deskTabs.includes(i) }));
     list.forEach((s) => { s.start(); s.setPath('/dashboard'); });
-    return { list, posts, step: (ms = 1000) => { t += ms; return t; }, elect: () => list.forEach((s) => s.onStorage({ key: fx.OWNER_PREFIX })) };
+    return { list, step: (ms = 1000) => { t += ms; return t; }, elect: () => list.forEach((s) => s.onStorage({ key: fx.OWNER_PREFIX })) };
   }
-  const playing = (list) => list.filter((s) => s.shellPlays()).length + list.filter((s) => s.deskConnected() && s.isOwner()).length;
+  const playing = (list) => list.filter((s) => s.shellPlays()).length;
 
   it('the most recently focused tab owns sound; exactly one plays', () => {
     const { list, step, elect } = shells(3);
@@ -179,62 +177,27 @@ describe('sound ownership: exactly one tab or frame plays', () => {
     expect(playing(list)).toBe(1);
   });
 
-  it('a desk tab wins and hands sound to its frame (the shell itself is silent); the verdict is posted to the frame', () => {
-    const { list, posts, step, elect } = shells(3);
-    step(); list[2].focus(); elect();
-    const frame = { name: 'desk frame' };
-    list[0].setPath('/orchestrator');
-    expect(list[0].handleMessage({ data: { mm: 'desk-hello', v: 1 }, source: frame, origin: DESK })).toBe(true);
-    elect();
-    expect(list[0].isOwner()).toBe(true);
-    expect(list[0].shellPlays()).toBe(false);          // the frame plays for this tab
-    expect(list[2].shellPlays()).toBe(false);
+  it('the Desk tab wins over a more recently focused tab and plays itself; exactly one plays', () => {
+    const { list, step, elect } = shells(3, [0]);
+    step(); list[0].focus(); step(); list[2].focus(); elect();
+    expect(list.map((s) => s.shellPlays())).toEqual([true, false, false]);
     expect(playing(list)).toBe(1);
-    const last = posts.filter((p) => p.target === frame).at(-1);
-    expect(last.msg).toMatchObject({ mm: 'sound-owner', owner: true, tabId: 'S0' });
-    expect(last.o).toBe(DESK);
-    // leaving the desk page: the frame is gone, the most recently focused tab owns sound again
-    list[0].setPath('/news'); elect();
-    expect(list.map((s) => s.shellPlays())).toEqual([false, false, true]);
   });
 
-  it('only the owner keeps reading /monitor while hidden; the desk tab never reads it (its frame does)', () => {
+  it('only the owner keeps reading /monitor while hidden; every visible tab reads it', () => {
     const { list, step, elect } = shells(2);
     step(); list[1].focus(); elect();
     expect(list[0].shouldPoll(true)).toBe(false);
     expect(list[0].shouldPoll(false)).toBe(true);
     expect(list[1].shouldPoll(true)).toBe(true);
-    list[1].setPath('/orchestrator');
-    list[1].handleMessage({ data: { mm: 'desk-hello' }, source: {}, origin: WEB });
-    expect(list[1].shouldPoll(false)).toBe(false);
   });
 
-  it('a hello from another origin or without the protocol marker is ignored', () => {
+  it('no frame protocol is left: no hello handling, no waiting for a frame', () => {
     const { list } = shells(1);
+    expect(list[0].handleMessage).toBeUndefined();
+    expect(list[0].deskConnected).toBeUndefined();
     list[0].setPath('/orchestrator');
-    expect(list[0].handleMessage({ data: { mm: 'desk-hello' }, source: {}, origin: 'http://evil.example' })).toBe(false);
-    expect(list[0].handleMessage({ data: { hello: true }, source: {}, origin: DESK })).toBe(false);
-    expect(list[0].deskConnected()).toBe(false);
-  });
-
-  it('on the desk page the shell waits for the frame (no beep while it loads); a frame that never says hello leaves the shell in charge', () => {
-    const { list, step } = shells(1);
-    list[0].setPath('/orchestrator');
-    expect(list[0].shellPlays()).toBe(false);
-    expect(list[0].shouldPoll(false)).toBe(false);
-    step(DESK_WAIT_MS); list[0].tick();
-    expect(list[0].shellPlays()).toBe(true);
-    expect(list[0].shouldPoll(false)).toBe(true);
-  });
-
-  it('a silent desk frame expires: the shell plays again', () => {
-    const { list, step } = shells(1);
-    list[0].setPath('/orchestrator');
-    list[0].handleMessage({ data: { mm: 'desk-hello' }, source: {}, origin: DESK });
-    expect(list[0].shellPlays()).toBe(false);
-    step(fx.DESK_STALE_MS + 1); list[0].tick();
-    expect(list[0].deskConnected()).toBe(false);
-    expect(list[0].shellPlays()).toBe(true);
+    expect(list[0].shouldPoll(false)).toBe(true);   // the old shell waited up to 10 s for a frame hello here
   });
 });
 
@@ -250,27 +213,6 @@ describe('T-394 §7: the phone never sounds', () => {
   });
 });
 
-// T-803 RECURRING (16 Oct): the framed Desk plays through the shell's audio; only a child frame of an allowed origin,
-// only known tones, plays bounded (T-909: no volume; the shell plays at full level while its sound button is on).
-describe('T-803 desk audio requests to the shell', () => {
-  const win = {}, frame = {}, allowed = new Set(['http://127.0.0.1:3300']);
-  const ev = (data, over = {}) => ({ source: frame, origin: 'http://127.0.0.1:3300', data, ...over });
-  it('answers a state question and a bounded play of a known tone', () => {
-    expect(deskAudioRequest(ev({ mm: 'shell-audio?', v: 1 }), win, allowed, fx.TONES)).toEqual({ kind: 'state' });
-    expect(deskAudioRequest(ev({ mm: 'shell-play', v: 1, name: 'siren', times: 9 }), win, allowed, fx.TONES))
-      .toEqual({ kind: 'play', name: 'siren', times: 3 });
-    // an old desk's volume is ignored: full level
-    expect(deskAudioRequest(ev({ mm: 'shell-play', v: 1, name: 'chime', volume: 0.2 }), win, allowed, fx.TONES))
-      .toEqual({ kind: 'play', name: 'chime', times: 1 });
-  });
-  it('ignores other origins, this window itself and unknown tones', () => {
-    expect(deskAudioRequest(ev({ mm: 'shell-audio?', v: 1 }, { origin: 'http://evil.test' }), win, allowed, fx.TONES)).toBe(null);
-    expect(deskAudioRequest(ev({ mm: 'shell-audio?', v: 1 }, { source: win }), win, allowed, fx.TONES)).toBe(null);
-    expect(deskAudioRequest(ev({ mm: 'shell-play', v: 1, name: 'toString', volume: 1 }), win, allowed, fx.TONES)).toBe(null);
-  });
-});
-
-// T-909 (owner 17 Oct): ONE sound on / off button in the shell's top bar, on every page; no volume.
 describe('T-909 the one sound on / off button', () => {
   const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
   it('saves on / off only; an old saved volume is ignored and an old mute is honoured', () => {

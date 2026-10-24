@@ -16,19 +16,6 @@ const ctx = (over = {}) => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: '2026-10-13T09
   summary: {bias: 'BULLISH', text: 'Trend up'}, integrity: {status: 'PASS', checks: []}, insight: {available: true, as_of: '2026-10-13T09:58:00Z', stale: true}, staged_nifty_ideas: [], notes: [], ...over});
 const pos = over => ({key: 'p1', quote_age_seconds: 2800, quote_stale: true, ...over});
 
-test('the strip phase is short (the full server label is the title), so the strip fits one row in every phase', () => {
-  const last = M.phaseOf({mode: 'LIVE', label: 'In session', closes_in_seconds: 25 * 60, schedule}, null, NOW);
-  assert.equal(last.id, 'last'); assert.equal(last.short, 'LAST 25 MIN'); assert.match(last.label, /In session · 25 min to close/);
-  const auction = M.phaseOf({mode: 'CLOSING', label: 'Closing auction: index frozen, derivatives still trading', closes_in_seconds: 900, schedule}, null, NOW);
-  assert.equal(auction.short, 'LAST 15 MIN'); assert.match(auction.label, /Closing auction: index frozen/);
-  const quiet = M.phaseOf({mode: 'LIVE', closes_in_seconds: 6 * 3600, schedule}, {quiet_from: '2026-10-13T09:15:00+05:30', quiet_until: '2026-10-13T09:30:00+05:30'}, Date.parse('2026-10-13T03:50:00Z'));
-  assert.equal(quiet.id, 'opening'); assert.equal(quiet.short, 'QUIET TO 09:30');
-  assert.equal(live.short, 'IN SESSION'); assert.equal(closed.short, 'CLOSED');
-  // T-1401: the phase is shown by the web shell's Market panel; the Desk has no strip of its own
-  const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(ui, /phaseEl|dv-strip/);
-});
-
 test('after the close the NIFTY context age reads "closed · last HH:MM" in the neutral tone, never STALE', () => {
   const c = M.niftyContextCard(ctx(), {now: NOW, receivedAt: NOW, phase: closed});
   assert.equal(c.state, 'closed'); assert.equal(c.tone, '');
@@ -51,20 +38,3 @@ test('in session the same old context is still STALE in amber; with no context a
   assert.equal(M.niftyContextCard(ctx(), {now: NOW, receivedAt: NOW}).state, 'stale', 'no phase given: unchanged (stale)');
 });
 
-test('Kite and Insight strip pills: neutral "closed" after the close, STALE / amber in session, an error stays red', () => {
-  const sfClosed = M.stripFacts({monitor: {active: [pos(), pos({key: 'p2'})]}}, NOW, closed);
-  assert.equal(sfClosed.anyStale, false); assert.equal(sfClosed.marketClosed, true);
-  const sfLive = M.stripFacts({monitor: {active: [pos()]}}, NOW, live);
-  assert.equal(sfLive.anyStale, true); assert.equal(sfLive.marketClosed, false);
-  assert.equal(M.stripFacts({monitor: {active: [pos({quote_state: 'MARKET_CLOSED'})]}}, NOW, live).anyStale, false, 'the Tracker says the market is closed');
-  assert.equal(M.stripFacts({monitor: {active: [pos()]}}, NOW).anyStale, true, 'no phase given: unchanged');
-  assert.deepEqual(M.insightPill('STALE', 'warn', closed).text, 'Insight closed');
-  assert.equal(M.insightPill('STALE', 'warn', closed).tone, '');
-  assert.match(M.insightPill('STALE', 'warn', closed).title, /last Insight check said STALE/);
-  assert.deepEqual(M.insightPill('STALE', 'warn', live), {text: 'Insight STALE', tone: 'warn', title: null});
-  assert.deepEqual(M.insightPill('ERROR', 'bad', closed), {text: 'Insight ERROR', tone: 'bad', title: null}, 'an error is never hidden');
-  assert.deepEqual(M.insightPill('', 'ok', closed), {text: 'Insight OK', tone: 'ok', title: null});
-  const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(ui, /M\.insightPill\(insSt \? insSt\.textContent : '', insTone, deskModel\.phase\)/);   // T-1401: Insight note on the tools line; Kite is the shell's
-  assert.match(ui, /M\.niftyContextCard\(data\.niftyCtx, \{now, receivedAt: data\.niftyCtxAt, error: data\.niftyCtxError, phase: deskModel\.phase\}\)/);
-});

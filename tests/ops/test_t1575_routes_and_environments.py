@@ -111,7 +111,7 @@ def test_the_doc_names_every_route_service_and_environment():
         assert f"| {service['compose']} | {service['port']} | no" in DOC, service["compose"]
     for env in ENVS.values():
         assert env["url"] in DOC and f"`{env['name']}`" in DOC
-    assert "retires with T-1574" in DOC
+    assert "deleted the framed Desk" in DOC   # T-1645: the framed Desk's routes are gone (route table "removed")
     assert "service token" in DOC and "internal network" in DOC   # why the web app is the one front door
 
 
@@ -123,7 +123,9 @@ def test_removed_routes_and_launchers_stay_removed():
     assert '"tasks"' not in (ROOT / "MarketMind.code-workspace").read_text(encoding="utf-8")   # the :3017 preview task
     assert "marketmind-local" not in (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
     assert {r["path"] for r in ROUTES["removed"]} >= {"/documentation/:id", "POST /api/data-sources", "/api/shell/context",
-                                                      "/api/market-insight/context"}
+                                                      "/api/market-insight/context",
+                                                      "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file"}
+    assert "desk_frame" not in ROUTES   # T-1645
     # T-1208: mia/config is read by the Orchestrator only; the web's config readers stay deleted
     web = ROOT / "mia" / "web"
     for rel in ("app/api/shell/context", "app/api/market-insight/context", "lib/server/mia-config.js",

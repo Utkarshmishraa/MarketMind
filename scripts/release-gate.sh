@@ -22,7 +22,7 @@
 #      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, GATE_ALLOW_NO_BROWSER.
 #
 # How the parallel run keeps the verdicts of one serial run:
-#  * Two trees of the commit (one extraction, web/ hard-linked): src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
+#  * Two trees of the commit (one extraction, web/ hard-linked): src/ for the Python, node and ops suites, web/ for vitest, the next build
 #    and the client e2e, so tree-walking tests (test_t360, test_t400, ADR-8 imports) never walk a .next that a build is
 #    rewriting.
 #  * Logs and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
@@ -285,7 +285,7 @@ declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS") PYDEF=()
 # gate (exit 2): it can never drop silently out of a precheck.
 area_of() {
   case "$1" in
-    clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
+    clientbuild|cliente2e|vitest|djs|nodetest|e2enode) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad) echo python ;;
     ops|dockerctx|winps) echo ops ;;
     *) echo none ;;
@@ -409,44 +409,8 @@ pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_
 # The ADR-8 import-boundary tests (orchestrator/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
 # separate "-k imports" job ran the same tests a second time (owner 24 Oct 2026: no duplicate gate items).
 
-# --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
-# UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into one "browser panels (e2e)" line.
-# 16 Oct: desk-v2-ui runs ~300 s alone, so the old 300 s cap could kill a passing run under the gate's load, and the
-# retry overwrote the first attempt's log; the first attempt's log and exit code (124 = timeout) are now kept and named.
-PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/web/node_modules/@playwright/test}"
-UI_TIMEOUT_S="${UI_TIMEOUT_S:-420}"
-ui_one() {   # script name, path
-  local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt rc first_rc=""
-  for attempt in 1 2; do
-    (cd "$WORK" && PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" 2>&1 && { ok=1; break; }
-    rc=$?
-    if [ "$attempt" = 1 ]; then first_rc=$rc; cp "$ulog" "$LOGS/e2e-$n.attempt1.log"; fi
-    retried=1
-  done
-  if [ "$ok" = 1 ]; then
-    [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry (attempt 1 exit $first_rc$([ "$first_rc" = 124 ] && echo ': timeout'); log logs/e2e-$n.attempt1.log: $(grep -m1 -E 'Error|rror:' "$LOGS/e2e-$n.attempt1.log" | cut -c1-160))"
-    echo ok >"$RES/ui-$n.status"
-  else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; echo bad >"$RES/ui-$n.status"; fi
-}
-ui_aggregate() {   # script count
-  # T-1561: every registered script must have left an "ok" status; a missing one (none at all included) is a failure
-  local ok=0 s
-  for s in "$RES"/ui-*.status; do [ "$(cat "$s" 2>/dev/null)" = ok ] && ok=$((ok + 1)); done
-  if [ "$1" -gt 0 ] && [ "$ok" = "$1" ]; then echo "[PASS] browser panels (e2e) — $1 scripts"
-  else echo "[FAIL] browser panels (e2e) — $ok of $1 scripts passed"; fail "browser-panels-e2e"; fi
-}
-ui_deps=""
-if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
-  ui_n=0
-  # the desk v2 parts are the longest scripts: register them first. T-883: the one desk-v2-ui.cjs (~210 s alone, ~310 s
-  # under load: the gate's critical path) is now desk-v2-a/b/c-ui.cjs (~70 s each alone), every pre-split case in exactly
-  # one part (tests/ops/test_t883_desk_v2_split_guard.py)
-  for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do
-    n="$(basename "$f" .cjs)"; [ -f "$f" ] || continue; [ -n "${JS[ui-$n]:-}" ] && continue
-    ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"
-  done
-  UI_ON=1
-else UI_ON=0; fi
+# T-1645 (owner 24 Oct 2026): the old framed Desk and its browser panel scripts (gate O-08) are deleted; the
+# React Desk's browser checks are client e2e specs (mia/web/tests/e2e/*react-desk*, t1645-*).
 
 # --- T-979 docker context: begin
 # Owner 24 Oct 2026: the gate no longer builds the 7 images (the deploy builds them again, Run-Docker builds before it
@@ -478,24 +442,17 @@ dashboard_js() {
   [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || fail "dashboard-js"
 }
 job djs 1 "" "dashboard JS syntax" dashboard_js
-if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
+if ls "$WORK"/mia/tests/*.js >/dev/null 2>&1; then
   # T-811: every mia/tests/*.js file (a hand-kept list let date drift and stale fixtures go unseen, T-802 / T-811)
   job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" node --test $(cd "$WORK/mia" && ls tests/*.js)
 fi
 if [ -d "$WORK/tests/ops" ]; then
   pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider
 fi
-# T-255: browser smoke: Orchestrator + Tracker on spare ports, temp databases, SIMULATED fixtures (no Kite).
-smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; fail "browser-smoke"; }
-if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
-  job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
-else job smoke 0 "" "browser smoke" smoke_missing; fi
 # T-1531: the node tests beside the browser scripts (tests/e2e/*.test.cjs: the post-deploy smoke's 5xx and speed-budget
-# checks with a fake app on a local port, the browser-smoke policy); Playwright from the client's node_modules
+# checks with a fake app on a local port); Playwright from the client's node_modules
 e2e_node=("$WORK"/tests/e2e/*.test.cjs)
 [ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
-if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
-else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
 # ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
 # scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
@@ -543,24 +500,16 @@ if [ "$WEB_ON" = 1 ]; then
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
 
 # The order of the failed-suite list in the final line (jobs not listed here follow in start order).
-FAIL_ORDER=(orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
-            smoke uiagg)
+FAIL_ORDER=(orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops)
 
-# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
-# (T-883: now three parts of ~75-110 s),
-# the next build then the client e2e ~200 s, aiad ~90 s, desk-reramp ~45-70 s);
-# everything else keeps its table order behind them. Same jobs, only the start order changes.
-FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui clientbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch aiad ui-desk-reramp-ui)
+# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, the next build
+# then the client e2e ~200 s, aiad ~90 s); everything else keeps its table order behind them. Same jobs, only the start
+# order changes.
+FIRST=(orch-plan clientbuild cliente2e
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch aiad)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.
-# The desk parts A and B hold the 1366 / 1920 cases, whose 4 ms render budget is a CPU-speed budget (T-883: the VM's
-# clocks, wall and thread CPU alike, stretch a 2.6 ms render to 5-7 ms under the gate's load; it failed both attempts of
-# a 17 Oct trial at load average 13). Two slots each keep a core free for them; the assertions are unchanged. Part C's
-# layout-shift (CLS) checks no longer depend on load (T-883: the desk is shown only once its stylesheets have applied),
-# so it takes one slot like the other browser scripts.
-for _p in a b; do [ -n "${JS[ui-desk-v2-$_p-ui]:-}" ] && JW[ui-desk-v2-$_p-ui]=2; done
 # CPU priority (T-929): the browser suites assert render time, layout shift (CLS) and timeouts on a real Chromium and
 # failed under the extra parallel load (17 Oct trials: desk-v2-ui "render median 5 ms > 4", "CLS 0.18 across polls").
 # The throughput-only jobs (the parallel-phase pytest runs) therefore run at nice 10:

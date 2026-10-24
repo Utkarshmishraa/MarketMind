@@ -304,8 +304,8 @@ describe('card-scroll: the one no-inner-scroll rule (T-1513)', () => {
     expect(card.getAttribute('data-scroll')).toBe('list');
     expect(inner.hasAttribute('data-noscroll')).toBe(false);
   });
-  it('web CardGrid, the Desk case cards and the Desk grid twin all apply it (parity)', () => {
-    for (const rel of ['../../components/ui/CardGrid.tsx', '../../../orchestrator/dashboard/desk-v2.js', '../../../orchestrator/dashboard/ui-grid.js']) {
+  it('the one card grid (CardGrid: every page and the React Desk) applies it', () => {
+    for (const rel of ['../../components/ui/CardGrid.tsx']) {
       const src = readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
       expect(src, rel).toMatch(/card-scroll\.js/);
       expect(src, rel).toMatch(/clipCard\(/);

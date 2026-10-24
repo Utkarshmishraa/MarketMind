@@ -1,26 +1,15 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 
-// T-389.15: the Orchestrator page shows its name ONCE. The shell names it (top-bar link, or the status strip when the bar is
-// collapsed, T-385); the page itself keeps only a screen-reader <h1>; the embedded dashboard hides its own brand in a frame.
-const EMBED_URL = 'http://127.0.0.1:3300/orchestrator-ui';   // T-771: same origin, never the unpublished :8001
-// The page decides the dashboard URL in the browser (useState('') + useEffect). Static rendering runs no effects, so the
-// test hands the page its decided URL through useState; every other useState call is the real one.
-vi.mock('react', async (importOriginal) => {
-  const react = await importOriginal();
-  return { ...react, useState: (initial) => (initial === '' ? [EMBED_URL, () => {}] : react.useState(initial)) };
-});
+// T-389.15: the Desk page shows its name ONCE. The shell names it (top-bar link, or the status strip when the bar is
+// collapsed, T-385); the page itself keeps only a screen-reader <h1>. T-1645: the Desk is the React Desk (no frame).
 vi.mock('next/navigation', () => ({ usePathname: () => '/orchestrator' }));
 
 const { default: OrchestratorPage } = await import('../app/orchestrator/page.jsx');
-const dashboard = path.resolve(__dirname, '../../orchestrator/dashboard');
 
-describe('Orchestrator page: one title (T-389.15)', () => {
+describe('Desk page: one title (T-389.15), the React Desk and no frame (T-1645)', () => {
   const html = renderToStaticMarkup(<OrchestratorPage />);
   const visibleText = html.replace(/<h1[^>]*>.*?<\/h1>/s, '').replace(/<[^>]+>/g, ' ');
-
   it('keeps the page name for screen readers only, with no visible heading of its own', () => {
     const headings = [...html.matchAll(/<h([1-6])([^>]*)>(.*?)<\/h\1>/gs)];
     expect(headings).toHaveLength(1);
@@ -31,19 +20,10 @@ describe('Orchestrator page: one title (T-389.15)', () => {
     expect(visibleText).not.toMatch(/Orchestrator/);
     expect(html).not.toMatch(/standalone/i);
   });
-
-  it('still embeds the Orchestrator dashboard', () => {
-    expect(html).toMatch(/<iframe[^>]*class="insight-embed-frame"/);
-    expect(html).toContain(`src="${EMBED_URL}"`);
-    expect(html).toContain('title="Market Orchestrator dashboard"');
-    expect(html).toContain('allow="autoplay"');   // the dashboard's alert tones need it inside the frame
-    expect(html).not.toContain(`href="${EMBED_URL}"`);
-  });
-
-  it('the Desk page has no stand-alone shell: no header strip, no rail, no market panel of its own (T-1401)', () => {
-    const js = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-    expect(js).not.toMatch(/'dv-strip'|dv-alertbar|dv-soundbar|embedded-workspace/);
-    expect(fs.existsSync(path.join(dashboard, 'ui-market.js'))).toBe(false);
+  it('is the React Desk (its server render is the loading line), never a frame', () => {
+    expect(html).toContain('data-desk="new"');
+    expect(html).toContain('data-testid="desk-loading"');
+    expect(html).not.toMatch(/<iframe|orchestrator-ui/);
   });
 });
 

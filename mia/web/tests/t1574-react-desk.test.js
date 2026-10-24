@@ -1,29 +1,7 @@
-// T-1574: the React Desk's pure parts: which Desk /orchestrator shows (the framed one by default), the acknowledged /
+// T-1574: the React Desk's pure parts: the acknowledged /
 // snoozed alert groups from GET /alerts/acks, and the read-only rule. SIMULATED inputs only.
 import {describe, expect, it} from 'vitest';
-import {deskChoice, saveNewDesk, savedNewDesk, DESK_CHOICE_KEY} from '@/components/desk/desk-switch';
 import {ackState, deskReadOnly, M, V} from '@/components/desk/desk-core';
-
-const store = () => { const m = new Map(); return {getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v))}; };
-
-describe('T-1574 desk switch', () => {
-  it('keeps the framed Desk by default; ?desk= wins over the saved choice', () => {
-    expect(deskChoice('', false)).toBe('old');
-    expect(deskChoice('?desk=new', false)).toBe('new');
-    expect(deskChoice('?desk=old', true)).toBe('old');
-    expect(deskChoice('?focus=latest', true)).toBe('new');
-    expect(deskChoice('?desk=bogus', false)).toBe('old');
-  });
-  it('saves the choice per browser', () => {
-    const s = store();
-    expect(savedNewDesk(s)).toBe(false);
-    saveNewDesk(true, s);
-    expect(s.getItem(DESK_CHOICE_KEY)).toBe('new');
-    expect(savedNewDesk(s)).toBe(true);
-    saveNewDesk(false, s);
-    expect(savedNewDesk(s)).toBe(false);
-  });
-});
 
 describe('T-1574 desk core', () => {
   it('reads acknowledged and snoozed groups; a CRITICAL group is never snoozed', () => {

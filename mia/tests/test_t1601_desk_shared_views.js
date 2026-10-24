@@ -36,16 +36,6 @@ test('sessionPlanView: set time, window, levels, contracts and history; a stale 
   assert.equal(W.errorView('HTTP 503').bias.text, 'NIFTY bias unavailable (HTTP 503)');
 });
 
-test('desk-v2.js draws the plan and the context card from the shared builders (no copy left behind)', () => {
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(v2, /function sessionPlanRows/);
-  assert.match(v2, /MIA_DESK_WATCH[\s\S]*sessionPlanView/);
-  assert.match(v2, /CTX\.rowSpec\(row, M\)/);
-  assert.doesNotMatch(v2, /const CONTEXT_WAIT_MS/);
-  const cp = fs.readFileSync(path.join(dash, 'context-panel.js'), 'utf8');
-  assert.match(cp, /const h = hintView\(data\.position_hint\)/);
-});
-
 test('Market context: what a row asks for, the chips with their basis, the hint, the source line and STALE with why', () => {
   const spec = C.rowSpec({kind: 'position', src: {underlying: 'NIFTY'}}, M);
   assert.equal(spec.symbol, 'NIFTY');
@@ -67,21 +57,6 @@ test('Market context: what a row asks for, the chips with their basis, the hint,
   assert.match(C.metaText(d), /^Insight \(SIMULATED\) · \d\d:\d\d today · 1 min ago · exp 2026-10-13 · information only, UNCALIBRATED$/);
   assert.equal(C.staleText(d), 'STALE · not live (SIMULATED)');
   assert.equal(C.usable({available: false}), false);
-});
-
-test('T-1559 / T-1326: one wait rule for both Desks: an answer, available or not, ends the wait; no answer gives up after the wait', () => {
-  const F = require(path.join(dash, 'desk-format.js'));
-  assert.deepEqual(C.waitState({available: true, symbol: 'NIFTY'}, 0), {state: 'ok', reason: null, leftMs: 0});
-  assert.deepEqual(C.waitState({symbol: 'KALYANKJIL', available: false, reason: 'NO_OPTION_DATA'}, 29), {state: 'none', reason: 'NO_OPTION_DATA', leftMs: 0});
-  assert.deepEqual(C.waitState(undefined, 2000), {state: 'loading', reason: null, leftMs: C.CONTEXT_WAIT_MS - 2000});
-  assert.deepEqual(C.waitState(undefined, C.CONTEXT_WAIT_MS), {state: 'none', reason: 'NO_ANSWER', leftMs: 0});
-  assert.equal(F.contextText('none', 'KALYANKJIL', 'NO_OPTION_DATA'), 'Market context unavailable: Insight returned no context for KALYANKJIL: it has no option data for this symbol. Nothing is inferred.');
-  assert.match(F.contextText('none', 'NIFTY', 'HTTP_503'), /: the request failed \(HTTP 503\)\. Nothing is inferred\.$/);
-  // the old Desk's card has no give-up timer of its own any more (it restarted on every case-file redraw)
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(v2, /setTimeout\([^)]*CONTEXT_WAIT_MS/);
-  assert.match(v2, /CTX\.stateOf\(spec\)/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../web/components/desk/MarketContextCard.jsx'), 'utf8'), /CTX\.waitState\(/);
 });
 
 test('Review views: results by day, why no alert, flaws, alert history, watching, scanner, signal engine and the map as blocks', () => {
@@ -125,19 +100,6 @@ test('Review views: results by day, why no alert, flaws, alert history, watching
   assert.equal(map.blocks[0].rows.length, R.MAP.length);
   assert.ok(map.blocks[0].rows.some(r => r[1] && r[1].open === 'alerts'));
   assert.equal(R.summaryView({available: false, text: 'available from 15:45 IST'}, '2026-10-16').status, 'available from 15:45 IST');
-});
-
-test('lead decision 24 Oct: the done section is "Finished" (it holds expired, target and stop ideas); KPI drawers say the section\'s own empty line', () => {
-  assert.equal(M.LANES.find(l => l.id === 'done').title, 'Finished');
-  assert.equal(M.FOOTER_SHORT.done, 'Finished');
-  assert.equal(M.laneEmpty('decide'), 'Nothing is ready to take now.');
-  assert.equal(M.laneEmpty('nope'), '');
-  const web = path.join(__dirname, '../web/components/desk/DeskApp.jsx');
-  for (const f of [path.join(dash, 'desk-v2.js'), web]) {
-    const s = fs.readFileSync(f, 'utf8');
-    assert.doesNotMatch(s, /Nothing to decide now|No idea is waiting for its entry\.|'Expired'/, f);
-    assert.match(s, /laneEmpty\('decide'\)/, f);
-  }
 });
 
 test('the old Desk draws every ported section from these views (no inline copy)', () => {
