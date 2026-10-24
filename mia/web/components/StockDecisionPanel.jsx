@@ -203,7 +203,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 10 }}>
             <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 7 }}>HOW THIS TRIGGER SCORE IS BUILT (UNCALIBRATED)</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 7 }}>How this trigger score is built (not yet checked against past data)</div>
               {(envelope.confidence?.evidence || []).map((item) => (
                 <div key={item.factor} style={{ display: 'grid', gridTemplateColumns: '82px 62px 1fr', gap: 7, fontSize: 10, padding: '4px 0', borderBottom: '1px solid var(--surface-soft)' }}>
                   <strong style={{ color: 'var(--text)' }}>{item.factor}</strong>

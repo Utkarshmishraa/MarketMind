@@ -51,6 +51,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     await expect(analyze).toBeVisible();
     await analyze.click();
     await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toBeVisible();
+    await expect(page.getByText('How this trigger score is built (not yet checked against past data)', {exact: true})).toBeVisible();
 
     // FUNCTIONAL: the Orchestrator is named as the sizing source; the retired local form and figures are gone.
     const source = page.getByTestId('stock-sizing-source');
