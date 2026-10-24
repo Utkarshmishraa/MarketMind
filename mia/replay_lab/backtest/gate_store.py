@@ -57,7 +57,7 @@ IMPLEMENTATION_FILES = (
     "replay_lab/baseline.py",
     "replay_lab/outcomes.py", "replay_lab/selection/__init__.py", "replay_lab/selection/regime.py",
     "replay_lab/splits.py", "strategy_lab/stats.py",
-    "config/session_schedule.yaml", "config/market_calendar.json", "config/instruments.yaml",
+    "config/session_schedule.yaml", "config/session_days.json", "config/market_calendar.json", "config/instruments.yaml",
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
 )
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
