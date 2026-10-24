@@ -33,7 +33,22 @@ export const closedLeg = (i: number, day = '2026-10-23', net = 2930.5) => ({
   charges_today_basis: 'today orders', net_today: net, net_today_basis: 'pnl_today − charges_today', r_gross: 1.2, r_net: 1.17, r_multiple: 1.2,
   stop: 4.0, stop_source: 'MIA_RULE', outcome: 'T1_BEFORE_STOP', events: ['TARGET_1_HIT'], hold_minutes: 38,
   levels_at_entry: {stop: 4.0, targets: [5.1, 5.6], method: 'atr', config_version: 'levels-v3'},
+  review: closedReviewOf(net < -5000),
 });
+// T-1525: the Tracker's rule review of a closed leg (trade_tracker/personal_trades.py closed_rule_review), as it sends it.
+// The big loser's review says its exit went past the stop; the page shows these checks and judges no rule itself.
+function closedReviewOf(slipped: boolean) {
+  const check = (id: string, label: string, status: string, detail: string) => ({id, label, status, detail});
+  return {verdict: slipped ? 'RULES_BROKEN' : 'PARTLY_CHECKED', broken: slipped ? ['exitStop'] : [],
+    learn: slipped ? 'Exit past the stop cost ₹1,500.00 (0.50 trade R): exit with a limit order when the stop is reached.' : 'Nothing broken.',
+    checks: [check('stop', 'Stop recorded at entry', 'KEPT', 'MIA rule stop 4.00'),
+      check('window', 'Entry inside 09:15–15:15', 'KEPT', 'entry 10:02 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)'),
+      check('chase', 'Fill within the chase limit 10%', 'N/A', 'personal trade, no MIA alert linked'),
+      slipped ? check('exitStop', 'Exit at or before the stop', 'BROKEN', 'exit 3.70 was 0.30 pts past the stop 4.00: ₹1,500.00 = 0.50 trade R')
+        : check('exitStop', 'Exit at or before the stop', 'KEPT', 'stop not reached'),
+      check('plan', 'Exit before the plan time 15:15', 'KEPT', 'exit 10:40 (early_exit.yaml)'),
+      check('size', 'Size within the lots the cash allowed', 'UNAVAILABLE', 'sizing at entry is not stored with a closed leg')]};
+}
 export const POSITIONS = {
   as_of: iso(5000), items: [OPEN_A, OPEN_B, closedLeg(0), closedLeg(1, '2026-10-23', -9870)],
   day: {date: '2026-10-23', trades: 2, wins: 1, losses: 1, open_legs: 2, entries_today: 4, realised: -6800, unrealised: -220,

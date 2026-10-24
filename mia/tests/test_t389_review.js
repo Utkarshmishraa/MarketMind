@@ -121,37 +121,50 @@ test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped;
   assert.deepEqual(fl.looseOpen.map(g => g.id), ['d1']);
 });
 
-test('after the close: rules kept / broken from fills and rules; missing inputs are UNAVAILABLE, never guessed', () => {
-  const closed = {key: 'p1', name: 'SIM NIFTY 25100 CE', tradingsymbol: 'NIFTY26O1325100CE', side: 'BUY', quantity: 65, avg_price: 92.6, exit_price: 71.8, opened_at: iso(120), closed_at: iso(100), pnl: -1352};
-  const seen = new Map([['p1', {key: 'p1', side: 'BUY', quantity: 65, stop: 76.6, current_stop: 76.6, opened_at: iso(120), link: {idea_id: 'i-1'}, idea: {idea_id: 'i-1', entry: 82.8},
-    early_exit: {history: [{evidence: {last_exit_ist: '15:15'}}]}}]]);
+// T-1525: the shared fixture review a Tracker sends on a closed leg (trade_tracker/personal_trades.py closed_rule_review);
+// the Desk row, its case step and the Review card render these checks and judge no rule themselves.
+const TRACKER_REVIEW = {verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'Exit past the stop cost ₹312.00 (0.30 trade R): exit with a limit order when the stop is reached.',
+  checks: [{id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 76.60'},
+    {id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 10:43 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)'},
+    {id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked'},
+    {id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', detail: 'exit 71.80 was 4.80 pts past the stop 76.60: ₹312.00 = 0.30 trade R'},
+    {id: 'plan', label: 'Exit before the plan time 15:15', status: 'N/A', detail: 'held overnight (NRML: shown, not judged)'},
+    {id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg'}]};
+
+test("after the close: the Tracker's rule review is rendered as sent; a leg without one is NOT REVIEWED, never guessed", () => {
+  const closed = {key: 'p1', name: 'SIM NIFTY 25100 CE', tradingsymbol: 'NIFTY26O1325100CE', side: 'BUY', quantity: 65, avg_price: 92.6, exit_price: 71.8, opened_at: iso(120), closed_at: iso(100), pnl: -1352,
+    review: TRACKER_REVIEW};
+  const seen = new Map([['p1', {key: 'p1', side: 'BUY', quantity: 65, stop: 76.6, current_stop: 76.6, opened_at: iso(120), link: {idea_id: 'i-1'}, idea: {idea_id: 'i-1', entry: 82.8}}]]);
   const ideas = [{idea_id: 'i-1', events: [{type: 'NEW_IDEA', at: iso(123)}]}];
-  const s = src({monitor: monitor({active: [], closed_today: {items: [closed]}, alerts: [{event_id: 'x', event_type: 'STOP_HIT', tier: 'critical', tradingsymbol: 'NIFTY26O1325100CE', event_at: iso(103)}]}), seen, ideas,
-    outcomes: {items: [{idea_id: 'i-1', mae_r: -1.4, mfe_r: 0.3}]}});
+  const s = src({monitor: monitor({active: [], closed_today: {items: [closed]}, alerts: [{event_id: 'x', event_type: 'STOP_HIT', tier: 'critical', tradingsymbol: 'NIFTY26O1325100CE', event_at: iso(103)}]}), seen, ideas});
   const desk = M.buildDesk(s, {now: NOW});
   assert.equal(desk.rows.some(r => r.kind === 'closed'), false, 'T-612 (Q4): no closed trade on the desk');
   assert.ok(desk.critical.some(c => c.closed && c.group.latest.event_id === 'x'), 'T-612.3: the stop alert of the closed leg still counts as CRITICAL until acknowledged');
   const row = desk.closedRows.find(r => r.kind === 'closed');   // kept for Review › Your closed trades
   assert.equal(row.chip.text, 'RULES BROKEN');
   const rv = M.closedReview(row, s, {now: NOW});
-  assert.deepEqual(rv.broken, ['chase limit', 'stop']);
-  assert.deepEqual(rv.kept.sort(), ['entry window', 'plan exit', 'stop at entry']);
+  assert.deepEqual(rv.broken, ['exitStop']);
+  assert.deepEqual(rv.badge, {text: 'RULES BROKEN', tone: 'act'});
   const v = k => (rv.lines.find(l => l.k.startsWith(k)) || {}).v;
-  assert.match(v('Result'), /−₹1,352 gross \(your fills\) · −20\.80 pts · trade R −1\.30 gross · net UNAVAILABLE/);
+  assert.match(v('Result'), /−₹1,352 gross \(your fills\) · −20\.80 pts$/);
+  assert.match(v('Exit at or before the stop'), /^broken: exit 71\.80 was 4\.80 pts past the stop 76\.60: ₹312\.00 = 0\.30 trade R$/);
+  assert.equal(v('Exit before the plan time'), 'N/A: held overnight (NRML: shown, not judged)');   // the Tracker's own word, not re-judged
+  assert.equal(v('Size within'), 'UNAVAILABLE: sizing at entry is not stored with a closed leg');
   assert.match(v('Exit'), /after stop hit/);
-  assert.match(v('Entry vs chase limit 10%'), /\+11\.8% vs idea entry 82\.80 · broken/);
-  assert.match(v('Exit at the stop'), /4\.80 pts past the stop 76\.60 = ₹312 = 0\.30 trade R/);
   assert.match(v('Alert vs your entry'), /\(\+3 min\)/);
-  assert.match(v('MAE / MFE'), /^UNAVAILABLE: .* linked idea \(paper\): worst −?-?1\.40 R, best 0\.30 R/);
-  assert.equal(rv.toLearn, '2 rules broken: chase limit and stop. The slip past the stop cost 0.30 trade R.');
+  assert.equal(v('Rules broken'), 'Exit at or before the stop');
+  assert.equal(rv.toLearn, TRACKER_REVIEW.learn);
   assert.equal(M.caseSteps(row, s, {now: NOW})[6].title, 'Outcome and what to learn');
-  // a trade this page never saw open: stop-based checks are UNAVAILABLE, nothing is broken by assumption
-  const s2 = {...s, seen: new Map()};
-  const rv2 = M.closedReview(row, s2, {now: NOW});
+  // the Review card (desk-review.js closedTrackerReview) shows the same check lines for the same record
+  const card = R.closedTrackerReview({...closed, id: 'p1', review: TRACKER_REVIEW}, {});
+  const ruleLines = lines => lines.filter(l => TRACKER_REVIEW.checks.some(c => c.label === l.k) || ['Rules broken', 'To learn'].includes(l.k));
+  assert.deepEqual(ruleLines(card.lines), ruleLines(rv.lines));
+  // an older Tracker without a review: nothing is judged on the page
+  const bare = M.buildDesk(src({monitor: monitor({active: [], closed_today: {items: [{...closed, review: undefined}]}})}), {now: NOW});
+  const rv2 = M.closedReview(bare.closedRows[0], {}, {now: NOW});
   assert.deepEqual(rv2.broken, []);
-  assert.ok(rv2.unchecked.includes('stop at entry') && rv2.unchecked.includes('stop') && rv2.unchecked.includes('plan exit'));
-  assert.match(rv2.toLearn, /^Nothing broken among the 1 rule that could be checked; 3 could not be checked \(UNAVAILABLE\)\.$/);
-  assert.equal(rv2.badge.text, 'PARTLY CHECKED');
+  assert.equal(rv2.badge.text, 'NOT REVIEWED');
+  assert.equal(rv2.lines.find(l => l.k === 'Rule review').v, 'UNAVAILABLE: the Tracker sent no rule review for this leg');
   for (const l of [...rv.lines, ...rv2.lines]) assert.doesNotMatch(l.v, /you should|buy now|book now|STRONG|certain/i);
 });
 

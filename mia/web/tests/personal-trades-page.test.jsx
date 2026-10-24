@@ -23,7 +23,9 @@ import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, rule
 import Performance from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
-import { tradesKpis } from '../components/personal/trades-kpis.jsx';
+import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
+import { dashboardKpis } from '../components/dashboard/template.js';
+import DESK_FMT from '../../orchestrator/dashboard/desk-format.js';
 import { readDataset } from '../hooks/query-core';
 
 // T-391 Personal trades. Config is the Orchestrator's config/context answer over MIA's REAL files (market_calendar.json,
@@ -46,6 +48,14 @@ const C1 = {
   costs: { brokerage: 40, stt: 9.58, exchange: 4.14, sebi: 0.01, stamp_duty: 0.16, gst: 7.95, total: 61.84, orders: 2 },
   stop: 72.00, stop_source: 'MIA_RULE', outcome: 'T1_BEFORE_STOP', exit_slip: null, user_stop_moves: [], events: ['TARGET_1_HIT'], hold_minutes: 38,
   levels_at_entry: { stop: 72.00, targets: [98.25, 115.75], method: 'atr', config_version: 'levels-v3' },
+  // T-1525: the Tracker's rule review of the leg (trade_tracker/personal_trades.py closed_rule_review), rendered as sent
+  review: { verdict: 'PARTLY_CHECKED', broken: [], learn: 'Nothing broken.', checks: [
+    { id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 72.00' },
+    { id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 10:02 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)' },
+    { id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked' },
+    { id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: 'stop not reached' },
+    { id: 'plan', label: 'Exit before the plan time 15:15', status: 'KEPT', detail: 'exit 10:40 (early_exit.yaml)' },
+    { id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg' }] },
 };
 // C2: NIFTY 25150 CE, chased, stop reached, exit 4.80 past the stop, after... (review must-fix 6/7).
 const C2 = {
@@ -54,6 +64,13 @@ const C2 = {
   costs: { brokerage: 40, stt: 7.00, exchange: 3.80, sebi: 0.01, stamp_duty: 0.18, gst: 7.88, total: 58.87, orders: 2 }, stop: 76.60, outcome: 'STOP_FIRST',
   exit_slip: { points: 4.80, rupees: 312, stop: 76.60, of_trade_risk: 0.30, r: 0.052, text: 'Exit 71.8 was 4.80 beyond the stop 76.6: ₹312.00 slip (0.30 of the trade\'s risk)' },
   events: ['STOP_HIT'],
+  review: { verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'Exit past the stop cost ₹312.00 (0.30 trade R): exit with a limit order when the stop is reached.', checks: [
+    { id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 76.60' },
+    { id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 09:44 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)' },
+    { id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked' },
+    { id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', detail: 'exit 71.80 was 4.80 pts past the stop 76.60: ₹312.00 = 0.30 trade R' },
+    { id: 'plan', label: 'Exit before the plan time 15:15', status: 'KEPT', detail: 'exit 09:52 (early_exit.yaml)' },
+    { id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg' }] },
 };
 // T2: open, your own stop first 108.00 at 11:13, moved to 104.00 at 11:30 (USER_STOP_MOVED); MIA levels unavailable.
 const T2 = {
@@ -192,6 +209,16 @@ describe('partial exits', () => {
       viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
     expect(text(html).match(/No trades closed today/g) || []).toHaveLength(1);   // the Closed today section, once
   });
+  it('T-1478: Net today is signed like the Dashboard "My day, net" for the same figure (was ₹1,924 vs +₹1,924)', () => {
+    const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
+    const strip = {...stripFigures({day: DAY, positions: [], riskDay: null, now: NOW})};
+    for (const v of [1924, -1924]) {
+      const net = tradesKpis({day: {...DAY, trades: 2}, strip: {...strip, realised: {value: v}}, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
+      const dash = dashboardKpis({yourDay: {net: v, trades: 2, wins: 1}}).find(k => k.id === 'day');
+      expect(net.value).toBe(v > 0 ? '+₹1,924' : '−₹1,924');
+      expect(net.value).toBe(dash.value);
+    }
+  });
 });
 
 describe('the loss if every stop fills (risk-day, T-400; no daily budget since T-882)', () => {
@@ -244,21 +271,39 @@ describe('stops, time and the closed-trade review', () => {
     expect(nrml.line).not.toMatch(/MIS square-off 15:26/);
     expect(timeState(T2, ist('11:00:00'), config).tier).toBeNull();
   });
-  it('review: the slip past the stop is broken with its cost; a clean trade says Nothing broken', () => {
-    const bad = closedReview(C2, { config, now: NOW });
+  it("review: the Tracker's checks as sent (T-1525); the page judges no rule, and a leg without a review is NOT REVIEWED", () => {
+    const bad = closedReview(C2);
     expect(bad.broken.map(c => c.id)).toEqual(['exitStop']);
     expect(bad.learn).toMatch(/Exit past the stop cost ₹312\.00 \(0\.30 trade R\)/);
-    const good = closedReview(C1, { config, now: NOW });
+    expect(rowChip({ kind: 'closed', p: C2 }, ctxFor()).word).toBe('RULE BROKEN');
+    const good = closedReview(C1);
     expect(good.broken).toEqual([]);
     expect(good.learn).toBe('Nothing broken.');
-    expect(good.checks.find(c => c.id === 'chase').status).toBe('UNAVAILABLE');   // needs the alert link (T-391.3)
-    const late = closedReview({ ...C1, exit_at: at('15:22:00'), entry_at: at('15:16:00') }, { config, now: NOW });   // T-874: after 15:15
-    expect(late.broken.map(c => c.id).sort()).toEqual(['plan', 'window']);
+    expect(good.checks).toBe(C1.review.checks);   // the same objects: nothing recomputed in the browser
+    // the old page re-judged the times itself; a late entry with the Tracker's review unchanged stays as the Tracker says
+    expect(closedReview({ ...C1, exit_at: at('15:22:00'), entry_at: at('15:16:00') }).broken).toEqual([]);
+    const none = { ...C1, review: undefined };
+    expect(closedReview(none)).toMatchObject({ checks: [], broken: [], available: false });
+    expect(rowChip({ kind: 'closed', p: none }, ctxFor())).toMatchObject({ word: 'NOT REVIEWED', why: 'notReviewed' });
+  });
+  it('T-1525: the Rule broken KPI counts each closed trade once (it counted closed rows twice)', () => {
+    const lanes = buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW });
+    expect(ruleCounts(lanes, ctxFor())).toEqual({ broken: 1, noStop: 0 });
+  });
+  it('T-1525: one closed trade (an overnight hold) shows the same checks on Trades and on the Desk', () => {
+    const overnight = { ...C2, product: 'NRML', review: { ...C2.review, checks: C2.review.checks.map(c => (c.id === 'plan'
+      ? { ...c, status: 'N/A', detail: 'held overnight (NRML: shown, not judged)' } : c)) } };
+    const trades = closedReview(overnight).checks.map(c => [c.label, c.status, c.detail]);
+    const desk = DESK_FMT.reviewLines(overnight.review).lines.filter(l => !['Rules broken', 'To learn'].includes(l.k));
+    expect(desk.map(l => l.k)).toEqual(trades.map(([label]) => label));
+    expect(desk.map(l => l.v)).toEqual(trades.map(([, status, detail]) => `${{ KEPT: 'kept', BROKEN: 'broken' }[status] || status}: ${detail}`));
+    expect(desk.find(l => l.k.startsWith('Exit before the plan time')).v).toBe('N/A: held overnight (NRML: shown, not judged)');
   });
   it('rule adherence and trade-R buckets count only measured trades', () => {
-    const rows = ruleAdherence([C1, C2], { config, now: NOW });
+    const rows = ruleAdherence([C1, C2]);
     expect(rows.find(r => r.id === 'exitStop')).toMatchObject({ kept: 1, n: 2 });
-    expect(rows.find(r => r.id === 'chase')).toMatchObject({ n: 0, unavailable: 2 });
+    expect(rows.find(r => r.id === 'chase')).toMatchObject({ n: 0, unavailable: 0 });   // N/A: not counted
+    expect(rows.find(r => r.id === 'size')).toMatchObject({ n: 0, unavailable: 2 });
     expect(rows.find(r => r.id === 'window')).toMatchObject({ label: 'Entry inside the entry window', kept: 2, n: 2 });
     const b = rBuckets([C1, C2, { ...C1, id: 'X', r_net: null }]);
     expect(b.rows.map(r => r.n)).toEqual([1, 0, 0, 1, 0]);

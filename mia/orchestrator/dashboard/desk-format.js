@@ -549,12 +549,33 @@
     return {items: rows.items, watch: rows.watch, blocked: [], held: [], day, today: day === today};
   }
 
+  // T-1525: the Tracker builds a closed leg's rule review once (trade_tracker/personal_trades.py closed_rule_review:
+  // review.checks [{id, label, status KEPT | BROKEN | N/A | UNAVAILABLE, detail}], verdict, learn); the Desk renders it
+  // here, never re-judges a rule. A record without it (an older Tracker) says so: no check is guessed.
+  const REVIEW_STATUS_WORD = Object.freeze({KEPT: 'kept', BROKEN: 'broken', 'N/A': 'N/A', UNAVAILABLE: 'UNAVAILABLE'});
+  const REVIEW_BADGE = Object.freeze({RULES_BROKEN: {text: 'RULES BROKEN', tone: 'act'}, PARTLY_CHECKED: {text: 'PARTLY CHECKED', tone: 'mute'},
+    RULES_KEPT: {text: 'RULES KEPT', tone: 'info'}, MISSING: {text: 'NOT REVIEWED', tone: 'mute'}});
+  function reviewLines(review) {
+    const checks = review && Array.isArray(review.checks) ? review.checks : null;
+    if (!checks) {
+      return {available: false, lines: [{k: 'Rule review', v: 'UNAVAILABLE: the Tracker sent no rule review for this leg', tone: 'act'}],
+        broken: [], unchecked: [], toLearn: 'Rule review UNAVAILABLE.', badge: REVIEW_BADGE.MISSING};
+    }
+    const broken = checks.filter(c => c.status === 'BROKEN'), unchecked = checks.filter(c => c.status === 'UNAVAILABLE');
+    const lines = checks.map(c => ({k: c.label, v: `${REVIEW_STATUS_WORD[c.status] || c.status}: ${c.detail}`,
+      tone: c.status === 'BROKEN' ? 'crit' : c.status === 'KEPT' ? 'ok' : ''}));
+    lines.push({k: 'Rules broken', v: broken.length ? broken.map(c => c.label).join(', ') : `none${unchecked.length ? ` (${unchecked.length} not checked: UNAVAILABLE)` : ''}`, tone: broken.length ? 'crit' : ''});
+    lines.push({k: 'To learn', v: review.learn || '—', tone: broken.length ? 'act' : ''});
+    return {available: true, lines, broken: broken.map(c => c.id), unchecked: unchecked.map(c => c.id), toLearn: review.learn || '',
+      badge: REVIEW_BADGE[review.verdict] || REVIEW_BADGE.MISSING};
+  }
+
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
   const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
+    approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;
 })(typeof window !== 'undefined' ? window : null);

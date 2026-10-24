@@ -391,7 +391,16 @@
     const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
     const asOf = g.as_of || h.as_of || cell.to_session || null;
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
-    return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}`;
+    return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
+  }
+  // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
+  // shrunk peer cell, in today's regime; backtest_gate.py hold_figures source / peer_source / regime_key), not the
+  // family total the Backtest page shows over every cell. The line names which, so the two never read as one fact.
+  function holdScope(g) {
+    const regime = typeof g.regime_key === 'string' && g.regime_key ? g.regime_key.split('|').map(s => s.toLowerCase().replace(/_/g, ' ')).join(', ') : null;
+    const cell = g.source === 'SYMBOL' ? `${g.symbol || 'this symbol'}'s own trades` : g.source === 'PEER' ? `similar stocks' trades${typeof g.peer_source === 'string' && /=([^ ]+)/.test(g.peer_source) ? ` (${/=([^ ]+)/.exec(g.peer_source)[1]})` : ''}` : null;
+    if (!cell && !regime) return '';
+    return ` · ${cell || 'the deciding cell'}${regime ? ` in today's regime (${regime})` : ''}, not the family total on the Backtest page`;
   }
   // T-1578 (approvals study 24 Oct: every held card read "Not approvable (backtest gate allow_override is off)", which was
   // false): the server's approval state decides (router.approval_decision: OVERRIDE naming the hold and its figures,
@@ -1145,12 +1154,11 @@
     return null;
   }
   // ── after the close: "what happened, what to learn" (Teaching pattern 5; Main.dc.html D1 / D3) ──────────────────────
-  // Only checks the product can measure from the user's own fills and the rules the existing endpoints carry. A check
-  // whose input is not in the data says UNAVAILABLE with the reason; nothing is guessed, nothing is advice, no generic tip.
-  // Inputs (all optional): src.monitor (closed_today, alerts, queue), src.seen (Map position key -> the last /monitor
-  // active[] row this page saw while the trade was open: stop, current stop, link, idea, early-exit evidence),
-  // src.ideas (/ideas: event times), src.outcomes (/session-outcomes: the linked idea's paper excursion),
-  // src.alertHistory (/alerts/history items), src.history (today's decided inbox items).
+  // T-1525: the rule checks (KEPT / BROKEN / N/A / UNAVAILABLE) are the Tracker's (closed_today item `review`, built once
+  // in trade_tracker/personal_trades.py closed_rule_review) and rendered by F.reviewLines; this page judges no rule.
+  // The fact lines around them (result, exit and the alert that came before it) come from the same endpoints as before.
+  // Inputs (all optional): src.monitor (closed_today, alerts), src.seen (Map position key -> the last /monitor active[]
+  // row this page saw while the trade was open: link, idea), src.ideas (/ideas: event times), src.alertHistory.
   const HHMM_RE = /^\d{2}:\d{2}$/;
   function rulesFromItems(items, fno) {   // the risk gate's own limits, as stamped on today's checks (never a number of ours)
     const out = {openFrom: null, lastEntry: null, chase: null};
@@ -1170,25 +1178,13 @@
     const m = s.monitor || {};
     const seen = s.seen && typeof s.seen.get === 'function' ? (s.seen.get(String(c.key)) || null) : null;
     const sign = String(c.side || seen?.side || 'BUY').toUpperCase() === 'SELL' ? -1 : 1;
-    const qty = num(c.quantity) ? Math.abs(c.quantity) : num(seen?.quantity) ? Math.abs(seen.quantity) : null;
     const entry = num(c.avg_price) ? c.avg_price : null, exit = num(c.exit_price) ? c.exit_price : null;
-    const stop0 = seen && num(seen.stop) ? seen.stop : null;
-    const stopEnd = seen ? (num(seen.current_stop) ? seen.current_stop : stop0) : null;
     const opened = c.opened_at || seen?.opened_at || null, closedAt = c.closed_at || null;
-    const NOT_SEEN = 'this page did not see the trade while it was open, and the closed-trade data carries no stop';
-    const U = why => `UNAVAILABLE: ${why}`;
-    const lines = [], broken = [], kept = [], unchecked = [];
-    const rule = (name, label, status, text, extra) => {
-      (status === 'broken' ? broken : status === 'kept' ? kept : status === 'unavailable' ? unchecked : []).push(extra || name);
-      lines.push(kv(label, status === 'unavailable' ? U(text) : text, status === 'broken' ? 'crit' : status === 'kept' ? 'ok' : ''));
-    };
+    const lines = [];
     // what happened
     const pts = num(entry) && num(exit) ? (exit - entry) * sign : null;
-    const riskPts = num(entry) && num(stop0) ? (entry - stop0) * sign : null;
-    const tradeR = num(pts) && num(riskPts) && riskPts > 0 ? pts / riskPts : null;
-    lines.push(kv('Result', `${num(c.pnl) ? signedMoney(c.pnl) : '—'} gross (your fills)${num(pts) ? ` · ${signedNum(pts)} pts` : ''} · `
-      + `${num(tradeR) ? `trade R ${rText(tradeR).replace(' R', '')} gross` : `trade R ${U(seen ? 'no stop at entry' : 'the stop at entry is unknown')}`}`
-      + ` · net ${U('charges are not in the closed-trade data')}`, num(c.pnl) ? (c.pnl >= 0 ? 'up' : 'down') : ''));
+    lines.push(kv('Result', `${num(c.pnl) ? signedMoney(c.pnl) : '—'} gross (your fills)${num(pts) ? ` · ${signedNum(pts)} pts` : ''}`
+      + `${num(c.net_since_entry) ? ` · ${signedMoney(c.net_since_entry)} net` : ''}`, num(c.pnl) ? (c.pnl >= 0 ? 'up' : 'down') : ''));
     const sym = c.tradingsymbol || seen?.tradingsymbol || null;
     const closeTs = tsOf(closedAt) || Infinity;
     const exitAlerts = [...(s.alertHistory || []), ...(m.alerts || [])]
@@ -1197,61 +1193,21 @@
       .sort((a, b) => tsOf(b.event_at) - tsOf(a.event_at));
     const ex = exitAlerts[0] || null;
     lines.push(kv('Exit', `${num(exit) ? price(exit) : '—'} at ${hhmm(closedAt)}${ex ? ` · after ${words(ex.event_type).toLowerCase()} (${hhmm(ex.event_at)})` : ' · no exit alert recorded before the close'}`));
+    // alert time vs the fill (linked trades only)
     const idea = seen?.idea || null;
     const ideaId = seen?.link?.idea_id || idea?.idea_id || null;
-    const oc = ideaId ? ((s.outcomes?.items || []).find(x => x.idea_id === ideaId) || null) : null;
-    lines.push(kv('MAE / MFE', `${U('the Tracker does not send excursions for your fills')}${oc && (num(oc.mae_r) || num(oc.mfe_r)) ? ` · linked idea (paper): worst ${num(oc.mae_r) ? oc.mae_r.toFixed(2) : '—'} R, best ${num(oc.mfe_r) ? oc.mfe_r.toFixed(2) : '—'} R` : ''}`));
-    // the rules
-    if (!seen) rule('stop at entry', 'Stop set at entry', 'unavailable', NOT_SEEN);
-    else if (num(stop0)) rule('stop at entry', 'Stop set at entry', 'kept', `yes · ${price(stop0)}`);
-    else rule('stop at entry', 'Stop set at entry', 'broken', 'no stop was set while the trade was open');
-    const fno = (c.exchange || seen?.exchange || 'NFO') !== 'NSE';
-    const rules = rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.hard_to_exit || []), ...(m.queue?.held || []), ...(s.history || [])], fno);
-    const tIn = opened ? hhmm(opened) : null;
-    if (!tIn) rule('entry window', 'Entry inside the window', 'unavailable', 'no entry time (carried from an earlier session)');
-    else if (!rules.lastEntry) rule('entry window', 'Entry before the last-entry time', 'unavailable', `entry ${tIn}; the last-entry limit is not in today's risk-gate checks`);
-    else {
-      // T-874: no opening no-trade window any more (the owner's rule is removed); the last entry is the sourced boundary
-      const ok = tIn < rules.lastEntry && (!rules.openFrom || tIn >= rules.openFrom);
-      rule('entry window', `Entry before ${rules.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate last_entry_time: the spot freezes at the continuous close)`);
-    }
-    if (!ideaId || !num(idea?.entry)) lines.push(kv('Chase limit', 'N/A: personal trade, no MIA entry to compare'));
-    else if (rules.chase === null || !num(entry)) rule('chase limit', 'Chase limit', 'unavailable', 'the chase limit is not in today\'s risk-gate checks');
-    else {
-      const pct = (entry - idea.entry) / idea.entry * 100 * sign;
-      rule('chase limit', `Entry vs chase limit ${rules.chase}%`, pct > rules.chase ? 'broken' : 'kept', `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(1)}% vs idea entry ${price(idea.entry)} · ${pct > rules.chase ? 'broken' : 'within'}`);
-    }
-    let slip = null;
-    if (!num(exit)) rule('stop', 'Exit at the stop', 'unavailable', 'no exit price');
-    else if (!num(stopEnd)) rule('stop', 'Exit at the stop', 'unavailable', seen ? 'no stop was set' : NOT_SEEN);
-    else {
-      const past = (stopEnd - exit) * sign;
-      if (past > 0) {
-        slip = {pts: past, rupees: num(qty) ? past * qty : null, r: num(riskPts) && riskPts > 0 ? past / riskPts : null};
-        rule('stop', 'Exit at the stop', 'broken', `${price(past)} pts past the stop ${price(stopEnd)}${num(slip.rupees) ? ` = ${money(slip.rupees)}` : ''}${num(slip.r) ? ` = ${slip.r.toFixed(2)} trade R` : ''}`);
-      } else rule('stop', 'Exit at the stop', 'kept', `exit ${price(exit)} not past the stop ${price(stopEnd)}`);
-    }
-    const ee = seen?.early_exit || {};
-    const planExit = [...(ee.active || []), ...(ee.history || [])].map(e => e?.evidence?.last_exit_ist).find(t => HHMM_RE.test(String(t || ''))) || null;
-    if (!closedAt) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'no close time');
-    else if (!planExit) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'the plan exit time (exit-time settings) is not in the data this page has');
-    else rule('plan exit', `Exit before ${planExit}`, hhmm(closedAt) <= planExit ? 'kept' : 'broken', `${hhmm(closedAt) <= planExit ? 'yes' : 'no'} · ${hhmm(closedAt)}`);
-    // alert time vs the fill (linked trades only)
     if (!ideaId) lines.push(kv('Alert vs your entry', 'no MIA alert: personal trade'));
     else {
       const full = (s.ideas || []).find(i => i.idea_id === ideaId);
       const ev = (full?.events || []).find(e => ['ACTIVATED', 'NEW_IDEA'].includes(e.type)) || (full?.events || [])[0] || null;
       const lag = ev && opened ? Math.round((tsOf(opened) - tsOf(ev.at)) / 60000) : null;
-      lines.push(kv('Alert vs your entry', ev ? `alert ${hhmm(ev.at)} · your fill ${hhmm(opened)}${num(lag) ? ` (${lag >= 0 ? '+' : '−'}${Math.abs(lag)} min)` : ''}` : U('the idea\'s alert time is not in the /ideas data this page has')));
+      lines.push(kv('Alert vs your entry', ev ? `alert ${hhmm(ev.at)} · your fill ${hhmm(opened)}${num(lag) ? ` (${lag >= 0 ? '+' : '−'}${Math.abs(lag)} min)` : ''}` : 'UNAVAILABLE: the idea\'s alert time is not in the /ideas data this page has'));
     }
-    lines.push(kv('After your exit', U('prices after the exit are not in the data this page has (the chart is reference only, on demand)')));
-    lines.push(kv('Rules broken', broken.length ? broken.join(', ') : `none${unchecked.length ? ` (${unchecked.length} not checked: UNAVAILABLE)` : ''}`, broken.length ? 'crit' : ''));
-    const toLearn = broken.length
-      ? `${broken.length === 1 ? 'One rule' : `${broken.length} rules`} broken: ${broken.join(' and ')}.${slip && num(slip.r) ? ` The slip past the stop cost ${slip.r.toFixed(2)} trade R.` : slip && num(slip.rupees) ? ` The slip past the stop cost ${money(slip.rupees)}.` : ''}`
-      : unchecked.length ? `Nothing broken among the ${kept.length} rule${kept.length === 1 ? '' : 's'} that could be checked; ${unchecked.length} could not be checked (UNAVAILABLE).` : 'Nothing broken.';
-    lines.push(kv('To learn', toLearn, broken.length ? 'act' : ''));
-    const badge = broken.length ? {text: 'RULES BROKEN', tone: 'act'} : unchecked.length ? {text: 'PARTLY CHECKED', tone: 'mute'} : {text: 'RULES KEPT', tone: 'info'};
-    return {lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, seen: Boolean(seen), note: 'From your own rules and fills, not advice.', now: o.now};
+    // the rules: the Tracker's review, rendered
+    const rv = F.reviewLines(c.review);
+    lines.push(...rv.lines);
+    return {lines, broken: rv.broken, unchecked: rv.unchecked, toLearn: rv.toLearn, badge: rv.badge, available: rv.available,
+      seen: Boolean(seen), note: 'From your own rules and fills (the Tracker\'s rule review), not advice.', now: o.now};
   }
   const kv = (k, v, tone) => ({k, v, tone: tone || ''});
   // "lapsed: lapsed: end of session" -> "lapsed: end of session"

@@ -7,7 +7,8 @@ import {isNum} from '@/lib/personal-trades';
 import {allRows, matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
-const money = v => (num(v) === null ? null : kpiMoney(num(v)));
+// T-1478: a day's net is signed, the same rule as the Dashboard "My day, net" tile for the same figure (+₹1,924, never ₹1,924)
+const money = v => (num(v) === null ? null : kpiMoney(num(v), {sign: true}));
 
 /** The loss streak from GET /api/orchestrator/risk-day `pattern` (advisory facts, D-006) and the owner's warn level. */
 export function lossStreak(riskDay) {
@@ -19,7 +20,8 @@ export function lossStreak(riskDay) {
 
 /** The rows on the page that broke a rule / have no stop (the two red chips). */
 export function ruleCounts(lanes, ctx) {
-  const rows = [...allRows(lanes), ...(lanes.closedToday || []), ...(lanes.earlier || [])];
+  // T-1525: allRows already holds the closed rows (closed today + earlier); adding them again counted each closed trade twice
+  const rows = allRows({open: [], carried: [], closedToday: [], earlier: [], ...lanes});
   return {broken: rows.filter(r => matchesFilter(r, 'broken', ctx)).length, noStop: rows.filter(r => matchesFilter(r, 'nostop', ctx)).length};
 }
 
@@ -71,7 +73,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
     na({id: 'broken', label: 'Rule broken', ...base, loading, value: loading ? null : String(counts.broken), unit: 'trades', change: `no stop: ${counts.noStop}`,
       numeric: counts.broken + counts.noStop, rules: [{op: '>', value: 0, state: 'crit'}, {op: '==', value: 0, state: 'ok'}],
       help: 'Trades on this page that broke one of your measurable rules, and trades with no stop. The red chips in the list filter them.',
-      source: 'closed-trade rule checks (model.closedReview) · open rows without risk_now.stop'}),
+      source: "closed-trade rule checks (the Tracker's review.checks) · open rows without risk_now.stop"}),
     na({id: 'giveback', label: 'Given back', ...base, loading, value: give && give.state === 'ok' ? kpiMoney(give.value) : null,
       reason: give && give.state !== 'ok' ? give.sub : undefined,
       change: give && give.state === 'ok' ? `peak ${kpiMoney(give.peak)}` : '', numeric: give?.value ?? null, rules: [{op: '>', value: 0, state: 'act'}],
