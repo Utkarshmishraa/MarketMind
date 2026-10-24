@@ -48,7 +48,8 @@ for (const path of ['/dashboard', '/ai/news']) {
       await tile.scrollIntoViewIfNeeded();
       await expect(tile.locator('.ui-card-head')).toBeInViewport({ratio: 1});
       await expect(page.locator('.ui-grid > .ui-card').first()).toHaveAttribute('data-card', 'n50');
-      await expect(page.locator('.ui-grid > .ui-card').nth(1)).toHaveAttribute('data-card', 'bank');
+      // T-1765 (owner 24 Oct: the heatmap in the centre, not "hiding below"): on the phone it is the second card
+      await expect(page.locator('.ui-grid > .ui-card').nth(1)).toHaveAttribute('data-card', 'heat');
       await expect(page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]')).toContainText('25,184.30');
       await expect(tile).not.toContainText('25,184.30');
       await expect(tile.locator('.ui-card-head .ui-age')).toContainText('4 h');   // the shared age format: 'STALE 4 h'

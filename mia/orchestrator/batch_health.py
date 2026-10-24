@@ -348,7 +348,7 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     try:
         from orchestrator import backtest_freshness
         backtest_results = backtest_freshness.current(now, settings=settings, state=state,
-                                                      is_trading_day=calendar.answer)
+                                                      is_trading_day=calendar.is_trading_day)
     except Exception as exc:  # noqa: BLE001 - unknown is stated, never "current"
         backtest_results = {"state": "UNAVAILABLE", "stale": True, "observed_at": now.isoformat(),
                             "message": f"Backtest results freshness unknown ({type(exc).__name__}); treat them as not current."}
@@ -358,7 +358,7 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
         backtest_version = backtest_version_watch.current_cached(idea_connect)
     result = build_snapshot(settings=settings, state=state,
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
-                          ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.answer,
+                          ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
                           today=session_today, observed_at=now, incidents=incidents,
                           ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
                           worker_events=worker_events, backtest_version=backtest_version)

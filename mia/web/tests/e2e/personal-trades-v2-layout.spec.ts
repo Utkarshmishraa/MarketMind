@@ -204,6 +204,8 @@ test('T-637 a closed trade appears without reload after the in-session 30 s poll
   const newClosedTrade = {items: [closed(0, today)], totals: null};
   await page.setViewportSize({width: 1366, height: 768});
   await mockBackends(page, POSITIONS, () => (++tradeRequests === 1 ? emptyTrades : newClosedTrade));
+  // G10: "in session" is the shell's session/mode answer (one source), no longer the Tracker's sync flag
+  await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({mode: 'LIVE'})}));
   // This scenario measures elapsed polling/cache time: start at the same fixture instant,
   // then let fastForward advance Date as well as timers. Other scenarios keep Date fixed.
   await page.clock.install({time: sessionNow});

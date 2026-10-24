@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {configContextFixture, isConfigContext} from './support/config-context';
 import {type DeskFixture, T0, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (9): the last Review sections of the old Desk in the React Desk (/orchestrator; ?desk=new until T-1645), on the shared
@@ -52,7 +53,9 @@ test('TEST runs: run the replay (recorded sessions), its report, then Show TEST 
 test('Day replay: nothing loads by itself; Load draws the session, the replay time moves the detail lines', async ({page}) => {
   const posts: string[] = [];
   page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/replay/kite')) posts.push(String(r.postDataJSON()?.session_date)); });
-  await openNew(page, fx);
+  // G10 #3: the offered session comes from the served exchange days (config/context schedule.session_days), so serve them
+  const schedule = configContextFixture().schedule;
+  await openNew(page, fx, {override: u => (isConfigContext(u) ? {staleSeconds: 60, schedule} : undefined)});
   await readyNew(page);
   const sec = await section(page, 'replay');
   await expect(sec.getByTestId('replay-summary')).toHaveText('Pick a session date and press "Load session from Kite". The chart opens then (on demand); nothing loads by itself.');

@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -167,8 +168,10 @@ def test_t1276_every_real_run_writes_the_status_the_watchdog_card_reads(tmp_path
 
 def test_the_watchdog_never_deletes_and_never_touches_brokers():
     text = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
-    for word in ("rm ", "unlink(", "rmtree", "remove(", "place_order", "kite.trade", "docker rm", '"rm"', "prune"):
+    for word in ("unlink(", "rmtree", "remove(", "place_order", "kite.trade", "docker rm", '"rm"', "prune"):
         assert word not in text, word
+    # a bare `rm` command anywhere (word-bounded, so "warm window" in a G9 comment is not a delete)
+    assert re.search(r"(?<![\w-])rm\s", text) is None, "rm "
 
 
 def test_a_deploy_pauses_healing_and_the_installer_runs_the_watchdog_only():

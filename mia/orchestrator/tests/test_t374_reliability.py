@@ -397,8 +397,8 @@ def _batch(tmp_path, job_kwargs, hhmm, result=(0, None)):
 
 def test_heavy_job_started_before_the_open_is_capped_at_the_open_and_deferred(tmp_path):
     ex, outcomes = _batch(tmp_path, {"kite_heavy": True}, "08:45", result=(None, "timed out after 1800s"))
-    assert ex.timeouts[0] == pytest.approx(30 * 60)          # 08:45 -> 09:15
-    assert {o.status for o in outcomes} == {"DEFERRED"} and "09:15" in outcomes[0].reason
+    assert ex.timeouts[0] == pytest.approx(15 * 60)          # 08:45 -> 09:00 (G8: the live window starts at the pre-open)
+    assert {o.status for o in outcomes} == {"DEFERRED"} and "live-session open" in outcomes[0].reason   # G8: no fixed time in the text
     assert len(ex.timeouts) == 1                              # not retried, not marked failed
 
 
@@ -408,7 +408,8 @@ def test_heavy_job_that_finishes_before_the_open_is_a_success(tmp_path):
 
 
 def test_heavy_job_one_minute_before_the_open_gets_only_the_minute(tmp_path):
-    ex, outcomes = _batch(tmp_path, {"kite_heavy": True}, "09:14", result=(None, "timed out after 60s"))
+    # G8: one minute before the 09:00 pre-open (the live window's start)
+    ex, outcomes = _batch(tmp_path, {"kite_heavy": True}, "08:59", result=(None, "timed out after 60s"))
     assert ex.timeouts == [60.0] and {o.status for o in outcomes} == {"DEFERRED"}
 
 

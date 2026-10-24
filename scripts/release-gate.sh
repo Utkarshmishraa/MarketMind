@@ -465,8 +465,9 @@ win_script_tests() {
   fi
   wtmp="$("$ps" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' </dev/null 2>/dev/null | tr -d '\r')"
   [ -n "$wtmp" ] && wdir="$(mktemp -d "$(wslpath -u "$wtmp")/mm-gate-ps.XXXXXX" 2>/dev/null)"
-  # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from
-  if [ -z "$wdir" ] || ! tar -C "$WORK" -cf - deploy scripts mia/config | tar -x -C "$wdir" \
+  # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from.
+  # mia/market_schedule.py: the ops tools' one hold rule (scripts/mm_policy.py, G9) reads it; without it every day is held
+  if [ -z "$wdir" ] || ! tar -C "$WORK" -cf - deploy scripts mia/config mia/market_schedule.py | tar -x -C "$wdir" \
      || ! { git -C "$wdir" init -q && git -C "$wdir" add -A \
             && git -C "$wdir" -c user.name=gate -c user.email=gate@localhost commit -qm "gate copy of $sha"; } >/dev/null 2>&1; then
     echo "[FAIL] Windows script tests — could not extract the commit to a Windows temp folder (${wtmp:-no TEMP})"; fail "windows-script-tests"

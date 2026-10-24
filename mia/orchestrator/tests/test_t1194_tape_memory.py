@@ -217,12 +217,9 @@ def test_t1194_premarket_plan_polled_ten_times_builds_and_reads_the_tape_once(tm
     s.save_ideas(stop_ideas(2))
     monkeypatch.setenv("MIA_QUOTE_TAPE_DIR", str(tapes))
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime.combine(DAY, datetime.strptime("15:00", "%H:%M").time(), IST).astimezone(tz)
-
-    monkeypatch.setattr(premarket_plan_router, "datetime", Clock)
+    from orchestrator import clock as clk
+    # the router reads the engine's one clock seam (G7: orchestrator.clock), fixed at 15:00 IST of the session day
+    monkeypatch.setattr(clk, "_current", clk.ManualClock(datetime.combine(DAY, datetime.strptime("15:00", "%H:%M").time(), IST)))
     captured = {}
 
     class Service:
