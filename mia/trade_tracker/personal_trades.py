@@ -35,11 +35,16 @@ import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from market_contracts.session_date import IST   # the one IST (was a second copy here)
-from trade_tracker import account_reads, fills_basis
+from trade_tracker import account_reads, fills_basis, trade_advice
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 
 SOURCE = "PERSONAL"
 CATEGORY = "PERSONAL_TRADE"
+# T-1185: the fill facts of a leg view (what was filled and what it made); none of them may depend on an advisory level
+FACT_KEYS = ("quantity", "lots", "avg_price", "avg_basis", "entry_price", "ltp", "opened_at", "closed_at", "exit_price",
+             "exit_price_basis", "pnl", "realised", "unrealised", "leg_pnl", "pnl_basis", "pnl_pct", "pnl_since_entry",
+             "pnl_today", "realised_today", "unrealised_today", "gross_since_entry", "charges_since_entry",
+             "net_since_entry", "net_today", "charges_today")
 PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
 def _signal_engine_symbol(symbol: str) -> str:
     """Translate Kite's option-underlying aliases to the Signal Engine's index names (T-850: one shared map)."""
@@ -901,13 +906,14 @@ class PersonalTracker(LivePriceMixin):
 
     def _open_rows(self, conn) -> dict[str, dict]:
         rows = conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN'").fetchall()
-        return {p["position_key"]: p for p in (json.loads(r["payload"]) for r in rows)}
+        return {p["position_key"]: p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])}
 
     def _save(self, conn, pos: dict, now: datetime) -> None:
         conn.execute("INSERT OR REPLACE INTO personal_positions (id, position_key, status, opened_at, first_seen,"
                      " closed_at, updated_at, payload) VALUES (?,?,?,?,?,?,?,?)",
                      (pos["id"], pos["position_key"], pos["status"], pos.get("opened_at"), pos["first_seen"],
                       pos.get("closed_at"), _iso(now), json.dumps(pos, sort_keys=True, allow_nan=False)))
+        trade_advice.record(conn, pos, _iso(now))   # T-1185: the advice, versioned apart from the fill facts
         carry_day = pos.get("carry_day") or {}
         session = carry_day.get("day")
         if session:
@@ -1398,7 +1404,7 @@ class PersonalTracker(LivePriceMixin):
         rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ? "
                             "OR status='OPEN' OR substr(closed_at,1,10) >= ?", (floor, floor)).fetchall()
         out = []
-        for payload in (json.loads(r["payload"]) for r in rows):
+        for payload in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows]):
             if payload.get("status") not in ("OPEN", "CLOSED"):
                 continue
             day = self._session_day(payload)
@@ -2330,11 +2336,12 @@ class PersonalTracker(LivePriceMixin):
                                 "substr(closed_at,1,10) >= ? ORDER BY first_seen", (
                                     (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),)).fetchall()
             records = self._records_today(conn, today)
+            payloads = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         carried_today = {r["position_key"] for r in records if r.get("carried")}
         day = self._day(records, today)
         entries_today = _num(day.get("entries_today"))
         items, superseded, open_now = [], [], []
-        for pos in (json.loads(r["payload"]) for r in rows):
+        for pos in payloads:
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
                 continue
             if pos["status"] not in ("OPEN", "CLOSED"):   # SUPERSEDED by the audited repair (T-407): kept, not shown
@@ -2436,11 +2443,12 @@ class PersonalTracker(LivePriceMixin):
                 key = (limit, tuple(stamp))
                 if self._hist_cache and self._hist_cache[0] == key:
                     return self._hist_cache[1]
-                rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
+                rows = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in
+                                                   conn.execute("SELECT payload FROM personal_positions").fetchall()])
         except Exception:   # noqa: BLE001 - an own-data hint; unknown means it is omitted
             return None
         by_day: dict[str, list[dict]] = {}
-        for pos in (json.loads(r["payload"]) for r in rows):
+        for pos in rows:
             if pos.get("status") not in ("OPEN", "CLOSED") or pos.get("carried"):
                 continue
             # T-620: a closed leg's charges are the contract's charges_since_entry (one builder)
@@ -2586,6 +2594,10 @@ class PersonalTracker(LivePriceMixin):
             view["review"] = self.rule_review(pos, types, exit_slip(
                 pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, r["trade_risk"]),
                 view["idea_link"])
+        # T-1185: the same answer split in two: what was filled and what the leg made (never from a level), and MIA's
+        # advice (levels, trailed stop, your plan). The flat fields above stay for every existing reader.
+        view["facts"] = {k: view.get(k) for k in FACT_KEYS if k in view}
+        view["advice"] = trade_advice.advice_of(pos)
         return view
 
     def rule_review(self, pos: dict, event_types, slip: dict | None, idea_link: dict | None) -> dict:
@@ -2687,7 +2699,7 @@ class PersonalTracker(LivePriceMixin):
             row = conn.execute("SELECT payload FROM personal_positions WHERE id=?", (position_id,)).fetchone()
             if row is None:
                 raise LookupError("position not found")
-            pos = json.loads(row["payload"])
+            pos = trade_advice.hydrate(conn, [json.loads(row["payload"])])[0]
             if pos.get("status") != "OPEN":
                 raise ValueError("a stop can only be recorded while the position is open")
             entry = _num(pos.get("anchor_entry")) or _num(pos.get("avg_price"))
@@ -2721,7 +2733,7 @@ class PersonalTracker(LivePriceMixin):
         costs_for = None
         with self.repo.connect() as conn:
             rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
-        records = [json.loads(r["payload"]) for r in rows]
+            records = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         # T-405 (legacy rows written before the fix and not yet repaired, T-407): an earlier session's record closed
         # with no fills on the day a carried leg record of that day exists is the same position; listing both counted
         # it twice. It is left out exactly as in the positions view (_superseded_carry_close).

@@ -43,7 +43,7 @@ async function mockBackends(page: Page, base: string) {
     // Charts keeps separate EventSource connections for idea updates and live
     // prices. Return valid empty streams instead of the generic JSON fixture.
     if (request.resourceType() === 'eventsource' && (
-      url.pathname === '/mia-backend/orchestrator/api/orchestrator/events' || url.pathname.endsWith('/api/zerodha/prices/stream')
+      url.pathname === '/mia-backend/orchestrator/api/orchestrator/events' || url.pathname.endsWith('/zerodha/prices/stream')
     )) {
       return route.fulfill({status: 200, contentType: 'text/event-stream', body: ': fixture connected\n\n'});
     }

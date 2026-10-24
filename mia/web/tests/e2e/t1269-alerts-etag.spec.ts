@@ -34,9 +34,11 @@ test('shell revalidates the compact alerts view while Dashboard keeps its full m
   const item = page.getByTestId('alert-box').locator('[data-alert="T1269-STOP"]');
   await page.goto('/dashboard');
   await page.clock.runFor(2_000);
+  // T-1827: the first reads land when the route handlers run, not when runFor returns; count them by polling the route
+  // counters (a busy machine failed the old immediate count at 0), never by sleeping.
+  await expect.poll(() => fullRequests.length).toBeGreaterThan(0);
+  await expect.poll(() => compactRequests.length).toBeGreaterThan(0);
   expect(pageErrors).toEqual([]);
-  expect(fullRequests.length).toBeGreaterThan(0);
-  expect(compactRequests.length).toBeGreaterThan(0);
   await expect(item).toContainText('BANKNIFTY 56500 PE (fixture)');
   await expect.poll(() => fullRequests.length).toBe(1);
   await expect.poll(() => compactRequests.length).toBe(1);
@@ -49,7 +51,7 @@ test('shell revalidates the compact alerts view while Dashboard keeps its full m
   await expect.poll(() => compactRequests.length).toBe(2);
   expect(compactRequests[1].etag).toBe('"alerts-fixture-v1"');
   await expect(item).toContainText('BANKNIFTY 56500 PE (fixture)');
-  expect(fullRequests.length).toBeGreaterThanOrEqual(2); // its query keeps polling independently of the global 304 cycle
+  await expect.poll(() => fullRequests.length).toBeGreaterThanOrEqual(2); // its query keeps polling independently of the global 304 cycle
   expect(fullRequests.every(url => new URL(url).searchParams.get('view') === null)).toBe(true);
   await expect(item.getByRole('link', {name: 'Open on Desk'})).toHaveAttribute('href', '/orchestrator?focus=T1269-STOP');
 });

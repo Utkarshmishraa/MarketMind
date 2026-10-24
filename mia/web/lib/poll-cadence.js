@@ -19,6 +19,13 @@ export function marketPhase(session = shellSessionSnapshot()) {
   return IN_SESSION.has(mode) ? 'session' : OFF_MARKET.has(mode) ? 'off' : 'unknown';
 }
 
+/** T-1474: the phase a page orders its sections by (mia/config/ui/order.json): 'preopen' | 'session' | 'closed' from the
+ *  same answer; not read yet / unknown is 'session' (the in-session order, never a guessed closed market). */
+export function layoutPhase(session = shellSessionSnapshot()) {
+  const mode = session && typeof session === 'object' ? String(session.mode || '') : '';
+  return mode === 'PRE_OPEN' ? 'preopen' : OFF_MARKET.has(mode) ? 'closed' : 'session';
+}
+
 /** The effective period of a poll of `ms` now: its own in session or unknown, at least `offMs` off-market. A switched-off
  *  poll (0 / false) stays off. */
 export function sessionPeriod(ms, session = shellSessionSnapshot(), offMs = OFF_MARKET_POLL_MS) {

@@ -27,8 +27,7 @@
     {"path": "/api/market-insight/[...path]", "services": ["insightData"], "why": "an allow-list of market-data's read paths (components/market-insight/lib/relay-paths.js)"},
     {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not mia/config)"},
     {"path": "/api/shell/health", "services": ["orchestrator"], "why": "T-1697: the System pill's lean view of decisions' operations board (overall, incidents today, computed at) on every page"},
-    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"},
-    {"path": "/api/zerodha/prices/stream", "services": ["server"], "why": "the live-price event stream (SSE), passed through unbuffered"}
+    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"}
   ],
   "redirects": [
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
@@ -38,6 +37,7 @@
     {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the AIAD web app is retired"}
   ],
   "removed": [
+    {"path": "/api/zerodha/prices/stream", "why": "T-1209: one live-price stream path; the browser opens /mia-backend/server/zerodha/prices/stream (the server answers no-transform, so the rewrite passes each message as sent)"},
     {"path": "/api/shell/context", "why": "T-1208: mia/config is read by the Orchestrator only (GET /api/orchestrator/config-context); the machine role moved to /api/shell/machine"},
     {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of the Orchestrator's config/context answer"},
     {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},

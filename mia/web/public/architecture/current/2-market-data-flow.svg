@@ -61,7 +61,7 @@
 <text class="mm-t mm-strong" x="18" y="484" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">web (data hub)</text>
 <text class="mm-t mm-small mm-muted" x="18" y="504" text-anchor="start" font-size="12" fill="currentColor">one event stream per browser: /api/orchestrator/events (push first, polls as the safety</text>
 <text class="mm-t mm-small mm-muted" x="18" y="520" text-anchor="start" font-size="12" fill="currentColor">net)</text>
-<text class="mm-t mm-small mm-muted" x="18" y="536" text-anchor="start" font-size="12" fill="currentColor">live prices: /api/zerodha/prices/stream (server, unbuffered)</text>
+<text class="mm-t mm-small mm-muted" x="18" y="536" text-anchor="start" font-size="12" fill="currentColor">live prices: /mia-backend/server/zerodha/prices/stream (server, unbuffered)</text>
 <line class="mm-edge" x1="200" y1="412" x2="200" y2="464" stroke="currentColor" marker-end="url(#arch-flow-arrow)"/>
 <text class="mm-t mm-small mm-muted" x="206" y="442" text-anchor="start" font-size="12" fill="currentColor">events, cards</text>
 <line class="mm-edge" x1="497" y1="412" x2="497" y2="464" stroke="currentColor" marker-end="url(#arch-flow-arrow)"/>

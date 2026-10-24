@@ -52,3 +52,24 @@ def test_the_route_drops_a_carried_idea_whose_shown_status_ended(tmp_path, satur
     ids = t1723._ids(body["items"])
     assert "thu-active" not in ids                                       # carried, but its contract EXPIRED: ended
     assert ids == ["fri-active", "fri-expired"]                          # the session's own rows always stay
+
+
+def test_a_carried_idea_that_ended_in_the_session_stays(tmp_path, saturday, monkeypatch):
+    """T-1752: the Desk flips to /ideas?session=latest&carry=true; an earlier idea that ended IN the latest session
+    (its stop hit on Friday) stays on the list, as on the undated list the Desk read before, so today's decided rows
+    and the Finished lane keep its stage. Old code: dropped as ended, so the Desk lost it."""
+    monkeypatch.setattr(t1723, "ROWS", ROWS)
+    db = tmp_path / "o.sqlite3"
+    store = t1723._seed_ideas(db)
+    friday = "2026-10-23T11:05:00+05:30"
+    with store.connect() as conn:
+        conn.execute("UPDATE ideas SET updated_at=? WHERE idea_id='thu-stopped'", (friday,))
+        conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json, message)"
+                     " VALUES ('thu-stopped-e1', 'thu-stopped', 'LIVE', 'STOP_HIT', ?, 8.0, ?, 'SIMULATED')",
+                     (friday, json.dumps({"stop": 8.0})))
+    assert t1723._ids(store.ideas(session="latest", carry_open=True)) == [
+        "fri-active", "fri-expired", "thu-active", "thu-stopped"]                 # thu-lapsed ended Thursday: out
+    with TestClient(create_app(make_settings(db, insight=False))) as c:
+        body = c.get(t1723.IDEAS, params={"mode": "live", "session": "latest", "carry": "true", "limit": 400}).json()
+    ids = t1723._ids(body["items"])
+    assert "thu-stopped" in ids and "thu-lapsed" not in ids

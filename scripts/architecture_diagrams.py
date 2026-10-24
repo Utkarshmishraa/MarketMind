@@ -48,6 +48,7 @@ SOURCES = {
     "routes": "mia/web/lib/front-door-routes.json",
     "owners": "docs/architecture/owners.yaml",
     "desk_poll": "mia/web/lib/desk-logic/desk-poll.js",
+    "api_client": "mia/web/lib/api-client.js",
 }
 
 # Plain words per compose service (the only hand-written description; checked against services.json both ways).
@@ -254,7 +255,9 @@ def model() -> dict:
         "gateway_owner": owners["kite_gateway"]["owner"],
         "direct_callers": [{"path": e["path"], "reason": e["reason"], "ticket": e["ticket"]} for e in exceptions],
         "event_stream": events.group(1),
-        "price_stream": next(h["path"] for h in routes["handlers"] if h["path"].endswith("/prices/stream")),
+        # T-1209: the one live-price path, the EventSource URL on the server proxy prefix (no Next handler)
+        "price_stream": next(p["prefix"] for p in routes["proxies"] if p["service"] == "server") + re.search(
+            r"new EventSource\(`\$\{serverBaseUrl\(\)\}(/[^$`?]+)", _read("api_client")).group(1),
         "proxies": [p["prefix"] for p in routes["proxies"]],
     }
     return {"schema": SCHEMA, "generated_by": "scripts/architecture_diagrams.py", "sources": list(SOURCES.values()),
