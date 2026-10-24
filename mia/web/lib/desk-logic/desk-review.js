@@ -512,6 +512,13 @@
   // Scanner (GET /scanner, /indicators/{symbol}): UNPROVEN, watch only
   const SCAN_TAG = {BREAKOUT_PDH: 'Breakout PDH', BREAKDOWN_PDL: 'Breakdown PDL', ORB_UP: 'ORB up', ORB_DOWN: 'ORB down', INSIDE: 'Inside day', GAP_UP: 'Gap up', GAP_DOWN: 'Gap down'};
   const scanTags = r => (Array.isArray(r.tags) ? r.tags : r.tag ? [r.tag] : []);
+  // T-1116: a breakout confirmed on a closed bar keeps its tag for the day; once the price is back inside it reads "earlier"
+  const SCAN_EARLIER = {BREAKOUT_PDH: ['pdh', 'Broke PDH earlier'], BREAKDOWN_PDL: ['pdl', 'Broke PDL earlier']};
+  const scanTagText = r => {
+    if (!r.tag) return '—';
+    const e = SCAN_EARLIER[r.tag];
+    return e && r.level_state?.[e[0]] === 'BROKE_EARLIER' ? e[1] : (SCAN_TAG[r.tag] || F.words(r.tag));
+  };
   const SCAN_FILTERS = Object.freeze([['all', 'All', () => true], ['breakouts', 'Breakouts', r => scanTags(r).some(t => t === 'BREAKOUT_PDH' || t === 'ORB_UP')],
     ['breakdowns', 'Breakdowns', r => scanTags(r).some(t => t === 'BREAKDOWN_PDL' || t === 'ORB_DOWN')], ['gapup', 'Gap up', r => scanTags(r).includes('GAP_UP')], ['gapdown', 'Gap down', r => scanTags(r).includes('GAP_DOWN')]]);
   const SCAN_NOTE = 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; the thresholds are settings not yet tested on past data.';
@@ -526,7 +533,7 @@
       return {blocks: [{t: 'h3', text: `${key === 'rising' ? 'Rising' : 'Falling'} · ${rows.length}`}, rows.length ? {t: 'table', headers: ['Symbol', 'LTP', '% chg', 'Gap', 'vs PDH / PDL', 'Tag', 'Rel vol', ''],
         rows: rows.map(r => [r.symbol, F.price(r.ltp), scanPct(r.change_pct), scanPct(r.gap_pct, 1),
           isNum(r.ltp) && isNum(r.pdh) && r.ltp > r.pdh ? `▲ PDH ${scanPct((r.ltp / r.pdh - 1) * 100, 1)}` : isNum(r.ltp) && isNum(r.pdl) && r.ltp < r.pdl ? `▼ PDL ${scanPct((r.ltp / r.pdl - 1) * 100, 1)}` : isNum(r.pdh) ? 'inside range' : '—',
-          r.tag ? (SCAN_TAG[r.tag] || F.words(r.tag)) : '—', isNum(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', {action: 'indicators', symbol: r.symbol, text: 'Indicators'}])} : {t: 'empty', text: `No ${key} stock matches.`}]};
+          scanTagText(r), isNum(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', {action: 'indicators', symbol: r.symbol, text: 'Indicators'}])} : {t: 'empty', text: `No ${key} stock matches.`}]};
     };
     const t = data.thresholds;
     return {status, blocks: [{t: 'cols', items: [side('rising'), side('falling')]}],
