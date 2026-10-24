@@ -850,11 +850,18 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
 
 
 # ── side effects ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# T-1031/T-1691: on Windows every console child (docker.exe, wsl.exe) opens its own window unless told not to; this
+# task runs every minute, so each unhidden child flashed a console on the owner's desktop. Every child goes through here.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def hidden_run(argv: list[str], **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, creationflags=NO_WINDOW, **kwargs)
+
+
 def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
-    # T-1031: on Windows a console child (docker.exe) opens its own window unless told not to
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, check=False, creationflags=flags)
+    return hidden_run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                      timeout=timeout, check=False)
 
 
 def inspect_project() -> list[dict] | None:
@@ -1003,7 +1010,7 @@ def wsl_path(path: Path) -> str:
 
 def wsl_running(timeout: float = 15) -> bool:
     try:
-        out = subprocess.run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=timeout)
+        out = hidden_run(["wsl.exe", "-l", "--running", "-q"], capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return False
     text = out.stdout.decode("utf-16-le", errors="ignore").replace("\x00", "")
@@ -1013,9 +1020,9 @@ def wsl_running(timeout: float = 15) -> bool:
 def wsl_script(script: str, *args: str, keep_cache: bool, timeout: float = 120) -> subprocess.CompletedProcess:
     """One repo script in WSL through scripts/wsl-run.sh (keep_cache=False: wsl-run drops the page cache after it)."""
     run_sh = wsl_path(ROOT / "scripts" / "wsl-run.sh")
-    return subprocess.run(["wsl.exe", "-d", WSL_DISTRO, "-u", "root", "--", "env", f"MM_KEEP_CACHE={int(keep_cache)}",
-                           "bash", run_sh, wsl_path(ROOT / "scripts" / script), *args],
-                          capture_output=True, text=True, timeout=timeout)
+    return hidden_run(["wsl.exe", "-d", WSL_DISTRO, "-u", "root", "--", "env", f"MM_KEEP_CACHE={int(keep_cache)}",
+                       "bash", run_sh, wsl_path(ROOT / "scripts" / script), *args],
+                      capture_output=True, text=True, timeout=timeout)
 
 
 def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run: bool, free_fn=None,

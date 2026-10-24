@@ -168,7 +168,8 @@ def run_tasks(root: Path, args: list[str]) -> tuple[int, str]:
     """`python -X utf8 scripts/tasks.py --root <root> ...` in the checkout; (exit code, output)."""
     try:
         out = subprocess.run([sys.executable, "-X", "utf8", str(root / "scripts" / "tasks.py"), "--root", str(root), *args],
-                             cwd=str(root), capture_output=True, text=True, encoding="utf-8", timeout=120)
+                             cwd=str(root), capture_output=True, text=True, encoding="utf-8", timeout=120,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # T-1691: no console flash
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, f"{type(exc).__name__}: {exc}"
     return out.returncode, (out.stdout + out.stderr).strip()

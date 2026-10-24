@@ -13,9 +13,34 @@ def test_the_watchdog_task_runs_pythonw_hidden():
     assert "-Hidden" in text
 
 
-def test_the_watchdog_starts_docker_without_a_window():
-    text = (DOCKER / "watchdog.py").read_text(encoding="utf-8")
-    assert 'creationflags=flags' in text and 'CREATE_NO_WINDOW' in text
+def test_every_child_the_host_scripts_start_is_windowless():
+    """T-1691 (owner 24 Oct, RECURRING after T-1031): the watchdog's wsl.exe calls had no CREATE_NO_WINDOW, so a console
+    flashed every minute. Every subprocess call in the host scripts passes creationflags (hidden_run, or DETACHED)."""
+    import ast
+    bare = []
+    for name in ("watchdog.py", "perf_capture.py"):
+        tree = ast.parse((DOCKER / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("run", "Popen")
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"
+                    and not any(k.arg == "creationflags" for k in node.keywords)):
+                bare.append(f"{name}:{node.lineno}")
+    assert not bare, bare
+
+
+def test_the_watchdog_runs_wsl_through_the_hidden_helper(monkeypatch):
+    import importlib.util
+    import subprocess
+    spec = importlib.util.spec_from_file_location("mm_watchdog_t1691", DOCKER / "watchdog.py")
+    wd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wd)
+    seen = []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.append((argv[0], kw.get("creationflags"))) or
+                        subprocess.CompletedProcess(argv, 0, b"", b""))
+    wd.wsl_running()
+    wd.wsl_script("heavy-run.sh", "--status", keep_cache=True)
+    assert [a for a, _ in seen] == ["wsl.exe", "wsl.exe"]
+    assert all(f == wd.NO_WINDOW for _, f in seen)
 
 
 def test_the_nightly_snapshot_powershell_starts_hidden():
