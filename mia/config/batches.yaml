@@ -185,6 +185,27 @@ jobs:
     kite_heavy: true
     require_output: true
 
+  - name: backtest_tail
+    # T-1740 (owner 24 Oct: "after market at 5 max"): the backtest's own Kite cache takes the newest session the same
+    # evening, while the day's Kite login is known to be good (the 01:30 night fetch can meet an expired token or a
+    # restarted stack, 23/24 Oct). Day, 5-minute, 1-minute and the option ladder, forward from each series' coverage
+    # only (no backfill). The job itself starts only once the session's day bars are final (market_schedule.bars_final_at:
+    # CM post-close end + the settle, ~16:05 IST; earlier = DEFERRED) and stops at --finish-by on the session's date;
+    # after it, it does nothing (the night fetch brings the session). The session is recorded as provisional, so the
+    # 01:30 backtest_fetch re-reads it (late corrections such as the VIX close) and fetches the rest.
+    # Listed after the labelling inputs (minute_history, session_options): in the 16:20 pass it runs after them.
+    module: replay_lab.backtest.cli
+    depends_on: [market-data]
+    args: ["fetch", "--tail", "--session", "{session}", "--finish-by", "17:00"]
+    schedule: {after_close_minutes: 35}      # 16:05 IST = the day-bar finality of the CAS era; first pass 16:20
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600   # the finish time stops it first; the hard kill is a backstop
+    max_retries: 0          # a dead login is LOGIN_NEEDED (T-1746): the next pass before the finish time tries again
+    kite_heavy: true
+    config_error_exit_codes: [2]   # no data root / a tail without --session or --finish-by
+    require_output: true
+
   - name: traded_contracts
     # T-1454: 1-minute bars of every contract the owner traded in the session (closed legs + open positions, from the
     # Trade Tracker's read API, never its database file) that minute_history / session_options do not already hold,

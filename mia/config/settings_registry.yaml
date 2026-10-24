@@ -3510,6 +3510,27 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: backtest_tail
+    module: replay_lab.backtest.cli
+    depends_on:
+    - market-data
+    args:
+    - fetch
+    - --tail
+    - --session
+    - '{session}'
+    - --finish-by
+    - '17:00'
+    schedule:
+      after_close_minutes: 35
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: traded_contracts
     module: replay_lab.tools.fetch_traded_contracts
     args:
@@ -3706,7 +3727,7 @@ settings:
     max_retries: 0
     kite_heavy: true
   label: After-close and night batch jobs
-  meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close.'
+  meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close. T-1740 (owner 24 Oct: after market, 17:00 at the latest): the backtest tail fetch takes the newest session the same evening once its day bars are final (~16:05 IST) and stops at 17:00; the night fetch re-reads that session.'
   unit: list
   range: job names
   risk_class: OPERATIONS
@@ -6777,7 +6798,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/replay_lab/backtest/engine.py, class: MATH, names: ["INTERVAL_MINUTES"],
+  - {file: mia/replay_lab/backtest/data.py, class: MATH, names: ["INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: mia/replay_lab/backtest/engine.py, class: PROTOCOL, names: ["DIRECTION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
