@@ -68,6 +68,12 @@ IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-1
 CANCELLED, WITHDRAWN = "CANCELLED", "WITHDRAWN"
 IDEA_TERMINAL_STATUS |= {CANCELLED, WITHDRAWN}
 LATEST_SESSION = "latest"   # T-1723: /ideas?session=latest, the newest stored session up to today IST
+# T-1760: the ONE list of statuses that end a carried idea, shared with the Desk (mia/config/idea_carry.json); it must
+# hold every stored terminal status (a list narrower than the Desk's sent rows the Desk then hid)
+CARRY_ENDED = frozenset(json.loads((Path(__file__).resolve().parents[2] / "config" / "idea_carry.json")
+                                   .read_text(encoding="utf-8"))["ended"])
+if not IDEA_TERMINAL_STATUS <= CARRY_ENDED:   # a config edit that drops one refuses the start (never a silent narrower list)
+    raise RuntimeError(f"mia/config/idea_carry.json misses {sorted(IDEA_TERMINAL_STATUS - CARRY_ENDED)}")
 WITHDRAWAL_EVENT = "IDEA_WITHDRAWN"
 CONFLICT_REASON = "a later pass on closed bars derives a different entry for this setup (history conflict)"
 ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
@@ -1935,7 +1941,7 @@ class IdeaStore:
         T-365: ideas quarantined as REPLAYED_INTO_LIVE are left out unless ``include_quarantined`` (then they carry
         ``provenance``); events carry their code_commit / config_id / data_source / provenance when stored.
         T-1723: ``session`` may be ``latest`` (resolve_session: the newest session with stored ideas, up to today IST);
-        ``carry_open`` adds the ideas of earlier sessions that have not ended (not IDEA_TERMINAL_STATUS), which a
+        ``carry_open`` adds the ideas of earlier sessions that have not ended (not CARRY_ENDED, T-1760), which a
         session's list still shows as carried."""
         if events not in ("full", "compact", "none"):
             raise ValueError("events must be full, compact or none")
@@ -1948,7 +1954,7 @@ class IdeaStore:
             if session is None:
                 return []
         if session and carry_open:
-            ended = sorted(IDEA_TERMINAL_STATUS)
+            ended = sorted(CARRY_ENDED)
             where.append(f"(opened_session=? OR (opened_session<? AND status NOT IN ({','.join('?' * len(ended))})))")
             params += [session, session, *ended]
         elif session:

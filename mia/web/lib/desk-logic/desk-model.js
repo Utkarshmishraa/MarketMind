@@ -1019,7 +1019,8 @@
   // schedule.session_days.days, desk-format.js servedSession; time-awareness G10 #3: was GET /desk/day-policy's holiday list
   // with its own weekday rule, so the Muhurat session Sun 8 Nov was missing: a Fri 6 Nov carry said "Next session Mon 9 Nov").
   // A missing answer or a day it does not cover says UNKNOWN, never a guess. Pure (the caller passes now).
-  const CARRY_ENDED = new Set(['CLOSED', 'EXPIRED', 'CANCELLED', 'WITHDRAWN', 'STOP_HIT', 'TARGET_HIT', 'TRAILING_STOP_HIT', 'TIME_EXIT', 'EXPIRY_EXIT', 'LAPSED', 'INVALID', 'NOT_LISTED']);
+  // T-1760: the ONE ended list, shared with the decisions service's carry view (mia/config/idea_carry.json)
+  const CARRY_ENDED = new Set(require('../../../config/idea_carry.json').ended);
   const CARRY_NOT_ENTERED = new Set(['PENDING', 'WATCH_ONLY', 'APPROACHING', 'WATCH', 'NOT_ENTERED']);
   const GAP_TEXT = 'Carried overnight: the price can open beyond the stop (gap); the stop does not protect overnight.';
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
