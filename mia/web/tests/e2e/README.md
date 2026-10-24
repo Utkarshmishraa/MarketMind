@@ -783,3 +783,10 @@ compared region by region (a script lists every differing pixel outside the allo
 - `t758-desk-data` broker-desk-1366 / broker-desk-1920 (framed Desk v2 case card): the Desk's tools line (Desk | Review,
   Live, Updated, ?) now keeps its usual full width from the first paint, so Desk | Review and Live sit ~90 px further
   left; before, each late part (TEST data, Updated, the Tour chip) pushed them left on load. Only that line moved.
+
+### 24 Oct 2026: release gate 314934df, System baseline re-taken for T-1473
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the diff is only the two service cards whose fixture
+  (support/ops-board-fixture.ts, T-1473) now has no request latency, as live: Live signals' line "p95 180 ms" is now
+  the plain service name "live signal recorder", and Jobs' line is "nightly job scheduler" with p50 / p95 shown as
+  "—" instead of 42 ms / 180 ms. Region-checked (actual, expected and diff images); nothing else in the image changed.
