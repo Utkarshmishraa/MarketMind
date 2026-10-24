@@ -132,7 +132,7 @@ export function Q1View({ ctx }) {
 
 /** ΔOI per strike as paired columns (CE, PE) from a zero line: added above, closed below. */
 export function DeltaOiBars({ rows, baselineText }) {
-  if (!rows.length) return <p className={s.dim}>ΔOI UNAVAILABLE: no strikes in the OI payload</p>;
+  if (!rows.length) return <p className={s.dim}>Change in open interest is not available: no strike data in this snapshot.</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce_oi_chg || 0), Math.abs(r.pe_oi_chg || 0)]));
   const bar = (v, sideName) => {
     if (!isNum(v) || v === 0) return null;
