@@ -8,6 +8,7 @@
 import {useEffect, useRef, useState} from 'react';
 import Icon from '../ui/Icon';
 import styles from './AlertBox.module.css';
+import {createEarlyMessages} from './early-messages';
 
 export const LIVE_RETRY_MS = 5000;
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
@@ -41,6 +42,14 @@ export default function GlobalAlerts(props) {
   if (startedAt.current === null) startedAt.current = now();
   const [live, setLive] = useState(null);
   const [failed, setFailed] = useState(false);
+  // The framed Desk may say hello before the hook's code arrives: keep its early messages for the hook (./early-messages.js)
+  const early = useRef(null);
+  if (early.current === null) early.current = createEarlyMessages();
+  useEffect(() => {
+    const keep = (ev) => early.current.keep(ev);
+    window.addEventListener('message', keep);
+    return () => window.removeEventListener('message', keep);
+  }, []);
   useEffect(() => {
     let on = true, timer = null;
     const load = () => import('./LiveAlerts').then(
@@ -50,5 +59,5 @@ export default function GlobalAlerts(props) {
     return () => { on = false; clearTimeout(timer); };
   }, []);
   const Live = live;
-  return Live ? <Live {...props} startedAt={startedAt.current} /> : <PendingBox risk={props.risk} help={props.help} failed={failed} />;
+  return Live ? <Live {...props} startedAt={startedAt.current} earlyMessages={early.current} /> : <PendingBox risk={props.risk} help={props.help} failed={failed} />;
 }
