@@ -494,7 +494,7 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
           </span>
           <span className={s.num}>ask {price(liq.ask)}</span>
           <span className={s.dim}>{liq.ltp !== null ? `last ${price(liq.ltp)}${ltpAt === null ? ' (outside bid/ask)' : ''}` : 'last n/a'}</span>
-        </> : <span className={s.act}>Bid / ask UNAVAILABLE: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
+        </> : <span className={s.act}>Bid and ask are not available: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
       </div>
       <ul className={s.checks}>
         <CheckRow name="Spread" check={spread} unit="%" kind="max" age={age} ageTitle={chainSt?.title} meterLabel={`Spread ${spread.value}% of mid against a maximum of ${spread.limit}%`}
@@ -513,7 +513,7 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
           </span>
         ) : <span className={s.costBar} data-empty="true" aria-hidden="true" />}
         <span className={s.checkValue}>
-          {cost.atLtp === null ? `UNAVAILABLE: ${liq.ltp === null ? 'no last price' : 'lot size not reported'}` : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
+          {cost.atLtp === null ? (liq.ltp === null ? 'Last price is not available' : 'Lot size was not reported') : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
           {cost.askAbove ? ` · ₹${price(cost.atAsk)} at the ask (+₹${price(cost.askAbove)})` : ''}
         </span>
         <span className={s.checkAge} title={chainSt?.title}>Charges and slippage are not included in this snapshot · {age}</span>
