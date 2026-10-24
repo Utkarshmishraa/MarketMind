@@ -235,6 +235,8 @@ test('Options describes a missing bid, ask and last price in plain words', async
   await expect(cost).toContainText('Last price is not available');
   await expect(bidAsk).not.toContainText('UNAVAILABLE');
   await expect(cost).not.toContainText('UNAVAILABLE: no last price');
+});
+
 test('Options explains an empty OI change chart in plain words', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
