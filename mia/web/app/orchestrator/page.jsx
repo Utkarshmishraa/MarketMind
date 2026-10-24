@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import PageHeader from '@/components/ui/PageHeader';
 import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
@@ -8,7 +9,6 @@ import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/a
 import {useLiveQuery} from '@/lib/use-live-query';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {useContractQuickView} from '@/components/chart/ContractQuickView';
-import DeskApp from '@/components/desk/DeskApp';
 import {deskChoice, saveNewDesk, savedNewDesk} from '@/components/desk/desk-switch';
 
 // T-1574 (owner 24 Oct 2026): the React Desk is tried behind a switch. /orchestrator keeps the framed Desk by default;
@@ -16,6 +16,10 @@ import {deskChoice, saveNewDesk, savedNewDesk} from '@/components/desk/desk-swit
 // "Back to the current Desk" show the framed one. The first render is the framed Desk (the server render too); the choice
 // read in the first effect replaces it in the same commit as the frame's own first effect, so a new-Desk visit never loads
 // the frame.
+// T-1655: the React Desk's code (about 148 KB gzip) loads only when it is shown, never on a framed-Desk visit.
+const DeskApp = dynamic(() => import('@/components/desk/DeskApp'), {ssr: false,
+  loading: () => <p role="status" data-testid="desk-loading">Loading the Desk…</p>});
+
 export default function OrchestratorPage() {
   const [choice, setChoice] = useState('old');
   useEffect(() => setChoice(deskChoice(window.location.search, savedNewDesk())), []);
