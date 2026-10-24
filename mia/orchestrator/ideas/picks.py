@@ -960,13 +960,10 @@ class PicksService:
                 state = copy.deepcopy(self.state)   # a read never changes the worker's state
             else:
                 state = await asyncio.to_thread(self.store.load, session)
-            weekday = local.weekday() < 5
-            if weekday:
-                try:   # a weekday exchange holiday is not a session (committee 6 Oct: picks.py used the weekday only)
-                    from orchestrator.session import MarketSessionEngine
-                    weekday = bool(MarketSessionEngine().is_market_open_today(local.date()))
-                except Exception:  # noqa: BLE001 - an unreadable calendar keeps the weekday rule
-                    pass
+            # T-1641: the one trading-day answer (market_schedule): a weekday holiday is not a session, a served
+            # special session (Muhurat Sun 8 Nov 2026) is; UNKNOWN / pending days are not (fail closed)
+            from orchestrator.session import MarketSessionEngine
+            weekday = bool(MarketSessionEngine().is_market_open_today(local.date()))
             end = session_end_on(cfg, local.date())
             after_end = local.time() >= end
             notes: list[str] = []
@@ -980,7 +977,7 @@ class PicksService:
             if weekday and not (after_end and state["formed_at"] is None):
                 sources, excluded, _scan, notes = await asyncio.to_thread(self._read_sources, cfg, local.date())
             elif not weekday:
-                notes.append("Weekend: no board is formed.")
+                notes.append("No session today (weekend or exchange holiday): no board is formed.")
             else:
                 notes.append("Session ended before a board was formed today.")
             live: dict[str, dict] = {}

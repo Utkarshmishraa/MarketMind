@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import math
 import os
 import sqlite3
 import time
@@ -29,6 +28,7 @@ import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
 from market_observability.ops_minutes import minute_stats
+from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
 
 _log = logging.getLogger("orchestrator.ops_board")
@@ -86,7 +86,30 @@ CARDS: tuple[tuple[str, str, str, str | None], ...] = (
     ("web", "Web", "CLIENT", "CLIENT"),
 )
 PROBE_HEALTH = {"UP": OK, "DEGRADED": WARN, "UNAVAILABLE": FAULT}
+# T-1623: what each /api/system/status source is, in words, so header.causes names the part behind header.overall
+# (live 24 Oct: overall FAULT came from the expired Kite login, which no card shows, and the tile blamed Market data)
+SOURCE_LABELS = {"kite": "Kite login", "data": "Market data feed", "workers": "Background workers",
+                 "services": "Service checks", "incidents": "Incidents", "watchdog": "Watchdog",
+                 "http_5xx": "Server errors"}
 BATCH_FAILURE_EVENTS = ("batch_job_failed",)
+
+
+def overall_causes(status: dict[str, Any], cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """T-1623: every part that is not OK and so sets header.overall: the system-status sources (FAULT / WARN /
+    UNAVAILABLE) and the service cards that FAULT (a card's FAULT also makes the overall FAULT). Worst first."""
+    rank = {FAULT: 0, WARN: 1, UNAVAILABLE: 1}
+    out: list[dict[str, Any]] = []
+    for name, src in (status.get("sources") or {}).items():
+        state = (src or {}).get("status")
+        if state not in rank:
+            continue
+        alarms = [a for a in (src.get("alarms") or []) if isinstance(a, dict)]
+        reason = (alarms[0].get("message") if alarms else None) or src.get("reason") or src.get("detail")
+        out.append({"id": name, "label": SOURCE_LABELS.get(name, name.replace("_", " ").capitalize()),
+                    "status": state, "reason": str(reason)[:200] if reason else None})   # the source's own words
+    out += [{"id": c["id"], "label": c["label"], "status": FAULT, "reason": None}
+            for c in cards if c["id"] != "ai" and c["health"] == FAULT]
+    return sorted(out, key=lambda c: rank[c["status"]])
 
 
 def _iso(value: datetime) -> str:
@@ -96,10 +119,6 @@ def _iso(value: datetime) -> str:
 def _stamp(value: datetime) -> str:
     """The comparison form of operational_events.timestamp (UTC ISO, lexically ordered)."""
     return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-
-
-def _percentile(values: list[float], p: float) -> float | None:
-    return sorted(values)[max(0, math.ceil(len(values) * p) - 1)] if values else None
 
 
 def _worst(*states: str | None) -> str:
@@ -137,7 +156,7 @@ def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any
     for service, row in pooled.items():
         n = len(row["statuses"])
         errors = sum(s >= 500 for s in row["statuses"])
-        out[service] = {"sample_size": n, "p95_ms": _percentile(row["durations"], 0.95),
+        out[service] = {"sample_size": n, "p95_ms": nearest_rank(row["durations"], 0.95),
                         "rate_5xx": round(errors / n, 4) if n else None}
     return out
 
@@ -253,7 +272,8 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
     with a message saying what it is doing - idle by design inside the scheduler's weekday day hold (``hold`` =
     (loop.day_hold_start_ist, first batch slot), config/batches.yaml), or how many jobs are done. ``rows``: batch_health
     job rows (job, session, status): the latest round of each job, as the Nightly jobs count reads them."""
-    from orchestrator.batch_health import FAILED_STATES, IST
+    from orchestrator.batch_health import FAILED_STATES
+    from orchestrator.clock import IST
     total = len(rows)
     done = [r for r in rows if r.get("status") == "SUCCESS"]
     failed = [r for r in rows if r.get("status") in FAILED_STATES]
@@ -569,6 +589,7 @@ class OpsBoard:
             "header": {
                 "overall": overall,
                 "degrading": [c["id"] for c in cards if c.get("degrading")],
+                "causes": overall_causes(status, cards),
                 "market_session": status.get("market_session"), "market_open": status.get("market_open"),
                 "kite_usage": summary.get("market_data_requests"),
                 "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason")},

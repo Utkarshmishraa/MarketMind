@@ -40,3 +40,13 @@ def test_the_retired_dev_helpers_are_gone():
     for rel in ("mia/scripts/dev/deploy-client.sh", "mia/scripts/dev/status-loop.sh", "mia/scripts/dev/watch-service.sh",
                 "mia/.vscode/tasks.json"):
         assert not (ROOT / rel).exists(), rel
+
+
+def test_operations_doc_gives_no_systemd_commands():
+    """T-1205 (live check 24 Oct on 387f5b60): docs/OPERATIONS.md still told the reader to run systemctl / journalctl
+    for the archive, batches, ban list, signal engine and an offline VACUUM. The Docker stack has no units: those
+    sections now give the jobs / live-signals container commands or mm.ps1 verbs (docs/COMMANDS.md)."""
+    text = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8")
+    bad = [f"{n}: {l.strip()[:100]}" for n, l in enumerate(text.splitlines(), 1)
+           if re.search(r"\b(systemctl|journalctl)\b|\.timer\b|mia-collector|mia\.target", l)]
+    assert bad == [], "\n".join(bad)

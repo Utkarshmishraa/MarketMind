@@ -396,7 +396,7 @@ export function frozenAt(budget) {
 // ── phase and data health helpers ────────────────────────────────────────────────────────────────────────────────────
 export function phaseFor(config, now) {
   if (!config) return null;
-  try { return phaseAt({schedule: config.schedule, calendar: config.calendar, rules: config.rules || {}}, now); } catch { return null; }
+  try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
 }
 
 /** Which section opens first: Kite when it needs attention, otherwise Rules and limits. */

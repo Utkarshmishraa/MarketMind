@@ -159,8 +159,7 @@ def _trading_day(day: date) -> bool:
     global _HOLIDAYS
     if _HOLIDAYS is None:
         from orchestrator.session import MarketSessionEngine
-        calendar = MarketSessionEngine().calendar
-        _HOLIDAYS = set(calendar.get("holidays") or []) | set(calendar.get("special_sessions_pending_times") or [])
+        _HOLIDAYS = MarketSessionEngine().schedule.closed_days()   # T-1641: the reader's closed days, pending included
     import market_schedule
     return market_schedule.may_be_session(day, _HOLIDAYS)   # T-1613: the one counting rule (special sessions count)
 
@@ -618,8 +617,8 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
             card = first[idea_ids[0]]
             out[position_id] = {"state": "MATCH", "idea_id": idea_ids[0], "card": card, "idea": ideas[idea_ids[0]],
                                 "reason": ALERT_LINK_REASON.format(
-                                    alert=_parse(card["received_at"]).astimezone(IST).strftime("%H:%M"),
-                                    entered=by_id[position_id][1].astimezone(IST).strftime("%H:%M"))}
+                                    alert=clk.ist_hhmm(_parse(card["received_at"])),
+                                    entered=clk.ist_hhmm(by_id[position_id][1]))}
             continue
         out[position_id] = {"state": "UNLINKED", "reason": reason, "idea_ids": idea_ids}
     return out

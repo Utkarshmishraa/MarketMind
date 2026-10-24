@@ -5,17 +5,17 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import { marketSession } from '../lib/trading-window.js';
 import { marketSession as ptMarketSession } from '../components/personal/model.js';
 import { isIndiaMarketOpen } from '../components/portfolio/PortfolioPage.jsx';
 import { eventLabel } from '../lib/personal-trades.js';
+import { realSchedule } from './support/real-schedule.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT = path.resolve(here, '..');
 const CONFIG = path.resolve(here, '../../config');
 const config = {
-  schedule: parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8')),
+  schedule: realSchedule(CONFIG),
   calendar: JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8')),
 };
 const ist = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);

@@ -21,6 +21,8 @@ from uuid import uuid4
 
 import httpx
 
+import market_schedule
+
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
@@ -28,15 +30,14 @@ from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.index_targets import index_targets
-from orchestrator.ideas.lifecycle import Idea, IdeaEvent
+from orchestrator.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY, render_index_levels
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.picks import OPEN_STATUSES
 from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
 from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
-from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
-                                       silence_duplicate_options)
+from orchestrator.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
                                        index_levels, is_index_symbol, simulate_staged)
@@ -370,7 +371,7 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
                     except Exception as exc:  # noqa: BLE001 - the row then says no live quote; never blocks the gate
                         _log.warning("idea_missed_live_price_failed idea_id=%s error=%s", idea.idea_id,
                                      type(exc).__name__)
-                when = event.at.astimezone(IST).strftime("%H:%M") if isinstance(event.at, datetime) else "unknown time"
+                when = clk.ist_hhmm(event.at) if isinstance(event.at, datetime) else "unknown time"
                 now_text = f"now Rs {now_price:g} (live quote)" if now_price else "no live quote now"
                 event.detail[MISSED_DETAIL_KEY] = {
                     **row, "max_seconds": max_age_s, "now_price": now_price,
@@ -480,12 +481,9 @@ class IdeasService:
         if self.sessions.is_market_open_today(day) and now_ist >= session_close_at(day):
             return day
         day -= timedelta(days=1)
-        for _ in range(15):
-            if self.sessions.is_market_open_today(day) or not self.sessions.calendar_verified(day):
-                if day.weekday() < 5:
-                    return day
-            day -= timedelta(days=1)
-        return day
+        # T-1641: the previous session from the one schedule reader (a served special session counts; a day the
+        # calendar cannot verify counts when it may be a session)
+        return market_schedule.previous_session(day, schedule=getattr(self.sessions, "schedule", None), inclusive=True)
 
     async def members(self) -> dict[str, dict]:
         if self.members_cache and clk.monotonic() - self.members_cache[0] < 86400:
@@ -537,7 +535,6 @@ class IdeasService:
         (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass.
         T-900: the window starts at that day's CM_CAS open from config/session_schedule.yaml (T-492), not a literal;
         the cache filters ts >= start, so these are the bars the slow pass stored from its own 7-day start."""
-        import market_schedule
         five_start = market_schedule.fetch_start(today - timedelta(days=7))
         return profile_for(self.cache.bars(token, "5m", five_start), today, params.get("staged") or params)
 
@@ -2000,18 +1997,12 @@ def bias_level_distance(side: str | None, prev, price: float | None) -> float | 
     return max(0.0, gap / prev.atr)
 
 
-def equity_triggered(levels: dict[str, list[tuple]], prices: dict[str, float],
-                     near_atr: float, opened: dict[str, set[tuple[str, str]]] | None = None) -> set[str]:
-    """Symbols whose price is at / beyond a setup trigger (BUY: at or above, SELL: at or below) or within ``near_atr``
-    ATR short of it. Rows are (side, trigger, ATR[, family]); T-568: a row whose (side, family) is in ``opened``
-    (already opened today) can make no new entry and is ignored. Pure (alert-flow audit 9 Oct 2026, work order)."""
-    return {s for s, short in equity_shortfall(levels, prices, opened).items() if short <= near_atr}
-
-
 def equity_shortfall(levels: dict[str, list[tuple]], prices: dict[str, float],
                      opened: dict[str, set[tuple[str, str]]] | None = None) -> dict[str, float]:
-    """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger}; <= 0 = at / beyond
-    it. Symbols without a price or without an open row (ATR > 0) are left out. Pure."""
+    """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger (BUY: below it, SELL:
+    above it)}; <= 0 = at / beyond it. Rows are (side, trigger, ATR[, family]); a row whose (side, family) is in
+    ``opened`` (already opened today) can make no new entry and is ignored. Symbols without a price or without an open
+    row (ATR > 0) are left out. Pure; the slow pass marks a symbol triggered at <= tuning.hot_atr."""
     out: dict[str, float] = {}
     for symbol, rows in levels.items():
         price = prices.get(symbol)

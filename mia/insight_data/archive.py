@@ -44,12 +44,11 @@ import os
 import re
 import shutil
 import sys
-from datetime import date, datetime, time as dtime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from file_integrity import sha256_file
 
 import market_schedule
-from insight_data.chain import market_session
 from insight_data.options import IST
 from insight_data.snapshots import SnapshotStore
 
@@ -107,7 +106,9 @@ def default_store() -> SnapshotStore:
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 def is_session(day: date) -> bool:
-    return market_session(datetime.combine(day, dtime(12, 0), IST))["session_state"] not in ("WEEKEND CLOSED", "HOLIDAY CLOSED")
+    """T-1641: the reader's session-count rule (a served special session such as Muhurat Sun 8 Nov 2026 counts; a weekday
+    the calendar cannot verify counts, so the size estimate is never under-stated)."""
+    return market_schedule.load().may_be_session(day)
 
 
 def is_completed(day: date, now: datetime | None = None) -> bool:

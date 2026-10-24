@@ -294,6 +294,32 @@ def _parse_era(raw: dict) -> Era:
     return era
 
 
+def era_json(era: Era) -> dict:
+    """An era in the session_schedule.yaml shape (HH:MM strings), for the web client (T-1641)."""
+    hm = lambda t: t.strftime("%H:%M")           # noqa: E731
+    segments = {}
+    for name, seg in era.segments.items():
+        out: dict = {}
+        for key, value in seg.items():
+            if isinstance(value, tuple):
+                out[key] = [hm(value[0]), hm(value[1])]
+            elif isinstance(value, time):
+                out[key] = hm(value)
+            elif isinstance(value, dict):
+                if value:
+                    out[key] = {k: [hm(w[0]), hm(w[1])] for k, w in value.items()}
+            elif value is not None:
+                out[key] = value
+        segments[name] = out
+    body = {"id": era.id, "valid_from": era.valid_from.isoformat(),
+            "valid_to": era.valid_to.isoformat() if era.valid_to else None, "verified_on": era.verified_on,
+            "sources": list(era.sources), "circulars": list(era.circulars),
+            "index_option_expiry_instant": hm(era.index_option_expiry_instant), "segments": segments}
+    if era.special:
+        body.update({"special": True, "name": era.name, "session_span": [hm(era.span[0]), hm(era.span[1])]})
+    return body
+
+
 def _trading_end(seg: dict) -> time:
     return seg["auction"][1] if "auction" in seg else seg["continuous"][1]
 
@@ -550,6 +576,21 @@ class Schedule:
                         holiday_sources=sources or self.holiday_sources, errors=kept + tuple(errors), path=self.path,
                         special=self.special, special_problems=self.special_problems)
 
+    def session_days(self) -> dict:
+        """T-1641: this reader's answer for every day of every verified calendar year, for the web client (it applies no
+        calendar rule of its own): ``days`` ISO date -> day_state, ``special`` ISO date -> the served special session's
+        era (its own windows). Written to config/session_days.json by ``python market_schedule.py --write``."""
+        days: dict = {}
+        for year in sorted(y for y in self.holidays if isinstance(y, int)):
+            day = date(year, 1, 1)
+            while day.year == year:
+                days[day.isoformat()] = self.day_state(day)
+                day += timedelta(days=1)
+        special = {iso: era_json(era) for iso, era in sorted(self.special.items()) if iso in days}
+        return {"generated_by": "python mia/market_schedule.py write (T-1641); do not edit by hand",
+                "inputs": ["config/session_schedule.yaml", "config/market_calendar.json"],
+                "days": days, "special": special}
+
     def health(self, now: datetime | None = None) -> dict:
         now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
         st = self.status(now_ist.date())
@@ -700,6 +741,37 @@ def may_be_session(day: date, closed=None, schedule: Schedule | None = None) -> 
     return day.isoformat() in (schedule or _current()).special
 
 
+def is_holiday(day: date, closed=None, schedule: Schedule | None = None) -> bool:
+    """T-1641: an exchange holiday: a weekday that is not a session (``may_be_session``). A weekend day is not a holiday
+    and a served special session (Muhurat Sun 8 Nov 2026) is a session, so neither is one."""
+    return day.weekday() < 5 and not may_be_session(day, closed, schedule)
+
+
+_SESSION_SEARCH_DAYS = 15   # longer than any NSE closure run (weekend + consecutive holidays)
+
+
+def previous_session(day: date, closed=None, schedule: Schedule | None = None, *, inclusive: bool = False) -> date:
+    """T-1641: the one previous-session walk (``may_be_session``: weekends and closed days skipped, a served special
+    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session (the T-377
+    expiry rule: an expiry on a holiday moves to the previous trading day). ``closed`` as in ``may_be_session``."""
+    cursor = day if inclusive else day - timedelta(days=1)
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def next_session(day: date, closed=None, schedule: Schedule | None = None) -> date:
+    """T-1641: the first session after ``day`` (same counting rule as ``previous_session``)."""
+    cursor = day + timedelta(days=1)
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor += timedelta(days=1)
+    return cursor
+
+
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
     try:
         cal = json.loads(path.read_text(encoding="utf-8"))
@@ -821,3 +893,36 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
         _CACHE.clear()
         _CACHE[key] = hit
     return hit
+
+
+SESSION_DAYS_PATH = DEFAULT_PATH.parent / "session_days.json"
+
+
+def session_days_text(schedule: Schedule | None = None) -> str:
+    """config/session_days.json as this reader writes it (T-1641: the web client's session answer)."""
+    return json.dumps((schedule or load()).session_days(), indent=1) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """--write regenerates config/session_days.json after an edit of session_schedule.yaml or market_calendar.json;
+    --check exits 1 when the committed file differs from this reader's answer."""
+    import argparse
+    parser = argparse.ArgumentParser(description="T-1641: the web client's session answer (config/session_days.json)")
+    parser.add_argument("mode", choices=("write", "check"))
+    mode = parser.parse_args(argv).mode
+    text = session_days_text(load(DEFAULT_PATH, DEFAULT_PATH.parent / "market_calendar.json"))
+    if mode == "write":
+        SESSION_DAYS_PATH.write_text(text, encoding="utf-8", newline="\n")
+        return 0
+    try:
+        current = SESSION_DAYS_PATH.read_text(encoding="utf-8")
+    except OSError:
+        current = None
+    if current != text:
+        print(f"{SESSION_DAYS_PATH.name} is stale: run python mia/market_schedule.py write")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

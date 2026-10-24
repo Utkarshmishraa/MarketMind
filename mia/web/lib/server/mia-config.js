@@ -10,6 +10,7 @@ import {yamlScalar} from '@/components/dashboard/schedule';
 /** Every mia/config file the web server reads, by the key the loaders use. */
 export const CONFIG_FILES = {
   schedule: 'session_schedule.yaml',
+  sessionDays: 'session_days.json',   // T-1641: the server schedule reader's day answers (mia/market_schedule.py write)
   calendar: 'market_calendar.json',
   risk: 'risk.yaml',
   ideas: 'ideas.yaml',

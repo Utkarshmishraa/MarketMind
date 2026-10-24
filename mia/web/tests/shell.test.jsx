@@ -14,7 +14,7 @@ import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuIte
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
-import { parseYamlSubset } from '../components/dashboard/schedule.js';
+import { realSchedule } from './support/real-schedule.js';
 
 function renderShell(props = {}, children = 'content') {
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
@@ -23,7 +23,7 @@ function renderShell(props = {}, children = 'content') {
 
 const CONFIG_DIR = path.resolve(__dirname, '../../config');
 const config = {
-  schedule: parseYamlSubset(readFileSync(path.join(CONFIG_DIR, 'session_schedule.yaml'), 'utf8')),
+  schedule: realSchedule(CONFIG_DIR),
   calendar: JSON.parse(readFileSync(path.join(CONFIG_DIR, 'market_calendar.json'), 'utf8')),
   rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
   staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
@@ -380,7 +380,7 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     // pre-open: the last session's close and move, labelled, never today's 0.00 %
     const pre = {indices: [{symbol: 'NIFTY', last: 22811.35, percent_change: 0, timestamp: at,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34}}], orchestrator: {observed_at: at}};
-    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: '−77.60 pts · last session · 2026-10-07'});
+    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: '−77.60 pts · last session · Wed 7 Oct'});
     expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'SESSION'}).rows[0].change).toBe('• 0.00%');
     expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'UNVERIFIED'}).rows[0].change, 'session unknown, no move yet: last session').toBe('▼ −0.34%');
   });

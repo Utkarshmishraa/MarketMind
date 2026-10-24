@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseYamlSubset, phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
+import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
@@ -20,13 +20,14 @@ import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawe
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
 import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
+import { realSchedule } from './support/real-schedule.js';
 
 // T-395 Dashboard. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
-const schedule = parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8'));
+const schedule = realSchedule(CONFIG);
 const calendar = JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8'));
 const riskText = readFileSync(path.join(CONFIG, 'risk.yaml'), 'utf8');
 const config = {
@@ -132,7 +133,9 @@ describe('phase states', () => {
     const none = phaseAt({ ...config, schedule: null }, ist(D, '10:00:00'));
     expect(none.id).toBe('UNVERIFIED');
     expect(phaseLabel(none)).toContain('session schedule unreadable');
-    expect(dayStatus(schedule, calendar, '2026-11-08').state).toBe('WEEKEND');   // a Sunday, pending Muhurat timings
+    // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
+    expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
+    expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { openingMinutes: null, lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
     expect(phaseLabel(noRule)).toContain('entry cut-off UNAVAILABLE');
@@ -176,7 +179,15 @@ describe('pre-open honesty (must-fix 1)', () => {
       last: 22811.35, change: 0, percent_change: 0,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34},
     })});
-    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · 2026-10-07'});
+    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · Wed 7 Oct'});
+    // T-1086 (live Sat 24 Oct): a Saturday row the market-data service built from Friday (no live Kite read) is labelled
+    // with its session day too; the old page labelled only pre-open rows
+    const saturday = buildView(inputs(ist('2026-10-24', '12:00:00'), {insight: insightAt('2026-10-23T15:30:00+05:30', {
+      source: 'KITE_LAST_SESSION', last: 22600, change: -135.4, percent_change: -0.6, previous_close: 22735.4,
+      last_session: {date: '2026-10-23', close: 22600, previous_close: 22735.4, change: -135.4, change_pct: -0.6},
+    })}));
+    expect(saturday.indexRows[0]).toMatchObject({last: 22600, change: -135.4, move_label: 'last session · Fri 23 Oct'});
+    expect(saturday.indexRows[1].move_label).toBeUndefined();   // a row without the label stays as sent
     // T-1399 / T-1402: the price and its move are shown once, in the Market & status panel (tests/shell.test.jsx)
     expect(html).not.toContain('−77.60');
   });

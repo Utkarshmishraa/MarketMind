@@ -15,8 +15,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+import market_schedule
 from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import to_canonical
+from orchestrator.clock import ist_hhmm
 from orchestrator.session import IST
 
 _log = logging.getLogger(__name__)
@@ -213,8 +215,10 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
     if holidays is None:
         reason = "exchange calendar unreadable"
     else:
+        # T-1641: holiday / session answers from the one schedule reader (a served special session such as Muhurat
+        # Sun 8 Nov 2026 is a session, never a holiday; a weekend is not a holiday)
         def is_hol(d: date) -> bool:
-            return d.weekday() < 5 and d.isoformat() in holidays
+            return market_schedule.is_holiday(d, holidays)
         yesterday, tomorrow = today - timedelta(days=1), today + timedelta(days=1)
         flags = []
         if is_hol(today):
@@ -223,8 +227,12 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
             flags.append("Yesterday was an exchange holiday")
         if is_hol(tomorrow):
             flags.append("Tomorrow is an exchange holiday")
-        if today.weekday() == 4 and (today + timedelta(days=3)).isoformat() in holidays:
-            flags.append("Monday is an exchange holiday")
+        # a holiday later in the break before the next session (Friday: "Monday is an exchange holiday")
+        later, upcoming = tomorrow + timedelta(days=1), market_schedule.next_session(today, holidays)
+        while later < upcoming:
+            if is_hol(later):
+                flags.append(f"{later:%A} is an exchange holiday")
+            later += timedelta(days=1)
         adjacent = flags
     out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
            "fno_ban": banned, "holiday_adjacent": adjacent,
@@ -438,7 +446,7 @@ def _ist_hhmm(value: Any) -> str | None:
         stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)).astimezone(IST).strftime("%H:%M")
+    return ist_hhmm(stamp if stamp.tzinfo else stamp.replace(tzinfo=IST))   # a stored time without a zone is IST
 
 
 def _plan_entry(row: dict, now: datetime) -> dict:

@@ -139,15 +139,6 @@ def _weekly_active(underlying: str, day: date, model: dict) -> bool:
     return underlying in set(model.get("weekly_expiry_underlyings") or [])
 
 
-def _previous_trading_day(day: date, holidays: dict | None = None) -> date:
-    """Mirror of the backtest engine's previous_trading_day (T-377: expiry on a holiday moves to the previous trading day)."""
-    if holidays is None:
-        holidays = market_schedule.load().holidays
-    while day.weekday() >= 5 or day.isoformat() in (holidays.get(day.year) or ()):
-        day -= timedelta(days=1)
-    return day
-
-
 def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3,
                       holidays: dict | None = None) -> list[date]:
     """Mirror of the backtest engine's modelled_expiries (parity unit-tested)."""
@@ -161,7 +152,8 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         if day.weekday() == _expiry_weekday(day, model) and _weekly_active(underlying, day, model):
             out.add(day)
         day += timedelta(days=1)
-    return sorted(e for e in {_previous_trading_day(d, holidays) for d in out} if e >= session)
+    # T-377 / T-1641: an expiry on a holiday moves to the previous session (the one schedule reader)
+    return sorted(e for e in {market_schedule.previous_session(d, holidays, inclusive=True) for d in out} if e >= session)
 
 
 def nice_step(value: float) -> float:

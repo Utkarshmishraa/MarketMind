@@ -23,8 +23,7 @@ from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
-from orchestrator.ideas.store import IdeaStore
-from orchestrator.test_mode import status as test_mode_status
+from orchestrator.test_mode import open_store as open_test_store, status as test_mode_status
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import load_contracts, option_underlyings
 
@@ -282,7 +281,8 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
     """Staged replay across NIFTY + every F&O stock with minute data; budgeted events go to the TEST inbox."""
     from orchestrator.ideas.messages import render_index_levels
     from orchestrator.ideas.params import load_params
-    from orchestrator.ideas.policy import STAGED_FAMILIES, apply_staged_budget
+    from orchestrator.ideas.lifecycle import STAGED_FAMILIES
+    from orchestrator.ideas.policy import apply_staged_budget
     gate = test_mode_status()
     if persist and not gate["active"]:
         raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
@@ -323,8 +323,7 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
               "reference_matched": sum(r["matched"] for r in rows), "reference_total": len(rows),
               "reference_timing": timing_summary(rows)}
     if persist:
-        store = IdeaStore(Path(gate["database"]), "REPLAY")
-        store.initialize()
+        store = open_test_store(gate["database"])   # T-488
         store.clear_replay(STAGED_FAMILIES, {"INDEX_PLAN"})
         report["inbox_items_created"] = len(store.save_ideas(ideas, label=gate["label"]))
         for plan in levels:

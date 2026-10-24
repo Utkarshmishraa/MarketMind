@@ -32,10 +32,12 @@ def stable_id(*parts: object) -> str:
     return sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
 
 
-# T-1491: families whose events are keyed by stage name + the stage's bar time, not by list position. A staged idea is
+# T-1530: the one set of staged idea families (WATCHLIST -> IDEA -> ACTIVATED, orchestrator/ideas/staged.py); every other
+# module imports it from here (guard: tests/ops/test_t1530_one_set_per_concept.py).
+# T-1491: their events are keyed by stage name + the stage's bar time, not by list position. A staged idea is
 # re-derived from the session's bars on every live pass and a re-derivation may gain or lose a stage (APPROACHING, live
-# 23 Oct: "event_id already exists"); a positional id then renamed every later event. (= policy.STAGED_FAMILIES)
-TIME_KEYED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
+# 23 Oct: "event_id already exists"); a positional id then renamed every later event.
+STAGED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
 
 
 def instant_key(at: datetime) -> str:
@@ -45,10 +47,10 @@ def instant_key(at: datetime) -> str:
 
 def event_id_for(idea_id: str, family: str, type_: str, at: datetime, index: int, earlier) -> str:
     """The id of an idea's event at position ``index`` (``earlier``: the idea's events before it). Positional for every
-    family except TIME_KEYED_FAMILIES: there idea id + stage name + bar time, plus the count of earlier events of the
+    family except STAGED_FAMILIES: there idea id + stage name + bar time, plus the count of earlier events of the
     same stage and time only when there is one, so ids never shift when an earlier stage is dropped or added. Events
     stored before T-1491 keep their positional ids (IdeaStore.adopt_stored_ids maps a derivation onto them)."""
-    if family not in TIME_KEYED_FAMILIES:
+    if family not in STAGED_FAMILIES:
         return stable_id(idea_id, type_, index)
     key = instant_key(at)
     same = sum(1 for e in earlier if e.type == type_ and instant_key(e.at) == key)

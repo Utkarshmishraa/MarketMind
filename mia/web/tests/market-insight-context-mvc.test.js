@@ -31,7 +31,7 @@ describe('Market Insight context MVC boundary', () => {
     });
     const body = await service.get();
 
-    expect(reads).toHaveLength(4);   // T-1208: market_context, risk, calendar and the schedule, each once
+    expect(reads).toHaveLength(5);   // T-1208: market_context, risk, calendar, the schedule and its day answers (T-1641), each once
     expect(reads.every(file => file.startsWith(join('/safe/config', '')))).toBe(true);
     expect(body).toMatchObject({
       stale_after_seconds: 90,

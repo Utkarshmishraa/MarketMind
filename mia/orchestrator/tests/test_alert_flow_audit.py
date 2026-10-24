@@ -68,12 +68,14 @@ def test_monitor_lists_each_kept_out_entry_with_its_rule_not_only_counts(env, mo
 
 # ── slow-pass work order (8 Oct live: equity NEW_IDEA p50 2 h after its bar close) ────────────────────────────────────
 
-def test_equity_triggered_marks_symbols_at_beyond_or_near_a_trigger_only():
-    from orchestrator.ideas.service import equity_triggered
+def test_equity_shortfall_marks_symbols_at_beyond_or_near_a_trigger_only():
+    from orchestrator.ideas.service import equity_shortfall
     levels = {"UP": [("BUY", 100.0, 4.0)], "NEAR": [("BUY", 100.0, 4.0)], "FAR": [("BUY", 100.0, 4.0)],
               "DOWN": [("SELL", 50.0, 2.0)], "NOSETUP": [], "NOQUOTE": [("BUY", 10.0, 1.0)]}
     prices = {"UP": 101.0, "NEAR": 99.5, "FAR": 90.0, "DOWN": 49.0, "NOSETUP": 5.0}
-    assert equity_triggered(levels, prices, 0.25) == {"UP", "NEAR", "DOWN"}
+    short = equity_shortfall(levels, prices)
+    assert short == {"UP": -0.25, "NEAR": 0.125, "FAR": 2.5, "DOWN": -0.5}     # no setup / no quote: left out
+    assert {s for s, d in short.items() if d <= 0.25} == {"UP", "NEAR", "DOWN"}
 
 
 def test_slow_pass_visits_a_triggered_watchlist_symbol_before_older_unseen_ones(tmp_path, monkeypatch):

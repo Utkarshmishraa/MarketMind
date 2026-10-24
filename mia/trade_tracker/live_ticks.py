@@ -22,11 +22,12 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 import httpx
 
+from market_contracts.session_date import IST
 from trade_tracker.price_freshness import tick_is_live
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,6 @@ WS_LAST_SOURCE = "KITE_WS_TICK_LAST"   # the stream's last tick of a contract th
 # from today's session): a delayed price with its own tick age, never "no trade since"
 WS_OLD_SOURCE = "KITE_WS_TICK_OLD"
 TICK_SOURCES = (WS_SOURCE, WS_LAST_SOURCE)
-IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _env_float(name: str, default: float) -> float:

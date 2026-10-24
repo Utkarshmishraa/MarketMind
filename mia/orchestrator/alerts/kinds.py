@@ -4,6 +4,8 @@ every producer and fails when a spec kind has no producer or a producer raises a
 nothing here sends a message outside the app (Telegram forwarding stays OFF)."""
 from __future__ import annotations
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
+
 SPEC_7_6 = {
     "new_status": {"kinds": ("IDEA", "NEW_IDEA", "ACTIVATED", "PERSONAL_OPENED"),
                    "producer": "idea engine entry rows / Tracker personal events -> inbox -> facts.from_inbox"},
@@ -14,7 +16,7 @@ SPEC_7_6 = {
                        "producer": "idea lifecycle / Tracker -> inbox -> facts.from_inbox"},
     "stop_approaching": {"kinds": ("STOP_APPROACHING", "STOP_NEAR"),
                          "producer": "Desk check facts.derived / Tracker STOP_NEAR -> facts.from_inbox"},
-    "stop_triggered": {"kinds": ("STOP_HIT", "TRAILING_STOP_HIT"),
+    "stop_triggered": {"kinds": tuple(sorted(STOP_HIT_KINDS)),
                        "producer": "idea lifecycle / Tracker -> inbox -> facts.from_inbox"},
     "signal_invalidation": {"kinds": ("SIGNAL_INVALIDATED",),
                             "producer": "idea lifecycle IDEA_CANCELLED reason UNDERLYING_INVALIDATION -> facts.from_inbox"},

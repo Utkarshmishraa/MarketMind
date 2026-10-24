@@ -1,0 +1,1518 @@
+{
+ "_note": "T-1623: GET /api/operations/board from production 387f5b60 on Sat 24 Oct 2026 01:03Z (off-market, Kite login expired). header.causes is added as the T-1623 server computes it from that moment's /api/system/status sources (kite FAULT, incidents WARN, http_5xx WARN); incident titles shortened.",
+ "schema": "mm.operations_board.v1",
+ "computed_at": "2026-10-24T01:03:06.009943+00:00",
+ "read_only": true,
+ "header": {
+  "overall": "FAULT",
+  "degrading": [
+   "decisions",
+   "market-data"
+  ],
+  "market_session": "CLOSED",
+  "market_open": false,
+  "kite_usage": {
+   "source": "kite_limiter (every MIA service's Kite REST call)",
+   "limits_source": "https://kite.trade/docs/connect/v3/exceptions/ (read 2026-10-23)",
+   "families": {
+    "quote": {
+     "limit_per_second": 1.0,
+     "target_per_second": 0.8,
+     "last_minute": {
+      "minute_utc": "2026-10-24T01:02Z",
+      "requests": 8,
+      "per_second": 0.13,
+      "percent_of_limit": 13.3,
+      "waited_s": 7.1,
+      "longest_wait_s": 1.2
+     },
+     "busiest_minute_last_hour": {
+      "minute_utc": "2026-10-24T00:44Z",
+      "requests": 25,
+      "per_second": 0.42,
+      "percent_of_limit": 41.7,
+      "waited_s": 20.7,
+      "longest_wait_s": 1.21
+     },
+     "requests_last_hour": 245,
+     "status": "OK"
+    },
+    "historical": {
+     "limit_per_second": 3.0,
+     "target_per_second": 2.5,
+     "last_minute": {
+      "minute_utc": "2026-10-24T01:02Z",
+      "requests": 0,
+      "per_second": 0.0,
+      "percent_of_limit": 0.0,
+      "waited_s": 0.0,
+      "longest_wait_s": 0.0
+     },
+     "busiest_minute_last_hour": {
+      "minute_utc": "2026-10-24T00:29Z",
+      "requests": 36,
+      "per_second": 0.6,
+      "percent_of_limit": 20.0,
+      "waited_s": 13.9,
+      "longest_wait_s": 0.41
+     },
+     "requests_last_hour": 95,
+     "status": "OK"
+    },
+    "other": {
+     "limit_per_second": 10.0,
+     "target_per_second": 8.0,
+     "last_minute": {
+      "minute_utc": "2026-10-24T01:02Z",
+      "requests": 3,
+      "per_second": 0.05,
+      "percent_of_limit": 0.5,
+      "waited_s": 0.0,
+      "longest_wait_s": 0.0
+     },
+     "busiest_minute_last_hour": {
+      "minute_utc": "2026-10-24T00:37Z",
+      "requests": 7,
+      "per_second": 0.12,
+      "percent_of_limit": 1.2,
+      "waited_s": 0.1,
+      "longest_wait_s": 0.12
+     },
+     "requests_last_hour": 123,
+     "status": "OK"
+    }
+   },
+   "status": "OK"
+  },
+  "watchdog": {
+   "status": "OK",
+   "observed_at": "2026-10-24T01:02:43+00:00",
+   "age_seconds": 23.2,
+   "reason": null
+  },
+  "incidents_today": {
+   "status": "WARN",
+   "count": 3,
+   "needs_human": 0,
+   "latest": [
+    {
+     "title": "ai: recreated (container recreated by a deploy or compose up: image marketmind/ai:prod, new container 999626a0cd53, star",
+     "needs_human": false,
+     "at": "2026-10-24T00:29:43+00:00",
+     "first_at": "2026-10-24T00:29:43+00:00",
+     "count": 1
+    },
+    {
+     "title": "decisions: deploying (container created during a deploy (maintenance flag)); live-signals: deploying (container created ",
+     "needs_human": false,
+     "at": "2026-10-24T00:28:43+00:00",
+     "first_at": "2026-10-24T00:28:43+00:00",
+     "count": 1
+    },
+    {
+     "title": "web: report (container exited (Docker restarts it)); trades: report (container exited (Docker restarts it)); live-signal",
+     "needs_human": false,
+     "at": "2026-10-24T00:26:43+00:00",
+     "first_at": "2026-10-23T19:28:43+00:00",
+     "count": 299
+    }
+   ]
+  },
+  "causes": [
+   {
+    "id": "kite",
+    "label": "Kite login",
+    "status": "FAULT",
+    "reason": "Kite rejected the access token: log in again"
+   },
+   {
+    "id": "incidents",
+    "label": "Incidents",
+    "status": "WARN",
+    "reason": null
+   },
+   {
+    "id": "http_5xx",
+    "label": "Server errors",
+    "status": "WARN",
+    "reason": null
+   }
+  ]
+ },
+ "cards": [
+  {
+   "id": "decisions",
+   "label": "Decisions",
+   "service": "ORCHESTRATOR",
+   "health": "OK",
+   "degrading": true,
+   "degrading_reasons": [
+    "p95 4552.52 ms is over 1.5x the 7-day same-hour baseline (2362.66 ms)"
+   ],
+   "p50_ms": 13.027,
+   "p95_ms": 4552.515,
+   "rate_5xx": 0.0,
+   "throughput_per_min": 6.38,
+   "freshness": {
+    "age_seconds": 55092.3,
+    "budget_seconds": 300.0,
+    "market_trading": false,
+    "over_budget": false
+   },
+   "cpu_percent": 3.16,
+   "rss_bytes": 441339904,
+   "restarts_24h": 8,
+   "stack_restarts_24h": 12,
+   "batch_failures_24h": null,
+   "sparkline": [
+    0.6,
+    346.5,
+    270.6,
+    252.7,
+    493.8,
+    599.6,
+    291.1,
+    306.5,
+    86.2,
+    492.0,
+    150.1,
+    396.3,
+    155.5,
+    277.8,
+    289.7,
+    520.3,
+    461.6,
+    32.1,
+    1.5,
+    1.1,
+    2.1,
+    9.7,
+    568.4,
+    35.7
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [
+    {
+     "hour": "2026-10-23T02",
+     "requests": 1,
+     "errors_5xx": 0,
+     "mean_ms": 0.6
+    },
+    {
+     "hour": "2026-10-23T03",
+     "requests": 501,
+     "errors_5xx": 0,
+     "mean_ms": 346.5
+    },
+    {
+     "hour": "2026-10-23T04",
+     "requests": 440,
+     "errors_5xx": 0,
+     "mean_ms": 270.6
+    },
+    {
+     "hour": "2026-10-23T05",
+     "requests": 2240,
+     "errors_5xx": 0,
+     "mean_ms": 252.7
+    },
+    {
+     "hour": "2026-10-23T06",
+     "requests": 1948,
+     "errors_5xx": 0,
+     "mean_ms": 493.8
+    },
+    {
+     "hour": "2026-10-23T07",
+     "requests": 1968,
+     "errors_5xx": 0,
+     "mean_ms": 599.6
+    },
+    {
+     "hour": "2026-10-23T08",
+     "requests": 2307,
+     "errors_5xx": 0,
+     "mean_ms": 291.1
+    },
+    {
+     "hour": "2026-10-23T09",
+     "requests": 825,
+     "errors_5xx": 1,
+     "mean_ms": 306.5
+    },
+    {
+     "hour": "2026-10-23T10",
+     "requests": 899,
+     "errors_5xx": 0,
+     "mean_ms": 86.2
+    },
+    {
+     "hour": "2026-10-23T11",
+     "requests": 512,
+     "errors_5xx": 2,
+     "mean_ms": 492.0
+    },
+    {
+     "hour": "2026-10-23T12",
+     "requests": 1078,
+     "errors_5xx": 0,
+     "mean_ms": 150.1
+    },
+    {
+     "hour": "2026-10-23T13",
+     "requests": 487,
+     "errors_5xx": 0,
+     "mean_ms": 396.3
+    },
+    {
+     "hour": "2026-10-23T14",
+     "requests": 281,
+     "errors_5xx": 0,
+     "mean_ms": 155.5
+    },
+    {
+     "hour": "2026-10-23T15",
+     "requests": 460,
+     "errors_5xx": 0,
+     "mean_ms": 277.8
+    },
+    {
+     "hour": "2026-10-23T16",
+     "requests": 1380,
+     "errors_5xx": 0,
+     "mean_ms": 289.7
+    },
+    {
+     "hour": "2026-10-23T17",
+     "requests": 720,
+     "errors_5xx": 0,
+     "mean_ms": 520.3
+    },
+    {
+     "hour": "2026-10-23T18",
+     "requests": 217,
+     "errors_5xx": 0,
+     "mean_ms": 461.6
+    },
+    {
+     "hour": "2026-10-23T19",
+     "requests": 83,
+     "errors_5xx": 0,
+     "mean_ms": 32.1
+    },
+    {
+     "hour": "2026-10-23T20",
+     "requests": 78,
+     "errors_5xx": 0,
+     "mean_ms": 1.5
+    },
+    {
+     "hour": "2026-10-23T21",
+     "requests": 86,
+     "errors_5xx": 0,
+     "mean_ms": 1.1
+    },
+    {
+     "hour": "2026-10-23T22",
+     "requests": 53,
+     "errors_5xx": 0,
+     "mean_ms": 2.1
+    },
+    {
+     "hour": "2026-10-23T23",
+     "requests": 61,
+     "errors_5xx": 0,
+     "mean_ms": 9.7
+    },
+    {
+     "hour": "2026-10-24T00",
+     "requests": 413,
+     "errors_5xx": 0,
+     "mean_ms": 568.4
+    },
+    {
+     "hour": "2026-10-24T01",
+     "requests": 4,
+     "errors_5xx": 0,
+     "mean_ms": 35.7
+    }
+   ],
+   "baseline": {
+    "days": 7,
+    "sample_size": 2378,
+    "p95_ms": 2362.664,
+    "rate_5xx": 0.0
+   },
+   "baseline_comparable": true,
+   "window": "last hour"
+  },
+  {
+   "id": "live-signals",
+   "label": "Live signals",
+   "service": "SIGNAL_ENGINE",
+   "health": "OK",
+   "degrading": false,
+   "degrading_reasons": [],
+   "p50_ms": null,
+   "p95_ms": null,
+   "rate_5xx": null,
+   "throughput_per_min": 0.0,
+   "freshness": null,
+   "cpu_percent": null,
+   "rss_bytes": null,
+   "restarts_24h": null,
+   "stack_restarts_24h": null,
+   "batch_failures_24h": null,
+   "sparkline": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [],
+   "baseline": {
+    "days": 7,
+    "sample_size": 0,
+    "p95_ms": null,
+    "rate_5xx": null
+   },
+   "baseline_comparable": false,
+   "window": "last hour"
+  },
+  {
+   "id": "market-data",
+   "label": "Market data",
+   "service": "INSIGHT_DATA",
+   "health": "OK",
+   "degrading": true,
+   "degrading_reasons": [
+    "5xx rate 68.61% is over 1.5x the baseline (34.79%, floor 1%)"
+   ],
+   "p50_ms": 453.724,
+   "p95_ms": 7487.811,
+   "rate_5xx": 0.6861,
+   "throughput_per_min": 7.7,
+   "freshness": {
+    "age_seconds": 55093.6,
+    "budget_seconds": 60.0,
+    "market_trading": false,
+    "over_budget": false
+   },
+   "cpu_percent": 0.8,
+   "rss_bytes": 269234176,
+   "restarts_24h": 0,
+   "stack_restarts_24h": 13,
+   "batch_failures_24h": null,
+   "sparkline": [
+    110.3,
+    1390.6,
+    764.3,
+    589.8,
+    897.1,
+    1761.5,
+    878.9,
+    846.0,
+    159.1,
+    364.8,
+    513.9,
+    489.5,
+    344.6,
+    385.7,
+    468.6,
+    700.2,
+    588.8,
+    5.6,
+    null,
+    null,
+    null,
+    null,
+    1457.0,
+    26.1
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [
+    {
+     "hour": "2026-10-23T02",
+     "requests": 1,
+     "errors_5xx": 0,
+     "mean_ms": 110.3
+    },
+    {
+     "hour": "2026-10-23T03",
+     "requests": 999,
+     "errors_5xx": 78,
+     "mean_ms": 1390.6
+    },
+    {
+     "hour": "2026-10-23T04",
+     "requests": 3292,
+     "errors_5xx": 0,
+     "mean_ms": 764.3
+    },
+    {
+     "hour": "2026-10-23T05",
+     "requests": 4705,
+     "errors_5xx": 0,
+     "mean_ms": 589.8
+    },
+    {
+     "hour": "2026-10-23T06",
+     "requests": 4194,
+     "errors_5xx": 13,
+     "mean_ms": 897.1
+    },
+    {
+     "hour": "2026-10-23T07",
+     "requests": 5090,
+     "errors_5xx": 10,
+     "mean_ms": 1761.5
+    },
+    {
+     "hour": "2026-10-23T08",
+     "requests": 3823,
+     "errors_5xx": 0,
+     "mean_ms": 878.9
+    },
+    {
+     "hour": "2026-10-23T09",
+     "requests": 2578,
+     "errors_5xx": 0,
+     "mean_ms": 846.0
+    },
+    {
+     "hour": "2026-10-23T10",
+     "requests": 1247,
+     "errors_5xx": 0,
+     "mean_ms": 159.1
+    },
+    {
+     "hour": "2026-10-23T11",
+     "requests": 911,
+     "errors_5xx": 0,
+     "mean_ms": 364.8
+    },
+    {
+     "hour": "2026-10-23T12",
+     "requests": 715,
+     "errors_5xx": 0,
+     "mean_ms": 513.9
+    },
+    {
+     "hour": "2026-10-23T13",
+     "requests": 250,
+     "errors_5xx": 0,
+     "mean_ms": 489.5
+    },
+    {
+     "hour": "2026-10-23T14",
+     "requests": 174,
+     "errors_5xx": 0,
+     "mean_ms": 344.6
+    },
+    {
+     "hour": "2026-10-23T15",
+     "requests": 295,
+     "errors_5xx": 0,
+     "mean_ms": 385.7
+    },
+    {
+     "hour": "2026-10-23T16",
+     "requests": 954,
+     "errors_5xx": 0,
+     "mean_ms": 468.6
+    },
+    {
+     "hour": "2026-10-23T17",
+     "requests": 355,
+     "errors_5xx": 0,
+     "mean_ms": 700.2
+    },
+    {
+     "hour": "2026-10-23T18",
+     "requests": 130,
+     "errors_5xx": 0,
+     "mean_ms": 588.8
+    },
+    {
+     "hour": "2026-10-23T19",
+     "requests": 34,
+     "errors_5xx": 0,
+     "mean_ms": 5.6
+    },
+    {
+     "hour": "2026-10-23T20",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T21",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T22",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T23",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-24T00",
+     "requests": 409,
+     "errors_5xx": 283,
+     "mean_ms": 1457.0
+    },
+    {
+     "hour": "2026-10-24T01",
+     "requests": 5,
+     "errors_5xx": 1,
+     "mean_ms": 26.1
+    }
+   ],
+   "baseline": {
+    "days": 7,
+    "sample_size": 1917,
+    "p95_ms": 6286.806,
+    "rate_5xx": 0.3479
+   },
+   "baseline_comparable": true,
+   "window": "last hour"
+  },
+  {
+   "id": "server",
+   "label": "Server",
+   "service": "SERVER",
+   "health": "OK",
+   "degrading": false,
+   "degrading_reasons": [],
+   "p50_ms": 20.238,
+   "p95_ms": 1423.872,
+   "rate_5xx": 0.4882,
+   "throughput_per_min": 5.67,
+   "freshness": null,
+   "cpu_percent": 0.36,
+   "rss_bytes": 298999808,
+   "restarts_24h": 1,
+   "stack_restarts_24h": 13,
+   "batch_failures_24h": null,
+   "sparkline": [
+    150.5,
+    385.3,
+    152.4,
+    169.6,
+    263.1,
+    343.5,
+    140.6,
+    119.7,
+    82.0,
+    126.3,
+    54.2,
+    113.5,
+    597.9,
+    1146.2,
+    477.9,
+    618.9,
+    30.3,
+    32.0,
+    null,
+    null,
+    null,
+    null,
+    202.5,
+    96.2
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [
+    {
+     "hour": "2026-10-23T02",
+     "requests": 1,
+     "errors_5xx": 1,
+     "mean_ms": 150.5
+    },
+    {
+     "hour": "2026-10-23T03",
+     "requests": 514,
+     "errors_5xx": 54,
+     "mean_ms": 385.3
+    },
+    {
+     "hour": "2026-10-23T04",
+     "requests": 1013,
+     "errors_5xx": 0,
+     "mean_ms": 152.4
+    },
+    {
+     "hour": "2026-10-23T05",
+     "requests": 1185,
+     "errors_5xx": 0,
+     "mean_ms": 169.6
+    },
+    {
+     "hour": "2026-10-23T06",
+     "requests": 1190,
+     "errors_5xx": 4,
+     "mean_ms": 263.1
+    },
+    {
+     "hour": "2026-10-23T07",
+     "requests": 1131,
+     "errors_5xx": 4,
+     "mean_ms": 343.5
+    },
+    {
+     "hour": "2026-10-23T08",
+     "requests": 1258,
+     "errors_5xx": 0,
+     "mean_ms": 140.6
+    },
+    {
+     "hour": "2026-10-23T09",
+     "requests": 1042,
+     "errors_5xx": 0,
+     "mean_ms": 119.7
+    },
+    {
+     "hour": "2026-10-23T10",
+     "requests": 377,
+     "errors_5xx": 0,
+     "mean_ms": 82.0
+    },
+    {
+     "hour": "2026-10-23T11",
+     "requests": 132,
+     "errors_5xx": 0,
+     "mean_ms": 126.3
+    },
+    {
+     "hour": "2026-10-23T12",
+     "requests": 318,
+     "errors_5xx": 0,
+     "mean_ms": 54.2
+    },
+    {
+     "hour": "2026-10-23T13",
+     "requests": 143,
+     "errors_5xx": 0,
+     "mean_ms": 113.5
+    },
+    {
+     "hour": "2026-10-23T14",
+     "requests": 193,
+     "errors_5xx": 0,
+     "mean_ms": 597.9
+    },
+    {
+     "hour": "2026-10-23T15",
+     "requests": 256,
+     "errors_5xx": 0,
+     "mean_ms": 1146.2
+    },
+    {
+     "hour": "2026-10-23T16",
+     "requests": 429,
+     "errors_5xx": 0,
+     "mean_ms": 477.9
+    },
+    {
+     "hour": "2026-10-23T17",
+     "requests": 295,
+     "errors_5xx": 0,
+     "mean_ms": 618.9
+    },
+    {
+     "hour": "2026-10-23T18",
+     "requests": 75,
+     "errors_5xx": 0,
+     "mean_ms": 30.3
+    },
+    {
+     "hour": "2026-10-23T19",
+     "requests": 40,
+     "errors_5xx": 0,
+     "mean_ms": 32.0
+    },
+    {
+     "hour": "2026-10-23T20",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T21",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T22",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T23",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-24T00",
+     "requests": 309,
+     "errors_5xx": 154,
+     "mean_ms": 202.5
+    },
+    {
+     "hour": "2026-10-24T01",
+     "requests": 7,
+     "errors_5xx": 2,
+     "mean_ms": 96.2
+    }
+   ],
+   "baseline": {
+    "days": 7,
+    "sample_size": 407,
+    "p95_ms": 1802.387,
+    "rate_5xx": 0.5602
+   },
+   "baseline_comparable": true,
+   "window": "last hour"
+  },
+  {
+   "id": "trades",
+   "label": "Trades",
+   "service": "TRACKER",
+   "health": "OK",
+   "degrading": false,
+   "degrading_reasons": [],
+   "p50_ms": 8.57,
+   "p95_ms": 23.135,
+   "rate_5xx": 0.0,
+   "throughput_per_min": 1.7,
+   "freshness": null,
+   "cpu_percent": 0.57,
+   "rss_bytes": 89948160,
+   "restarts_24h": 9,
+   "stack_restarts_24h": 3,
+   "batch_failures_24h": null,
+   "sparkline": [
+    null,
+    6.6,
+    21.8,
+    8.8,
+    22.7,
+    18.1,
+    26.8,
+    80.1,
+    55.2,
+    62.8,
+    69.3,
+    54.2,
+    52.9,
+    59.8,
+    60.2,
+    107.8,
+    65.6,
+    6.6,
+    null,
+    null,
+    null,
+    null,
+    8.3,
+    12.6
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [
+    {
+     "hour": "2026-10-23T02",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T03",
+     "requests": 195,
+     "errors_5xx": 0,
+     "mean_ms": 6.6
+    },
+    {
+     "hour": "2026-10-23T04",
+     "requests": 303,
+     "errors_5xx": 0,
+     "mean_ms": 21.8
+    },
+    {
+     "hour": "2026-10-23T05",
+     "requests": 1055,
+     "errors_5xx": 0,
+     "mean_ms": 8.8
+    },
+    {
+     "hour": "2026-10-23T06",
+     "requests": 977,
+     "errors_5xx": 0,
+     "mean_ms": 22.7
+    },
+    {
+     "hour": "2026-10-23T07",
+     "requests": 940,
+     "errors_5xx": 0,
+     "mean_ms": 18.1
+    },
+    {
+     "hour": "2026-10-23T08",
+     "requests": 918,
+     "errors_5xx": 0,
+     "mean_ms": 26.8
+    },
+    {
+     "hour": "2026-10-23T09",
+     "requests": 271,
+     "errors_5xx": 0,
+     "mean_ms": 80.1
+    },
+    {
+     "hour": "2026-10-23T10",
+     "requests": 223,
+     "errors_5xx": 0,
+     "mean_ms": 55.2
+    },
+    {
+     "hour": "2026-10-23T11",
+     "requests": 170,
+     "errors_5xx": 0,
+     "mean_ms": 62.8
+    },
+    {
+     "hour": "2026-10-23T12",
+     "requests": 271,
+     "errors_5xx": 0,
+     "mean_ms": 69.3
+    },
+    {
+     "hour": "2026-10-23T13",
+     "requests": 142,
+     "errors_5xx": 0,
+     "mean_ms": 54.2
+    },
+    {
+     "hour": "2026-10-23T14",
+     "requests": 116,
+     "errors_5xx": 0,
+     "mean_ms": 52.9
+    },
+    {
+     "hour": "2026-10-23T15",
+     "requests": 153,
+     "errors_5xx": 0,
+     "mean_ms": 59.8
+    },
+    {
+     "hour": "2026-10-23T16",
+     "requests": 292,
+     "errors_5xx": 0,
+     "mean_ms": 60.2
+    },
+    {
+     "hour": "2026-10-23T17",
+     "requests": 151,
+     "errors_5xx": 0,
+     "mean_ms": 107.8
+    },
+    {
+     "hour": "2026-10-23T18",
+     "requests": 114,
+     "errors_5xx": 0,
+     "mean_ms": 65.6
+    },
+    {
+     "hour": "2026-10-23T19",
+     "requests": 52,
+     "errors_5xx": 0,
+     "mean_ms": 6.6
+    },
+    {
+     "hour": "2026-10-23T20",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T21",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T22",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T23",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-24T00",
+     "requests": 97,
+     "errors_5xx": 0,
+     "mean_ms": 8.3
+    },
+    {
+     "hour": "2026-10-24T01",
+     "requests": 1,
+     "errors_5xx": 0,
+     "mean_ms": 12.6
+    }
+   ],
+   "baseline": {
+    "days": 7,
+    "sample_size": 1126,
+    "p95_ms": 36.901,
+    "rate_5xx": 0.0
+   },
+   "baseline_comparable": true,
+   "window": "last hour"
+  },
+  {
+   "id": "jobs",
+   "label": "Jobs",
+   "service": "BATCH_SCHEDULER",
+   "health": "WARN",
+   "degrading": false,
+   "degrading_reasons": [],
+   "p50_ms": null,
+   "p95_ms": null,
+   "rate_5xx": null,
+   "throughput_per_min": 0.0,
+   "freshness": null,
+   "cpu_percent": null,
+   "rss_bytes": null,
+   "restarts_24h": null,
+   "stack_restarts_24h": null,
+   "batch_failures_24h": 23,
+   "message": "2 job(s) failed (paper_replay, backtest_fetch); 18 of 20 jobs done (latest run of each, newest session 2026-10-23) (a scheduler, not a web service: no request timings, CPU or memory probe)",
+   "jobs_state": "FAILED",
+   "sparkline": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [],
+   "baseline": {
+    "days": 7,
+    "sample_size": 0,
+    "p95_ms": null,
+    "rate_5xx": null
+   },
+   "baseline_comparable": false,
+   "window": "last hour"
+  },
+  {
+   "id": "ai",
+   "label": "AI",
+   "service": "AIAD",
+   "health": "OK",
+   "degrading": false,
+   "degrading_reasons": [],
+   "baseline_comparable": false,
+   "baseline": {
+    "note": "AIAD keeps no hourly history; no same-hour baseline"
+   },
+   "p50_ms": 3700.0,
+   "p95_ms": 8400.0,
+   "error_rate": 0.0326,
+   "requests_24h": 276,
+   "throughput_per_min": 0.192,
+   "loaded_models": [],
+   "queue": {
+    "queued": 0,
+    "running": 0,
+    "by_status": {},
+    "window_seconds": 3600.0
+   },
+   "gpus": [
+    {
+     "name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+     "vram_total": 12820938752,
+     "vram_free": 10849615872,
+     "utilization_percent": 7.0
+    }
+   ],
+   "sparkline": [],
+   "window": "last 24 hours"
+  },
+  {
+   "id": "web",
+   "label": "Web",
+   "service": "CLIENT",
+   "health": "OK",
+   "degrading": false,
+   "degrading_reasons": [],
+   "p50_ms": 100,
+   "p95_ms": 4816,
+   "rate_5xx": 0.0241,
+   "throughput_per_min": 4.85,
+   "freshness": null,
+   "cpu_percent": null,
+   "rss_bytes": null,
+   "restarts_24h": null,
+   "stack_restarts_24h": null,
+   "batch_failures_24h": null,
+   "sparkline": [
+    null,
+    617.3,
+    1352.4,
+    220.0,
+    942.8,
+    773.8,
+    115.8,
+    127.0,
+    76.9,
+    247.2,
+    88.6,
+    503.2,
+    882.4,
+    1115.7,
+    922.6,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    771.8,
+    71.7
+   ],
+   "sparkline_metric": "mean_ms per hour, last 24 h",
+   "sparkline_detail": [
+    {
+     "hour": "2026-10-23T02",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T03",
+     "requests": 167,
+     "errors_5xx": 4,
+     "mean_ms": 617.3
+    },
+    {
+     "hour": "2026-10-23T04",
+     "requests": 265,
+     "errors_5xx": 0,
+     "mean_ms": 1352.4
+    },
+    {
+     "hour": "2026-10-23T05",
+     "requests": 233,
+     "errors_5xx": 0,
+     "mean_ms": 220.0
+    },
+    {
+     "hour": "2026-10-23T06",
+     "requests": 408,
+     "errors_5xx": 0,
+     "mean_ms": 942.8
+    },
+    {
+     "hour": "2026-10-23T07",
+     "requests": 312,
+     "errors_5xx": 0,
+     "mean_ms": 773.8
+    },
+    {
+     "hour": "2026-10-23T08",
+     "requests": 532,
+     "errors_5xx": 0,
+     "mean_ms": 115.8
+    },
+    {
+     "hour": "2026-10-23T09",
+     "requests": 206,
+     "errors_5xx": 0,
+     "mean_ms": 127.0
+    },
+    {
+     "hour": "2026-10-23T10",
+     "requests": 222,
+     "errors_5xx": 0,
+     "mean_ms": 76.9
+    },
+    {
+     "hour": "2026-10-23T11",
+     "requests": 89,
+     "errors_5xx": 0,
+     "mean_ms": 247.2
+    },
+    {
+     "hour": "2026-10-23T12",
+     "requests": 218,
+     "errors_5xx": 0,
+     "mean_ms": 88.6
+    },
+    {
+     "hour": "2026-10-23T13",
+     "requests": 71,
+     "errors_5xx": 0,
+     "mean_ms": 503.2
+    },
+    {
+     "hour": "2026-10-23T14",
+     "requests": 127,
+     "errors_5xx": 0,
+     "mean_ms": 882.4
+    },
+    {
+     "hour": "2026-10-23T15",
+     "requests": 228,
+     "errors_5xx": 0,
+     "mean_ms": 1115.7
+    },
+    {
+     "hour": "2026-10-23T16",
+     "requests": 326,
+     "errors_5xx": 0,
+     "mean_ms": 922.6
+    },
+    {
+     "hour": "2026-10-23T17",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T18",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T19",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T20",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T21",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T22",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-23T23",
+     "requests": 0,
+     "errors_5xx": 0,
+     "mean_ms": null
+    },
+    {
+     "hour": "2026-10-24T00",
+     "requests": 277,
+     "errors_5xx": 7,
+     "mean_ms": 771.8
+    },
+    {
+     "hour": "2026-10-24T01",
+     "requests": 6,
+     "errors_5xx": 0,
+     "mean_ms": 71.7
+    }
+   ],
+   "baseline": {
+    "days": 7,
+    "sample_size": 414,
+    "p95_ms": 3821.0,
+    "rate_5xx": 0.0435
+   },
+   "baseline_comparable": true,
+   "window": "last hour"
+  }
+ ],
+ "ai": {
+  "state": "OK",
+  "fetched_at": "2026-10-24T01:02:22.117877+00:00",
+  "runtime": {
+   "state": "READY",
+   "loaded": [],
+   "installed": [
+    "qwen3:8b"
+   ],
+   "gpus": [
+    {
+     "name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+     "vram_total": 12820938752,
+     "vram_free": 10849615872,
+     "utilization_percent": 7.0
+    }
+   ],
+   "admission": {
+    "market/explain_decision": {
+     "action": "run_local",
+     "model_id": "qwen3:8b"
+    },
+    "text/generate": {
+     "action": "run_local",
+     "model_id": "qwen3:8b"
+    }
+   },
+   "checked_at": "2026-10-24T01:01:35.426332+00:00",
+   "age_seconds": 45.1,
+   "refreshing": true
+  },
+  "queue": {
+   "queued": 0,
+   "running": 0,
+   "by_status": {},
+   "window_seconds": 3600.0
+  },
+  "requests": {
+   "window_days": 7,
+   "total": 1091,
+   "by_day": [
+    {
+     "day": "2026-10-18",
+     "count": 113
+    },
+    {
+     "day": "2026-10-19",
+     "count": 134
+    },
+    {
+     "day": "2026-10-20",
+     "count": 90
+    },
+    {
+     "day": "2026-10-21",
+     "count": 107
+    },
+    {
+     "day": "2026-10-22",
+     "count": 284
+    },
+    {
+     "day": "2026-10-23",
+     "count": 276
+    },
+    {
+     "day": "2026-10-24",
+     "count": 0
+    }
+   ],
+   "by_task": [
+    {
+     "task": "knowledge/publish",
+     "count": 525,
+     "by_status": {
+      "ok": 525
+     }
+    },
+    {
+     "task": "market/answer_question",
+     "count": 462,
+     "by_status": {
+      "ok": 454,
+      "unavailable": 8
+     }
+    },
+    {
+     "task": "market/explain_decision",
+     "count": 92,
+     "by_status": {
+      "unavailable": 27,
+      "ok": 65
+     }
+    },
+    {
+     "task": "knowledge/search",
+     "count": 12,
+     "by_status": {
+      "ok": 12
+     }
+    }
+   ],
+   "by_client": [
+    {
+     "client": "mia",
+     "count": 1091
+    }
+   ]
+  },
+  "latency": {
+   "window_hours": 24,
+   "sample_size": 276,
+   "p50_seconds": 3.7,
+   "p95_seconds": 8.4,
+   "scope": "model requests (market/*, text/*); knowledge calls excluded"
+  },
+  "errors": {
+   "window_hours": 24,
+   "requests": 276,
+   "errors": 9,
+   "error_rate": 0.0326,
+   "statuses": [
+    "error",
+    "rejected",
+    "unavailable"
+   ],
+   "timeouts_expired_jobs": 0,
+   "timeouts_scope": "jobs that waited past their deadline, in memory (last hour)"
+  },
+  "usefulness": {
+   "ratings": {
+    "state": "NOT_RECORDED",
+    "count": 0,
+    "note": "No usefulness rating is collected yet; the validator pass rate is shown instead."
+   },
+   "validation": {
+    "window_days": 7,
+    "judged": 700,
+    "passed": 519,
+    "pass_rate": 0.7414,
+    "by_task": [
+     {
+      "task": "market-explain-decision",
+      "runs": 230,
+      "validated_pass": 65,
+      "validated_fail": 157,
+      "pass_rate": 0.2928
+     },
+     {
+      "task": "text-generation",
+      "runs": 478,
+      "validated_pass": 454,
+      "validated_fail": 24,
+      "pass_rate": 0.9498
+     }
+    ]
+   }
+  },
+  "knowledge": {
+   "state": "OK",
+   "documents": 19034,
+   "chunks": 19118,
+   "indexed_today": 111,
+   "last_ingest_at": "2026-10-24T00:59:18.343440+00:00",
+   "last_ingest_age_seconds": 138,
+   "source_types": [
+    {
+     "sourceType": "market_news",
+     "count": 14343
+    },
+    {
+     "sourceType": "news",
+     "count": 4691
+    }
+   ],
+   "checked_at": "2026-10-24T01:01:36.894113+00:00",
+   "age_seconds": 43.7,
+   "refreshing": true
+  },
+  "jobs": [
+   {
+    "id": "aiad-knowledge-intake",
+    "name": "Decision evidence intake",
+    "status": "NO_RUNS",
+    "last_run_at": null,
+    "interval_seconds": 120
+   },
+   {
+    "id": "aiad-reference-daily",
+    "name": "Daily reference comparison (Liquide vs MIA)",
+    "status": "NO_RUNS",
+    "last_run_at": null,
+    "interval_seconds": 86400
+   }
+  ],
+  "helped": {
+   "state": "OK",
+   "by_task": [],
+   "window": "since the server started (in memory)",
+   "source": "server ai_gateway usage"
+  }
+ },
+ "thresholds": {
+  "degrading_ratio": 1.5,
+  "baseline_days": 7,
+  "min_samples": 30,
+  "error_rate_floor": 0.01,
+  "decision_freshness_budget_seconds": 300.0,
+  "history_cache_seconds": 300.0,
+  "ai_timeout_seconds": 8.0
+ },
+ "sources": {
+  "status": "/api/system/status",
+  "summary": "/api/operations/summary",
+  "history": "operational_events + operational_minutes + operational_reports",
+  "ai": "AIAD /v1/operations/summary",
+  "helped": "server /ai/status usage"
+ },
+ "cache_ttl_seconds": 10.0,
+ "refreshing": false,
+ "cache_age_seconds": 9.1
+}

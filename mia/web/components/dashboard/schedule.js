@@ -1,6 +1,9 @@
-// T-395 Dashboard: the session phase from the exchange schedule (config/session_schedule.yaml, T-360/D-003) and the
-// holiday calendar (config/market_calendar.json). Pure functions, no clock literals: every boundary is read from the
-// schedule era that covers the day. A missing input makes the phase UNAVAILABLE / UNVERIFIED, never a guess.
+// T-395 Dashboard: the session phase from the exchange schedule (config/session_schedule.yaml, T-360/D-003). Pure
+// functions, no clock literals: every boundary is read from the schedule era that covers the day. T-1641: whether a day
+// is a session is NOT decided here: it is the server's one schedule reader's answer (mia/market_schedule.py, written to
+// config/session_days.json and attached by the server loader as schedule.session_days), so a served special session
+// (Muhurat Sun 8 Nov 2026) is a session with its own windows and the browser holds no weekday / holiday rule.
+// A missing input makes the phase UNAVAILABLE / UNVERIFIED, never a guess.
 
 // ── a parser for the small YAML subset the schedule file uses (its header: quoted strings, inline lists) ─────────────
 
@@ -112,36 +115,43 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** "Wed 21 Oct" */
 export const dayLabel = iso => (iso ? `${DAY_NAMES[weekdayOf(iso)]} ${String(Number(iso.slice(8, 10))).padStart(2, '0')} ${MONTHS[Number(iso.slice(5, 7)) - 1]}` : '');
 
-// ── schedule era and day status (mirrors mia/market_schedule.py DayStatus) ───────────────────────────────────────
+// ── schedule era and day status: the server reader's answer (schedule.session_days, T-1641) ───────────────────────
 
+/** The era whose windows apply on `iso`: a served special session's own era, else the effective-dated era. */
 export function eraFor(schedule, iso) {
+  const special = schedule?.session_days?.special?.[iso];
+  if (special) return special;
   const eras = Array.isArray(schedule?.eras) ? schedule.eras : [];
   return eras.find(e => e && typeof e.valid_from === 'string' && e.valid_from <= iso && (!e.valid_to || iso <= e.valid_to)) || null;
 }
 
-/** OPEN | HOLIDAY | WEEKEND | UNVERIFIED with reasons. */
-export function dayStatus(schedule, calendar, iso) {
+const SERVED_STATES = new Set(['OPEN', 'HOLIDAY', 'WEEKEND']);
+const UNVERIFIED_WHY = {
+  SPECIAL_PENDING: iso => `special session ${iso} has timings pending (not a trading day until they are verified)`,
+  UNKNOWN: iso => `holiday calendar not verified for ${iso.slice(0, 4)}`,
+};
+
+/** OPEN | HOLIDAY | WEEKEND | UNVERIFIED with reasons, as the server's schedule reader answered for `iso`. */
+export function dayStatus(schedule, iso) {
   const reasons = [];
   const era = eraFor(schedule, iso);
   if (!schedule) reasons.push('session schedule unreadable (config/session_schedule.yaml)');
   else if (!era) reasons.push(`no session schedule row covers ${iso}`);
   else if (!era.verified_on || !(era.sources || []).length) reasons.push(`schedule era ${era.id} has no verified_on/sources`);
-  const year = Number(iso.slice(0, 4));
-  if (!calendar || calendar.year !== year || !(calendar.sources || []).length) reasons.push(`holiday calendar not verified for ${year}`);
-  if ((calendar?.special_sessions_pending_times || []).includes(iso)) reasons.push(`special session ${iso} has timings pending`);
-  const wd = weekdayOf(iso);
-  if (wd === 0 || wd === 6) return {state: 'WEEKEND', reasons, era};
+  const answer = schedule?.session_days?.days?.[iso];
+  if (!schedule?.session_days) reasons.push('session days unreadable (config/session_days.json)');
+  else if (!answer) reasons.push(UNVERIFIED_WHY.UNKNOWN(iso));
+  else if (!SERVED_STATES.has(answer)) reasons.push((UNVERIFIED_WHY[answer] || UNVERIFIED_WHY.UNKNOWN)(iso));
   if (reasons.length) return {state: 'UNVERIFIED', reasons, era};
-  if ((calendar.holidays || []).includes(iso)) return {state: 'HOLIDAY', reasons, era};
-  return {state: 'OPEN', reasons, era};
+  return {state: answer, reasons, era};
 }
 
 /** The next (step +1) or previous (step -1) trading day after/before `iso`; null when the calendar cannot say. */
-export function nearestSession(schedule, calendar, iso, step = 1) {
+export function nearestSession(schedule, iso, step = 1) {
   let day = iso;
   for (let n = 0; n < 15; n += 1) {
     day = addDays(day, step);
-    const st = dayStatus(schedule, calendar, day);
+    const st = dayStatus(schedule, day);
     if (st.state === 'OPEN') return day;
     if (st.state === 'UNVERIFIED') return null;
   }
@@ -200,17 +210,17 @@ export function sessionTimes(era, rules = {}) {
  *   AUCTION     CM_CAS closing auction: stock and index spot frozen (options still trade)
  *   POSTAUCTION auction over, official index/stock close known, F&O still trading
  *   CLOSED      after the F&O close
- * `config` = {schedule, calendar, rules: {openingMinutes, lastEntry}}.
+ * `config` = {schedule (with session_days), rules: {openingMinutes, lastEntry}}.
  */
 export function phaseAt(config, now) {
   const clock = istNow(now);
-  const schedule = config?.schedule || null, calendar = config?.calendar || null;
+  const schedule = config?.schedule || null;
   if (!clock) return {id: 'UNAVAILABLE', reason: 'clock unreadable', frozen: false};
-  const status = dayStatus(schedule, calendar, clock.date);
+  const status = dayStatus(schedule, clock.date);
   const base = {date: clock.date, minutes: clock.minutes, status: status.state, reasons: status.reasons, era: status.era?.id || null};
   if (status.state === 'WEEKEND' || status.state === 'HOLIDAY') {
     return {...base, id: status.state, frozen: false, times: sessionTimes(status.era, config?.rules),
-      next: nearestSession(schedule, calendar, clock.date, 1), last: nearestSession(schedule, calendar, clock.date, -1)};
+      next: nearestSession(schedule, clock.date, 1), last: nearestSession(schedule, clock.date, -1)};
   }
   if (status.state === 'UNVERIFIED') return {...base, id: 'UNVERIFIED', frozen: false, reason: status.reasons.join('; ')};
   const t = sessionTimes(status.era, config?.rules);
@@ -219,7 +229,7 @@ export function phaseAt(config, now) {
       reason: `schedule era ${status.era?.id || '?'} lacks the CM_CAS pre-open/continuous or FO continuous window`};
   }
   const m = clock.minutes;
-  const last = nearestSession(schedule, calendar, clock.date, -1);
+  const last = nearestSession(schedule, clock.date, -1);
   let id;
   if (m < t.preopen[0]) id = 'EARLY';
   else if (m < t.open) id = 'PREOPEN';

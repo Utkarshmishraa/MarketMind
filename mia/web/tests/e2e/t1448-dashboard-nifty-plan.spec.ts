@@ -30,7 +30,8 @@ test('T-1448 09:05: the Morning brief and the NIFTY plan card are both on screen
   await expect(page.getByTestId('morning-brief')).toBeVisible();
   const card = page.locator('[data-card="niftyplan"]');
   await expect(card).toBeVisible();
-  await expect(card.getByTestId('nifty-plan-bias')).toHaveText('TREND_UP');
+  await expect(card.getByTestId('nifty-plan-bias')).toHaveText('Trend up');   // T-1473: the code in words, raw code in the tooltip
+  await expect(card.getByTestId('nifty-plan-bias')).toHaveAttribute('title', 'TREND_UP');
   await expect(card.getByTestId('nifty-plan-status')).toContainText('UNAVAILABLE (no NIFTY plan recorded today yet');
 });
 

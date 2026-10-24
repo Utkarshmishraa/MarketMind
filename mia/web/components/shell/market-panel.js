@@ -9,6 +9,7 @@ import {changeTone} from '../../lib/ui-core/kpi-state.js';
 import {countdown, kiteView, modeView, phaseShort, readinessModeView, shellPhase, dataSourcePill} from './model';
 import {ageText} from '../dashboard/model';
 import {wsView} from './ws-view';
+import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
 // The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
 // "no SENSEX for now").
@@ -98,7 +99,8 @@ export function indicesView(status, now, phase) {
   const unknownToday = (r) => (!phase || phase.id === 'UNVERIFIED') && !num(r?.change) && !num(r?.percent_change);
   const lastSession = (r) => {
     const p = r?.last_session;
-    return (preOpen || unknownToday(r)) && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
+    // T-1086: also an off-market row the market-data service built from the last session (no live Kite read)
+    return (preOpen || unknownToday(r) || r?.source === LAST_SESSION_SOURCE) && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
   };
   const make = (name, last, pct, asOf, prev = null, points = null) => {
     const age = ageOf({asOf, now, staleAfterS, closed: closed || Boolean(prev)});
@@ -109,9 +111,9 @@ export function indicesView(status, now, phase) {
       change: Number.isFinite(p) ? `${p > 0 ? '▲' : p < 0 ? '▼' : '•'} ${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(2)}%` : '—',
       tone: changeTone(p, 'price'), age: age.text === 'Not available' ? '—' : age.state === 'stale' ? age.text.replace('STALE ', '') : age.text,
       ageState: age.state, ageTone: age.tone,
-      ageTitle: prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
+      ageTitle: prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
       // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399)
-      title: [ptsText, prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
+      title: [ptsText, prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
   };
   const list = PANEL_INDICES.map(([sym, name]) => {
     const r = bySymbol.get(sym);
