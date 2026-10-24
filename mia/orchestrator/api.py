@@ -426,8 +426,10 @@ def create_app(
         reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
         from fastapi.responses import StreamingResponse
         resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
+        # T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every frame
+        # until the stream ends (measured 24 Oct through /mia-backend/orchestrator and the old /api/orchestrator rewrite)
         return StreamingResponse(decision_events.stream(resume), media_type='text/event-stream',
-            headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+            headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
     @app.get('/api/orchestrator/events/stats')
     async def decision_stream_stats():

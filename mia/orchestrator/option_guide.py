@@ -626,8 +626,12 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     else:
         out["unavailable"]["plan_exit"] = "early_exit.yaml time_stop.last_exit_ist not readable"
     rules = (cfg.get("broker_rules") or {}).get("zerodha") or {}
+    special = (schedule or market_schedule.load()).special_session(today)
     try:
-        mis = market_schedule.resolve_time(((rules.get("mis_square_off_ist") or {}).get("fo")), today, schedule)
+        # T-1642: the regular-day times are Zerodha's for regular sessions only; no cited Zerodha notice gives them for
+        # a special session (Muhurat Sun 8 Nov 2026), so there the square-off is UNAVAILABLE (fail closed), never guessed
+        mis = None if special is not None else market_schedule.resolve_time(
+            ((rules.get("mis_square_off_ist") or {}).get("fo")), today, schedule)
     except Exception:  # noqa: BLE001
         mis = None
     prod = str(product or "").upper() or None
@@ -640,6 +644,9 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         out["minutes_to_mis_square_off"] = _minutes_until(now, today, mis)
         if prod not in (None, "MIS"):
             out["mis_note"] = f"{prod}: not auto squared off by Zerodha; an open position carries overnight (D-001)"
+    elif special is not None:
+        out["unavailable"]["mis_square_off"] = (f"Zerodha has not published MIS square-off times for {special.name} "
+                                                f"({today.isoformat()}); check the broker's notice")
     else:
         out["unavailable"]["mis_square_off"] = "broker_rules.yaml zerodha.mis_square_off_ist.fo not readable"
     try:

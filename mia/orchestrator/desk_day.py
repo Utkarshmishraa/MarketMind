@@ -118,12 +118,7 @@ def is_trading_day(day: date, holidays: set[str]) -> bool:
 
 
 def previous_trading_day(day: date, holidays: set[str]) -> date:
-    d = day - timedelta(days=1)
-    for _ in range(15):
-        if is_trading_day(d, holidays):
-            return d
-        d -= timedelta(days=1)
-    return d
+    return market_schedule.previous_session(day, holidays)
 
 
 def index_underlyings(path: Path | None = None) -> dict:
@@ -202,8 +197,8 @@ def build_policy(store, now: datetime | None = None, *, alerts_path: Path | None
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(IST).date()
     cal = load_calendar(calendar_path)
-    # T-956: holidays plus pending special sessions (not trading days until their timings are verified)
-    holidays = set(cal["holidays"]) | set(cal.get("special_sessions_pending_times") or [])
+    # T-956 / T-1641: the reader's closed days (holidays plus pending special sessions), never the calendar's raw lists
+    holidays = market_schedule.load(calendar_path=calendar_path).closed_days() if cal["available"] else set()
     try:
         top_n = ((_yaml(ideas_path or IDEAS_PATH).get("ranking") or {}).get("top_n"))
     except (OSError, ValueError, yaml.YAMLError) as exc:

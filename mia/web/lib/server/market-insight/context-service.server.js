@@ -1,28 +1,20 @@
-import { loadSessionConfig } from '@/components/session/server-config';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { CONFIG_FILES, buildContextConfig } from '@/components/market-insight/lib/context-config.js';
-import { configDir } from '@/components/market-insight/lib/context-dir.js';
+import { dashboardConfig } from '@/components/dashboard/server-config';
+import { buildContextConfig } from '@/components/market-insight/lib/context-config.js';
+import { CONFIG_FILES, configDir, readConfigFiles } from '@/lib/server/mia-config';
 import { marketInsightContextDto } from './context-dto.js';
 
-async function readConfigFile(directory, name, read = readFile) {
-  try {
-    return await read(path.join(directory, name), 'utf8');
-  } catch {
-    return null;
-  }
-}
+// T-1208: the Insight context reads each file once through the one web config reader; the schedule and holiday
+// calendar are the shell loader's derivation (dashboardConfig) of that same read, not a second parser.
+const KEYS = ['marketContext', 'risk', 'calendar', 'schedule', 'sessionDays'];
+const REQUIRED = ['marketContext', 'risk', 'calendar'];
 
-export function createMarketInsightContextService({ directory = configDir, read = readFile, build = buildContextConfig, session = loadSessionConfig } = {}) {
+export function createMarketInsightContextService({ directory = configDir, read, env } = {}) {
   return {
     async get() {
-      const dir = directory();
-      const entries = await Promise.all(Object.entries(CONFIG_FILES).map(async ([key, name]) => [key, await readConfigFile(dir, name, read)]));
-      const files = Object.fromEntries(entries);
-      const config = await session(dir);
-      const context = build(files, config?.schedule);
-      for (const [key, name] of Object.entries(CONFIG_FILES)) {
-        if (files[key] === null) context.problems.push(`${name} not found`);
+      const files = await readConfigFiles(directory(), { keys: KEYS, read, env });
+      const context = buildContextConfig(files, dashboardConfig(files));
+      for (const key of REQUIRED) {
+        if (files[key] === null) context.problems.push(`${CONFIG_FILES[key]} not found`);
       }
       return marketInsightContextDto(context);
     },
