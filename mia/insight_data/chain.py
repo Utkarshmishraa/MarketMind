@@ -116,6 +116,14 @@ def serve_window(built: datetime | None, in_session: float, since: datetime | No
     return math.inf if built is not None and since is not None and built >= since else in_session
 
 
+def build_is_final(built: datetime | None, settled: datetime | None) -> bool:
+    """T-1748: a cached Kite answer made at or after ``settled`` (market_schedule.settled_since of the read: the bars of
+    this quiet spell are final) holds what Kite serves until the next pre-open, so no rebuild may start for it (before:
+    every read past the TTL started a background Kite rebuild of values that cannot change). False while prices can
+    move, while the close's bars are settling, on an unverified day, or for an answer made before that instant."""
+    return built is not None and settled is not None and built >= settled
+
+
 def completed_days(before: date, days: int) -> tuple[datetime, datetime]:
     """The day-candle window of the ``days`` calendar days before ``before`` (completed days only): midnight to the last
     day's 23:59:59, the edges history_days splits into day pieces (``edges_are_clear``). T-1711 / T-1713: a window
@@ -370,12 +378,14 @@ class InsightData:
     async def _cached(self, key: str, build, serve_stale: float = 0.0):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
         younger than that many seconds is returned at once and ONE background rebuild is started, so a reader never
-        waits for Kite; older (or nothing cached) waits for the build as before."""
+        waits for Kite; older (or nothing cached) waits for the build as before. T-1748: a value built once the bars
+        of the quiet spell were final (``build_is_final``) is served with no rebuild at all."""
         hit = self._cache.get(key)
         if hit and time.monotonic() - hit[0] < self.ttl:
             return hit[1]
         if hit and serve_stale > 0 and time.monotonic() - hit[0] < serve_stale:
-            self._refresh_in_background(key, build)
+            if not build_is_final(self._built_wall.get(key), market_schedule.settled_since(datetime.now(IST))):
+                self._refresh_in_background(key, build)
             return hit[1]
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
@@ -1001,7 +1011,9 @@ class InsightData:
                 return hit
             return None
         held = {n: hit for n in names if (hit := held_body(n, now))}
-        due = [n for n in names if n not in held or now - held[n][0] >= QUOTE_CACHE_TTL]
+        settled = market_schedule.settled_since(datetime.now(IST))   # T-1748: a final body is never refetched
+        due = [n for n in names if n not in held or (now - held[n][0] >= QUOTE_CACHE_TTL
+                                                     and not build_is_final(self._rest_wall.get(n), settled))]
         task = None
         if due:
             flight = self._rest_flight
