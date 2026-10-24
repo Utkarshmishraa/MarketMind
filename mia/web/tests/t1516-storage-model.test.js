@@ -24,7 +24,7 @@ describe('T-1516 storage model', () => {
     expect([news.held, news.size, news.growth, news.kept]).toEqual(['—', '10.0 MB', '—', '30 days']);
     expect(byId(rows).backtest.kept).toBe('Forever');
     const detail = Object.fromEntries(spool.detail);
-    expect(detail['Set by']).toBe('signal engine settings: spool keep days');
+    expect(detail['Set by']).toBe('live signal recorder settings: spool keep days');
     expect(spool.settingTitle).toBe('signal_engine.yaml data.spool_keep_days');
     // T-1551: the last clean-up time of a store whose owner records it; none for a store without a record
     expect(detail['Last clean-up']).toBe('16 Oct 16:00: 1 day(s) removed');
