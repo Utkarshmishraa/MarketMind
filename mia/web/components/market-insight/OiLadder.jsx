@@ -84,7 +84,9 @@ export default function OiLadder({ ctx }) {
         {head}
         <div className={s.ladderEmpty} role="status">
           {st.kind === 'LOADING' ? <span>Loading open interest…</span>
-            : <p className={s.ladderGone}>OI UNAVAILABLE · {st.detail || 'no strikes in the OI payload'}</p>}
+            : <p className={s.ladderGone}>{st.kind === 'UNAVAILABLE'
+              ? `Could not load open interest: ${st.detail || 'the latest read failed'}`
+              : 'No strike data in this open-interest snapshot.'}</p>}
         </div>
       </section>
     );

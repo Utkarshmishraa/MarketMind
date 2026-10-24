@@ -170,3 +170,11 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });
+
+test('Options explains when the open-interest snapshot has no strike data', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json({...F.OI, strike_comparison: []})));
+  await openOptions(page);
+  await expect(page.getByTestId('mi-ladder')).toContainText('No strike data in this open-interest snapshot.');
+});
