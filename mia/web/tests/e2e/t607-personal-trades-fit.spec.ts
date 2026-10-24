@@ -139,7 +139,7 @@ for (const [width, height] of SIZES) {
     // realised today is the KPI "Net today" (whole rupees; the exact contract figures are in its drawer)
     await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
     await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1);
     await expect(page.getByTestId('history-link')).toContainText('History (9)');
     await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('₹2,931');
@@ -192,7 +192,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
   await open(page, 1280, 720);
   await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});   // T-1394: the trade file is the cards
-  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
+  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
     await page.waitForTimeout(60);
@@ -207,7 +207,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
   // T-1399: the Market panel shows the plain word ("Kite logged out", red); the expiry words are its title
   await expect(page.locator('[data-chip="kite"]')).toHaveText('Kite logged out', {timeout: 60_000});
   await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', /expired/i);
-  await expect(page.locator('[data-chip="phase"]')).toContainText('UNVERIFIED');
+  await expect(page.locator('[data-chip="phase"]')).toContainText('NO CALENDAR');   // T-1728: plain words
   await expect(page.locator('[data-chip="data"]')).toHaveText(/^(Data|No feed)/);   // T-1166: no source name, one provider
   for (const width of [1280, 1360, 1440, 1536, 1600]) {
     await page.setViewportSize({width, height: 720});
@@ -228,7 +228,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
 for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode UNAVAILABLE');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
     const f = await facts(page);
     expect(f.header).toBeLessThanOrEqual(64);
     expect(f.scrollWidth, f.widest).toBe(f.vw);

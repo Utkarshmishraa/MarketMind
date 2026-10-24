@@ -12,8 +12,8 @@ import LAYOUT from '../../lib/ui-layout.js';
 // MODELLED), on top of the T-1473 list (SCREAMING_SNAKE / snake_case codes). STALE stays: it is the T-1445 age chip.
 // Ids and paths may stay in a title tooltip. SIMULATED data, fixed clock, at the phone and laptop sizes. The page area
 // only: the shell's Market panel and Alert box are swept by T-1473 (they belong to the shell, not to these pages).
-const EXTRA = String.raw`\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?\b|\/api\/|\b(?:UNAVAILABLE|UNKNOWN|UNVERIFIED|UNPROVEN|MODELLED)\b`;
-const FORBIDDEN = `${P.FORBIDDEN_SOURCE}|${EXTRA}`;
+// T-1728: the list is the shared one (lib/ui-core/plain-words.js SCREEN_FORBIDDEN_SOURCE), the same T-1473 sweeps every page with.
+const FORBIDDEN = P.SCREEN_FORBIDDEN_SOURCE as string;
 const PAGE_AREA = '[data-shell="app"] .app-content';
 
 // the Tracker's own texts for the open leg without a stop, as personal_trades.py sends them (raw status word, decision id)

@@ -392,7 +392,7 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
     if str(p.get("product") or "").upper() == "NRML" and (p.get("carried") or after_close):
         out.append({"rule": "carried_overnight_nrml",
                     "text": "NRML position held past the session close: overnight gap risk; MIA rules are intraday",
-                    "source": "D-001 (intraday only by default)"})
+                    "source": "MIA rules are intraday only by default"})   # D-001
     return out
 
 
@@ -1737,7 +1737,7 @@ class PersonalTracker(LivePriceMixin):
                        if _num(charge.get("rupees_per_order")) is not None and _num(charge.get("gst_pct")) is not None
                        else "."))
         elif facts.get("mis_applies") is False:
-            tail = f" {pos.get('product')}: not auto squared off; overnight carry (D-001)."
+            tail = f" {pos.get('product')}: not auto squared off; overnight carry (MIA rules are intraday only by default)."   # D-001
         else:
             tail = " Product unknown: the MIS square-off time applies to MIS positions only."
         with self.repo.connect() as conn:
@@ -2284,7 +2284,7 @@ class PersonalTracker(LivePriceMixin):
                                     entries_today=int(entries_today) if entries_today is not None else None,
                                     after_close=bounds is None or at.time() > bounds[1])
             view["verdict"] = {**view["verdict"], "rules_broken": broken,
-                               "rules_basis": "ADVISORY rules (D-006): never block, never change the action"}
+                               "rules_basis": "advisory rules: they never block and never change the action"}   # D-006
             if broken and view["verdict"]["reason"] == "WITHIN_RULES":
                 view["verdict"]["reason"] = "RULES_BROKEN_ADVISORY"
         costs_cfg = self._costs()
@@ -2378,7 +2378,7 @@ class PersonalTracker(LivePriceMixin):
                                    if None not in (ltp, entry, initial) and entry != initial else None),
                 "r_multiple_basis": "the trade's own risk: average entry of the quantity held to the stop recorded at entry",
                 "reason": at["reason"] if risk is None else None,
-                "text": ("UNKNOWN: no stop set" if inputs.get("current_stop") is None else None)}
+                "text": ("risk not known: no stop set" if inputs.get("current_stop") is None else None)}   # T-1728: plain words
 
     def set_plan(self, position_id: str, stop: float, targets: list[float] | None = None,
                  now: datetime | None = None) -> dict:

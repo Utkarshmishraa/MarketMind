@@ -6,7 +6,8 @@ import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/l
 //     early vs overnight);
 //   - the browser clock -- for the countdown and the IST clock only.
 // The review's must-fix 1 phase model: EARLY · PRE-OPEN · OPENING (quiet) · IN SESSION · [LAST HOUR] · AUCTION ·
-// AFTER AUCTION · CLOSED · HOLIDAY · UNVERIFIED. A failure reads UNVERIFIED, never "open".
+// AFTER AUCTION · CLOSED · HOLIDAY · NO CALENDAR (id UNVERIFIED). A failure reads NO CALENDAR, never "open" (T-1728:
+// the chip says it in words; the id stays UNVERIFIED for the code).
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 import {KITE_TOKEN} from '@/lib/kite-token';
 
@@ -98,13 +99,13 @@ function phaseText(id, {t = {}, date, minutes, next, weekend, overnight, afterCl
     case 'POSTAUCTION':
       return `AFTER AUCTION · index close known${t.foCont ? ` · F&O to ${at(t.foCont[1])}` : ''}`;
     case 'HOLIDAY':
-      return `HOLIDAY · next session ${next ? dayLabel(next) : 'UNAVAILABLE (calendar)'}`;
+      return `HOLIDAY · next session ${next ? dayLabel(next) : 'not known (calendar unread)'}`;
     case 'CLOSED':
       if (overnight) return `CLOSED · session today ${dayLabel(date)}${t.preopen ? ` · pre-open ${at(t.preopen[0])}` : ''}`;
-      if (weekend) return `CLOSED · weekend · next session ${next ? dayLabel(next) : 'UNAVAILABLE (calendar)'}`;
-      return `CLOSED${afterClose ? ` · session of ${dayLabel(date)} over` : ''} · next session ${next ? dayLabel(next) : 'UNAVAILABLE (calendar)'}`;
+      if (weekend) return `CLOSED · weekend · next session ${next ? dayLabel(next) : 'not known (calendar unread)'}`;
+      return `CLOSED${afterClose ? ` · session of ${dayLabel(date)} over` : ''} · next session ${next ? dayLabel(next) : 'not known (calendar unread)'}`;
     default:
-      return `UNVERIFIED · no new alerts${reason ? ` · ${reason}` : ''}`;
+      return `NO CALENDAR · no new alerts${reason ? ` · ${reason}` : ''}`;
   }
 }
 
@@ -158,7 +159,7 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
       const close = Array.isArray(phase?.times?.foCont) ? hmText(phase.times.foCont[1]) : '';
       return close
         ? {text: `Kite logged in · closed · last ${close}`, short: connected, tone: 'info', kind: 'closed', age, ...skew}
-        : {text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: connected, tone: 'info', kind: 'closed', age, ...skew};
+        : {text: 'Kite logged in · closed · close time not known (session schedule unread)', short: connected, tone: 'info', kind: 'closed', age, ...skew};
     }
     if (age === null) return {text: 'Kite logged in · quote age unavailable', short: connected, tone: 'info', kind: 'ok'};
     if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: connected, tone: 'info', kind: 'frozen', age, ...skew};
@@ -205,10 +206,10 @@ export function readinessMode(today) {
 export function readinessModeView(today) {
   if (today === undefined) return {text: 'mode …', tone: 'info'};
   const mode = readinessMode(today);
-  return mode ? modePill(mode) : {text: 'mode UNAVAILABLE', tone: 'info'};
+  return mode ? modePill(mode) : {text: 'mode not known', tone: 'info'};
 }
 
-/** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "UNVERIFIED"). */
+/** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "NO CALENDAR"). */
 export const phaseShort = (phase) => String(phase?.label || '').split(' · ')[0];
 
 /** The browser tab title: "Page · MarketMind". */

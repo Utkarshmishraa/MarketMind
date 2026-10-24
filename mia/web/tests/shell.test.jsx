@@ -156,7 +156,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite: log in (expired 06:00)');
     expect(kiteView({ kite: null, now }).short).toBe('Kite status unreadable');
     expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
-    expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
+    expect(phaseShort({ label: 'NO CALENDAR · no new alerts · the exchange calendar could not be read' })).toBe('NO CALENDAR');
   });
 
   it('page name rule: in-page titles hidden except on the Kite callback page', () => {
@@ -227,7 +227,7 @@ describe('shell phase (review must-fix 1)', () => {
     for (const s of [null, undefined, { nope: 1 }]) {
       const p = shellPhase({ server: s, config, now: ist('2026-10-08', '11:00') });
       expect(p.id).toBe('UNVERIFIED');
-      expect(p.label).toMatch(/^UNVERIFIED · no new alerts/);
+      expect(p.label).toMatch(/^NO CALENDAR · no new alerts/);   // T-1728: plain words (old: 'UNVERIFIED · ...'), the id stays
     }
     expect(shellPhase({ server: null, config: null, now: ist('2026-10-08', '11:00') }).id).toBe('UNVERIFIED');
     expect(shellPhase({ server: server('UNKNOWN', 'UNKNOWN'), config, now: ist('2026-10-08', '11:00') }).id).toBe('UNVERIFIED');
@@ -319,7 +319,7 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
   });
 
   it('T-1266 / T-1291 / T-1283 the mode comes from the readiness read on every page', () => {
-    expect(statusView({today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
+    expect(statusView({today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode not known', tone: 'act'});
     expect(statusView({}, now, null).mode.text).toBe('Mode …');
     const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
     expect(statusView({today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});

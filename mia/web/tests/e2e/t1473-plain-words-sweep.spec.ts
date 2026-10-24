@@ -13,8 +13,11 @@ import {PAGES} from './support/sweep-pages';
 // "score neutral · not measured", the shell "Version unversioned", ...). Live 24 Oct (387f5b60) the Dashboard read
 // "Bias TREND_DOWN" and the System service cards "SIGNAL_ENGINE" / "BATCH_SCHEDULER": the sweep's mocks now carry those
 // server values (support/sweep-pages.ts DASH_PLAN; ops-board-fixture cards without latency, as live), so any
-// UPPER_SNAKE token on those pages fails here.
-const FORBIDDEN = P.FORBIDDEN_SOURCE as string;
+// UPPER_SNAKE token on those pages fails here. T-1728: the list is the one in lib/ui-core/plain-words.js
+// (SCREEN_FORBIDDEN_SOURCE): also no ticket or decision id, no API path and no raw status word (UNVERIFIED, UNAVAILABLE,
+// UNKNOWN ...) on any page, the shell's Market panel phase chip and System › Checks included (old: "UNVERIFIED",
+// "SESSION SCHEDULE UNAVAILABLE", a check tag "UNAVAILABLE").
+const FORBIDDEN = P.SCREEN_FORBIDDEN_SOURCE as string;
 const sweep = (page: Page, label: string) => sweepWith(page, FORBIDDEN, label);
 
 async function at(page: Page, when: Date | string | number) {
@@ -41,4 +44,11 @@ test('T-1473 the shared map: a code reads in words and keeps the raw code for th
   expect(P.internalTokens('WORKER_RUNNING · time_facts · UNCALIBRATED')).toEqual(['WORKER_RUNNING', 'time_facts', 'UNCALIBRATED']);
   // live 24 Oct: the regime code and the service names the System cards fell back to
   expect(['TREND_DOWN', 'SIGNAL_ENGINE', 'BATCH_SCHEDULER'].map(P.plainText)).toEqual(['trend down', 'live signal recorder', 'nightly job scheduler']);
+  // T-1728: raw status words in words, and the one screen list catches ids, paths and status words
+  expect(P.plainText('UNKNOWN: no stop set')).toBe('Not known: no stop set');
+  expect(P.plainText('Session schedule UNVERIFIED · checks run')).toBe('Session schedule not verified · checks run');
+  expect(P.statusWord('UNAVAILABLE')).toBe('not available');
+  expect(P.screenTokens('T-400 · GET /api/orchestrator/risk-day · D-006 · UNVERIFIED · time_facts'))
+    .toEqual(['T-400', '/api/', 'D-006', 'UNVERIFIED', 'time_facts']);
+  expect(P.screenTokens('NIFTY 25200 CE · STALE · not available · SHADOW · NO CALENDAR · PASS')).toEqual([]);
 });
