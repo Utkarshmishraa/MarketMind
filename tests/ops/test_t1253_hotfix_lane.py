@@ -166,9 +166,10 @@ def test_runner_is_low_priority_records_evidence_and_reminds_of_the_full_gate():
     assert "LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)" in CHECK
     assert 'JOBS="${HOTFIX_JOBS:-2}"' in CHECK
     assert "local-data/deploy-smoke/hotfix/" in CHECK and "log.tsv" in CHECK
-    assert "After 15:45 IST run the FULL gate" in CHECK
+    assert "After the freeze end ($(freeze_end)) run the FULL gate" in CHECK   # G9: computed, never a typed 15:45
+    assert "market_hours_guard.py\" --json" in CHECK and "15:45" not in CHECK
     assert 'row REFUSED; exit 3' in CHECK
-    assert "'hotfix' {" in MM and "hotfix-check.sh" in MM and "After 15:45 IST run the FULL gate" in MM
+    assert "'hotfix' {" in MM and "hotfix-check.sh" in MM and "After $(FreezeEnd) run the FULL gate" in MM
     assert "DeployWithSmoke $sha $service $pages" in MM
 
 

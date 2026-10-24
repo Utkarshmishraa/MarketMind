@@ -67,10 +67,11 @@ try {
     $r = Invoke-Nightly 'night' '2026-10-18T23:00:00Z'
     Check $r.Ran "monday 04:30: the snapshot did not run ($($r.Out))"
 
-    # 5. a calendar for another year (or none): fail safe, every weekday counts as a trading day
+    # 5. a calendar for another year (or none): fail safe, every weekday that may be a session is held
     $r = Invoke-Nightly 'other-year' '2026-10-20T04:30:00Z' $otherYear
     Check (-not $r.Ran -and $r.Last.event -eq 'skipped') 'other-year calendar: the holiday was trusted, snapshot ran in market hours'
-    Check ($r.Last.calendar -match 'every weekday counts') "other-year calendar: note '$($r.Last.calendar)'"
+    # G9: the one hold rule names the day UNKNOWN (not verified) and holds it as a session when it may be one
+    Check ($r.Last.calendar -match 'UNKNOWN') "other-year calendar: note '$($r.Last.calendar)'"
     $r = Invoke-Nightly 'no-calendar' '2026-10-20T04:30:00Z' (Join-Path $base 'missing.json')
     Check (-not $r.Ran -and $r.Last.event -eq 'skipped') 'missing calendar: snapshot ran in market hours'
 } finally {

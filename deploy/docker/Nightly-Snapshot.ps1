@@ -46,7 +46,7 @@ $hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
 if ($hold.Held) {
     $skip = [ordered]@{
         at = $started.ToUniversalTime().ToString('o'); event = 'skipped'; ok = $null; snapshot = ''
-        reason = "started at $($hold.Clock) IST on trading day $($hold.Day), inside the 08:45-15:45 hold; the next night's run takes the snapshot"
+        reason = "started at $($hold.Clock) IST on trading day $($hold.Day), inside the $($hold.Start)-$($hold.End) hold; the next night's run takes the snapshot"
         clock_ist = $hold.ClockIst; calendar = $hold.Calendar
     }
     Add-Content -LiteralPath $log -Value ($skip | ConvertTo-Json -Compress) -Encoding utf8

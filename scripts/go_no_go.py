@@ -295,10 +295,12 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         else:
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
                 "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
-        local = now.astimezone(ist)
-        freeze_end = mm_policy.hm(mm_policy.freeze_window(conf)[1])
-        closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= freeze_end
-        prev = (today if closed_today else mm_policy.previous_trading_day(today, conf, root)).isoformat()   # last COMPLETED session
+        # G9: the day and today's freeze end from the one hold rule (a special session's end included), the previous
+        # session from the one walk (mia/market_schedule.py previous_session)
+        freeze = mm_policy.freeze_at(now, conf, root)
+        closed_today = bool(freeze["session"]) and freeze["end"] is not None and freeze["clock"] >= freeze["end"]
+        walk = mm_policy.market_schedule(root).previous_session
+        prev = (today if closed_today else walk(today, schedule=mm_policy.session_reader(conf, root))).isoformat()   # last COMPLETED session
         bad, missing, advisory = [], [], []
         advisory_jobs = set(str(conf.get("ADVISORY_BATCH_JOBS", "")).replace(",", " ").split())
         for job in bh.get("jobs") or []:
@@ -411,7 +413,8 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
               "The morning go/no-go only judges the live machine. Use --any-machine to run it anyway.")
         return 2
     today = now.astimezone(ZoneInfo(conf["FREEZE_TZ"])).date()
-    if not a.any_day and not mm_policy.is_trading_day(today, conf):
+    sched = mm_policy.session_reader(conf)   # None (reader missing): the check runs (fail safe: check more)
+    if not a.any_day and sched is not None and not sched.may_be_session(today):
         print(f"Not a trading day ({today:%a %d %b %Y}, exchange calendar): no morning check.")
         return 0
     results = run_checks(env, conf)

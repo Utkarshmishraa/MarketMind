@@ -265,12 +265,12 @@ def test_pick_model_configured_model_and_resident_win(monkeypatch):
     assert pick_model(models, snap=snap(12)).id == "qwen3-server:latest"  # a resident model still wins
 
 
-def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch):
+def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch, tmp_path):
     from aiad.core.warm import DEFAULT_IDLE_KEEP_ALIVE
     from aiad.providers.ollama_provider import _build_body
     kw = dict(max_tokens=8, num_ctx=None, json_mode=False, runtime_options=None, stream=False)
-    # Outside the market-session window (else the session keep-alive applies and the test depends on the clock).
-    monkeypatch.setenv("AIAD_MARKET_WINDOW_IST", "")
+    # No session end told in this data dir (else the session keep-alive applies and the test depends on the clock).
+    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
     assert _build_body("m", [], **kw)["keep_alive"] == DEFAULT_IDLE_KEEP_ALIVE   # always bounded, never Ollama-unset
     monkeypatch.setenv("AIAD_KEEP_ALIVE", "2h")

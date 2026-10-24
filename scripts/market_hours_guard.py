@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """T-1494 / T-1521: the change-freeze guard of every way into the full gate (scripts/release-gate.sh runs it at its top,
 so run-gate.sh, precheck.sh, the pre-push hook and the collaboration release all pass through it) and of
-deploy/docker/run-docker.sh.
+deploy/docker/run-docker.sh. G9 (24 Oct 2026): also the PowerShell holds' one answer (deploy/docker/MarketHoursHold.ps1
+runs `--json`), so Windows and WSL ask the same rule.
 
-The window is deploy/ops.conf FREEZE_START / FREEZE_END (scripts/mm_policy.py freeze_window, the one reading; the
-PowerShell entries read the same file through deploy/docker/MarketHoursHold.ps1 Get-ChangeFreezeHold). A trading day is
-a weekday that is not a holiday in ops.conf CALENDAR_FILE; a calendar that is missing, unreadable or for another year
-counts every weekday, and an ops.conf without a valid window holds the whole trading day (fail safe: hold more, never
-less); IST is UTC+05:30 all year. T-1613: a served special session of mia/config/session_schedule.yaml (Muhurat
-Sun 8 Nov 2026) is held over its own span (14:05-15:50), read through mm_policy.special_session_span.
+The rule is scripts/mm_policy.py day_window: deploy/ops.conf FREEZE_START / FREEZE_END (schedule anchors, resolved for
+the day: 08:15-15:45 on a regular day, Muhurat Sun 8 Nov 2026 13:20-15:50) on a day the session schedule
+(mia/market_schedule.py over ops.conf CALENDAR_FILE) says is or may be a session. Fail safe, hold more never less: an
+ops.conf without a valid window, an unknown or pending day's missing timings, or a missing reader hold the whole day.
 
     python3 scripts/market_hours_guard.py "release gate"     # exit 0 = go on, 2 = refused (message on stderr)
     python3 scripts/market_hours_guard.py --held             # exit 0 = inside the freeze now, 1 = not (no output)
+    python3 scripts/market_hours_guard.py --json [--start S --end E] [--now ISO | --day YYYY-MM-DD] [--calendar F]
+                                         [--ops-conf F]
+        one JSON line (held, session, verified, state, day, clock, clock_ist, start, end, note); exit 0. --start/--end
+        ask the same rule for another window (the nightly-maintenance hold, the safety copy); --day answers for that
+        day's 00:00 IST (scheduled-task times); --calendar / --ops-conf replace the repository's files (tests).
 
 GATE_IN_SESSION=1 with GATE_IN_SESSION_REASON="..." lets it run anyway; the override is printed and appended to
 local-data/gate-logs/in-session.tsv. MM_NOW (ISO time with offset) fixes the clock for tests. A targeted single-file
@@ -19,15 +23,15 @@ pytest never comes here, so it stays allowed.
 """
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _policy():
@@ -41,60 +45,70 @@ def _policy():
 policy = _policy()
 
 
-def window(root: Path = REPO) -> tuple[str, str]:
-    """The freeze (start, end) from root/deploy/ops.conf."""
-    return policy.freeze_window(policy.load_conf(root=root))
+def _why(h: dict) -> str:
+    if h["day"] is None:
+        return h["note"]
+    what = "a session day" if h["session"] else "not a trading day"
+    window = f", hold {h['start']}-{h['end']}" if h["session"] and h["start"] else ""
+    return f"{h['day']} {h['clock']} IST, {what} ({h['state']}){window}" + (f", {h['note']}" if h["note"] else "")
 
 
-def hold(now: datetime, calendar_file: Path, freeze: tuple[str, str] | None = None) -> tuple[bool, str]:
-    """(held, why) for `now` under the freeze rule; `freeze` defaults to this repository's ops.conf window."""
-    start, end = freeze or window()
-    ist = now.astimezone(IST)
-    day = ist.strftime("%Y-%m-%d")
-    # T-1613: a served special session (session_schedule.yaml, Muhurat Sun 8 Nov 2026) holds its own span instead
-    span = policy.special_session_span(ist.date(), Path(calendar_file).resolve().parents[2])
-    if span is not None:
-        clock = ist.strftime("%H:%M")
-        first, last = span[0].strftime("%H:%M"), span[1].strftime("%H:%M")
-        return first <= clock < last, f"{day} {clock} IST, special session {first}-{last} (session_schedule.yaml)"
-    note = "calendar verified"
-    holiday = False
-    try:
-        cal = json.loads(calendar_file.read_text(encoding="utf-8"))
-        if int(cal.get("year")) != ist.year:
-            note = f"calendar is for {cal.get('year')}, not {ist.year}: every weekday counts"
-        else:
-            holiday = day in cal.get("holidays", [])
-    except Exception as exc:   # noqa: BLE001 - any unreadable calendar holds every weekday (fail safe)
-        note = f"calendar unreadable ({type(exc).__name__}): every weekday counts"
-    if (start, end) == policy.FREEZE_FAIL_SAFE:
-        note += "; deploy/ops.conf has no valid FREEZE_START/FREEZE_END: the whole trading day is held"
-    trading_day = ist.weekday() < 5 and not holiday
-    clock = ist.strftime("%H:%M")
-    held = trading_day and start <= clock < end
-    return held, f"{day} {clock} IST, {'trading day' if trading_day else 'not a trading day'}, {note}"
+def hold(now: datetime, calendar_file: Path | None = None, conf: dict | None = None,
+         start: str | None = None, end: str | None = None) -> tuple[bool, str, dict]:
+    """(held, why, answer) at ``now`` under the one rule; the window defaults to the ops.conf freeze, the calendar to
+    ops.conf CALENDAR_FILE."""
+    conf = dict(conf or policy.load_conf(root=REPO))
+    if calendar_file is not None:
+        conf["CALENDAR_FILE"] = str(Path(calendar_file).resolve())   # absolute: REPO / it is the file itself
+    if start is None and end is None:
+        h = policy.freeze_at(now, conf, root=REPO)
+    else:
+        h = policy.hold_at(now, start, end, conf, root=REPO)
+    return h["held"], _why(h), h
+
+
+def _now(given: str | None = None) -> datetime:
+    raw = (given or os.environ.get("MM_NOW", "")).strip()
+    if raw.endswith(("Z", "z")):   # Python 3.10 fromisoformat does not read the UTC 'Z' the PowerShell callers write
+        raw = raw[:-1] + "+00:00"
+    now = datetime.fromisoformat(raw) if raw else datetime.now(timezone.utc)
+    if now.tzinfo is None:   # a naive test clock is IST, the reader's zone
+        now = now.replace(tzinfo=policy.market_schedule(REPO).IST)
+    return now
 
 
 def main(argv: list[str]) -> int:
-    held_only = len(argv) > 1 and argv[1] == "--held"
-    what = argv[1] if len(argv) > 1 and not held_only else "this job"
-    raw = os.environ.get("MM_NOW", "").strip()
-    now = datetime.fromisoformat(raw) if raw else datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=IST)
-    conf = policy.load_conf(root=REPO)
-    start, end = policy.freeze_window(conf)
-    held, why = hold(now, REPO / conf["CALENDAR_FILE"], (start, end))
-    if held_only:
+    ap = argparse.ArgumentParser(prog="market_hours_guard", add_help=True)
+    ap.add_argument("what", nargs="?", default="this job")
+    ap.add_argument("--held", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--start")
+    ap.add_argument("--end")
+    ap.add_argument("--day")
+    ap.add_argument("--now", help="ISO time with offset (else MM_NOW, else now)")
+    ap.add_argument("--calendar")
+    ap.add_argument("--ops-conf")
+    a = ap.parse_args(argv[1:])
+    conf = policy.load_conf(Path(a.ops_conf) if a.ops_conf else None, root=REPO)
+    if a.day:
+        now = datetime.fromisoformat(a.day).replace(tzinfo=policy.market_schedule(REPO).IST)
+    else:
+        now = _now(a.now)
+    held, why, answer = hold(now, a.calendar, conf, a.start, a.end)
+    if a.json:
+        print(json.dumps(answer, sort_keys=True))
+        return 0
+    if a.held:
         return 0 if held else 1
     if not held:
         return 0
+    what, start, end = a.what, answer["start"], answer["end"]
     reason = os.environ.get("GATE_IN_SESSION_REASON", "").strip()
     if os.environ.get("GATE_IN_SESSION") == "1" and reason:
         log = REPO / "local-data" / "gate-logs" / "in-session.tsv"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a", encoding="utf-8") as fh:
-            fh.write(f"{now.astimezone(IST).isoformat(timespec='seconds')}\t{what}\t{reason}\n")
+            fh.write(f"{answer['clock_ist'] or now.isoformat(timespec='seconds')}\t{what}\t{reason}\n")
         print(f"IN-SESSION OVERRIDE: {what} runs inside the {start}-{end} IST freeze ({why}); reason: {reason}; "
               f"logged in local-data/gate-logs/in-session.tsv", file=sys.stderr)
         return 0

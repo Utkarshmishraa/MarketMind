@@ -29,8 +29,9 @@ if ($hold.Held -and -not $Force) { Write-Output "SKIP: market hours ($($hold.Clo
 $gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0
 if ($gateRunning -and -not $Force) { Write-Output 'SKIP: a release gate is running; the next weekly run scans'; exit 0 }
 
-$day = [DateTime]::UtcNow.AddMinutes(330).ToString('yyyy-MM-dd')
-$stamp = [DateTime]::UtcNow.AddMinutes(330).ToString('yyyy-MM-ddTHH:mm:ss') + '+05:30'
+$istNow = ConvertTo-IstTime   # G9: the system's IST zone (MarketHoursHold.ps1), no hand offset
+$day = $istNow.ToString('yyyy-MM-dd')
+$stamp = $istNow.ToString('yyyy-MM-ddTHH:mm:ss') + '+05:30'
 $dir = Join-Path $OutRoot $day
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $jsonl = Join-Path $OutRoot 'scans.jsonl'

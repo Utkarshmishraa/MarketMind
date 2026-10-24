@@ -22,15 +22,20 @@ EVENING = datetime(2026, 10, 22, 19, 0, tzinfo=IST)
 SATURDAY_NOON = datetime(2026, 10, 24, 12, 0, tzinfo=IST)
 
 
+REAL = wd._load_schedule()
+
+
 class Schedule:
+    """The real session reader (G9: the change freeze is POLICY.freeze_at over it); open_=False makes every day an
+    exchange holiday."""
     def __init__(self, open_=True):
         self.open = open_
 
-    def may_be_session(self, day):   # the change-freeze rule (watchdog.in_freeze) asks this
-        return self.open and day.weekday() < 5
+    def __getattr__(self, name):
+        return getattr(REAL, name)
 
-    def session_span(self, day):     # and this (T-1652: a special session holds its own span)
-        return None
+    def day_state(self, day):
+        return REAL.day_state(day) if self.open else "HOLIDAY"
 
 
 class FakeDocker:

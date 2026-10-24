@@ -4,7 +4,7 @@ Fails on the old watchdog: it reloaded the model on the next run (~2 minutes) af
 import importlib.util
 import json
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,12 +19,14 @@ def at(day: str, hm: str) -> datetime:
     return datetime.fromisoformat(f"{day}T{hm}:00+05:30")
 
 
-class Cal:
-    def may_be_session(self, day):
-        return True
+SCHEDULE = wd._load_schedule()   # the real reader: Thu 22 Oct 2026 is a session day
 
-    def session_span(self, day):
-        return None
+
+def Cal():
+    return SCHEDULE
+
+
+THU = wd.POLICY.day_window(date(2026, 10, 22), wd.AI_WARM_START, wd.AI_WARM_END, SCHEDULE)
 
 
 def _marker(root: Path, body) -> None:
@@ -54,7 +56,7 @@ def test_a_manual_off_today_stops_the_reload_for_the_rest_of_the_window(tmp_path
 def test_yesterdays_marker_has_lapsed_and_the_model_loads(tmp_path):
     _marker(tmp_path, {"day": "2026-10-21"})
     out, calls = _step(tmp_path, at("2026-10-22", "08:56"))
-    assert out["action"] == "warm" and calls == [("exec", "marketmind-prod-ai", "ai-router", "warm")]
+    assert out["action"] == "warm" and calls == [("exec", "marketmind-prod-ai", "ai-router", "warm", "--until", "15:45")]
 
 
 def test_no_marker_or_an_unreadable_one_is_no_manual_off(tmp_path):
@@ -76,7 +78,7 @@ def test_powershell_bom_marker_is_read():
 
 
 def test_pure_decision_names_the_manual_off_only_inside_the_window():
-    assert wd.ai_warm_decision(at("2026-10-22", "20:00"), AI, [], day_open=True,
+    assert wd.ai_warm_decision(at("2026-10-22", "20:00"), AI, [], window=THU,
                                manual_off="2026-10-22")["reason"] == "outside the market window"
-    assert "mm ai off" in wd.ai_warm_decision(at("2026-10-22", "11:00"), AI, [], day_open=True,
+    assert "mm ai off" in wd.ai_warm_decision(at("2026-10-22", "11:00"), AI, [], window=THU,
                                               manual_off="2026-10-22")["reason"]

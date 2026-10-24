@@ -8,7 +8,7 @@ This module is the rule book, pure functions over the changed paths and the expo
 * refusals(): the change must touch at most one deployable service, and that one must be the named, hotfixable service;
   no compose / Docker / deploy file, no dependency lock, no schema migration (file or CREATE/ALTER/DROP TABLE in the
   diff), no shared config (mia/config: risk limits, calendars, settings), no shared MIA code (it is in every Python
-  image), and every changed source file must be covered by at least one selected test. Those changes wait for 15:45 IST
+  image), and every changed source file must be covered by at least one selected test. Those changes wait for the freeze end
   and the full gate.
 * plan(): the checks. Python service: its test files that import or name a changed module, the changed test files, the
   service's contract tests (the timing-marked files, T-1709, run one per process afterwards). Web: the vitest
@@ -342,7 +342,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dic
         uncovered += unc
         if len(e2e) > E2E_MAX:
             return {"refused": [f"the change reaches {len(e2e)} e2e specs (more than {E2E_MAX}: a shared layout or shell "
-                                "change); it waits for the full gate after 15:45"]}
+                                "change); it waits for the full gate after the change freeze"]}
         out["vitest"], out["e2e"] = vitest, e2e
     if uncovered:
         return {"refused": [f"{u}: no test reaches this file; a hotfix ships with a test that covers it"
