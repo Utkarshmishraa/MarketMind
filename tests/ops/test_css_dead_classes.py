@@ -14,6 +14,7 @@ WEB = ROOT / "mia" / "web" / "components"
 RETIRED = {
     "ResearchWorkspace.module.css": ("answer", "citation", "evidence", "fact", "heading", "pane", "paneHeading",
                                      "panes", "resultsPane", "scroll", "switcher"),
+    "DevelopmentBoard.module.css": ("header",),
     "backtesting/MyStrategies.module.css": ("tabs", "tab"),
     "system/SystemWorkspace.module.css": ("page", "header", "readOnly", "sections", "tabs", "viewPage", "viewBody",
                                           "column", "card", "summaryTitle", "freshness", "info", "body", "jobList",
