@@ -1,5 +1,5 @@
 """T-1628: no ops test may follow an inherited GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE / GIT_COMMON_DIR into the real
-repository (25 Oct: test_collaboration's fixture `git init` + `git config` rewrote the shared .git/config).
+repository (25 Oct: a test fixture's `git init` + `git config` rewrote the shared .git/config).
 Every GIT_* variable is removed for the whole session here, before any test module is imported, and a test that
 creates or changes a git repository also uses `git_sandbox` (HOME and global config in a temp dir, no system config).
 The environment comes from scripts/git_env.py only; tests/ops/test_t1628_git_env_isolation.py guards both."""

@@ -88,7 +88,7 @@ rm_old() {  # $1 = folder; removes direct children older than AGE minutes
   done < <(find "$1" -mindepth 1 -maxdepth 1 -mmin +"$AGE" 2>/dev/null)
 }
 for sp in /mnt/c/Users/*/AppData/Local/Temp/claude/*/*/scratchpad; do rm_old "$sp"; done
-# Codex/collaboration frozen test archives (scripts/collaboration.py targeted(): recreated from git when missing).
+# Frozen test archives under .collaboration/snapshots (recreated from git when missing).
 # 23 Oct: 115 folders, 36.5 GB, each a full tree with .next builds. Keep the last day.
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 AGE_SAVED="$AGE"; AGE="${SNAPSHOT_MAX_AGE_MIN:-1440}"; rm_old "$REPO/.collaboration/snapshots"; AGE="$AGE_SAVED"

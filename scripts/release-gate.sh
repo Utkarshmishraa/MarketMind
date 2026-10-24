@@ -44,7 +44,7 @@ case "$GATE_AREA" in
 esac
 COMMIT="${1:-HEAD}"
 # T-1521: the change freeze is refused HERE, at the top, so every way into the full gate passes the one guard: run-gate.sh,
-# the pre-push hook, the collaboration release (collaboration.py / collaboration-wsl-check.sh) and a direct call. The
+# the pre-push hook, collaboration-wsl-check.sh and a direct call. The
 # python and ops areas stay allowed in the session (precheck.sh, T-1494); GATE_IN_SESSION=1 + a reason overrides, logged.
 if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "release gate$([ "$GATE_AREA" = all ] || echo " --area $GATE_AREA")" || exit 2

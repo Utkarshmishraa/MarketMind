@@ -347,7 +347,6 @@ domains:
           - {path: mia/trade_tracker/live_ticks.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/order_history.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/personal_trades.py, reason: *WORKER, ticket: T-1162}
-          - {path: scripts/collaboration.py, reason: *WAIT, ticket: T-1162}
 
   - id: logs
     domain: "Logs"
@@ -408,7 +407,7 @@ domains:
     owner: {service: ops, modules: [scripts/tasks.py]}
     store: ".collaboration/tasks.sqlite3"
     db_files: [tasks.sqlite3]
-    writers: [scripts/tasks.py, scripts/collaboration.py]
+    writers: [scripts/tasks.py]
     readers: "docs/board.json, docs/BOARD.md"
     checks:
       - {fact: sqlite_store}
