@@ -33,7 +33,7 @@ const RUN = {run_id: 'usr_seed-2026-10-21', strategy_id: 'usr_seed', version: 1,
 
 type Strategy = {strategy_id: string; active: boolean; updated_at: string; label: string; latest: any; versions: any[]};
 
-async function mockBackend(page: import('@playwright/test').Page, {refuse = false, activeAtLimit = false} = {}) {
+async function mockBackend(page: import('@playwright/test').Page, {refuse = false, activeAtLimit = false, runStatus = RUN.status} = {}) {
   const appOrigin = new URL(BASE_URL).origin;
   const posts: {path: string; body: any}[] = [];
   const seedSpec = {name: 'Seed EMA cross', instrument: 'NIFTY 50', direction: 'CE', timeframe: '5m', entry_from: '09:30', entry_until: '14:30', exit_by: '15:10',
@@ -48,7 +48,7 @@ async function mockBackend(page: import('@playwright/test').Page, {refuse = fals
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     const p = url.pathname;
     if (p.endsWith('/strategy-lab/user-strategies/catalogue')) return route.fulfill({json: CATALOGUE});
-    if (p.endsWith('/strategy-lab/user-strategies/results')) return route.fulfill({json: {label: LABEL, runs: [RUN], note: 'n'}});
+    if (p.endsWith('/strategy-lab/user-strategies/results')) return route.fulfill({json: {label: LABEL, runs: [{...RUN, status: runStatus}], note: 'n'}});
     if (p.endsWith('/strategy-lab/user-strategies') && request.method() === 'GET') return route.fulfill({json: listBody()});
     if (p.endsWith('/strategy-lab/user-strategies') && request.method() === 'POST') {
       const body = request.postDataJSON();
@@ -89,6 +89,15 @@ async function openTab(page: import('@playwright/test').Page) {
   if (!(await page.locator('[data-card="mine"]').count())) await page.locator('[data-card="more"]').click();
   return page.getByTestId('my-strategies');
 }
+
+test('T-1245 unknown night result status uses plain wording', async ({page}) => {
+  await page.clock.setFixedTime(FIXED_NOW);
+  await mockBackend(page, {runStatus: 'NEW_BACKEND_STATE'});
+  const panel = await openTab(page);
+  const run = panel.locator('#strategy-usr_seed').getByTestId('strategy-run');
+  await expect(run).toContainText('Result status not available · version 1');
+  await expect(run).not.toContainText('NEW_BACKEND_STATE');
+});
 
 for (const [width, height] of [[1366, 768], [390, 844]] as const) {
   test(`T-1245 My strategies: research label, active card and the server's night result at ${width}px`, async ({page}) => {
