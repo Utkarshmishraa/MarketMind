@@ -1,6 +1,6 @@
 # Provider transport: Claude (subscription first) and Codex
 
-Status: PROPOSED by Claude, 3 October 2026. Answers open question 1 of [SECRETBROKER_DESIGN.md](SECRETBROKER_DESIGN.md). Documentation of verified facts and required steps; **no provider adapter is implemented and no credential is enabled in AIAD.** `paid_credentials` and `paid_execution` remain blocked in `docs/governance/GATES.json`. Terms below are summarized from the sources linked; this is not legal advice, and where wording leaves room for interpretation it is flagged.
+Status: PROPOSED by Claude, 3 October 2026. Answers open question 1 of [SECRETBROKER_DESIGN.md](SECRETBROKER_DESIGN.md). Documentation of verified facts and required steps; **no provider adapter is implemented and no credential is enabled in AIAD.** Paid credentials and paid execution remain blocked (`aiad/AGENTS.md`). Terms below are summarized from the sources linked; this is not legal advice, and where wording leaves room for interpretation it is flagged.
 
 ## 1. Claude via the owner's subscription
 

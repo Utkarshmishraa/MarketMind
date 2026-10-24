@@ -31,8 +31,7 @@ COMMENT = re.compile(r"^\s*(#|//|\*|<#|\.SYNOPSIS)")
 LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
              "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
              "docs/AI_MIGRATION_PLAN.md", "docs/missions/2026-10-ui-quality-mission.md", "mia/README.md", "mia/AGENTS.md",
-             "mia/CLAUDE.md", "mia/SKILL.md", "mia/SERVICE_RESPONSIBILITIES.md", "mia/.claude/agents/mia-architecture.md",
-             "mia/.codex/agents/mia-architecture.toml", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
+             "mia/CLAUDE.md", "mia/SERVICE_RESPONSIBILITIES.md", "aiad/AGENTS.md", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
              "docs/architecture/routes-and-environments.md", "docs/transformation/README.md",
              ".claude/skills/mm-live-check/SKILL.md"]
 # T-1603 (owner 24 Oct 2026): live 127.0.0.1:4000, local copy localhost:3000. The old live/local ports 3300 and 3400

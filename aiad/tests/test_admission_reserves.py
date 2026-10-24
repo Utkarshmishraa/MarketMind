@@ -1,6 +1,5 @@
-"""T-221: proportional/configurable reserves, host-side Ollama under WSL, warm reports admission, the workflow
-gate resolves the aiad package, and the disk projection is honest on a WSL virtual disk. All values SIMULATED."""
-import importlib.util
+"""T-221: proportional/configurable reserves, host-side Ollama under WSL, warm reports admission, and the disk
+projection is honest on a WSL virtual disk. All values SIMULATED."""
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -166,18 +165,6 @@ def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch):
     calls = []
     out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten)
     assert calls[0]["keep_alive"] == "20700s" and out["keep_alive"] == "20700s"
-
-
-# ---- workflow gate resolves the aiad package ----
-
-def test_check_workflow_reads_the_record_of_the_aiad_package():
-    path = Path(__file__).resolve().parents[1] / "scripts" / "check_workflow.py"
-    spec = importlib.util.spec_from_file_location("check_workflow_t221", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert mod.PACKAGE_ROOT == path.parents[1]
-    assert (mod.PACKAGE_ROOT / mod.RECORD_FILE).is_file()
-    assert (mod.PACKAGE_ROOT / "docs/governance/GATES.json").is_file()
 
 
 # ---- disk projection on a WSL virtual disk ----

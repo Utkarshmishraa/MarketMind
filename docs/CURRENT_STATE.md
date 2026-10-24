@@ -294,7 +294,6 @@ file (§7), `docs/OPERATIONS.md` and `docs/COMMANDS.md`; the rest is in git hist
 
 | Doc | Says | Reality |
 |---|---|---|
-| `mia/CLAUDE.md`, `mia/AGENTS.md`, `mia/SKILL.md` | work in `Market Inteli Assist` on `enable-notification`, tracker `docs/PROJECT_TRACKER.md` | this repository, `develop`, the task database |
 | `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`insight_data`), and the Fyers provider was removed 21 Oct; Tracker is live |
 | Old notes, runbooks of 6–9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 (the live app) | Docker Desktop, `scripts/mm.ps1`, live port 4000 (3000 is the local copy since T-1603) |
 | Morning check "YOUR LIMITS AT A GLANCE" (old) | fixed rupee limits per trade/day | 1R from Kite start-of-day cash (T-400); personal limits advise, never block (D-006) |

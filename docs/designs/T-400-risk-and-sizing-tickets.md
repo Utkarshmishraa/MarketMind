@@ -11,7 +11,7 @@ Rules for every ticket:
 - Write a test that fails on the old behaviour first, then change the code.
 - Respect the change freeze (08:30-15:45 IST on trading days).
 
-Test commands (run from the repository root inside WSL, as in `docs/AGENT_GUIDE.md`):
+Test commands (run from the repository root inside WSL, as in `docs/COMMANDS.md`):
 - `PY` = `/opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider`
 - Orchestrator / Tracker: `cd mia && $PY orchestrator/tests/<file> trade_tracker/tests/<file>`
 - Athena API: `cd mia/athena/app/ai && $PY tests/<file>`

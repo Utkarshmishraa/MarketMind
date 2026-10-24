@@ -1,10 +1,6 @@
 # MarketMind process rules (T-255, R-078)
 
-Current owner mandate (CLAUDE.md, 10 Oct 2026; branch flow in `docs/COLLABORATION.md`): only `main` and `develop`
-are shared remote branches. Claude and Codex work in isolated task worktrees, merge finished work into `develop`, and
-prepare one PR from `develop` to `main`; the owner merges it, and the gated SHA is deployed with
-`scripts/mm.ps1 deploy <sha>`. Do not push per-agent, ticket, release, backup or testing branches. Product safety and
-validation remain required.
+Who does what, branches, worktrees and the release flow are in the root `CLAUDE.md`; this file adds the process rules.
 
 Binding for the user and every agent. Source: `docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
 user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
@@ -25,8 +21,8 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 
 1. Tests added and the targeted tests of the changed area pass (section 5b); the one release gate is green on the
    exact commit before it is deployed.
-2. Reviewed by an agent that did not write the change, in a fresh context, with the checklist in `SKILL.md`. The
-   reviewer writes what it ran, not only "APPROVED".
+2. Reviewed by an agent that did not write the change, in a fresh context, against the safety rules of `CLAUDE.md`
+   and the service boundaries of `mia/AGENTS.md`. The reviewer writes what it ran, not only "APPROVED".
 3. Soak: one full replayed session with zero unhandled exceptions and the expected counts.
 4. Deployed to the live machine in the release window (section 3); the post-deploy smoke (`scripts/mm.ps1 smoke`) passes.
 5. **User acceptance on the live machine.** Until then the status is AWAITING USER, not DONE.
@@ -47,10 +43,10 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 - **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
   (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
   the capture services).
-- Codex and Claude commit verified work by explicit file paths and merge it into `develop`; they never deploy to the
-  live machine outside the release window. What each push runs: section 5b (test tiers).
+- Agents commit verified work by explicit file paths in their own worktree; the lead merges it into `develop` and
+  never deploys to the live machine outside the release window. What each push runs: section 5b (test tiers).
 - Release PRs use `develop` as the head and `main` as the base. Merge with a merge commit, then fast-forward `develop`
-  to `main`. Delete a temporary remote branch only after its PR is merged and its commits are reachable from a kept branch.
+  to `main`.
 - **When to release** (owner, 8 and 22 Oct 2026): after every major feature and whenever `develop` is 10 commits ahead of
   `main`, any time outside the freeze (evenings and nights included); verified fixes ship the same day, small
   follow-ups through the hotfix lane (section 5a). Releases are not held for a fixed weekday.

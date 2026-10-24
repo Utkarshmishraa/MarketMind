@@ -1,48 +1,6 @@
-# Repository instructions
+# MIA folder
+
+Read the repository-root `CLAUDE.md` first (rules, workflow, commands via `docs/COMMANDS.md`), then `mia/AGENTS.md`
+(MIA service boundaries and safety rules).
 
 @AGENTS.md
-@SKILL.md
-
-Read and follow `AGENTS.md` and `SKILL.md` before any repository work. Use this checkout and the current `enable-notification` branch. Do not create worktrees or alternate checkouts unless the human user explicitly requests one.
-
-Read the repository-root `CLAUDE.md`, `docs/COLLABORATION.md` and the task database (`python scripts/tasks.py`) before each batch; `mia/docs/PROJECT_TRACKER.md` is history only. Record requirements, claim files, preserve other agents' changes and cross-review using the shared task IDs. Supporting ledgers do not override the canonical tracker.
-
-## Core safety rules — NEVER violate these
-
-- **No order execution** — never call `place_order`, `modify_order`, or `cancel_order` on any broker API
-- **No credential exposure** — secrets stay in `.env.local` / env vars; never in code, logs, or committed config files
-- **Orchestrator approval first** — live alerts only flow after Orchestrator marks a setup as approved
-- **Project Insight** — user decision 4 Oct (R-065, T-143): MIA's copy (`mia/Project insight`) reads market data from Kite via `mia/insight_data` (:8004). The retired original UI source is not served; `D:\Projects\Project insight` stays untouched. Kite-derived data never counts as independent confirmation of Kite
-- **Logging via market_observability** — no new per-service file loggers; route through the shared telemetry client
-- **WAL + busy_timeout on SQLite** — all connections must use `connect_db()` or `Repository.connect()` which set these pragmas
-- **Demo data clearly marked** — DEMO/MOCK/SIMULATED data must never look like live recommendations
-- **AI explanation local only** — Server uses local Ollama; never call remote LLM APIs
-
-## Service layer boundaries (do not cross)
-
-| Service | Port | Agent | Must NOT |
-|---------|------|-------|---------|
-| Server API | 8000 | Claude | Import Orchestrator packages; expose tokens to browser |
-| Orchestrator | 8001 | Claude | Place orders; call Server DB directly; import Server packages |
-| Trade Tracker | 8002 | Claude | Make trading decisions; approve signals |
-| web client | 4000 live / 3000 local (container 3000, the only published port) | Codex | Call broker APIs directly from JS; store sensitive data in localStorage |
-| Insight data (Kite) | 8004 | Claude | Place orders; count as independent of Kite |
-
-## Communication topology
-```
-Orchestrator ←─HTTP GET─ Server   (/zerodha/live-prices, /broker/kite/status)
-Orchestrator ←─HTTP GET─ Insight  (/api/fyers/status, /api/market/indices)
-Orchestrator ──HTTP GET→ Zerodha Kite API (direct, own adapter)
-Dashboard    ←─poll 30s─ Orchestrator API
-TradeTracker ←─HTTP POST─ Orchestrator (ALERT tokens, when enabled)
-```
-
-## Skills to use
-Apply the skills in `SKILL.md`:
-- **peer-code-review** — before any task is marked done
-- **mia-context-load** — at the start of each multi-service session
-- **safe-edit-preflight** — before every code change
-- **screenshot-intake** — when user shares trade screenshots
-- **task-update** — after every task state change
-
-Native Claude Code versions of these skills are in `.claude/agents/` for `/skill` invocation.
