@@ -5,7 +5,7 @@
 // request per item at a time: a double click never sends a second POST). Nothing here places, modifies or cancels an
 // order; the server records and refuses remote writes on its own.
 import {useCallback, useRef, useState} from 'react';
-import {M, F} from './desk-core';
+import {M, F, deskApi} from './desk-core';
 import {useDeskRefresh} from './useDeskReads';
 
 async function post(url, body) {
@@ -28,7 +28,7 @@ export function useDeskActions(readOnly) {
     busy.current.add(key);
     try { await fn(); } finally { busy.current.delete(key); }
   };
-  const API = M.API_BASE;
+  const API = deskApi();
   const decide = (item, action, reason) => once(`decide:${item.event_id}`, async () => {
     const key = `decide:${item.event_id}`;
     if (readOnly || item.test) return;

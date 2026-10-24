@@ -4,6 +4,7 @@
 // tab and is relayed to the framed Desk. Old code: every tab fetched each poll itself (3 tabs = 3 requests per period)
 // and held its own event stream. Fake timers, a fake channel and fake fetch; SIMULATED payloads only.
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import deskPoll from '../../orchestrator/dashboard/desk-poll.js';
 import {createDataHub, canonicalKey, BEAT_MS, JOIN_MS, PEER_TTL_MS} from '../lib/data-hub';
 
 function bus() {
@@ -162,5 +163,23 @@ describe('one reader per browser', () => {
     made[0].emit('decision', '{"decision_id":"D1"}');
     expect(posted.slice(1)).toEqual([{mm: 'hub-stream', open: true}, {mm: 'hub-event', type: 'decision', data: '{"decision_id":"D1"}', lastEventId: 'e-1'}]);
     stop(); hub.close();
+  });
+
+  // T-1651: the stream goes through the app's orchestrator proxy, not the framed old Desk's path (which retires with it);
+  // the old code opened /api/orchestrator/events. desk-poll.js keeps that path as the old Desk's default.
+  it("the leader's stream opens through the orchestrator proxy", async () => {
+    vi.useFakeTimers({now: 6_000_000});
+    globalThis.window = {};
+    try {
+      const {ES, made} = fakeES();
+      const hub = createDataHub({fetch: okFetch, EventSource: ES, document: null, setTimeout, clearTimeout, setInterval, clearInterval});
+      expect(made.map(es => es.url)).toEqual(['/mia-backend/orchestrator/api/orchestrator/events']);
+      hub.close();
+    } finally { delete globalThis.window; }
+    const {ES} = fakeES();
+    const old = deskPoll.createEvents({setTimeout, clearTimeout, EventSource: ES});
+    old.on('change', () => {});
+    expect(old.facade().url).toBe('/api/orchestrator/events');
+    old.close();
   });
 });

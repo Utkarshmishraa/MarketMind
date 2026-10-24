@@ -3521,7 +3521,7 @@ settings:
     kind: yaml
     file: mia/config/logging.yaml
     path: archive.root
-  default: /var/lib/mia/archive
+  default: /var/lib/mia/orchestrator/archive
   label: Archive location
   meaning: Where the verified daily Operations and decision-evidence archive files are kept (never deleted).
   unit: path

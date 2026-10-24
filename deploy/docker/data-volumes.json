@@ -3,7 +3,7 @@
   "volumes": [
     {"key": "orchestrator-state", "host_dir": "orchestrator-state", "owner": "10001:10001",
      "exclude": ["morning-check"],
-     "why": "decisions + jobs SQLite (orchestrator, evidence, observability, paper ledger), scheduler state, market events, settings snapshots: written every few seconds"},
+     "why": "decisions + jobs SQLite (orchestrator, evidence, observability, paper ledger), scheduler state, market events, settings snapshots: written every few seconds; archive/ = the verified daily Operations and decision-evidence archive the hourly prune writes before it deletes (T-1630)"},
     {"key": "tracker-state", "host_dir": "tracker-state", "owner": "10001:10001", "exclude": [],
      "why": "trades SQLite (positions, fills, lifecycle)"},
     {"key": "insight-data-state", "host_dir": "insight-data-state", "owner": "10001:10001", "exclude": [],

@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
-import {type DeskFixture, openNew as openNewWith, openOld as openOldWith, readyNew, selectNew, selectOld, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, openNew as openNewWith, openOld as openOldWith, readyNew, selectNew, selectOld, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1574 (owner 24 Oct 2026: merge the Desk into the web app, staged): the React Desk (/orchestrator?desk=new) shows the
 // SAME facts as the old Desk (mia/orchestrator/dashboard, the framed /orchestrator-ui) on the SAME SIMULATED fixture
@@ -22,6 +22,7 @@ test.beforeAll(async () => {
   (fx.snapshot.queue.items.find(i => i.event_id === '25100') as Record<string, unknown>).plain = PLAIN;
 });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
 
 const norm = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, ' ').trim();

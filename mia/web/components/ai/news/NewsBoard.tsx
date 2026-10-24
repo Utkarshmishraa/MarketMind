@@ -18,7 +18,7 @@ import {QUERY_KEYS} from '@/hooks/query-core';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
 import type {StoryView} from './model';
 import {newsKpis} from './news-screens';
-import {aiStatus} from '../model';
+import {useAiStatus} from '../useAiStatus';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
@@ -127,9 +127,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
   const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search});
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
-  const lastOk = useRef<string | null>(null);
-  if (ai.data?.state === 'OK') lastOk.current = ai.data.fetched_at || new Date().toISOString();
-  const aiState = aiStatus(ai.data, lastOk.current);
+  const aiState = useAiStatus(ai.data);
   const aiOff = aiState.kind === 'off';
   const aiBusy = aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];

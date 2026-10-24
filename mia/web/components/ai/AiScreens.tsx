@@ -12,6 +12,7 @@ import {AiModelBody} from './AiModelCard';
 import {aiIsOn, knowledgeCards, knowledgeKpis, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
 import styles from './AiScreens.module.css';
 import {plain, plainText} from '@/lib/plain-words';
+import {useAiStatus} from './useAiStatus';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
@@ -76,13 +77,14 @@ export function SystemAi() {
 export function NewsKnowledge() {
   const query = useOpsBoard(selectAi);
   const ai = query.data;
+  const status = useAiStatus(ai);   // T-1632: the News rule, so a slow read is 'AI busy · status N s old'
   const at = (ai?.fetched_at as string) || null;
-  const kpis = knowledgeKpis(ai).map(toKpi);
+  const kpis = knowledgeKpis(ai, status).map(toKpi);
   if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });
-  const cards = knowledgeCards(ai).map((c) => toCard(c, at));
-  cards[0] = {...cards[0], chip: label(ai)};
+  const cards = knowledgeCards(ai, status).map((c) => toCard(c, at));
+  cards[0] = {...cards[0], chip: status.kind === 'busy' ? null : label(ai)};   // busy is not "AI is off"
   return (
-    <main className={styles.screen} data-page="news-knowledge" data-ai={ai ? (aiIsOn(ai) ? 'on' : 'off') : 'unknown'}>
+    <main className={styles.screen} data-page="news-knowledge" data-ai={status.kind}>
       <h1 className="ui-sr">News · Knowledge</h1>
       <PageLayout label="News · Knowledge" kpis={kpis} cards={cards} />
     </main>

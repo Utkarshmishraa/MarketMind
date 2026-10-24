@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
-import { sectionValue } from '../components/dashboard/server-config.js';
+import { sectionValue } from '../lib/server/mia-config.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import { DashboardPrint } from './dashboard-print.jsx';

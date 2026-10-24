@@ -22,7 +22,6 @@ describe('Market Insight context MVC boundary', () => {
     const reads = [];
     const service = createMarketInsightContextService({
       directory: () => '/safe/config',
-      session: async () => ({schedule: null}),
       read: vi.fn(async (file) => {
         reads.push(file);
         const name = file.split(/[\\/]/).pop();
@@ -32,7 +31,7 @@ describe('Market Insight context MVC boundary', () => {
     });
     const body = await service.get();
 
-    expect(reads).toHaveLength(3);
+    expect(reads).toHaveLength(4);   // T-1208: market_context, risk, calendar and the schedule, each once
     expect(reads.every(file => file.startsWith(join('/safe/config', '')))).toBe(true);
     expect(body).toMatchObject({
       stale_after_seconds: 90,

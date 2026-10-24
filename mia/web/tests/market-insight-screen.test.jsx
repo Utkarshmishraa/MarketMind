@@ -17,7 +17,7 @@ import {
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
 import { buildContextConfig, parseMarketContext, parseOptionQuality } from '../components/market-insight/lib/context-config.js';
 import { GET as configGET } from '../app/api/market-insight/context/route.js';
-import { configDir } from '../components/market-insight/lib/context-dir.js';
+import { configDir } from '../lib/server/mia-config.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
 import { formatOiLakh } from '../components/market-insight/oi-format.js';
@@ -183,7 +183,7 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
     expect(parseMarketContext(real).stale_after_seconds).toBe(want);
     expect(parseMarketContext('stale_after_seconds: 77\nwalls:\n  near_wall_pct: 0.5\n').stale_after_seconds).toBe(77);
     expect(parseMarketContext('# nothing here').stale_after_seconds).toBeNull();
-    const cfg = buildContextConfig({ marketContext: 'cache_seconds: 15\n', risk: '', calendar: '{}', schedule: '' });
+    const cfg = buildContextConfig({ marketContext: 'cache_seconds: 15\n', risk: '' }, { calendar: null, schedule: null });
     expect(cfg.stale_after_seconds).toBeNull();
     expect(cfg.problems.join(' ')).toMatch(/stale_after_seconds not readable/);
   });

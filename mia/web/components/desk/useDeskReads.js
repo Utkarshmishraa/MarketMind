@@ -15,14 +15,14 @@ import {getJson} from '@/lib/get-json';
 import {canonicalKey, pollPeriod} from '@/lib/data-hub';
 import {datasetKey, datasetQuery} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
-import {M, F} from './desk-core';
+import {M, F, deskApi, deskSource} from './desk-core';
 
 // the sources this Desk reads (TEST replay and the alert cap: useDeskTest.js; /test-mode: the app's hooks/useTestMode)
 const NAMES = ['monitor', 'picks', 'observed', 'plan', 'budget', 'ideas', 'config', 'history', 'alertHistory', 'dayPolicy', 'niftyCtx', 'familyEvidence', 'watch', 'acks', 'outcomes'];
 // T-1607: the Desk sources that are shared datasets (the same URL as desk-model.js SOURCES; tests/e2e checks it)
 export const DESK_DATASETS = Object.freeze({monitor: 'monitorDesk', ideas: 'deskIdeas', history: 'deskInbox'});
 export const DESK_KEY = 'react-desk';
-const urlOf = name => (name === 'alertHistory' ? `${M.SOURCES.alertHistory.url}?date=${encodeURIComponent(F.todayIst())}` : M.SOURCES[name].url);
+const urlOf = name => (name === 'alertHistory' ? `${deskSource('alertHistory')}?date=${encodeURIComponent(F.todayIst())}` : deskSource(name));
 
 export function useDeskReads({outcomes = false} = {}) {
   const queries = useQueries({queries: NAMES.map(name => (DESK_DATASETS[name] ? datasetQuery(DESK_DATASETS[name]) : {
@@ -80,7 +80,7 @@ export function useDeskRefresh() {
  */
 export function useCaseDetail(eventId) {
   const q = useQuery({queryKey: [DESK_KEY, 'detail', eventId], enabled: Boolean(eventId),
-    queryFn: async () => { const r = await getJson(`${M.API_BASE}/inbox/${encodeURIComponent(eventId)}?mode=live`, {maxAgeMs: 12_000}); return r?.item && typeof r.item === 'object' ? r.item : r; },
+    queryFn: async () => { const r = await getJson(deskApi(`/inbox/${encodeURIComponent(eventId)}?mode=live`), {maxAgeMs: 12_000}); return r?.item && typeof r.item === 'object' ? r.item : r; },
     refetchInterval: query => (query.state.error ? 5000 : 15000), retry: false, refetchOnWindowFocus: false});
   return eventId ? {state: q.data ? 'ok' : q.error ? 'error' : 'loading', body: q.data, reason: q.error?.message || null} : null;
 }

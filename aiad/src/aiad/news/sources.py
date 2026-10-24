@@ -132,41 +132,15 @@ FACTOR_RULES: list[tuple[str, list[str]]] = [
 ]
 
 
-# The words the server's builder drops from a company name (market_config._name_to_keywords `stop`): a name whose other
-# words are all of these ("bata india limited") is a one-word company name, not a first-word shorthand.
-NAME_FILLER_WORDS = frozenset({"limited", "ltd", "india", "industries", "corporation", "company", "enterprises", "holdings",
-                               "group", "and", "the", "of", "private", "public", "pvt", "co", "inc", "plc"})
-
-
-def safe_keywords(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """T-1485 (design review 23 Oct: a Bata India story tagged INDIANB, "Bank of Maharashtra" tagged BANKBARODA): the
-    server's Nifty-500 map adds each company's first word as a shorthand ("indian" -> INDIANB from "Indian Bank",
-    "bank" -> BANKBARODA from "Bank of Baroda"), so one common word tagged the wrong stock. A single-word keyword is
-    dropped when a longer name of the same symbol starts with it and has another real word after it, unless it is a
-    curated alias in STATIC_KEYWORD_MAP ("maruti"). A tag needs the whole name or a curated alias."""
-    curated = set(STATIC_KEYWORD_MAP)
-    names: dict[str, list[str]] = {}
-    for keyword, symbol in pairs:
-        names.setdefault(symbol, []).append(keyword)
-
-    def shorthand(keyword: str, symbol: str) -> bool:
-        if " " in keyword:
-            return False
-        rests = (k[len(keyword) + 1:].replace(".", "").replace(",", "").split() for k in names[symbol]
-                 if k.startswith(keyword + " "))
-        return any(any(w not in NAME_FILLER_WORDS for w in rest) for rest in rests)
-
-    return [(k, s) for k, s in pairs if (k, s) in curated or not shorthand(k, s)]
-
-
 def _universe() -> tuple[list[tuple[str, str]], list[str]]:
     """The keyword map and India queries: the server's NSE cache file when configured and valid, else the static lists."""
     path = os.environ.get("AIAD_NEWS_UNIVERSE_FILE", "").strip()
     if path:
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
-            keywords = safe_keywords([(str(k).strip().lower(), str(v).strip()) for k, v in data["keyword_ticker_map"]
-                                      if str(k).strip() and str(v).strip()])
+            # T-1631: the server's builder no longer writes first-word shorthands ("indian", "bank"); its list is trusted.
+            keywords = [(str(k).strip().lower(), str(v).strip()) for k, v in data["keyword_ticker_map"]
+                        if str(k).strip() and str(v).strip()]
             queries = [str(q) for q in data["india_feed_queries"] if str(q).strip()]
             if keywords and queries:
                 return keywords, queries
