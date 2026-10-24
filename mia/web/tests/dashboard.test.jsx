@@ -189,7 +189,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     const row = indexRow('NIFTY', { timestamp: `${D}T09:11:30+05:30` });
     expect(gapFor(row, at('08:55:00')).text).toBe('Pre-open prices from about 09:10');
     expect(gapFor(row, at('09:05:00')).text).toBe('Pre-open prices from about 09:10');
-    expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:12:00')).text).toBe('UNAVAILABLE · no pre-open price received yet today');
+    expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:12:00')).text).toBe('Not available · no pre-open price received yet today');
     const g = gapFor(row, at('09:12:00'));
     expect(g.value).toBeCloseTo((25184.3 / 25079.6 - 1) * 100, 6);
     expect(g.text).toMatch(/^Indicative pre-open ▲ \+0\.417% · as of 09:11:30$/);
@@ -209,7 +209,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     expect(freshness(`${D}T09:09:00+05:30`, ist(D, '09:09:30'), 120, p).preopen).toBeUndefined();
     expect(gapFor(indexRow('NIFTY', { timestamp: `${D}T09:09:00+05:30` }), p).text).toBe('Pre-open prices from about 09:10');
     expect(gapFor(indexRow('NIFTY', { timestamp: `${D}T09:09:00+05:30` }), at('09:10:30')).text)
-      .toBe('UNAVAILABLE · no pre-open price received yet today');
+      .toBe('Not available · no pre-open price received yet today');
   });
   it('uses the same-day pre-open quote: the gap KPI keeps a small move and the stocks KPI the quote stamp', () => {
     const ts = `${D}T09:09:30+05:30`;
@@ -252,7 +252,7 @@ describe('09:16 on a gap day (must-fix 3)', () => {
   it('T-835 movers "vs open" ranks by the day open once trading opens; UNAVAILABLE without an open or before the open', () => {
     const session = {id: 'SESSION'};
     const m = movers(universe.items, 'open', 6, session);
-    expect(m.unavailable).toMatch(/^UNAVAILABLE: no company quote carries today's open/);   // these items have no open
+    expect(m.unavailable).toMatch(/^Not available: no company quote carries today's open/);   // these items have no open
     expect(m.rising).toEqual([]);
     const opened = [{...universe.items[0], dayOpen: 98}, {...universe.items[1], dayOpen: 104}, {...universe.items[2], dayOpen: 99}];
     const ranked = movers(opened, 'open', 6, session);
@@ -288,7 +288,7 @@ describe('data age (must-fix 6)', () => {
     expect(freshness(stamp, ist(D, '11:42:45'), 120, p).text).toBe('as of 11:42:07 · 38 s');
     expect(freshness(stamp, ist(D, '11:44:30'), 120, p)).toMatchObject({ stale: true, text: 'as of 11:42:07 · 2 min · STALE (over 120 s)' });
     expect(freshness(stamp, ist(D, '11:42:45'), null, p)).toMatchObject({ stale: true });
-    expect(freshness(null, ist(D, '11:42:45'), 120, p).text).toBe('as of UNAVAILABLE (no quote timestamp)');
+    expect(freshness(null, ist(D, '11:42:45'), 120, p).text).toBe('as of not available (no quote timestamp)');
     expect(ageText(3725)).toBe('1 h 2 min');
   });
   it('after the close values are the session close, not "stale"', () => {
@@ -307,16 +307,16 @@ describe('UNAVAILABLE paths', () => {
     expect(POLL_PATHS.riskDay).toBeUndefined();   // the page no longer reads risk-day (the shell's Market panel does)
   });
   it('your day and breadth show unavailable; events use plain fallback copy', () => {
-    expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });
+    expect(yourDayView(null, 'timed out')).toEqual({ main: 'Not available', sub: 'timed out' });
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
-    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: No trades closed today');
+    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('Not available: No trades closed today');
     // T-1141: readiness is shown once, in the app shell; the Dashboard no longer repeats it or polls for it
     const html = page(ist(D, '11:00:00')).html;
     expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
     expect(html).not.toContain('Index prices · ');   // T-1399: the index price age is in the Market & status panel
     expect(html).not.toContain('Kite indices');
     expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
-    expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
+    expect(breadthView({ data: {} }).main).toBe('Not available');
     expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
     expect(eventsView({ calendar: { events_today: [] } }).text).toBe('No market events listed for today');
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');

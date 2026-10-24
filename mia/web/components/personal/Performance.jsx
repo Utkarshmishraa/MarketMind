@@ -165,7 +165,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
       <details className={styles.performanceMore}><summary>Review all checks</summary><table className={styles.table} data-testid="adherence">
         <thead><tr><th scope="col">Rule</th><th scope="col" className={styles.r}>Kept</th><th scope="col">Note</th></tr></thead>
         <tbody>{adherence.map(a => <tr key={a.id}><td>{a.label}</td><td className={styles.r}>{a.n ? `${a.kept}/${a.n}` : DASH}</td>
-          <td>{a.unavailable ? `${a.unavailable} not measurable (${UNAVAILABLE})` : a.n < 20 ? `needs n ≥ 20 (have ${a.n})` : ''}</td></tr>)}</tbody>
+          <td>{a.unavailable ? `${a.unavailable} not measurable` : a.n < 20 ? `needs n ≥ 20 (have ${a.n})` : ''}</td></tr>)}</tbody>
       </table></details></section>
         </div>
         <div className={styles.performanceColumn}>

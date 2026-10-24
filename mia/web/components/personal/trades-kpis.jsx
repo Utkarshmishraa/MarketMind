@@ -75,13 +75,13 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
     na({id: 'giveback', label: 'Given back', ...base, loading, value: give && give.state === 'ok' ? kpiMoney(give.value) : null,
       reason: give && give.state !== 'ok' ? give.sub : undefined,
       change: give && give.state === 'ok' ? `peak ${kpiMoney(give.peak)}` : '', numeric: give?.value ?? null, rules: [{op: '>', value: 0, state: 'act'}],
-      help: "How much of today's best closed result you have given back since. A fact; nothing is blocked (D-006).", source: `Tracker day.given_back_from_peak · peak_realised_net (${give?.basis || 'closed legs, net'})`}),
+      help: "How much of today's best closed result you have given back since. A fact; nothing is blocked.", source: `Tracker day.given_back_from_peak · peak_realised_net (${give?.basis || 'closed legs, net'})`}),
     {id: 'streak', label: 'Losses in a row', asOf: riskDayAt || null, staleAfterS: 180, closed,
       loading: !riskDay && !riskDayError, value: streak.n === null ? null : String(streak.n),
       reason: riskDayError ? `risk-day not readable (${riskDayError})` : streak.reason || undefined,
       change: streak.limit !== null ? `warns at ${streak.limit}` : '', numeric: streak.n,
       rules: streak.limit !== null ? [{op: '>=', value: streak.limit, state: 'act'}] : [],
-      help: 'Losing trades in a row today. Advisory: your preference warns, nothing is blocked.', source: 'GET /api/orchestrator/risk-day pattern.facts.losses_in_a_row',
+      help: 'Losing trades in a row today. Advisory: your preference warns, nothing is blocked.', source: 'Orchestrator day risk: losing trades in a row',
       detail: streak.text ? <p>{streak.text}</p> : null},
   ];
 }

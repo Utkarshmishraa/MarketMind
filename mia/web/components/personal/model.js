@@ -20,10 +20,16 @@ const openPnlSnapshot = positions => {
   return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length};
 };
 const IN = (v, digits = 2) => Number(v).toLocaleString('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits});
-export const UNAVAILABLE = 'UNAVAILABLE';
-export const UNKNOWN = 'UNKNOWN';
+// T-1506: the words a trader reads for a missing figure (inside a sentence; a line or a value starts with a capital).
+// Status codes the page compares (a rule check's 'UNAVAILABLE', an exit source's 'UNKNOWN') stay codes and are never shown.
+export const UNAVAILABLE = 'not available';
+export const UNKNOWN = 'not known';
+/** The same words as a whole value or the start of a line. */
+export const UNAVAILABLE_VALUE = 'Not available';
+export const UNKNOWN_VALUE = 'Not known';
 
-// Backend fields this page needs and the Tracker does not send yet. Each is shown as UNAVAILABLE where it applies.
+// Backend fields this page needs and the Tracker does not send yet. Each is shown as "not available" where it applies;
+// the ticket ids are for developers and never appear on screen (T-1506).
 export const BACKEND_TICKETS = Object.freeze([
   {id: 'T-391.3', field: 'alert / Orchestrator idea link on a personal leg (idea id, alert time, idea entry, approval time)', where: 'steps 1, 2, 3, 5; chase check; chased-fill cost'},
   {id: 'T-391.BE1', field: 'per-fill list on each leg (time, side, qty, price, trade id)', where: 'step 6 fills table; partial-exit orders'},
@@ -34,7 +40,10 @@ export const BACKEND_TICKETS = Object.freeze([
   {id: 'T-391.BE6', field: 'sizing at entry (lots the cash allowed) stored with each closed leg', where: 'rule check "size within the lots the cash allowed"'},
 ]);
 export const ticket = id => BACKEND_TICKETS.find(t => t.id === id);
-export const unavailableText = (reason, id) => `${UNAVAILABLE}: ${reason}${id ? ` (backend ticket ${id})` : ''}`;
+export const unavailableText = reason => `${UNAVAILABLE_VALUE}: ${reason}`;
+/** A rule check's status code (KEPT / BROKEN / N/A / UNAVAILABLE) in words; the code stays the row's data-status. */
+const CHECK_WORDS = {KEPT: 'Kept', BROKEN: 'Broken', 'N/A': 'Not judged', UNAVAILABLE: 'Not checked'};
+export const checkWord = status => CHECK_WORDS[status] || status;
 
 // ── Time ─────────────────────────────────────────────────────────────────────────────────────────────────────
 export function istDay(v) {
@@ -186,7 +195,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
   const parts = [];
   parts.push(t.plan_exit_at ? `plan exit ${istHM(t.plan_exit_at)}` : unavailableText(t.unavailable?.plan_exit || 'plan exit time not readable'));
   if (t.mis_applies === true && t.mis_square_off_at) parts.push(`Zerodha MIS square-off ${t.mis_square_off_at} (MIS only)`);
-  else if (t.mis_applies === false) parts.push(t.mis_note || `${p.product}: not auto squared off (D-001)`);
+  else if (t.mis_applies === false) parts.push(t.mis_note ? plainText(t.mis_note) : `${p.product}: not auto squared off`);
   else parts.push(`product ${UNKNOWN}: the MIS square-off applies to MIS only`);
   parts.push(t.fo_close_at ? `F&O close ${t.fo_close_at}` : unavailableText(t.unavailable?.fo_close || 'F&O close not in the session schedule'));
   let tier = null, word = null;
@@ -207,7 +216,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
 export function physicalSettlementNote(p = {}, config = {}) {
   const indices = config?.facts?.banExempt;
   if (!['CE', 'PE'].includes(String(p.option_type || '').toUpperCase())) return null;
-  if (!Array.isArray(indices)) return `${UNAVAILABLE}: the index list (risk settings: indices exempt from the ban) is not readable, so physical settlement cannot be ruled out`;
+  if (!Array.isArray(indices)) return `${UNAVAILABLE_VALUE}: the index list (risk settings: indices exempt from the ban) is not readable, so physical settlement cannot be ruled out`;
   if (indices.includes(String(p.underlying || '').toUpperCase())) return null;
   return 'Stock option: physically settled if held in the money at expiry (R-16)';
 }
@@ -243,11 +252,11 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   const todayNet = aggregatePnlContract(closedToday, 'net_today');
   const noClosedToday = closedToday.length === 0;
   out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null
-    ? (noClosedToday ? 'No trades closed today' : `net ${UNAVAILABLE}: ${plainText(todayNet.reason)}`) : plainText(todayNet.basis) || 'Tracker net_today contract'};
+    ? (noClosedToday ? 'No trades closed today' : `net not available: ${plainText(todayNet.reason)}`) : plainText(todayNet.basis) || 'Tracker net_today contract'};
   out.gross = {value: todayGross.value, sub: todayGross.value == null
-    ? (noClosedToday ? '' : `${UNAVAILABLE}: ${plainText(todayGross.reason)}`) : plainText(todayGross.basis) || 'Tracker pnl_today contract'};
+    ? (noClosedToday ? '' : unavailableText(plainText(todayGross.reason))) : plainText(todayGross.basis) || 'Tracker pnl_today contract'};
   out.charges = {value: todayCharges.value,
-    sub: todayCharges.value == null ? (noClosedToday ? '' : `${UNAVAILABLE}: ${plainText(todayCharges.reason)}`) : plainText(todayCharges.basis) || 'Tracker charges_today contract'};
+    sub: todayCharges.value == null ? (noClosedToday ? '' : unavailableText(plainText(todayCharges.reason))) : plainText(todayCharges.basis) || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
@@ -262,9 +271,9 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
 /** T-837 (owner 16 Oct): the Kite account cash from risk-day (read-only margins), with its age; UNAVAILABLE with why. */
 export function cashLine(riskDay, riskDayError, now = Date.now()) {
   const a = riskDay?.account;
-  if (!riskDay) return {value: null, text: `Kite cash ${unavailableText(riskDayError ? `risk-day ${riskDayError}` : 'not read yet')}`};
-  if (!a) return {value: null, text: `Kite cash ${unavailableText('risk-day sent no account block (older Orchestrator)')}`};
-  if (!isNum(a.live_cash)) return {value: null, text: `Kite cash ${unavailableText(a.unavailable || 'unknown')}`};
+  if (!riskDay) return {value: null, text: `Kite cash ${UNAVAILABLE}: ${riskDayError ? `risk-day ${riskDayError}` : 'not read yet'}`};
+  if (!a) return {value: null, text: `Kite cash ${UNAVAILABLE}: risk-day sent no account block (older Orchestrator)`};
+  if (!isNum(a.live_cash)) return {value: null, text: `Kite cash ${UNAVAILABLE}: ${a.unavailable || 'unknown'}`};
   const age = a.live_cash_as_of ? timestampAge(a.live_cash_as_of, now).seconds : null;
   const start = isNum(a.opening_balance) ? ` · day start ${fmtRupees(a.opening_balance, {signed: false})}` : '';
   return {value: Number(a.live_cash),
@@ -284,7 +293,7 @@ export function dayDiscipline(day) {
   const basis = d?.give_back_basis || "today's closed legs, exit order, net of charges";
   let giveBack;
   if (peak === null || given === null) {
-    giveBack = {state: 'unavailable', value: null, text: UNAVAILABLE, sub: d?.give_back_reason || 'the Tracker day block has no give-back figures', basis};
+    giveBack = {state: 'unavailable', value: null, text: UNAVAILABLE_VALUE, sub: d?.give_back_reason || 'the Tracker day block has no give-back figures', basis};
   } else {
     const pct = num(d.given_back_pct_of_peak);
     giveBack = {state: 'ok', value: given, peak, at, pct,
@@ -309,7 +318,7 @@ export function stopRisk({riskDay, riskDayError} = {}) {
   if (!isNum(riskDay.open_risk)) {
     const reason = riskDay.unavailable?.used || missing.map(l => l.reason).filter(Boolean)[0] || 'an input is unknown';
     return {state: 'unavailable', value: null, floor, missing: missing.map(l => l.name), reason,
-      text: `${UNAVAILABLE}: ${reason}`, floorText: floor != null ? `at least ${fmtRupees(floor, {signed: false})} from entry on the legs with a stop` : null,
+      text: unavailableText(reason), floorText: floor != null ? `at least ${fmtRupees(floor, {signed: false})} from entry on the legs with a stop` : null,
       noAlert: missing.some(l => /no stop/.test(String(l.reason || ''))) ? 'no stop alert can fire on a leg without a stop' : null};
   }
   return {state: 'ok', value: riskDay.open_risk,
@@ -403,7 +412,7 @@ export function bandLine(strip, {afterClose = false} = {}) {
     {key: 'realised', label: strip.realised?.label || 'Realised today',
       value: `${fmtRupees(strip.realised?.value)}${strip.realised?.sub === 'No trades closed today' ? ` · ${strip.realised.sub}` : ''}`, tone: tone(strip.realised?.value)},
     {key: 'open', label: 'Open P&L', value: `${fmtRupees(strip.open?.value)}${stale ? ' · fills STALE' : ''}`, tone: stale ? 'act' : tone(strip.open?.value)},
-    {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : UNAVAILABLE, tone: r.state === 'unavailable' ? 'act' : undefined},
+    {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : UNAVAILABLE_VALUE, tone: r.state === 'unavailable' ? 'act' : undefined},
     {key: 'trades', label: 'Trades today', value: fmtInt(strip.trades?.value)},
   ];
   const warn = parts.some(p => p.tone === 'act');
@@ -451,14 +460,14 @@ export function underlyingLine(p = {}, now = Date.now()) {
   if (spot == null) {
     const reason = p.underlying_reason || 'Tracker did not return an underlying quote for this leg';
     const shortReason = reason === 'Signal Engine quote has not been captured' ? 'quote not captured' : reason;
-    return {text: `${name} spot UNAVAILABLE · ${shortReason}`, listText: 'Spot UNAVAILABLE · quote missing', title: `${name} spot UNAVAILABLE: ${reason}`};
+    return {text: `${name} spot not available · ${shortReason}`, listText: 'Spot not available · quote missing', title: `${name} spot not available: ${reason}`};
   }
   const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;
   const reading = timestampAge(p.underlying_as_of, Number(now));
   const seconds = reading.seconds;
-  const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds, Number(now))}${seconds < 86400 ? ' ago' : ''}`;
+  const age = seconds == null ? 'age not known' : `${ageText(seconds, Number(now))}${seconds < 86400 ? ' ago' : ''}`;
   const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : ageText(seconds, Number(now));
-  const source = p.underlying_source || 'source UNAVAILABLE';
+  const source = p.underlying_source || 'source not known';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
   return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
@@ -479,7 +488,7 @@ export function openRowLevels(p = {}) {
     {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'MIA open lots average (FIFO)' : `MIA open lots average (FIFO) ${UNKNOWN}`},
     {key: 'stop', label: 'Stop', value: brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : stop != null ? fmtPrice(stop) : 'none', tone: brokerStops.length || stop != null ? undefined : 'act', title: brokerStops.length ? 'Current broker GTT stop trigger; limit and risk price are in the trade file' : stop != null ? `Current stop · ${stopSourceWord(p.risk_now?.stop_source)}` : 'No stop set: risk and trade R cannot be measured'},
     {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
-    {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : 'trade R UNKNOWN: no stop recorded at entry'},
+    {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
   ];
 }
 
@@ -532,18 +541,18 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   if (t.carried || t.entry_at_basis === 'CARRIED_FROM_EARLIER_SESSION') {
     checks.push({id: 'window', label: 'Entry inside the entry window', status: 'N/A', detail: 'carried from an earlier session'});
   } else if (!f.marketOpen || !f.lastEntry) {   // T-874: no opening no-trade window (minutes 0 when unset)
-    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'the entry window (market open and last new entry time in the risk settings) is not readable'});
+    checks.push({id: 'window', label: 'Entry inside the entry window', status: 'UNAVAILABLE', detail: 'the entry window (market open and last new entry time in the risk settings) is not readable'});
   } else {
     const [h, m] = f.marketOpen.split(':').map(Number);
     const startMin = h * 60 + m + (isNum(config?.rules?.openingMinutes) ? Number(config.rules.openingMinutes) : 0);   // T-874: null = no opening window
     const start = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
     const at = istHM(t.entry_at);
-    checks.push(at == null ? {id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'entry time unknown'}
+    checks.push(at == null ? {id: 'window', label: 'Entry inside the entry window', status: 'UNAVAILABLE', detail: 'entry time unknown'}
       : {id: 'window', label: `Entry inside ${start}–${f.lastEntry}`, status: at >= start && at <= f.lastEntry ? 'KEPT' : 'BROKEN', detail: `entry ${at} (exchange session: the spot freezes at ${f.lastEntry})`});
   }
   // 3 chase limit
-  checks.push({id: 'chase', label: `Fill within the chase limit${isNum(f.chasePct) ? ` ${f.chasePct}%` : ''}`, status: UNAVAILABLE,
-    detail: `no alert or idea link on this leg (backend ticket T-391.3); "idea entry / your fill" needs it`});
+  checks.push({id: 'chase', label: `Fill within the chase limit${isNum(f.chasePct) ? ` ${f.chasePct}%` : ''}`, status: 'UNAVAILABLE',
+    detail: 'no alert or idea link on this leg; "idea entry / your fill" needs it'});
   // 4 exit at or before the stop
   const slip = t.exit_slip;
   if (entryStop.stop == null) checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'N/A', detail: 'no stop recorded'});
@@ -553,15 +562,15 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   } else checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: hasEventType(t, 'STOP_HIT') ? 'stop reached; exit not past it' : 'stop not reached'});
   // 5 exit before the plan time
   const exitDay = istDay(t.exit_at), entryDay = istDay(t.entry_at);
-  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: UNAVAILABLE, detail: 'the plan exit time (exit-time settings) is not readable'});
-  else if (exitDay && entryDay && exitDay !== entryDay) checks.push({id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'N/A', detail: `held overnight (${t.product || 'product unknown'}; D-001: shown, not judged)`});
+  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: 'UNAVAILABLE', detail: 'the plan exit time (exit-time settings) is not readable'});
+  else if (exitDay && entryDay && exitDay !== entryDay) checks.push({id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'N/A', detail: `held overnight (${t.product || 'product unknown'}: shown, not judged)`});
   else {
     const at = istHM(t.exit_at);
-    checks.push(at == null ? {id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: UNAVAILABLE, detail: 'exit time unknown'}
+    checks.push(at == null ? {id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'UNAVAILABLE', detail: 'exit time unknown'}
       : {id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: at <= f.planExit ? 'KEPT' : 'BROKEN', detail: `exit ${at} (early_exit.yaml)`});
   }
   // 6 size
-  checks.push({id: 'size', label: 'Size within the lots the cash allowed', status: UNAVAILABLE, detail: 'sizing at entry is not stored with a closed leg (backend ticket T-391.BE6)'});
+  checks.push({id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg'});
   const broken = checks.filter(c => c.status === 'BROKEN');
   const learn = broken.length
     ? broken.map(c => (c.id === 'exitStop' ? `Exit past the stop cost ${fmtRupees(c.slip.rupees, {signed: false})}${isNum(c.slip.of_trade_risk) ? ` (${IN(c.slip.of_trade_risk)} trade R)` : ''}: exit with a limit order when the stop is reached.`
@@ -584,7 +593,7 @@ export function exitAfterStop(t = {}) {
 export function fillsTable(p = {}) {
   if (!Array.isArray(p.fills)) {
     return {available: false, rows: [], count: null,
-      text: unavailableText(p.fills_reason || 'the Tracker sends the leg totals, not each fill', 'T-391.BE1')};
+      text: unavailableText(p.fills_reason || 'the Tracker sends the leg totals, not each fill')};
   }
   const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`, time: istHMS(f.time) || DASH, side: f.side || DASH,
     qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fmtPrice(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
@@ -606,7 +615,7 @@ export function exitSourceOf(t = {}) {
     return {source: s, broker: true,
       text: `${s === 'BROKER_MIS_SQUARE_OFF' ? 'Exit by broker MIS square-off' : 'Exit order placed by the broker'} (Kite order placed by someone other than your account) · ${charge}`};
   }
-  return {source: UNKNOWN, broker: null, text: `Exit source ${UNKNOWN}${t.exit_source_reason ? `: ${t.exit_source_reason}` : ''}`};
+  return {source: 'UNKNOWN', broker: null, text: `Exit source ${UNKNOWN}${t.exit_source_reason ? `: ${t.exit_source_reason}` : ''}`};
 }
 
 /** A closed MIS leg that ended at or after the MIS square-off time may be the broker square-off. With the Tracker's
@@ -619,7 +628,7 @@ export function squareOffFact(t = {}, config = {}) {
   if (String(t.product || '').toUpperCase() !== 'MIS' || !mis || !t.exit_at) return null;
   if (istHM(t.exit_at) < mis) return null;
   const f = config.facts;
-  const why = src ? src.text : unavailableText('exit source not recorded', 'T-391.BE3');
+  const why = src ? src.text : unavailableText('exit source not recorded');
   return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
 }
 
@@ -631,7 +640,7 @@ export function ruleAdherence(trades = [], ctx = {}) {
     for (const c of closedReview(t, ctx).checks) {
       const row = tally[c.id] || (tally[c.id] = {id: c.id, label: c.label.replace(/ inside .*/, ' inside the entry window').replace(/ \d{2}:\d{2}.*$/, ''), kept: 0, n: 0, unavailable: 0});
       if (c.status === 'KEPT') { row.kept += 1; row.n += 1; } else if (c.status === 'BROKEN') row.n += 1;
-      else if (c.status === UNAVAILABLE) row.unavailable += 1;
+      else if (c.status === 'UNAVAILABLE') row.unavailable += 1;
     }
   }
   return Object.values(tally);

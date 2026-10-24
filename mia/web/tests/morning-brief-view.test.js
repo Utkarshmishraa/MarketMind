@@ -24,7 +24,7 @@ describe('T-1218 morning brief display mapping', () => {
     expect(calendarSummary({items: [], reason: 'no entries for today in config/event_calendar.yaml'}))
       .toEqual({kind: 'empty', text: 'No market events listed for today'});
     expect(calendarSummary({items: null, reason: 'calendar read timed out'}))
-      .toEqual({kind: 'unavailable', text: 'UNAVAILABLE (calendar read timed out)'});
+      .toEqual({kind: 'unavailable', text: 'Not available (calendar read timed out)'});
     expect(calendarSummary({items: [{label: 'RBI policy'}]})).toEqual({kind: 'listed', text: ''});
   });
 });
