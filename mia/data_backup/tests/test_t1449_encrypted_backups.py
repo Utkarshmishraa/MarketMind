@@ -128,3 +128,18 @@ def test_the_service_token_and_the_backup_key_never_enter_a_snapshot(root, tmp_p
     paths = {e["path"] for e in m["files"]}
     assert "secrets/service-token" not in paths and "secrets/backup-key" not in paths
     assert m["encryption"] is None and sn.verify(tmp_path / "snap")["ok"] is True
+
+
+def test_a_plain_file_is_encrypted_from_its_source_without_a_plain_copy(root, key_file, tmp_path, monkeypatch):
+    """The first build wrote every file as plain text beside the backup before encrypting it: double the writes to the
+    backup disk, and plain text on it for every file. Only a database (the backup API needs a file) goes through
+    .plain-work now."""
+    def no_plain_copy(*a, **k):
+        raise AssertionError("a plain copy of a file was written")
+
+    monkeypatch.setattr(sn.shutil, "copy2", no_plain_copy)
+    snap = tmp_path / "snap"
+    m = sn.snapshot(root, snap, key=sn.load_key(key_file))
+    notes = next(e for e in m["files"] if e["path"].endswith("notes.json"))
+    assert notes["bytes"] == len('{"plain": "NOTES-PLAINTEXT-MARK"}') and notes["stored_bytes"] > notes["bytes"]
+    assert sn.drill(snap, tmp_path / "scratch", key=sn.load_key(key_file))["ok"] is True

@@ -23,8 +23,9 @@ are in WAL mode and a reader from Windows across Docker Desktop's file sharing c
 * T-1449 encryption at rest: with ``--key-file`` every stored file is AES-256-GCM encrypted (format ``MMBK1``: magic,
   12-byte random nonce, ciphertext, 16-byte tag; the file's path is the associated data, so files cannot be swapped).
   The key is 32 random bytes in a file OUTSIDE the backup (``keygen`` creates it once, mode 0600, and prints only its
-  key id; the key itself is never printed or logged). Each file is first written as plain text to ``<dest>/.plain-work``
-  (checked there: integrity, row counts, SHA-256), encrypted into ``data/``, and the plain copy is removed at once.
+  key id; the key itself is never printed or logged). A plain file is encrypted straight from its source in one pass
+  (no plain copy on disk). A database is first written by the backup API to ``<dest>/.plain-work`` (checked there:
+  integrity, row counts, SHA-256), encrypted into ``data/``, and that plain copy is removed at once.
   The manifest stays readable: ``sha256`` is the stored (encrypted) file's, so Copy-BackupToDrive.ps1 and the receiver
   check it unchanged, ``plain_sha256`` the restored file's, and ``encryption`` names the algorithm and the key id. An
   encrypted backup cannot be verified or restored without its key (fail closed); a wrong key is named, not guessed.
@@ -122,22 +123,25 @@ def _aes(key: bytes):
     return Cipher, algorithms.AES(key), modes.GCM
 
 
-def encrypt_file(src: Path, dst: Path, key: bytes, aad: str) -> str:
-    """Encrypt src into dst (streaming); returns the SHA-256 of the stored file."""
+def encrypt_file(src: Path, dst: Path, key: bytes, aad: str) -> tuple[str, str, int]:
+    """Encrypt src into dst in one streaming pass; returns (SHA-256 of the stored file, SHA-256 of the plain bytes
+    read, plain byte count), so a plain file needs no plain copy on disk at all."""
     Cipher, aes, gcm = _aes(key)
     nonce = os.urandom(NONCE_BYTES)
     enc = Cipher(aes, gcm(nonce)).encryptor()
     enc.authenticate_additional_data(aad.encode("utf-8"))
-    h = hashlib.sha256()
+    h, plain, size = hashlib.sha256(), hashlib.sha256(), 0
     with src.open("rb") as fin, dst.open("wb") as fout:
         def put(b: bytes) -> None:
             fout.write(b)
             h.update(b)
         put(ENC_MAGIC + nonce)
         for block in iter(lambda: fin.read(CHUNK_BYTES), b""):
+            plain.update(block)
+            size += len(block)
             put(enc.update(block))
         put(enc.finalize() + enc.tag)
-    return h.hexdigest()
+    return h.hexdigest(), plain.hexdigest(), size
 
 
 def decrypt_file(src: Path, dst: Path, key: bytes, aad: str) -> None:
@@ -266,12 +270,19 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
         stored.parent.mkdir(parents=True, exist_ok=True)
         out = stored if key is None else work / "current"
         try:
-            entry = _copy_one(src, out, rel)
-            if key is not None:
-                entry["plain_sha256"] = entry["sha256"]
-                entry["sha256"] = encrypt_file(out, stored, key, rel.as_posix())
-                entry["stored_bytes"] = stored.stat().st_size
-                out.unlink()
+            if key is not None and not is_sqlite(src):
+                # a plain file is encrypted straight from the source: no plain copy is ever written
+                stored_sha, plain_sha, size = encrypt_file(src, stored, key, rel.as_posix())
+                entry = {"path": rel.as_posix(), "kind": "file", "bytes": size, "sha256": stored_sha,
+                         "plain_sha256": plain_sha, "stored_bytes": stored.stat().st_size}
+            else:
+                # a database: the backup API needs a file to write and the copy is checked before it is encrypted
+                entry = _copy_one(src, out, rel)
+                if key is not None:
+                    entry["plain_sha256"] = entry["sha256"]
+                    entry["sha256"] = encrypt_file(out, stored, key, rel.as_posix())[0]
+                    entry["stored_bytes"] = stored.stat().st_size
+                    out.unlink()
             entries.append(entry)
         except (FileNotFoundError, sqlite3.OperationalError):
             # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
@@ -282,6 +293,7 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
             if src.exists():
                 raise
             out.unlink(missing_ok=True)
+            stored.unlink(missing_ok=True)
             vanished.append(rel.as_posix())
     if key is not None:
         shutil.rmtree(work)
