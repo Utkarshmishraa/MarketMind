@@ -129,7 +129,10 @@ try {
     $keyMount = @(); $keyArgs = @()
     if ($key) { $keyMount = $key.DockerArgs; $keyArgs = $key.ToolArgs }
     $entry.encrypted = [bool]$key
-    if (-not $key) { Write-Incident "after-close copy is NOT encrypted: no backup key under $DataRoot (create it once: data_backup.snapshot keygen; T-1449)" }
+    # owner 24 Oct: key creation deferred (data-volumes.json backup_key.deferred_by_owner): record it, raise no incident
+    $deferred = [string](Get-MmVolumeSettings).BackupKey.deferred_by_owner
+    if (-not $key -and -not $deferred) { Write-Incident "after-close copy is NOT encrypted: no backup key under $DataRoot (create it once: data_backup.snapshot keygen; T-1449)" }
+    $entry.encryption_deferred = [bool]$deferred
     $summary = [ordered]@{}
     foreach ($v in $volumes) {
         # read-write mount as the nightly snapshot: the tool opens every database read-only (mode=ro) itself
