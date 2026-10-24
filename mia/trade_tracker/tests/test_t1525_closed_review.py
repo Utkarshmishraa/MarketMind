@@ -11,7 +11,7 @@ from trade_tracker.personal_trades import IST, advisory_limits, closed_rule_revi
 
 from test_personal_net_and_analytics import _closed_pos, _store, tracker  # noqa: F401 - pytest fixture
 
-LIMITS = {"market_open": "09:15", "opening_minutes": None, "last_entry": "15:15", "plan_exit": "15:15", "chase_pct": 10.0}
+LIMITS = {"opening_minutes": None, "last_entry": "15:15", "plan_exit": "15:15", "chase_pct": 10.0}
 
 
 def _leg(**extra) -> dict:
@@ -83,9 +83,23 @@ def test_unreadable_settings_leave_the_checks_unavailable_never_kept():
 
 def test_the_settings_come_from_the_config_files():
     limits = advisory_limits()
-    assert limits["market_open"] == "CM_CAS.open" and limits["chase_pct"] == 10.0 and limits["opening_minutes"] is None
+    assert "market_open" not in limits and limits["chase_pct"] == 10.0 and limits["opening_minutes"] is None
     r = _review(_leg(), limits=limits)   # the anchors resolve per trade day through the session schedule
     assert _check(r, "window")["label"] == "Entry inside 09:15–15:15" and _check(r, "plan")["label"] == "Exit before the plan time 15:15"
+
+
+def test_the_market_open_comes_from_the_session_schedule_not_risk_yaml(monkeypatch):
+    """Batch 2 review (24 Oct): the review read the open from risk.yaml idea_gate.market_open_ist, a second owner of a
+    market fact. It is market_schedule's: a (SIMULATED) schedule opening at 09:30 moves the window; a limits entry
+    from risk.yaml does not. Old code: 'Entry inside 09:15-...' from the limits."""
+    import market_schedule
+    from datetime import time as dtime
+    monkeypatch.setattr(market_schedule, "session_open_at",
+                        lambda day, segment="CM_CAS", schedule=None: datetime.combine(day, dtime(9, 30), IST))
+    r = _review(_leg(), limits={**LIMITS, "market_open": "09:15"})
+    assert _check(r, "window")["label"] == "Entry inside 09:30–15:15"
+    monkeypatch.setattr(market_schedule, "session_open_at", lambda *a, **k: None)   # no era for the day
+    assert _check(_review(_leg()), "window")["status"] == "UNAVAILABLE"
 
 
 def test_both_read_apis_carry_the_same_review(tracker):  # noqa: F811

@@ -80,6 +80,20 @@ def test_a_new_version_after_it_went_live_or_on_a_new_idea_is_not_marked(store, 
     assert all("rederived" not in e for e in _events(store, "sim-pe") + _events(store, "sim-pe-2"))
 
 
+def test_a_bar_that_closed_after_the_version_went_live_is_not_marked(store, version):
+    """Batch 2 review (24 Oct): the bar's OPEN was compared with live_since, so after an in-session restart at 11:02
+    the 11:01 one-minute bar (closed 11:02, decided by the new version) was marked re-derived. Old code: marked."""
+    pe = _pe_notice()
+    _save(store, pe, when="10:11")
+    version.update(rule="staged-v2@SIMULATED0002", commit="sim-commit-2")
+    _save(store, _pe_notice_of("sim-pe-2"), when="11:02")       # restart: v2 first saves at 11:02
+    pe.status = "EXPIRED"
+    pe.emit("IDEA_EXPIRED", at("11:01"), None, reason=EXPIRED_REASON)
+    _save(store, pe, when="11:02:30")
+    assert "rederived" not in _events(store, "sim-pe")[-1]
+    assert "rederived" not in store.last_save
+
+
 def test_the_mark_is_fixed_once_stored(store, version):
     pe = _pe_notice()
     _save(store, pe, when="10:11")

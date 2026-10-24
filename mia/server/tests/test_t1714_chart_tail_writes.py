@@ -72,6 +72,20 @@ def test_a_moved_day_candle_is_still_served_in_the_stored_shape(tmp_path):
     assert moved["candles"][-1]["close"] == 25100.0 and moved["candles"][-1]["date"] == "2026-10-23"
 
 
+def test_a_moved_forming_day_bar_reaches_the_shared_day_file_for_other_readers(tmp_path):
+    """Batch 2 review (24 Oct): the forming day bar is the whole day, so the memory-only path kept the day file on the
+    first read's value all session; data_fetcher and candle_sync read the raw file and never saw the current close."""
+    import json
+    _seed_day(tmp_path)
+    path = svc.cache_path("NIFTY", "day", tmp_path)
+    today = datetime(2026, 10, 23, tzinfo=IST)
+    for close in (25100.0, 25150.0):
+        svc._TAIL_FETCHED.clear()
+        _read(tmp_path, Gateway([_kite(today, close)]), "day", FRIDAY_1100)
+        on_disk = json.loads(path.read_text(encoding="utf-8"))   # another service reads the file, not this memory
+        assert on_disk[-1]["date"] == "2026-10-23" and on_disk[-1]["close"] == close, "old: file kept the first value"
+
+
 def test_a_forming_bar_move_is_served_without_rewriting_the_file_and_a_completed_bar_is_written(tmp_path):
     _seed(tmp_path, sessions=40)
     path = svc.cache_path("NIFTY", "5minute", tmp_path)

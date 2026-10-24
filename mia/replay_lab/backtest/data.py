@@ -232,10 +232,22 @@ def _kite_ts(stamp: str) -> str:
     return stamp[:-3] + stamp[-2:] if len(stamp) > 6 and stamp[-3] == ":" and stamp[-6] in "+-" else stamp
 
 
-def _same_era(a: date, b: date) -> bool:
-    sched = market_schedule.load()
-    era_a, era_b = sched.era_for(a), sched.era_for(b)
-    return era_a is not None and era_a is era_b
+def full_session_bars(session: date, interval: str, index: bool = False) -> int | None:
+    """Bars of one complete ``interval`` session on ``session``, from the session schedule (market_schedule, the one
+    owner of market hours), or None (no era for that day). ``day``: one bar. Stock candles span the CM_CAS continuous
+    session (T-492); index candles run to the CM non-CAS close (Kite's index series, as the minute archive keeps them:
+    fetch_minute_history.INDEX_MINUTE_END). Batch 2 review (24 Oct): the full count was the newest cached session's
+    own count, so a short or special previous session (Muhurat) let an incomplete one pass as full."""
+    if interval == "day":
+        return 1
+    step = INTERVAL_MINUTES.get(interval)
+    minutes = market_schedule.load().session_minutes(session, "CM_NONCAS" if index else "CM_CAS") if step else None
+    return math.ceil(minutes / step) if minutes else None
+
+
+def _is_index(config: dict, symbol: str) -> bool:
+    fetch = config.get("fetch") or {}
+    return symbol in set((fetch.get("index_symbols") or {}).values()) or symbol == fetch.get("vix_symbol")
 
 
 class Cache:
@@ -303,8 +315,8 @@ class Cache:
 
     def _vix_fill(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-1741: INDIA VIX sessions after the newest Kite-cached one, from the evening ``vix_history`` CSV (Kite,
-        ``evening_fill.vix_csv``), only with a full bar count (day: one bar; 5-minute: as many as the newest cached
-        session). Never under a Kite-cached session; a later Kite fetch replaces them."""
+        ``evening_fill.vix_csv``), only with a full bar count (day: one bar; 5-minute: the schedule's full index session,
+        ``full_session_bars``). Never under a Kite-cached session; a later Kite fetch replaces them."""
         pattern = self.fill.get("vix_csv")
         if (not pattern or not rows or kind not in ("day", "5minute")
                 or symbol != (self.config.get("fetch") or {}).get("vix_symbol")):
@@ -318,7 +330,6 @@ class Cache:
         except (OSError, KeyError, ValueError):
             return rows
         newest = str(rows[-1][0])[:10]
-        reference = sum(1 for r in rows if str(r[0])[:10] == newest)
         later: dict[str, list[list]] = {}
         for row in stored:
             if row[0][:10] > newest:
@@ -326,7 +337,8 @@ class Cache:
         extra = []
         for day, got in sorted(later.items()):
             session = date.fromisoformat(day)
-            if len(got) >= reference and _same_era(session, date.fromisoformat(newest)):
+            need = full_session_bars(session, kind, index=True)
+            if need is not None and len(got) >= need:
                 extra += got
                 self.filled.setdefault((kind, symbol), {})[session] = KITE_EVENING_CACHE
         return merge_candles(rows, extra) if extra else rows
@@ -400,8 +412,8 @@ def intraday_bars(cache, interval: str, symbol: str, *,
     equity_trades each did inline). ``cache`` needs ``bars(kind, symbol)``; ``evening_bars`` is optional.
 
     T-1741: a session AFTER the newest cached ``interval`` session (the night fetch failed) joins only with a full bar
-    count (its minutes cover at least the newest cached session's ``bars x interval`` minutes, in the same schedule
-    era; 23 Oct NIFTY 1-minute had 360 of 375 and is refused) and is returned as filled (KITE_RESAMPLED_1M).
+    count (its minutes cover the full session of its own day in the session schedule, ``full_session_bars``; 23 Oct
+    NIFTY 1-minute had 360 of 375 and is refused) and is returned as filled (KITE_RESAMPLED_1M).
     ``coarse`` (the EQUITY layer: "15minute") also admits, for such a session the 1-minute archive lacks, the evening
     Kite bars of that interval (``Cache.evening_bars``) with the same full count (KITE_EVENING_CACHE); the caller
     resamples to ``coarse`` anyway. Sessions up to the newest cached one join as before, so results on days the Kite
@@ -412,11 +424,12 @@ def intraday_bars(cache, interval: str, symbol: str, *,
         return raw, {}
     have = {b.session for b in raw}
     newest = max(have) if have else None
-    need = sum(1 for b in raw if b.session == newest) * minutes if newest else 0
+    index = _is_index(getattr(cache, "config", None) or {}, symbol)
     filled: dict[date, str] = {}
 
-    def full(session: date, covered: int) -> bool:
-        return need > 0 and covered >= need and _same_era(session, newest)
+    def full(session: date, covered: int) -> bool:   # covered: minutes; the full count is the session's own schedule
+        bars = full_session_bars(session, interval, index)
+        return bars is not None and covered >= bars * minutes
 
     extra: list[Bar] = []
     for session, rows in by_session(cache.bars("minute", symbol)).items():
@@ -935,9 +948,8 @@ def bars_per_session(kind: str, plan_cfg: dict, day: date) -> float:
     configured = (plan_cfg.get("bars_per_session") or {}).get(kind)
     if configured is not None:
         return float(configured)
-    step = INTERVAL_MINUTES.get(kind)
-    minutes = market_schedule.load().session_minutes(day, "CM_CAS") if step else None
-    return float(math.ceil(minutes / step)) if minutes else 1.0
+    bars = full_session_bars(day, kind) if kind in INTERVAL_MINUTES else None
+    return float(bars) if bars else 1.0
 
 
 def plan(config: dict | None = None, root: Path | None = None, now: datetime | None = None,

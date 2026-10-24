@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import asdict, fields, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
@@ -172,13 +172,16 @@ CREATE TRIGGER IF NOT EXISTS idea_events_rederived_fixed BEFORE UPDATE OF {REDER
 
 
 def rederived_mark(event_at: datetime, version: tuple[str, str], live_since: str | None,
-                   stored_by: set[tuple[str, str]]) -> dict | None:
+                   stored_by: set[tuple[str, str]], bar_minutes: int = 1) -> dict | None:
     """T-1729: the `rederived` record of a new event of a stored idea, or None. ``version`` is the (rule_version,
     code_commit) deriving it, ``live_since`` that version's first save here, ``stored_by`` the versions of the idea's
-    stored events. Marked only when the version is new to this idea and the event's bar is before the version went live."""
+    stored events, ``bar_minutes`` the length of the event's bar (``event_at`` is the bar's OPEN). Marked only when the
+    version is new to this idea and the event's bar CLOSED before the version went live. Batch 2 review (24 Oct): the
+    open time was compared, so a bar that closed after an in-session restart, decided live by the new version, was
+    marked re-derived."""
     if not stored_by or version in stored_by or not live_since:
         return None
-    if event_at >= datetime.fromisoformat(live_since):
+    if event_at + timedelta(minutes=bar_minutes) >= datetime.fromisoformat(live_since):
         return None
     return {"rule_version": version[0], "code_commit": version[1], "version_live_since": live_since,
             "stored_by": [{"rule_version": r, "code_commit": c} for r, c in sorted(stored_by)]}
@@ -673,6 +676,7 @@ class IdeaStore:
         before it that is not already stored is never created by a live pass (past sessions belong to the replay
         store), and a new event of a stored idea whose bar is before it is stored as REPLAYED_INTO_LIVE, never routed
         to the inbox. Every new event carries code_commit / config_id / data_source (P-001 / P-002)."""
+        from orchestrator.ideas.service import bar_minutes   # the one family -> bar length rule (service imports store)
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
@@ -851,7 +855,8 @@ class IdeaStore:
                     version = (rule_versions.get(idea.family, f"UNVERSIONED:{idea.family}"),
                                str(prov["code_commit"] or "unknown"))
                     mark = None if test or prior is None else rederived_mark(
-                        event.at, version, live_since.get(idea.family), prior.get("versions") or set())
+                        event.at, version, live_since.get(idea.family), prior.get("versions") or set(),
+                        bar_minutes(idea.family, idea.kind))
                     if mark is not None:   # T-1729
                         self.last_save["rederived"] = self.last_save.get("rederived", 0) + 1
                     conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json,"

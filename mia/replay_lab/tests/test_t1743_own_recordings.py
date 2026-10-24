@@ -60,11 +60,13 @@ def test_the_manifest_records_the_check_and_the_job_fails_when_one_is_lost(tmp_p
     assert manifest["expiring_contracts"]["missing"] == ["NIFTY26OCT27500CE"]
     out = tmp_path / "result.json"
     monkeypatch.setenv(batch_result.ENV, str(out))
-    monkeypatch.setattr(kite_archive, "expiring_idea_contracts", lambda day: {"X": {}})
-    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None: {
+    monkeypatch.setattr(kite_archive, "expiring_idea_contracts", lambda day, db=None: {"X": {}})
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None, expiring_unavailable=None: {
         "files": [{"dataset": "bars_1m", "rows": 5}], "core_ok": True,
-        "expiring_contracts": {"expected": 1, "missing": ["X"], "present_in": {"X": []}}})
-    assert kite_archive.main(["--date", "2026-10-27", "--outbox", str(tmp_path / "box")]) == 1   # INCIDENT
+        "expiring_contracts": {"status": "OK", "expected": 1, "missing": ["X"], "present_in": {"X": []}}})
+    # INCIDENT with its own exit code: a lost expired contract cannot be recovered, so no transient retry (old: 1)
+    code = kite_archive.main(["--date", "2026-10-27", "--outbox", str(tmp_path / "box")])
+    assert code == kite_archive.EXIT_UNRECOVERABLE != 1
     assert "expiring contracts of open ideas not archived" in json.loads(out.read_text())["detail"]
 
 
@@ -99,4 +101,35 @@ def test_only_contracts_expiring_that_day_of_ideas_open_on_it(tmp_path, monkeypa
     monkeypatch.setattr(store, "IdeaStore", _Store)
     found = kite_archive.expiring_idea_contracts("2026-10-27", db)
     assert sorted(found) == ["ENDED_ON_EXPIRY", "OPENED_TODAY", "STILL_OPEN"]
-    assert kite_archive.expiring_idea_contracts("2026-10-27", tmp_path / "missing.sqlite3") == {}
+    contracts, why = kite_archive.expiring_for_day("2026-10-27", tmp_path / "missing.sqlite3")
+    assert contracts is None and "not found" in why          # old: {} (a silent "none expiring")
+
+
+def test_an_unreadable_idea_database_still_writes_the_day_and_says_unavailable(tmp_path, monkeypatch):
+    """Batch 2 review (24 Oct): expiring_idea_contracts ran unwrapped before write_day, so a locked / old-schema idea
+    database raised and the day's Parquet archive was never written."""
+    import sqlite3
+    from batch_scheduler import result as batch_result
+    from replay_lab.tools import kite_archive
+
+    def locked(day, db=None):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(kite_archive, "expiring_idea_contracts", locked)
+    monkeypatch.setattr(kite_archive, "collect", lambda day: _frames())
+    out = tmp_path / "result.json"
+    monkeypatch.setenv(batch_result.ENV, str(out))
+    code = kite_archive.main(["--date", "2026-10-27", "--outbox", str(tmp_path / "box")])
+    folder = tmp_path / "box" / "date=2026-10-27"
+    assert (folder / "options_1m.parquet").exists()                                  # old: nothing was written
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert manifest["expiring_contracts"]["status"] == "UNAVAILABLE"
+    assert "database is locked" in manifest["expiring_contracts"]["reason"]
+    assert code == 1 and "could not be checked" in json.loads(out.read_text())["detail"]   # a lock may clear: retried
+
+
+def test_a_missing_idea_database_is_unavailable_not_ok(tmp_path):
+    from replay_lab.tools import kite_archive
+    contracts, why = kite_archive.expiring_for_day("2026-10-27", tmp_path / "nope.sqlite3")
+    manifest = kite_archive.write_day("2026-10-27", tmp_path / "box", data=_frames(), expiring=contracts,
+                                      expiring_unavailable=why)
+    assert manifest["expiring_contracts"]["status"] == "UNAVAILABLE"            # old: expected 0, missing [] = OK

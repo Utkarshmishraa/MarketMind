@@ -611,9 +611,12 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                         await close()
                 if reset or added or moved_at:   # T-1660: an unchanged tail (a closed market's last candle) rewrites nothing
                     cached = [merged[t] for t in sorted(merged)]
-                    if reset or added or moved_at - {cached[-1]["time"]}:
+                    # A day file is shared (data_fetcher and candle_sync read candles_<SYM>_day.json) and its forming bar
+                    # is the whole day, so a moved day bar is always written: memory-only left the file on the first
+                    # read's value all session for every other reader. Day files are small; intraday files are not.
+                    if reset or added or interval == "day" or moved_at - {cached[-1]["time"]}:
                         await asyncio.to_thread(save_cache, symbol, interval, cached, cache_base)
-                    else:   # T-1714: only the forming bar moved: keep it in memory, the file is written once per new bar
+                    else:   # T-1714: only the forming intraday bar moved: kept in memory, written once per new bar
                         await asyncio.to_thread(remember_cache, symbol, interval, cached, cache_base)
                 if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
                     _TAIL_FETCHED[tail_key] = (time.monotonic(), now or datetime.now(timezone.utc))
