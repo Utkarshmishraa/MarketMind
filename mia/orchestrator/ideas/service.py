@@ -459,20 +459,10 @@ class IdeasService:
         self._watch_since: datetime | None = None
 
     def params(self) -> dict:
-        """config/ideas.yaml (load_params). T-1568: called on the event loop by every pass and signal; the YAML
-        (22 KB, ~8 ms) is parsed only when the file's bytes change (an edit applies on the next call, no restart)
-        and each caller gets its own deep copy."""
-        import copy
-        from orchestrator.ideas import params as params_module
-        try:
-            raw = params_module.DEFAULT_PATH.read_bytes()
-        except OSError:
-            return load_params()   # the same error / answer as before
-        memo = getattr(self, "_params_memo", None)
-        if memo is None or memo[0] != raw or memo[1] is not load_params:
-            memo = (raw, load_params, load_params())
-            self._params_memo = memo
-        return copy.deepcopy(memo[2])
+        """config/ideas.yaml (load_params). T-1568/T-1719: called on the event loop by every pass and signal; load_params
+        parses the YAML once per content (config_cache.parse_yaml, T-1669) and hands each caller its own deep copy, so
+        an edit applies on the next call without a restart."""
+        return load_params()
 
     def last_completed_session(self, now: datetime | None = None) -> date:
         now_ist = (now or clk.now()).astimezone(IST)

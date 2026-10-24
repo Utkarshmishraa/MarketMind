@@ -92,6 +92,16 @@ def test_params_parse_ideas_yaml_once_per_content(monkeypatch, tmp_path):
     assert svc.params()["staged"]["a"] == 2 and len(parses) == 2
 
 
+def test_t1719_params_is_load_params_without_a_second_cache(monkeypatch):
+    """T-1719: IdeasService.params kept its own ideas.yaml cache (bytes + result memo) on top of load_params, which
+    already parses once per content (config_cache, T-1669). Every call now goes to load_params; a reintroduced
+    service-side cache would answer the second call without it."""
+    calls = []
+    monkeypatch.setattr(service_module, "load_params", lambda: calls.append(1) or {"config_version": "x", "n": len(calls)})
+    svc = _service([])
+    assert svc.params()["n"] == 1 and svc.params()["n"] == 2 and len(calls) == 2
+
+
 def test_session_engine_and_plain_load_share_one_schedule_parse(monkeypatch):
     from orchestrator.session import MarketSessionEngine
     parses = []
