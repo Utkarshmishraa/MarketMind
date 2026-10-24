@@ -338,6 +338,7 @@ jobs:
     catch_up: each
     timeout_seconds: 600                     # one day takes ~20 s (16 Oct: 16 datasets, 51 MB)
     max_retries: 1
+    config_error_exit_codes: [3]             # exit 3: an expiring contract of an open idea is in no archive - lost for good, no retry (still an incident)
     require_output: true
 
 

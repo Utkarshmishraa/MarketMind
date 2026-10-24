@@ -3662,6 +3662,8 @@ settings:
     catch_up: each
     timeout_seconds: 600
     max_retries: 1
+    config_error_exit_codes:
+    - 3
     require_output: true
   - name: backtest_fetch
     depends_on:
