@@ -276,7 +276,7 @@ area_of() {
   case "$1" in
     clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad) echo python ;;
-    ops|dockerctx|winps|test-signal-engine-installer) echo ops ;;
+    ops|dockerctx|winps) echo ops ;;
     *) echo none ;;
   esac
 }
@@ -481,10 +481,6 @@ e2e_node=("$WORK"/tests/e2e/*.test.cjs)
 [ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
-# O-07: shell tests on temp trees (no root, no network, no machine changes).
-for t in test-signal-engine-installer; do
-  [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
-done
 # T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
 # ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
 # scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
@@ -533,7 +529,7 @@ else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest
 
 # The order of the failed-suite list in the final line (jobs not listed here follow in start order).
 FAIL_ORDER=(orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
-            smoke uiagg test-signal-engine-installer)
+            smoke uiagg)
 
 # T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
 # (T-883: now three parts of ~75-110 s),

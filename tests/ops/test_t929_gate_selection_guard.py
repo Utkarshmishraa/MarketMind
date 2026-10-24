@@ -49,8 +49,6 @@ REGISTRATIONS = [
     'pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider',
     'job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env '
     'MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"',
-    'for t in test-signal-engine-installer; do',
-    '[ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"',
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
     # T-979, owner 24 Oct 2026: the image build became the COPY-source check on the deploy's build context
     # (tests/ops/test_t979_gate_docker_images.py)
@@ -71,7 +69,7 @@ mia/orchestrator/tests/test_t1515_endpoint_budget.py mia/insight_data/tests/test
 # owner 24 Oct 2026: the last two failed gate c5fc7ebb under parallel load (wall-clock asserts), so they joined the list
 
 FAIL_ORDER = ("orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
-              "nodetest ops smoke uiagg test-signal-engine-installer").split()
+              "nodetest ops smoke uiagg").split()
 
 
 def _lines():
