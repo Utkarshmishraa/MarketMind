@@ -26,6 +26,3 @@
 .facts div { display: flex; flex-direction: column; gap: 2px; }
 .facts dt { color: var(--muted); font-size: 11px; }
 .facts dd { margin: 0; font-size: 14px; font-weight: 600; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
-.tab { padding: 6px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; color: var(--muted); font-weight: 600; cursor: pointer; font-size: 13px; }
-.tab[aria-selected='true'] { border-color: var(--border); background: var(--surface); color: var(--text); }
