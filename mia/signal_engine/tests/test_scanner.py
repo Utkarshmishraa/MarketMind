@@ -411,6 +411,22 @@ def test_snapshot_is_cached_for_the_refresh_interval_and_refreshes_after():
     assert st.refreshes == 2
 
 
+def test_a_reused_snapshot_keeps_its_computed_time_and_says_when_it_was_served():
+    """T-1771 (review MM-09): a cached payload is as old as its computation; only served_at is the read time."""
+    clock = [0.0]
+    st = mk_state(mono=lambda: clock[0])
+    feed(st, "AAA", 102.0, 100.0)
+    first = st.snapshot(now=NOW, session_open=True)
+    stamp = S.to_ist(NOW).replace(microsecond=0).isoformat()
+    assert first["as_of"] == first["computed_at"] == first["served_at"] == stamp
+    clock[0] = 2.0                                                                    # inside refresh_min_interval_s
+    again = st.snapshot(now=NOW + timedelta(seconds=2), session_open=True)
+    assert st.refreshes == 1
+    assert again["as_of"] == again["computed_at"] == stamp                            # was NOW + 2 s on old values
+    assert again["served_at"] == S.to_ist(NOW + timedelta(seconds=2)).replace(microsecond=0).isoformat()
+    assert again["rising"] == first["rising"]                                         # tick ages as of the computation
+
+
 def test_stale_payload_shape():
     p = S.stale_payload(SC, reason="DEGRADED: WARMUP", now=NOW, universe=3)
     assert p["stale"] is True and p["reason"] == "DEGRADED: WARMUP" and p["rising"] == [] and p["falling"] == []

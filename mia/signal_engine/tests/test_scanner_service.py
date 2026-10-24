@@ -110,7 +110,7 @@ def test_scanner_contract_and_values(tmp_path):
     status, p, rt = run_engine(tmp_path, body)
     assert status == 200
     assert list(p) == ["as_of", "session_open", "mode", "thresholds", "universe", "ticking", "stale", "reason", "context", "counts",
-                       "rising", "falling", "breakouts", "breakdowns"]
+                       "rising", "falling", "breakouts", "breakdowns", "computed_at", "served_at"]   # T-1771
     assert p["stale"] is False and p["reason"] is None and p["mode"] == "observe" and p["session_open"] is True
     assert p["thresholds"] == {"min_move_pct": 0.5, "strong_move_pct": 2.0, "gap_min_pct": 0.5, "orb_minutes": 15,
                                "confirm_on_close": True, "top_n": 15, "prefilter": {"enabled": True, "require_tag": False}}
