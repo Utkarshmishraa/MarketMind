@@ -78,7 +78,7 @@ def preopen_start(day: date) -> time | None:
     return window[0] if window else None
 
 
-def trading_day(day: date) -> bool | None:
+def day_answer(day: date) -> bool | None:
     """The one trading-day answer (market_schedule): True OPEN, False weekend / holiday / pending special, None UNKNOWN."""
     import market_schedule
     return market_schedule.load().is_trading_day(day)
@@ -88,7 +88,7 @@ def read_due(now: datetime) -> bool:
     """True when a margins read can give today's first read: a trading day, at or after its pre-open. Every other
     moment (before the pre-open, a weekend, a holiday, an UNKNOWN day: fail closed) needs no Kite call."""
     local = now.astimezone(IST)
-    if trading_day(local.date()) is not True:
+    if day_answer(local.date()) is not True:
         return False
     start = preopen_start(local.date())
     return start is not None and local.time() >= start
@@ -97,7 +97,7 @@ def read_due(now: datetime) -> bool:
 def seconds_to_preopen(now: datetime) -> float | None:
     """Seconds from ``now`` to today's pre-open when today is a trading day and it has not begun yet, else None."""
     local = now.astimezone(IST)
-    if trading_day(local.date()) is not True:
+    if day_answer(local.date()) is not True:
         return None
     start = preopen_start(local.date())
     if start is None or local.time() >= start:
@@ -148,7 +148,7 @@ def _last_session_row(day: str) -> dict | None:
             return None
         rows = [json.loads(r["payload"]) for r in found]
     for row in rows:
-        if trading_day(date.fromisoformat(row["day"])) is True:
+        if day_answer(date.fromisoformat(row["day"])) is True:
             return row
     return None
 
@@ -157,7 +157,7 @@ def _day_row(now: datetime) -> dict | None:
     """The row the base is read from: today's on a trading day; on a closed day (False) the last trading day's;
     on an UNKNOWN day none (fail closed)."""
     today = now.astimezone(IST).date()
-    answer = trading_day(today)
+    answer = day_answer(today)
     if answer is True:
         return _get(today.isoformat())
     return _last_session_row(today.isoformat()) if answer is False else None
@@ -247,7 +247,7 @@ def capital(cfg: dict, margins: dict | None, margins_reason: str | None, now: da
     if row is None:
         start = preopen_start(local.date())
         why = margins_reason or "Kite margins not read yet today"
-        answer = trading_day(local.date())
+        answer = day_answer(local.date())
         if answer is None:
             why = "the market calendar cannot say whether today is a trading day: no capital base (fail closed)"
         elif answer is False:
