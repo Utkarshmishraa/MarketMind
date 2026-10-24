@@ -134,6 +134,11 @@ def mock_kite(tmp_path, monkeypatch):
     return client, state
 
 
+async def bounded(coro, seconds: float = 5.0):
+    """A test that would wait forever on the old code fails instead (the old lock made one call per reader)."""
+    return await asyncio.wait_for(coro, seconds)
+
+
 async def _until(condition, steps: int = 500):
     for _ in range(steps):
         if condition():
@@ -157,7 +162,7 @@ def test_readers_arriving_while_a_quote_call_runs_share_one_next_call(mock_kite)
         state["gates"][1].set()
         return await first, await asyncio.gather(*others)
 
-    first, (b, cd, ad) = asyncio.run(run())
+    first, (b, cd, ad) = asyncio.run(bounded(run()))
     assert state["calls"] == [["NSE:A"], ["NSE:B", "NSE:C", "NSE:D"]]   # A joined the running call, D the next
     assert set(first) == {"NSE:A"} and set(b) == {"NSE:B"} and set(cd) == {"NSE:C", "NSE:D"}
     assert set(ad) == {"NSE:A", "NSE:D"}
@@ -175,7 +180,7 @@ def test_a_reader_that_goes_away_does_not_cancel_the_batch_others_wait_for(mock_
         state["gates"][0].set()
         return await staying
 
-    assert set(asyncio.run(run())) == {"NSE:A", "NSE:B"}
+    assert set(asyncio.run(bounded(run()))) == {"NSE:A", "NSE:B"}
     assert state["calls"] == [["NSE:A", "NSE:B"]]
 
 
@@ -194,7 +199,7 @@ def test_a_failed_batch_raises_to_each_reader_and_is_not_stored(mock_kite):
         state["gates"][1].set()
         return results, await again
 
-    results, again = asyncio.run(run())
+    results, again = asyncio.run(bounded(run()))
     assert all(isinstance(r, KiteError) for r in results)
     assert again == {"NSE:A": {"last_price": 100.0}} and state["calls"][1] == ["NSE:A"]
 
