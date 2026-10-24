@@ -170,3 +170,14 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });
+
+test('Options explains missing liquidity in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json({...F.CHAIN, strikes: []})));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const liquidity = page.locator('.ui-drawer[data-open="true"] [data-question="q3"]');
+  await expect(liquidity).toContainText('Liquidity details are not available: this contract is missing from the loaded option chain.');
+  await expect(liquidity).not.toContainText('UNAVAILABLE');
+});
