@@ -122,6 +122,14 @@ test('System settings keeps internal registry identifiers out of visible text', 
   expect(visible.match(ID), 'no internal id on the owner screen').toBeNull();
 });
 
+test('System settings glossary explains the schedule-based freeze in plain words', async ({page}) => {
+  await open(page, '/system?view=settings');
+  await page.getByText('Glossary for this page', {exact: true}).click();
+  const release = page.locator('[data-term="Release window"]');
+  await expect(release).toContainText('No changes from 60 min before the open to 5 min after the F&O close on trading days');
+  await expect(release).not.toContainText(/UNAVAILABLE|08:15|15:45/);
+});
+
 test('Trades on a Saturday says market closed, never STALE', async ({page}) => {
   await open(page, '/personal-trades');
   const sync = page.getByTestId('pt-status').getByText(/fills synced/);

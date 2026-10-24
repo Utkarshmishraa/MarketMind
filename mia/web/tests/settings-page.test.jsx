@@ -348,9 +348,9 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     expect(by.equity_cutoff.value).toBe('15:15 (continuous cash trading ends at 15:15; closing auction 15:15-15:35)');
     expect(by.equity_cutoff.value).not.toMatch(/cash close|0 min/);
   });
-  it('the release rule is one text, built from deploy/ops.conf through the registry', () => {
-    expect(releaseRule(ANCHORED).plain).toBe('No changes 08:15-15:45 IST on trading days; releases any other time, after a passed full release gate.');
-    expect(releaseRule([]).plain).toMatch(/UNAVAILABLE/);
+  it('the release rule names the schedule-based freeze in plain words', () => {
+    expect(releaseRule().plain).toBe('No changes from 60 min before the open to 5 min after the F&O close on trading days; releases any other time, after a passed full release gate.');
+    expect(releaseRule().plain).not.toMatch(/UNAVAILABLE|08:15|15:45/);
     const items = glossaryItems(ANCHORED);
     expect(items.filter(([t]) => t === 'Release window')).toHaveLength(1);
     const all = JSON.stringify([GLOSSARY, items]);
@@ -358,7 +358,7 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     const html = renderToStaticMarkup(<SettingsView config={CONFIG} now={ist('10:00')} section="rules"
       kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: { settings: ANCHORED }, error: '' }} />);
     expect(html).not.toMatch(/15:45-20:00|08:30/);
-    expect(html.match(/No changes 08:15-15:45 IST on trading days/g)).toHaveLength(1);   // one place: the glossary
+    expect(html.match(/No changes from 60 min before the open to 5 min after the F&amp;O close on trading days/g)).toHaveLength(1);   // one place: the glossary
     expect(html).toContain('Settings are changed through the validated route outside the change freeze, not here.');
   });
   it('plainWords drops ticket and decision ids from visible text and keeps them as refs', () => {

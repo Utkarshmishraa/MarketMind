@@ -22,27 +22,20 @@ export const GLOSSARY = [
   ['Kite session expiry', 'The Kite access token expires at 06:00 the next day.', 'From 06:00 log in again on the live PC (step 2); log in before the pre-open so the start-of-day cash can be read.', 'kite.trade/docs/connect/v3/user/ (read 8 Oct 2026)'],
 ];
 
-/**
- * The release rule, ONE text (the glossary; the footer only points at the freeze) (owner 17 Oct: the old "15:45-20:00 ... 08:30-15:45 freeze"
- * copy was out of date). The freeze times are read from deploy/ops.conf FREEZE_START / FREEZE_END through the settings
- * registry rows ops.freeze_start / ops.freeze_end (the values the deploy tools refuse on), never typed here.
- */
-export function releaseRule(rows) {
-  const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
-  const hhmm = v => (/^\d{2}:\d{2}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
-  const start = hhmm(byId['ops.freeze_start']?.value), end = hhmm(byId['ops.freeze_end']?.value);
-  const freeze = start && end ? `No changes ${start}-${end} IST on trading days` : 'No changes during the trading-day freeze (freeze times UNAVAILABLE: settings registry unreadable)';
+/** The release freeze follows the session schedule, relative to the open and F&O close. */
+export function releaseRule() {
+  const freeze = 'No changes from 60 min before the open to 5 min after the F&O close on trading days';
   return {
     term: 'Release window',
     plain: `${freeze}; releases any other time, after a passed full release gate.`,
     product: 'The deploy tools refuse inside the freeze; after a release the owner clicks Update MarketMind on the live machine.',
-    source: 'deploy/ops.conf FREEZE_START / FREEZE_END; docs/PROCESS.md',
+    source: 'MIA session schedule; docs/PROCESS.md',
   };
 }
 
 /** The glossary for this page: the fixed terms plus the release rule built from the registry rows. */
-export function glossaryItems(rows) {
-  const r = releaseRule(rows);
+export function glossaryItems() {
+  const r = releaseRule();
   return [...GLOSSARY, [r.term, r.plain, r.product, r.source]];
 }
 
