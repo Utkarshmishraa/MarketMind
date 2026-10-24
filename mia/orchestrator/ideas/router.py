@@ -711,9 +711,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         gate = test_mode.status()
         if not gate["enabled"] or (require_active and not gate["active"]):
             raise HTTPException(403, f"Test mode unavailable: {gate['reason']}. {gate.get('disabled_reason') or ''}".strip())
-        store = IdeaStore(Path(gate["database"]), "REPLAY")
-        store.initialize()
-        return store
+        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
 
     def catalogue_snapshot() -> tuple:
         """T-229: the cached Kite instrument list (rows, loaded_at) or (None, None); never a Kite call."""
