@@ -33,6 +33,9 @@
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
   grid-template-rows: 16px 26px; row-gap: 4px; text-align: left; font: inherit; cursor: pointer; }
 .ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-card-more:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* T-1484 (WCAG 2.4.7): the KPI strip, the list column and the cards clip their content, which hid a ring drawn outside the
+   focused control; inside them the ring is drawn inside the control's own box, so it is always seen */
+.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible, .ui-card-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ui-kpi-l1, .ui-kpi-l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
 /* T-1667 (851 px: "50 % won" squeezed to 0 px): the change words never shrink; when they do not fit beside the number
    they wrap to a second line that is clipped, so they show in full or not at all (the card's title keeps them) */

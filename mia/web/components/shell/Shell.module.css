@@ -5,7 +5,8 @@
 .root, .root:global(.viewport-layout) { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-w); grid-template-rows: minmax(0, 1fr);
   height: 100dvh; min-height: 0; overflow: hidden; background: var(--bg); color: var(--text); }
 
-.root a:focus-visible, .root button:focus-visible, .content:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* T-1484: links and buttons take the one app-wide ring (app/globals.css; inside clipping boxes lib/ui-core/ui.css) */
+.content:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Skip link: the first focusable element; visible only when focused. */
 .skip { position: absolute; left: 8px; top: -60px; z-index: 200; padding: 10px 14px; border-radius: 6px; background: var(--panel2);

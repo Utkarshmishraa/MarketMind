@@ -35,7 +35,6 @@
 :is(.root, .scope) { --ce: color-mix(in srgb, var(--act) 68%, var(--s1)); --pe: var(--decL); }
 :global(:root[data-theme='light']) :is(.root, .scope) { --ce: var(--act); --pe: var(--dec); }
 :is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
-:is(.root, .scope) button:focus-visible, :is(.root, .scope) a:focus-visible, :is(.root, .scope) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
 .ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ladderHead { display: flex; align-items: center; gap: 2px; min-height: 22px; }

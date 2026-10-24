@@ -78,7 +78,7 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
   const n = box?.needYou ?? 0;
   return (
-    <aside className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={box?.state || 'loading'} data-sheet={sheet ? 'open' : 'closed'}>
+    <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={box?.state || 'loading'} data-sheet={sheet ? 'open' : 'closed'}>
       {/* the live region changes only when a NEW critical alert arrives (never on a route change) */}
       <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{announce}</div>
       <button type="button" className={`${styles.phoneBar} ui-plain`} aria-expanded={sheet} onClick={() => setSheet((x) => !x)} data-testid="alert-bar">
