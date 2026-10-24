@@ -351,11 +351,11 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
     per_day = guard.get("trades_per_day")
     opening = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
     chase = (risk.get("entry") or {}).get("max_premium_chase_percent")
-    # T-1525: the closed-trade rule review reads the same files: the session open the opening window counts from
-    # (risk.yaml idea_gate.market_open_ist), the opening minutes (null = no opening window, T-874) and the chase limit
+    # T-1525: the closed-trade rule review reads the same files: the opening minutes (null = no opening window,
+    # T-874) and the chase limit. The session open the window counts from is a market fact: closed_rule_review reads
+    # it from market_schedule (batch 2 review, 24 Oct: it was risk.yaml idea_gate.market_open_ist, a second owner)
     return {"last_entry": hhmm((risk.get("entry") or {}).get("last_new_entry_time_ist")),
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
-            "market_open": hhmm((risk.get("idea_gate") or {}).get("market_open_ist")),
             "opening_minutes": opening if isinstance(opening, int) and not isinstance(opening, bool) else None,
             "chase_pct": float(chase) if isinstance(chase, (int, float)) and not isinstance(chase, bool) else None,
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
@@ -490,13 +490,16 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
                        else f"{'MIA rule stop' if source == 'MIA_RULE' else 'your stop'} {_fmt_price(stop)}"})
     # 2 entry inside the window [open + opening minutes, last entry) (T-874: an entry AT the last entry is outside)
     day = opened.date() if opened else None
-    market_open, last_entry = resolve_limit(limits.get("market_open"), day), resolve_limit(limits.get("last_entry"), day)
+    opens_at = market_schedule.session_open_at(day) if day else None   # the continuous-session open of that day's era
+    market_open = opens_at.strftime("%H:%M") if opens_at else None
+    last_entry = resolve_limit(limits.get("last_entry"), day)
     if pos.get("carried") or pos.get("carried_into") or pos.get("opened_at_basis") == "CARRIED_FROM_EARLIER_SESSION":
         checks.append({"id": "window", "label": "Entry inside the entry window", "status": "N/A",
                        "detail": "carried from an earlier session"})
     elif not market_open or not last_entry:
         checks.append({"id": "window", "label": "Entry inside the entry window", "status": "UNAVAILABLE",
-                       "detail": "the entry window (market open and last new entry time in risk.yaml) is not readable"})
+                       "detail": "the entry window (the session schedule's market open and risk.yaml's last new entry "
+                                 "time) is not readable"})
     elif entry_hm is None:
         checks.append({"id": "window", "label": "Entry inside the entry window", "status": "UNAVAILABLE",
                        "detail": "entry time unknown"})

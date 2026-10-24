@@ -84,13 +84,13 @@ def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
     from replay_lab.tools import kite_archive
     out = tmp_path / "result.json"
     monkeypatch.setenv(batch_result.ENV, str(out))
-    none = {"expected": 0, "missing": [], "present_in": {}}   # T-1743: no expiring idea contract that day
-    monkeypatch.setattr(kite_archive, "expiring_idea_contracts", lambda day: {})
-    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None: {
+    none = {"status": "OK", "expected": 0, "missing": [], "present_in": {}}   # T-1743: no expiring idea contract
+    monkeypatch.setattr(kite_archive, "expiring_idea_contracts", lambda day, db=None: {})
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None, expiring_unavailable=None: {
         "files": [{"dataset": "bars_1m", "rows": 5}], "core_ok": True, "expiring_contracts": none})
     assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 0
     assert json.loads(out.read_text())["produced"] == 1
-    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None: {
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None, expiring_unavailable=None: {
         "files": [], "core_ok": False, "expiring_contracts": none})
     assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 1
     assert json.loads(out.read_text())["produced"] == 0

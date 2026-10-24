@@ -91,6 +91,16 @@ def test_a_short_index_session_is_refused_not_merged(tmp_path):
     assert S3 in {b.session for b in intraday_bars(full, "5minute", "NIFTY 50")[0]}   # once kept to 15:29
 
 
+def test_a_short_previous_session_cannot_make_an_incomplete_one_pass_as_full(tmp_path):
+    """Batch 2 review (24 Oct): the full count was the newest cached session's own count, so after a short or special
+    session (here 12 five-minute bars = 60 minutes) a 200-minute session joined as full. The count is the schedule's:
+    23 Oct (CAS era) needs 360 stock minutes. Old code: joined and labelled KITE_RESAMPLED_1M."""
+    cache = _root(tmp_path, five_bars=12, minutes={S3: 200})
+    bars, filled = intraday_bars(cache, "5minute", "AAA")
+    assert S3 not in {b.session for b in bars} and filled == {}
+    assert bt_data.full_session_bars(S3, "5minute") == 72 and bt_data.full_session_bars(S3, "5minute", index=True) == 75
+
+
 def test_the_equity_layer_takes_evening_kite_15_minute_bars_with_a_full_count(tmp_path):
     cache = _root(tmp_path, fifteen={S3: 24})                                        # 24 x 15 = 360 = 72 x 5
     bars, filled = intraday_bars(cache, "5minute", "AAA", coarse="15minute")
