@@ -376,7 +376,8 @@ class MarketContext:
         self._factory = client_factory
         self._cache: dict[str, tuple[float, dict]] = {}
         self._last_good: dict[str, tuple[float, dict]] = {}
-        self._failed: dict[str, tuple[float, dict]] = {}   # T-968: the last failed fetch's answer, shared for cache_seconds
+        # T-968: the last failed fetch's answer, shared for cache_seconds: (failed at, answer, its last good fetch time)
+        self._failed: dict[str, tuple[float, dict, float]] = {}
         # per event loop (one shared instance serves every router of the app; a test client runs its own loop)
         self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._refreshing: dict[str, asyncio.Task] = {}   # T-966: the one background refresh per symbol
@@ -479,7 +480,9 @@ class MarketContext:
                 return hit[1]
             failed = self._failed.get(symbol)
             if failed and time.monotonic() - failed[0] < ttl:
-                return failed[1]
+                # T-1734: a reader of the shared failed answer gets the true age of its last good answer, not the
+                # age it had when the fetch failed
+                return {**failed[1], "cache_age_seconds": max(0, int(time.monotonic() - failed[2]))}
             data = await self._fetch(symbol)
             fetched_at = time.monotonic()
             if data.get("available") is True:
@@ -491,12 +494,12 @@ class MarketContext:
             if last_good is None:
                 self._cache[symbol] = (fetched_at, data)
                 return data
-            fetched_at, cached_data = last_good
+            good_at, cached_data = last_good
             data, failed = dict(cached_data), data.get("reason")
             data["cached"] = True
             data["refresh_failed"] = failed or "UNKNOWN"
-            data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
-            self._failed[symbol] = (time.monotonic(), data)
+            data["cache_age_seconds"] = max(0, int(time.monotonic() - good_at))
+            self._failed[symbol] = (time.monotonic(), data, good_at)
             return data
 
     def _refresh_in_background(self, symbol: str) -> None:
