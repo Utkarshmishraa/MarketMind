@@ -170,3 +170,20 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });
+
+test('Options describes a missing bid, ask and last price in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map(row => row.strikePrice === F.CHAIN.atm_strike
+    ? {...row, CE: {...row.CE, bidprice: null, askPrice: null, lastPrice: null}} : row)};
+  await page.route('**/api/market-insight/market/option-chain/*', route => route.fulfill(json(chain)));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const question = page.locator('.ui-drawer[data-open="true"] [data-question="q3"]');
+  const bidAsk = question.locator('[data-viz="bid-ask"]');
+  const cost = question.locator('[data-viz="cost"]');
+  await expect(bidAsk).toContainText('Bid and ask are not available: no depth in this snapshot');
+  await expect(cost).toContainText('Last price is not available');
+  await expect(bidAsk).not.toContainText('UNAVAILABLE');
+  await expect(cost).not.toContainText('UNAVAILABLE: no last price');
+});
