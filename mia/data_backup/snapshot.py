@@ -47,7 +47,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-# T-1449: the same names as deploy/docker/volume_copy.py (which runs stand-alone; tests/ops/test_t1449_encrypted_backups.py
+# T-1449: the same names as deploy/docker/volume_copy.py (which runs stand-alone; tests/ops/test_t1449_backup_wiring.py
 # keeps the two equal). Before, this copy lacked service-token and the Kite env names, so the nightly snapshot of the
 # data root carried secrets/service-token (and Copy-BackupToDrive.ps1 took it to the external disk).
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",

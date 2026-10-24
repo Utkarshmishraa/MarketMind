@@ -42,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # the same names as mia/data_backup/snapshot.py (this file runs stand-alone from `git show`, so it holds its own copy;
-# tests/ops/test_t1449_encrypted_backups.py keeps the two equal). backup-key: T-1449's key never enters a copy.
+# tests/ops/test_t1449_backup_wiring.py keeps the two equal). backup-key: T-1449's key never enters a copy.
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
                    "service-token", ".kite-env-*", ".kite-session-*", "backup-key")
 SIDE_FILES = ("-wal", "-shm", "-journal")
