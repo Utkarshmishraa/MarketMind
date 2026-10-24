@@ -36,7 +36,8 @@ def test_develop_runs_syntax_checks_only_by_default():
 def test_workflow_docs_match_default_and_opt_in_dev_gate_modes():
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     process = (ROOT / "docs" / "PROCESS.md").read_text(encoding="utf-8")
-    for doc in (claude, process):
-        assert "DEV_GATE_TESTS=1" in doc
-        assert "syntax checks only" in doc
-        assert "full release gate" in doc
+    # CLAUDE.md (24 Oct 2026) names the tiers and defers the detail to PROCESS.md section 5b
+    assert "dev gate" in claude and "full release gate" in claude and "`docs/PROCESS.md` 5b" in claude
+    assert "DEV_GATE_TESTS=1" in process
+    assert "syntax checks only" in process
+    assert "full release gate" in process
