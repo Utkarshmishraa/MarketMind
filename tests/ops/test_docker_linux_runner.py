@@ -40,7 +40,8 @@ def test_runner_is_only_the_context_command_and_never_calls_docker_or_deletes():
 
 def _fixture_repo(tmp_path, extra: dict[str, str]):
     repo = tmp_path / "repo"
-    files = {"mia/app.py": "print('x')\n", "docs/designs/ux-register.json": "{}\n", **extra}
+    files = {"mia/app.py": "print('x')\n", "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\n",
+             "docs/designs/ux-register.json": "{}\n", **extra}
     for rel, text in files.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")

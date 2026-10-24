@@ -46,6 +46,7 @@ def _repo(tmp_path: Path, conf: str | None = None) -> Path:
                 "mia/config/market_calendar.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
+    (root / "deploy").mkdir()
     (root / "deploy" / "ops.conf").write_text(conf if conf is not None else (ROOT / "deploy" / "ops.conf").read_text(
         encoding="utf-8"), encoding="utf-8")
     return root
