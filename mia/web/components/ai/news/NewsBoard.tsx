@@ -22,7 +22,7 @@ import {useAiStatus} from '../useAiStatus';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
-import {ContractLink} from '@/components/chart/ContractQuickView';
+import {ContractLink} from '@/components/chart/quick-view-context';
 
 const selectAi = (board: OpsBoard) => board.ai;
 

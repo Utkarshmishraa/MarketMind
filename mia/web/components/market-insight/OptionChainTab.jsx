@@ -5,7 +5,7 @@ import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, fixed, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
-import { ContractLink } from '@/components/chart/ContractQuickView';
+import { ContractLink } from '@/components/chart/quick-view-context';
 
 /** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask). */
 export function chainLegContract(c, k, leg, side) {

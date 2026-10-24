@@ -22,7 +22,7 @@ import Strip from './Strip';
 import MarketPanel from './MarketPanel';
 import {CLOSED_PHASES, openRiskView, sessionView} from './market-panel';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
-import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/ContractQuickView';
+import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs} from './nav';

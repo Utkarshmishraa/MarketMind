@@ -8,7 +8,7 @@ import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator
 import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/alert-count';
 import {useLiveQuery} from '@/lib/use-live-query';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
-import {useContractQuickView} from '@/components/chart/ContractQuickView';
+import {useContractQuickView} from '@/components/chart/quick-view-context';
 import {deskChoice, saveNewDesk, savedNewDesk} from '@/components/desk/desk-switch';
 
 // T-1574 (owner 24 Oct 2026): the React Desk is tried behind a switch. /orchestrator keeps the framed Desk by default;

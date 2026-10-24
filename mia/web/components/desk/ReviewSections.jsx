@@ -9,7 +9,7 @@ import {useMemo, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import PairedChart from '@/components/chart/PairedChart';
-import {useContractQuickView} from '@/components/chart/ContractQuickView';
+import {useContractQuickView} from '@/components/chart/quick-view-context';
 import {useTestMode} from '@/hooks/useTestMode';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {useDrawer} from '@/components/ui/Drawer';
