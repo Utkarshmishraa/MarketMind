@@ -5052,7 +5052,7 @@ settings:
     BREAKOUT:
       class: S3_CHANNEL_BREAKOUT
       mapping: variant
-      status: PUBLISHED_PRIOR
+      status: UNPROVEN
       selection_filter: S2_XS_MOMENTUM
       direction_filter: S1_TSMOM
       ineligible_alignment:

@@ -479,9 +479,11 @@ def test_committed_option_families_are_unproven():
     class / mapping keys stay (rule_version hashes them; a status is not a rule), so the rule versions are unchanged."""
     library = _COMMITTED_LOAD()
     families = library["families"]
-    for name in ("INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN", "PULLBACK"):
+    # T-1836: the stock BREAKOUT family's S3 'variant' mapping makes the same over-claim (fitted to 3 external alerts)
+    for name in ("INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN", "PULLBACK", "BREAKOUT"):
         assert families[name]["status"] == "UNPROVEN", name
     assert families["INTRADAY_BREAKOUT"]["class"] == families["INTRADAY_BREAKDOWN"]["class"] == "S5_ORB"
+    assert (families["BREAKOUT"]["class"], families["BREAKOUT"]["mapping"]) == ("S3_CHANNEL_BREAKOUT", "variant")
     committed = {**CONFIG, "library": library}
     out = verdict(config=committed)
     assert out["verdict"] == "HOLD" and out["code"] == "UNPROVEN_FAMILY"

@@ -51,7 +51,7 @@ families:
   BREAKOUT:
     label: Stock breakout (cash)
     basis: "20-session high break; values fitted to 3 external alerts"
-    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/orchestrator/ideas/picks.py trigger_kind; strategies.yaml S3 'variant' under review (T-877)"
+    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/orchestrator/ideas/picks.py trigger_kind; strategies.yaml marks the S3 'variant' mapping UNPROVEN (T-1836)"
     status: UNPROVEN
   PULLBACK:
     label: Stock pullback (cash)
