@@ -21,6 +21,7 @@ client so tests use fakes (never Kite).
 from __future__ import annotations
 
 import asyncio
+import bisect
 import json
 import logging
 import math
@@ -394,13 +395,38 @@ def _normalise_cached(rows: list, interval: str) -> list[dict]:
     return [out[t] for t in sorted(out)]
 
 
+# T-1660 (owner 24 Oct: "pages still slow", Dashboard history reads 0.7-0.85 s): every chart read parsed and normalised
+# the whole display cache (NIFTY 5minute: 11 MB, ~80 000 rows since 2022) and wrote it back, ~350 ms of CPU per read
+# that also held the server's other reads (news) behind it. The parsed rows are kept per file and reused while the
+# file's (mtime_ns, size, inode) is unchanged; any writer (this module, candle_sync's day file) changes the stamp.
+_PARSED: dict[str, tuple[tuple[int, int, int], list[dict]]] = {}
+_PARSED_MAX_FILES = 64
+
+
+def _stamp(p: Path) -> tuple[int, int, int] | None:
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
 def load_cache(symbol: str, interval: str, base: Path | None = None) -> list[dict]:
+    """The cached candles, oldest first. A new list each call (callers may extend it); the rows are shared, read-only."""
     p = cache_path(symbol, interval, base)
-    if not p.exists():
+    stamp = _stamp(p)
+    if stamp is None:
         return []
     try:
         with _lock_for(p):
-            return _normalise_cached(json.loads(p.read_text(encoding="utf-8")), interval)
+            hit = _PARSED.get(str(p))
+            if hit and hit[0] == stamp:
+                return list(hit[1])
+            rows = _normalise_cached(json.loads(p.read_text(encoding="utf-8")), interval)
+            if len(_PARSED) >= _PARSED_MAX_FILES:
+                _PARSED.pop(next(iter(_PARSED)))
+            _PARSED[str(p)] = (stamp, rows)
+            return list(rows)
     except Exception:
         return []
 
@@ -418,6 +444,11 @@ def save_cache(symbol: str, interval: str, rows: list[dict], base: Path | None =
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, p)
+        stamp = _stamp(p)
+        if interval != "day" and stamp is not None:   # intraday rows are stored as-is: the next read needs no parse
+            _PARSED[str(p)] = (stamp, list(rows))
+        else:                                          # a day file is reshaped on disk: parse it once on the next read
+            _PARSED.pop(str(p), None)
 
 
 def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt: datetime,
@@ -512,16 +543,20 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                             _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s", symbol, interval, moved[0])
                             merged = {}
                             windows = [(from_dt, to_dt)]
+                    changed = not merged          # a re-adjusted (reset) cache is always rewritten
                     for start, end in windows:
                         for c in await fetch_kite_pages(client, tok, interval, start, end):
-                            merged[c["time"]] = c
+                            if merged.get(c["time"]) != c:
+                                merged[c["time"]] = c
+                                changed = True
                             fetched += 1
                 finally:
                     close = getattr(client, "aclose", None)
                     if close:
                         await close()
-                cached = [merged[t] for t in sorted(merged)]
-                save_cache(symbol, interval, cached, cache_base)
+                if changed:   # T-1660: an unchanged tail (a closed market's last candle again) rewrites nothing
+                    cached = [merged[t] for t in sorted(merged)]
+                    save_cache(symbol, interval, cached, cache_base)
                 _TAIL_FETCHED[tail_key] = time.monotonic()
                 source = "kite+cache" if fetched else "cache"
             except KiteHistoryError as exc:
@@ -529,7 +564,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                     raise
                 error = f"{exc} Showing cached candles only."
     lo, hi = int(from_dt.timestamp()), int(to_dt.timestamp())
-    rows = [c for c in cached if lo <= c["time"] <= hi]
+    times = [c["time"] for c in cached]
+    rows = cached[bisect.bisect_left(times, lo):bisect.bisect_right(times, hi)]
     return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,
             "partial": bool(error), "error": error,
             "earliest_cached": cached[0]["date"] if cached else None, "is_index": is_index(symbol)}
