@@ -65,6 +65,8 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
 
     await expect(section.locator('[data-family="S01_ORB"]').getByTestId('shadow-line'))
       .toContainText("research ledger: the signal engine's research ledger is not readable from this service");
+    await expect(section.locator('[data-family="POSITIONAL_FOLLOWUP"] [role="status"][data-state="UNAVAILABLE"]').first())
+      .toHaveText('Not available');
     await expect(section.locator('[data-family="POSITIONAL_FOLLOWUP"]').getByTestId('improvement-log')).toContainText('current version not recorded');
 
     const log = breakout.getByTestId('improvement-log');
