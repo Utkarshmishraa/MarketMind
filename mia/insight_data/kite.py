@@ -189,7 +189,9 @@ class KiteClient:
         except OSError as exc:
             self.last_error = self.last_error or f"Kite rejection not stored: {type(exc).__name__}"
 
-    async def _get(self, path: str, params=None, *, raw: bool = False):
+    async def _send(self, path: str, params=None) -> tuple[httpx.Response, str]:
+        """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
+        the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came."""
         api_key, token = credentials()
         if not api_key or not token:
             raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
@@ -214,6 +216,10 @@ class KiteClient:
             self.last_error = f"Kite request failed: {type(exc).__name__}"
             raise KiteError(self.last_error, "DISCONNECTED") from exc
         self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000)
+        return r, fingerprint
+
+    async def _get(self, path: str, params=None, *, raw: bool = False):
+        r, fingerprint = await self._send(path, params)
         if r.status_code == 403:
             self.last_error = SESSION_EXPIRED
             if _error_type(r) == "TokenException":   # the token itself (a PermissionException is one endpoint's refusal)
@@ -231,6 +237,23 @@ class KiteClient:
         if body.get("status") != "success":
             raise KiteError("Kite response was not successful")
         return body.get("data")
+
+    async def probe(self, path: str, params=None) -> dict:
+        """T-1554: the user-run permission probe of one endpoint through the gateway queues: HTTP status, Kite error
+        type and message as Kite answered them (a 403 is an answer here, not an error). Read-only GETs only."""
+        row = {"ok": False, "httpStatus": None, "errorType": "", "message": ""}
+        try:
+            r, _ = await self._send(path, params)
+        except KiteError as exc:
+            return {**row, "message": str(exc)}
+        try:
+            body = r.json() if r.text else {}
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        ok = r.status_code == 200 and body.get("status") == "success"
+        return {**row, "ok": ok, "httpStatus": int(r.status_code),
+                "errorType": "" if ok else str(body.get("error_type", "")), "message": "" if ok else str(body.get("message", ""))}
 
     async def quote(self, instruments: list[str]) -> dict[str, dict]:
         """Kite /quote bodies for ``instruments``: fresh cached bodies (QUOTE_CACHE_TTL, successful values only) at once,

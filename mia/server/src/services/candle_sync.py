@@ -153,6 +153,8 @@ def _fetch_via_mcp(
         if mcp_sse_client.is_sse_url(mcp_server):
             data = mcp_sse_client.call_tool(mcp_server, "get_historical_data", mcp_args)
             if data:
+                # T-1554: evidence for retiring the MCP fallback (kept while its use is unproven): one line per use
+                _log.warning("kite_mcp_fallback_used read=day_candles")
                 return _normalize_candle_response(data)
     except Exception:
         pass

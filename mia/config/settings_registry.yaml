@@ -2276,6 +2276,23 @@ settings:
   enforcement_evidence: Raises alerts only (trade_tracker/personal_trades.py _time_check); never blocks or places anything.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.kite_gateway_reads
+  group: data
+  source:
+    kind: env
+    name: MIA_KITE_GATEWAY_READS
+    service: orchestrator
+  default: 'false'
+  label: Account reads through the market-data gateway
+  meaning: 'T-1554 / T-1555: on = the Server reads holdings, trades, orders, profile and margins and runs the Kite permission probe through market-data (/api/account/*, /api/diagnostics/kite), and the System Kite-use card reads the limiter usage from market-data /health; the Orchestrator and the Server read the same variable. Off = each service reads Kite as before.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment of the server and decisions containers; switch on only after a shadow comparison shows the same holdings, fills, orders and margins for a session; a restart outside market hours.'
+  note: 'T-1554 / T-1555 (25 Oct 2026): default off (owner: data-path changes ship switched off until proven live). A routing choice, not a market value. When proven, the old direct reads and their kite_gateway exceptions are deleted (docs/architecture/market-data-owner.md section 5).'
 - id: data.advice_table_only
   group: data
   source:

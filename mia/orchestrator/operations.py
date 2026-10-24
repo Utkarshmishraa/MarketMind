@@ -56,10 +56,18 @@ def telemetry_peer_allowed(host: str | None, *, docker_network: bool | None = No
     return address.is_private and not address.is_loopback
 
 
-def _kite_usage():
+def _kite_usage(insight_base: str | None = None):
     """T-1143: Kite REST use per endpoint family from the shared limiter, the one place every service's Kite call passes
     through (the old summary counted only Insight data's ``kite_market_request`` events). Metadata only: no symbol, path
-    or account."""
+    or account. T-1554: with MIA_KITE_GATEWAY_READS on, the same usage is read from market-data's /health (the gateway
+    owns the limiter) instead of loading the limiter here."""
+    from market_contracts import gateway_reads
+    if gateway_reads.on() and insight_base:
+        try:
+            usage = httpx.get(f"{insight_base.rstrip('/')}/health", timeout=3).json().get("kite_limiter_usage")
+        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            return {'status': 'UNREADABLE', 'reason': type(exc).__name__, 'families': {}}
+        return usage if isinstance(usage, dict) else {'status': 'UNREADABLE', 'reason': 'NoUsage', 'families': {}}
     import kite_limiter
     try:
         return kite_limiter.usage()
@@ -246,8 +254,8 @@ def write_prune_record(root: Path, result: dict, now=None) -> dict | None:
 
 
 class Operations:
-    def __init__(self, repository, urls, store=None, writer=None):
-        self.repo, self.urls = repository, urls
+    def __init__(self, repository, urls, store=None, writer=None, insight_base: str | None = None):
+        self.repo, self.urls, self.insight_base = repository, urls, insight_base
         self.probe_lock = asyncio.Lock()
         self.previous_cpu = {}
         # T-567: operational_events / operational_reports live in <stem>-observability.sqlite3, never in the trading
@@ -367,7 +375,7 @@ class Operations:
                 'errors': sum(counts_as_server_error(i.get('status'), i.get('unavailable')) for i in items),
                 'unavailable': sum(bool(i.get('unavailable')) for i in items),
                 'p50_ms': nearest_rank(durations, .50), 'p95_ms': nearest_rank(durations, .95), 'p99_ms': nearest_rank(durations, .99)}
-        market_data_requests = _kite_usage()
+        market_data_requests = _kite_usage(self.insight_base)
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
                 'market_data_requests': market_data_requests,
                 'latest_batch': json.loads(latest['payload']) if latest else None,

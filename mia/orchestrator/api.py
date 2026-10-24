@@ -128,7 +128,8 @@ def create_app(
     from orchestrator.operations import Operations
     from market_observability.client import configure, RequestTelemetry
     from orchestrator.operations import probe_targets
-    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url))
+    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url),
+                            insight_base=config.insight_data_url)
     # T-1183: no notifier service; the Desk never forwards outside the app. T-1285: Docker-aware probe targets.
     telemetry = configure('ORCHESTRATOR', operations.accept)
     decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)

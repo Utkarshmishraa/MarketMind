@@ -1062,32 +1062,32 @@
    {
     "path": "mia/orchestrator/operations.py",
     "reason": "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call",
-    "ticket": "T-1520"
+    "ticket": "T-1554"
    },
    {
     "path": "mia/server/src/controllers/broker_controller.py",
     "reason": "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)",
-    "ticket": "T-1520"
+    "ticket": "T-1554"
    },
    {
     "path": "mia/server/src/services/broker_config_service.py",
     "reason": "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)",
-    "ticket": "T-1520"
+    "ticket": "T-1554"
    },
    {
     "path": "mia/server/src/services/candle_sync.py",
-    "reason": "Kite MCP get_historical_data day-candle fallback after the market-data history read",
-    "ticket": "T-1520"
+    "reason": "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)",
+    "ticket": "T-1554"
    },
    {
     "path": "mia/server/src/services/mcp_sse_client.py",
     "reason": "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks",
-    "ticket": "T-1520"
+    "ticket": "T-1554"
    },
    {
     "path": "mia/server/src/services/holdings_sync_service.py",
-    "reason": "holdings: Kite MCP fallback (the REST read now goes through broker_positions' shared reader)",
-    "ticket": "T-1520"
+    "reason": "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)",
+    "ticket": "T-1554"
    },
    {
     "path": "mia/server/src/services/broker_positions.py",

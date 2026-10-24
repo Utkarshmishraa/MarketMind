@@ -9,6 +9,7 @@ No broker credentials are stored here.
 """
 from __future__ import annotations
 
+import logging
 import math
 import json
 import time
@@ -21,6 +22,8 @@ from src.services import broker_config_service
 from src.services import kite_auth_service
 from src.services import market_state_service
 from src.services import mcp_sse_client
+
+_log = logging.getLogger(__name__)
 
 # Throttle: don't sync more than once every 60 seconds to prevent every page load
 # from hitting Kite/MCP and causing timeouts. G1 (time-awareness audit, 24 Oct 2026): off-market (the session's bars
@@ -53,6 +56,14 @@ def _try_kite_api_direct() -> tuple[list | None, str]:
     """
     # T-1520: through the server's one Kite REST reader (broker_positions._get_json: the shared kite_limiter budget,
     # single flight, read counters). This call used to go straight to Kite with no rate budget at all.
+    from market_contracts import gateway_reads
+    if gateway_reads.on():   # T-1554: the market-data gateway reads holdings (default off until proven live)
+        from src.services import insight_data_client as gw
+        try:
+            data = gw.account("holdings")
+        except gw.GatewayReadError as exc:
+            return None, ("rejected" if exc.status == "TOKEN_EXPIRED" else "none")
+        return (data if isinstance(data, list) else []), "kite_api"
     from src.services import broker_positions as bp
     try:
         headers = bp._headers()
@@ -234,6 +245,8 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
         if mcp_raw is not None:
             raw = mcp_raw
             source = "mcp"
+            # T-1554: evidence for retiring the MCP fallback (kept while its use is unproven): one line per use
+            _log.warning("kite_mcp_fallback_used read=holdings")
 
     if raw is None:
         rejected = source == "rejected" and not mcp_server
