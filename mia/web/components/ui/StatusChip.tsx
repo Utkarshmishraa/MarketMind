@@ -21,7 +21,7 @@ export const CHIP_STATES: Record<ChipState, {word: string; tone: Tone; shape: Sh
   RESEARCH: {word: 'RESEARCH', tone: 'info', shape: 'ring'},
   APPROVED: {word: 'APPROVED', tone: 'ok', shape: 'check'},
   ACTIVE: {word: 'ACTIVE', tone: 'ok', shape: 'square'},
-  UNAVAILABLE: {word: 'UNAVAILABLE', tone: 'muted', shape: 'dash'},
+  UNAVAILABLE: {word: 'Not available', tone: 'muted', shape: 'dash'},
   OFF: {word: 'OFF', tone: 'muted', shape: 'ring'},
   INSUFFICIENT: {word: 'INSUFFICIENT', tone: 'muted', shape: 'dashedRing'},
   UNCALIBRATED: {word: 'NOT YET TESTED', tone: 'action', shape: 'outline'},   // runs, but its settings are not tested on past data (spec 12; T-1473 word)
