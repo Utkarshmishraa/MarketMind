@@ -27,6 +27,7 @@ for (const [width, height] of SIZES) {
       await page.goto(path);
       const header = page.getByTestId('shell-header');
       await expect(header).toBeVisible();
+      await expect(page.getByTestId('alert-box')).toBeAttached();   // T-1655: the live box (its rules come after the first paint)
       const m = await page.evaluate(() => {
         const bar = document.querySelector('[data-testid="shell-header"]')!.getBoundingClientRect();
         const content = document.querySelector('[data-shell="app"] .app-content') as HTMLElement;

@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {MONITOR_PATH} from '../components/alerts-global/model.js';
+import {MONITOR_PATH} from '../components/alerts-global/monitor-paths.js';
 import {readAlerts} from '../components/alerts-global/useGlobalAlerts.js';
 import {DATASETS} from '../hooks/query-core';
 import {monitorFeedSnapshot, publishMonitor, publishMonitorAcks, publishMonitorUnchanged, resetMonitorFeed} from '../components/alerts-global/monitor-feed.js';

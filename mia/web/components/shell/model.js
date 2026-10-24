@@ -1,4 +1,4 @@
-import {istClock as formatIstClock, timestampAge} from '@/lib/ist-format';
+import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/lib/ist-format';
 // T-394.2 status strip model (pure; unit-tested). Everything the strip prints comes from:
 //   - the Orchestrator's session mode (GET /api/orchestrator/session/mode, the exchange calendar) -- preferred;
 //   - mia/config read by this server (GET /api/shell/context: session_schedule.yaml, market_calendar.json, risk.yaml,
@@ -9,11 +9,8 @@ import {istClock as formatIstClock, timestampAge} from '@/lib/ist-format';
 // AFTER AUCTION · CLOSED · HOLIDAY · UNVERIFIED. A failure reads UNVERIFIED, never "open".
 import {buildControls} from '@/lib/session-controls';
 import {providerLabel} from '@/lib/data-sources';
-import {ageSeconds, ageText} from '../dashboard/model';
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
-import {KITE_TOKEN} from '../session/model';
-
-export {KITE_TOKEN};
+import {KITE_TOKEN} from '@/lib/kite-token';
 
 const TONE = {EARLY: 'decide', PREOPEN: 'decide', OPENING: 'action', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
   POSTAUCTION: 'action', CLOSED: 'info', HOLIDAY: 'info', UNVERIFIED: 'critical'};

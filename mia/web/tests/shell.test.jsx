@@ -74,7 +74,8 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
     const html = renderShell({pathname: '/backtesting', local: true});
     expect(html).toContain('data-testid="shell-header"');
     expect(html).toContain('data-testid="market-panel"');
-    expect(html).toContain('data-testid="alert-box"');
+    // T-1655: the server render draws the Alert box's frame; its rules and content arrive right after the first paint
+    expect(html).toContain('data-testid="alert-box-pending"');
     expect(html).not.toContain('<footer');
     expect(html).not.toContain('data-testid="shell-strip"');
     expect(html).not.toContain('aria-label="Other pages"');
