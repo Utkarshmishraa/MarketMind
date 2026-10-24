@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from orchestrator.ideas.series import IST
-from replay_lab.backtest.gate_rules import finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
+from replay_lab.backtest.gate_rules import ALL_MARKETS, finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
 from orchestrator import clock as clk
 
 SCHEMA = 1
@@ -74,8 +74,8 @@ TEXT = {
     "CONFIG_VERSION_MISMATCH": "cache built for another config version",
     "CACHE_AFTER_DECISION": "cache covers the decision session (look-ahead)",
     "STALE": "cache older than max_stats_age_sessions",
-    "NOT_CERTIFIED": "family x regime has no holdout certification",
-    "CERTIFICATION_FAILED": "family x regime failed its holdout certification",
+    "NOT_CERTIFIED": "family x side has no holdout certification",
+    "CERTIFICATION_FAILED": "family x side failed its holdout certification",
     "NOT_APPROVED": "certified, but no owner approval reference is recorded for this certification",
     "NO_CELL": "no regime-matched backtest cell (own or peer)",
     "INSUFFICIENT_TRADES": "too few regime-matched trades",
@@ -228,7 +228,7 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
         else:
             cache_ok = True
 
-    # 3. family x market regime certified (one-time holdout, replay_lab/backtest/certify.py)
+    # 3. family x side certified (one-time holdout over every eligible market type, replay_lab/backtest/certify.py)
     cert = cache_row.get("certification")
     if cache_ok:
         if not cert:
@@ -483,7 +483,7 @@ def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_vers
             bundle.update(peer=row, peer_kind="bucket", peer_name=regime["vol_bucket"])
     if who["kind"] == "OPTION" and real_layer:
         bundle["real_option"] = lookup(who["symbol"], fam, side, key, real_layer)
-    bundle["certification"] = certification(fam, side, market, layer)
+    bundle["certification"] = certification(fam, side, ALL_MARKETS, layer)   # T-1584: one per family x side
     return bundle
 
 

@@ -277,10 +277,10 @@ def gate_root(tmp_path, monkeypatch):
     store.finish_run(run_id, version, [good_cell()], [], trials=1)
     with store.connect() as conn:   # the run finished after the 30 Sep close (covers the previous session)
         conn.execute("UPDATE runs SET finished_at = ?", ("2026-09-30T13:00:00+00:00",))
-    store.record_certification({"family": "INTRADAY_BREAKDOWN", "side": "PE", "market_regime": "TREND_DOWN|NORMAL_VOL",
+    store.record_certification({"family": "INTRADAY_BREAKDOWN", "side": "PE", "market_regime": "ALL",   # T-1584
                                 "layer": LAYER, "config_version": version, "verdict": "CERTIFIED",
                                 "evaluated_at": "2026-09-30T14:00:00+00:00", "dev": {}, "holdout": {}})
-    store.record_approval("INTRADAY_BREAKDOWN", "PE", "TREND_DOWN|NORMAL_VOL", LAYER, version, "SIMULATED-OWNER-OK")
+    store.record_approval("INTRADAY_BREAKDOWN", "PE", "ALL", LAYER, version, "SIMULATED-OWNER-OK")
     vix = [Bar(b.ts, 12.0, 12.5, 11.5, 30.0 - n * 0.06, 0) for n, b in enumerate(daily(100, 0))]
     monkeypatch.setattr(backtest_gate, "_vix_bars", lambda *_: vix)
     return {"root": root, "store": store, "version": version}
@@ -420,7 +420,7 @@ def test_holdout_is_evaluated_once_and_a_second_evaluation_is_refused(tmp_path):
     store = gate_store.GateStore(tmp_path / "gate.sqlite3")
     store.initialize()
     rows = trades()
-    key = ("INTRADAY_BREAKDOWN", "PE", "TREND_DOWN|NORMAL_VOL", LAYER)
+    key = ("INTRADAY_BREAKDOWN", "PE", "ALL", LAYER)    # T-1584: one cell per family x side x layer
     first = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.first_certification(*k))
     assert [r["verdict"] for r in first["records"]] == ["CERTIFIED"], first["cells"]
     assert first["trial_ledger"] and first["trial_ledger"][0]["status"] == "CERTIFIED"

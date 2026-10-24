@@ -44,6 +44,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
     "insight_data/gateway_client.py",        # HTTP client of the fetch step; the backtest reads the cached files
     "market_observability/",                 # logging
     "batch_scheduler/",                      # the job result line
+    "replay_lab/trial_ledger.py",            # T-1585: trial counts feed the report-only DSR / PBO / budget, no verdict
     "strategy_lab/__init__.py",              # the package import loads the research-lab strategies (spec.py,
                                              # strategies.py); certify calls only strategy_lab/stats.py
 )
@@ -452,10 +453,16 @@ class GateStore:
         """T-1155: which of ``sessions`` this cell's holdout has already spent, across EVERY config version and repeat
         (the holdout is keyed on the sessions it looked at, not on the configuration). A row that stored its exact
         sessions spends those; an older row spends every session inside its recorded ``sessions_range``; a row with
-        neither spends all of ``sessions`` (fail closed)."""
+        neither spends all of ``sessions`` (fail closed). T-1584: a pooled (ALL_MARKETS) cell also counts the sessions
+        spent by the older per-market-type certifications of the same family x side x layer."""
+        from replay_lab.backtest.gate_rules import ALL_MARKETS
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
-                                "AND layer = ?", (family, side, market_regime, layer)).fetchall()
+            if market_regime == ALL_MARKETS:
+                rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND layer = ?",
+                                    (family, side, layer)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
+                                    "AND layer = ?", (family, side, market_regime, layer)).fetchall()
         wanted, spent = set(sessions), set()
         for row in map(dict, rows):
             if row.get("holdout_sessions"):

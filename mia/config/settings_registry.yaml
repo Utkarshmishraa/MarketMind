@@ -4261,6 +4261,9 @@ settings:
     report_file: backtest/gate_report.json
     pbo_max_groups: 8
     trial_budget_per_family_year: 15
+    regime_consistency:
+      min_sessions: 20
+      alpha: 0.05
   label: Backtest certification
   meaning: 'False-discovery rate and track-record months used when the gate is certified. Research setting: no need to change it for trading.'
   unit: block

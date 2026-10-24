@@ -1,11 +1,14 @@
-"""T-225 Batch 2: one-time holdout certification per family x market regime x config version, and the gate's
-as-of track record (docs/designs/T-225-backtest-gate.md sections 3.2 and 5).
+"""T-225 Batch 2: one-time holdout certification per family x side x config version, and the gate's as-of track
+record (docs/designs/T-225-backtest-gate.md sections 3.2 and 5).
 
     python -m replay_lab.backtest.certify                 # certify pending cells, write the report
     python -m replay_lab.backtest.certify report          # report only (no certification)
-    python -m replay_lab.backtest.certify --repeat STAGED_BREAKOUT CE TREND_UP|NORMAL_VOL   # audited repeat
+    python -m replay_lab.backtest.certify --repeat STAGED_BREAKOUT CE   # audited repeat
 
-Certification of one (family, side, market regime, deciding layer) cell:
+Certification of one (family, side, deciding layer) cell. T-1584 (quant review 24 Oct 2026 #4): the trades of every
+market type the family's class is eligible in are pooled (``ALL_MARKETS``); the market type is a sign-consistency
+check (``regime_consistency``: no market type with enough sessions may be significantly negative, Holm), so a rare
+market type no longer needs its own 200 trades and the per-cell trial count no longer multiplies by market types:
 
 1. Development (the global chronological split, ``calibration_sessions`` never holdout): the cell's trades must
    meet every ``risk.yaml backtest_gate`` minimum (200 trades, 40 sessions, session-level t >= 3, plus the other
@@ -35,10 +38,10 @@ Read-only on Kite (no request at all); nothing here approves, routes or places a
 T-1152: a CERTIFIED cell is ELIGIBLE at the gate only with the owner's approval reference recorded next to it. That
 is a manual owner action, never automatic (no other code path writes it)::
 
-    python -m replay_lab.backtest.certify approve FAMILY SIDE MARKET_REGIME --ref "<owner approval reference>"
+    python -m replay_lab.backtest.certify approve FAMILY SIDE --ref "<owner approval reference>"
 
 It approves the first CERTIFIED certification of the live config version only (each deciding layer of that family
-x side x regime that is CERTIFIED), refuses anything else and never overwrites an approval; a config change needs a
+x side that is CERTIFIED), refuses anything else and never overwrites an approval; a config change needs a
 new certification and a new approval.
 """
 from __future__ import annotations
@@ -46,6 +49,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -54,6 +58,7 @@ from typing import Any, Callable
 
 from replay_lab import trial_ledger
 from replay_lab.backtest import data_root, load_config
+from replay_lab.backtest.gate_rules import ALL_MARKETS
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
 from replay_lab.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, widen_embargo)
@@ -78,10 +83,12 @@ def benjamini_hochberg(p_values: dict[Any, float | None], q: float) -> set:
 
 
 def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple, list[dict]]:
-    """(family, side, market_regime, layer) -> trades, for the deciding layer of each kind (``backtest_gate.layers``),
-    excluding the family's ineligible alignments and any trade with an UNAVAILABLE regime input."""
+    """T-1584: (family, side, ALL_MARKETS, layer) -> trades, for the deciding layer of each kind
+    (``backtest_gate.layers``): every market type the family's class is eligible in, pooled (a trade of an ineligible
+    market type is left out: the live gate holds it as REGIME_INELIGIBLE anyway). Excludes the family's ineligible
+    alignments and any trade with an UNAVAILABLE regime input. A cell whose trades are all ineligible stays, empty."""
     layers = gate.get("layers") or {}
-    families = library.get("families") or {}
+    families, classes = library.get("families") or {}, library.get("classes") or {}
     cells: dict[tuple, list[dict]] = defaultdict(list)
     for t in trades:
         lay = layer_key(t)
@@ -90,8 +97,55 @@ def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple
         fam = families.get(t.get("family")) or {}
         if t.get("alignment") in (fam.get("ineligible_alignment") or []):
             continue
-        cells[(t["family"], t["side"], t["market_regime"], lay)].append(t)
+        rows = cells[(t["family"], t["side"], ALL_MARKETS, lay)]
+        if t["market_regime"] in ((classes.get(fam.get("class")) or {}).get("eligible_regimes") or []):
+            rows.append(t)
     return cells
+
+
+def _holm_rejected(p_values: dict[str, float], alpha: float) -> set[str]:
+    """Holm (1979) step-down: the keys whose p-value is rejected at family-wise error ``alpha``."""
+    ordered, out = sorted(p_values.items(), key=lambda kv: (kv[1], kv[0])), set()
+    for rank, (key, p) in enumerate(ordered):
+        if p > alpha / (len(ordered) - rank):
+            break
+        out.add(key)
+    return out
+
+
+def regime_consistency(rows: list[dict], cfg: dict | None) -> tuple[list[tuple[str, str]], list[dict]]:
+    """T-1584 sign-consistency check of one pooled certification cell (development trades): per market type with at
+    least ``min_sessions`` sessions, the one-sided session-clustered test that its mean session R is below zero
+    (t = mean / (sd / sqrt(n)), p = Phi(t), normal approximation); Holm across the market types at ``alpha``. Any
+    rejected market type fails the cell (REGIME_NEGATIVE). Fails CLOSED: no config, or a trade without its risk
+    (no session R) is a reason. Returns (reasons, per-market-type rows for the record)."""
+    if not cfg or cfg.get("min_sessions") is None or cfg.get("alpha") is None:
+        return [("REGIME_CHECK_UNCONFIGURED", "validation.yaml backtest_gate.regime_consistency is not set")], []
+    min_sessions, alpha = int(cfg["min_sessions"]), float(cfg["alpha"])
+    by: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        by[row["market_regime"]].append(row)
+    detail, p_values = [], {}
+    for market, group in sorted(by.items()):
+        series = session_r(group)
+        if series is None:
+            return [("REGIME_UNCHECKED", f"{market}: a trade lacks its initial risk (no session R)")], detail
+        entry = {"market_regime": market, "sessions": len(series), "mean_r": round(sum(series) / len(series), 4),
+                 "t_stat": None, "p_negative": None, "tested": len(series) >= min_sessions}
+        sd = math.sqrt(_variance(series)) if len(series) >= 2 else 0.0
+        if entry["tested"] and sd > 0:
+            t = (sum(series) / len(series)) / (sd / math.sqrt(len(series)))
+            entry["t_stat"], entry["p_negative"] = round(t, 3), 0.5 * (1.0 + math.erf(t / math.sqrt(2.0)))
+            p_values[market] = entry["p_negative"]
+        elif entry["tested"]:     # every session the same R: a loss on every session is negative beyond doubt
+            entry["p_negative"] = p_values[market] = 0.0 if entry["mean_r"] < 0 else 1.0
+        detail.append(entry)
+    rejected = _holm_rejected(p_values, alpha)
+    for entry in detail:
+        entry["significantly_negative"] = entry["market_regime"] in rejected
+    return [("REGIME_NEGATIVE", f"{e['market_regime']}: mean session R {e['mean_r']} t {e['t_stat']} over "
+                                f"{e['sessions']} sessions (Holm alpha {alpha})") for e in detail
+            if e["significantly_negative"]], detail
 
 
 def _summary(metrics: dict) -> dict:
@@ -186,7 +240,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         if fam.get("status") != "PUBLISHED_PRIOR" or klass.get("status") != "PUBLISHED_PRIOR":
             entry.update(status="UNPROVEN_FAMILY")
             continue
-        if market not in (klass.get("eligible_regimes") or []):
+        if not rows:      # T-1584: no trade in a market type the family's class is eligible in
             entry.update(status="REGIME_INELIGIBLE")
             continue
         if screen_only(layer):    # T-497: MODELLED never certifies, and its holdout is not spent on it
@@ -221,6 +275,11 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         metrics = cell_metrics(dev_rows, cache_cfg, "|".join(("CERT",) + key), folds_memo[cell_embargo])
         entry["development"] = _summary(metrics)
         reasons = threshold_reasons(metrics, gate, min_trades)
+        # T-1584: the market type is a sign-consistency check inside the pooled cell (no market type may be
+        # significantly negative), never its own 200-trade cell
+        regime_reasons, entry["development"]["regimes"] = regime_consistency(
+            dev_rows, (validation.get("backtest_gate") or {}).get("regime_consistency"))
+        reasons = list(reasons) + regime_reasons
         p_values[key] = metrics.get("p_value")
         dev_series[key] = session_r(dev_rows)
         dev_months[key] = month_r(dev_rows, dev)
@@ -386,8 +445,7 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     for c in store.cells(version):
         if c["scope"] != "UNIVERSE" or c["layer"] not in layers:
             continue
-        market = "|".join(c["regime_key"].split("|")[:2])
-        cert = store.certification(c["family"], c["side"], market, c["layer"], version)
+        cert = store.certification(c["family"], c["side"], ALL_MARKETS, c["layer"], version)
         reasons = threshold_reasons(c, gate, int(gate["min_trades"]))
         if screen_only(c["layer"]):     # T-497: modelled cells can only hold, even with an older CERTIFIED record
             reasons.append(("MODELLED_SCREEN_ONLY", "modelled evidence may only hold"))
@@ -505,12 +563,12 @@ def format_report(report: dict) -> str:
 
 
 def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict) -> int:
-    """T-1152 manual owner action: attach ``ref`` to the CERTIFIED certification(s) of one family x side x market
-    regime for the live config version (each deciding layer that is CERTIFIED). Appends an audit line to the
+    """T-1152 manual owner action: attach ``ref`` to the CERTIFIED certification(s) of one family x side (T-1584: all
+    market types) for the live config version (each deciding layer that is CERTIFIED). Appends an audit line to the
     certification ledger. Never run by any job."""
     from replay_lab.backtest import gate_store
-    if len(cell) != 3 or not (ref or "").strip():
-        print("usage: certify approve FAMILY SIDE MARKET_REGIME --ref REFERENCE", file=sys.stderr)
+    if len(cell) != 2 or not (ref or "").strip():
+        print("usage: certify approve FAMILY SIDE --ref REFERENCE", file=sys.stderr)
         return 2
     version = gate_store.gate_config_version()
     store = gate_store.GateStore(gate_store.store_path(root, bt))
@@ -518,7 +576,7 @@ def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict
     done, errors = [], []
     for lay in sorted(set(layers.values())):
         try:
-            done.append(store.record_approval(*cell, lay, version, ref))
+            done.append(store.record_approval(*cell, ALL_MARKETS, lay, version, ref))
         except ValueError as exc:
             errors.append(f"{lay}: {exc}")
     if done:
@@ -537,10 +595,10 @@ def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", default="certify", choices=["certify", "report", "approve"])
-    parser.add_argument("cell", nargs="*", metavar="FAMILY SIDE MARKET_REGIME",
+    parser.add_argument("cell", nargs="*", metavar="FAMILY SIDE",
                         help="approve only: the CERTIFIED cell the owner approves")
     parser.add_argument("--ref", help="approve only: the owner's approval reference (T-1152, manual)")
-    parser.add_argument("--repeat", nargs=3, action="append", metavar=("FAMILY", "SIDE", "MARKET_REGIME"),
+    parser.add_argument("--repeat", nargs=2, action="append", metavar=("FAMILY", "SIDE"),
                         help="explicitly re-evaluate a recorded cell's holdout (recorded as a repeat; never replaces "
                              "the first result)")
     args = parser.parse_args(argv)
@@ -553,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
     layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {})
     if args.command == "approve":
         return approve(root, bt, args.cell, args.ref, layers)
-    repeat = {(f, s, m, lay) for f, s, m in (args.repeat or []) for lay in layers.values()}
+    repeat = {(f, s, ALL_MARKETS, lay) for f, s in (args.repeat or []) for lay in layers.values()}
     report = run(root, certify_cells=args.command == "certify", repeat=repeat)
     print(format_report(report))
     return 0
