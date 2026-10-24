@@ -6,7 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {demoPolicy} from '../lib/test-mode.js';
 import F from '../../orchestrator/dashboard/desk-format.js';
 
-// T-1607: ONE test-mode gate (desk-format.js testGate) for both Desks and every page; lib/test-mode.js has none of its own
+// T-1607: ONE test-mode gate for both Desks and every page; lib/test-mode.js has none of its own. T-1724: it lives in
+// fmt-core.js; desk-format.js re-exports it
 const {testGate, TEST_LABEL} = F;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -51,9 +52,10 @@ describe('demoPolicy', () => {
 
 describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
   const read = rel => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
-  it('one gate: lib/test-mode.js defines none; useTestMode and the React Desk use desk-format.js testGate', () => {
+  it('one gate: lib/test-mode.js defines none; useTestMode reads fmt-core.js testGate, desk-format.js has no copy', () => {
     expect(read('lib/test-mode.js')).not.toMatch(/function testGate|TEST_LABEL/);
-    expect(read('hooks/useTestMode.js')).toMatch(/deskFormat\.testGate\(status\)/);
+    expect(read('hooks/useTestMode.js')).toMatch(/fmtCore\.testGate\(status\)/);
+    expect(read('../orchestrator/dashboard/desk-format.js')).not.toMatch(/function testGate|const TEST_LABEL =/);
     expect(read('components/desk/useDeskTest.js')).not.toMatch(/testGate\(/);
   });
   it('Personal trades v2 withholds DEMO positions through demoPolicy', () => {

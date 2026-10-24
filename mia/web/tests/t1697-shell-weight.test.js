@@ -63,7 +63,12 @@ describe('T-1697 the shell loads only what every page needs', () => {
   it('desk-format re-exports the fmt-core helpers (one copy, the same answers)', async () => {
     const core = (await import('../../orchestrator/dashboard/fmt-core.js')).default;
     const fmt = (await import('../../orchestrator/dashboard/desk-format.js')).default;
-    for (const k of ['num', 'price', 'hhmm', 'testGate', 'TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
+    const src = fs.readFileSync(path.join(WEB, '../orchestrator/dashboard/desk-format.js'), 'utf8');
+    expect(src).not.toMatch(/const (num|dateOf|price|hhmm) = |function testGate|NF_PRICE|DT_HHMM/);   // no second copy
+    for (const k of ['TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
+    for (const v of [1234.5, -0.05, NaN, null]) expect(fmt.price(v)).toBe(core.price(v));
+    expect(fmt.hhmm('2026-10-24T04:05:00Z')).toBe(core.hhmm('2026-10-24T04:05:00Z'));
+    expect(fmt.testGate({available: true})).toEqual(core.testGate({available: true}));
     expect(core.price(1234.5)).toBe('1,234.50');
     expect(core.hhmm('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
