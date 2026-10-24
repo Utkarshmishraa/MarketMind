@@ -9,6 +9,11 @@ Each test runs one path while another connection holds an EXCLUSIVE lock on the 
 plain write lock does not stop readers; the exclusive lock stops reads and writes alike, which is what a checkpoint, a
 WAL recovery or the 31-minute holder of 9 Oct did) and requires the loop to keep ticking: another coroutine's 20 ms
 timer must fire on time. On the old code the loop stops for the whole hold. Every price and position is SIMULATED.
+
+T-1732: that wall-clock hold (2.5 s, ~35 s for the file) is kept for the 9 Oct culprit only (_hot_symbols, below; the
+file is marked `timing`). Every other path runs under LoopSqliteProbe (bottom of the file): an Orchestrator SQLite call
+made on a thread that is running the event loop fails the test deterministically, and the path must have run SQLite
+off the loop at least once (the probe's counterpart of the hold's "the path really waited" check).
 """
 from __future__ import annotations
 
@@ -22,6 +27,8 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+
+pytestmark = pytest.mark.timing   # the one wall-clock lock-hold test below (T-1709)
 
 HOLD_SECONDS = 2.5
 MAX_GAP_SECONDS = 1.0
@@ -87,6 +94,25 @@ async def max_loop_gap(work, db_path, hold: float = HOLD_SECONDS, must_wait: boo
     return max(gaps), result
 
 
+def no_sqlite_on_the_loop(work, what: str, *, must_use_sqlite: bool = True):
+    """Run ``await work()`` under LoopSqliteProbe and return its result. Fails when Orchestrator code ran SQLite on the
+    loop thread (the T-564 defect), or, with ``must_use_sqlite``, when the path ran no SQLite at all (it then proves
+    nothing). Pooled connections are closed first and after: one opened before the probe would bypass it."""
+    from market_observability import sqlite_pool
+    sqlite_pool.close_all()
+    with pytest.MonkeyPatch.context() as patch:
+        probe = LoopSqliteProbe(patch)
+        try:
+            result = asyncio.run(work())
+        finally:
+            sqlite_pool.close_all()
+    unexpected = _unexpected(probe.hits)
+    assert not unexpected, f"SQLite on the event loop in {what}:\n" + _hits_text(unexpected)
+    if must_use_sqlite:
+        assert probe.off_loop > 0, f"{what} ran no SQLite: the test did not exercise the path"
+    return result
+
+
 # ------------------------------------------------------------------------------------------- ideas/service.py
 def _service(tmp_path, monkeypatch, **kw):
     from orchestrator.ideas import service as service_module
@@ -117,8 +143,7 @@ def test_fast_pass_store_reads_never_freeze_the_loop(tmp_path, monkeypatch):
     bans.set_ban_list([], SESSION, "MANUAL")
     service.ban_list = bans
     now = at_ist(SESSION, "11:00").astimezone(UTC)
-    gap, _ = asyncio.run(max_loop_gap(lambda: service.fast_pass(now), service.store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in the fast pass"
+    no_sqlite_on_the_loop(lambda: service.fast_pass(now), "the fast pass")
     assert service.state["ban_list"]["loaded"] is True
 
 
@@ -127,8 +152,7 @@ def test_slow_pass_store_reads_never_freeze_the_loop(tmp_path, monkeypatch):
     from orchestrator.tests.fake_kite import SESSION, at_ist
     service, kite, _, _ = _service(tmp_path, monkeypatch, symbols=10, watch=4)
     now = at_ist(SESSION, "11:01").astimezone(UTC)
-    gap, _ = asyncio.run(max_loop_gap(lambda: service.slow_pass(now), service.store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in the slow pass"
+    no_sqlite_on_the_loop(lambda: service.slow_pass(now), "the slow pass")
     assert kite.requests, "the pass ran (history was requested)"
 
 
@@ -142,8 +166,7 @@ def test_daily_refresh_store_calls_never_freeze_the_loop(tmp_path, monkeypatch):
         await service.refresh_daily(names, tokens, SESSION + timedelta(days=1))
         return await asyncio.to_thread(service.store.last_daily_session, names[0])
 
-    gap, last = asyncio.run(max_loop_gap(work, service.store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in refresh_daily"
+    last = no_sqlite_on_the_loop(work, "refresh_daily")
     assert last is not None
 
 
@@ -177,8 +200,7 @@ def test_card_facts_daily_series_never_freezes_the_loop(tmp_path, monkeypatch):
             positions=[{"underlying": "RELIANCE"}], positions_reason=None, sizing=None,
             now=datetime(2026, 10, 9, 5, 0, tzinfo=UTC))
 
-    gap, facts = asyncio.run(max_loop_gap(work, store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in card_risk.daily_series"
+    facts = no_sqlite_on_the_loop(work, "card_risk.daily_series")
     assert "stop_check" in facts
 
 
@@ -205,8 +227,7 @@ def test_levels_gather_store_calls_never_freeze_the_loop(tmp_path):
     req = {"kind": "OPTION", "underlying": "APLAPOLLO", "tradingsymbol": "APLAPOLLO26OCT2140PE", "side": "BUY",
            "entry": 51.0, "strike": 2140, "option_type": "PE", "expiry": "2026-10-27", "lot_size": 350,
            "opened_at": opened.isoformat()}
-    gap, (ctx, spot, source, notes) = asyncio.run(max_loop_gap(lambda: lv.gather(service, req, opened), store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in levels.gather"
+    ctx, spot, source, notes = no_sqlite_on_the_loop(lambda: lv.gather(service, req, opened), "levels.gather")
     assert ctx is not None and spot == 2159.9 and notes == []
     assert store.last_daily_session("APLAPOLLO") == date(2026, 9, 30)
 
@@ -222,8 +243,7 @@ def test_universe_snapshot_never_freezes_the_loop(tmp_path):
            "quality": "FRESH", "live_alert_eligible": True, "historical_effective_date": None}
     with repo.connect() as conn:
         conn.execute("INSERT INTO index_membership_snapshots VALUES (?,?,?)", ("v1", row["fetched_at"], json.dumps(row)))
-    gap, snap = asyncio.run(max_loop_gap(universe.snapshot, repo.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in IndexUniverse.snapshot"
+    snap = no_sqlite_on_the_loop(universe.snapshot, "IndexUniverse.snapshot")
     assert snap["quality"] == "FRESH" and snap["version"] == "v1"
 
 
@@ -273,8 +293,7 @@ def test_link_routes_never_freeze_the_loop(tmp_path, monkeypatch):
              (f"/api/orchestrator/links/{lid}/unlink", {"note": "SIMULATED wrong link"}, "WAITING_ENTRY"),
              (f"/api/orchestrator/links/{lid}/skip", {"note": "SIMULATED not taking it"}, "SKIPPED")]
     for path, body, state in steps:
-        gap, response = asyncio.run(max_loop_gap(_post(client, path, body), store.database_path))
-        assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in {path}"
+        response = no_sqlite_on_the_loop(_post(client, path, body), path)
         assert response.status_code == 200, response.text
         assert response.json()["state"] == state
 
@@ -284,9 +303,8 @@ def test_reject_never_freezes_the_loop(tmp_path, monkeypatch):
     client, store, _ = _router_app(tmp_path, monkeypatch)
     created = store.save_ideas([make_idea("r", "X26OCT100CE", 1)])
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
-    gap, response = asyncio.run(max_loop_gap(
-        _post(client, f"/api/orchestrator/inbox/{event_id}/reject", {"note": "SIMULATED"}), store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in reject"
+    response = no_sqlite_on_the_loop(
+        _post(client, f"/api/orchestrator/inbox/{event_id}/reject", {"note": "SIMULATED"}), "reject")
     assert response.status_code == 200, response.text
     assert store.inbox.get(event_id)["status"] == "REJECTED"
 
@@ -301,8 +319,7 @@ def test_inbox_event_routes_never_freeze_the_loop(tmp_path, monkeypatch):
                 "tradingsymbol": "X26OCT100CE", "underlying": "X", "message": "SIMULATED near the stop.",
                 "event_timestamp": now}
     for path, body in (("/api/orchestrator/inbox/events", trade), ("/api/orchestrator/inbox/personal-events", personal)):
-        gap, response = asyncio.run(max_loop_gap(_post(client, path, body), store.database_path))
-        assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in {path}"
+        response = no_sqlite_on_the_loop(_post(client, path, body), path)
         assert response.status_code == 200 and response.json()["status"] == "accepted", response.text
     assert store.inbox.get("t1") is not None and store.inbox.get("p1")["status"] == "ALERT_ONLY"
 
@@ -312,14 +329,13 @@ def test_approve_never_freezes_the_loop(tmp_path, monkeypatch):
     from orchestrator.ideas import monitor
     from orchestrator.tests.test_monitor_links import make_idea
     client, store, _ = _router_app(tmp_path, monkeypatch)
-    # the lapse check already ran in a thread; skipped here so the lock is still held when approve reads the inbox
+    # the lapse check already ran in a thread (its own test); skipped so this one checks approve's own reads
     monkeypatch.setattr(monitor, "check_before_approval", lambda *a, **k: None)
     created = store.save_ideas([make_idea("ap", "X26OCT100CE", 1)])
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
     body = {"note": "SIMULATED", "override_reason": "SIMULATED: checked the chart and the quote myself"}
-    gap, response = asyncio.run(max_loop_gap(
-        _post(client, f"/api/orchestrator/inbox/{event_id}/approve?mode=live", body), store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in approve"
+    response = no_sqlite_on_the_loop(
+        _post(client, f"/api/orchestrator/inbox/{event_id}/approve?mode=live", body), "approve")
     assert response.status_code in (200, 409), response.text
 
 
@@ -335,37 +351,37 @@ def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, m
     # (capital_snapshot._get creates its own table)
     capital_snapshot.bind(repo)
     capital_snapshot.reset_memory()
-    monkeypatch.setattr(service.store, "ideas", lambda *a, **k: [])   # the lock is still held at enforce_mode
     try:
-        gap, created = asyncio.run(max_loop_gap(
+        created = no_sqlite_on_the_loop(
             lambda: service._commit([], [make_idea("c", "X26OCT100CE", 1)], at("10:05"), service.params(), {}, None),
-            service.store.database_path))
+            "_commit (backtest gate settings / capital snapshot)")
     finally:
         capital_snapshot.bind(None)
         capital_snapshot.reset_memory()
-    assert gap < 0.3, f"event loop stalled {gap:.2f} s in _commit (backtest gate settings / capital snapshot)"
     assert created >= 1
 
 
 # ------------------------------------------------------------------------------------------- suite-level probe
 class LoopSqliteProbe:
     """Records every sqlite3 connect / execute made on a thread that is running an event loop, from Orchestrator
-    code. TestClient runs the app's loop in its portal thread; sync (def) routes and asyncio.to_thread calls run in
-    worker threads, which have no running loop, so they are not recorded."""
+    code, and counts the ones made off the loop. TestClient runs the app's loop in its portal thread; sync (def)
+    routes and asyncio.to_thread calls run in worker threads, which have no running loop, so they are not recorded."""
 
     def __init__(self, monkeypatch):
         import traceback
         self.hits: dict[str, str] = {}
+        self.off_loop = 0   # Orchestrator SQLite calls on threads without a running loop (where they belong)
         real = sqlite3.connect
         probe = self
 
         def record():
-            if asyncio._get_running_loop() is None:
-                return
+            on_loop = asyncio._get_running_loop() is not None
             frames = [f for f in traceback.extract_stack()[:-2]
                       if "/orchestrator/" in f.filename.replace("\\", "/")
                       and "/orchestrator/tests/" not in f.filename.replace("\\", "/")]
-            if frames:
+            if frames and not on_loop:
+                probe.off_loop += 1
+            elif frames:
                 key = " < ".join(f"{f.filename.replace(chr(92), '/').split('/orchestrator/')[-1]}:{f.name}"
                                  for f in reversed(frames[-4:]))
                 probe.hits.setdefault(key, "".join(traceback.format_list(frames[-12:])))
@@ -398,6 +414,10 @@ LOOP_SQLITE_EXEMPT: dict[str, str] = {}
 
 def _unexpected(hits: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in hits.items() if not any(part in LOOP_SQLITE_EXEMPT for part in k.split(" < "))}
+
+
+def _hits_text(hits: dict[str, str]) -> str:
+    return "\n\n".join(f"{k}\n{v}" for k, v in hits.items())
 
 
 def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tmp_path, monkeypatch):
@@ -441,7 +461,7 @@ def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tm
     statuses = [c.status_code for c in calls]
     assert all(s < 500 for s in statuses), statuses
     unexpected = _unexpected(probe.hits)
-    assert not unexpected, "SQLite on the event loop:\n" + "\n\n".join(f"{k}\n{v}" for k, v in unexpected.items())
+    assert not unexpected, "SQLite on the event loop:\n" + _hits_text(unexpected)
 
 
 def test_signal_gateway_post_runs_no_sqlite_on_the_loop(tmp_path, monkeypatch):
@@ -461,4 +481,4 @@ def test_signal_gateway_post_runs_no_sqlite_on_the_loop(tmp_path, monkeypatch):
     monkeypatch.undo()
     assert reply.status_code == 200 and reply.json()["status"] == "accepted", reply.text
     unexpected = _unexpected(probe.hits)
-    assert not unexpected, "SQLite on the event loop:\n" + "\n\n".join(f"{k}\n{v}" for k, v in unexpected.items())
+    assert not unexpected, "SQLite on the event loop:\n" + _hits_text(unexpected)

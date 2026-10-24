@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
+import {boxOf, expectInside} from './support/layout-relations';
 
 // T-1398 (T-1394 section 3, owner 22 Oct "freeze it and start building"): the one-layout components on the FIXTURE page
 // /ui-fixture (no backend read; the shell's own reads get the safety net's 503). Behaviour and trader needs, never
@@ -103,9 +104,9 @@ test('T-1398 drawer: a KPI, a card title and More open it; Esc and Close close i
   await expect(drawer.locator('[data-fact="source"] dd')).toHaveText('Fixture positions items');   // T-1512: a fact row
   await expect(drawer.locator('[data-drawer-close]')).toBeFocused();
   // the drawer sits over the content, never over the shell header or rail, and takes drawerPct of the page area
-  const [db, pb] = await Promise.all([drawer.boundingBox(), page.locator('.ui-page').boundingBox()]);
-  expect(Math.abs(db!.width - pb!.width * LAYOUT.drawerPct / 100)).toBeLessThanOrEqual(2);
-  expect(db!.x + db!.width).toBeLessThanOrEqual(pb!.x + pb!.width + 1);
+  const [db, pb] = [await boxOf(drawer, 'drawer'), await boxOf(page.locator('.ui-page'), 'page area')];
+  expect(Math.abs(db.width - pb.width * LAYOUT.drawerPct / 100)).toBeLessThanOrEqual(2);   // the one config value
+  await expectInside(db, pb, 'the drawer ends inside the page area', 'x');
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveAttribute('data-open', 'false');
   await expect(kpi).toBeFocused();

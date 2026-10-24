@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {mockConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {emptyAreaRatio} from './support/empty-area';
+import {expectAtMostFraction} from './support/layout-relations';
 import {AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, idx, mockBackends, option} from './support/dashboard-fixtures';
 
 const NEWS = {fetchedAt: AT, items: [
@@ -458,9 +459,7 @@ for (const state of [
     await main.locator('[data-card="heat"]').getByRole('button', {name: 'Glossary', exact: true}).click();
     const glossary = page.locator('.ui-drawer[data-open="true"]');
     await expect(glossary.getByTestId('dash-glossary')).toBeVisible();
-    const bounds = await glossary.boundingBox();
-    const content = await main.boundingBox();
-    expect(bounds!.width).toBeLessThanOrEqual(content!.width * 2 / 3 + 1);
+    await expectAtMostFraction(glossary, main, 2 / 3, 'the glossary drawer takes at most two thirds of the page');
     await expect(glossary).not.toContainText(/\b[DT]-\d{3}\b/);
     await glossary.getByRole('button', {name: 'Close · Esc'}).click();
     await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);

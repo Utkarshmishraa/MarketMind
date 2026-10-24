@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from gate_harness import fake_repo, job_table
+
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -135,16 +137,70 @@ def test_playwright_workers_are_sized_from_free_memory(lim, avail_kb, default, w
     assert out.stdout.strip() == str(want)
 
 
-def test_every_heavy_caller_takes_slots_and_the_gate_takes_both():
-    text = {n: (ROOT / "scripts" / n).read_text(encoding="utf-8") for n in
-            ("client-e2e.sh", "collaboration-targeted-playwright.sh", "precheck.sh", "run-gate.sh")}
-    assert 'heavy_run_acquire 1 "client e2e' in text["client-e2e.sh"]
-    assert 'heavy_run_acquire 1 "targeted Playwright' in text["collaboration-targeted-playwright.sh"]
-    assert 'heavy_run_acquire 2 "precheck all"' in text["precheck.sh"]
-    assert 'heavy_run_acquire 2 "release gate"' in text["run-gate.sh"]
-    gate = text["run-gate.sh"]
-    assert gate.index("flock -n 9") < gate.index("heavy_run_acquire")   # a second gate still fails fast on the gate lock
-    assert "heavy_pw_workers" in (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
+# T-1496: the callers are RUN (real script, a heavy-run.sh stub that records the request and stops the script there)
+# instead of grepped for their acquire line; precheck.sh's 1 / 2 slots: tests/ops/test_t1531_precheck_is_the_gate.py
+ACQUIRE_STUB = 'heavy_run_acquire() { echo "acquire $1 $2" >>"$LOG"; exit 0; }\n'
+
+
+def _caller(tmp_path, script, *args, stubs=None, env=None):
+    repo = fake_repo(tmp_path, real=(f"scripts/{script}",), stubs={"scripts/heavy-run.sh": ACQUIRE_STUB, **(stubs or {})})
+    log = tmp_path / "acquire.log"
+    out = subprocess.run(["bash", str(repo / "scripts" / script), *args], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "LOG": str(log), **(env or {})})
+    return out, (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
+
+
+def _client(tmp_path):
+    client = tmp_path / "client"
+    for tool in ("next", "playwright"):
+        bin_ = client / "node_modules" / ".bin" / tool
+        bin_.parent.mkdir(parents=True, exist_ok=True)
+        bin_.write_text("#!/bin/sh\n", encoding="utf-8")
+        bin_.chmod(0o755)
+    (client / "node_modules" / "@playwright" / "test").mkdir(parents=True)
+    (client / ".next").mkdir()
+    (client / ".next" / "BUILD_ID").write_text("x", encoding="utf-8")
+    (client / "tests" / "e2e").mkdir(parents=True)
+    (client / "tests" / "e2e" / "x.spec.ts").write_text("", encoding="utf-8")
+    (tmp_path / "browsers" / "chromium-1").mkdir(parents=True)
+    return client.resolve(), {"PLAYWRIGHT_BROWSERS_PATH": str(tmp_path / "browsers")}
+
+
+@bash_only
+def test_every_browser_run_takes_one_slot_before_it_starts(tmp_path):
+    client, env = _client(tmp_path)
+    out, calls = _caller(tmp_path / "e2e", "client-e2e.sh", str(client), env=env)
+    assert calls == [f"acquire 1 client e2e ({client})"], out.stdout + out.stderr
+    nm = client / "node_modules"
+    out, calls = _caller(tmp_path / "targeted", "collaboration-targeted-playwright.sh", str(client),
+                         "tests/e2e/x.spec.ts", env=env,
+                         stubs={"scripts/nm-cache.sh": f'nm_for() {{ echo "{nm}"; }}\n',
+                                "scripts/e2e-orchestrator-stub.sh": ""})
+    assert calls == [f"acquire 1 targeted Playwright ({client})"], out.stdout + out.stderr
+
+
+@bash_only
+def test_the_gate_takes_both_slots_and_a_second_gate_fails_fast_on_the_gate_lock(tmp_path):
+    import fcntl
+    runs = tmp_path / "runs"
+    stubs = {"scripts/market_hours_guard.py": ""}
+    out, calls = _caller(tmp_path / "free", "run-gate.sh", stubs=stubs, env={"GATE_RUNS": str(runs)})
+    assert calls == ["acquire 2 release gate"], out.stdout + out.stderr
+    runs.mkdir(exist_ok=True)
+    with open(runs / "run-gate.lock", "w") as held:      # another gate is running
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        out, calls = _caller(tmp_path / "busy", "run-gate.sh", stubs=stubs, env={"GATE_RUNS": str(runs)})
+    assert out.returncode == 3 and "another release gate is running" in out.stdout
+    assert calls == []                                   # refused at once, never queued for the heavy-run slots
+
+
+@bash_only
+@pytest.mark.parametrize("avail_kb, want", [(3 * 1048576, "2"), (512 * 1024, "1"), (20 * 1048576, "4")])
+def test_the_release_gate_sizes_its_playwright_workers_from_free_memory(tmp_path, avail_kb, want):
+    conf = tmp_path / "ops.conf"
+    conf.write_text("DEV_MEMORY_GUARD=1\nPW_GB_PER_WORKER=1.5\n", encoding="utf-8")
+    table = job_table(tmp_path, meminfo_kb=avail_kb, env_extra={"MM_OPS_CONF": str(conf), "MM_DEV_MEMORY_GUARD": "1"})
+    assert table.env["PW_WORKERS"] == want               # at most 4 in the gate, one per 1.5 GB free
 
 
 def _probe_copy(tmp_path):
@@ -351,18 +407,34 @@ def test_the_line_reaches_system_health():
     assert body["memory"].startswith("Memory: 40% free")
     sys.path.insert(0, str(ROOT / "mia"))
     try:
-        from orchestrator import system_status   # noqa: PLC0415
+        from orchestrator import ops_board, system_status   # noqa: PLC0415
+        from orchestrator.operations import Operations   # noqa: PLC0415
+        from orchestrator.storage import Repository   # noqa: PLC0415
     finally:
         sys.path.pop(0)
+    import asyncio
     import json
     import tempfile
     from datetime import datetime, timezone
+    now = datetime(2026, 10, 24, 4, 0, 30, tzinfo=timezone.utc)
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "status.json"
         f.write_text(json.dumps({**body, "platform": "ok"}), encoding="utf-8")
-        got = system_status.watchdog_source(f, lambda: datetime(2026, 10, 24, 4, 0, 30, tzinfo=timezone.utc))()
-    assert got["memory"] == body["memory"]
-    assert '"reason", "memory")' in (ROOT / "mia" / "orchestrator" / "ops_board.py").read_text(encoding="utf-8")
+        got = system_status.watchdog_source(f, lambda: now)()
+        assert got["memory"] == body["memory"]
+
+        # T-1496: the System > Health board header carries it (was a grep for the key list in ops_board.py)
+        async def status_get():
+            return {"overall": "OK", "sources": {"watchdog": got}}
+
+        async def no_http(url, headers, timeout):
+            raise OSError("no AI service in this test")
+        board = ops_board.OpsBoard(status_get=status_get, summary=lambda: {},
+                                   store=Operations(Repository(Path(d) / "ops.db"), {}).store,
+                                   aiad_cfg=lambda: ("http://ai.invalid", "t"), server_base=None, http_get=no_http,
+                                   now=lambda: now, jobs=lambda at: {})
+        header = asyncio.run(board.get())["header"]
+    assert header["watchdog"]["memory"] == body["memory"]
 
 
 def test_wsl_path():
