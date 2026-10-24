@@ -322,7 +322,10 @@ def plan(now, final_done):
 
 
 def _final_snapshot(taken_at, now):
-    """A snapshot read after this quiet spell's bars became final still holds every fill Kite has (G1)."""
+    """A snapshot read after this quiet spell's bars became final still holds every fill Kite has (G1), unless Kite's
+    positions changed since (mark_changed: the evidence beats the calendar, the next read goes to Kite)."""
+    if time.monotonic() < _changed_until:
+        return False
     final = kite_auth_service.settled_since(now)
     return final is not None and taken_at is not None and taken_at >= final
 
