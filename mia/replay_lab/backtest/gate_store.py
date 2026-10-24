@@ -44,6 +44,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # strategies.py); certify calls only strategy_lab/stats.py
 )
 IMPLEMENTATION_FILES = (
+    "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/strikes.py", "market_rates.py",
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
@@ -56,7 +57,7 @@ IMPLEMENTATION_FILES = (
     "replay_lab/baseline.py",
     "replay_lab/outcomes.py", "replay_lab/selection/__init__.py", "replay_lab/selection/regime.py",
     "replay_lab/splits.py", "strategy_lab/stats.py",
-    "config/session_schedule.yaml", "config/market_calendar.json", "config/instruments.yaml",
+    "config/session_schedule.yaml", "config/session_days.json", "config/market_calendar.json", "config/instruments.yaml",
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
 )
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")

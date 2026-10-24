@@ -497,23 +497,35 @@ class MarketContext:
         self._refreshing[symbol] = task
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved-exception warning
 
-    async def get(self, symbol: str) -> dict:
+    async def get(self, symbol: str, wait: bool = True) -> dict:
         """The base context (no hint) for ``symbol``, cached for cache_seconds.
 
         T-966 (17 Oct live: a cold Insight read took 5.9 s, and the Desk's plan, NIFTY context and watch panel each waited
         for their own): once the cached good answer is older than cache_seconds but younger than
         serve_while_refreshing_seconds, it is returned at once (its age and stale flag are computed from its own as_of
         below, so it is never shown as fresher than it is) and ONE background refresh replaces it. Older than that, or
-        nothing good cached, the read waits for the fetch as before."""
+        nothing good cached, the read waits for the fetch as before.
+
+        T-1648 (smoke of 387f5b60: the Dashboard's first card after 8.5 s): ``wait=False`` is for a reader that must not
+        wait on Insight (the pre-market plan, which every Dashboard open waits for). Outside the session, with Kite logged
+        out, no answer is good, so the serve-while-refreshing path never applied and each plan build waited for both
+        index fetches (~2.6-3.7 s alone, up to the plan's 8 s source limit inside a build: "contexts TimeoutError" on
+        every build). Such a reader gets the newest answer this process has (good, last good or the last failure, with
+        ``refreshing``), or ``NOT_READ_YET`` when there is none, and ONE background refresh starts; a later read has it."""
         if not _SYMBOL.match(symbol or ""):
             return {"symbol": symbol, "available": False, "reason": "INVALID_SYMBOL"}
         hit = self._cache.get(symbol)
         age = time.monotonic() - hit[0] if hit else None
         keep = float(self.cfg.get("serve_while_refreshing_seconds") or 0)
+        fresh = hit is not None and age < float(self.cfg["cache_seconds"])
         if hit and hit[1].get("available") is True and float(self.cfg["cache_seconds"]) <= age < keep:
             self._refresh_in_background(symbol)
             data = dict(hit[1])
             data["refreshing"] = True
+        elif not wait and not fresh:
+            self._refresh_in_background(symbol)
+            known = hit or self._last_good.get(symbol)
+            data = {**known[1], "refreshing": True} if known else {"symbol": symbol, "available": False, "reason": "NOT_READ_YET"}
         else:
             data = await self._load(symbol)
         data = dict(data)

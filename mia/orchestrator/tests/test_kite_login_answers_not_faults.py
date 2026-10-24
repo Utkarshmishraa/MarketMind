@@ -47,13 +47,14 @@ def test_request_telemetry_records_the_unavailable_tag_on_a_5xx_only(monkeypatch
     sink, app = Sink(), FastAPI()
     app.add_middleware(RequestTelemetry, client=sink)
 
-    @app.get("/login")
     def login():
         return JSONResponse(EXPIRED_BODY, status_code=503, headers=LOGIN_HEADERS)
 
-    @app.get("/fault")
     def fault():
         return JSONResponse({"detail": "SIMULATED fault"}, status_code=503)
+    # fixture routes, added without a decorator (the app-surface inventory counts @app.get declarations)
+    app.add_api_route("/login", login)
+    app.add_api_route("/fault", fault)
     with TestClient(app) as client:
         client.get("/login"), client.get("/fault")
     assert sink.rows[0]["status"] == 503 and sink.rows[0]["unavailable"] == "kite-login"

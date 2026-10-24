@@ -9,6 +9,7 @@ import {mapSystemCard, fmtIst} from '@/components/ai/model';
 import {KITE_DOC, sessionValidUntil} from '@/components/settings/model';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import {jobRow} from './model';
+import {plainText} from '@/lib/plain-words';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
@@ -55,10 +56,19 @@ export function incidentsState(count, needsHuman) {
 export function overallParts(board) {
   const cards = list(board?.cards);
   const labels = Object.fromEntries(cards.map(c => [c?.id, c?.label || c?.id]));
+  // T-1623 (live 24 Oct: "Overall Fault · Market data" while the Market data card said OK; the FAULT came from the
+  // expired Kite login, which no card shows): a FAULT names the parts that FAULT, from the server's header.causes
+  // (system-status sources and faulting cards); a slowing card never explains a FAULT.
+  if (String(rec(board?.header).overall || '').toUpperCase() === 'FAULT') {
+    const causes = list(rec(board?.header).causes).filter(c => String(c?.status || '').toUpperCase() === 'FAULT');
+    const faulting = cards.filter(c => c?.id !== 'ai' && String(c?.health || '').toUpperCase() === 'FAULT').map(c => c.label || c.id);
+    const names = [...new Set([...causes.map(c => c.label || c.id), ...faulting])];
+    if (names.length) return {names, word: 'fault', heading: 'Fault', reasons: causes.filter(c => c.reason).map(c => `${c.label || c.id}: ${c.reason}`)};
+  }
   const slow = list(rec(board?.header).degrading).map(id => labels[id] || String(id));
-  if (slow.length) return {names: slow, word: 'slow'};
+  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: []};
   const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
-  return {names: failing.map(c => c.label || c.id), word: 'to check'};
+  return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: []};
 }
 
 /** The Overall tile's change line: the part's name ("Market data"; more: "Market data +2"), fitting its 12 characters. */
@@ -165,7 +175,8 @@ export function serviceCards(board) {
     const p95 = v.stats.find(s => s.key === 'p95')?.value;
     return {
       id: `svc-${v.id}`, title: v.title, health: v.health, word, degrading: v.degrading, reasons: v.reasons, message: v.message,
-      line: [p95 ? `p95 ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || v.service,
+      // T-1473 (live 24 Oct: 'SIGNAL_ENGINE', 'BATCH_SCHEDULER' on the cards): a card with no latency names its service in words
+      line: [p95 ? `p95 ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
       stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: v.footer, freshness: v.freshness, service: v.service,
     };
   });

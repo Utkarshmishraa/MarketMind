@@ -594,7 +594,7 @@ def test_unreadable_config_disables_the_board(tmp_path):
 def test_weekend_forms_no_board(tmp_path):
     service, _ = make_service(tmp_path, engine({"/scanner": (200, SCANNER)}), when=datetime(2026, 10, 10, 10, 0, tzinfo=IST))
     view = asyncio.run(service.evaluate(force=True))
-    assert view["picks"] == [] and any("Weekend" in n for n in view["notes"])
+    assert view["picks"] == [] and any("No session today (weekend" in n for n in view["notes"])   # T-1641 wording
 
 
 def test_router_serves_the_view(tmp_path):

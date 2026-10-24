@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from insight_data.chain import VIX, InsightData, market_session
+from insight_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag, credentials
 from insight_data.options import IST
 from insight_data.providers import KITE, DATA_TYPES, KiteProvider, ProviderError, SelectionStore, SourceRouter
@@ -168,7 +168,15 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         daily candles {date, close, change, change_pct, previous_date, previous_close, source}, or null with
         ``last_session_reason``. Before: it was attached only when the payload source was exactly "KITE", but the
         feed is labelled KITE_LIVE / KITE_CLOSED / KITE_STALE, so pre-open rows never had it (live check 22 Oct)."""
-        result = await sources.indices()
+        try:
+            result = await sources.indices()
+        except KiteError as exc:
+            # T-1086 (live Sat 24 Oct: Kite login expired; the Dashboard said 'Not available' while /chart showed
+            # Friday): out of session the last completed session's close answers, labelled KITE_LAST_SESSION
+            fallback = await data.last_session_indices(str(exc))
+            if fallback is None:
+                raise
+            return fallback
         if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
             moves = await data.last_sessions()
             none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
@@ -267,7 +275,21 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/oi/analytics/{symbol}")
     async def oi_analytics(symbol: str):
-        result = await sources.oi_analytics(symbol)
+        try:
+            result = await sources.oi_analytics(symbol)
+        except KiteError as exc:
+            # T-1086: out of session with no live Kite read, the last recorded session's chain says where the money
+            # was (ATM strike, OI per strike), labelled KITE_LAST_SESSION; every other figure stays unknown (null)
+            fallback = None if market_session()["is_market_open"] else await asyncio.to_thread(
+                store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat())
+            if not fallback:
+                raise
+            return {"symbol": symbol.upper(), "spot_price": None, "atm_strike": fallback["atm_strike"], "pcr": None,
+                    "pcr_atm_5": None, "max_pain": None, "walls": {}, "pressure": {}, "straddle": {}, "timeline": [],
+                    "strike_comparison": [], "expiry": fallback.get("expiry"), "source": SOURCE_LAST_SESSION,
+                    "provider": KITE, "timestamp": fallback["timestamp"], "oi_change_status": None,
+                    "last_session": fallback, "live_error": str(exc)[:200],
+                    "basis": "last recorded session's option chain (market closed, no live Kite read)"}
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
             # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)

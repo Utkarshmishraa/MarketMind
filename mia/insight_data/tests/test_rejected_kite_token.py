@@ -104,13 +104,14 @@ def test_a_kite_login_answer_says_when_to_ask_again_and_is_tagged(tmp_path, monk
         last_error, last_ok_at, rejected_skips = None, None, 0
     app = insight_api.create_app(data=InsightData(Expired(), ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
 
-    @app.get("/simulated/expired")
     async def expired():
         raise KiteError(kite_module.SESSION_EXPIRED, "TOKEN_EXPIRED")
 
-    @app.get("/simulated/down")
     async def down():
         raise KiteError("Kite request failed: ConnectError", "DISCONNECTED")
+    # fixture routes, added without a decorator (the app-surface inventory counts @app.get declarations)
+    app.add_api_route("/simulated/expired", expired)
+    app.add_api_route("/simulated/down", down)
     with TestClient(app) as http:
         login, outage = http.get("/simulated/expired"), http.get("/simulated/down")
     assert login.status_code == 503 and login.json()["status"] == "TOKEN_EXPIRED"

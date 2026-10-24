@@ -20,11 +20,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
+
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
 EVENTS_JOB = "market_events.cli"   # module of the job that downloads the event sources and the ban list
@@ -292,7 +292,7 @@ def ban_fallback(ban_store, day: date) -> dict | None:
 
 def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_connect=None) -> dict:
     """Live snapshot from the deployed config and state files."""
-    from batch_scheduler.jobs import IST, ExchangeCalendar, load_settings
+    from batch_scheduler.jobs import ExchangeCalendar, load_settings
     from batch_scheduler.runner import StateStore
     from market_events.store import EventStore, data_dir, load_config
 

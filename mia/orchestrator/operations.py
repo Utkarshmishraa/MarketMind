@@ -6,7 +6,6 @@ import ipaddress
 import ipaddress
 import json
 import logging
-import math
 import sqlite3
 import os
 import re
@@ -22,6 +21,7 @@ from starlette.requests import ClientDisconnect
 from market_observability.archive import archive_operations, archive_table_days
 from market_observability.client import sanitize
 from market_observability.ops_minutes import counts_as_server_error, request_weight
+from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
 from market_observability.settings import get as get_setting
 
@@ -351,8 +351,6 @@ class Operations:
         for row in rows:
             groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0,
                                                           'sampled': row['sampled'], 'unavailable': row['unavailable']})
-        def percentile(values, p):
-            return sorted(values)[max(0, math.ceil(len(values)*p)-1)] if values else None
         metrics = {}
         for name, items in groups.items():
             durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
@@ -362,7 +360,7 @@ class Operations:
                 'requests': round(sum(request_weight(i.get('sampled')) for i in items), 1),
                 'errors': sum(counts_as_server_error(i.get('status'), i.get('unavailable')) for i in items),
                 'unavailable': sum(bool(i.get('unavailable')) for i in items),
-                'p50_ms': percentile(durations, .50), 'p95_ms': percentile(durations, .95), 'p99_ms': percentile(durations, .99)}
+                'p50_ms': nearest_rank(durations, .50), 'p95_ms': nearest_rank(durations, .95), 'p99_ms': nearest_rank(durations, .99)}
         market_data_requests = _kite_usage()
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
                 'market_data_requests': market_data_requests,

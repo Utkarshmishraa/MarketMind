@@ -295,6 +295,24 @@ class HistoryDays:
                 self.counters["disk_loads"] += 1
 
     # -- the read ---------------------------------------------------------------------------------------------------
+    async def held(self, token, interval: str, start: datetime, end: datetime, oi: bool) -> list:
+        """T-1086: the candles of [start, end] this cache already holds (memory or disk), with NO Kite call. When Kite
+        refuses the login (live Sat 24 Oct: token expired), the completed sessions held here are still the truth; a day
+        not held adds nothing. Day-piece intervals only (the exact-window cache is not consulted)."""
+        start, end = naive_ist(start), naive_ist(end)
+        if interval not in INTERVALS:
+            return []
+        base = (str(token).strip(), interval, int(bool(oi)))
+        days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
+        await self._ensure_loaded(base, days)
+        out: list = []
+        for d in days:
+            piece = self._pieces.get(base + (d,))
+            if piece is not None:
+                lo_d, hi_d = _day_bounds(d)
+                out.extend(piece.between(max(start, lo_d), min(end, hi_d)))
+        return out
+
     async def get(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
                   caller: str = "unknown") -> list:
         """Candles of [start, end] for ``token``; ``fetch(start, end)`` is the ONE upstream Kite call for a range."""

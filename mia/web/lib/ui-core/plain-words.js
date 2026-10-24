@@ -122,6 +122,8 @@ export const CODES = {
   WALLS_CAVEAT: 'its OI-walls caveat', horizon_days: 'holding days', signal_params: 'signal settings', watch_only: 'watch only',
   FREEZE_START: 'change-freeze start', FREEZE_END: 'change-freeze end', MIA_TEST_MODE: 'the test-mode switch', batch_jobs: 'nightly jobs',
   BACKTEST_RESULTS_STALE: 'backtest results out of date', walls: 'OI walls', straddle: 'straddle', pressure: 'writer pressure',
+  // service names on the System cards (operations board cards[].service)
+  SIGNAL_ENGINE: 'live signal recorder', BATCH_SCHEDULER: 'nightly job scheduler', INSIGHT_DATA: 'market data service',
 };
 // Config and code files -> what they hold. A key path after the file (risk.yaml option_quality.min_option_oi) is
 // shown in brackets in words.

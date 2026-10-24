@@ -213,7 +213,7 @@ def workers_source(supervisor: Any, now: Callable[[], datetime]) -> SourceFn:
         restarting = [r["name"] for r in rows if r["state"] == "restarting"]
         # P4: a loop that is alive but whose passes keep failing (or stopped completing) is DEGRADED: a warning
         degraded = [{"name": d["name"], "reason": _clean(d.get("reason"))}
-                    for d in (supervisor.degraded() if hasattr(supervisor, "degraded") else [])]
+                    for d in supervisor.degraded()]
         status = FAULT if required_bad else WARN if (optional_bad or restarting or degraded) else OK
         out = {"status": status, "observed_at": _iso(now()), "workers": rows, "required_failing": required_bad,
                "optional_failing": optional_bad, "restarting": restarting, "degraded": degraded}

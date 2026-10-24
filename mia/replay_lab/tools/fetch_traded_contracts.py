@@ -21,14 +21,13 @@ import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import httpx
 
+from market_contracts.session_date import IST
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid
 from replay_lab.tools import fetch_minute_history, fetch_session_options
 
-IST = ZoneInfo("Asia/Kolkata")
 OPTIONS_OUT = fetch_session_options.OUT                      # options and futures, one file per tradingsymbol
 STOCKS_OUT = fetch_minute_history.OUT / "minute"             # cash stocks, the minute_history layout
 DEFAULT_TRACKER = "http://127.0.0.1:8002"
