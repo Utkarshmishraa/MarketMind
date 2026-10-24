@@ -16,7 +16,7 @@ import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
 import {useNow} from '../ui/use-now';
-import {ContractLink} from '../chart/ContractQuickView';
+import {ContractLink} from '../chart/quick-view-context';
 import styles from './AlertBox.module.css';
 
 const storage = () => { try { return window.localStorage; } catch { return null; } };

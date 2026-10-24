@@ -23,7 +23,7 @@ import {LEARN, WHY} from './teaching';
 import {positionPriceStatus} from './live-prices';
 import {executionOf} from './execution';
 import {istEventTime} from '@/lib/ist-format';
-import {ContractLink} from '@/components/chart/ContractQuickView';
+import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import {plainText} from '@/lib/plain-words';   // T-1473: rule-check sources in words (the raw file name is the tooltip)
 

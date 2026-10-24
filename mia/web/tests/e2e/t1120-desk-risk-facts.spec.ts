@@ -5,7 +5,7 @@ import path from 'node:path';
 const AT = '2026-10-19T10:00:00+05:30';
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const DASH = path.resolve(process.cwd(), '../orchestrator/dashboard');
-const assets = ['desk-format.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
+const assets = ['desk-format.js', 'desk-rows.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
 
 test('Desk uses returned contract, charges and cash facts in the option risk card', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});

@@ -11,7 +11,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useDrawer} from '@/components/ui/Drawer';
-import {useContractQuickView} from '@/components/chart/ContractQuickView';
+import {useContractQuickView} from '@/components/chart/quick-view-context';
 import PairedChart from '@/components/chart/PairedChart';
 import {getJson} from '@/lib/get-json';
 import {M, V, F, contractOf, deskApi} from './desk-core';

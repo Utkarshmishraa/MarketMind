@@ -8,11 +8,13 @@
 // Content: today's 5-minute chart with MIA levels vs YOUR GTT / own stop labelled as on Charts, the last price with its
 // source and (only when stale) its age, OI / IV / spread / liquidity when known, the linked idea or trade with its
 // status, and "Open full chart". Data: hooks/useContractQuickView.js; rules: ./quick-view-model.js. Read-only.
-import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
+// T-1655: this file (drawer, chart, reads) is downloaded only when a quick view opens; the provider, the hook and
+// <ContractLink> every page uses live in ./quick-view-context.jsx.
+import {useEffect, useMemo} from 'react';
 import Drawer from '@/components/ui/Drawer';
 import {useAgeNow} from '@/components/ui/use-now';
 import {QUICK_VIEW_RANGE, QUICK_VIEW_TIMEFRAME, useContractQuickViewData} from '@/hooks/useContractQuickView';
-import {quickContract} from './quick-view-model';
+import {QUICK_VIEW_DRAWER_ID, useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
 import styles from './ContractQuickView.module.css';
@@ -20,35 +22,12 @@ import styles from './ContractQuickView.module.css';
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
 const QUICK_VIEW_GROUPS = Object.freeze({prev: true, orb: true});
 
-export const QUICK_VIEW_DRAWER_ID = 'quick-view';
-const QuickViewContext = createContext({open: () => false, close: () => {}, current: null});
-export const useContractQuickView = () => useContext(QuickViewContext);
-
-/** The one quick view of the app. `staleSeconds` / `closed`: the shell's quote stale limit and market phase. */
-export function ContractQuickViewProvider({children, staleSeconds = null, closed = false}) {
-  const [current, setCurrent] = useState(null);   // {contract, onClosed}
-  const ref = useRef(null);
-  ref.current = current;
-  const open = useCallback((input, {onClosed = null} = {}) => {
-    const contract = quickContract(input);
-    if (!contract) return false;
-    setCurrent({contract, onClosed});
-    return true;
-  }, []);
-  const close = useCallback(() => {
-    const was = ref.current;
-    setCurrent(null);
-    if (was?.onClosed) { try { was.onClosed(); } catch { /* the drawer is closed either way */ } }
-  }, []);
-  const api = useMemo(() => ({open, close, current, staleSeconds, closed}), [open, close, current, staleSeconds, closed]);
-  return <QuickViewContext.Provider value={api}>{children}</QuickViewContext.Provider>;
-}
-
 /**
  * Where the drawer is drawn: inside the shell's page area (positioned), so it covers the page from the right and never
- * the Alert box. Only mounted while open, so a page's own closed drawer stays the only `.ui-drawer` otherwise.
+ * the Alert box. Loaded and mounted only while open
+ * (quick-view-context.jsx ContractQuickViewDrawer), so a page's own closed drawer stays the only `.ui-drawer` otherwise.
  */
-export function ContractQuickViewDrawer() {
+export function QuickViewDrawer() {
   const {current, close} = useContractQuickView();
   // The quick view is on top of any page drawer or Options chart overlay, so its keys are read first (capture) and stop
   // there: Esc closes only the quick view (the page drawer under it stays open), Tab cycles inside it (an overlay's own
@@ -76,22 +55,6 @@ export function ContractQuickViewDrawer() {
   return <Drawer onClose={close} content={{id: QUICK_VIEW_DRAWER_ID, title: <span data-testid="quick-view-title">{c.label}</span>,
     state: c.exchange ? <span className="ui-chip" data-tone="info">{c.exchange}</span> : null,
     body: <ContractQuickView key={c.key} contract={c} />}} />;
-}
-
-/**
- * A contract or symbol that opens the quick view: a real <button> (Enter / Space open it, focus comes back to it on
- * close). `contract`: anything quickContract reads (a Tracker leg, a chain row's contract, {symbol, exchange}).
- * @param {{contract: object | null | undefined, children?: import('react').ReactNode, className?: string, title?: string,
- *   stopPropagation?: boolean, [attr: string]: unknown}} props
- */
-export function ContractLink({contract, children, className = '', title, stopPropagation = false, ...rest}) {
-  const {open} = useContractQuickView();
-  const usable = Boolean(quickContract(contract));
-  if (!usable) return <span className={className}>{children}</span>;
-  // a caller's own class (a chip) styles the button; otherwise it reads as underlined text in its place
-  return <button type="button" className={className ? `${className} ${styles.cursor}` : `${styles.link} ui-plain`} data-quick-view="open"
-    title={title || 'Contract quick view: chart, price, levels (Esc closes)'} {...rest}
-    onClick={(event) => { if (stopPropagation) event.stopPropagation(); open(contract); }}>{children}</button>;
 }
 
 const LINE_STYLE = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
@@ -172,4 +135,3 @@ export function ContractQuickView({contract}) {
   );
 }
 
-export default ContractQuickView;

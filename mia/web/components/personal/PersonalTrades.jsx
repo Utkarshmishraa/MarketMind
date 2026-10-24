@@ -27,7 +27,7 @@ import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {tradesKpis} from './trades-kpis';
 import {GLOSSARY} from './teaching';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
-import {useContractQuickView} from '@/components/chart/ContractQuickView';
+import {useContractQuickView} from '@/components/chart/quick-view-context';
 import Performance from './Performance';
 import JournalView from './JournalView';
 import styles from './PersonalTrades.module.css';

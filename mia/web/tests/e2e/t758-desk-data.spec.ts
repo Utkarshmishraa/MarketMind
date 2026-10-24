@@ -6,7 +6,7 @@ const DASH = process.env.DESK_DATA_ASSET_ROOT || path.resolve(process.cwd(), '..
 const AT = '2026-10-14T04:35:00Z';
 // T-900: desk-view.js is loaded as index.html loads it (between desk-model.js and desk-v2.js); without it desk-v2.js fell back
 // to the pre-T-886 step boxes at every width, so this fixture did not test the Desk that ships on a laptop.
-const assets = ['desk-format.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
+const assets = ['desk-format.js', 'desk-rows.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
 // T-1398 / T-1401: the Desk template loads the one-layout modules as the Orchestrator serves them (api.py: /ui-layout.js and
 // /ui-core/* from mia/web/lib, ui-kpi / ui-drawer / ui-grid / ui-tokens.css from the dashboard folder). Without them the
 // fixture Desk had no KPI strip and no breakpoint ("Failed to fetch dynamically imported module ui-layout.js"), so it was

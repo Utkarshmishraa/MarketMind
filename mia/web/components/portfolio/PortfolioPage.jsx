@@ -15,7 +15,7 @@ import { useHoldings } from '@/hooks/useHoldings';
 import QuoteAge from './QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
 import {PageGrid, PageLayout, Card, StatTile, StatusChip, DataTable, ErrorState, Loading, KeyValueRows, Sparkline, useGridCols} from '@/components/ui';
-import {ContractLink} from '@/components/chart/ContractQuickView';
+import {ContractLink} from '@/components/chart/quick-view-context';
 
 const StockAnalysisModal = dynamic(() => import('@/components/StockAnalysisModal'), {
   ssr: false,

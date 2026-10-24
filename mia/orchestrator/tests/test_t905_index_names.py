@@ -98,7 +98,7 @@ def _sources():
 
 
 def _offences(rel: str, text: str) -> list[str]:
-    if rel == "orchestrator/dashboard/desk-model.js":
+    if rel == "orchestrator/dashboard/desk-rows.js":   # T-1655: moved from desk-model.js with the list row model
         text = re.sub(r"const INDEX_SPOT_NAMES = Object\.freeze\(\{[^}]*\}\);", "", text)
     allowed = _ALLOWED.get(rel, "")
     if allowed is None:
