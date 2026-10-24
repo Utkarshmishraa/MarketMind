@@ -100,6 +100,31 @@ export const LAYOUT = deepFreeze({
     "kpiValueMax": 10,
     "kpiChangeMax": 12
   },
+  "dashboardHeat": {
+    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w/h = columns and rows it takes. While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). sectorColMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit), small enough for three columns in a 3-row centred card at 1366x768, 1536x730 and 1673x908.",
+    "byCols": {
+      "1": {
+        "slot": 1,
+        "w": 1,
+        "h": 1
+      },
+      "3": {
+        "slot": 1,
+        "w": 2,
+        "h": 3
+      },
+      "4": {
+        "slot": 1,
+        "w": 2,
+        "h": 3
+      }
+    },
+    "default": {
+      "w": 2,
+      "h": 2
+    },
+    "sectorColMin": 180
+  },
   "listCards": {
     "_about": "T-1513 (owner 23 Oct 22:25: 'no scroll rule on cards is still not followed'): a collapsed card never shows an inner scrollbar; content larger than its slot shows its top facts and the rest behind 'Show details' (web: the drawer; Desk: the card opens in place). Only the card ids listed here (web data-card id, Desk card key) are lists that may scroll inside. Rule: mia/web/lib/ui-core/card-scroll.js; guard: mia/web/tests/e2e/t1513-no-inner-scroll.spec.ts. Empty: the owner's report named the Dashboard heatmap as a scrollbar to remove, so no card is a list yet.",
     "ids": []
