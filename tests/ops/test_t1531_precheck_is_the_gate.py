@@ -50,14 +50,14 @@ def _registered_ids() -> list[str]:
     table = "\n".join("" if line.lstrip().startswith("#") else line for line in table.splitlines())
     loop_mia = re.search(r"for d in ([^;]+); do\n\s+i=\$\(\(i\+1\)\); \[ -d \"\$WORK/mia/\$d\" \] && pysuite \"mia\$i\"", table)
     loop_sh = re.search(r"for t in ([^;]+); do\n\s+\[ -f \"\$WORK/scripts/\$t\.sh\" \] && job \"\$t\"", table)
-    assert loop_mia and loop_sh
+    assert loop_mia   # no shell-test loop since its last script (the WSL-era installer test) was deleted 24 Oct
     ids = []
     for m in re.finditer(r'(?:^|[;&|{]\s*|\s)(?:job|pysuite) "?([A-Za-z0-9_${}-]+)"?\s', table, re.M):
         raw = m.group(1)
         if raw == "mia$i":
             ids += [f"mia{k}" for k in range(1, len(loop_mia.group(1).split()) + 1)]
         elif raw == "$t":
-            ids += loop_sh.group(1).split()
+            ids += loop_sh.group(1).split() if loop_sh else []
         elif raw == "ui-$n":
             ids += ["ui-desk-v2-a-ui", "ui-desk-reramp-ui"]
         elif "$" not in raw:
@@ -167,7 +167,7 @@ def test_every_python_test_file_is_under_a_gate_pytest_suite():
 def test_every_shell_and_powershell_test_is_run_by_the_gate():
     loop = re.search(r"for t in ([^;]+); do\n\s+\[ -f \"\$WORK/scripts/\$t\.sh\" \]", GATE)
     shell = [f for f in _git_files() if re.fullmatch(r"scripts/test-[^/]+\.sh", f) and f not in NOT_TESTS]
-    assert sorted(shell) == sorted(f"scripts/{t}.sh" for t in loop.group(1).split()), shell
+    assert sorted(shell) == sorted(f"scripts/{t}.sh" for t in (loop.group(1).split() if loop else [])), shell
     ps = [f for f in _git_files() if re.search(r"(^|/)Test-[^/]+\.ps1$", f)]
     assert ps and all(f.startswith("deploy/docker/tests/") for f in ps), ps
     assert 'for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do' in GATE
