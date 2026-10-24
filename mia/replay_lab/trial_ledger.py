@@ -1,0 +1,138 @@
+"""T-1585: the one trial ledger. Every attempted variant of every tool counts towards the bar a result must clear
+(the Deflated Sharpe Ratio's trial count, the PBO matrix and a yearly trial budget), because the more is tried, the
+higher the bar (quant review 24 Oct 2026, local-data/plugin-reviews/quant-specialist-2026-10-24.md #5).
+
+Two append-only parts, read together by ``all_trials``:
+
+* the runtime ledger under the replay data root (``validation.yaml backtest_gate.trial_ledger``): certification
+  attempts (``replay_lab.backtest.certify``, one row per attempted cell) and user strategy nights
+  (``strategy_lab.user_replay``, scope USER);
+* the committed study register ``replay_lab/research_trials.jsonl``: every non-baseline variant of every
+  pre-registered replay study, per evidence layer, added with ``register`` when the study's report is committed
+  (studies run offline in a throwaway container; they never write live data).
+
+The yearly budget (``backtest_gate.trial_budget_per_family_year``) is a WARNING on the certification report, never a
+gate. Pure Python on purpose: user strategies import this without the live idea pipeline (T-1244).
+
+    python -m replay_lab.trial_ledger register --ticket T-1590 --module replay_lab.tools.payoff_shape_study \\
+        --layers REAL_OPTION MODELLED --evaluated-at 2026-10-25 --config-version <12-hex> --family STAGED
+    python -m replay_lab.trial_ledger budget          # trials per family and year against the budget
+"""
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+from collections import Counter
+from pathlib import Path
+
+STUDY_REGISTER = Path(__file__).resolve().parent / "research_trials.jsonl"
+STUDY_KEY = ("ticket", "study", "layer", "variant", "config_version")
+
+
+def append_jsonl(path: Path, rows: list[dict]) -> None:
+    """Append rows as one sorted, compact JSON object per line (LF)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:
+        for r in rows:
+            handle.write(json.dumps(r, sort_keys=True, separators=(",", ":"), default=str) + "\n")
+
+
+def read_rows(path: Path) -> list[dict]:
+    """Every row, read only. A line that is not a JSON object still counts as a trial (it never lowers the count)."""
+    if not path.is_file():
+        return []
+    out = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    row = None
+                out.append(row if isinstance(row, dict) else {})
+    return out
+
+
+def append_numbered(path: Path, row: dict) -> None:
+    """Append one attempt with the next trial number (the count of rows already in the file + 1)."""
+    append_jsonl(path, [{**row, "trial_number": len(read_rows(path)) + 1}])
+
+
+def ledger_path(root: Path | None = None) -> Path:
+    """The runtime ledger: ``root`` (default MIA_BACKTEST_DATA_DIR, else mia/replay_lab/data) / its validation.yaml
+    path."""
+    from replay_lab.splits import load_validation
+    if root is None:
+        env = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+        root = Path(env) if env else Path(__file__).resolve().parent / "data"
+    rel = (load_validation().get("backtest_gate") or {}).get("trial_ledger", "backtest/trials.jsonl")
+    return Path(root) / rel
+
+
+def all_trials(path: Path, register: Path = STUDY_REGISTER) -> list[dict]:
+    """The runtime ledger's rows followed by the study register's: the one trial count."""
+    return read_rows(path) + read_rows(register)
+
+
+def study_rows(ticket: str, module: str, layers: list[str], evaluated_at: str, config_version: str,
+               family: str) -> list[dict]:
+    """One row per non-baseline variant (the first of the module's VARIANTS is the baseline, the live rule) per layer."""
+    variants = list(getattr(importlib.import_module(module), "VARIANTS"))
+    return [{"source": "STUDY", "scope": "RESEARCH", "ticket": ticket, "study": module, "family": family,
+             "layer": layer, "variant": name, "evaluated_at": evaluated_at, "config_version": config_version,
+             "status": "STUDY_VARIANT", "development": None}
+            for layer in layers for name in variants[1:]]
+
+
+def register(rows: list[dict], path: Path = STUDY_REGISTER) -> int:
+    """Append the rows not registered yet (same ticket, study, layer, variant and config version); returns how many."""
+    seen = {tuple(r.get(k) for k in STUDY_KEY) for r in read_rows(path)}
+    new = []
+    for r in rows:
+        key = tuple(r.get(k) for k in STUDY_KEY)
+        if key not in seen:
+            seen.add(key)
+            new.append(r)
+    if new:
+        append_jsonl(path, new)
+    return len(new)
+
+
+def budget(rows: list[dict], per_family_year: int | None) -> dict:
+    """Trials per (family, year of evaluation) against the yearly budget; a warning only, never a gate."""
+    if not per_family_year:
+        return {"state": "UNAVAILABLE", "reason": "validation.yaml backtest_gate.trial_budget_per_family_year is not set"}
+    counts = Counter((r.get("family") or "UNKNOWN", str(r.get("evaluated_at") or "")[:4] or "UNKNOWN") for r in rows)
+    cells = [{"family": f, "year": y, "trials": n, "budget": int(per_family_year), "over": n > int(per_family_year)}
+             for (f, y), n in sorted(counts.items())]
+    return {"state": "OK", "budget_per_family_year": int(per_family_year), "total": len(rows),
+            "over_budget": [c for c in cells if c["over"]], "families": cells, "note": "warning only: never a gate"}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    reg = sub.add_parser("register")
+    reg.add_argument("--ticket", required=True)
+    reg.add_argument("--module", required=True)
+    reg.add_argument("--layers", nargs="+", required=True)
+    reg.add_argument("--evaluated-at", required=True)
+    reg.add_argument("--config-version", required=True)
+    reg.add_argument("--family", required=True)
+    sub.add_parser("budget")
+    args = parser.parse_args(argv)
+    if args.cmd == "register":
+        added = register(study_rows(args.ticket, args.module, args.layers, args.evaluated_at, args.config_version,
+                                    args.family))
+        print(f"{added} study trials registered in {STUDY_REGISTER}")
+        return 0
+    from replay_lab.splits import load_validation
+    per = (load_validation().get("backtest_gate") or {}).get("trial_budget_per_family_year")
+    print(json.dumps(budget(all_trials(ledger_path()), per), indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

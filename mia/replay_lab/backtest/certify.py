@@ -22,7 +22,9 @@ Certification of one (family, side, market regime, deciding layer) cell:
    config version is refused (REFUSED_REPEAT) unless requested with ``--repeat``; a repeat is recorded with
    ``repeat = 1`` and never replaces the first result (the gate reads only the first). The append-only trial ledger
    (``trials.jsonl``) counts every attempted cell across runs; that cumulative count is on the certification output
-   (``trials``) and feeds the Deflated Sharpe Ratio (report only, ``strategy_lab.stats.deflated_sharpe``).
+   (``trials``) and feeds the Deflated Sharpe Ratio (report only, ``strategy_lab.stats.deflated_sharpe``). T-1585: the
+   count is ``replay_lab.trial_ledger.all_trials`` (certification, user strategy and registered study trials), and the
+   report carries the yearly trial budget per family (a warning, never a gate).
 4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
    modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
 
@@ -50,6 +52,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from replay_lab import trial_ledger
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
 from replay_lab.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
@@ -399,30 +402,6 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     return out
 
 
-def _ledger_append(path: Path, records: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as handle:
-        for r in records:
-            handle.write(json.dumps(r, sort_keys=True, separators=(",", ":"), default=str) + "\n")
-
-
-def _ledger_rows(path: Path) -> list[dict]:
-    """Previous attempted-cell records (the cumulative trial count is their number), read only. A line that is not a
-    JSON object still counts as a trial (it never lowers the count)."""
-    if not path.is_file():
-        return []
-    out = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                out.append(row if isinstance(row, dict) else {})
-    return out
-
-
 def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> dict:
     """Certify pending cells (unless report only), then build the report; writes gate_report.json under the root."""
     import logging
@@ -455,8 +434,8 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
             report["certification"] = {"status": "SKIPPED", "reason": "latest gate run is missing or for another "
                                        f"config version ({(latest or {}).get('config_version')} vs {version})"}
         elif certify_cells:
-            trial_path = root / vgate.get("trial_ledger", "backtest/trials.jsonl")
-            prior = _ledger_rows(trial_path)
+            trial_path = trial_ledger.ledger_path(root)
+            prior = trial_ledger.all_trials(trial_path)     # T-1585: certification + user + study trials, one count
             result = certify(trades, gate, bt.get("gate_cache") or {}, validation, library, version,
                              lambda key: store.first_certification(*key), repeat, prior_trials=len(prior),
                              spent=lambda key, sessions: store.spent_holdout(*key, sessions),
@@ -465,11 +444,13 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
                              prior_trial_months=[r.get("month_r") for r in prior])
             for record in result["records"]:
                 store.record_certification(record)
-            _ledger_append(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
-                           result["records"])
-            _ledger_append(trial_path, result["trial_ledger"])
+            trial_ledger.append_jsonl(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
+                                      result["records"])
+            trial_ledger.append_jsonl(trial_path, result["trial_ledger"])
             report["certification"] = {k: v for k, v in result.items() if k != "records"}
             report["certification"]["recorded"] = len(result["records"])
+            report["certification"]["trial_budget"] = trial_ledger.budget(
+                prior + result["trial_ledger"], vgate.get("trial_budget_per_family_year"))
         split = validation.get("split") or {}
         report["cells"] = cell_report(store, version, gate, library)
         report["track_record"] = track_record(trades, bt, gate, library, int(vgate.get("track_record_months", 0)),
@@ -503,6 +484,10 @@ def format_report(report: dict) -> str:
         lines.append(f"  overfitting check (PBO, report only): {pbo.get('pbo')} over {pbo.get('trials')} trials, "
                      f"{pbo.get('splits')} splits" if pbo.get("state") == "OK"
                      else f"  overfitting check (PBO, report only): unavailable ({pbo.get('reason')})")
+        over = (cert.get("trial_budget") or {}).get("over_budget") or []
+        if over:
+            lines.append("  WARNING trial budget exceeded (warning only): " + ", ".join(
+                f"{c['family']} {c['year']} {c['trials']}/{c['budget']}" for c in over))
         for c in cert.get("cells") or []:
             lines.append(f"    {c['family']:<19} {c['side']:<4} {c['market_regime']:<22} {c['layer']:<17} {c['status']}"
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
@@ -537,7 +522,7 @@ def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict
         except ValueError as exc:
             errors.append(f"{lay}: {exc}")
     if done:
-        _ledger_append(root / ((load_validation().get("backtest_gate") or {}).get(
+        trial_ledger.append_jsonl(root / ((load_validation().get("backtest_gate") or {}).get(
             "certification_ledger", "backtest/certifications.jsonl")),
             [{"event": "OWNER_APPROVAL", "family": r["family"], "side": r["side"], "market_regime": r["market_regime"],
               "layer": r["layer"], "config_version": version, "approval_ref": r["approval_ref"],
