@@ -20,6 +20,7 @@ from git_env import sandbox_git_env  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("regen", ROOT / "scripts" / "regen.py")
 regen = importlib.util.module_from_spec(_spec)
+sys.modules["regen"] = regen   # its dataclass looks the module up by name
 _spec.loader.exec_module(regen)
 
 DESK_CSS = "mia/orchestrator/dashboard/ui-tokens.css"

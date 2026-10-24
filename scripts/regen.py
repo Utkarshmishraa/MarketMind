@@ -44,6 +44,7 @@ class Generator:
 def _module(root: Path, script: str):
     spec = importlib.util.spec_from_file_location(f"regen_{Path(script).stem}", root / script)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod   # dataclasses and typing look the module up by name
     spec.loader.exec_module(mod)
     return mod
 
