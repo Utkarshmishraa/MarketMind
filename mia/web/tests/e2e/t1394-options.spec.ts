@@ -1,4 +1,3 @@
-import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page, type Request} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {LAYOUT} from '../../lib/ui-layout.js';
@@ -68,8 +67,6 @@ for (const [w, h, bp] of SIZES) {
     expect(count('market/indices') + count('fyers/status'), 'no indices or provider read of the page').toBe(0);
     const scroll = await page.evaluate(() => document.scrollingElement!.scrollHeight > document.scrollingElement!.clientHeight + 1);
     expect(scroll).toBe(false);
-    await mkdir('test-results/t1394', {recursive: true});
-    await page.screenshot({path: `test-results/t1394/options-${bp}.png`});
   });
 }
 

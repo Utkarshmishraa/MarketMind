@@ -73,20 +73,15 @@ wait_ready() {
 }
 wait_ready client "$PLAYWRIGHT_BASE_URL/dashboard" "$CLIENT_PID" "$LOGDIR/client-start.log"
 result=0
-for filter in --grep-invert --grep; do
-  marker='@visual'
-  [ "$filter" = '--grep-invert' ] && marker='@visual'
-  log="$LOGDIR/${filter#--grep}.log"
-  set +e
-  (cd "$C" && CI=1 timeout 1200 ./node_modules/.bin/playwright test "$filter" "$marker" "$@" \
-    --reporter=list --update-snapshots=none --pass-with-no-tests) >"$log" 2>&1
-  code=$?
-  set -e
-  if [ "$code" = 0 ]; then
-    cat "$log"
-  else
-    tail -40 "$log"
-    result=1
-  fi
-done
+log="$LOGDIR/targeted.log"
+set +e
+(cd "$C" && CI=1 timeout 1200 ./node_modules/.bin/playwright test "$@" --reporter=list --pass-with-no-tests) >"$log" 2>&1
+code=$?
+set -e
+if [ "$code" = 0 ]; then
+  cat "$log"
+else
+  tail -40 "$log"
+  result=1
+fi
 exit "$result"

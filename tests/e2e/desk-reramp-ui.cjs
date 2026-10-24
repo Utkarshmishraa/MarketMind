@@ -1,6 +1,6 @@
 // T-886 §8: SIMULATED geometry/interaction regressions (fixture only, page clock fixed at 11:30 IST). T-1401: the Desk runs only
 // inside the web shell, so its alert bar / CRITICAL banner / URGENT merge checks moved to the shell's Alert box tests. Run by the release gate
-// (tests/e2e/*-ui.cjs). Writes the evidence screenshots (idea / position with its CRITICAL / stale, every size) to SHOTS.
+// (tests/e2e/*-ui.cjs).
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {createServer,T0,istAt}=require('./desk-fixture.cjs');
 const {chromium,expect}=require(process.env.PLAYWRIGHT_MODULE||'/opt/marketmind/mia/web/node_modules/@playwright/test');
@@ -110,12 +110,6 @@ async function fields(page,reduced=false){
   // T-1348: case cards keep one height and their content scrolls inside: bring the line into view first, then it must be whole
   if(w>=1366){await gtt.scrollIntoViewIfNeeded();await expect(gtt).toBeInViewport({ratio:1})}
  }));
- // spec 8.3 evidence (fixture only): the after set, same names as docs/designs/screens/2026-10-16-desk-reramp/before-*
- const SHOTS=process.env.SHOTS||path.join(require('node:os').tmpdir(),'desk-reramp-shots');fs.mkdirSync(SHOTS,{recursive:true});
- for(const [w,h] of SIZES){const name=w===1536&&h===730?'1536x730':String(w);
-  for(const [what,key] of [['idea','q:25100'],['position','pos:p3']])await withPage(w,h,key,p=>p.screenshot({path:path.join(SHOTS,`after-${name}-${what}.png`)}));
-  if(w===1366||w===1920)await withPage(w,h,'pos:p3',async p=>{await fixture(p,'/__fixture/t589?on=1');try{await poll(p);await select(p,'pos:p3');await p.screenshot({path:path.join(SHOTS,`after-${name}-stale.png`)})}finally{await fixture(p,'/__fixture/t589?on=0')}});
- }
  }finally{await browser.close();f.server.close()}
  if(failures.length)throw Error(failures.join('\n'));console.log('desk-reramp: all enabled assertions passed');
 })().catch(e=>{console.error(e);process.exit(1)});

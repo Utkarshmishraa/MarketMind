@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {mockConfigContext} from './support/config-context';
-import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 import {emptyAreaRatio} from './support/empty-area';
 import {AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, idx, mockBackends, option} from './support/dashboard-fixtures';
@@ -16,7 +15,6 @@ const NEWS = {fetchedAt: AT, items: [
 // anything unmocked), so no live market data and no live personal P&L is read or captured. The clock is fixed to a
 // trading-day session time so the run is deterministic. Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t552-dashboard-single-screen   (the gate: bash scripts/client-e2e.sh)
-// DASH_SHOTS=<dir> (and DASH_TAG=before|after) also writes the screenshots.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 
@@ -312,13 +310,6 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
-    const shot = await page.screenshot();
-    await info.attach(`dash-v2-${width}`, {body: shot, contentType: 'image/png'});
-    if (process.env.DASH_SHOTS) {
-      const fs = await import('node:fs');
-      fs.mkdirSync(process.env.DASH_SHOTS, {recursive: true});
-      fs.writeFileSync(`${process.env.DASH_SHOTS}/${process.env.DASH_TAG || 'after'}-${width}x${height}.png`, shot);
-    }
     const facts = await layoutFacts(page);
     expect(facts.scrollers, 'no page-level vertical scroll').toEqual([]);
     expect(facts.hScroll, 'no horizontal scroll').toBe(false);
@@ -335,20 +326,6 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     // the visuals are on the first screen; My day is a KPI and the "Needs you" chips are the Alert box (T-1394 section 2)
     for (const id of ['breadth-bar', 'sector-bars', 'alert-box']) await expect(page.getByTestId(id)).toBeInViewport();
     await expect(page.locator('[data-kpi="day"]')).toBeInViewport({ratio: 1});
-  });
-}
-
-// T-618 visual regression: Dashboard on this fixture (fixed clock, every backend mocked).
-for (const [width, height] of VISUAL_SIZES) {
-  test(`visual: dashboard v2 at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await page.setViewportSize({width, height});
-    await page.clock.setFixedTime(new Date(AT));
-    await mockBackends(page);
-    await page.goto('/dashboard');
-    await expect(page.getByRole('button', {name: /^HDFCBANK/})).toBeVisible({timeout: 30_000});
-    await expect(page.locator('[data-kpi="stocks"] .ui-kpi-value')).toHaveText('31 / 18');
-    await expectScreen(page, `dashboard-v2-${width}x${height}`);
   });
 }
 

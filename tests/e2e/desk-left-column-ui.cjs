@@ -15,14 +15,12 @@
 // in a row, NIFTY side) whose drawers hold the details.
 // T-1580 (lead decision 24 Oct): the sections are My trades, Ready to take, Take with care (never folded: thin and held
 // cards, approve needs a written reason), Waiting for entry price, Watch only and the folded Finished.
-// Run (WSL): node tests/e2e/desk-left-column-ui.cjs   env: PLAYWRIGHT_MODULE, SHOTS (screenshots dir). Exit 0 = passed.
+// Run (WSL): node tests/e2e/desk-left-column-ui.cjs   env: PLAYWRIGHT_MODULE. Exit 0 = passed.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const {createServer, T0} = require('./desk-fixture.cjs');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test');
-const SHOTS = process.env.SHOTS || path.join(require('node:os').tmpdir(), 'desk-left-column-shots');
-fs.mkdirSync(SHOTS, {recursive: true});
 const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 let browser, base;
 const failures = [], measures = {};
@@ -182,7 +180,6 @@ async function scrollToIdea(page, key) {
         assert.ok(v.sizes.every(s => [12, 14, 16, 20].includes(s)), `type scale 12/14/16/20: ${v.sizes}`);
         await page.locator('.dv-row[data-key="q:25100"]').click();
         await page.waitForFunction(() => document.querySelector('.dv-case')?.dataset.case === 'q:25100' && document.querySelector('.dv-casebody')?.dataset.cols);
-        await page.screenshot({path: path.join(SHOTS, `desk-left-column-${w}.png`)});
         await ctx.close();
       });
     }
@@ -232,7 +229,6 @@ async function scrollToIdea(page, key) {
           await page.waitForFunction(() => document.querySelector('.dv-casebody')?.dataset.more === '1');
         }
         assert.ok(await page.locator('.dv-factcard[data-step="evidence"]').isVisible(), 'More opens the rest in place');
-        await page.screenshot({path: path.join(SHOTS, `desk-case-cards-${w}.png`)});
         await ctx.close();
       });
     }

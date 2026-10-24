@@ -17,7 +17,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 
 | Command | Does |
 |---|---|
-| `gate` | full release gate on HEAD (refused 08:15-15:45 IST on trading days) |
+| `gate` | the one lean release gate on HEAD, once per release (refused 08:15-15:45 IST on trading days; tiers: `docs/PROCESS.md` 5b) |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
 | `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours). T-1488: refused unless `local-data\gate-logs\<sha8>\gate-<sha8>.log` says `RELEASE GATE PASSED` with `EXIT=0` (one service: or a passed `hotfix` check of that SHA and service); `-NoGate '<reason>'` (off-market, targeted tests only) deploys anyway and the record keeps the reason. Every deploy path (deploy, rollback, hotfix, and `Run-Docker.ps1` run directly) adds a `local-data\deploy-smoke\deploy-log.tsv` row: time, sha, services, outcome, smoke folder, lane, evidence. Stubbed test: `deploy/docker/tests/Test-DeployEvidence.ps1` |
@@ -122,19 +122,24 @@ python scripts/architecture_diagrams.py
 python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
-# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED. T-1531: it is
-# `release-gate.sh --area <area> HEAD`, the gate's own suites of that area (area_of in the gate; all = the full gate):
-# client = vitest, next build, client e2e + visual, dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs),
-# browser smoke, desk panels;
-# python = every mia/ and aiad/ pytest suite incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests
-# (powershell.exe through WSL interop), docker images; ops/all also run cleanup-check.sh
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
-# Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
-# GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the
-# deploy context is byte-identical to one an earlier gate built; cache in ~/.cache/marketmind-gate/docker-ok).
-# T-1406: by default GATE_JOBS = 3/4 of nproc (half in market hours), capped by free memory at GATE_SLOT_MB (450) per slot;
-# shards, Playwright workers (PW_WORKERS) and mutation workers follow GATE_JOBS. Start order = longest chain first from the
-# last gate's job seconds (~/.cache/marketmind-gate/job-secs.txt), free slots are backfilled; the "Sizing:" line and the
+# Test tiers (owner 24 Oct 2026, docs/PROCESS.md 5b): while developing run ONLY the targeted tests above (one file, one
+# Vitest file, the named Playwright specs, one Desk *-ui.cjs); a push to develop runs scripts/dev-gate.sh (architecture
+# lane + syntax); ONE full gate per release. Precheck = one area of that gate (T-1531: `release-gate.sh --area <area>`;
+# all = the full gate), for a release candidate, not every push: client = vitest, next build, client e2e, dashboard JS,
+# node --test (mia/tests, tests/e2e/*.test.cjs), browser smoke, desk panels; python = every mia/ and aiad/ pytest suite
+# incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests (powershell.exe through WSL interop), the
+# Docker context check; ops/all also run cleanup-check.sh
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/precheck.sh ops
+# The release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Owner 24 Oct 2026: no screenshots or
+# visual baselines, no Docker image build (scripts/docker_context_check.py checks every COPY source against the deploy
+# context; the deploy builds the images), no mutation floor. Memory (deploy/ops.conf GATE_*): GATE_JOBS = 3/4 of nproc (half
+# in market hours), at most GATE_MAX_JOBS (10) and (free memory - GATE_MEM_RESERVE_MB 2048) / GATE_MB_PER_SLOT (750);
+# no new job starts below GATE_MIN_FREE_MB (1024) free; at most 4 Playwright workers; under a systemd scope MemoryHigh /
+# MemoryMax (GATE_MEMORY_HIGH 5G / GATE_MEMORY_MAX 6G) when the cgroup has the memory controller (the log's first line
+# says which); one extraction of the commit (web/ is a hard-link copy) and one shared Next build cache
+# (/var/tmp/mm-next-cache); the page cache is dropped when it ends. Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
+# GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes). Start order = longest chain first from the last
+# gate's job seconds (~/.cache/marketmind-gate/job-secs.txt), free slots are backfilled; the "Sizing:" line and the
 # per-suite table (secs, start, end, cpu, slots) show what a run used.
 # T-1494: run-gate.sh and `precheck.sh client|all` refuse 08:15-15:45 IST on trading days themselves (exit 2,
 # scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
@@ -144,12 +149,13 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # deploy/docker/run-docker.sh build/up/rollback/down as well. MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
 # work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
-wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/run-gate.sh
+# T-375 mutation floor (informational, out of the gate since 24 Oct 2026): run by hand when the test suite's strength is
+# in question (~2 min, 2 workers; prints "mutation floor: <score>")
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python scripts/mutation_floor.py --mia mia --python /opt/marketmind/mia/.venv/bin/python --set semantic --floor 0.5 --workers 2'
 ```
-- **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
-  `cd /mnt/d/MarketMind && UPDATE_SNAPSHOTS=1 TMPDIR=/dev/shm PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin bash scripts/precheck.sh client`.
-  It copies the new images into the checkout; look at each one and write the reason in
-  `mia/web/tests/e2e/README.md` before committing. Precheck tests the **committed** code, so commit first.
+- **How a page looks** is checked live in Chrome with the `mm-live-check` skill; no test takes or compares screenshots
+  (owner 24 Oct 2026; `tests/ops/test_client_e2e_runner.py` fails on a `toHaveScreenshot` or `.screenshot(` in a gate suite).
 - **Read the precheck's detailed log in the same script.** The `/tmp/precheck-logs.*` folder it prints is gone by the next
   `wsl.exe` command, so grep `client-e2e-logs/*.log` for `Error:` at the end of that same script.
 - **Windows-native task worktree (23 Oct 2026):** WSL Git cannot read its Windows `.git` pointer. Run the existing
@@ -170,7 +176,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
   timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
-- The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`.
+- The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
 
 ## Board (Git Bash or PowerShell, repository root)

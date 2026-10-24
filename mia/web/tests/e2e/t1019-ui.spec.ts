@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
-import {VISUAL, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 
 // T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades at
@@ -10,7 +9,6 @@ import {BASE_URL} from './support/env';
 // answered here (a catch-all refuses anything unmocked), so no live market data and no live personal P&L is read or
 // captured. The clock is fixed to a trading-day session time. Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t607   (the gate: bash scripts/client-e2e.sh)
-// T607_SHOTS=<dir> (and T607_TAG=before|after) also writes the screenshots.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, mid-session
@@ -127,15 +125,5 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
       await expect(page.getByRole('heading', {name: 'Rule adherence', exact: true})).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  });
-}
-for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
-  test(`T-1019 vertical Performance columns at ${width}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    // T-1394 port (spec 6.3): Performance is the "Performance" view of Trades › History
-    await open(page, width, height, '/personal-trades?tab=history');
-    await page.getByTestId('history-views').getByRole('button', {name: 'Performance', exact: true}).click({timeout: 30_000});
-    await expect(page.getByTestId('coverage')).toContainText('1 closed');
-    await expectScreen(page, `performance-columns-${width}x${height}`);
   });
 }

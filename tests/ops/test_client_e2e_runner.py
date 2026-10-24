@@ -33,7 +33,30 @@ def test_wall_clock_budget_specs_are_tagged_timing():
 
 def test_runner_runs_timing_specs_alone_inside_the_client_e2e_verdict():
     text = RUNNER.read_text(encoding="utf-8")
-    assert "step \"client e2e\" client-e2e --grep-invert '@visual|@timing'" in text
+    assert 'step "client e2e" client-e2e --grep-invert @timing' in text
     timing = text[text.index("--grep @timing") - 200:text.index("--grep @timing")]
     assert "PW_WORKERS=1" in timing
     assert "[ \"$tcode\" = 0 ] || code=$tcode" in text, "a failed timing spec fails the client e2e verdict"
+
+
+# Owner 24 Oct 2026: visual regression and screenshot evidence are retired (the owner checks the UI live in Chrome with the
+# mm-live-check skill). Specs and the Desk browser scripts assert behaviour only; a baseline or a capture coming back
+# would bring the slow, flaky pixel comparisons back into the gate.
+REPO = Path(__file__).resolve().parents[2]
+DESK_SCRIPTS = REPO / "tests" / "e2e"
+CAPTURE = re.compile(r"toHaveScreenshot\(|\.screenshot\(")
+
+
+def test_no_visual_baselines_or_screenshot_captures_in_the_gate_suites():
+    assert not (E2E / "__screenshots__").exists(), "visual baselines are retired"
+    found = [p.name for p in sorted(E2E.glob("*.spec.ts")) if p.name != "all-pages-verification.spec.ts"
+             and CAPTURE.search(p.read_text(encoding="utf-8"))]
+    found += [p.name for p in sorted(DESK_SCRIPTS.glob("*.cjs")) if CAPTURE.search(p.read_text(encoding="utf-8"))]
+    assert found == [], f"screenshot capture in a gate suite (behaviour assertions only): {found}"
+    config = (REPO / "mia" / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+    assert "toHaveScreenshot" not in config and "snapshotPathTemplate" not in config
+
+
+def test_the_runner_has_one_verdict_and_never_writes_baselines():
+    text = RUNNER.read_text(encoding="utf-8")
+    assert "visual regression" not in text and "UPDATE_SNAPSHOTS" not in text and "@visual" not in text

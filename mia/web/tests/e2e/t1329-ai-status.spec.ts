@@ -23,6 +23,5 @@ for (const state of ['loaded', 'idle', 'unavailable'] as const) {
     await expect(page.getByText('ReadTimeout: SIMULATED activity read timed out', {exact: true})).toBeHidden();
     await expect(page.locator('[data-card="activity"]')).toContainText('Activity figures not available');
     await expect(card.getByRole('button', {name: 'Start AI'})).toBeEnabled({enabled: state === 'idle'});
-    await expect(page.locator('[data-page="system-ai"]')).toHaveScreenshot(`t1329-ai-${state}.png`);
   });
 }

@@ -9,7 +9,7 @@
   fix it HERE and add a line to Known problems, in the same commit.
 
   Commands
-    gate                      full release gate on HEAD (WSL, ~6 min; not 08:15-15:45 IST on trading days)
+    gate                      the one lean release gate on HEAD (WSL, ~5 min; once per release; not 08:15-15:45 IST on trading days)
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
@@ -197,12 +197,9 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
 switch ($Command) {
     'gate' {
         if (MarketHours) { Say "refused: no gate $($Freeze.Start)-$($Freeze.End) IST on trading days (use hotfix)"; exit 2 }
-        $gateExit = InWsl 'scripts/run-gate.sh'
-        # T-1569 root cause: the cleanup skips itself while a gate runs, and on 23 Oct gates ran back to back all
-        # evening, so the gate's image builds and build cache piled up (19.9 GB cache). Clean once the gate is done.
-        Say 'post-gate cleanup (gate images, build cache)'
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') | Out-Host
-        exit $gateExit
+        # owner 24 Oct 2026: the gate builds no Docker images any more (scripts/docker_context_check.py instead), so the
+        # T-1569 post-gate image / build-cache cleanup has nothing to clean; the deploy's own cleanup still runs
+        exit (InWsl 'scripts/run-gate.sh')
     }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }

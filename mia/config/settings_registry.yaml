@@ -3140,6 +3140,102 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.gate_mb_per_slot
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MB_PER_SLOT
+  default: '750'
+  label: Free memory per release gate slot
+  meaning: The release gate sizes its parallel slots at start from free WSL memory (after the reserve), one per this many MB (at least 3, at most 3/4 of the CPUs and GATE_MAX_JOBS).
+  unit: MB
+  range: 300-2000
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_max_jobs
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MAX_JOBS
+  default: '10'
+  label: Most release gate slots
+  meaning: Upper limit on the release gate's parallel slots whatever the CPUs and memory allow.
+  unit: slots
+  range: 3-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_mem_reserve_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MEM_RESERVE_MB
+  default: '2048'
+  label: Memory kept back from the release gate
+  meaning: Free WSL memory the gate's slot sizing leaves for the live Docker stack and the OS.
+  unit: MB
+  range: 0-8192
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_min_free_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MIN_FREE_MB
+  default: '1024'
+  label: Free memory floor for new gate jobs
+  meaning: While the release gate runs it starts no new job when free WSL memory is below this; running jobs finish first (0 = off).
+  unit: MB
+  range: 0-4096
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_memory_high
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MEMORY_HIGH
+  default: '5G'
+  label: Release gate memory soft limit
+  meaning: systemd scope MemoryHigh for the release gate (page cache included) when the WSL cgroup has the memory controller; above it the gate's memory is reclaimed first.
+  unit: bytes (systemd size)
+  range: 2G-12G
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_memory_max
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_MEMORY_MAX
+  default: '6G'
+  label: Release gate memory hard limit
+  meaning: systemd scope MemoryMax for the release gate when the memory controller is there; a job over it is stopped and the gate fails closed.
+  unit: bytes (systemd size)
+  range: 3G-13G
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
 - id: ops.perf_capture_enabled
   group: ops
   source:

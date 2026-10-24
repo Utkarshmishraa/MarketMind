@@ -15,15 +15,13 @@
 //  - the shell's header Refresh re-reads the Desk and the Desk tells the shell when it was read.
 // Fails on the old Desk: it had a status strip with NIFTY / BANKNIFTY / VIX, Kite, SHADOW and the risk pill, a header row
 // (day line, context line, loss chip), no KPI strip, one Ideas list and a 2-row card grid.
-// Run (WSL): node tests/e2e/desk-case-cards-ui.cjs   env: PLAYWRIGHT_MODULE, SHOTS (screenshots dir). Exit 0 = passed.
+// Run (WSL): node tests/e2e/desk-case-cards-ui.cjs   env: PLAYWRIGHT_MODULE. Exit 0 = passed.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const {createServer, T0} = require('./desk-fixture.cjs');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test');
 const LAYOUT = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../mia/config/ui/layout.json'), 'utf8'));
-const SHOTS = process.env.SHOTS || path.join(require('node:os').tmpdir(), 'desk-case-cards-shots');
-fs.mkdirSync(SHOTS, {recursive: true});
 const KPIS = ['open', 'decide', 'waiting', 'losses', 'nifty', 'done'];
 let browser, base;
 const failures = [];
@@ -182,7 +180,6 @@ async function run() {
         });
       }
       await frame.waitForFunction(() => { const d = document.querySelector('.ui-drawer'); return !d || getComputedStyle(d).visibility === 'hidden'; }, null, {timeout: 5000});
-      await page.screenshot({path: path.join(SHOTS, `desk-p1-${w}.png`)});
       await check(`${w}x${h}: no page error`, async () => assert.deepEqual(errors, []));
       await ctx.close();
     }

@@ -54,8 +54,5 @@ for (const [width,height] of [[1920,1080],[1366,768],[390,844]]) {
     await expect(figures).toContainText('no stop recorded at entry');
     await expect(figures).not.toContainText('no stop set');
     await page.keyboard.press('Escape');
-    const shotTarget = await cardLocator(page, 'plan');
-    // T-1399: the build version is no longer in the header (it is in the ? menu), so nothing in the shell overlaps the card
-    await expect(shotTarget).toHaveScreenshot(`broker-risk-${width}-linux.png`);
   });
 }

@@ -126,8 +126,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     // answer card are both on the first screen; the strike table still opens as a drawer (tools card launcher)
     await expect(page.locator('[data-card="change"]')).toBeVisible();
     await expect(page.locator('[data-card="tools"] [data-drawer-launcher="oiTable"]')).toBeVisible();
-    const shot = await page.screenshot();
-    await info.attach(`market-insight-v2-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => {
       const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
       const pageScroll = document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1;

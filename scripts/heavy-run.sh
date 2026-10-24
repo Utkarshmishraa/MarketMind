@@ -11,11 +11,13 @@
 #                                       run that must not queue (the perf probe) skips instead
 #   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
 #                                       MemAvailable, at least 1, at most the default (PW_WORKERS or 4)
+#   heavy_gate_jobs <cpu cap>           release gate slots from free memory (GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB)
+#   heavy_mem_low                       0 while free memory is below GATE_MIN_FREE_MB (the gate starts no new job then)
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
 #   bash scripts/heavy-run.sh hold "<reason>"   new heavy runs wait (expires HOLD_MAX_MIN after the last refresh)
 #   bash scripts/heavy-run.sh release           lift the hold
 #   bash scripts/heavy-run.sh status            slots in use and the hold
-# Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS, PW_GB_PER_WORKER); registered in
+# Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS, PW_GB_PER_WORKER, GATE_*); registered in
 # mia/config/settings_registry.yaml. Retirement: docs/OPERATIONS.md "Dev memory guard".
 # How a slot is held: a small background holder takes flock on <dir>/slot.<n> and lives while the caller's shell does,
 # so no test process inherits the lock and a crashed caller frees its slot within 2 s. A run that already holds slots
@@ -119,6 +121,30 @@ heavy_pw_workers() {
   [ "$n" -lt 1 ] && n=1
   [ "$n" -gt "$def" ] && n="$def"
   echo "$n"
+}
+
+heavy__avail_mb() { awk '/^MemAvailable:/{print int($2 / 1024)}' "${MM_MEMINFO:-/proc/meminfo}" 2>/dev/null; }
+
+heavy_gate_jobs() {   # cpu_cap -> release gate slots: (MemAvailable - GATE_MEM_RESERVE_MB) / GATE_MB_PER_SLOT,
+  # at least 3, at most cpu_cap and GATE_MAX_JOBS
+  # Owner 24 Oct 2026: a gate sized 16 slots from CPUs (450 MB per slot, no reserve) took the VM to 76 % memory. Applies
+  # whatever DEV_MEMORY_GUARD says: the gate always fitted its slots to memory (T-1406), this only makes the fit honest.
+  local cap="${1:-4}" mb n max
+  max="$(heavy__conf GATE_MAX_JOBS 10)"; [ "$cap" -gt "$max" ] && cap="$max"
+  mb="$(heavy__avail_mb)"
+  [ -n "$mb" ] || { echo "$cap"; return 0; }
+  n=$(( (mb - $(heavy__conf GATE_MEM_RESERVE_MB 2048)) / $(heavy__conf GATE_MB_PER_SLOT 750) ))
+  [ "$n" -lt 3 ] && n=3
+  [ "$n" -gt "$cap" ] && n="$cap"
+  echo "$n"
+}
+
+heavy_mem_low() {   # 0 when free WSL memory is below GATE_MIN_FREE_MB (0 = never): the gate then starts no new job
+  local floor mb
+  floor="$(heavy__conf GATE_MIN_FREE_MB 1024)"
+  [ "${floor:-0}" -gt 0 ] || return 1
+  mb="$(heavy__avail_mb)"
+  [ -n "$mb" ] && [ "$mb" -lt "$floor" ]
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

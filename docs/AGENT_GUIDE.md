@@ -31,7 +31,7 @@ other agent is unavailable, take it over and note the reassignment on the board.
 - **Tests:** every behaviour change has a test that fails on the old behaviour. Use independent expected values,
   not ones derived from the code under test.
 - **Market rules:** cite the primary source with URL and date in the design note (`docs/designs/<ticket>.md`).
-- **UI changes:** check screenshots at 1920×1080, 1366×768 and 390×844 (read them). Verify against what Windows
+- **UI changes:** check the live page in Chrome (`mm-live-check` skill) at 1920×1080, 1366×768 and 390×844. Verify against what Windows
   actually serves, and over the LAN URL for remote behaviour (plain-HTTP pages lack `crypto.randomUUID` and the
   clipboard API).
 - **Status:** passing tests alone do not establish financial accuracy or permission for live alerts. Report

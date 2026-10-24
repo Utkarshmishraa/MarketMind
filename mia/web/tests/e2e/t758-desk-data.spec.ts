@@ -73,6 +73,5 @@ for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
     await expect(gtt).toContainText('qty 2');
     if (width >= 1366) await expect(gtt).toBeInViewport({ratio: 1});
     expect(errors).toEqual([]);
-    await expect(page.locator('.dv-case')).toHaveScreenshot(`broker-desk-${width}-linux.png`);
   });
 }

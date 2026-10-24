@@ -95,7 +95,6 @@ for (const [w, h] of SIZES) {
       await settlePage(page);
       const res = await page.evaluate(innerScroll, LISTS);
       console.log(`T-1513 ${v.name} ${w}x${h}: ${res.seen.length} cards, ${res.cut} cut, ${res.out.length} inner scrollbars ${res.out.join(' ; ')}`);
-      if (process.env.T1513_SHOTS) await page.screenshot({path: path.join(process.env.T1513_SHOTS, `${v.name.replace(/[^a-z0-9]+/gi, '-')}-${w}.png`)});
       expect(res.out, `${v.name} at ${w}x${h}; cards: ${res.seen.join(' ')}`).toEqual([]);
       // the rest of a cut card is one click away
       expect(res.hidden, `${v.name} at ${w}x${h}: cards that cut content without "Show details" / "more"`).toEqual([]);
@@ -139,7 +138,6 @@ for (const [w, h] of SIZES) {
         swept += 1;
         found.push(...res.out.map(o => `case ${key} › ${o}`));
         found.push(...res.hidden.map(k => `case ${key} › ${k}: cuts content without "Show details"`));
-        if (process.env.T1513_SHOTS && swept <= 3) await page.screenshot({path: path.join(process.env.T1513_SHOTS, `desk-${key.replace(/[^a-z0-9]+/gi, '-')}-${w}.png`)});
       }
       console.log(`T-1513 Desk ${w}x${h}: ${swept} cases, ${found.length} inner scrollbars ${found.join(' ; ')}`);
       expect(swept, 'cases swept').toBeGreaterThan(3);

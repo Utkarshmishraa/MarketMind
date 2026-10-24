@@ -61,7 +61,7 @@ def wsl_validation_command(bridge, objects, sha, script, *args):
     # Arbitrary Windows environment values are not inherited without WSLENV.
     # Pass the mandatory settings through Linux env, not shell interpolation.
     return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "env", "GATE_FULL=1", "GATE_JOBS=2",
-            "GATE_ALLOW_NO_BROWSER=0", "MUTATION_FLOOR_SKIP=0", "UPDATE_SNAPSHOTS=0",
+            "GATE_ALLOW_NO_BROWSER=0",
             "PYTHONDONTWRITEBYTECODE=1", "bash", bridge, objects, sha, script, *args]
 
 
@@ -604,8 +604,8 @@ class Coordinator:
         logs.mkdir(exist_ok=True)
         log = logs / f"{identifier(subject)}-{sha[:12]}-{level}-{uuid.uuid4().hex[:8]}.log"
         env = child_env()
-        env.update(GATE_FULL="1", GATE_JOBS="2", GATE_ALLOW_NO_BROWSER="0", MUTATION_FLOOR_SKIP="0",
-                   UPDATE_SNAPSHOTS="0", PYTHONDONTWRITEBYTECODE="1")
+        env.update(GATE_FULL="1", GATE_JOBS="2", GATE_ALLOW_NO_BROWSER="0",
+                   PYTHONDONTWRITEBYTECODE="1")
         started = time.monotonic()
         passed = True
         with log.open("w", encoding="utf-8") as out:

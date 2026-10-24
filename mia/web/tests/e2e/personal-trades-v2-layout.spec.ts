@@ -344,8 +344,6 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       // free cells below it and the fixed-width list column ends under its few rows (spec 3.3 / 3.4); more is a defect
       expect(emptyArea, `no empty rectangle exceeds 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);
     }
-    const shot = await page.screenshot();
-    await info.attach(`pt-page-fixture-${width}`, {body: shot, contentType: 'image/png'});
   });
 }
 

@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
-import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {mockShell} from './support/shell-fixtures';
 import {INSIGHT_ROOT, emptyAreaRatio} from './support/empty-area';
 import * as F from '../market-insight-fixtures.js';
@@ -10,7 +9,6 @@ import * as F from '../market-insight-fixtures.js';
 // unmocked fails closed, so no live market data is read. The clock is fixed to a trading-day session time.
 // Run against a server built from this checkout, e.g.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t608-market-insight-layout   (the gate: bash scripts/client-e2e.sh)
-// MI_SHOTS=<dir> (and MI_TAG=before|after) also writes the 1536x730 and 1673x908 screenshots.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 async function mockInsight(page: Page) {
@@ -66,12 +64,6 @@ for (const [width, height] of SIZES) {
     await expect(page.getByText('Use the new layout (v2)', {exact: false})).toHaveCount(0);
     await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
     await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
-
-    const shots = process.env.MI_SHOTS;
-    if (shots && ((width === 1536 && height === 730) || (width === 1673 && height === 908))) {
-      await page.waitForTimeout(500);
-      await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}.png`});
-    }
 
     // 1. Every question's card lies fully inside the viewport and its title is not truncated (was: the question tabs).
     const cards = await page.evaluate(ids => ids.map(id => {
@@ -138,10 +130,6 @@ for (const [width, height] of SIZES) {
     expect(s.out, 'cards: elements scrolling sideways').toEqual([]);
     expect(s.docWide, 'cards: document wider than the viewport').toBe(false);
     expect(s.pageTall, 'cards: page-level vertical scroll').toBe(false);
-    if (shots && width === 1536) {
-      await page.locator('[data-viz="liquidity"]').first().scrollIntoViewIfNeeded();
-      await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}-liquidity.png`});
-    }
     await page.locator('[data-card="means"] .ui-card-title').click();
     await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeVisible();
     await page.waitForTimeout(300);
@@ -174,17 +162,3 @@ test('T-608 question cards work from the keyboard (Tab, Enter, Esc)', async ({pa
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
   await expect(title).toBeFocused();
 });
-
-// T-618 visual regression: Market insight on tests/market-insight-fixtures.js (fixed clock, every backend mocked).
-for (const [width, height] of VISUAL_SIZES) {
-  test(`visual: market insight v2 at ${width}x${height}`, VISUAL, async ({page}) => {
-    linuxOnly();
-    await page.setViewportSize({width, height});
-    await page.clock.setFixedTime(new Date(F.NOW));
-    await mockInsight(page);
-    await page.goto('/market-insight');
-    await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-    await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
-    await expectScreen(page, `market-insight-v2-${width}x${height}`);
-  });
-}

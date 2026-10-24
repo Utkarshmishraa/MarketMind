@@ -1,4 +1,3 @@
-import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
@@ -61,8 +60,6 @@ for (const [w, h] of SIZES) {
       // no inner scroll: the card body holds its content
       expect(await card.locator('.ui-card-body').evaluate(b => b.scrollHeight <= b.clientHeight + 1), 'card body does not overflow').toBe(true);
       await expect(card).not.toHaveAttribute('data-clipped', /.*/);
-      await mkdir('test-results/t1609', {recursive: true});
-      await card.screenshot({path: `test-results/t1609/change-${label}-${w}.png`});
     });
   }
 
@@ -82,7 +79,5 @@ for (const [w, h] of SIZES) {
       }).map(e => `${e.closest('[data-strike]')!.getAttribute('data-strike')}:${e.textContent}`);
     });
     expect(hits, 'values under the spot label').toEqual([]);
-    await mkdir('test-results/t1609', {recursive: true});
-    await ladder.screenshot({path: `test-results/t1609/ladder-${w}.png`});
   });
 }

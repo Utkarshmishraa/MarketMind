@@ -13,7 +13,7 @@
   T-1416: the commit-tagged rollback images (marketmind/<service>:<sha8>) of last-good.txt and the newest
   -KeepRollbackShas smoke-passed commits (local-data\deploy-smoke\good-history.txt) stay regardless of age; the
   deployed commit's images are in use and stay anyway.
-  Skips while a release gate runs (it builds images and uses the build cache).
+  Skips while a release gate runs (the gate takes the WSL VM's CPUs and memory; since 24 Oct 2026 it builds no images).
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
     - T-1661: local-data\perf-probe probe files beyond the newest PERF_PROBE_KEEP (deploy\ops.conf, 48)
@@ -40,7 +40,7 @@ $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India 
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 $inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
-# a running release gate builds images and reads the build cache: pruning under it fails the gate
+# a running release gate holds the VM's CPUs and memory: the cleanup's docker prune waits for the next run
 $gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0
 if ($gateRunning -and -not $Force) { Write-Output 'SKIP: a release gate is running; the next scheduled cleanup takes it'; exit 0 }
 

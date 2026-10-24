@@ -2,11 +2,11 @@
 # Pre-push check for agents (Codex/Claude): the release gate's own suites of one area, on a clean copy of HEAD.
 # Run inside WSL as root:  wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh scripts/precheck.sh [client|python|ops|all]
 # T-1531: this is a thin caller of `scripts/release-gate.sh --area <area> HEAD`, so a precheck runs exactly the gate's
-# job table for that area (area_of in release-gate.sh): client = vitest, next build, client e2e + visual regression,
+# job table for that area (area_of in release-gate.sh): client = vitest, next build, client e2e (Playwright, mocked),
 # dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs), browser smoke and the desk browser panels; python = every mia/ and aiad/ pytest suite
-# (sharded, TIMING files serial); ops = tests/ops, the shell tests and the deploy images. `all` is the full gate.
+# (sharded, TIMING files serial); ops = tests/ops, the shell tests, the Windows deploy-script tests and the Docker
+# context check. `all` is the full gate (the release gate: once per release, not while developing).
 # ops and all also run scripts/cleanup-check.sh (owner 18 Oct: cleanup is part of done; not a gate suite).
-# UPDATE_SNAPSHOTS=1 (client): copies the regenerated visual baselines back into the checkout for review.
 set -uo pipefail
 WHAT="${1:-all}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,10 +28,6 @@ free_gate() {
   local groot; groot="$(cat "$LOGS/gate-root" 2>/dev/null)"
   [ -n "$groot" ] && [ -d "$groot" ] || return 0
   [ -d "$groot/logs" ] && cp -r "$groot/logs/." "$LOGS/" 2>/dev/null
-  if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ] && [ -d "$groot/web/mia/web/tests/e2e/__screenshots__" ]; then
-    cp -r "$groot/web/mia/web/tests/e2e/__screenshots__/." "$REPO/mia/web/tests/e2e/__screenshots__/" \
-      && git -C "$REPO" status --short -- mia/web/tests/e2e/__screenshots__
-  fi
   rm -rf "$groot"
 }
 trap free_gate EXIT
