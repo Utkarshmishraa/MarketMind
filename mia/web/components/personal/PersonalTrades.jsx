@@ -29,13 +29,29 @@ import {GLOSSARY} from './teaching';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
-import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
+import ErrorState from '@/components/ui/ErrorState';
 
-// T-1655: History's Performance and Journal views are downloaded when one is shown, not with Today (the default tab).
-const viewLoading = () => <Loading label="Loading this view" />;
-const Performance = dynamic(() => import('./Performance'), {loading: viewLoading});
-const JournalView = dynamic(() => import('./JournalView'), {loading: viewLoading});
+// T-1655: History's Performance and Journal views are downloaded when the History tab opens, not with Today (the default
+// tab). Fetched as soon as History shows (not on the view button), so a view button draws its view at once, as before.
+function useHistoryViews(active) {
+  const [views, setViews] = useState({Performance: null, JournalView: null, error: '', retry: 0});
+  useEffect(() => {
+    if (!active || views.Performance) return undefined;
+    let on = true;
+    Promise.all([import('./Performance'), import('./JournalView')]).then(
+      ([p, j]) => { if (on) setViews(v => ({...v, Performance: p.default, JournalView: j.default, error: ''})); },
+      e => { if (on) setViews(v => ({...v, error: e?.message || 'download failed'})); });   // shown with a Retry
+    return () => { on = false; };
+  }, [active, views.Performance, views.retry]);
+  return {...views, onRetry: () => setViews(v => ({...v, error: '', retry: v.retry + 1}))};
+}
+
+function HistoryView({views, children}) {
+  if (views?.error) return <ErrorState title="This view could not be loaded" message={views.error}
+    action={<button type="button" onClick={views.onRetry}>Retry</button>} />;
+  return children || <Loading label="Loading this view" />;
+}
 import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
 
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
@@ -195,7 +211,8 @@ const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance
 
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
-  const {tab = 'today', lanes, selectedId, ctx, view = 'trade', onView, performance, onImport, onImported} = props;
+  const {tab = 'today', lanes, selectedId, ctx, view = 'trade', onView, performance, onImport, onImported, historyViews = null} = props;
+  const {Performance, JournalView} = historyViews || {};
   const rows = [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier];
   const selected = rows.find(r => r.id === selectedId) || null;
   // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
@@ -215,7 +232,8 @@ export function PersonalTradesView(props) {
     <PageLayout label={`Trades · ${tab === 'today' ? 'Today' : 'History'}`} kpis={props.kpis} list={<TradesList {...props} tab={tab} />} top={top}
       cards={showTrade ? withGlossary : undefined}>
       {showTrade ? null : <div className={styles.viewBody} data-testid={`history-${view}`}>
-        {view === 'performance' ? <Performance {...performance} ctx={ctx} /> : <JournalView onImport={onImport} onImported={onImported} schedule={ctx?.config?.schedule} />}
+        <HistoryView views={historyViews}>{view === 'performance' ? Performance && <Performance {...performance} ctx={ctx} />
+          : JournalView && <JournalView onImport={onImport} onImported={onImported} schedule={ctx?.config?.schedule} />}</HistoryView>
       </div>}
     </PageLayout>
   </main>;
@@ -241,6 +259,7 @@ export default function PersonalTrades({config}) {
   const reads = usePersonalTrades({plan, range, period});
   const {positions, live, riskDay, kitePositions, trades, analytics} = reads;
   const acts = usePersonalActions();
+  const historyViews = useHistoryViews(tab === 'history');
   useMiaRefresh(() => {
     Promise.all([positions.reload(), trades.reload(), riskDay.reload(), plan.analytics ? analytics.reload() : null]).then(() => markRefreshed());
   });
@@ -293,6 +312,7 @@ export default function PersonalTrades({config}) {
     view={view} onView={setView} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
     performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
     onImport={acts.importTradebook}
+    historyViews={historyViews}
     execPattern={screen.execPattern}
     positionsNotice={screen.positionsNotice}
     errors={screen.errors}
