@@ -25,7 +25,7 @@ from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
-from orchestrator.ideas.store import IdeaStore
+from orchestrator.ideas.store import LATEST_SESSION, IdeaStore
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, trade_event_text
 from orchestrator.option_charts import chart_projection
 
@@ -72,6 +72,19 @@ FULL_STATUSES = frozenset({"PENDING_APPROVAL", HELD_BACKTEST})
 # approval window (monitor.held_window_passed, computed at read / approve time) carries the plain reason under this
 # key; it keeps HELD_BACKTEST but is no longer approvable and lists in the light shape, like a lapsed row.
 HELD_WINDOW = "held_window_passed"
+
+
+SESSION_PATTERN = rf"^(\d{{4}}-\d{{2}}-\d{{2}}|{LATEST_SESSION})$"   # T-1723: /ideas?session= is a date or `latest`
+
+
+def _session_arg(session: str | None) -> str | None:
+    """T-1723: the /ideas session argument as the store reads it (a real YYYY-MM-DD date or ``latest``)."""
+    if session is None or session == LATEST_SESSION:
+        return session
+    try:
+        return date.fromisoformat(session).isoformat()
+    except ValueError as exc:
+        raise HTTPException(422, "session must be a date (YYYY-MM-DD) or latest") from exc
 
 
 def actionable_row(item: dict) -> bool:
@@ -198,6 +211,40 @@ def list_row(item: dict, actionable: bool = True, keep_message: bool = True) -> 
             kept = {k: record[k] for k in ("verdict", "code", "mode", "routing") if k in record}
             item["payload"] = {**pay, "backtest_gate": {**kept, "view": "compact"}}
     return item
+
+
+# T-1723 (live Sat 24 Oct: /inbox?limit=200 379 KB, the Desk history lane and the Charts Finished lane read a small part
+# of it): GET /inbox?view=history keeps only the fields those readers use (desk-rows endedRows / decidedEntriesToday,
+# desk-model levelsOfItem / lifecycleSteps / caseSteps step 5, desk-view ticketOf premiumFacts, desk-format queueKind /
+# itemTimeIso, rulesFromItems, desk-ai subjectOf, context-panel; every reader listed in the T-1723 board row), plus the
+# honest-data labels (source, test, provenance). True keeps the value as it is, a dict projects an object, a one-item
+# list projects each element of a list. Everything else stays on the list (no view) and on GET /inbox/{event_id}.
+_LEVELS = ("stop", "targets", "level", "spot", "reasons", "horizon", "reason", "old_stop", "previous_stop", "flash_stop",
+           "new_stop", "flash_leg_return_pct", "trend_level", "new_target", "ema50")
+HISTORY_VIEW: dict = {
+    **{k: True for k in ("event_id", "status", "category", "decided_at", "event_at", "received_at", "decision_note",
+                         "segment", "title", "symbol", "message", "reward_risk", "rr_used", "lot_size", "contract",
+                         "tradingsymbol", "side", "underlying", "idea_id", "decision_id", "family", "source", "test",
+                         "provenance")},
+    "liquidity": {k: True for k in ("ask", "ltp", "bid", "as_of", "lot_size")},
+    "quote_display": {k: True for k in ("state", "ltp", "ask", "bid", "as_of", "reason")},
+    "risk_gate": {"checks": [{k: True for k in ("name", "limit", "status")}]},
+    "payload": {**{k: True for k in ("idea_id", "event_type", "contract", "price", "message", "side", "kind", "position",
+                                     "symbol", "family", "horizon", "decision_id")},
+                "detail": {k: True for k in _LEVELS},
+                "backtest_gate": {"family": True}},
+}
+
+
+def project(value: Any, spec: Any) -> Any:
+    """``value`` cut to ``spec`` (HISTORY_VIEW's form); a value whose type does not match its spec is kept as it is."""
+    if spec is True:
+        return value
+    if isinstance(spec, list):
+        return [project(v, spec[0]) for v in value] if isinstance(value, list) else value
+    if isinstance(value, dict):
+        return {k: project(value[k], sub) for k, sub in spec.items() if k in value}
+    return value
 
 
 # T-566 (review 17 Oct: view=desk still 0.43 MB with 61 entry + 39 watch rows, live copy of 16 Oct): fields of a queue row
@@ -867,44 +914,48 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.get("/api/orchestrator/ideas")
     def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),   # T-250 V2: threadpool
-                    notified_only: bool = False, segment: str | None = None, session: date | None = None,
+                    notified_only: bool = False, segment: str | None = None,
+                    session: str | None = Query(default=None, pattern=SESSION_PATTERN),
+                    carry: bool = False,
                     include_quarantined: bool = False,   # T-365: REPLAYED_INTO_LIVE ideas are hidden by default
                     offset: int = Query(default=0, ge=0),
                     events: str = Query(default="compact", pattern="^(full|compact|none)$")):
         # T-252: `events=compact` (default) leaves out notification texts and heavy detail keys except on the first
         # and last event (list payload well under 200 KB); `full` is the old shape; `offset` + `limit` paginate.
+        # T-1723: `session` is a date or `latest` (the newest stored session up to today IST, so a list URL never names a
+        # date); `carry=true` with a session adds earlier sessions' ideas that have not ended (the Desk's carried rows).
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
+        session = _session_arg(session)
         # T-1680: a live list is a pure function of the stored rows (ideas, events, inbox statuses, links, kept contract
         # checks: all in the live database), the IST date and the loaded instrument list, so its body is reused while
         # none of them changed (the store's write version: every announced change plus any commit to the file)
         version_fn = getattr(request.app.state, "read_version", None)
         if mode == "live" and callable(version_fn):
             rows, loaded_at = catalogue_snapshot()
-            query = (status, limit, notified_only, segment, session, include_quarantined, offset, events)
+            query = (status, limit, notified_only, segment, session, carry, include_quarantined, offset, events)
             stamp = (version_fn(), datetime.now(IST).date(), loaded_at, len(rows) if rows is not None else None)
             hit = ideas_list_cache.get(query)
             if hit is not None and hit[0] == stamp:
                 return Response(content=hit[1], media_type="application/json")
             response = _ideas_body(store, mode, status, limit, notified_only, segment, session, include_quarantined,
-                                   offset, events)
+                                   offset, events, carry)
             ideas_list_cache.put(query, (stamp, response.body))
             return response
         return _ideas_body(store, mode, status, limit, notified_only, segment, session, include_quarantined, offset,
-                           events)
+                           events, carry)
 
     ideas_list_cache = _TTLCache(IDEAS_LIST_CACHE_SECONDS, max_entries=16)
 
     def _ideas_body(store: IdeaStore, mode: str, status, limit, notified_only, segment, session, include_quarantined,
-                    offset, events) -> Response:
+                    offset, events, carry: bool = False) -> Response:
         # T-927: notified_only is applied in the query (store.ideas), before LIMIT / OFFSET; only a segment filter
         # (computed from the contract) still reads the newest 5000 and filters here.
         filtered = segment is not None
-        items = store.ideas(status=status, limit=5000 if filtered else limit,
-                            session=session.isoformat() if session else None, events=events,
+        items = store.ideas(status=status, limit=5000 if filtered else limit, session=session, events=events,
                             offset=0 if filtered else offset, include_quarantined=include_quarantined,
-                            notified_only=notified_only)
+                            notified_only=notified_only, carry_open=carry)
         from orchestrator.ideas.level_check import annotate_levels   # T-335: read-time only, nothing is rewritten
         for item in items:
             item["segment"] = idea_segment(item)
@@ -1036,7 +1087,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/inbox")
     async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    view: str | None = Query(default=None, pattern="^(queue|all|full)$"),
+                    view: str | None = Query(default=None, pattern="^(queue|all|full|history)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
@@ -1079,6 +1130,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 list_row(item, actionable=actionable, keep_message=actionable or desk_lists_message(item))
                 if item.get(HELD_WINDOW):   # T-1731: the hold's figures stay on the case-file read
                     compact_hold(item)
+        if view == "history":   # T-1723: the Desk / Charts history lanes' fields only
+            items = [project(item, HISTORY_VIEW) for item in items]
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
         for row in due.values():   # T-442: the counts as they will be once the sweep has stored these lapses
@@ -1092,7 +1145,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
         return await json_off_loop({"mode": mode.upper(), "test": mode == "replay", "items": items,   # T-1515
                                     "counts": counts, "pending_by_segment": pending,
-                                    "view": "full" if full else "list",
+                                    "view": "full" if full else "history" if view == "history" else "list",
                                     "label": test_mode.status()["label"] if mode == "replay" else None})
 
     @router.get("/api/orchestrator/inbox/{event_id}")
