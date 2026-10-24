@@ -204,6 +204,14 @@ def day_block(budget: dict, legs: list[dict] | None, reason: str | None, costs: 
     return out
 
 
+async def budget_and_legs(tracker_url: str | None) -> tuple[dict, dict, list[dict] | None, str | None]:
+    """(cfg, budget, legs, legs reason): the server's Kite margins read and the Tracker positions read run AT THE SAME
+    TIME. T-1684 (perf probe 24 Oct: risk-day 647-876 ms on the System page): they ran one after the other, so a read
+    after the margins cache (10 s) and the positions memo (2 s) expired waited for both round trips in turn."""
+    (cfg, budget), (legs, reason) = await asyncio.gather(current_budget(), fetch_legs(tracker_url))
+    return cfg, budget, legs, reason
+
+
 def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     if repository is not None:
         capital_snapshot.bind(repository)
@@ -216,8 +224,7 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
 
     @router.get("/api/orchestrator/risk-day")
     async def risk_day():
-        _, budget = await current_budget()
-        legs, reason = await fetch_legs(_state["tracker_url"])
+        _, budget, legs, reason = await budget_and_legs(_state["tracker_url"])
         return {**day_block(budget, legs, reason), "account": account_view(budget),
                 "pattern": await loss_pattern(_state["tracker_url"])}
 
@@ -233,8 +240,7 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
 
     @router.post("/api/orchestrator/risk-budget/size")
     async def size(body: dict = Body(...)):
-        cfg, budget = await current_budget()
-        legs, reason = await fetch_legs(_state["tracker_url"])
+        cfg, budget, legs, reason = await budget_and_legs(_state["tracker_url"])
         daily = day_block(budget, legs, reason)
         g = lambda k: body.get(k)  # noqa: E731
         targets = g("targets") if isinstance(g("targets"), list) else ([g("target1")] if rb._num(g("target1")) else [])

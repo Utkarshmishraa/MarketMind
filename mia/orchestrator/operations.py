@@ -36,7 +36,6 @@ SERVICES = frozenset({'SERVER', 'ORCHESTRATOR', 'TRACKER', 'CLIENT', 'INSIGHT', 
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
 SLOW_CACHE_SECONDS = 30.0   # T-1661: GET /api/operations/slow and the board share one computation per 30 s
-SLOW_API_DAY_SECONDS = 300.0   # T-1661: the services' 24 h request rows are re-read at most this often
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
@@ -390,16 +389,9 @@ class Operations:
             return cached[1]
         hours = max(1, min(int(capture.get('windowHours', 24)), page_timing.MAX_DAYS * 24))
         short_from = now - timedelta(minutes=max(1, int(capture.get('windowMinutes', 15))))
-        stamp = short_from.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
         with self.store.connect() as conn:
             rows = page_timing.rows_since(conn, now - timedelta(hours=hours))
-            # the services' long window is the big read (every request row of a day): re-read every
-            # SLOW_API_DAY_SECONDS; the short window, which decides an INCIDENT, is read fresh every time
-            day = getattr(self, '_slow_api_day', None)
-            if day is None or time.monotonic() - day[0] >= SLOW_API_DAY_SECONDS:
-                day = (time.monotonic(), page_timing.api_rows_since(conn, now - timedelta(hours=hours)))
-                self._slow_api_day = day
-            api_rows = [r for r in day[1] if r[0] < stamp] + page_timing.api_rows_since(conn, short_from)
+            api_rows = self._slow_api_rows(conn, now, hours, short_from)
         self._slow_over_since = getattr(self, '_slow_over_since', None) or {}
         model = page_timing.slow_model(rows, capture, now, api_rows, self._slow_over_since)
         log = getattr(self, '_slow_incidents', None) or IncidentLog(_log, 'slow_page_or_read')
@@ -411,6 +403,33 @@ class Operations:
             log.recovered(key)
         self._slow_cache = (time.monotonic(), model)
         return model
+
+    def _slow_api_rows(self, conn, now, hours, short_from):
+        """T-1696 (live 24 Oct: the first read took 3.4 s): the services' timed GET rows of the long window, kept
+        INCREMENTALLY. Rows older than the short window's start at the last read are settled and kept in memory; each
+        read fetches only the rows from that cut on (the short window plus the time since the last read), drops the rows
+        that left the long window and keeps at most page_timing.MAX_API_ROWS newest, like the full read. The short
+        window, which decides an INCIDENT, is still fresh on every read (a row that arrives later than the short
+        window is not counted; the telemetry writer flushes within seconds). Only the first read after a start reads
+        the whole window, and the operations worker does that at start-up (warm_slow), off the request path."""
+        stamp = lambda moment: moment.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')  # noqa: E731
+        long_from, cut = stamp(now - timedelta(hours=hours)), stamp(short_from)
+        kept = getattr(self, '_slow_api_settled', None)
+        if kept is None:
+            fetched, settled = page_timing.api_rows_since(conn, now - timedelta(hours=hours)), []
+        else:
+            fetched, settled = page_timing.api_rows_since(conn, kept[0]), kept[1]
+        settled = [r for r in fetched if r[0] < cut] + settled          # both newest first
+        settled = [r for r in settled[:page_timing.MAX_API_ROWS] if r[0] >= long_from]
+        self._slow_api_settled = (short_from, settled)
+        return settled + [r for r in fetched if r[0] >= cut]
+
+    def warm_slow(self):
+        """T-1696: compute the slow list once at start-up so the first System open never reads a day of rows."""
+        try:
+            self.slow()
+        except Exception as exc:   # the read then computes it; never stops the worker
+            _log.warning('operations_slow_warm_failed: %s', type(exc).__name__)
 
     async def probe(self):
         async with self.probe_lock:
@@ -501,6 +520,7 @@ class Operations:
         # T-567: the supervised operations worker starts the one-time legacy move at service start (own daemon
         # thread, idempotent; pruning waits until it finished).
         self.start_legacy_migration()
+        await asyncio.to_thread(self.warm_slow)
         while True:
             try:
                 await self.probe()
