@@ -1,0 +1,19 @@
+# Paper-ledger cost bases (T-1593, owner approved 24 Oct 2026 ~13:20 IST). PAPER / SIMULATED evidence only: nothing
+# here approves, sizes, routes, blocks or places anything. Read by orchestrator/paper_ledger.py (the one cost call of
+# the paper ledger, its T-831 replay table and the T-1588 held track).
+#
+# The fallback slippage of a paper trade (used for a side with no recorded quote: the card-entry fill or a candle exit)
+# is chosen by the trade's SESSION: the newest base whose from_session is on or before it. A session before the first
+# base keeps config/costs.yaml slippage.fallback_pct_of_premium_per_side (0.5 %, cost basis paper_costs/1), so past
+# paper P&L is never rewritten; every row priced under a base below carries its version in cost_basis.
+# Kept out of costs.yaml on purpose: that file is part of the backtest gate version (replay_lab gate_store), and this
+# change is for new paper trades only, not the backtest library.
+#
+# paper_costs/2: measured half-spread of stock-option entry cards, about 0.9 % per side (median spread 1.86 %, Rs 169
+# per lot; 5 taped sessions 16-23 Oct, 2 of them a roll week), local-data/perf/liquidity-calibration-2026-10-24.md
+# section "Proposal for the owner's decision" item 5; matches the 17 Oct finding. Local recorded data, not a primary source: UNCALIBRATED.
+# from_session = the first trading session after the deploy (Mon 26 Oct 2026).
+cost_bases:
+  - version: paper_costs/2
+    from_session: "2026-10-26"
+    fallback_pct_of_premium_per_side: 0.9

@@ -1148,6 +1148,27 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.paper_cost_bases
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/paper_ledger.yaml
+    path: cost_bases
+  default:
+  - version: paper_costs/2
+    from_session: '2026-10-26'
+    fallback_pct_of_premium_per_side: 0.9
+  label: 'Paper trades: spread fallback per side'
+  meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. The backtest library still uses costs.yaml.'
+  unit: list
+  range: 'percent of premium per side, 0.1-3'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Prices PAPER / SIMULATED ledger rows, the paper replay and the held track only (orchestrator/paper_ledger.py cost_base, option_costs); nothing is approved, sized, blocked or placed by it.'
+  decided_by: USER
+  how_to_change: 'Owner decision (it changes paper P&L): add a new cost_bases entry with a later from_session, never edit a past one.'
+  note: 'T-1593 (owner approved 24 Oct 2026 ~13:20 IST). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: median spread 1.86 % (Rs 169 per lot) on stock-option entry cards over 5 taped sessions 16-23 Oct, 2 of them a roll week; the paper ledger read 0.21-0.28 R per trade too good below 500 lots OI. Evidence: local-data/perf/liquidity-calibration-2026-10-24.md section 3 and proposal item 5. Re-measure after 5 near-month sessions from 28 Oct.'
 - id: rules.nifty_weekly_enabled
   group: rules
   source:
@@ -4983,6 +5004,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1023 (18 Oct 2026): design or operations value, a list of source labels, not a number about the market; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: data.context_warm_lead
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/market_context.yaml
+    path: warm_lead_minutes
+  default: 35
+  label: 'Market context: warm-up start before the open'
+  meaning: 'On trading days the Orchestrator starts refreshing NIFTY + BANKNIFTY market context this many minutes before the trading window opens (the window comes from the one session schedule, market_schedule: 09:15 - 35 = 08:40 IST), so the first Desk open after 08:45 is served from a warm cache. Nothing is read on weekends, holidays or unknown days.'
+  unit: minutes
+  range: 0-60
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/orchestrator/market_context.py warm_once -> in_session(lead_minutes); test mia/orchestrator/tests/test_t968_market_context_warm.py'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1717 (24 Oct 2026): a timing of a cache warm-up, not a market rule; measured motive: the cold start 08:45-09:15 cost 2.6-3.5 s every day (T-1134 analysis). Validation does not apply.'
 - id: data.insight_signals_components
   group: data
   source:
