@@ -682,6 +682,9 @@ class IdeaStore:
                 params = {}
             arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
+        # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
+        # side's post is not live at that post, whichever of the two this call writes first
+        self._ended_now = {i.idea_id: i.events[-1].at for i in ideas if i.status in IDEA_TERMINAL_STATUS and i.events}
         with self.connect() as conn:
             try:
                 provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
@@ -1295,6 +1298,9 @@ class IdeaStore:
             payload = json.loads(row["payload_json"] or "{}")
             other = da.direction(row["kind"], row["side"], payload.get("contract"))
             if other is None or other != -mine:
+                continue
+            ended = self._ended_now.get(row["idea_id"])
+            if ended is not None and ended <= event.at:   # T-1725: lapsed before this post (same save, written later)
                 continue
             first = conn.execute(f"SELECT MIN(at) AS at FROM idea_events WHERE idea_id=? AND void_reason IS NULL AND type"
                                  f" IN ({','.join('?' * len(da.SINCE_TYPES))})", (row["idea_id"], *da.SINCE_TYPES)).fetchone()
