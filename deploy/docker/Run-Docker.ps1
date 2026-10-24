@@ -48,7 +48,13 @@ param(
     # retag them :prod and start them without a build (scripts/mm.ps1 rollback and the smoke rollback pass it);
     # any missing tag builds as usual. -DryRun only says whether this up would reuse or build, and changes nothing.
     [switch]$ReuseImages,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # The Run-Docker lock (RunDockerLock.ps1) for tests only (the same two parameters as Snapshot-Retention.ps1): a behaviour test passes its own
+    # lock name so it never takes, or waits on, the machine-wide lock a real deploy or the nightly snapshot holds.
+    # 24 Oct: Test-RunDockerCaptureHold's allowed cases waited up to 30 min on that lock during the 04:30 snapshot.
+    # 0 = the action's own wait (30 min; a snapshot 20 min).
+    [string]$LockName = 'Global\MarketMind-RunDocker',
+    [double]$LockWaitMinutes = 0
 )
 . (Join-Path $PSScriptRoot 'Services.ps1')   # T-1495: the one service list, services.json
 $AllServices = Get-MmServices
@@ -108,7 +114,8 @@ $smokeFailed = $false   # T-1133: set by the post-deploy smoke
 if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')) {
     $lockMinutes = 30
     if ('snapshot' -eq $Action) { $lockMinutes = 20 }   # a deploy waits out a whole snapshot; a snapshot waits less
-    $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes
+    if ($LockWaitMinutes -gt 0) { $lockMinutes = $LockWaitMinutes }
+    $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes -Name $LockName
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $refSpec = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }

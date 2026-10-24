@@ -93,14 +93,20 @@ try {
     Check (Test-Path -LiteralPath (Join-Path $r '20200102-000000\data\orchestrator.sqlite3')) 'links: a folder holding a junction was deleted'
     Check (@(Get-Log $r | Where-Object event -eq 'refuse').Count -eq 2) 'links: the refusals were not logged'
 
-    # 6. path check: only a direct child of the root counts as inside
-    . $script
-    $r = Join-Path $base 'paths\snapshots'
-    Check (Test-InsideRoot $r (Join-Path $r '20261017-220002')) 'paths: a direct child was refused'
-    Check (-not (Test-InsideRoot $r (Join-Path $r '..\outside'))) 'paths: ..\outside counted as inside'
-    Check (-not (Test-InsideRoot $r (Join-Path $r '..\snapshots-evil\20261017-220002'))) 'paths: a sibling with the same prefix counted as inside'
-    Check (-not (Test-InsideRoot $r $r)) 'paths: the root itself counted as inside'
-    Check (-not (Test-InsideRoot $r (Join-Path $r '20261017-220002\data'))) 'paths: a grandchild counted as a snapshot folder'
+    # 6. path check: only a direct child of the root counts as inside. Dot-sourced in a child scope: dot-sourcing the
+    # script binds its param defaults into the caller's scope, and $LockName = 'Global\MarketMind-RunDocker' replaced
+    # this test's $lockName (PowerShell names ignore case), so case 7 took the machine-wide lock and failed whenever a
+    # real snapshot or deploy held it (24 Oct, the 04:30 nightly snapshot during the release gate).
+    & {
+        . $script
+        $r = Join-Path $base 'paths\snapshots'
+        Check (Test-InsideRoot $r (Join-Path $r '20261017-220002')) 'paths: a direct child was refused'
+        Check (-not (Test-InsideRoot $r (Join-Path $r '..\outside'))) 'paths: ..\outside counted as inside'
+        Check (-not (Test-InsideRoot $r (Join-Path $r '..\snapshots-evil\20261017-220002'))) 'paths: a sibling with the same prefix counted as inside'
+        Check (-not (Test-InsideRoot $r $r)) 'paths: the root itself counted as inside'
+        Check (-not (Test-InsideRoot $r (Join-Path $r '20261017-220002\data'))) 'paths: a grandchild counted as a snapshot folder'
+    }
+    if ($lockName -ne "Global\MarketMind-RunDocker-t907-test-$PID") { throw "the test lock name changed to '$lockName'; the test must never use the machine-wide Run-Docker lock" }
 
     # 7. the Run-Docker lock is held (a snapshot or deploy is running) -> refuses, nothing deleted
     $r = New-Case 'locked'

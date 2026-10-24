@@ -573,10 +573,18 @@ win_script_tests() {
     [ -n "$wdir" ] && rm -rf "$wdir"; return 0
   fi
   : >"$log"
+  # each script takes seconds; 300 s is a hang (24 Oct: a test waited on the machine-wide Run-Docker lock held by the
+  # nightly snapshot), named in the log instead of a cut-off output with no verdict line
+  local rc
   for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do
     n=$((n + 1)); echo "== $(basename "$f")" >>"$log"
-    timeout 300 "$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$f")" </dev/null >>"$log" 2>&1 \
-      || { bad=$((bad + 1)); echo "  $(basename "$f") failed" ; }
+    timeout 300 "$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$f")" </dev/null >>"$log" 2>&1
+    rc=$?
+    if [ "$rc" != 0 ]; then
+      bad=$((bad + 1))
+      if [ "$rc" = 124 ]; then echo "TIMEOUT: $(basename "$f") still running after 300 s, stopped" >>"$log"; echo "  $(basename "$f") timed out (300 s)"
+      else echo "  $(basename "$f") failed"; fi
+    fi
   done
   rm -rf "$wdir"
   want=$(ls "$WORK"/deploy/docker/tests/Test-*.ps1 2>/dev/null | wc -l)

@@ -25,14 +25,45 @@ $cases = @(
     @{n = 'full up on holiday 20 Oct'; p = @{Action = 'up'; Now = '2026-10-20T10:00:00+05:30'}; refused = $false},
     @{n = 'full up on Saturday'; p = @{Action = 'up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false}
 )
+# 24 Oct: an allowed case reaches the T-897 lock before the fake -Ref stops it. Without its own lock name it took the
+# machine-wide one and, while the 04:30 nightly snapshot held it, waited 30 min per case (the gate's 300 s timeout cut
+# the run after 'override without a reason'). Every case uses a test-only lock with a short wait instead.
+$lockName = "Global\MarketMind-RunDocker-t1130-test-$PID"
+if ($lockName -eq 'Global\MarketMind-RunDocker') { throw 'the test must never use the machine-wide Run-Docker lock' }
+$lockArgs = @{LockName = $lockName; LockWaitMinutes = 0.02}
 $bad = 0
 foreach ($c in $cases) {
     $p = $c.p
     $refused = $false
-    try { & $rd @p -Ref 'not-a-commit-t1130' *> $null } catch { $refused = ($_.Exception.Message -like 'T-1130*') -or ($_.Exception.Message -like 'T-1487*') }
-    $ok = $refused -eq $c.refused
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try { & $rd @p @lockArgs -Ref 'not-a-commit-t1130' *> $null } catch { $refused = ($_.Exception.Message -like 'T-1130*') -or ($_.Exception.Message -like 'T-1487*') }
+    $ok = ($refused -eq $c.refused) -and ($sw.Elapsed.TotalSeconds -lt 20)
     if (-not $ok) { $bad++ }
-    Write-Output ("{0} {1}: {2}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.n, $(if ($refused) { 'refused' } else { 'allowed' }))
+    Write-Output ("{0} {1}: {2} ({3:N1} s)" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.n, $(if ($refused) { 'refused' } else { 'allowed' }), $sw.Elapsed.TotalSeconds)
+}
+# the allowed cases really go through the given lock: while another process holds it, an allowed up is refused by T-897
+# within the short wait (so no case can fall back to, or wait on, the machine-wide lock)
+# (a second test-only name: this process already owns the first one, a mutex is re-entrant for its owner thread)
+$heldName = "$lockName-held"
+$lockFile = Join-Path $PSScriptRoot '..\RunDockerLock.ps1'
+$ready = Join-Path ([System.IO.Path]::GetTempPath()) "mm-t1130-lock-$PID.ready"
+Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
+$holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
+    ". '$lockFile'; `$l = Enter-RunDockerLock -Action holder -WaitMinutes 0.05 -Name '$heldName'; Set-Content -LiteralPath '$ready' -Value ok; Start-Sleep -Seconds 30")
+try {
+    $deadline = (Get-Date).AddSeconds(20)
+    while (-not (Test-Path -LiteralPath $ready) -and (Get-Date) -lt $deadline -and -not $holder.HasExited) { Start-Sleep -Milliseconds 100 }
+    $msg = ''
+    if (Test-Path -LiteralPath $ready) {
+        try { & $rd -Action up -Now '2026-10-24T10:00:00+05:30' -LockName $heldName -LockWaitMinutes 0.02 -Ref 'not-a-commit-t1130' *> $null } catch { $msg = $_.Exception.Message }
+    } else { $msg = 'the lock holder never started' }
+    $ok = $msg -like 'T-897*'
+    if (-not $ok) { $bad++ }
+    Write-Output ("{0} lock held by another process: {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $(if ($ok) { 'refused by T-897 (the test lock, not the machine lock)' } else { "not refused by T-897: $msg" }))
+} finally {
+    if (-not $holder.HasExited) { $holder.Kill() }
+    $holder.WaitForExit()
+    Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
 }
 if ($bad) { Write-Output "T-1130/T-1487 market-hours hold: $bad case(s) wrong"; exit 1 }
 Write-Output 'T-1130/T-1487 market-hours hold: all cases right'
