@@ -16,6 +16,15 @@ from src.app_factory import create_app  # noqa: E402
 from src.controllers import news_controller, prices_controller  # noqa: E402
 from src.services import broker_positions  # noqa: E402  (T-963: the one instrument-list reader)
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _in_session(monkeypatch):
+    """These cases are the in-session stream (prices can move); the off-market snapshot is tested in
+    test_g2_market_data_time_awareness.py."""
+    monkeypatch.setattr(prices_controller, "_quiet_since", lambda: None)
+
 
 def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
     class StreamResponse:

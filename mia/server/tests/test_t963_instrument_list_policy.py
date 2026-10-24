@@ -71,14 +71,14 @@ def test_explicit_refresh_refetches_and_reports_its_label(dump):
 def test_next_day_refetches_and_an_older_list_is_never_served_as_today(dump):
     calls, state = dump
     bp.instrument_rows("NSE")
-    state["day"], state["fail"] = "2026-10-20", True
+    state["day"], state["fail"] = "2026-10-21", True   # the next session (20 Oct is a holiday: Monday's list holds)
     with pytest.raises(bp.InstrumentsUnavailable):
         bp.instrument_rows("NSE")
     assert bp.instruments_for(None, "NSE", {}) == {}     # fields stay null; yesterday's dump is not used
     assert "NSE" not in bp._instrument_cache
     assert calls == ["NSE", "NSE"]                         # the repeat failure is short-circuited, not refetched
     state["fail"] = False
-    assert bp.instrument_catalogue("NSE", refresh=True)["ist_day"] == "2026-10-20"
+    assert bp.instrument_catalogue("NSE", refresh=True)["ist_day"] == "2026-10-21"
 
 
 def test_a_failure_is_not_cached_as_a_list(dump):

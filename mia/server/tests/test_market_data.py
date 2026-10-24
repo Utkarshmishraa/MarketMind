@@ -183,7 +183,7 @@ def test_fetch_candles_prefers_kite_when_configured(monkeypatch):
 def test_fetch_candles_uses_incremental_window_for_stale_cache(monkeypatch):
     # Start existing data BEFORE the lookback floor to prevent the backfill path.
     existing = _sample_candles(
-        days=30, start=date.today() - timedelta(days=data_fetcher._FETCH_PERIOD_DAYS + 20)
+        days=30, start=data_fetcher._today() - timedelta(days=data_fetcher._FETCH_PERIOD_DAYS + 20)
     )
     captured: dict[str, date] = {}
 
@@ -213,7 +213,7 @@ def test_fetch_candles_uses_incremental_window_for_stale_cache(monkeypatch):
 
     last_cached = date.fromisoformat(existing[-1]["date"])
     assert captured["start"] == last_cached - timedelta(days=data_fetcher._INCREMENTAL_REFRESH_DAYS)
-    assert captured["end"] == date.today()
+    assert captured["end"] == data_fetcher._today()
     assert result
     assert result[0]["date"] == existing[0]["date"]
 
@@ -223,19 +223,19 @@ def test_default_candle_history_covers_five_calendar_years():
 
 
 def test_short_existing_cache_requests_five_year_backfill():
-    existing = _sample_candles(days=30, start=date.today() - timedelta(days=365))
+    existing = _sample_candles(days=30, start=data_fetcher._today() - timedelta(days=365))
 
     start, end = data_fetcher._history_window(existing)
 
-    assert start == date.today() - timedelta(days=1825)
-    assert end == date.today()
+    assert start == data_fetcher._today() - timedelta(days=1825)
+    assert end == data_fetcher._today()
 
 
 def test_old_backfill_marker_does_not_suppress_larger_history_window(monkeypatch, tmp_path):
     monkeypatch.setattr(data_fetcher, "_CANDLE_DIR", tmp_path)
     marker = tmp_path / "candles_TEST_backfill.json"
     marker.write_text(
-        '{"symbol":"TEST","checked":"%s","lookbackDays":760}' % date.today().isoformat(),
+        '{"symbol":"TEST","checked":"%s","lookbackDays":760}' % data_fetcher._today().isoformat(),
         encoding="utf-8",
     )
 
@@ -243,7 +243,7 @@ def test_old_backfill_marker_does_not_suppress_larger_history_window(monkeypatch
 
 
 def test_fetch_candles_uses_recent_stale_cache_when_sources_are_temporarily_offline(monkeypatch, caplog):
-    existing = _sample_candles(days=1, start=date.today() - timedelta(days=3))
+    existing = _sample_candles(days=1, start=data_fetcher._today() - timedelta(days=3))
     monkeypatch.setattr(data_fetcher, "_load_cached", lambda _symbol: existing)
     monkeypatch.setattr(data_fetcher, "_is_nodata_cached", lambda _symbol: False)
     monkeypatch.setattr(data_fetcher, "_source_chain", lambda: (lambda *_args, **_kwargs: [],))
@@ -257,7 +257,7 @@ def test_fetch_candles_uses_recent_stale_cache_when_sources_are_temporarily_offl
 
 
 def test_fetch_candles_withholds_expired_cache_when_sources_are_offline(monkeypatch, caplog):
-    existing = _sample_candles(days=1, start=date.today() - timedelta(days=16))
+    existing = _sample_candles(days=1, start=data_fetcher._today() - timedelta(days=16))
     monkeypatch.setattr(data_fetcher, "_load_cached", lambda _symbol: existing)
     monkeypatch.setattr(data_fetcher, "_is_nodata_cached", lambda _symbol: False)
     monkeypatch.setattr(data_fetcher, "_source_chain", lambda: (lambda *_args, **_kwargs: [],))

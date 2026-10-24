@@ -11,8 +11,11 @@ are configured:
   5. BSE India API  — public BSE chart API (scrip code resolved via symbol search)
 
 Fetched candles are saved to disk automatically so subsequent calls return
-immediately from cache. Cache is refreshed when the newest candle is more
-than _STALE_DAYS old.
+immediately from cache. Day-bar finality is the market schedule's (``final_day``): the cache is fresh while it holds
+the newest FINAL day bar (the last session whose day bar settled, ``market_schedule.bars_final_at(day_bars=True)``),
+so a Monday or post-holiday read is served from disk; a day bar is never saved before it is final (a mid-session read
+of Kite's forming bar is not kept as that day's close), and a stored bar written before its day settled is dropped on
+load and fetched again.
 
 When all sources return empty (e.g. delisted stock with no archive), a no-data
 marker is written so the symbol is skipped for _NODATA_TTL_DAYS days.
@@ -29,7 +32,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from src.services.market_data import (
@@ -40,6 +43,7 @@ from src.services.market_data import (
     yahoo_symbol_candidates,
 )
 from src.core.numbers import finite_or
+from src.services import market_state_service as _ms
 
 log = logging.getLogger(__name__)
 
@@ -48,8 +52,7 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _CANDLE_DIR: Path = Path(__file__).resolve().parents[2] / "data" / "zerodha"
-_STALE_DAYS: int = 2          # re-fetch when newest candle is older than this
-_MAX_STALE_FALLBACK_DAYS: int = 7
+_MAX_STALE_FALLBACK_DAYS: int = 7   # sources down: serve a cache at most this many IST calendar days old
 _FETCH_PERIOD_DAYS: int = int(os.environ.get("CANDLE_LOOKBACK_DAYS", "1825"))  # ~5y for analysis/backtesting
 _NODATA_TTL_DAYS: int = 7      # skip re-fetching delisted/missing symbols for this many days
 _INCREMENTAL_REFRESH_DAYS: int = int(os.environ.get("CANDLE_INCREMENTAL_REFRESH_DAYS", "5"))
@@ -64,9 +67,58 @@ _BACKFILL_GAP_TOLERANCE_DAYS: int = 10
 
 
 # ---------------------------------------------------------------------------
+# Market day (the schedule's, IST) and day-bar finality
+# ---------------------------------------------------------------------------
+
+
+def _now() -> datetime:
+    """The clock of every freshness decision here (tests replace it)."""
+    return datetime.now(timezone.utc)
+
+
+def _today() -> date:
+    """The IST market day (containers run on UTC: a bare ``date.today()`` was the previous day before 05:30 IST)."""
+    return _ms.ist_today(_now())
+
+
+def final_day(now: datetime | None = None) -> date:
+    """The newest day whose day bar is final at ``now``: the session that began the quiet spell once its day bar has
+    settled (``bars_final_at(day_bars=True)``: the CM post-close session's end plus the settle); otherwise (in session,
+    pre-open, the minutes before the bar settles, an unverified day) the session before today."""
+    now = now or _now()
+    if _ms.settled_at(now, day_bars=True) is not None:
+        return _ms.ist_today(_ms.quiet_since(now))
+    return _ms.previous_session(_ms.ist_today(now))
+
+
+def final_bars_only(candles: list[dict], now: datetime | None = None) -> list[dict]:
+    """``candles`` without any day bar later than ``final_day(now)`` (a forming bar is never kept as a close)."""
+    last = final_day(now).isoformat()
+    return [c for c in candles if str(c.get("date", ""))[:10] <= last]
+
+
+def sessions_behind(last: date, now: datetime | None = None) -> int:
+    """Sessions after ``last`` up to the newest final day bar (0 = the series holds every final bar)."""
+    return _ms.count_sessions(last + timedelta(days=1), final_day(now))
+
+
+# ---------------------------------------------------------------------------
 # Cache helpers
 # ---------------------------------------------------------------------------
 
+
+def _drop_unsettled_tail(candles: list[dict], written_at: datetime) -> list[dict]:
+    """A stored series without its trailing bars written before their day's bar was final (a file saved mid-session
+    held Kite's forming bar as that day's close): those days read as missing and are fetched again."""
+    while candles:
+        try:
+            settled = _ms.day_bar_final_at(date.fromisoformat(str(candles[-1].get("date", ""))[:10]))
+        except ValueError:
+            return candles
+        if settled is None or written_at >= settled:
+            return candles
+        candles = candles[:-1]
+    return candles
 
 
 def _candle_path(symbol: str) -> Path:
@@ -79,7 +131,8 @@ def _load_cached(symbol: str) -> list[dict]:
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return sorted(data, key=lambda x: x.get("date", ""))
+        written_at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+        return _drop_unsettled_tail(sorted(data, key=lambda x: x.get("date", "")), written_at)
     except Exception:
         return []
 
@@ -94,7 +147,7 @@ def _needs_backfill(candles: list[dict]) -> bool:
         first = date.fromisoformat(first_str)
     except Exception:
         return False
-    floor = date.today() - timedelta(days=_FETCH_PERIOD_DAYS)
+    floor = _today() - timedelta(days=_FETCH_PERIOD_DAYS)
     return (first - floor) > timedelta(days=10)
 
 
@@ -114,7 +167,7 @@ def _backfill_recently_attempted(symbol: str) -> bool:
         if int(info.get("lookbackDays") or 0) != _FETCH_PERIOD_DAYS:
             return False
         checked = date.fromisoformat(info.get("checked", ""))
-        return (date.today() - checked).days < _BACKFILL_TTL_DAYS
+        return (_today() - checked).days < _BACKFILL_TTL_DAYS
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
         return False
 
@@ -124,7 +177,7 @@ def _mark_backfill_attempted(symbol: str) -> None:
     _backfill_marker_path(symbol).write_text(
         json.dumps({
             "symbol": symbol,
-            "checked": date.today().isoformat(),
+            "checked": _today().isoformat(),
             "lookbackDays": _FETCH_PERIOD_DAYS,
         }),
         encoding="utf-8",
@@ -132,16 +185,13 @@ def _mark_backfill_attempted(symbol: str) -> None:
 
 
 def _is_fresh(candles: list[dict]) -> bool:
-    """Return True if newest candle is within _STALE_DAYS (handles weekends/holidays)."""
+    """True when the newest stored bar is the newest FINAL day bar (``final_day``): weekends, holidays and the session
+    itself need no fetch; the first read after a day's bar settles fetches it."""
     if not candles:
         return False
-    last_str = candles[-1].get("date", "")
-    if not last_str:
-        return False
     try:
-        last = date.fromisoformat(last_str[:10])
-        return (date.today() - last).days <= _STALE_DAYS
-    except Exception:
+        return date.fromisoformat(str(candles[-1].get("date", ""))[:10]) >= final_day()
+    except ValueError:
         return False
 
 
@@ -150,7 +200,7 @@ def _cache_age_days(candles: list[dict]) -> int | None:
         return None
     last_str = str(candles[-1].get("date", ""))[:10]
     try:
-        return max(0, (date.today() - date.fromisoformat(last_str)).days)
+        return max(0, (_today() - date.fromisoformat(last_str)).days)
     except (TypeError, ValueError):
         return None
 
@@ -190,7 +240,7 @@ def _history_window(existing: list[dict]) -> tuple[date, date]:
     _FETCH_PERIOD_DAYS was smaller), in which case we backfill the whole window
     once so history isn't permanently stuck at a short range.
     """
-    end = date.today()
+    end = _today()
     floor = end - timedelta(days=_FETCH_PERIOD_DAYS)
     if not existing:
         return floor, end
@@ -263,7 +313,7 @@ def _is_nodata_cached(symbol: str) -> bool:
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
         checked = date.fromisoformat(info.get("checked", ""))
-        return (date.today() - checked).days < _NODATA_TTL_DAYS
+        return (_today() - checked).days < _NODATA_TTL_DAYS
     except Exception:
         return False
 
@@ -271,7 +321,7 @@ def _is_nodata_cached(symbol: str) -> bool:
 def _write_nodata_marker(symbol: str, reason: str) -> None:
     _CANDLE_DIR.mkdir(parents=True, exist_ok=True)
     _nodata_path(symbol).write_text(
-        json.dumps({"symbol": symbol, "checked": date.today().isoformat(), "reason": reason}),
+        json.dumps({"symbol": symbol, "checked": _today().isoformat(), "reason": reason}),
         encoding="utf-8",
     )
 
@@ -280,21 +330,17 @@ def _write_nodata_marker(symbol: str, reason: str) -> None:
 # Candle integrity check
 # ---------------------------------------------------------------------------
 
-# NSE/BSE observe roughly 250 trading days per year (~15 holidays beyond weekends).
-_APPROX_HOLIDAYS_PER_YEAR = 15
-
-
 def _count_expected_bars(start: date, end: date) -> int:
-    """Estimate expected trading bars between start and end using weekday count minus approximate holidays."""
-    days = (end - start).days + 1
-    weeks = days // 7
-    remainder = days % 7
-    start_weekday = start.weekday()
-    # Count weekdays in the remainder block
-    extra_weekdays = sum(1 for i in range(remainder) if (start_weekday + i) % 7 < 5)
-    total_weekdays = weeks * 5 + extra_weekdays
-    holiday_deduction = round(_APPROX_HOLIDAYS_PER_YEAR * days / 365)
-    return max(0, total_weekdays - holiday_deduction)
+    """Sessions from ``start`` to ``end`` inclusive by the market schedule's session count (``may_be_session``:
+    verified holidays and weekends skipped, Muhurat counted). A year without a verified NSE holiday list counts its
+    weekdays, so its holidays read as gaps; the report names those years."""
+    return _ms.count_sessions(start, end)
+
+
+def _unverified_years(start: date, end: date) -> list[int]:
+    """Years of the span the schedule has no verified holiday list for (a weekday there is UNKNOWN)."""
+    # an unverified year is UNKNOWN on every day (weekends included), a verified one never is
+    return [year for year in range(start.year, end.year + 1) if _ms.is_trading_day(date(year, 1, 1)) is None]
 
 
 def check_candle_integrity(candles: list[dict]) -> dict:
@@ -353,14 +399,18 @@ def check_candle_integrity(candles: list[dict]) -> dict:
     gap_days = max(0, expected - actual)
     coverage_pct = round(actual / expected * 100, 1) if expected > 0 else 100.0
     if gap_days > 5:
-        findings.append(f"~{gap_days} trading day(s) missing within the series")
+        unverified = _unverified_years(first, last)
+        findings.append(f"~{gap_days} trading day(s) missing within the series"
+                        + (f" (no verified NSE holiday list for {', '.join(map(str, unverified))}: its holidays count "
+                           "as sessions)" if unverified else ""))
 
-    # Staleness
-    staleness_days = max(0, (date.today() - last).days)
+    # Staleness: IST calendar days for the fallback limit; sessions behind the newest final day bar for freshness
+    staleness_days = max(0, (_today() - last).days)
+    behind = sessions_behind(last)
     if staleness_days > _MAX_STALE_FALLBACK_DAYS:
         findings.append(f"Last candle is {staleness_days} day(s) old (exceeds {_MAX_STALE_FALLBACK_DAYS}-day limit)")
-    elif staleness_days > _STALE_DAYS:
-        findings.append(f"Cache is {staleness_days} day(s) stale (refresh threshold is {_STALE_DAYS} day(s))")
+    elif behind > 0:
+        findings.append(f"Cache misses {behind} final session bar(s) (newest final day {final_day().isoformat()})")
 
     # OHLCV sanity
     ohlc_violations = 0
@@ -388,7 +438,7 @@ def check_candle_integrity(candles: list[dict]) -> dict:
     score -= min(15, ohlc_violations * 3)
     if staleness_days > _MAX_STALE_FALLBACK_DAYS:
         score -= 15
-    elif staleness_days > _STALE_DAYS:
+    elif behind > 0:
         score -= 5
     score = max(0, score)
 
@@ -399,6 +449,7 @@ def check_candle_integrity(candles: list[dict]) -> dict:
         "coveragePct": coverage_pct,
         "gapDays": gap_days,
         "stalenessDays": staleness_days,
+        "sessionsBehind": behind,
         "firstDate": dates[0],
         "lastDate": dates[-1],
         "orderingOk": ordering_ok,
@@ -423,8 +474,8 @@ def _fetch_yahoo(
         log.warning("data_fetcher: yfinance not installed — skipping Yahoo Finance source")
         return []
 
-    start_iso = (start or (date.today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
-    end_iso = (end or date.today()).isoformat()
+    start_iso = (start or (_today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
+    end_iso = (end or _today()).isoformat()
 
     # yfinance emits "possibly delisted" / "no timezone" noise (logger + stdout/
     # stderr) for every suffix tried; the market_data layer suppresses all of it.
@@ -437,7 +488,7 @@ def _fetch_yahoo(
                 if df.empty:
                     continue
                 actions = extract_corporate_actions(df)
-                full_start = date.today() - timedelta(days=_FETCH_PERIOD_DAYS)
+                full_start = _today() - timedelta(days=_FETCH_PERIOD_DAYS)
                 if actions and start and start > full_start:
                     log.info(
                         "data_fetcher: %s corporate action detected; rebasing full candle history",
@@ -577,7 +628,7 @@ def _fetch_nse(
         cookie_str = "; ".join(c.split(";")[0] for c in raw_cookies if c)
 
         # Step 2: fetch historical data
-        end_day = end or date.today()
+        end_day = end or _today()
         start_day = start or (end_day - timedelta(days=days))
         api_url = (
             "https://www.nseindia.com/api/historical/cm/equity"
@@ -686,8 +737,8 @@ def _fetch_kite(
             log.debug("data_fetcher: Kite — no instrument token found for %s", symbol)
             return []
 
-        start_iso = (start or (date.today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
-        end_iso = (end or date.today()).isoformat()
+        start_iso = (start or (_today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
+        end_iso = (end or _today()).isoformat()
 
         raw = insight_data_client.historical(token, "day", datetime.fromisoformat(f"{start_iso} 00:00:00"),
                                              datetime.fromisoformat(f"{end_iso} 23:59:59"))
@@ -743,7 +794,7 @@ def _fetch_bse(symbol: str, start: date | None = None, end: date | None = None) 
         if not scrip_code:
             return []
 
-        end_day = end or date.today()
+        end_day = end or _today()
         start_day = start or (end_day - timedelta(days=_FETCH_PERIOD_DAYS))
 
         url = (
@@ -966,7 +1017,7 @@ def fetch_candles(
 
     # If we got fresh data, remove any stale no-data marker
     _nodata_path(symbol).unlink(missing_ok=True)
-    merged = _merge(existing, fresh)
+    merged = final_bars_only(_merge(existing, fresh))   # Kite's forming day bar is never kept as a close
     _save_candles(symbol, merged)
     if _needs_backfill(merged):
         # Backfill request still didn't reach the desired floor (source has no

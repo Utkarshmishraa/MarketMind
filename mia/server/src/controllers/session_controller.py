@@ -87,22 +87,34 @@ def _last_record_type(path: Path) -> str | None:
         return None
 
 
+RECORDER_START = "CM_CAS.open-25m"   # the recorder's window as the batch loop runs it (08:50; Muhurat 13:55)
+RECORDER_STOP = "FO.close"           # ... to the F&O close of the day (15:40 in the CAS era; Muhurat 15:40)
+
+
 def _recorder_check(now_ist: datetime, recorder_age: float | None, last_type: str | None = None) -> dict:
-    """FT-24: the recorder stops by itself at its scheduled time (default 15:35 IST, replay_lab live_session_recorder
-    --stop). After that a stale log is expected and is not a failure; it only fails while it should be writing.
-    T-1103 (live 22 Oct: 'last write 08:50:29' read as FAIL on a quiet morning): the recorder appends a HEARTBEAT every
-    60 s poll, so a heartbeat older than three polls is a FAIL. A log whose last line is not a heartbeat comes from a
-    recorder that writes only on new events: a quiet log then proves nothing either way and reads UNKNOWN, never FAIL."""
-    stop_text = os.getenv("SESSION_RECORDER_STOP_IST", "15:35")
-    try:
-        hour, minute = (int(part) for part in stop_text.split(":"))
-    except ValueError:
-        hour, minute = 15, 35
-    after_stop = (now_ist.hour, now_ist.minute) >= (hour, minute)
+    """FT-24: the recorder runs only on a trading day, from RECORDER_START to RECORDER_STOP of that day's schedule
+    (market_schedule anchors: a special session such as Muhurat has its own times). After the stop a stale log is
+    expected and is not a failure; on a weekend or holiday no recording is expected; on an unverified day the answer is
+    UNKNOWN. T-1103 (live 22 Oct: 'last write 08:50:29' read as FAIL on a quiet morning): the recorder appends a
+    HEARTBEAT every 60 s poll, so a heartbeat older than three polls is a FAIL. A log whose last line is not a
+    heartbeat comes from a recorder that writes only on new events: a quiet log then proves nothing either way and
+    reads UNKNOWN, never FAIL."""
+    from src.services import market_state_service as ms
+
+    day = now_ist.date()
+    trading = ms.is_trading_day(day)
+    if trading is None:
+        return _check("Session recorder", None, "Trading day not verified (no NSE holiday list for it): recorder not judged")
+    if trading is False:
+        return _check("Session recorder", True, "No session today (weekend or exchange holiday): no recording expected")
+    start, stop = ms.resolve_time(RECORDER_START, day), ms.resolve_time(RECORDER_STOP, day)
+    if start is None or stop is None:
+        return _check("Session recorder", None, "No session schedule row for today: recorder not judged")
+    after_stop = now_ist.time().replace(tzinfo=None) >= stop
     if recorder_age is None:
-        return _check("Session recorder", None, "No recording for today yet (starts 08:50 IST on market days)")
+        return _check("Session recorder", None, f"No recording for today yet (starts {start:%H:%M} IST)")
     if after_stop:
-        return _check("Session recorder", True, f"Stopped as scheduled at {hour:02d}:{minute:02d} IST (last write {int(recorder_age)} s ago)")
+        return _check("Session recorder", True, f"Stopped as scheduled at {stop:%H:%M} IST (last write {int(recorder_age)} s ago)")
     if last_type == "HEARTBEAT":
         return _check("Session recorder", recorder_age < 180, f"Last poll {int(recorder_age)} s ago (one poll a minute)")
     if recorder_age < 600:
