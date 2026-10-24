@@ -72,7 +72,7 @@ test('T-1086 Insight Spot uses the last-session close and move until the open', 
   // T-1394 port: the Spot card is the Market panel's NIFTY 50 row: last-session close, move and its session label
   const spot = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
   await expect(spot).toContainText('22,811.35', {timeout: 30_000});
-  await expect(spot).toHaveAttribute('title', /^−77\.60 pts · last session · Wed 21 Oct$/);
+  await expect(spot).toHaveAttribute('title', /^−77\.60 pts vs previous close · last session · Wed 21 Oct$/);
   await expect(spot).toContainText('▼ −0.34%');
   await expect(page.getByTestId('market-insight-screen')).not.toContainText('22,811.35');
 });
@@ -302,7 +302,7 @@ test('T-895/T-1145 OI unavailable: the ladder keeps its column and shows the rea
   });
   expect(fill.height, 'the ladder keeps its full card').toBeGreaterThanOrEqual(0.9);
   expect(fill.share, 'the ladder keeps one column, the others keep theirs').toBeLessThanOrEqual(0.36);
-  await expect(page.getByTestId('mi-ladder')).toContainText('OI UNAVAILABLE');
+  await expect(page.getByTestId('mi-ladder')).toContainText('Could not load open interest: ');   // T-1804: the reason in plain words
   await expect(page.locator('[data-testid="mi-ladder"] [data-fresh]')).toContainText('UNAVAILABLE');
   await expect(page.locator('[data-kpi="atm"]')).toContainText('Not available');   // the KPIs say why in words
 });

@@ -150,9 +150,9 @@ test('T-1086 Dashboard keeps last-session index moves and result colours before 
     await expect(main).toContainText('last session · Fri 16 Oct');
     // T-1399: the index move (points and %) is shown once, in the Market & status panel, labelled with its session
     const panel = page.getByTestId('market-panel');
-    await expect(panel.locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('title', /^\+148\.80 pts · last session · Fri 16 Oct$/);
+    await expect(panel.locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('title', /^\+148\.80 pts vs previous close · last session · Fri 16 Oct$/);
     await expect(panel.locator('tr[data-index="NIFTY 50"]')).toContainText('▲ +0.65%');
-    await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toHaveAttribute('title', /^−5\.20 pts · last session/);
+    await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toHaveAttribute('title', /^−5\.20 pts vs previous close · last session/);
     await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toContainText('▼ −0.04%');
     // T-1394 port: the index day card says which session the move is from; the result colours are on the panel rows
     await expect(main.locator('[data-card="n50"]')).toContainText('last session · Fri 16 Oct');
