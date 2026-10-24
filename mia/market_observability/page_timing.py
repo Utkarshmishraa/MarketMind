@@ -1,0 +1,318 @@
+"""T-1661 dev perf capture: page, browser-read and service API timings against their budgets (one system, one rule).
+
+Three kinds of item, one answer (GET /api/operations/slow, contract docs/SYSTEM_STATUS.md):
+
+* ``page``  the settled time of a page view (from the web app's beacon, mia/web/lib/page-timing.js: one
+            ``page_timing`` event per view, service CLIENT, through POST /api/operations/events):
+                data = {page: '/market-insight', view: load | route, settled, settled_ms, reads_total,
+                        reads: [{path, duration_ms, size_bytes, count}]}   (slowest first, at most maxReadsPerView)
+* ``read``  one /api/* or /mia-backend/* read as the browser saw it (the same events' reads)
+* ``api``   one service route as the service answered it: the existing ``http_request`` rows every service's
+            RequestTelemetry records (route template, caller class, status, duration, sampling weight). GET/HEAD only;
+            streams (data.streaming), answers the service tagged as an expected unavailable state (Kite logged out,
+            market closed: data.unavailable, the counts_as_server_error rule) and /health probes are left out. Sampled
+            fast reads weigh 1 / rate (ops_minutes.request_weight).
+
+Per item and window (the last ``windowMinutes`` and ``windowHours``, at most 7 days) the sample count, the weighted
+request count, p50 and p95 (market_observability.percentile.nearest_rank, the one percentile) are compared with the
+budgets in mia/config/ui/perf-budget.json: pages ``capture.settledMs``, browser reads ``capture.readMs``, service routes
+``apiP95Ms`` (one default per service, the release gate's number) overridden by ``capture.apiRouteMs`` (longest route
+prefix). The minute aggregates (ops_minutes) hold no percentile, page or route, so the raw rows of the operations log
+(its existing retention) are read; nothing is stored, the answer is computed on request and cached by the caller.
+
+One rule (``judge``), shared by the API, the operations board's INCIDENT and the System card: over budget = p95 above
+the budget with at least minSamples (pages, reads) / apiMinSamples (routes) requests; INCIDENT = over budget over the
+last windowMinutes with at least incidentMinSamples / apiIncidentMinSamples. Switch: capture.enabled. Retire with the
+rest of the capture (docs/SYSTEM_STATUS.md, 'Retire the dev perf capture').
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from market_observability.ops_minutes import BUDGET_SERVICES, request_weight
+from market_observability.percentile import nearest_rank
+
+BUDGET_FILE = Path(__file__).resolve().parents[1] / "config" / "ui" / "perf-budget.json"
+SCHEMA = "mm.operations_slow.v1"
+EVENT = "page_timing"
+MAX_ROWS = 20000          # page views read per window (one trader: a few hundred a day)
+MAX_API_ROWS = 100000     # service request rows read per window (newest first)
+MAX_DAYS = 7              # owner 24 Oct: aggregates cover at most 7 days
+SERVICE_LABELS = {"decisions": "Decisions", "market-data": "Market data", "trades": "Trades", "server": "Server",
+                  "SIGNAL_ENGINE": "Live signals", "BATCH_SCHEDULER": "Jobs", "INSIGHT": "Insight"}
+_ID = re.compile(r"^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{16,}|[A-Za-z0-9_-]{32,})$", re.I)
+_ACRONYMS = {"atm": "ATM", "oi": "OI", "pcr": "PCR", "vix": "VIX", "iv": "IV", "ai": "AI", "fno": "F&O", "nse": "NSE",
+             "api": "API", "ltp": "LTP", "ohlc": "OHLC", "pnl": "P&L", "kite": "Kite"}
+_SKIP = {"api", "mia-backend", "orchestrator", "server", "tracker", "insight", "v1"}
+_STAMP = "%Y-%m-%dT%H:%M:%S"
+
+
+def load_capture(path: Path = BUDGET_FILE) -> dict[str, Any]:
+    """The ``capture`` section of perf-budget.json with the service defaults (``apiP95Ms``) beside it;
+    {'enabled': False} when it is missing (retired) or unreadable."""
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"enabled": False}
+    capture = dict(body.get("capture") or {"enabled": False})
+    capture.setdefault("apiP95Ms", dict(body.get("apiP95Ms") or {}))
+    return capture
+
+
+_CACHE: dict[str, Any] = {}
+
+
+def capture_settings(ttl: float = 60.0, path: Path = BUDGET_FILE) -> dict[str, Any]:
+    """load_capture, re-read at most every ``ttl`` seconds (the collector asks on every accepted event)."""
+    hit = _CACHE.get(str(path))
+    if hit and time.monotonic() - hit[0] < ttl:
+        return hit[1]
+    value = load_capture(path)
+    _CACHE[str(path)] = (time.monotonic(), value)
+    return value
+
+
+def normalise_path(path: Any) -> str | None:
+    """A path for grouping: no query or fragment, ids collapsed to ':id', at most 200 characters."""
+    if not isinstance(path, str) or not path.startswith("/"):
+        return None
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    return "/".join(":id" if _ID.match(p) else p for p in path.split("/"))[:200]
+
+
+def read_label(path: str) -> str:
+    """Plain words for a path or route: '/api/market-insight/atm-signals' -> 'ATM signals'."""
+    parts = [p for p in path.split("/") if p and p[0] not in ":{" and p.lower() not in _SKIP]
+    words = (parts[-1] if parts else path).replace("-", " ").replace("_", " ").split()
+    if not words:
+        return path
+    out = [_ACRONYMS.get(w.lower(), w.lower()) for w in words]
+    if out[0] == out[0].lower():
+        out[0] = out[0][:1].upper() + out[0][1:]
+    return " ".join(out)
+
+
+def page_name(page: str, capture: dict) -> str | None:
+    return (capture.get("routes") or {}).get(page)
+
+
+def page_label(page: str, capture: dict) -> str:
+    name = page_name(page, capture)
+    return name.capitalize() if name else page
+
+
+def _prefix_budget(key: str, table: dict, default: float) -> float:
+    keys = [k for k in table if k != "default" and key.startswith(k)]
+    return float(table[max(keys, key=len)]) if keys else float(default)
+
+
+def settled_budget(page: str, capture: dict) -> float:
+    table = capture.get("settledMs") or {}
+    return float(table.get(page_name(page, capture) or "", table.get("default", 2000)))
+
+
+def read_budget(path: str, capture: dict) -> float:
+    table = capture.get("readMs") or {}
+    return _prefix_budget(path, table, table.get("default", 500))
+
+
+def api_budget(service: str, route: str, capture: dict) -> float:
+    default = (capture.get("apiP95Ms") or {}).get(BUDGET_SERVICES.get(service, ""))
+    if default is None:
+        default = (capture.get("readMs") or {}).get("default", 500)
+    return _prefix_budget(route, capture.get("apiRouteMs") or {}, default)
+
+
+def _stats(samples: list[tuple]) -> dict[str, Any]:
+    values, weights = [s[1] for s in samples], [s[2] for s in samples]
+    return {"n": len(samples), "requests": round(sum(weights), 1),
+            "p50_ms": nearest_rank(values, 0.50, weights), "p95_ms": nearest_rank(values, 0.95, weights)}
+
+
+def judge(stats: dict[str, Any], budget: float, min_samples: float) -> bool:
+    """The one over-budget rule: p95 above the budget with at least ``min_samples`` (weighted) requests."""
+    return bool(stats["requests"] >= min_samples and stats["p95_ms"] is not None and stats["p95_ms"] > budget)
+
+
+def _seconds(ms: float | None) -> str:
+    if ms is None:
+        return "-"
+    return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{round(ms)} ms"
+
+
+def _num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
+def _select(conn, sql: str, args: tuple) -> list:
+    try:
+        return conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
+    except Exception as exc:  # noqa: BLE001 - a store without the (event, timestamp) index falls back to the plain query
+        if "no such index" not in str(exc):
+            raise
+        return conn.execute(sql.format(idx=""), args).fetchall()
+
+
+def rows_since(conn, since: datetime) -> list[dict[str, Any]]:
+    """The page_timing rows since ``since`` (UTC), their data decoded."""
+    raw = _select(conn, "SELECT timestamp, json_extract(payload,'$.data') FROM operational_events{idx} "
+                        "WHERE event=? AND timestamp >= ? ORDER BY timestamp DESC LIMIT ?",
+                  (EVENT, since.astimezone(timezone.utc).strftime(_STAMP), MAX_ROWS))
+    out = []
+    for ts, data in raw:
+        try:
+            body = json.loads(data) if isinstance(data, str) else None
+        except ValueError:
+            continue
+        if isinstance(body, dict) and isinstance(body.get("page"), str):
+            out.append({"timestamp": ts, **body})
+    return out
+
+
+def api_samples(raw) -> list[tuple]:
+    """(timestamp, 'SERVICE route', ms, weight, caller) from (timestamp, service, route, path, duration_ms, sampled,
+    caller) rows: the route template, else the path with ids collapsed; /health probes and untimed rows left out."""
+    out = []
+    for ts, service, route, path, ms, sampled, caller in raw:
+        key = route if isinstance(route, str) and route.startswith("/") else normalise_path(path)
+        if key and not key.startswith("/health") and _num(ms):
+            out.append((str(ts), f"{service} {key}", float(ms), request_weight(sampled), str(caller or "unknown")[:32]))
+    return out
+
+
+def api_rows_since(conn, since: datetime) -> list[tuple]:
+    """The services' timed GET/HEAD answers since ``since`` (UTC) as api_samples: no stream, no answer tagged as an
+    expected unavailable state, no probe."""
+    raw = _select(conn, "SELECT timestamp, service, json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path'),"
+                        " json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.sampled'),"
+                        " json_extract(payload,'$.data.caller') FROM operational_events{idx}"
+                        " WHERE event='http_request' AND timestamp >= ? AND service != 'CLIENT'"
+                        " AND json_extract(payload,'$.data.method') IN ('GET','HEAD')"
+                        " AND COALESCE(json_extract(payload,'$.data.streaming'),0) IN (0,'false')"
+                        " AND json_extract(payload,'$.data.unavailable') IS NULL"
+                        " ORDER BY timestamp DESC LIMIT ?",
+                  (since.astimezone(timezone.utc).strftime(_STAMP), MAX_API_ROWS))
+    return api_samples(tuple(r) for r in raw)
+
+
+def _samples(rows: list[dict], api_rows: list[tuple]):
+    """(kind, key) -> [(timestamp, ms, weight, caller)]; page -> {read path: [...]} for the slowest read of a page."""
+    groups: dict[tuple[str, str], list[tuple]] = {}
+    page_reads: dict[str, dict[str, list[tuple]]] = {}
+    for row in rows:
+        page, ts = normalise_path(row.get("page")), str(row.get("timestamp", ""))
+        if not page:
+            continue
+        if _num(row.get("settled_ms")):
+            groups.setdefault(("page", page), []).append((ts, float(row["settled_ms"]), 1.0, "browser"))
+        for read in row.get("reads") or []:
+            if not isinstance(read, dict):
+                continue
+            path, ms = normalise_path(read.get("path")), read.get("duration_ms")
+            if path and _num(ms):
+                sample = (ts, float(ms), 1.0, "browser")
+                groups.setdefault(("read", path), []).append(sample)
+                page_reads.setdefault(page, {}).setdefault(path, []).append(sample)
+    for ts, key, ms, weight, caller in api_rows:
+        groups.setdefault(("api", key), []).append((ts, ms, weight, caller))
+    return groups, page_reads
+
+
+def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
+               api_rows: list[tuple] | None = None) -> dict[str, Any]:
+    """GET /api/operations/slow: every page, browser read and service route over budget in either window, INCIDENTs
+    first, then by p95 / budget (contract: docs/SYSTEM_STATUS.md)."""
+    minutes = max(1, int(capture.get("windowMinutes", 15)))
+    hours = max(1, min(int(capture.get("windowHours", 24)), MAX_DAYS * 24))
+    need = {"page": float(capture.get("minSamples", 3)), "read": float(capture.get("minSamples", 3)),
+            "api": float(capture.get("apiMinSamples", 20))}
+    incident_need = {"page": float(capture.get("incidentMinSamples", 5)), "read": float(capture.get("incidentMinSamples", 5)),
+                     "api": float(capture.get("apiIncidentMinSamples", 20))}
+    short_from = (now - timedelta(minutes=minutes)).astimezone(timezone.utc).strftime(_STAMP)
+    long_from = (now - timedelta(hours=hours)).astimezone(timezone.utc).strftime(_STAMP)
+    words = (f"last {minutes} min", f"last {hours} h")
+    groups, page_reads = _samples(rows, api_rows or [])
+    items: list[dict[str, Any]] = []
+    for (kind, key), samples in sorted(groups.items()):
+        day = [s for s in samples if s[0] >= long_from]
+        recent = [s for s in day if s[0] >= short_from]
+        if kind == "api":
+            service, route = key.split(" ", 1)
+            budget = api_budget(service, route, capture)
+        else:
+            budget = settled_budget(key, capture) if kind == "page" else read_budget(key, capture)
+        short, long = _stats(recent), _stats(day)
+        over_short, over_long = judge(short, budget, need[kind]), judge(long, budget, need[kind])
+        if not (over_short or over_long):
+            continue
+        chosen = recent if over_short else day
+        worst = short if over_short else long
+        item = {"kind": kind, "id": key, "budget_ms": budget, "recent": short, "day": long,
+                "over_recent": over_short, "over_day": over_long,
+                "incident": over_short and short["requests"] >= incident_need[kind],
+                "ratio": round(worst["p95_ms"] / budget, 2) if budget else None}
+        if kind == "page":
+            item["label"] = page_label(key, capture)
+            mine = [(p, _stats([s for s in v if s[0] >= (short_from if over_short else long_from)]))
+                    for p, v in page_reads.get(key, {}).items()]
+            mine = [m for m in mine if m[1]["n"]]
+            if mine:
+                path, st = max(mine, key=lambda m: m[1]["p95_ms"] or 0)
+                item["slowest_read"] = {"id": path, "label": read_label(path), "p95_ms": st["p95_ms"], "n": st["n"]}
+        elif kind == "read":
+            item["label"] = read_label(key)
+        else:
+            item.update({"service": BUDGET_SERVICES.get(service, service.lower()), "route": route,
+                         "label": f"{SERVICE_LABELS.get(BUDGET_SERVICES.get(service, service), service.title())}: {read_label(route)}"})
+            callers: dict[str, list[tuple]] = {}
+            for s in chosen:
+                callers.setdefault(s[3], []).append(s)
+            item["callers"] = {c: {"requests": st["requests"], "p95_ms": st["p95_ms"]}
+                               for c, st in sorted(((c, _stats(v)) for c, v in callers.items()),
+                                                   key=lambda cs: -(cs[1]["p95_ms"] or 0))}
+        item["text"] = describe(item, words)
+        items.append(item)
+    items.sort(key=lambda i: (not i["incident"], -(i["ratio"] or 0)))
+    day_views = [s for s in groups_of(groups, "page") if s[0] >= long_from]
+    return {"schema": SCHEMA, "enabled": True, "computed_at": now.astimezone(timezone.utc).isoformat(),
+            "windows": {"short_minutes": minutes, "long_hours": hours},
+            "rule": {"over_budget": f"p95 above the budget with at least {need['page']:g} samples "
+                                    f"({need['api']:g} requests for a service route)",
+                     "incident": f"over budget over the {words[0]} with at least {incident_need['page']:g} samples "
+                                 f"({incident_need['api']:g} requests for a service route)"},
+            "samples": {"page_views_recent": sum(1 for s in day_views if s[0] >= short_from),
+                        "page_views_day": len(day_views),
+                        "api_requests_day": round(sum(s[2] for s in groups_of(groups, "api") if s[0] >= long_from), 1)},
+            "incidents": sum(1 for i in items if i["incident"]), "items": items}
+
+
+def groups_of(groups: dict, kind: str):
+    return (s for (k, _), samples in groups.items() if k == kind for s in samples)
+
+
+def describe(item: dict[str, Any], words: tuple[str, str] = ("last 15 min", "last 24 h")) -> str:
+    """Plain words, e.g. 'Options takes 6.5 s to finish (budget 2.0 s); slowest read: ATM signals 1.5 s'."""
+    win = item["recent"] if item["over_recent"] else item["day"]
+    when = words[0] if item["over_recent"] else words[1]
+    budget = _seconds(item["budget_ms"])
+    if item["kind"] == "page":
+        text = f"{item['label']} takes {_seconds(win['p95_ms'])} to finish (budget {budget})"
+        slow = item.get("slowest_read")
+        if slow:
+            text += f"; slowest read: {slow['label']} {_seconds(slow['p95_ms'])}"
+        return f"{text} · {when}, {win['n']} page views"
+    if item["kind"] == "read":
+        return f"{item['label']} read takes {_seconds(win['p95_ms'])} (budget {budget}) · {when}, {win['n']} reads"
+    callers = ", ".join(f"{c} {round(v['requests'])}" for c, v in (item.get("callers") or {}).items())
+    return (f"{item['label']} answers in {_seconds(win['p95_ms'])} (budget {budget}) · {when}, "
+            f"{round(win['requests'])} requests" + (f" ({callers})" if callers else ""))
+
+
+def disabled_model(now: datetime) -> dict[str, Any]:
+    return {"schema": SCHEMA, "enabled": False, "computed_at": now.astimezone(timezone.utc).isoformat(),
+            "incidents": 0, "items": [], "reason": "the dev perf capture is off (perf-budget.json capture.enabled)"}

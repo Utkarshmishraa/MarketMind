@@ -35,5 +35,24 @@
     "indicesRequestsPerPoll": 1,
     "firstWindowS": 10
   },
-  "apiP95Ms": {"decisions": 500, "market-data": 500, "trades": 300, "server": 500}
+  "apiP95Ms": {"decisions": 500, "market-data": 500, "trades": 300, "server": 500},
+  "capture": {
+    "_about": "T-1661 dev perf capture (owner 24 Oct: capture slowness automatically; kept while developing, then retired as one delete: docs/SYSTEM_STATUS.md 'Retire the dev perf capture'). enabled=false turns off the browser beacon (mia/web/lib/page-timing.js), the decisions aggregation, GET /api/operations/slow (answers enabled:false, no items) and the System 'Slow pages and APIs' card. A page view is settled when its last data read finished and no read started for settleQuietMs. Budgets: a page's settled time = settledMs.default overridden by settledMs[page name]; one browser data read = readMs.default overridden by the longest readMs key its path starts with; one service route (the services' own request timings, GET/HEAD, no streams, no tagged unavailable answers) = apiP95Ms[service] overridden by the longest apiRouteMs key its route template starts with. Over budget = the p95 (nearest rank, sample-weighted) of a window above the budget with at least minSamples samples (apiMinSamples requests for a route); INCIDENT = over budget over the last windowMinutes with at least incidentMinSamples (apiIncidentMinSamples). Aggregates are computed in memory (windowMinutes and windowHours, at most 7 days), never stored; the raw rows are page_timing events in the operations log under its existing retention.",
+    "enabled": true,
+    "settleQuietMs": 1000,
+    "minObserveMs": 10000,
+    "maxObserveMs": 60000,
+    "maxReadsPerView": 20,
+    "windowMinutes": 15,
+    "windowHours": 24,
+    "minSamples": 3,
+    "incidentMinSamples": 5,
+    "apiMinSamples": 20,
+    "apiIncidentMinSamples": 20,
+    "settledMs": {"default": 2000, "desk": 3000},
+    "readMs": {"default": 500},
+    "apiRouteMs": {},
+    "routes": {"/dashboard": "dashboard", "/orchestrator": "desk", "/personal-trades": "trades", "/market-insight": "options",
+               "/chart": "charts", "/news": "news", "/backtesting": "backtest", "/system": "system"}
+  }
 }

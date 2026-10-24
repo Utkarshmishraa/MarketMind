@@ -363,10 +363,33 @@ class RequestTelemetry:
                     status=status, duration_ms=duration_ms, **({"sampled": keep_rate} if keep_rate < 1 else {}),
                     **({"unavailable": unavailable} if unavailable and status >= 500 else {}),
                     request_bytes=received, response_bytes=sent,
-                    streaming=streaming,
+                    streaming=streaming, **_route_and_caller(scope, headers),
                     request=decoded(sample, received), response=decoded(response_sample, sent),
                     dropped_events=self.client.dropped)
             request_id.reset(token)
+
+
+_CALLER = re.compile(r'[a-z0-9-]{1,32}')
+
+
+def _route_and_caller(scope, headers) -> dict:
+    """T-1661: the matched route template (e.g. '/api/market-insight/{symbol}', never a value; known only once the app
+    routed the request) and who called, as a class: an explicit X-MarketMind-Caller tag ('[a-z0-9-]', e.g. 'jobs'), else
+    'browser' / 'web-server' (the Next.js server) / 'service' (a Python HTTP client) / 'other' from the user agent. The
+    user agent itself is never recorded."""
+    out = {}
+    template = getattr(scope.get('route'), 'path', None)
+    if isinstance(template, str) and template.startswith('/'):
+        out['route'] = (scope.get('root_path') or '') + template
+    tag = headers.get(b'x-marketmind-caller', b'').decode('ascii', errors='ignore').strip().lower()
+    if _CALLER.fullmatch(tag):
+        out['caller'] = tag
+    else:
+        agent = headers.get(b'user-agent', b'').decode('ascii', errors='ignore').lower()
+        out['caller'] = ('browser' if agent.startswith('mozilla') else
+                         'service' if agent.startswith(('python-httpx', 'python-requests', 'python-urllib', 'aiohttp')) else
+                         'web-server' if agent.startswith(('node', 'undici', 'next.js')) else 'other')
+    return out
 
 
 def _request_sample(method, status, duration_ms, identifier):

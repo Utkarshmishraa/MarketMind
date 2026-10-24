@@ -28,6 +28,12 @@ export function recordRequest({path,method,status,duration_ms,request_id}) {
   pending.push({event_id:randomId(),timestamp:new Date().toISOString(),service:'CLIENT',event:'http_request',
     request_id:id,data:{path:safePath,method,status,duration_ms,...(kept<1?{sampled:kept}:{}),request:{capture:'METADATA_ONLY'},response:{capture:'METADATA_ONLY'}}});
 }
+// T-1661: one metadata-only browser event (the page-timing beacon's page_timing), queued and sent with the batch above.
+export function recordEvent(event,data){
+  if(typeof window==='undefined')return;
+  if(pending.length>=MAX_PENDING)pending.shift();
+  pending.push({event_id:randomId(),timestamp:new Date().toISOString(),service:'CLIENT',event,request_id:randomId(),data});
+}
 async function post(base,body,keepalive=false){
   return fetch(`${base}/api/operations/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),...(keepalive?{keepalive:true}:{})});
 }

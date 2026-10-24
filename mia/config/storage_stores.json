@@ -18,7 +18,7 @@
      "retention": {"config": "logging.yaml", "key": "retention.decision_evidence_days", "unit": "days",
                    "rule": "rows older than {value} days are written to daily compressed files (kept forever), then removed from this database"}},
     {"id": "operations-log", "name": "Operations log", "volume": "orchestrator-state", "paths": ["orchestrator-observability.sqlite3"],
-     "holds": "request timings, service events and health samples behind the System pages",
+     "holds": "request timings, service events and health samples behind the System pages; while the dev perf capture is on (ui/perf-budget.json capture.enabled, T-1661) also the browser's page and data-read timings (page_timing events, the same retention; their p50/p95 are computed in memory over at most 7 days, never stored)",
      "dates": {"kind": "sqlite", "file": "orchestrator-observability.sqlite3", "table": "operational_events", "column": "timestamp"},
      "retention": {"config": "logging.yaml", "key": "retention.operations_events_days", "unit": "days",
                    "rule": "events older than {value} days are archived to compressed daily files, then removed"},

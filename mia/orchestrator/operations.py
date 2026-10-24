@@ -11,7 +11,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -19,7 +19,9 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.requests import ClientDisconnect
 
 from market_observability.archive import archive_operations, archive_table_days
+from market_observability import page_timing
 from market_observability.client import sanitize
+from market_observability.incidents import IncidentLog
 from market_observability.ops_minutes import counts_as_server_error, request_weight
 from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
@@ -33,6 +35,8 @@ SERVICES = frozenset({'SERVER', 'ORCHESTRATOR', 'TRACKER', 'CLIENT', 'INSIGHT', 
                       'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST', 'SIGNAL_ENGINE'})
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
+SLOW_CACHE_SECONDS = 30.0   # T-1661: GET /api/operations/slow and the board share one computation per 30 s
+SLOW_API_DAY_SECONDS = 300.0   # T-1661: the services' 24 h request rows are re-read at most this often
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
@@ -262,6 +266,9 @@ class Operations:
             raise ValueError('Unknown telemetry service')
         if not isinstance(event.get('event_id'), str) or not isinstance(event.get('event'), str):
             raise ValueError('Invalid telemetry identity')
+        if event['event'] == page_timing.EVENT and not page_timing.capture_settings().get('enabled'):
+            return   # T-1661: the dev perf capture is off: its rows are not kept
+
         timestamp = datetime.fromisoformat(event['timestamp'].replace('Z', '+00:00'))
         if timestamp.tzinfo is None:
             raise ValueError('Timezone required')
@@ -369,6 +376,40 @@ class Operations:
                 'methodology': 'Observed application HTTP durations and separate reachability probes; neither measures strategy accuracy.'}
         self._summary_cache = (time.monotonic(), result)
         return result
+
+    def slow(self, now=None):
+        """T-1661: pages and data reads over their budget (GET /api/operations/slow; contract docs/SYSTEM_STATUS.md).
+        Cached SLOW_CACHE_SECONDS; reads the raw page_timing rows without flushing the writer (at most one flush late).
+        An item that becomes an INCIDENT logs one warning; one info line when it is back within budget."""
+        now = now or datetime.now(timezone.utc)
+        capture = page_timing.capture_settings()
+        if not capture.get('enabled'):
+            return page_timing.disabled_model(now)
+        cached = getattr(self, '_slow_cache', None)
+        if cached and time.monotonic() - cached[0] < SLOW_CACHE_SECONDS:
+            return cached[1]
+        hours = max(1, min(int(capture.get('windowHours', 24)), page_timing.MAX_DAYS * 24))
+        short_from = now - timedelta(minutes=max(1, int(capture.get('windowMinutes', 15))))
+        stamp = short_from.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
+        with self.store.connect() as conn:
+            rows = page_timing.rows_since(conn, now - timedelta(hours=hours))
+            # the services' long window is the big read (every request row of a day): re-read every
+            # SLOW_API_DAY_SECONDS; the short window, which decides an INCIDENT, is read fresh every time
+            day = getattr(self, '_slow_api_day', None)
+            if day is None or time.monotonic() - day[0] >= SLOW_API_DAY_SECONDS:
+                day = (time.monotonic(), page_timing.api_rows_since(conn, now - timedelta(hours=hours)))
+                self._slow_api_day = day
+            api_rows = [r for r in day[1] if r[0] < stamp] + page_timing.api_rows_since(conn, short_from)
+        model = page_timing.slow_model(rows, capture, now, api_rows)
+        log = getattr(self, '_slow_incidents', None) or IncidentLog(_log, 'slow_page_or_read')
+        self._slow_incidents = log
+        open_now = {f"{i['kind']}:{i['id']}": i for i in model['items'] if i['incident']}
+        for key, item in open_now.items():
+            log.failed(key, item['text'][:200])
+        for key in [k for k in log.open if k not in open_now]:
+            log.recovered(key)
+        self._slow_cache = (time.monotonic(), model)
+        return model
 
     async def probe(self):
         async with self.probe_lock:
@@ -515,6 +556,10 @@ class Operations:
         async def events(event: list[str] | None = Query(default=None), limit: int = Query(default=100, ge=1, le=100)):
             # FT-34: `limit` used to be ignored (limit=-1 answered 200 with rows); out-of-range now 422.
             return {'items': await asyncio.to_thread(self.events, event, limit)}
+        @router.get('/slow')
+        async def slow():
+            """T-1661: pages and data reads over budget, worst first (contract: docs/SYSTEM_STATUS.md). Read-only."""
+            return await asyncio.to_thread(self.slow)
         @router.post('/batch')
         async def batch():
             return await self.probe()

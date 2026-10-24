@@ -103,3 +103,79 @@ Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRE
 - The watchdog reading this endpoint.
 - The middleware error items of the T-491 row (zero unhandled exceptions, MemoryHigh, logger names). The budget report
   is the `budget_report` evening jobs batch (`mia/orchestrator/budget_report.py`).
+
+## Slow pages and APIs: `GET /api/operations/slow` (T-1661, dev perf capture)
+
+Read-only, served by decisions (browser: `/mia-backend/orchestrator/api/operations/slow`; inside Docker
+`http://decisions:8001/api/operations/slow`). Cached 30 s (the services' 24 h rows are re-read every 5 min; the 15-min
+window, which decides an INCIDENT, is read fresh). The operations board (`GET /api/operations/board`) carries the same
+answer as `slow`, and an INCIDENT adds a WARN cause `{"id": "slow", "label": "Slow pages and APIs"}` to
+`header.causes` (and makes an OK `header.overall` WARN). The System › Health card "Slow pages and APIs" draws `slow`.
+
+Three kinds of item, one rule (`market_observability/page_timing.py judge`):
+
+- `page`: a page view's settled time, from the web app's beacon (`mia/web/lib/page-timing.js`, one `page_timing`
+  event per view, service CLIENT): from the view's start until its last data read finished and none started for 1 s.
+- `read`: one `/api/*` or `/mia-backend/*` read as the browser saw it (PerformanceResourceTiming; path only).
+- `api`: one service route as the service answered it (the existing `http_request` rows: route template, caller class,
+  sample weight). GET/HEAD only; streams, answers tagged as an expected unavailable state (Kite logged out, market
+  closed) and `/health` probes are left out. Sampled fast rows weigh 1 / rate.
+
+Over budget = p95 (sample-weighted nearest rank) above the budget with enough samples (`capture.minSamples` 3 page
+views / reads, `capture.apiMinSamples` 20 requests) in a window; INCIDENT = over budget over the last 15 min with
+`capture.incidentMinSamples` 5 / `capture.apiIncidentMinSamples` 20. Budgets (one file, `mia/config/ui/perf-budget.json`):
+pages `capture.settledMs` (default 2 s, Desk 3 s), browser reads `capture.readMs` (default 500 ms, longest path prefix
+overrides), service routes `apiP95Ms[service]` (the release gate's figure) overridden by `capture.apiRouteMs` (longest
+route prefix).
+
+```json
+{
+  "schema": "mm.operations_slow.v1", "enabled": true, "computed_at": "2026-10-24T06:00:00+00:00",
+  "windows": {"short_minutes": 15, "long_hours": 24},
+  "rule": {"over_budget": "...", "incident": "..."},
+  "samples": {"page_views_recent": 5, "page_views_day": 40, "api_requests_day": 5200.0},
+  "incidents": 2,
+  "items": [
+    {"kind": "page", "id": "/market-insight", "label": "Options", "budget_ms": 2000.0,
+     "recent": {"n": 5, "requests": 5.0, "p50_ms": 6400.0, "p95_ms": 6500.0}, "day": {"n": 9, "requests": 9.0, "p50_ms": 5100.0, "p95_ms": 6500.0},
+     "over_recent": true, "over_day": true, "incident": true, "ratio": 3.25,
+     "slowest_read": {"id": "/api/market-insight/atm-signals", "label": "ATM signals", "p95_ms": 1500.0, "n": 5},
+     "text": "Options takes 6.5 s to finish (budget 2.0 s); slowest read: ATM signals 1.5 s · last 15 min, 5 page views"},
+    {"kind": "read", "id": "/api/market-insight/atm-signals", "label": "ATM signals", "...": "same fields, no slowest_read"},
+    {"kind": "api", "id": "INSIGHT_DATA /api/market/quotes", "service": "market-data", "route": "/api/market/quotes",
+     "label": "Market data: Quotes", "budget_ms": 500.0, "recent": {"...": "..."}, "day": {"...": "..."},
+     "over_recent": true, "over_day": true, "incident": true, "ratio": 2.4,
+     "callers": {"service": {"requests": 15.0, "p95_ms": 1200.0}, "browser": {"requests": 10.0, "p95_ms": 900.0}},
+     "text": "Market data: Quotes answers in 1.2 s (budget 500 ms) · last 15 min, 25 requests (service 15, browser 10)"}
+  ]
+}
+```
+
+Items: every page, read and route over budget in either window; INCIDENTs first, then by `ratio` (p95 / budget of the
+window that is over, the short one first). `id` is stable (page path; read path with ids as `:id`; `"<SERVICE> <route
+template>"`): use `kind` + `id` as the dedup key of an auto-ticket. `callers` classes: an explicit `X-MarketMind-Caller`
+tag, else `browser`, `web-server` (Next.js server), `service` (a Python HTTP client), `other`. No query value, cookie,
+token, user agent or body is in any row or answer. Switch off: `{"schema": ..., "enabled": false, "items": [],
+"incidents": 0, "reason": "..."}`.
+
+### Retire the dev perf capture
+
+One switch: `mia/config/ui/perf-budget.json` `capture.enabled` (false = no beacon, no rows kept, the endpoint answers
+`enabled: false`, no card, no board cause). Storage: the raw `page_timing` rows live in the operations log
+(`orchestrator-observability.sqlite3`) under its existing retention (`logging.yaml retention.operations_events_days`,
+archive-before-prune); the p50/p95 are computed in memory over at most 7 days and never stored (System › Storage,
+"Operations log"). To remove it, delete in one commit:
+
+- `mia/web/lib/page-timing.js`, its loader effect in `mia/web/components/shell/Shell.jsx` (T-1661) and `recordEvent` in
+  `mia/web/lib/telemetry.js`
+- `mia/web/components/system/SlowPages.jsx`, its line in `SystemHealth.jsx` and the `.slowList` / `.slowRow` rules in
+  `SystemScreens.module.css`
+- `mia/market_observability/page_timing.py`; in `mia/orchestrator/operations.py` the page_timing drop in `accept`,
+  `slow()`, `SLOW_*` and the `/slow` route; in `mia/orchestrator/ops_board.py` `slow_causes`, `_read_slow`, the `slow`
+  argument and the `slow` key
+- the `capture` section of `mia/config/ui/perf-budget.json` (then `python scripts/ui_tokens.py --freeze`) and the
+  T-1661 sentence in `mia/config/storage_stores.json` operations-log `holds` (then `python scripts/architecture_diagrams.py`)
+- tests: `mia/market_observability/tests/test_t1661_page_timing.py`, `mia/orchestrator/tests/test_t1661_slow_api.py`,
+  `mia/web/tests/e2e/t1661-slow-pages.spec.ts`, and this section
+- keep: the weighted `nearest_rank` (budget_report uses it), `ops_minutes.BUDGET_SERVICES`, and the request telemetry's
+  `route` / `caller` fields (`market_observability/client.py _route_and_caller`, general request metadata)
