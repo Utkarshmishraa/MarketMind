@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {expectAtMostFraction, viewport} from './support/layout-relations';
 
 // T-1049 (owner 18 Oct: "I still don't see how I can verify this on UI"): the Backtest page replays a recorded day
 // through the alert service and lists raised vs expected alerts (fixture figures, replay-labelled).
@@ -86,8 +87,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     expect(link!.startsWith('/chart?')).toBe(true);
     expect([q.get('symbol'), q.get('kind'), q.get('at'), q.get('entry'), q.get('stop'), q.get('t1'), q.get('replay')])
       .toEqual(['TCS', 'stock', '2026-10-16T11:40:00+05:30', '3050', '3080', '3000', 'STOP_HIT']);
-    const box = await card.boundingBox();
-    expect(box!.width / page.viewportSize()!.width, 'the card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
+    await expectAtMostFraction(card, viewport(page), 0.67, 'the card is not a full-width band (R-108)');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, 'no sideways page scroll').toBeLessThanOrEqual(0);
   });

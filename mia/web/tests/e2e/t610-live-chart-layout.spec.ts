@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
+import {boxOf, expectAligned, expectBelow, expectInside, expectSamePlace, viewport} from './support/layout-relations';
 
 // T-610 (user 9 Oct ~19:05): on the Live chart (chart v2) the left and right side panels are wider, the chart a little
 // smaller, and the text that sat above the chart (timeframe reasons, legend, freeze line, notes) is below it, so the
@@ -131,21 +132,12 @@ test('indices stay above the Desk list; an option idea shows both charts inline'
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.exchange === 'NFO')).toBe(true);
 
-  const desktopUnderlying = await underlyingPane.boundingBox();
-  const desktopOption = await optionPane.boundingBox();
-  expect(desktopUnderlying).not.toBeNull();
-  expect(desktopOption).not.toBeNull();
-  expect(desktopOption!.y).toBeGreaterThanOrEqual(desktopUnderlying!.y + desktopUnderlying!.height - 1);
-  expect(Math.abs(desktopOption!.x - desktopUnderlying!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(desktopOption!.width - desktopUnderlying!.width)).toBeLessThanOrEqual(1);
+  await expectBelow(optionPane, underlyingPane, 'desktop: the option chart under the underlying chart');
+  await expectAligned(optionPane, underlyingPane, 'desktop: both charts in one column', true);
 
   await page.setViewportSize({width: 390, height: 844});
-  const underlyingBox = await underlyingPane.boundingBox();
-  const optionBox = await optionPane.boundingBox();
-  expect(underlyingBox).not.toBeNull();
-  expect(optionBox).not.toBeNull();
-  expect(optionBox!.y).toBeGreaterThanOrEqual(underlyingBox!.y + underlyingBox!.height - 1);
-  expect(optionBox!.x + optionBox!.width).toBeLessThanOrEqual(391);
+  await expectBelow(optionPane, underlyingPane, 'phone: the option chart under the underlying chart');
+  await expectInside(optionPane, viewport(page), 'phone: the option chart inside the screen width', 'x');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
@@ -194,13 +186,11 @@ test('the chart toolbar does not move when the data arrives', async ({page}) => 
   await page.goto('/chart', {waitUntil: 'commit'});
   const summary = page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'});
   await summary.waitFor();
-  const first = await summary.boundingBox();
+  const first = await boxOf(summary, 'More chart settings while loading');
   await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
   await expect(page.getByTestId('live-chart-quick')).toBeVisible();
-  const loaded = await summary.boundingBox();
   // a 1 px row-height settle is allowed (cannot move a click off the control); the 287 px jump is not
-  expect(Math.abs(loaded.x - first.x)).toBeLessThanOrEqual(2);
-  expect(Math.abs(loaded.y - first.y)).toBeLessThanOrEqual(2);
+  expectSamePlace(first, await boxOf(summary, 'More chart settings loaded'), 'the toolbar holds still', 2);
 });
 
 // T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.
@@ -353,16 +343,10 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const pair = page.getByTestId('paired-chart');
     const frame = page.getByTestId('live-chart-frame');
     await expect(pair).toBeVisible();
-    const frameBox = await frame.boundingBox();
-    const underlying = await pair.getByTestId('paired-chart-underlying').boundingBox();
-    const option = await pair.getByTestId('paired-chart-contract').boundingBox();
-    expect(frameBox).not.toBeNull();
-    expect(underlying).not.toBeNull();
-    expect(option).not.toBeNull();
-    expect(option!.y).toBeGreaterThanOrEqual(underlying!.y + underlying!.height - 1);
-    expect(Math.abs(option!.x - underlying!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(option!.width - underlying!.width)).toBeLessThanOrEqual(1);
-    expect(option!.y + option!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height + 1);
+    const underlying = pair.getByTestId('paired-chart-underlying'), option = pair.getByTestId('paired-chart-contract');
+    await expectBelow(option, underlying, 'the option chart under the underlying chart');
+    await expectAligned(option, underlying, 'both charts in one column', true);
+    await expectInside(option, frame, 'the option chart ends inside the chart frame', 'y');
   });
 }
 
