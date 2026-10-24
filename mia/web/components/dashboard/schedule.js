@@ -79,6 +79,20 @@ export function nearestSession(schedule, iso, step = 1) {
   return null;
 }
 
+/** The previous OPEN session in the server's day answers; null when the calendar stops covering the walk. */
+export function previousSessionDay(iso, sessionDays, maxDays = 15) {
+  const answers = sessionDays?.days || sessionDays;
+  if (!answers || !/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return null;
+  let day = iso;
+  for (let n = 0; n < maxDays; n += 1) {
+    day = addDays(day, -1);
+    const state = answers[day];
+    if (state === 'OPEN') return day;
+    if (typeof state !== 'string') return null;
+  }
+  return null;
+}
+
 const win = (segments, seg, key) => {
   const w = segments?.[seg]?.[key];
   if (!Array.isArray(w) || w.length !== 2) return null;
