@@ -25,6 +25,7 @@ import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
 import { tradesKpis } from '../components/personal/trades-kpis.jsx';
 import { dashboardKpis } from '../components/dashboard/template.js';
+import DESK_FMT from '../../orchestrator/dashboard/desk-format.js';
 import { readDataset } from '../hooks/query-core';
 
 // T-391 Personal trades. Config is the Orchestrator's config/context answer over MIA's REAL files (market_calendar.json,
@@ -284,6 +285,15 @@ describe('stops, time and the closed-trade review', () => {
     const none = { ...C1, review: undefined };
     expect(closedReview(none)).toMatchObject({ checks: [], broken: [], available: false });
     expect(rowChip({ kind: 'closed', p: none }, ctxFor())).toMatchObject({ word: 'NOT REVIEWED', why: 'notReviewed' });
+  });
+  it('T-1525: one closed trade (an overnight hold) shows the same checks on Trades and on the Desk', () => {
+    const overnight = { ...C2, product: 'NRML', review: { ...C2.review, checks: C2.review.checks.map(c => (c.id === 'plan'
+      ? { ...c, status: 'N/A', detail: 'held overnight (NRML: shown, not judged)' } : c)) } };
+    const trades = closedReview(overnight).checks.map(c => [c.label, c.status, c.detail]);
+    const desk = DESK_FMT.reviewLines(overnight.review).lines.filter(l => !['Rules broken', 'To learn'].includes(l.k));
+    expect(desk.map(l => l.k)).toEqual(trades.map(([label]) => label));
+    expect(desk.map(l => l.v)).toEqual(trades.map(([, status, detail]) => `${{ KEPT: 'kept', BROKEN: 'broken' }[status] || status}: ${detail}`));
+    expect(desk.find(l => l.k.startsWith('Exit before the plan time')).v).toBe('N/A: held overnight (NRML: shown, not judged)');
   });
   it('rule adherence and trade-R buckets count only measured trades', () => {
     const rows = ruleAdherence([C1, C2]);
