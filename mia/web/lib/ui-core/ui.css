@@ -134,6 +134,13 @@
   border-left: 1px solid var(--lineStrong); box-shadow: -14px 0 28px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: var(--gap);
   padding: var(--pad); transform: translateX(103%); visibility: hidden; transition: transform .2s ease-out, visibility 0s linear .2s; }
 .ui-drawer[data-open="true"] { transform: none; visibility: visible; transition: transform .2s ease-out; }
+/* T-1666: one drawer in the app; a chart or a wide table takes the wide size, and the page still shows beside it */
+.ui-drawer[data-size="wide"] { width: var(--drawer-w-wide); }
+/* every stacked drawer stays mounted (its state kept for Back); only the top panel is attached */
+.ui-drawer-panels { display: contents; }
+.ui-drawer-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.ui-drawer-back { flex: none; }
+.ui-drawer-head .ui-state { font-weight: 400; }   /* a line of state beside the title (the Options chart source) */
 .ui-drawer-head { display: flex; gap: 8px; align-items: center; font-size: var(--f16); font-weight: 700; white-space: nowrap; min-width: 0; }
 .ui-drawer-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; margin: 0; font-size: var(--f16); }
 .ui-drawer-close { margin-left: auto; }

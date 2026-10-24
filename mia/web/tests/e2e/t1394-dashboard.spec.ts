@@ -71,7 +71,7 @@ test('T-1402 Dashboard keeps every feature (inventory DASH-xx): heatmap controls
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('dashboard-pnl-contract')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="heatmap"] button[aria-label*="Open research"]').first().click();
-  await expect(page.getByRole('dialog').getByRole('button', {name: 'Close (Esc)'})).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', {name: 'Close · Esc'})).toBeVisible();   // T-1666: in the app's one drawer
 });
 
 test('T-1402 Dashboard before the open: the Morning brief is a card (DASH-05)', async ({page}) => {

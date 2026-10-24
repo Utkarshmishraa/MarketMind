@@ -8,54 +8,18 @@
 // Content: today's 5-minute chart with MIA levels vs YOUR GTT / own stop labelled as on Charts, the last price with its
 // source and (only when stale) its age, OI / IV / spread / liquidity when known, the linked idea or trade with its
 // status, and "Open full chart". Data: hooks/useContractQuickView.js; rules: ./quick-view-model.js. Read-only.
-// T-1655: this file (drawer, chart, reads) is downloaded only when a quick view opens; the provider, the hook and
-// <ContractLink> every page uses live in ./quick-view-context.jsx.
-import {useEffect, useMemo} from 'react';
-import Drawer from '@/components/ui/Drawer';
+// T-1655: this file (chart, reads) is downloaded only when a quick view opens; the provider, the hook, <ContractLink>
+// and the drawer entry (the app's one drawer, ui/Drawer, T-1666) live in ./quick-view-context.jsx.
+import {useMemo} from 'react';
 import {useAgeNow} from '@/components/ui/use-now';
 import {QUICK_VIEW_RANGE, QUICK_VIEW_TIMEFRAME, useContractQuickViewData} from '@/hooks/useContractQuickView';
-import {QUICK_VIEW_DRAWER_ID, useContractQuickView} from './quick-view-context';
+import {useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
 import styles from './ContractQuickView.module.css';
 
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
 const QUICK_VIEW_GROUPS = Object.freeze({prev: true, orb: true});
-
-/**
- * Where the drawer is drawn: inside the shell's page area (positioned), so it covers the page from the right and never
- * the Alert box. Loaded and mounted only while open
- * (quick-view-context.jsx ContractQuickViewDrawer), so a page's own closed drawer stays the only `.ui-drawer` otherwise.
- */
-export function QuickViewDrawer() {
-  const {current, close} = useContractQuickView();
-  // The quick view is on top of any page drawer or Options chart overlay, so its keys are read first (capture) and stop
-  // there: Esc closes only the quick view (the page drawer under it stays open), Tab cycles inside it (an overlay's own
-  // focus trap underneath would otherwise pull focus back to itself).
-  useEffect(() => {
-    if (!current) return undefined;
-    const onKey = (event) => {
-      if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); return; }
-      if (event.key !== 'Tab') return;
-      const box = document.querySelector(`.ui-drawer[data-drawer="${QUICK_VIEW_DRAWER_ID}"]`);
-      if (!box) return;
-      event.stopPropagation();
-      const items = [...box.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(n => n.getClientRects().length);
-      if (!items.length) { event.preventDefault(); return; }
-      const first = items[0], last = items[items.length - 1], at = document.activeElement;
-      if (!box.contains(at)) { event.preventDefault(); first.focus(); }
-      else if (event.shiftKey && at === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && at === last) { event.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [current, close]);
-  if (!current) return null;
-  const c = current.contract;
-  return <Drawer onClose={close} content={{id: QUICK_VIEW_DRAWER_ID, title: <span data-testid="quick-view-title">{c.label}</span>,
-    state: c.exchange ? <span className="ui-chip" data-tone="info">{c.exchange}</span> : null,
-    body: <ContractQuickView key={c.key} contract={c} />}} />;
-}
 
 const LINE_STYLE = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
 

@@ -45,6 +45,7 @@
   --row-card: 86px;
   --row-line: 46px;
   --drawer-w: 45%;
+  --drawer-w-wide: 80%;   /* T-1666: a chart or wide table (the full chain fits at 1280 px); the page keeps a column beside it */
   --grid-rows: 4;
   --max-cards: 10;
   --kpi-max: 6;

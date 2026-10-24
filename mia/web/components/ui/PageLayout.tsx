@@ -18,10 +18,12 @@ export interface PageLayoutProps {
   top?: ReactNode;
   /** a page whose main column is not a card grid passes it here instead of `cards` */
   children?: ReactNode;
+  /** the page's own <DrawerEntry> drawers (T-1666), drawn in this page's box like the cards' drawers */
+  drawers?: ReactNode;
   label: string;
 }
 
-export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, label}: PageLayoutProps) {
+export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, drawers, label}: PageLayoutProps) {
   const hasList = Boolean(list);
   return (
     <div className="ui-page" data-ui-page={label} data-kpis={kpis && kpis.length ? 'yes' : 'none'}>
@@ -34,6 +36,7 @@ export default function PageLayout({kpis, cards, list, listKind = 'list', top, c
             {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} /> : children}
           </div>
         </div>
+        {drawers || null}
       </DrawerProvider>
     </div>
   );

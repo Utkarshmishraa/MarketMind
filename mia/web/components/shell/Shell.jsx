@@ -23,6 +23,7 @@ import MarketPanel from './MarketPanel';
 import {CLOSED_PHASES, openRiskView, sessionView} from './market-panel';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
+import {DrawerProvider} from '../ui/Drawer';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs} from './nav';
@@ -157,11 +158,14 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={MARKETMIND_VERSION}
           pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)} />
         <div className={`app-content ${styles.appContent}`}>
+          {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}
+          <DrawerProvider idle={false}>
           <div id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
             {children}
           </div>
           <CardGuide pathname={pathname} />
           <ContractQuickViewDrawer />
+          </DrawerProvider>
         </div>
       </div>
       <div className={styles.rail} data-testid="shell-rail">

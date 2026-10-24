@@ -7,6 +7,7 @@
 // Every derived word comes from lib/dev-board-view.js; the task database (scripts/tasks.py -> docs/BOARD.md) stays
 // the one source and this page is read-only.
 import {useEffect, useMemo, useState} from 'react';
+import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
 import {getDevelopmentBoard} from '@/lib/api-client';
 import {boardView, STAGES, VIEW, AREAS, GOALS} from '@/lib/dev-board-view';
@@ -236,11 +237,13 @@ export default function DevelopmentBoard({initialView = 'overview'}){
         :<p className={styles.empty}>{error?'No board snapshot loaded. Refresh to retry.':'Reading the board…'}</p>}
     </div>
     <footer className={styles.footer}><span>Source: {data?.source||'docs/BOARD.md'} · Saved {savedTime(data?.updated_at)}</span><span>{error&&data?'Retained snapshot · ':''}Last read {savedTime(fetchedAt)} · checks every 30 s while visible</span></footer>
-    {selected&&selectedRow&&<div className={styles.backdrop} onClick={close}><section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="task-title" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==='Escape')close();}}>
-      <header className={styles.header}><h2 id="task-title">{selectedRow.title}</h2><button autoFocus onClick={close} aria-label="Close task details" title="Close">×</button></header>
+    {/* T-1666: the task opens in the app's one drawer (no dimmed overlay); the board stays readable beside it */}
+    <DrawerEntry open={Boolean(selected&&selectedRow)} id="dev-task" openKey={selected||''} onClose={close} title={selectedRow?.title}>
+      {selectedRow?<section className={styles.task} data-testid="dev-task">
       <p className={styles.meaning}>{selectedRow.stage?STAGE_LABEL[selectedRow.stage]:'Reference'} · {selectedRow.goal} · {selectedRow.area} · {selectedRow.dateNote}{selectedRow.stuck?` · ${selectedRow.blocked?'blocked':'stuck'}`:''} · ticket {selectedRow.id}</p>
       <dl><dt>Where it stands</dt><dd>{selectedRow.status||'No status written'}</dd><dt>Owner</dt><dd>{selectedRow.raw.owner}</dd><dt>Reviewer</dt><dd>{selectedRow.raw.reviewer}</dd>
         <dt>Files, acceptance and dependencies</dt><dd>{selectedRow.raw.scope||'See linked tracker section; scope must be claimed before implementation.'}</dd><dt>Section</dt><dd>{selectedRow.raw.section}</dd></dl>
-      <button onClick={copyHandoff}>{copied?'Copied':'Copy agent handoff'}</button></section></div>}
+      <button type="button" className="ui-btn" onClick={copyHandoff}>{copied?'Copied':'Copy agent handoff'}</button></section>:null}
+    </DrawerEntry>
   </main>;
 }

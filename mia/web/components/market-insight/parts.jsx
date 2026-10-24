@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { DrawerEntry } from '@/components/ui/Drawer';
 import s from './InsightScreen.module.css';
 import { GLOSSARY, TOUR } from './teach';
 import { DRAWERS, freshChip } from './model';
@@ -79,58 +79,17 @@ export function Facts({ items, tour }) {
 }
 
 /**
- * The open form: an overlay with the chart. `children` is a render function, called only while open, so no chart
- * instance, library import or candle request exists before the user asks for it. Esc closes.
+ * The open form: the chart in the app's one drawer (ui/Drawer, T-1666: never a second overlay over a card drawer; opened
+ * from inside a drawer it stacks and Back returns). `children` is a render function, called only while open, so no
+ * chart instance, library import or candle request exists before the user asks for it. Esc closes (or goes back).
  */
 export function ChartDrawer({ id, open, onClose, children }) {
-  const dialogRef = useRef(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    if (!open) return undefined;
-    const opener = document.activeElement;
-    dialogRef.current?.querySelector('button')?.focus();
-    const onKey = e => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeRef.current();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const controls = [...(dialogRef.current?.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') || [])]
-        .filter(el => el.getClientRects().length > 0);
-      if (!controls.length) {
-        e.preventDefault();
-        dialogRef.current?.focus();
-        return;
-      }
-      const first = controls[0], last = controls[controls.length - 1];
-      if (e.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
-        e.preventDefault(); last.focus();
-      } else if (!e.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
-        e.preventDefault(); first.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, [open]);
-  if (!open) return null;
   const d = DRAWERS[id] || { title: 'Chart', from: '' };
   return (
-    <>
-      <div className={s.drawerScrim} onClick={onClose} aria-hidden="true" />
-      <div ref={dialogRef} className={s.drawer} role="dialog" aria-modal="true" aria-labelledby={`mi-drawer-title-${id}`} tabIndex={-1} data-drawer={id}>
-        <div className={s.drawerHead}>
-          <h2 id={`mi-drawer-title-${id}`}>{d.title}</h2><span className={s.from}>from {d.from}</span>
-          <span className={s.meta}>Reference only. Kite-derived. Esc closes.</span>
-          <button type="button" className={s.btn} onClick={onClose}>Close chart</button>
-        </div>
-        <div className={s.drawerBody}>{typeof children === 'function' ? children() : children}</div>
-      </div>
-    </>
+    <DrawerEntry open={open} id={id} size="wide" onClose={onClose} title={d.title}
+      state={<span className="ui-state">from {d.from} · Reference only. Kite-derived.</span>}>
+      {open ? (typeof children === 'function' ? children() : children) : null}
+    </DrawerEntry>
   );
 }
 

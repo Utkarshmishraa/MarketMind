@@ -241,7 +241,6 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .chip[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .chip[data-tone='decide'] b { color: var(--dec); }
 
-.drawer { position: fixed; z-index: 20; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); overflow-y: auto; background: var(--s1); border-left: 1px solid var(--line2); padding: 14px 16px; box-shadow: 0 16px 48px rgba(0,0,0,.55); }
 .sources { padding-left: 18px; font-size: 13.5px; }
 .sources a { color: var(--dec); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -289,7 +288,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
   .phoneTabs { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .phoneTabs button { flex: 1; min-height: 44px; background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
   .phoneTabs button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
-  .optCol, .drawer { display: none !important; }
+  .optCol { display: none !important; }
   .phoneAge { display: block; font-size: 12px; color: var(--dim); }
   .board { grid-template-columns: minmax(0, 1fr); }
   .root [data-region='heat'], :is(.root, .scope) [data-region='sec'] { display: none; }

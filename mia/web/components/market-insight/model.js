@@ -59,10 +59,10 @@ const BY_DRAWER = {
 };
 
 /** What the page polls for this question and drawer (the band always; question data only for the open question). */
-export function requestPlan({ q, drawer } = {}) {
+export function requestPlan({ q, drawer, drawers = [] } = {}) {
   const set = new Set(BAND);
   for (const e of BY_QUESTION[QUESTION_ALIAS[q] || q] || []) set.add(e);
-  for (const e of (drawer && BY_DRAWER[drawer]) || []) set.add(e);
+  for (const d of [drawer, ...drawers]) for (const e of (d && BY_DRAWER[d]) || []) set.add(e);   // T-1666: every open (stacked) drawer
   return set;
 }
 
