@@ -170,3 +170,17 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
 });
+
+test('Options labels a liquidity check with missing volume in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map(row => row.strikePrice === F.CHAIN.atm_strike
+    ? {...row, CE: {...row.CE, totalTradedVolume: null}} : row)};
+  await page.route('**/api/market-insight/market/option-chain/*', route => route.fulfill(json(chain)));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const volume = page.locator('.ui-drawer[data-open="true"] [data-question="q3"] [data-check="Volume today"]');
+  await expect(volume).toContainText('Not available');
+  await expect(volume).toContainText('volume missing from this snapshot');
+  await expect(volume).not.toContainText('UNAVAILABLE');
+});
