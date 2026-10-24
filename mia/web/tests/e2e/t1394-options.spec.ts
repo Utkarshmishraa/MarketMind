@@ -114,6 +114,16 @@ test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten cha
   await expect(page.getByTestId('market-insight-screen')).toHaveAttribute('data-symbol', 'FINNIFTY');
 });
 
+test('Options explains why the volatility chart is unavailable during the index freeze', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json({...F.OPEN, index_frozen: true})));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  await expect(page.locator('.ui-drawer[data-open="true"] [data-viz="iv-smile"]'))
+    .toHaveText('The volatility chart is unavailable while index prices are frozen.');
+});
+
 test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', async ({page}) => {
   await page.addInitScript(() => {
     const w = window as unknown as {__cls: number; __shifts: string[]};
