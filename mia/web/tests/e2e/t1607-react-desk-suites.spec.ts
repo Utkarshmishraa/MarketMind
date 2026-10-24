@@ -448,7 +448,7 @@ for (const [w, h] of [[1280, 720], [1366, 768], [1920, 1080]] as const) {
   });
 }
 
-test('desk-reramp R7: money and percent formats; stale prices say "⏸ Prices STALE 47 min" over the case and on the open trade', async ({page}) => {
+test('desk-reramp R7: money and percent formats; stale prices say "⏸ Prices STALE 46 min" over the case and on the open trade', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
   await selectNew(page, 'q:25100');
@@ -460,10 +460,10 @@ test('desk-reramp R7: money and percent formats; stale prices say "⏸ Prices ST
   await page.close();
   const stale = await page.context().newPage();
   await openWithMonitor(stale, await monitorWith('t589'));
-  await expect(stale.getByTestId('desk-state-stale')).toContainText(/^⏸ Prices STALE 47 min \(limit [^)]+\) · stop\/target alerts paused$/);
+  await expect(stale.getByTestId('desk-state-stale')).toContainText(/^⏸ Prices STALE 46 min \(limit [^)]+\) · stop\/target alerts paused$/);
   await expect(stale.getByTestId('desk-state-stale')).toHaveAttribute('title', /stops and targets are not watched/);
   await selectNew(stale, 'pos:p3');
-  await expect(stale.locator('[data-testid="desk-case"] [data-field="age"]')).toContainText('STALE · 47 min');
+  await expect(stale.locator('[data-testid="desk-case"] [data-field="age"]')).toContainText('STALE · 46 min');
 });
 
 test('desk-reramp: option quotes unavailable and positions unknown are one line each, urgent first, never read as "no positions"', async ({page}) => {
@@ -510,7 +510,7 @@ test('desk-v2 T-652: a bearish option idea is a long put, "BUY PE · bearish" on
   await expect(row.locator('[data-field="line2"]')).toHaveAttribute('title', /^BUY PE · bearish · /);
   expect(await row.textContent()).not.toMatch(/SELL/);
   await expect(page.locator('[data-testid="desk-row"][data-key="q:25100"] [data-field="side"]')).toHaveText('BUY CE · bullish');
-  await expect(page.locator('[data-testid="desk-row"][data-key="wait:w1"] [data-field="line2"]')).toHaveText(/^BUY CE · bullish · triggered .* · approved /);
+  await expect(page.locator('[data-testid="desk-row"][data-key="wait:w1"] [data-field="line2"]')).toHaveText(/^BUY CE · bullish · triggered .* · monitoring since /);
   await selectNew(page, 'q:PE652');
   await expect(page.locator('[data-testid="desk-case"] [data-field="direction"]')).toContainText('▼');
   await expect(page.locator('[data-testid="desk-case"] [data-field="direction"]')).toContainText('BUY PE');

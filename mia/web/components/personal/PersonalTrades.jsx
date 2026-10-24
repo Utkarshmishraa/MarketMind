@@ -203,13 +203,14 @@ function TradesList(props) {
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
     {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
     {tab === 'today' ? <>
-      <TradeAlerts now={ctx.now} />
       {loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
         <Section title="Open now · money at risk first" testid="lane-open" rows={riskFirst(pick(lanes.open), ctx)} {...sel}
           empty={!lanes.carried.length && !errors.positions && !positionsNotice ? 'No open positions. Nothing open right now, or Kite is not logged in on the live machine.' : ''} />
       {lanes.carried.length ? <Section title="Open · carried" testid="lane-carried" rows={riskFirst(pick(lanes.carried), ctx)} {...sel} /> : null}
       <Section title="Closed today · newest first" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty="No trades closed today." />
       <a className={styles.fold} href="/personal-trades?tab=history" data-testid="history-link">▸ Earlier trades, performance and import: History ({fmtInt(lanes.earlier.length)})</a>
+      {/* T-1184: last in the column and drawn with the lanes, so its answer arriving (or growing) moves nothing (CLS 0, T-1402) */}
+      <TradeAlerts now={ctx.now} />
       </>}
     </> : loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       <div className={styles.range} data-testid="range">
