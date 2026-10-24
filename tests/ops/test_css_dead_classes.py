@@ -22,6 +22,7 @@ RETIRED = {
     "ai/AiBoard.module.css": ("page", "stats", "chips", "headerTile", "headerLabel", "headerNote", "reasons", "spark",
                               "filters", "storyHeading", "more", "newsPage", "newsScroll"),
     "desk/DeskTools.module.css": ("back",),
+    "desk/Desk.module.css": ("more",),
 }
 
 

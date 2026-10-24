@@ -34,8 +34,6 @@ button.lanehead { cursor: pointer; }
 .dot[data-tone="ok"], .dot[data-tone="up"] { background: var(--ok); }
 .dot[data-tone="act"] { background: var(--act); }
 .dot[data-tone="crit"], .dot[data-tone="down"] { background: var(--crit); }
-.more { align-self: flex-start; }
-
 .case { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; margin-bottom: var(--gap); background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--radius); font-size: var(--f12); }
 .case[data-gone="true"] { opacity: .7; }
