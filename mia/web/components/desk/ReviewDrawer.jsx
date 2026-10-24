@@ -9,7 +9,7 @@ import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
 import {getJson} from '@/lib/get-json';
-import {M, F, REVIEW} from './desk-core';
+import {M, F, REVIEW, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import {useDeskLive} from './DeskLive';
 import {PORTED} from './ReviewSections';
@@ -23,7 +23,7 @@ const readPref = () => { try { return window.localStorage.getItem(REVIEW_KEY); }
 const writePref = v => { try { window.localStorage.setItem(REVIEW_KEY, v); } catch { /* preference only */ } };
 
 function ClosedTrades({src, now}) {
-  const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(`${M.API_BASE}/personal/closed`, {maxAgeMs: 24_000}), refetchInterval: 30000, retry: false});
+  const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(deskApi('/personal/closed'), {maxAgeMs: 24_000}), refetchInterval: 30000, retry: false});
   if (q.error) return <p className={styles.state}>Tracker closed legs UNAVAILABLE: {q.error.message}</p>;
   if (!q.data) return <p className={styles.state}>Reading the Tracker closed legs…</p>;
   const recs = q.data.items || [];
@@ -38,7 +38,7 @@ function ClosedTrades({src, now}) {
 
 function DayReview() {
   const day = F.todayIst();
-  const q = useQuery({queryKey: [DESK_KEY, 'review-day', day], queryFn: () => getJson(`${M.API_BASE}/personal/day-review?date=${encodeURIComponent(day)}`), retry: false});
+  const q = useQuery({queryKey: [DESK_KEY, 'review-day', day], queryFn: () => getJson(deskApi(`/personal/day-review?date=${encodeURIComponent(day)}`)), retry: false});
   if (q.error) return <p className={styles.state}>The day review could not be read: {q.error.message}</p>;
   if (!q.data) return <p className={styles.state}>Reading the day review…</p>;
   const v = M.dayReviewView(q.data);

@@ -1,6 +1,6 @@
 import {test, expect} from './support/test';
 import {FORBIDDEN_SOURCE} from '../../lib/ui-core/plain-words.js';
-import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture, unfoldAll} from './support/react-desk';
+import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture, unfoldAll, noFramedDeskPaths} from './support/react-desk';
 
 // T-1574: the old Desk's browser suites (tests/e2e/desk-*-ui.cjs), ported check by check to the React Desk on the SAME
 // SIMULATED fixture and fixed clock. Ported so far, each test naming its source suite:
@@ -16,6 +16,7 @@ import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixtu
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 test('desk-case-cards: the six KPIs with a value or a reason; a KPI opens its basis in the drawer and Esc closes it', async ({page}) => {

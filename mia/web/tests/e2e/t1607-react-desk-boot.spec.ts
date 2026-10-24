@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {type DeskFixture, openNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, openNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (5): the old Desk's phone boot hold (T-937, desk-v2-cases.cjs 'T-937') in the React Desk. On a phone the Desk is
 // laid out hidden under a "Loading desk…" mask until every source it reads at load answered once, then shown in one frame
@@ -10,6 +10,7 @@ import {type DeskFixture, openNew, startDeskFixture} from './support/react-desk'
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({timezoneId: 'Asia/Kolkata'});
 
 test('phone 390x844: the Desk waits under its loading mask for a slow source, then shows once (ready, boot CLS 0)', async ({page}) => {

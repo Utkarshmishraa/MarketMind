@@ -16,7 +16,7 @@ import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
-import DeskList, {useDeskFolds} from './DeskList';
+import DeskList, {ListGrip, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
@@ -117,6 +117,7 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   // the page renders only in the browser (app/orchestrator/page.jsx picks the Desk in an effect), so the first render knows the screen
   const readEnv = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}; };
   const [env, setEnv] = useState(readEnv);
+  const rootRef = useRef(null);
   useEffect(() => {
     const read = () => setEnv(readEnv());
     read();
@@ -221,11 +222,12 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on}) : undefined;
   return (
-    <div className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+    <div ref={rootRef} className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
       <BootMask state={boot} />
       <DeskLiveProvider value={live}>
       <PageLayout label="Desk" kpis={kpis} list={env.phone ? null : list}
         top={top} cards={cards}>{cards ? null : <span />}</PageLayout>
+      {env.phone ? null : <ListGrip host={rootRef} />}
       </DeskLiveProvider>
     </div>
   );

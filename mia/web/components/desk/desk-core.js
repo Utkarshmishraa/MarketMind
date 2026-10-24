@@ -14,7 +14,7 @@ import deskReview from '../../../orchestrator/dashboard/desk-review.js';
 import deskWatch from '../../../orchestrator/dashboard/desk-watch.js';
 import contextPanel from '../../../orchestrator/dashboard/context-panel.js';
 import deskTour from '../../../orchestrator/dashboard/desk-tour.js';
-import {isLoopbackHostname} from '@/lib/backend-transport';
+import {isLoopbackHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
 
 export const M = deskModel;
 export const V = deskView;
@@ -25,6 +25,17 @@ export const REVIEW = deskReview;
 export const WATCH = deskWatch;
 export const CTX = contextPanel;
 export const TOUR = deskTour;   // T-1607: the first-run tour's steps and its offer rule
+
+// T-1645: the React Desk's ONE URL rule. The shared desk modules name Orchestrator service paths (M.API_BASE, SOURCES,
+// the market-context and AI paths); the React Desk reaches them only through the app's orchestrator proxy
+// (lib/backend-transport orchestratorBaseUrl, the prefix every other page reads and writes through; writes there go to
+// the service-write proxy), never through the framed old Desk's same-origin paths, which retire with it
+// (front-door-routes.json desk_frame). Resolved at call time (the browser's prefix, never the server's).
+export const deskUrl = path => `${orchestratorBaseUrl()}${path}`;
+/** An Orchestrator API path under M.API_BASE through the proxy: deskApi('/picks'); deskApi() is the base itself. */
+export const deskApi = (path = '') => deskUrl(`${M.API_BASE}${path}`);
+/** A desk-model.js SOURCES read through the proxy. */
+export const deskSource = name => deskUrl(M.SOURCES[name].url);
 
 /** The acknowledged / snoozed alert groups from GET /alerts/acks (the answer alert-acks.js reads). */
 export function ackState(body, now) {

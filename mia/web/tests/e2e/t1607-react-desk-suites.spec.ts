@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {FORBIDDEN_SOURCE} from '../../lib/ui-core/plain-words.js';
-import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskFixture} from './support/react-desk';
+import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (10): more of the old Desk's browser suites (tests/e2e/desk-*-ui.cjs) ported check by check to the React Desk
 // on the SAME SIMULATED fixture (tests/e2e/desk-fixture.cjs) and fixed clock (11:30 IST). Each test names its source.
@@ -9,6 +9,7 @@ import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskF
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
 test.afterAll(async () => { await fx.close(); });
+test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 // ── desk-chase-warning-ui (T-1337) ─────────────────────────────────────────────────────────────────────────────────
@@ -551,15 +552,15 @@ test('desk-v2 T-590: snooze, acknowledge and skip show at once (a failed acknowl
   const hold = () => { let release!: () => void; const p = new Promise<void>(r => { release = r; }); let seen!: () => void; const arrived = new Promise<void>(r => { seen = r; }); return {p, release, seen, arrived}; };
   const ack = hold(), bad = hold(), snooze = hold(), skip = hold(), approve = hold();
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
-  await page.route('**/api/orchestrator/alerts/ack', async route => {
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/ack', async route => {
     const key = route.request().postDataJSON()?.key;
     if (key === 'al-act') { ack.seen(); await ack.p; return route.fulfill(json({ok: true})); }
     if (key === 'al-crit') { bad.seen(); await bad.p; return route.fulfill(json({detail: 'SIMULATED unavailable'}, 500)); }
     return route.fallback();
   });
-  await page.route('**/api/orchestrator/alerts/snooze', async route => { snooze.seen(); await snooze.p; return route.fulfill(json({ok: true})); });
-  await page.route('**/api/orchestrator/links/L1/skip**', async route => { skip.seen(); await skip.p; return route.fulfill(json({state: 'SKIPPED'})); });
-  await page.route('**/api/orchestrator/inbox/25100/approve**', async route => { approve.seen(); await approve.p; return route.fulfill(json({status: 'APPROVED', link: null})); });
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/snooze', async route => { snooze.seen(); await snooze.p; return route.fulfill(json({ok: true})); });
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/links/L1/skip**', async route => { skip.seen(); await skip.p; return route.fulfill(json({state: 'SKIPPED'})); });
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/inbox/25100/approve**', async route => { approve.seen(); await approve.p; return route.fulfill(json({status: 'APPROVED', link: null})); });
   const frame = () => page.evaluate(() => new Promise(requestAnimationFrame));
   try {
     await selectNew(page, 'pos:p5');

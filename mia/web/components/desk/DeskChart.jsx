@@ -14,7 +14,7 @@ import {useDrawer} from '@/components/ui/Drawer';
 import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import PairedChart from '@/components/chart/PairedChart';
 import {getJson} from '@/lib/get-json';
-import {M, V, F, contractOf} from './desk-core';
+import {M, V, F, contractOf, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './DeskTools.module.css';
 
@@ -27,7 +27,7 @@ const LINE_STYLE = {info: 2, crit: 0, dec: 2};
 export function DeskChartBody({row, test}) {
   const src = V.chartSourceOf(row);
   const [tf, setTf] = useState(() => V.chartDefaultTf(row, src));
-  const req = src ? V.chartRequest(M.API_BASE, src, tf, test) : null;
+  const req = src ? V.chartRequest(deskApi(), src, tf, test) : null;
   const q = useQuery({queryKey: [DESK_KEY, 'chart', req?.url], enabled: Boolean(req), queryFn: () => getJson(req.url),
     refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false});
   const candles = useMemo(() => (Array.isArray(q.data?.candles) ? q.data.candles.filter(c => c && Number.isFinite(c.time)) : []), [q.data]);
