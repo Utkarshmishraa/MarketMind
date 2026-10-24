@@ -5,6 +5,17 @@ name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 # the jobs container lacked the reader's variable and every nightly paper-ledger / alert-review run saw no tape.
 x-quote-tape-dir: &quote-tape-dir /opt/mia/replay_lab/data/live_sessions
 
+# T-1640 (from T-1567, each service writes only its own store): the jobs-owned volume jobs-state, mounted read-write in
+# jobs only, at /var/lib/mia/jobs. The batches write here (and nowhere in another service's volume); decisions (paper
+# ledger, alert review, batch card, market events) and market-data (the archive its snapshot prune checks) mount it
+# read-only and find the files by the same variables, each path written once below. batch_scheduler/store_move.py
+# copies the files from their old places once, at the first jobs start (the old files are kept).
+x-jobs-state-dir: &jobs-state-dir /var/lib/mia/jobs
+x-paper-ledger-db: &paper-ledger-db /var/lib/mia/jobs/orchestrator-paper-ledger.sqlite3
+x-batch-state-file: &batch-state-file /var/lib/mia/jobs/batch_scheduler/state.json
+x-market-events-dir: &market-events-dir /var/lib/mia/jobs/market_events
+x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
+
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
@@ -293,6 +304,10 @@ services:
       TRACKER_URL: http://trades:8002
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: quotes the liquidity gate used, for the REPLAY
+      # T-1640: what the jobs batches write, read here from the read-only jobs-state mount
+      MIA_PAPER_LEDGER_DB: *paper-ledger-db
+      BATCH_SCHEDULER_STATE: *batch-state-file
+      MARKET_EVENTS_DIR: *market-events-dir
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
@@ -378,6 +393,13 @@ services:
         target: /opt/mia/replay_lab/data
         volume:
           nocopy: true
+      # T-1640: the jobs-owned store (paper ledger, batch state, market events), read-only: decisions never writes it
+      - type: volume
+        source: jobs-state
+        target: *jobs-state-dir
+        read_only: true
+        volume:
+          nocopy: true
     depends_on:
       server: {condition: service_healthy}
       market-data: {condition: service_healthy}
@@ -454,6 +476,7 @@ services:
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
+      MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
       SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -482,6 +505,14 @@ services:
       - type: volume
         source: replay-data
         target: /opt/mia/replay_lab/data
+        volume:
+          nocopy: true
+      # T-1640: the nightly archive (written by the jobs batch insight_archive), read-only: the snapshot prune checks
+      # that a day is archived and verified before it deletes it (insight_data.archive.prune_blocker)
+      - type: volume
+        source: jobs-state
+        target: *jobs-state-dir
+        read_only: true
         volume:
           nocopy: true
     networks: [backend, kite-egress]
@@ -597,8 +628,14 @@ services:
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
-      BATCH_SCHEDULER_STATE: /var/lib/mia/orchestrator/batch_scheduler/state.json
+      ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3   # read only (T-1640: read-only mount)
+      # T-1640: everything the batches write is in the jobs-owned volume (jobs-state)
+      MIA_JOBS_STATE_DIR: *jobs-state-dir
+      MIA_PAPER_LEDGER_DB: *paper-ledger-db
+      BATCH_SCHEDULER_STATE: *batch-state-file
+      MARKET_EVENTS_DIR: *market-events-dir
+      MIA_ARCHIVE_DIR: *archive-dir
+      MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://decisions:8001
       SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
       MARKET_EVENTS_BAN_PUSH_URL: http://decisions:8001/api/orchestrator/ban-list
@@ -640,14 +677,19 @@ services:
         read_only: true
         bind:
           create_host_path: true
+      # T-1640: the decisions store, READ-ONLY (the batches read its databases; decisions keeps them open, so their WAL
+      # files exist for a read-only reader). Mounted at both paths the code uses (ORCHESTRATOR_DB_PATH and the
+      # orchestrator/data default of the research tools). The store's old jobs files are the copy source of store_move.
       - type: volume
         source: orchestrator-state
         target: /var/lib/mia/orchestrator
+        read_only: true
         volume:
           nocopy: true
       - type: volume
         source: orchestrator-state
         target: /opt/mia/orchestrator/data
+        read_only: true
         volume:
           nocopy: true
       - type: volume
@@ -658,6 +700,12 @@ services:
       - type: volume
         source: replay-data
         target: /opt/mia/replay_lab/data
+        volume:
+          nocopy: true
+      # T-1640: the jobs-owned store, the only state volume jobs writes besides its replay-data
+      - type: volume
+        source: jobs-state
+        target: *jobs-state-dir
         volume:
           nocopy: true
       # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
@@ -813,4 +861,6 @@ volumes:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-aiad-state
   client-cache:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-client-cache
+  jobs-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-jobs-state
 

@@ -155,6 +155,17 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
         state_file = load_settings().state_file
     except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
         state_file = None
+    # T-1640: before any batch, the one-time copy of the files the batches used to write into other services' volumes
+    # (never deletes a source, never overwrites a target). A failed copy refuses the start: an empty batch state would
+    # re-run every missed session. The keeper holds the paper ledger's WAL files for its read-only readers.
+    from batch_scheduler import store_move
+    moved = store_move.run()
+    _emit("jobs_store_move", state=moved["state"], level="ERROR" if moved["state"] == "failed" else "INFO",
+          **{f"{name}_status": entry["status"] for name, entry in (moved.get("moves") or {}).items()})
+    if moved["state"] == "failed":
+        print(json.dumps(moved, indent=1), file=sys.stderr, flush=True)
+        return 1
+    keeper = store_move.WalKeeper([os.getenv("MIA_PAPER_LEDGER_DB", "").strip()])
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
     # T-1002: the shared supervisor's failure streak (orchestrator/supervisor.py) turns ticks that fail again and again
     # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the
@@ -165,6 +176,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     supervisor.announce()
     while True:
         try:
+            keeper.refresh()
             tick(state, running, commands, state_file, _emit)
             supervisor.report("scheduler_loop")
         except Exception as error:  # noqa: BLE001 - logged + counted; one bad tick never ends the schedule

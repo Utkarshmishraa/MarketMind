@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS sample_trades (
     trade_json TEXT NOT NULL, run_id TEXT NOT NULL, PRIMARY KEY (config_version, family, side, kind, rank));
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, config_version TEXT NOT NULL, as_of TEXT,
-    trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT);
+    trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT, inputs_json TEXT);
 """
 
 
@@ -247,6 +247,40 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
     return digest.hexdigest()[:12]
 
 
+def version_inputs(config_dir: Path | None = None, source_root: Path | None = None) -> dict[str, str]:
+    """T-1659 (owner 24 Oct: "backtest version mismatch (no further reason recorded)"): per input of
+    gate_config_version, a short hash of exactly the bytes that enter it, so a stored run can say WHICH files changed
+    since it was built. Not part of the version itself (this function is not in VERSIONED_HERE)."""
+    from orchestrator.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
+    folder, root = Path(config_dir or CONFIG_DIR), Path(source_root or Path(__file__).resolve().parents[2])
+    short = lambda raw: sha256(raw).hexdigest()[:12]  # noqa: E731
+    out: dict[str, str] = {}
+    for name in VERSIONED_CONFIG[:4]:
+        path = folder / name
+        raw = path.read_bytes() if path.is_file() else b"<missing>"
+        if name == "ideas.yaml" and path.is_file():
+            raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)
+        out[f"config/{name}"] = short(raw)
+    risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
+    risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
+    backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
+    out["config/risk.yaml (backtest_gate)"] = short(json.dumps(_verdict_inputs(risk.get("backtest_gate")),
+                                                               sort_keys=True, default=str).encode())
+    out["config/backtest.yaml (engine, gate_cache)"] = short(json.dumps(
+        {"engine": backtest.get("engine"), "gate_cache": backtest.get("gate_cache")}, sort_keys=True, default=str).encode())
+    for name in IMPLEMENTATION_FILES:
+        raw = (root / name).read_bytes()
+        out[name] = short(_versioned_source(raw) if name == "replay_lab/backtest/gate_store.py" else raw)
+    return out
+
+
+def changed_inputs(stored: dict | None, current: dict) -> list[str] | None:
+    """The inputs whose hash differs between a stored run and now (None when the run has no record of them)."""
+    if not isinstance(stored, dict) or not stored:
+        return None
+    return sorted(name for name in set(stored) | set(current) if stored.get(name) != current.get(name))
+
+
 # ── store ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 class GateStore:
@@ -288,6 +322,9 @@ class GateStore:
             # T-1155: the exact holdout sessions an evaluation looked at (NULL on older rows: their sessions_range is
             # used). T-1152: the owner's approval reference of a CERTIFIED cell (NULL = not approved -> HOLD
             # NOT_APPROVED). Nullable additions only; no row is rewritten.
+            run_columns = {row[1] for row in conn.execute("PRAGMA table_info(runs)")}
+            if "inputs_json" not in run_columns:   # T-1659: per-input hashes of the run's version (NULL on older runs)
+                conn.execute("ALTER TABLE runs ADD COLUMN inputs_json TEXT")
             cert_columns = {row[1] for row in conn.execute("PRAGMA table_info(certifications)")}
             for name in ("holdout_sessions", "approval_ref", "approved_at"):
                 if name not in cert_columns:
@@ -298,11 +335,15 @@ class GateStore:
             return {"journal_mode": conn.execute("PRAGMA journal_mode").fetchone()[0],
                     "busy_timeout": conn.execute("PRAGMA busy_timeout").fetchone()[0]}
 
-    def begin_run(self, config_version: str, as_of: str | None = None) -> str:
+    def begin_run(self, config_version: str, as_of: str | None = None, inputs: dict | None = None) -> str:
+        """``inputs``: the per-input hashes of ``config_version`` (default: version_inputs() of this code), so a
+        later version change names the files that changed (T-1659)."""
         run_id = uuid.uuid4().hex
+        inputs = version_inputs() if inputs is None else inputs
         with self.connect() as conn:
-            conn.execute("INSERT INTO runs (run_id, started_at, config_version, as_of, status) VALUES (?, ?, ?, ?, ?)",
-                         (run_id, datetime.now(timezone.utc).isoformat(), config_version, as_of, "RUNNING"))
+            conn.execute("INSERT INTO runs (run_id, started_at, config_version, as_of, status, inputs_json) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (run_id, datetime.now(timezone.utc).isoformat(), config_version,
+                                                       as_of, "RUNNING", json.dumps(inputs, sort_keys=True)))
         return run_id
 
     def finish_run(self, run_id: str, config_version: str, cells: list[dict], regime_rows: list[dict],

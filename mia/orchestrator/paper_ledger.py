@@ -24,8 +24,10 @@ The held-idea counterfactual track (T-1588) is written by the same run to its ow
 
 Idempotent per session: a run replaces that session's rows in one transaction, so a rerun gives the same rows.
 Resumable: a run for session S also rebuilds earlier sessions whose rows were still OPEN (carried ideas settle later).
-Own SQLite file next to the trading database (``<db stem>-paper-ledger.sqlite3``, the orchestrator data volume),
-connections through market_observability.sqlite_pool (WAL + busy_timeout), as Repository.connect().
+Own SQLite file ``<db stem>-paper-ledger.sqlite3``: next to the trading database, except for the live trading database
+when ``MIA_PAPER_LEDGER_DB`` names its place (T-1640, deployed: the jobs-owned volume, which the jobs batches write and
+the decisions pages read read-only). Connections through market_observability.sqlite_pool (WAL + busy_timeout), as
+Repository.connect().
 
 Batch job (config/batches.yaml ``paper_ledger``):  python -m orchestrator.paper_ledger --session YYYY-MM-DD
 Exit 2 = configuration / missing input (idea database not found): not retried (T-930).
@@ -87,9 +89,18 @@ LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "T
 LEDGER_COLUMNS = COLUMNS + tuple(name for name, _ in LINK_COLUMNS)
 
 
+LEDGER_ENV = "MIA_PAPER_LEDGER_DB"   # T-1640: the live ledger's place (the jobs-owned volume)
+
+
 def ledger_path(trading_db: "str | Path") -> Path:
-    """``<folder>/<stem>-paper-ledger.sqlite3`` next to the trading database (orchestrator.side_stores naming rule)."""
+    """The paper-ledger file of ``trading_db``: ``$MIA_PAPER_LEDGER_DB`` when ``trading_db`` is the live trading database
+    (``$ORCHESTRATOR_DB_PATH``; T-1640: jobs writes it in its own volume, decisions reads it read-only), otherwise
+    ``<folder>/<stem>-paper-ledger.sqlite3`` next to it (orchestrator.side_stores naming rule: tests, copies, tools)."""
+    import os
     from orchestrator.side_stores import side_path
+    moved, live = os.getenv(LEDGER_ENV, "").strip(), os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
+    if moved and live and os.path.abspath(os.fspath(trading_db)) == os.path.abspath(live):
+        return Path(moved)
     return side_path(trading_db, "paper-ledger")
 
 
