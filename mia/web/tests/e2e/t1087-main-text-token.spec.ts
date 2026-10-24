@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {VISUAL, expectScreen, linuxOnly} from './support/visual';
 import * as F from '../market-insight-fixtures.js';
 
@@ -44,7 +45,7 @@ async function mockDashboard(page: Page) {
 }
 
 async function mockInsight(page: Page) {
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG, {shell: 'fixture'});   // the old shell context was the real route
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));

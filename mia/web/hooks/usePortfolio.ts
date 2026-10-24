@@ -2,7 +2,7 @@
 
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch, getKiteConnection, getKiteHoldingsResult, getPortfolioInsights, getManualHoldings, replaceManualHoldings} from '@/lib/api-client';
-import {fetchShellContext} from '@/lib/use-shell-status';
+import {fetchConfigContext} from '@/lib/config-context';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
 const IDLE_POLL_MS = 60_000;
@@ -34,8 +34,8 @@ export function usePortfolio() {
     ...POLL_DEFAULTS,
   });
   const session = useQuery({
-    queryKey: QUERY_KEYS.shellContext,   // Shell and alerts share this page-level read.
-    queryFn: fetchShellContext,
+    queryKey: QUERY_KEYS.configContext,   // the shell's config/context read: one request for both (T-1208)
+    queryFn: () => fetchConfigContext(),
     staleTime: 5 * IDLE_POLL_MS,
     ...POLL_DEFAULTS,
   });

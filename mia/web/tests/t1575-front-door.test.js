@@ -94,7 +94,7 @@ describe('proxied paths and writes', () => {
       '/orchestrator-ui/', '/api/orchestrator/monitor', '/api/operations/board', '/desk-v2.js', '/ui-kpi.js']) {
       expect(isProxiedPath(p)).toBe(true);
     }
-    for (const p of ['/dashboard', '/api/shell/context', '/api/data-sources', '/mia-backend-x/server', '/unknown.js', '/_next/x.js']) {
+    for (const p of ['/dashboard', '/api/shell/machine', '/api/data-sources', '/mia-backend-x/server', '/unknown.js', '/_next/x.js']) {
       expect(isProxiedPath(p)).toBe(false);
     }
     expect(proxyTarget('/mia-backend/server')).toEqual(['server', '']);
@@ -106,7 +106,7 @@ describe('proxied paths and writes', () => {
     expect(serviceWritePath('POST', '/mia-backend/server/ai/model/warm')).toBe('/api/service-write/server/ai/model/warm');
     expect(serviceWritePath('POST', '/api/orchestrator/alerts/ack')).toBe('/api/service-write/orchestrator/api/orchestrator/alerts/ack');
     expect(serviceWritePath('PUT', '/orchestrator-ui/api/orchestrator/x')).toBe('/api/service-write/orchestrator/api/orchestrator/x');
-    expect(serviceWritePath('POST', '/api/shell/context')).toBeNull();
+    expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
   });
 });
 

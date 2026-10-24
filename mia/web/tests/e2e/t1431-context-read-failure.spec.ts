@@ -1,13 +1,14 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_NOW, indicesBody, mockShell} from './support/shell-fixtures';
+import {mockConfigContext} from './support/config-context';
 
 // T-1431 root cause (23 Oct 14:14, live): the header chip read "Kite STALE ... stale limit unavailable" on Options and
-// Charts while Dashboard read OK. The limit comes from GET /api/shell/context. That read used to resolve to null when it
-// was slow (> 6 s on a heavy page) or failed, the null replaced the last good context and nothing re-read it, so the chip
-// stayed on "limit unavailable" for the whole visit. Now a failed read throws (the last good context is kept)
+// Charts while Dashboard read OK. The limit comes from the config/context read (T-1208: GET /api/orchestrator/config-context,
+// was /api/shell/context). That read used to resolve to null when it was slow (> 6 s on a heavy page) or failed, the null
+// replaced the last good context and nothing re-read it, so the chip stayed on "limit unavailable" for the whole visit. Now a failed read throws (the last good context is kept)
 // and is re-read every 10 s until it carries the limit. SIMULATED backends, fixed clock; quotes 22 s old are fresh under a 120 s limit.
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
-const CONTEXT = {readOnly: false, machine: 'live', staleSeconds: 120};
+const CONTEXT = {staleSeconds: 120};
 
 async function open(page: Page, path: string) {
   await page.clock.setFixedTime(SHELL_NOW);
@@ -29,7 +30,7 @@ test('T-1431 a context read that fails is read again within 10 s; the chip ends 
   let calls = 0;
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page, {context: CONTEXT, indices: indicesBody({ageMs: 22_000})});
-  await page.route('**/api/shell/context', (route) => (++calls <= 1 ? route.fulfill({status: 503, body: 'busy'}) : route.fulfill(json(CONTEXT))));
+  await mockConfigContext(page, {handle: (route) => (++calls <= 1 ? route.fulfill({status: 503, body: 'busy'}) : route.fulfill(json(CONTEXT)))});
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
   await endsOnKiteOk(page);
@@ -40,10 +41,10 @@ test('T-1431 a context read slower than the old 6 s limit still lands (Options u
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page, {context: CONTEXT, indices: indicesBody({ageMs: 22_000})});
   let first = true;
-  await page.route('**/api/shell/context', async (route) => {
+  await mockConfigContext(page, {handle: async (route) => {
     if (first) { first = false; await new Promise((resolve) => setTimeout(resolve, 7_500)); }
     await route.fulfill(json(CONTEXT));
-  });
+  }});
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/chart');
   await endsOnKiteOk(page);
@@ -52,7 +53,7 @@ test('T-1431 a context read slower than the old 6 s limit still lands (Options u
 test('T-1431 a later failed re-read keeps the limit already known (tab hidden then shown)', async ({page}) => {
   await open(page, '/market-insight');
   await expect(chip(page)).toHaveText('Kite OK');
-  await page.route('**/api/shell/context', (route) => route.fulfill({status: 503, body: 'busy'}));
+  await mockConfigContext(page, {handle: (route) => route.fulfill({status: 503, body: 'busy'})});
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForTimeout(1500);
   await expect(chip(page)).toHaveText('Kite OK');

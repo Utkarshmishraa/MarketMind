@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {REGISTER} from './support/strategy-register-fixture';
 
@@ -19,7 +20,8 @@ async function mock(page: Page, register: unknown = REGISTER, status = 200) {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
-    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === '/api/shell/context')) return route.continue();
+    if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === SHELL_MACHINE_PATH)) return route.continue();
+    if (isConfigContext(url)) return route.fallback();
     if (url.pathname.endsWith('/broker/kite/status')) return route.fulfill(json({connected: true, hasApiKey: true, hasAccessToken: true}));
     if (url.pathname.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: []}));
     if (url.pathname.endsWith('/api/orchestrator/strategy-register')) { reads += 1; return route.fulfill(json(register, status)); }

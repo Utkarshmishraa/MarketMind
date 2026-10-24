@@ -1,7 +1,7 @@
 import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
-// MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
+// MIA's config (the Orchestrator's config/context answer, lib/config-context.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
 // are the backend's numbers. The few sums and ratios below (points × quantity, a level's distance ÷ the entry risk) are
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
@@ -205,7 +205,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
 
 /** Stock options carry the physical-settlement note on expiry day (index options are cash settled). */
 export function physicalSettlementNote(p = {}, config = {}) {
-  const indices = config?.facts?.indices;
+  const indices = config?.facts?.banExempt;
   if (!['CE', 'PE'].includes(String(p.option_type || '').toUpperCase())) return null;
   if (!Array.isArray(indices)) return `${UNAVAILABLE}: the index list (risk settings: indices exempt from the ban) is not readable, so physical settlement cannot be ruled out`;
   if (indices.includes(String(p.underlying || '').toUpperCase())) return null;
@@ -535,7 +535,7 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
     checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'the entry window (market open and last new entry time in the risk settings) is not readable'});
   } else {
     const [h, m] = f.marketOpen.split(':').map(Number);
-    const startMin = h * 60 + m + (isNum(f.openingMinutes) ? Number(f.openingMinutes) : 0);
+    const startMin = h * 60 + m + (isNum(config?.rules?.openingMinutes) ? Number(config.rules.openingMinutes) : 0);   // T-874: null = no opening window
     const start = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
     const at = istHM(t.entry_at);
     checks.push(at == null ? {id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'entry time unknown'}

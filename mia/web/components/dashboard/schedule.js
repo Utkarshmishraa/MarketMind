@@ -1,91 +1,9 @@
 // T-395 Dashboard: the session phase from the exchange schedule (config/session_schedule.yaml, T-360/D-003). Pure
 // functions, no clock literals: every boundary is read from the schedule era that covers the day. T-1641: whether a day
-// is a session is NOT decided here: it is the server's one schedule reader's answer (mia/market_schedule.py, written to
-// config/session_days.json and attached by the server loader as schedule.session_days), so a served special session
+// is a session is NOT decided here: it is the server's one schedule reader's answer (mia/market_schedule.py, served with the schedule in
+// the Orchestrator's config/context payload as schedule.session_days, T-1208), so a served special session
 // (Muhurat Sun 8 Nov 2026) is a session with its own windows and the browser holds no weekday / holiday rule.
 // A missing input makes the phase UNAVAILABLE / UNVERIFIED, never a guess.
-
-// ── a parser for the small YAML subset the schedule file uses (its header: quoted strings, inline lists) ─────────────
-
-function stripComment(line) {
-  let quote = '';
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quote) { if (ch === quote) quote = ''; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
-  }
-  return line;
-}
-
-function splitFlow(body) {
-  const out = [];
-  let quote = '', current = '';
-  for (const ch of body) {
-    if (quote) { current += ch; if (ch === quote) quote = ''; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
-    if (ch === ',') { out.push(current.trim()); current = ''; continue; }
-    current += ch;
-  }
-  if (current.trim()) out.push(current.trim());
-  return out;
-}
-
-export function yamlScalar(raw) {
-  const v = String(raw ?? '').trim();
-  if (v === '' || v === 'null' || v === '~') return null;
-  if (v.startsWith('[') && v.endsWith(']')) return splitFlow(v.slice(1, -1)).map(yamlScalar);
-  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1);
-  if (v === 'true') return true;
-  if (v === 'false') return false;
-  if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
-  return v;
-}
-
-const KEY = /^("[^"]*"|'[^']*'|[^:"'\s][^:]*?):(\s+|$)/;
-
-export function parseYamlSubset(text) {
-  const lines = String(text || '').split(/\r?\n/).map(stripComment)
-    .filter(l => l.trim())
-    .map(l => ({indent: l.length - l.trimStart().length, text: l.trim()}));
-  let i = 0;
-  function block(indent) {
-    if (i >= lines.length) return null;
-    return lines[i].text.startsWith('-') ? seq(indent) : map(indent);
-  }
-  function map(indent) {
-    const out = {};
-    while (i < lines.length && lines[i].indent === indent && !lines[i].text.startsWith('- ') && lines[i].text !== '-') {
-      const m = KEY.exec(lines[i].text);
-      if (!m) { i += 1; continue; }
-      const key = yamlScalar(m[1]);
-      const rest = lines[i].text.slice(m[0].length);
-      i += 1;
-      if (rest.trim()) { out[key] = yamlScalar(rest); continue; }
-      if (i < lines.length && (lines[i].indent > indent || (lines[i].indent === indent && lines[i].text.startsWith('-')))) {
-        out[key] = block(lines[i].indent);
-      } else out[key] = null;
-    }
-    return out;
-  }
-  function seq(indent) {
-    const out = [];
-    while (i < lines.length && lines[i].indent === indent && (lines[i].text.startsWith('- ') || lines[i].text === '-')) {
-      const rest = lines[i].text.slice(1).trim();
-      if (!rest) { i += 1; out.push(i < lines.length && lines[i].indent > indent ? block(lines[i].indent) : null); continue; }
-      if (KEY.test(rest) && !/^["'[]/.test(rest)) {
-        // "- key: value" opens a mapping whose keys sit two columns in
-        lines[i] = {indent: indent + 2, text: rest};
-        out.push(map(indent + 2));
-        continue;
-      }
-      out.push(yamlScalar(rest));
-      i += 1;
-    }
-    return out;
-  }
-  return lines.length ? block(lines[0].indent) : null;
-}
 
 // ── IST clock ───────────────────────────────────────────────────────────────────────────────────────────────────────
 

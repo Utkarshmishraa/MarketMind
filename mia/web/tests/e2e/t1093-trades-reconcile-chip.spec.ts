@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 
 const now = new Date('2026-10-19T10:05:00+05:30');
 const at = now.toISOString();
@@ -18,7 +19,8 @@ async function mockTrades(page: Page, state: 'unavailable' | 'match') {
     if (url.pathname.endsWith('/risk-day')) return route.fulfill(json({status: 'AVAILABLE', budget: {daily_limit: 300}, legs: []}));
     if (url.pathname.endsWith('/risk-budget')) return route.fulfill(json({one_r: 100, equity: 5000, confirmed: true}));
     if (url.pathname.endsWith('/session/mode')) return route.fulfill(json({mode: 'LIVE', session: 'ACTIVE', calendar_verified: true, trading_day: true}));
-    if (url.pathname.endsWith('/api/shell/context')) return route.fulfill(json({readOnly: true}));
+    if (url.pathname.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json({}));   // T-1208: no config, as the old shell context body
+    if (url.pathname === SHELL_MACHINE_PATH) return route.fulfill(json({readOnly: true}));
     return route.fulfill(json({items: [], settings: []}));
   });
 }

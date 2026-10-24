@@ -15,9 +15,8 @@ import {
   toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
 } from '../components/market-insight/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
-import { buildContextConfig, parseMarketContext, parseOptionQuality } from '../components/market-insight/lib/context-config.js';
-import { GET as configGET } from '../app/api/market-insight/context/route.js';
-import { configDir } from '../lib/server/mia-config.js';
+import { insightContext } from '../hooks/useMarketInsight';
+import { configContext } from './support/config-context.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
 import { formatOiLakh } from '../components/market-insight/oi-format.js';
@@ -28,7 +27,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // T-392 Market insight, rendered from SIMULATED payloads in the service's shapes. Test data only.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_DIR = path.resolve(HERE, '../../config');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
 const noop = () => {};
@@ -175,34 +173,18 @@ describe('charts only on demand: no chart instance or chart request until a draw
 });
 
 describe('one shared stale limit, read from config (never hard-coded)', () => {
-  const files = name => readFileSync(path.join(CONFIG_DIR, name), 'utf8');
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('the config parser reads stale_after_seconds from market_context.yaml (any value, not a constant)', () => {
-    const real = files('market_context.yaml');
-    const want = Number(/^stale_after_seconds:\s*(\d+)/m.exec(real)[1]);
-    expect(parseMarketContext(real).stale_after_seconds).toBe(want);
-    expect(parseMarketContext('stale_after_seconds: 77\nwalls:\n  near_wall_pct: 0.5\n').stale_after_seconds).toBe(77);
-    expect(parseMarketContext('# nothing here').stale_after_seconds).toBeNull();
-    const cfg = buildContextConfig({ marketContext: 'cache_seconds: 15\n', risk: '' }, { calendar: null, schedule: null });
-    expect(cfg.stale_after_seconds).toBeNull();
-    expect(cfg.problems.join(' ')).toMatch(/stale_after_seconds not readable/);
-  });
-
-  it('the route serves the real config files (stale limit, option floors, holidays, session era)', async () => {
-    expect(configDir(path.resolve(HERE, '..'), {})).toBe(CONFIG_DIR);
-    const prev = process.env.MIA_CONFIG_DIR;
-    process.env.MIA_CONFIG_DIR = CONFIG_DIR;
-    try {
-      const body = await (await configGET()).json();
-      expect(body.stale_after_seconds).toBe(parseMarketContext(files('market_context.yaml')).stale_after_seconds);
-      expect(body.stale_source).toMatch(/market_context\.yaml/);
-      expect(body.option_quality.max_bid_ask_spread_percent).toBe(parseOptionQuality(files('risk.yaml')).max_bid_ask_spread_percent);
-      expect(body.session_days).toMatchObject({ '2026-10-20': 'HOLIDAY', '2026-11-08': 'OPEN' });   // T-1652: the reader's answers
-      expect(body.schedule).toMatchObject({ index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30' });
-      expect(body.problems).toEqual([]);
-    } finally {
-      if (prev === undefined) delete process.env.MIA_CONFIG_DIR; else process.env.MIA_CONFIG_DIR = prev;
-    }
+  it('the Insight context is the insight block of the Orchestrator config/context answer (T-1208: no web parser)', async () => {
+    const real = configContext();
+    const body = over => new Response(JSON.stringify({ ...real, ...over }), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn(async () => body({})));
+    expect(await insightContext()).toEqual(real.insight);
+    expect(real.insight.stale_source).toMatch(/market_context\.yaml/);
+    expect(real.insight.session_days).toMatchObject({ '2026-10-20': 'HOLIDAY', '2026-11-08': 'OPEN' });   // T-1652: the reader's answers
+    expect(real.insight.schedule).toMatchObject({ index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30' });
+    vi.stubGlobal('fetch', vi.fn(async () => body({ insight: null })));
+    await expect(insightContext()).rejects.toThrow('Insight context unreadable');
   });
 
   it('the band and every panel use the provided limit; without it nothing is called LIVE', () => {
@@ -231,10 +213,8 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
     }
   });
 
-  it('the Insight relay allow-list is unchanged: the config route is a separate read-only handler', () => {
+  it('the Insight relay allow-list is unchanged: the context is no relay path', () => {
     expect(insightRelayPath(['context'])).toBeNull();
-    const route = readFileSync(path.resolve(HERE, '../app/api/market-insight/context/route.js'), 'utf8');
-    expect(route).not.toMatch(/export async function (POST|PUT|PATCH|DELETE)|writeFile|appendFile|fetch\(/);
   });
 });
 
@@ -450,21 +430,6 @@ describe('teaching layer', () => {
     expect(all).not.toMatch(/\b(0\.7|1\.2|1\.0)\b|bullish above|bearish below|price will/i);
     expect(all.replace(/No evidence it acts as support or resistance/g, '')).not.toMatch(/acts as (support|resistance)/i);
     expect(GLOSSARY.maxpain.plain).toMatch(/summed intrinsic value/);
-  });
-});
-
-describe('config parsers', () => {
-  afterEach(() => vi.unstubAllGlobals());
-  it('reads option floors and the current session era only', () => {
-    const risk = readFileSync(path.join(CONFIG_DIR, 'risk.yaml'), 'utf8');
-    const sched = readFileSync(path.join(CONFIG_DIR, 'session_schedule.yaml'), 'utf8');
-    const val = key => Number(new RegExp(String.raw`^option_quality:[\s\S]*?^ {2}${key}:\s*([\d.]+)`, 'm').exec(risk.replace(/\r/g, ''))[1]);
-    expect(parseOptionQuality(risk)).toEqual({ max_bid_ask_spread_percent: val('max_bid_ask_spread_percent'), min_option_volume: val('min_option_volume'), min_option_oi: val('min_option_oi') });
-    const crlf = x => x.replace(/\r?\n/g, '\r\n');
-    expect(parseOptionQuality(crlf(risk))).toEqual(parseOptionQuality(risk));
-    expect(parseMarketContext(crlf('stale_after_seconds: 99\n')).stale_after_seconds).toBe(99);
-    // Schedule parsing is covered by the shared-reader contract test.
-    expect(sched).toContain('NSE-CAS-2026-08');
   });
 });
 

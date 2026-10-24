@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import * as F from '../market-insight-fixtures.js';
+import {CONFIG_CONTEXT_PATH} from './support/config-context';
 
 // SIMULATED fixtures; deferred responses expose first-load state without sleeps.
 for (const delayed of [true, false]) {
@@ -16,7 +17,7 @@ test(`T-773 ${delayed ? 'option chain loading is honest' : 'OI lots come from ca
     if (p.endsWith('/option-chain/NIFTY')) {await chainReady; return route.fulfill({json: {...F.CHAIN, lot_size: undefined}});}
     if (p.endsWith('/market/session')) return route.fulfill({json: F.OPEN});
     if (p.endsWith('/market/indices')) return route.fulfill({json: F.INDICES});
-    if (p.endsWith('/market-insight/context')) return route.fulfill({json: F.CONTEXT_CONFIG});
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill({json: {items: [], insight: F.CONTEXT_CONFIG}});   // T-1208: the shell's old body + the Insight context
     if (p.endsWith('/analytics/NIFTY')) return route.fulfill({json: {...F.OI, strike_comparison: [{strike: 25000, ce_oi: 6500, pe_oi: 13000, is_atm: true}]}});
     if (p.endsWith('/atm-signals')) return route.fulfill({json: {...F.ATM, data: F.ATM.data.map(row => ({...row, lot_size: undefined}))}});
     return route.fulfill({json: {items: []}});

@@ -154,7 +154,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       </div>
       <div className={styles.rail} data-testid="shell-rail">
         <MarketPanel status={status} now={now} risk={risk} learn={learn} />
-        <GlobalAlerts pathname={pathname} readOnly={status.context?.readOnly} risk={openRiskView(risk.data, risk)}
+        <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} risk={openRiskView(risk.data, risk)}
           help={(className) => <PageHelp pathname={pathname} className={className} />} />
       </div>
       {pageMenuOpen ? (

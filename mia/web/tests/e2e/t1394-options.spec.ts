@@ -1,5 +1,6 @@
 import {mkdir} from 'node:fs/promises';
 import {test, expect, type Page, type Request} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -18,7 +19,7 @@ const BANK_OI = {...F.OI, symbol: 'BANKNIFTY', atm_strike: 54900, spot_price: 54
 
 async function mockOptions(page: Page, onRequest?: (r: Request) => void) {
   await mockShell(page, {onRequest});
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(new URL(r.request().url()).pathname.endsWith('/BANKNIFTY') ? BANK_OI : F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));

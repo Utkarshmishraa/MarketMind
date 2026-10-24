@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import { sectionValue } from '../lib/server/mia-config.js';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
 import { LiveChartView } from '../components/chart/LiveChartView.jsx';
@@ -17,18 +16,14 @@ import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
 import { themeTokens } from '../lib/chart-palette.js';
-import { realSchedule } from './support/real-schedule.js';
+import { configContext } from './support/config-context.js';
 
-// T-398 Live chart. Config is MIA's REAL files (session_schedule.yaml, market_calendar.json, ideas.yaml), so a
+// T-398 Live chart. Config is the Orchestrator's config/context answer over MIA's REAL files (session_schedule.yaml,
+// market_calendar.json, ideas.yaml; T-1208), so a
 // schedule change moves these tests with it. Every candle, position, fill and idea below is SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG = path.resolve(here, '../../config');
-const config = {
-  schedule: realSchedule(CONFIG),
-  calendar: JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8')),
-  staleSeconds: sectionValue(readFileSync(path.join(CONFIG, 'ideas.yaml'), 'utf8'), 'monitoring', 'quote_stale_seconds'),
-  rules: {},
-};
+const { schedule, calendar, staleSeconds } = configContext();
+const config = { schedule, calendar, staleSeconds, rules: {} };
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const D = '2026-10-08';   // Thursday, a trading day in the CAS era
 const sec = (hms, day = D) => Math.floor(Date.parse(`${day}T${hms}+05:30`) / 1000);
