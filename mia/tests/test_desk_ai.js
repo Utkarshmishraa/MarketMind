@@ -90,6 +90,18 @@ test('T-1790: a subject pending for too long says the AI is still writing (no en
   assert.match(h.core.result('idea:live:i-1').reason, /still writing/);
 });
 
+test('T-1195: a stopped AI is the plain off state, not an error', async () => {
+  const h = harness({available: false, reason: 'AI is off: start it on System', ai_off: true});
+  h.core.opened(ideaRow('1'));
+  await h.flush();
+  assert.equal(h.core.aiOff(), true);
+  assert.equal(h.core.unavailable(), 'AI is off: start it on System');
+  const failing = harness({available: false, reason: 'AIAD HTTP 401'});
+  failing.core.opened(ideaRow('1'));
+  await failing.flush();
+  assert.equal(failing.core.aiOff(), false, 'a real failure stays "unavailable"');
+});
+
 test('held during a CRITICAL moment, then asked', async () => {
   const h = harness(ok);
   h.setCritical(true);

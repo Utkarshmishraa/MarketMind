@@ -29,6 +29,8 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import ai_state
+
 log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -281,7 +283,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         cache[key] = (clock(), body)
 
     def unavailable(reason: str) -> dict:
-        return {"available": False, "reason": reason, "label": LABEL}
+        # T-1195: the AI stopped (on-demand host) is the plain off state, which the desk shows as it is
+        off = {"ai_off": True} if reason == ai_state.AI_OFF_TEXT else {}
+        return {"available": False, "reason": reason, "label": LABEL, **off}
 
     def provider_label(out: dict) -> str:
         p = out.get("provider")

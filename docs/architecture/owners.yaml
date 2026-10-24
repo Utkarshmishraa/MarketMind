@@ -49,6 +49,7 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
 shared:   # importable by every service; a shared module imports no service package. Verified from each docstring.
   - {path: mia/market_contracts/, package: market_contracts, reason: "versioned inter-service contracts without service implementation dependencies"}
   - {path: mia/market_observability/, package: market_observability, reason: "shared telemetry transport; the only logging path (CLAUDE.md)"}
+  - {path: mia/ai_state.py, package: ai_state, reason: "the one AI-off vs AI-failed rule and host AI mode for every AIAD caller (T-1195)"}
   - {path: mia/kite_limiter.py, package: kite_limiter, reason: "one request budget per Kite endpoint family, shared by every process (T-374)"}
   - {path: mia/market_schedule.py, package: market_schedule, reason: "the single reader of config/session_schedule.yaml (T-360, D-003)"}
   - {path: mia/market_rates.py, package: market_rates, reason: "the single reader of config/market_rates.yaml (T-377)"}

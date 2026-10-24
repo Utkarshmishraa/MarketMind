@@ -85,7 +85,7 @@
     const queue = [];            // subjects, highest priority first
     const seenRows = new Set();
     let primedAt = null, busy = false, timer = null;
-    const state = {unavailableUntil: 0, unavailableReason: null, requests: 0};
+    const state = {unavailableUntil: 0, unavailableReason: null, aiOff: false, requests: 0};
     const changed = () => { try { env.onChange && env.onChange(); } catch { /* render only */ } };
     const schedule = ms => { if (timer) return; timer = env.setTimer(() => { timer = null; pump(); }, ms); };
 
@@ -101,7 +101,7 @@
         return {status: 'ok', text: body.text.trim(), provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
       }
       if (body.withheld) return {status: 'withheld', reason: body.reason || 'AI text withheld by the wording guard'};
-      return {status: 'unavailable', reason: body.reason || body.detail || 'no answer'};
+      return {status: 'unavailable', reason: body.reason || body.detail || 'no answer', off: body.ai_off === true};   // T-1195: AI stopped
     }
 
     function request(subject, opts = {}) {
@@ -155,11 +155,11 @@
       }
       if (out.status === 'unavailable') {
         // not cached: the subject waits at the front and is asked again after RETRY_UNAVAILABLE_MS (one probe, not a loop)
-        state.unavailableUntil = now() + RETRY_UNAVAILABLE_MS; state.unavailableReason = out.reason;
+        state.unavailableUntil = now() + RETRY_UNAVAILABLE_MS; state.unavailableReason = out.reason; state.aiOff = Boolean(out.off);
         queue.unshift(subject); results.set(subject.key, {status: 'queued'}); schedule(RETRY_UNAVAILABLE_MS);
         changed(); return;
       } else {
-        if (out.status === 'ok') { state.unavailableUntil = 0; state.unavailableReason = null; }
+        if (out.status === 'ok') { state.unavailableUntil = 0; state.unavailableReason = null; state.aiOff = false; }
         results.set(subject.key, out);
       }
       changed();
@@ -196,7 +196,8 @@
       catch (e) { return {status: 'unavailable', reason: (e && e.message) || 'request failed'}; }
     }
     const unavailable = () => (now() < state.unavailableUntil ? state.unavailableReason : null);
-    return {request, opened, observeRows, ask, debrief, result: key => results.get(key) || null, unavailable, state, queue, pump};
+    const aiOff = () => Boolean(unavailable()) && state.aiOff;   // T-1195: the plain 'AI is off' state, not an error
+    return {request, opened, observeRows, ask, debrief, result: key => results.get(key) || null, unavailable, aiOff, state, queue, pump};
   }
 
   // The AI routes' reader (both Desks): a non-2xx answer is {available: false, reason}; a hung request ends after TIMEOUT_MS
