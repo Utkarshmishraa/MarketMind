@@ -38,7 +38,7 @@ service:
   port: 8005
 cpu:
   threads: 2                  # POLARS_MAX_THREADS / NUMBA_NUM_THREADS / OMP_NUM_THREADS (GPU is never used)
-sessions:
+sessions:                     # each time: "HH:MM" (IST policy literal) or a schedule anchor resolved per day, e.g. "CM_CAS.open-30m", "FO.close"
   watch_from: "08:45"
   idle_after: "15:40"
   close_grace_seconds: 2
@@ -93,7 +93,7 @@ candidate_filters:            # T-303 optional filters from the user's draft. AL
 rules:                        # EVERY value below: UNCALIBRATED (T-246); the EMA44 family is UNPROVEN
   enabled: true               # T-775 (owner, 15 Oct): evaluate again; gateway.mode observe keeps signals out of the inbox
   indicators: {ema: [9, 21, 44, 200], rsi: 14, atr: 14, vol_ma: 20}   # UNCALIBRATED
-  window: {start: "09:30", end: "14:30"}                              # bar-close time, inclusive (user spec)
+  window: {start: "09:30", end: "14:30"}                              # bar-close time, inclusive (user spec). The engine also takes anchors ("CM_CAS.open+15m"); orchestrator/signal_router.py reads HH:MM only
   cooldown: {minutes: 30, max_signals_per_symbol_day: 2}              # 30 min is user spec; the cap is UNCALIBRATED
   macro: {ema200_tf: 15m, rsi_tf: 60m, rsi_1h_level: 50}              # user spec
   pullback: {touch_tolerance_atr: 0.25, max_pierce_atr: 1.0, arm_lookback_bars: 6, armed_max_bars: 12}   # UNCALIBRATED

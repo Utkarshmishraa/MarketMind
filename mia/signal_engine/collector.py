@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
+import market_schedule
 from market_contracts.kite_names import INDEX_SPOT_NAMES
 
 from .bars import IST, current_schedule, in_session, minute_floor
@@ -31,6 +32,7 @@ log = logging.getLogger("signal_engine.collector")
 UTC = timezone.utc
 FUT_SUFFIX = "::FUT"                      # symbol of an index's volume-carrying future: "NIFTY 50::FUT"
 SESSION_INVALID = "KITE_SESSION_INVALID"
+MARKET_QUIET = "MARKET_QUIET"             # reason while the ticker is off: no price can move until the next pre-open lead
 
 # "You can subscribe for up to 3000 instruments on a single WebSocket connection" (Kite Connect v3 WebSocket,
 # https://kite.trade/docs/connect/v3/websocket/, retrieved 22 Oct 2026; also read 8 Oct 2026).
@@ -38,6 +40,7 @@ KITE_INSTRUMENTS_PER_CONNECTION = 3000
 # T-1314: the watch cap (leased contracts on top of the pinned universe) is config ws.watch_max, clamped in the
 # collector to 3000 - |universe| so the connection is never asked for more than Kite documents.
 WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
+STREAM_LEAD_S = 900.0                     # the ticker starts this long before the next session's earliest pre-open
 _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
 # T-1552 / T-1553 (stage 3): a BAR lease puts an option contract on the same connection AND into the spool (tick tape) and
 # the engine's 1m builder. Defaults for a config without a ``leases`` block (unit-test configs); the engine's yaml sets
@@ -429,6 +432,27 @@ def market_open(now_epoch: float) -> bool:
     return current_schedule().is_trading_day(t.date()) is True and in_session(t)
 
 
+def stream_due(now_epoch: float, lead_s: float = STREAM_LEAD_S) -> bool:
+    """Time-awareness audit #18: True when the Kite ticker is worth running. While prices can move
+    (``market_schedule.quiet_since`` is None: pre-open and session of a trading day, or a day the calendar cannot
+    verify, where it fails toward streaming as before) and from ``lead_s`` before the next session's earliest pre-open
+    (regular day 08:45; Muhurat 8 Nov 2026 13:50). False through a quiet evening, night, weekend or holiday: no
+    websocket handshakes against an expired token and no idle socket open all evening."""
+    sched = current_schedule()
+    now = datetime.fromtimestamp(now_epoch, IST)
+    if market_schedule.quiet_since(now, sched) is None:
+        return True
+    day = now.date()
+    era = sched.era_for(day) if sched.is_trading_day(day) is True else None
+    if era is None or now >= datetime.combine(day, market_schedule.session_span(era.segments)[0], IST):
+        day = market_schedule.next_session(day, schedule=sched)
+        era = sched.era_for(day)
+    if era is None:
+        return True                                      # no schedule row: cannot say, keep the old behaviour
+    start = datetime.combine(day, market_schedule.session_span(era.segments)[0], IST)
+    return now >= start - timedelta(seconds=lead_s)
+
+
 @dataclass(frozen=True)
 class GapEvent:
     start: datetime                     # UTC, last time data was known good
@@ -487,7 +511,8 @@ class Collector:
                  session_retry_s: float = 60.0, backoff_max_s: float = 60.0,
                  idle_retry_s: Optional[float] = None,
                  retry_window: Optional[Callable[[float], bool]] = None,
-                 tape_open: Callable[[float], bool] = tape_open):
+                 tape_open: Callable[[float], bool] = tape_open,
+                 stream_due: Optional[Callable[[float], bool]] = None):
         if int(cfg.ws.connections) > 1:
             raise ValueError("signal engine uses exactly one WebSocket connection (ws.connections <= 1)")
         self.cfg, self.port, self.spool, self.universe = cfg, port, spool, universe
@@ -499,6 +524,8 @@ class Collector:
         # `retry_window` (pre-open .. just after close on a trading day) retry every `idle_retry_s` instead of
         # hammering all night / on holidays. None keeps the single fixed interval.
         self._idle_retry, self._retry_window = idle_retry_s, retry_window
+        # Audit #18: off-market (``stream_due`` False) the port is neither started nor kept open. None = always due.
+        self._stream_due = stream_due
         # T-1606: only ticks received inside the day's tick-tape window (session calendar + schedule era) are spooled
         self._tape_open = tape_open
         self.off_tape_ticks = 0
@@ -769,6 +796,13 @@ class Collector:
 
     def _supervise(self) -> None:
         now = self._clock()
+        if self._stream_due is not None and not self._stream_due(now):
+            if self._port_started:
+                self._stop_port()
+                _emit("ws_idle_market_quiet")
+            self._state, self._reason = "idle", MARKET_QUIET     # /health: idle by design, not broken
+            self._next_start = 0.0                             # connect at once when the pre-open lead begins
+            return
         if self._port_started and self._state in ("noreconnect", "session_invalid"):
             delay = self._invalid_retry_delay(now) if self._state == "session_invalid" else self._backoff
             self._stop_port()
