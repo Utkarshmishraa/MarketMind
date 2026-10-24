@@ -35,13 +35,14 @@ INSIGHT_CLIENT = ("mia/orchestrator/bar_source.py", "insight_history")   # the O
 
 
 def _fetch_uses(path: Path) -> list[tuple[str, int, str | None]]:
-    """(kind, line, enclosing function) of every call to / import of ``fetch_zerodha_candles`` in one file."""
+    """(kind, line, outermost enclosing function) of every call to / import of ``fetch_zerodha_candles`` in a file."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     found = []
 
     def visit(node, enclosing: str | None):
         for child in ast.iter_child_nodes(node):
-            name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else enclosing
+            is_def = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            name = child.name if is_def and enclosing is None else enclosing
             if isinstance(child, ast.Call):
                 func = child.func
                 called = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
