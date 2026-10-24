@@ -127,7 +127,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -159,7 +159,7 @@ services:
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
       COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
-      # Per host (T-760): set by run-docker.sh kite-redirect or Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
+      # Per host (T-760): set by Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
       MIA_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
     depends_on:
       server: {condition: service_healthy}
@@ -202,7 +202,7 @@ services:
       CHROMA_DIR: /opt/mia/server/data/chroma
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
-      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 / run-docker.sh (deploy/docker/AiMode.ps1);
+      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 (deploy/docker/AiMode.ps1);
       # the same value goes to the ai service, so exactly one of them runs the news clock
       MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}
       MODELS_DIR: /opt/mia/server/data/models
@@ -218,7 +218,7 @@ services:
       # T-490: the server refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -343,7 +343,7 @@ services:
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/operations/slow)
     networks: [backend, kite-egress]
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -449,7 +449,7 @@ services:
       ORCHESTRATOR_API_BASE_URL: http://decisions:8001
       SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -493,7 +493,7 @@ services:
       MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
       SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -585,7 +585,7 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -677,7 +677,7 @@ services:
       # here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AIAD_URL: http://ai:8766
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -856,7 +856,7 @@ networks:
 # commit, and its locks are not seen by Windows/WSL processes): the live databases, quote tapes and caches are named
 # volumes (ext4 in the Docker VM), one per former D: folder, named <prefix>-<key> so the prod and dev stacks never share
 # one. The ONE list is deploy/docker/data-volumes.json (tests/ops/test_t946_volumes.py keeps it equal to this block).
-# Every mount uses nocopy (no image content is copied into a volume) and Run-Docker.ps1 / run-docker.sh give each volume
+# Every mount uses nocopy (no image content is copied into a volume) and Run-Docker.ps1 gives each volume
 # its service owner before 'up'. Secrets, host-written folders and hand-edited config stay bind mounts above.
 # Copies: Volume-Copy.ps1 (hourly in-session safety copy into <prefix>-safety, after-close copy to
 # local-data\volume-backup) and the nightly snapshot (Run-Docker.ps1 -Action snapshot) read these volumes.

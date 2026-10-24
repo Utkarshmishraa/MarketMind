@@ -1,4 +1,4 @@
 # Windows machine names (COMPUTERNAME) that run the live market session (T-207/T-230, user 5 Oct 2026).
-# The Docker runners (Run-Docker.ps1, run-docker.sh) also start the stack as MARKETMIND_ROLE=live on these (T-917).
+# The Docker runner (Run-Docker.ps1) also starts the stack as MARKETMIND_ROLE=live on these (T-917).
 LAPTOP-33V4IGM1
 UTKARSH

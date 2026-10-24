@@ -6,7 +6,7 @@ that does not carry the header `X-MarketMind-Service-Token` equal to the machine
 OPTIONS) are unchanged.
 
 * The token lives only in the file named by `MARKETMIND_SERVICE_TOKEN_FILE` (Docker: generated once by
-  Run-Docker.ps1 / run-docker.sh under the data root, mounted read-only into the MIA services and the web server; the
+  Run-Docker.ps1 under the data root, mounted read-only into the MIA services and the web server; the
   ai container does not get it, it only reads). The value is never logged, printed or returned.
 * Fail CLOSED: no variable, a missing or empty file -> every write answers 401 and the service logs that once.
 * Callers: the Next.js server attaches the header server-side to proxied browser writes (the browser never sees the

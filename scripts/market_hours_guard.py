@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """T-1494 / T-1521: the change-freeze guard of every way into the full gate (scripts/release-gate.sh runs it at its top,
-so run-gate.sh, precheck.sh, the pre-push hook and the collaboration release all pass through it) and of
-deploy/docker/run-docker.sh. G9 (24 Oct 2026): also the PowerShell holds' one answer (deploy/docker/MarketHoursHold.ps1
+so run-gate.sh, precheck.sh, the pre-push hook and the collaboration release all pass through it). G9 (24 Oct 2026): also the PowerShell holds' one answer (deploy/docker/MarketHoursHold.ps1
 runs `--json`), so Windows and WSL ask the same rule.
 
 The rule is scripts/mm_policy.py day_window: deploy/ops.conf FREEZE_START / FREEZE_END (schedule anchors, resolved for
