@@ -2302,6 +2302,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             link_id, to, ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
             clear_position=True))
 
+    @router.get("/api/orchestrator/ideas/{idea_id}/process")
+    async def idea_process_notes(idea_id: str, mode: str = "live"):
+        """T-1657: the idea's saved process notes (journal.load, oldest first) and the vocabulary a new note may use
+        (journal.process_vocabulary), for the Desk's process-note form. Read only. 404 = no such idea."""
+        from orchestrator.ideas import journal
+        store = store_for(mode)
+        await asyncio.to_thread(find_idea, store, idea_id)
+        notes = await asyncio.to_thread(lambda: journal.load(store, [idea_id])[idea_id]["process"])
+        return {"idea_id": idea_id, "mode": str(store.mode).upper(), "notes": notes, **journal.process_vocabulary()}
+
     @router.post("/api/orchestrator/ideas/{idea_id}/process")
     async def idea_process_note(idea_id: str, body: ProcessNote, mode: str = "live"):
         """T-494: append the user's process note to idea_process_journal (followed the plan, rule broken, failure code
