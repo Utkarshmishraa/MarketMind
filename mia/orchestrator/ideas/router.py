@@ -527,6 +527,15 @@ class LinkAdopt(BaseModel):
     override_reason: str = Field(default="", max_length=500)
 
 
+class ProcessNote(BaseModel):
+    """T-494: the user's process note for one idea (journal.add_process_entry checks the vocabulary and limits)."""
+    followed_plan: bool | None = None
+    rule_broken: str | None = Field(default=None, max_length=128)
+    failure_code: str | None = Field(default=None, max_length=32)
+    note: str | None = Field(default=None, max_length=500)
+    mood: str | None = Field(default=None, max_length=32)
+
+
 class ReplayRun(BaseModel):
     sessions: list[date] = Field(min_length=1, max_length=10)
 
@@ -2294,5 +2303,21 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return await asyncio.to_thread(lambda: link_transition(   # T-564: SQLite write off the loop
             link_id, to, ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
             clear_position=True))
+
+    @router.post("/api/orchestrator/ideas/{idea_id}/process")
+    async def idea_process_note(idea_id: str, body: ProcessNote, mode: str = "live"):
+        """T-494: append the user's process note to idea_process_journal (followed the plan, rule broken, failure code
+        from the fixed 05 §11.4 vocabulary, note, mood). Recording only: no decision path reads it. Before this route
+        journal.add_process_entry had no caller outside the tests, so the live table stayed empty (live 24 Oct: 0 rows).
+        422 = the note does not fit the vocabulary or limits; 404 = no such idea."""
+        from orchestrator.ideas import journal
+        store = store_for(mode)
+        await asyncio.to_thread(find_idea, store, idea_id)
+        try:
+            return await asyncio.to_thread(lambda: journal.add_process_entry(
+                store, idea_id, followed_plan=body.followed_plan, rule_broken=body.rule_broken,
+                failure_code=body.failure_code, note=body.note, mood=body.mood))
+        except journal.JournalError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     return router
