@@ -21,6 +21,7 @@ T0 = datetime(2026, 10, 23, 8, 50, tzinfo=UTC)
 def _service():
     service = service_module.IdeasService.__new__(service_module.IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
+    service._stop_watch_incidents = service_module.stop_watch_incidents()
     return service
 
 
@@ -58,10 +59,11 @@ def test_t1464_churning_stale_set_is_one_warning_per_incident_with_summary_and_r
     assert len(warnings) == 1   # old code: one warning per pass whose stale set changed (20 here)
     msg = warnings[0].getMessage()
     assert "limit_s=60" in msg and "the quote is Ns old (limit 60s)" in msg and "1-minute bar rule" in msg
-    summaries = [r for r in _lines(caplog, logging.INFO) if "still_degraded" in r.getMessage()]
+    summaries = [r for r in _lines(caplog, logging.INFO) if "still_failing" in r.getMessage()]
     assert len(summaries) == 1   # passes at 0..1710 s: one summary at 900 s
     recovered = [r.getMessage() for r in _lines(caplog, logging.INFO) if "recovered" in r.getMessage()]
-    assert recovered == ["idea_stop_watch_recovered passes=20 over_s=1800"]
+    # T-1834: the shared IncidentLog line (failures = passes while degraded)
+    assert recovered == ["idea_stop_watch_degraded_recovered failures=20 over_s=1800"]
     assert service.state["timeliness"]["stop_watch"]["counts"]["STALE"] == 0   # the view still shows every pass
 
 

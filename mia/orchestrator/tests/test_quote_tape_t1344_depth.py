@@ -9,7 +9,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from orchestrator.ideas import liquidity, ws_quotes
-from orchestrator.ideas.service import IdeasService
+from orchestrator.ideas.service import IdeasService, stop_watch_incidents
 from orchestrator.ideas.pacing import PassTuning
 import quote_tape
 from quote_tape import DESK_TAPE_FILE, MAX_LINES_PER_DAY, QuoteTape, TapeReplay, book_depth
@@ -108,6 +108,7 @@ def test_an_entered_thin_idea_is_quoted_and_taped_until_its_exit_then_stops(tmp_
     liquidity.reset_quote_state()
     service = IdeasService.__new__(IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
+    service._stop_watch_incidents = stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
     idea = {"idea_id": "I1", "symbol": "AAA", "status": "ACTIVE", "family": "STAGED_BREAKDOWN", "stop": 12.0,
             "contract": {"tradingsymbol": SYMBOL, "lot_size": 600, "strike": 100.0, "option_type": "PE"}}
     try:
