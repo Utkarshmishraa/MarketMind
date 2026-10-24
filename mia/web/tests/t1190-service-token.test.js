@@ -38,15 +38,18 @@ describe('browser writes are routed to the token-attaching proxy', () => {
     expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/ban-list')).toBe('/api/service-write/orchestrator/api/orchestrator/ban-list');
     expect(serviceWritePath('PATCH', '/mia-backend/tracker/api/tracker/personal/positions/7')).toBe('/api/service-write/tracker/api/tracker/personal/positions/7');
     expect(serviceWritePath('DELETE', '/mia-backend/server/zerodha/holdings/manual')).toBe('/api/service-write/server/zerodha/holdings/manual');
-    expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBe('/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
-    expect(serviceWritePath('POST', '/api/operations/events')).toBe('/api/service-write/orchestrator/api/operations/events');
+    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/inbox/1/approve')).toBe('/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
+    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/operations/events')).toBe('/api/service-write/orchestrator/api/operations/events');
+    // T-1757: the bare same-origin API paths are no longer proxied, so they are not service writes either
+    expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBeNull();
+    expect(serviceWritePath('POST', '/api/operations/events')).toBeNull();
     expect(serviceWritePath('GET', '/mia-backend/orchestrator/api/orchestrator/status')).toBeNull();
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
     expect(serviceWritePath('POST', '/api/broker/kite/credentials')).toBeNull();
   });
 
   it('middleware rewrites a same-origin desk write to the Node proxy and strips a browser-sent token', async () => {
-    const response = await middleware(request('/api/orchestrator/inbox/1/approve', {
+    const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {
       method: 'POST', headers: { origin: 'http://localhost:3000', [SERVICE_TOKEN_HEADER]: 'forged' },
     }));
     expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/api/service-write/orchestrator/api/orchestrator/inbox/1/approve');
