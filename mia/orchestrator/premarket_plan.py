@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable
 import market_schedule
 from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import to_canonical
+from orchestrator.clock import ist_hhmm
 from orchestrator.session import IST
 
 _log = logging.getLogger(__name__)
@@ -441,7 +442,7 @@ def _ist_hhmm(value: Any) -> str | None:
         stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)).astimezone(IST).strftime("%H:%M")
+    return ist_hhmm(stamp if stamp.tzinfo else stamp.replace(tzinfo=IST))   # a stored time without a zone is IST
 
 
 def _plan_entry(row: dict, now: datetime) -> dict:

@@ -18,10 +18,7 @@ CONCEPTS = {
     "staged families": {
         "members": frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}),
         "home": "mia/orchestrator/ideas/lifecycle.py",
-        "known": {
-            "mia/orchestrator/nifty_context.py": "T-1530: file is being edited by T-1641 (special sessions); import "
-                                                 "lifecycle.STAGED_FAMILIES once that merges",
-        },
+        "known": {},
     },
     # shared by decisions, the Tracker and research tools, so it lives in a shared module (owners.yaml `shared`)
     "stop-hit kinds": {
@@ -120,12 +117,8 @@ def test_percentile_named_functions_are_the_known_others():
 # ── IST in the decisions engine: one 'HH:MM' formatter (orchestrator.clock.ist_hhmm) and no new IST constant ──────────
 DECISIONS = "mia/orchestrator/"
 IST_HOME = "mia/orchestrator/clock.py"
-# x.astimezone(IST).strftime("%H:%M") written out by hand; each moves to clock.ist_hhmm when its file is free.
-HHMM_KNOWN = {
-    "mia/orchestrator/ideas/service.py": "T-1530: file is being edited by T-1641 (special sessions)",
-    "mia/orchestrator/ideas/monitor.py": "T-1530: file is being edited by T-1641 (special sessions)",
-    "mia/orchestrator/premarket_plan.py": "T-1530: file is being edited by T-1641; its _ist_hhmm also parses text",
-}
+# x.astimezone(IST).strftime("%H:%M") written out by hand (none left; a listed one may only be removed).
+HHMM_KNOWN: dict[str, str] = {}
 # Decisions modules that still define their own IST constant (list only shrinks: import orchestrator.clock.IST). The
 # fixed-offset ones (timezone(+05:30)) differ from clock's ZoneInfo("Asia/Kolkata") in tzname(), so each is moved
 # with a check of its own output, not in bulk.

@@ -617,8 +617,8 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
             card = first[idea_ids[0]]
             out[position_id] = {"state": "MATCH", "idea_id": idea_ids[0], "card": card, "idea": ideas[idea_ids[0]],
                                 "reason": ALERT_LINK_REASON.format(
-                                    alert=_parse(card["received_at"]).astimezone(IST).strftime("%H:%M"),
-                                    entered=by_id[position_id][1].astimezone(IST).strftime("%H:%M"))}
+                                    alert=clk.ist_hhmm(_parse(card["received_at"])),
+                                    entered=clk.ist_hhmm(by_id[position_id][1]))}
             continue
         out[position_id] = {"state": "UNLINKED", "reason": reason, "idea_ids": idea_ids}
     return out
