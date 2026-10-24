@@ -20,9 +20,9 @@ TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
 
 
 def run(transport: httpx.BaseTransport | None = None, timeout: float = 120.0) -> tuple[int, dict]:
-    from orchestrator.aiad_text import _token
+    from market_contracts.aiad_client import client_token
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
-    token = _token(TOKEN_FILE_ENV)
+    token = client_token(TOKEN_FILE_ENV)
     if not token:
         return 1, {"status": "UNCONFIGURED", "reason": "no AIAD client token"}
     try:

@@ -35,16 +35,9 @@ _last: dict[str, Any] = {}
 
 
 def _token() -> str:
-    """AIAD_CLIENT_TOKEN, else the file named by AIAD_CLIENT_TOKEN_FILE (T-795: Docker mounts it read-only)."""
-    token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
-    path = os.getenv("AIAD_CLIENT_TOKEN_FILE", "").strip()
-    if token or not path:
-        return token
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read().strip()
-    except OSError:
-        return ""
+    """The AIAD client token (market_contracts.aiad_client: the one reader, T-795 read-only file)."""
+    from market_contracts.aiad_client import client_token
+    return client_token()
 
 
 def _cfg() -> tuple[str, str]:
