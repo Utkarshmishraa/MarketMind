@@ -528,7 +528,7 @@ export default function StockAnalysisModal({
             </div>
           )}
 
-          <button onClick={onClose} style={{
+          <button aria-label="Close stock analysis" onClick={onClose} style={{
             background: 'var(--surface-soft)', border: '1px solid var(--border)',
             color: 'var(--muted)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 18,
             flexShrink: 0,
