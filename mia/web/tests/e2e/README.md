@@ -773,3 +773,13 @@ compared region by region (a script lists every differing pixel outside the allo
   T-1562 card-head rule moved the panel footer's "About this page" button (410 px, that region only). The t452
   /development audit, t1087, t1100, t608, t629 Development / News and phone-data-first images fail on develop alone
   too (not touched here).
+
+### 24 Oct 2026: pages no longer move while they load (T-1648), three baselines re-taken
+
+- `t452-layout-audit` chart-phone-status: the two thin pane separator lines low in the empty chart are gone. The
+  indicator panes (RSI, ATR, ADX) used to start at a full share of the chart height and collapse on the first paint
+  (that collapse moved the chart's rows and time axis on load, part of the Charts CLS 0.141 of the 387f5b60 smoke); they
+  now start at the share the first paint gives them. Nothing else in the image changed.
+- `t758-desk-data` broker-desk-1366 / broker-desk-1920 (framed Desk v2 case card): the Desk's tools line (Desk | Review,
+  Live, Updated, ?) now keeps its usual full width from the first paint, so Desk | Review and Live sit ~90 px further
+  left; before, each late part (TEST data, Updated, the Tour chip) pushed them left on load. Only that line moved.
