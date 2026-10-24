@@ -1,5 +1,5 @@
 'use client';
-import {timestampAge} from '@/lib/ist-format';
+import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // T-395 company research drawer: opens on demand only (nothing is requested before it opens), Esc closes. Price and
 // age from the heatmap quote, cited research from /api/knowledge/ask, and a link to the Live chart page: no chart is
 // drawn or requested here (charts on demand).
@@ -7,7 +7,7 @@ import {useEffect, useRef, useState} from 'react';
 import {askResearch} from '@/lib/api-client';
 import AiLabel from '@/components/ui/AiLabel';
 import styles from './Dashboard.module.css';
-import {ageSeconds, ageText, istClockSeconds, isNum, price, signedPct} from './model';
+import {istClockSeconds, isNum, price, signedPct} from './model';
 
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
 const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };

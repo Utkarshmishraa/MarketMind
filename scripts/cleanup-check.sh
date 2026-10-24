@@ -66,5 +66,15 @@ dated="$(ls -1 docs/*.md 2>/dev/null | grep -Ei '/(.*(RUNBOOK|CHECKLIST|HANDOFF|
   | grep -vE '^docs/(MONDAY_RUNBOOK|MIGRATION_CHECKLIST)\.md$')"
 [ -z "$dated" ] || say "one-off notes in docs/ (merge into docs/CURRENT_STATE.md and delete): $(echo $dated)"
 
+# 7. T-1661 (owner 24 Oct: "i dont want unnecessary things left around without cleanup"): the dev perf probe keeps the
+#    newest PERF_PROBE_KEEP files (deploy/ops.conf) plus latest.json; more = its trimming stopped (writeProbeFiles in post-deploy-smoke.cjs)
+perf_dir="${CLEANUP_PERF_DIR:-$REPO/local-data/perf-probe}"
+if [ -d "$perf_dir" ]; then
+  perf_keep="$(sed -n 's/^PERF_PROBE_KEEP=\([0-9][0-9]*\).*/\1/p' deploy/ops.conf 2>/dev/null | head -n 1)"
+  perf_keep="${perf_keep:-48}"
+  perf_n="$(ls -1 "$perf_dir" 2>/dev/null | grep -cE '^[0-9]{8}T[0-9]{6}Z\.json$')"
+  [ "$perf_n" -le "$perf_keep" ] || say "local-data/perf-probe holds $perf_n probe files, limit $perf_keep (the probe trims it after every run: check scripts/perf-probe.sh)"
+fi
+
 if [ "$bad" = 0 ]; then echo "CLEANUP PASSED"; else echo "CLEANUP FAILED: remove the debris above before pushing"; fi
 exit "$bad"

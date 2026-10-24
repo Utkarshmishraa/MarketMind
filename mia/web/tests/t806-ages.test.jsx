@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {clampAge, timestampAge, sourceClockSkewTitle, refreshedAgo} from '../lib/ist-format';
-import {ageSeconds, ageText as dashboardAge, freshness} from '../components/dashboard/model';
+import {ageSeconds, ageText as dashboardAge, clampAge, timestampAge, sourceClockSkewTitle, refreshedAgo} from '../lib/ist-format';
+import {freshness} from '../components/dashboard/model';
 import {ageText as personalAge, stripFigures, underlyingLine} from '../components/personal/model';
 import {positionPriceStatus, livePriceLine} from '../components/personal/live-prices';
 import {ageState} from '../components/chart/model';

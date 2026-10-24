@@ -446,10 +446,10 @@ domains:
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
     # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list both Desks read: desk-v2.js
     # and the React Desk under mia/web/components/desk); desk-v2.js polls it from there
-    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]}
+    owner: {service: web, modules: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]}
     checks:
       - fact: monitor_url
-        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]
+        allowed: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]
         exceptions:
           - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
           - {path: mia/orchestrator/dashboard/desk-live-prices.js, reason: "third copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
@@ -466,6 +466,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
   exceptions:
     - {path: mia/batch_scheduler/jobs.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/batch_scheduler/loop.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/batch_scheduler/store_move.py, imports: orchestrator, reason: "the one-time copy finds the paper ledger's OLD place by the side-store naming rule (orchestrator.side_stores.side_path) instead of a copy of it", ticket: T-1640}
     - {path: mia/data_quality/reconcile_day.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/orchestrator/backtest_freshness.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/backtest_freshness.py, imports: replay_lab, reason: *RL, ticket: T-1250}
@@ -502,6 +503,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/backtest/stale_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/sandbox/day_snapshot.py, imports: orchestrator, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (orchestrator.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: mia/replay_lab/sandbox/ports.py, imports: orchestrator, reason: "Test a day: the replay bars / quotes ports implement orchestrator.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
     - {path: mia/replay_lab/sandbox/ports.py, imports: signal_engine, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (signal_engine.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: mia/replay_lab/sandbox/run_day.py, imports: orchestrator, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
@@ -593,18 +595,13 @@ store_mounts:
     watchdog: ops                  # written by the host Docker watchdog
     restart-requests: decisions    # decisions files a restart request, the host watchdog acts on it
     archive-outbox: jobs           # kite_archive writes it, Mirror-Archive.ps1 copies it out
+    jobs-state: jobs               # T-1640: paper ledger, batch state, market events, budget reports, market-data archive
   shared:
     - {store: kite-limiter, reason: "the shared Kite request budget (mia/kite_limiter.py): every Kite user takes its flock slot (T-374)"}
   exceptions:   # (service, mount target) read-write mounts of a store another service owns
-    - {service: jobs, target: /var/lib/mia/orchestrator, store: orchestrator-state, ticket: T-1567,
-       reason: "decisions-owned batch modules run in jobs (orchestrator.paper_ledger / paper_replay / alert_review / held_track) write the <db stem>-paper-ledger.sqlite3 side file the paper-ledger page reads, and the batch scheduler writes state.json (BATCH_SCHEDULER_STATE) the System batch card reads; the decisions database itself is only read",
-       replacement: "a jobs-owned volume the batches write and decisions mounts read-only (or a decisions write route), then this mount read-only"}
-    - {service: jobs, target: /opt/mia/orchestrator/data, store: orchestrator-state, ticket: T-1567,
-       reason: "market_events (ban list, corporate events) writes its store and HTTP cache under orchestrator/data/market_events; decisions reads it for the ban gate (T-762)",
-       replacement: "the same jobs-owned volume (market_events data_dir / cache_dir), read-only in decisions"}
-    - {service: jobs, target: /var/lib/mia/insight-data, store: insight-data-state, ticket: T-1567,
-       reason: "the market-data-owned nightly archive (insight_data.archive, batches.yaml insight_archive) writes <INSIGHT_DATA_CACHE>/archive next to snapshots.db",
-       replacement: "MIA_ARCHIVE_DIR in a jobs-owned folder (or the archive runs inside market-data), then this mount read-only"}
+    - {service: jobs, target: /var/lib/mia/insight-data, store: insight-data-state, ticket: T-1640,
+       reason: "the nightly archive (insight_data.archive, batch insight_archive) READS snapshots.db here; it writes the archive into jobs-state since T-1640. SnapshotStore opens one WAL connection per call and market-data closes its own after each call, and a WAL database without its -wal / -shm files cannot be opened from a read-only mount (SQLite must create them; checked 24 Oct 2026 in the service image, SQLite 3.46.1), so the mount stays read-write for that read only",
+       replacement: "the archive export runs inside market-data (its owner) or reads through a market-data read route, then this mount read-only"}
     - {service: decisions, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
        reason: "kept: decisions records the desk quote tape (quote_tape, MIA_QUOTE_TAPE_DIR live_sessions/<day>/, T-827); append-only files, one writer per file",
        replacement: "none planned (append-only tape)"}

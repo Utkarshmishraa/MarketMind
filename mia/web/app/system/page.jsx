@@ -1,7 +1,6 @@
 import SystemHealth from '@/components/system/SystemHealth';
-import {SystemAi} from '@/components/ai/AiScreens';
 import {routeMetadata} from '@/components/shell/nav';
-import SystemView from '@/components/system/SystemViews';
+import SystemView, {SystemAi} from '@/components/system/SystemViews';   // T-1655: each tab's code on demand
 import {viewOf} from '@/components/system/system-tabs';
 import {loadMachine} from '@/components/session/server-config';
 import {loadKiteRedirect} from '@/components/settings/server-config';

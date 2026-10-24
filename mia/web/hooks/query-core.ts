@@ -11,9 +11,9 @@ import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-
 import {canonicalKey, getDataHub, pollPeriod} from '@/lib/data-hub';
 import {getJson} from '@/lib/get-json';
 import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
-import {personalPollMs} from '@/lib/personal-trades';
+import {personalPollMs} from '@/lib/personal-poll';
 import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
-import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/model';
+import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/monitor-paths';
 
 export const SHELL_MACHINE_PATH = '/api/shell/machine';
 
