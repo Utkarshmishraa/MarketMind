@@ -95,3 +95,33 @@ def test_a_row_is_bounded_and_never_invents_a_quote():
     assert checks[0] == {"name": "c0", "status": "FAIL", "value": "{'x': 1}", "limit": 2.0, "unit": "lots"}
     assert (row["bid"], row["ask"], row["volume_lots"], row["quote_age_s"]) == (None, None, None, None)
     assert row["quote_missing_reason"] == "no live quote fetched for this card"
+
+
+def test_t1629_the_row_stores_the_quote_the_card_showed_and_reads_no_second_quote(tmp_path, cells, monkeypatch):  # noqa: F811
+    """T-1629: the journal had its own held-card quote read (a T-1579 workaround) because the annotation quoted pending
+    cards only. T-1605 made the annotation quote held cards too, so the workaround is deleted: the journal never calls
+    liquidity.option_quote itself, and a card the annotation left unquoted is stored as unquoted (never a quote the
+    card did not show). Old code: option_quote was called here for the held card and its quote stored."""
+    from orchestrator.ideas import monitor
+    monkeypatch.setattr(monitor, "clock", lambda: NOW)
+    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    path = tmp_path / "live.sqlite3"
+    store = negative_store(path)
+    held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
+    assert held["status"] == "HELD_BACKTEST"
+    calls = []
+
+    def counted_quote(*a, **k):
+        calls.append(a)
+        return thin_quote(*a, **k)
+    monkeypatch.setattr(liquidity, "option_quote", counted_quote)
+
+    async def annotate_without_quote(items):
+        for item in items:
+            item["approval"] = {"state": "OVERRIDE", "never": [], "override": ["held"]}
+    monkeypatch.setattr(journal, "_annotator", {"fn": annotate_without_quote})
+    assert asyncio.run(journal.record_new_card_verdicts(store, NOW)) >= 1
+    assert calls == []
+    row = rows(path)[held["event_id"]]
+    assert (row["bid"], row["ask"], row["quote_verdict"]) == (None, None, None)
+    assert row["quote_missing_reason"] == "no live quote fetched for this card"

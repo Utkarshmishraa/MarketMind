@@ -170,18 +170,12 @@ def buy_charges(entry: float, quantity: int, costs: dict, exchange: str | None =
 
 
 def slippage(entry: float, exit_price: float, quantity: int, costs: dict,
-             spread: float | None = None) -> float | None:
-    """Both sides: half the live spread per side when quoted, else the labelled costs.yaml fallback (UNCALIBRATED),
-    never less than one tick. None when the block is missing (never 0)."""
-    s = costs.get("slippage") if isinstance(costs.get("slippage"), dict) else {}
-    pct, tick = _num(s.get("fallback_pct_of_premium_per_side")), _num(s.get("min_rupees_per_unit_per_side"))
-    if tick is None:
-        return None
-    if _num(spread) is not None and spread >= 0 and s.get("use_half_spread_when_quoted", True):
-        return round(2 * max(spread / 2.0, tick) * quantity, 2)
-    if pct is None:
-        return None
-    return round(sum(max(p * pct / 100, tick) for p in (entry, exit_price)) * quantity, 2)
+             spread: float | None = None, tick: float | None = None) -> float | None:
+    """Both sides, from the one helper option_charges.slippage_per_unit (half the live spread per side when quoted,
+    else the labelled costs.yaml fallback, never less than one tick of the contract: ``tick`` = its own tick_size when
+    known, T-1614). None when the block is missing (never 0)."""
+    sides = [option_charges.slippage_per_unit(p, spread, costs, tick) for p in (entry, exit_price)]
+    return None if None in sides else round(sum(sides) * quantity, 2)
 
 
 def wilson_lower(p: float, n: int, z: float) -> float | None:
@@ -258,7 +252,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                 hit_rate_lb: float | None = None, costs: dict | None = None, daily: dict | None = None,
                 spread: float | None = None, rr_basis: str = "t1",
                 modelled_risk_per_lot: float | None = None, exchange: str | None = None,
-                symbol: str | None = None, hold_sessions: int | None = None) -> dict:
+                symbol: str | None = None, hold_sessions: int | None = None, tick: float | None = None) -> dict:
     """Sizing FACTS for one idea (design 5.1-5.5, review M3): the loss per lot at the TECHNICAL stop with charges and
     slippage, the lots the Kite cash covers (option buying), worst case, break-even after costs, Kelly (display only).
     Never moves the stop. T-882 / T-950: no personal 1R, daily budget or capital cap exists, so no 1R field is served
@@ -299,7 +293,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     all_in = None
     if kind == "OPTION":
         c = round_trip_costs(entry, stop, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
-        s = slippage(entry, stop, lot, costs, spread) if allow.get("include_slippage", True) else 0.0
+        s = slippage(entry, stop, lot, costs, spread, tick) if allow.get("include_slippage", True) else 0.0
         out["costs_per_lot"], out["slippage_per_lot"] = c, s
         out["slippage_basis"] = ("half the live spread per side" if _num(spread) is not None
                                  else "costs.yaml fallback 0.5 % per side (UNCALIBRATED)")
@@ -386,7 +380,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     if kind == "OPTION" and all_in is not None and targets:
         def win(t: float) -> float | None:
             ct = round_trip_costs(entry, t, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
-            st = slippage(entry, t, lot, costs, spread) if allow.get("include_slippage", True) else 0.0
+            st = slippage(entry, t, lot, costs, spread, tick) if allow.get("include_slippage", True) else 0.0
             return None if ct is None or st is None else round(abs(t - entry) * lot - ct - st, 2)
         if label == "blended":
             wins = [win(t) for t in targets]
@@ -563,7 +557,9 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
                           symbol=(contract.get("tradingsymbol") or contract.get("underlying")) if kind == "OPTION"
                           else None,
                           hold_sessions=hold if isinstance(hold := subject.get("hold_sessions"), int)
-                          and not isinstance(hold, bool) else None)
+                          and not isinstance(hold, bool) else None,
+                          # T-1614: the slippage floor is one tick of THIS contract (0.01 for stock options under Rs 250)
+                          tick=_num(contract.get("tick_size")) if kind == "OPTION" else None)
     except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox
         return {"label": LABEL, "enforced": False, "fit": "UNAVAILABLE", "lots_that_fit": None,
                 "notes": [f"sizing not computed ({type(exc).__name__})"], "information_only": True, "decides": DECIDES}

@@ -14,6 +14,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generated_block  # noqa: E402 - the one generated-block helper (scripts/generated_block.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = ROOT / "docs" / "architecture" / "owners.yaml"
 DOC = ROOT / "docs" / "ARCHITECTURE.md"
@@ -39,10 +42,7 @@ def block(owners: dict) -> str:
 
 
 def current(doc: str) -> str:
-    start, stop = doc.find(BEGIN), doc.find(END)
-    if start < 0 or stop < start:
-        raise SystemExit(f"{DOC.name}: the generated-table markers are missing")
-    return doc[start:stop + len(END)]
+    return generated_block.current(doc, BEGIN, END, DOC.name)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,14 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.check or args.write):
         print(render(owners))
         return 0
-    doc = DOC.read_text(encoding="utf-8")
-    if args.check:
-        if current(doc) != wanted:
-            print(f"{DOC.relative_to(ROOT)} section 2 differs from owners.yaml: run python scripts/owners_table.py --write")
-            return 1
-        return 0
-    DOC.write_text(doc.replace(current(doc), wanted), encoding="utf-8", newline="\n")
-    return 0
+    return generated_block.run(DOC, wanted, BEGIN, END, check=args.check, hint="python scripts/owners_table.py --write")
 
 
 if __name__ == "__main__":

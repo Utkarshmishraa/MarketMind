@@ -418,3 +418,33 @@ def test_code_review_10_a_stop_on_the_last_tick_is_recorded_as_no_trade_since(se
     hit = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"][0]
     assert hit["price_source"] == live_ticks.WS_LAST_SOURCE and hit["quote_basis"] == "KITE_TICK_TIME"
     assert hit["latency_seconds"] == 40.0
+
+
+def test_t1523_the_tracker_sends_one_price_state_word_per_source():
+    """T-1523: Desk, Trades and the quick view each worded KITE_WS_TICK_LAST / KITE_REST themselves (three wordings).
+    The Tracker's price block now carries the one state word (live / last trade / delayed / market closed) the readers
+    show. Old code: no `state` in position_price and no `price_state` on the 1 s feed items."""
+    class T(live_ticks.LivePriceMixin):
+        cfg = personal_trades.PersonalConfig()
+        _quote_at = None
+    t = T()
+    t.feed = connected_feed((5,))
+    now = NOW + timedelta(minutes=30)
+    t.feed.latest[5] = LiveTick(5, 10.0, now - timedelta(seconds=1), now - timedelta(seconds=1), "KITE_EXCHANGE_TIME")
+    assert t.position_price({"instrument_token": 5}, now)["state"] == "live"
+    t.feed.latest.clear()
+    tick = {"instrument_token": 5, "ltp": 10.0, "price_source": WS_SOURCE}
+    assert t.position_price({**tick, "price_at": (now - timedelta(minutes=5)).isoformat()}, now)["state"] == "last trade"
+    assert t.position_price({**tick, "price_at": (now - timedelta(days=1)).isoformat()}, now)["state"] == "delayed"
+    rest = {"instrument_token": 5, "ltp": 10.0, "price_source": REST_SOURCE, "price_at": now.isoformat()}
+    assert t.position_price(rest, now)["state"] == "delayed"
+    evening = datetime(2026, 10, 5, 17, 7, tzinfo=personal_trades.IST)
+    assert t.position_price(rest, evening)["state"] == "market closed"
+    assert set(live_ticks.PRICE_STATES) == {"live", "last trade", "delayed", "market closed"}
+
+
+def test_t1523_the_price_feed_items_carry_the_state_word(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    item = tracker.live_prices(NOW + timedelta(seconds=1))["items"][0]
+    assert item["price_state"] in live_ticks.PRICE_STATES and item["price_state"] == "delayed"   # REST snapshot only

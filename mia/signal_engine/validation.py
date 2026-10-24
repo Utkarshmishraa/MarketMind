@@ -193,11 +193,9 @@ def option_costs(entry: float, exit_price: float, cfg: dict, symbol: str | None 
     out = option_charges.charges(entry * _PER_UNIT_SCALE, exit_price * _PER_UNIT_SCALE, cfg, 0, None, symbol)
     if out is None:
         return None
-    slip = cfg.get("slippage") or {}
-    floor = float(slip.get("min_rupees_per_unit_per_side", 0.0))
-    slippage = sum(max(px * float(slip.get("fallback_pct_of_premium_per_side", 0.0)) / 100.0, floor)
-                   for px in (entry, exit_price))
-    return out["total"] / _PER_UNIT_SCALE + slippage
+    # T-1614: the one slippage helper (modelled premiums: no quote, no contract tick, so the costs.yaml floor)
+    sides = [option_charges.slippage_per_unit(px, None, cfg) for px in (entry, exit_price)]
+    return None if None in sides else out["total"] / _PER_UNIT_SCALE + sum(sides)
 
 
 class OptionModel:
