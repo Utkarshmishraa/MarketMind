@@ -134,3 +134,15 @@ def test_desk_day_and_ideas_monitor_use_the_reader_closed_days():
 
     assert desk_day.previous_trading_day(MON, ms.load().closed_days()) == MUHURAT
     assert monitor._trading_day(MUHURAT) is True and monitor._trading_day(HOLIDAY_TUE) is False
+
+
+def test_web_session_days_file_is_the_readers_answer():
+    """The web client reads config/session_days.json instead of judging days itself; it must be this reader's output
+    (regenerate with `python mia/market_schedule.py write` after editing the schedule or the holiday calendar)."""
+    assert ms.SESSION_DAYS_PATH.read_text(encoding="utf-8") == ms.session_days_text(ms.load(ms.DEFAULT_PATH))
+    body = ms.load().session_days()
+    assert [body["days"][d.isoformat()] for d in (FRI, SAT, MUHURAT, MON, HOLIDAY_TUE)] == \
+        ["OPEN", "WEEKEND", "OPEN", "OPEN", "HOLIDAY"]
+    muhurat = body["special"][MUHURAT.isoformat()]
+    assert muhurat["id"] == "NSE-MUHURAT-2026" and muhurat["segments"]["FO"]["continuous"] == ["14:20", "15:40"]
+    assert muhurat["segments"]["CM_CAS"]["preopen"] == ["14:05", "14:20"]

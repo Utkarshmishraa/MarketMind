@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import { sectionValue } from '../components/dashboard/server-config.js';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
@@ -18,13 +17,14 @@ import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
 import { themeTokens } from '../lib/chart-palette.js';
+import { realSchedule } from './support/real-schedule.js';
 
 // T-398 Live chart. Config is MIA's REAL files (session_schedule.yaml, market_calendar.json, ideas.yaml), so a
 // schedule change moves these tests with it. Every candle, position, fill and idea below is SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
 const config = {
-  schedule: parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8')),
+  schedule: realSchedule(CONFIG),
   calendar: JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8')),
   staleSeconds: sectionValue(readFileSync(path.join(CONFIG, 'ideas.yaml'), 'utf8'), 'monitoring', 'quote_stale_seconds'),
   rules: {},

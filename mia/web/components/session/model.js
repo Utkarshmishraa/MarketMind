@@ -48,7 +48,7 @@ export function routineAt(config, now) {
     return {...base, id: 'OVERNIGHT', live: false, text: `Before ${ROUTINE_OPENS} · checks for ${dayLabel(clock.date)} go live at ${ROUTINE_OPENS}, when yesterday's Kite token expires`};
   }
   if (phase.id === 'CLOSED') {
-    const next = nearestSession(config?.schedule, config?.calendar, clock.date, 1);
+    const next = nearestSession(config?.schedule, clock.date, 1);
     return {...base, id: 'CLOSED', live: false, next,
       text: `Closed · today's readings stay below for the evening review · checks for ${next ? dayLabel(next) : 'the next session'} go live at ${ROUTINE_OPENS}`};
   }
@@ -226,7 +226,7 @@ export function tradingDaysTo(config, today, iso) {
   if (!today || !iso || iso < today) return null;
   let n = 0;
   for (let d = today, i = 0; d <= iso && i < 400; d = addDays(d, 1), i += 1) {
-    const st = dayStatus(config?.schedule, config?.calendar, d).state;
+    const st = dayStatus(config?.schedule, d).state;
     if (st === 'UNVERIFIED') return null;
     if (st === 'OPEN') n += 1;
   }
@@ -238,10 +238,10 @@ export function calendarCheck({config, routine, facts: cf, factsError = '', plan
   const today = routine?.date;
   const f = config?.facts || {};
   const why = 'From market_calendar.json and session_schedule.yaml; expiry dates come from Kite\'s instrument list (GET /api/orchestrator/contract-facts), never inferred. A holiday Tuesday moves that expiry to the previous trading day.';
-  const status = today ? dayStatus(config?.schedule, config?.calendar, today) : {state: 'UNVERIFIED', reasons: ['clock unreadable']};
+  const status = today ? dayStatus(config?.schedule, today) : {state: 'UNVERIFIED', reasons: ['clock unreadable']};
   const lines = [];
   if (status.state === 'HOLIDAY' || status.state === 'WEEKEND') {
-    const next = nearestSession(config?.schedule, config?.calendar, today, 1);
+    const next = nearestSession(config?.schedule, today, 1);
     return check('cal', 'Calendar, expiries and events', {why, readAt, state: 'N/A',
       detail: `${dayLabel(today)} is ${status.state === 'HOLIDAY' ? 'an exchange holiday (market_calendar.json)' : 'a weekend'} · next session ${next ? dayLabel(next) : `${UNAVAILABLE} (calendar)`}`});
   }
@@ -267,8 +267,8 @@ export function calendarCheck({config, routine, facts: cf, factsError = '', plan
   }
   // holidays in the next two weeks, with the session after each
   for (let d = addDays(today, 1), i = 0; i < 14; d = addDays(d, 1), i += 1) {
-    if (dayStatus(config?.schedule, config?.calendar, d).state === 'HOLIDAY') {
-      const next = nearestSession(config?.schedule, config?.calendar, d, 1);
+    if (dayStatus(config?.schedule, d).state === 'HOLIDAY') {
+      const next = nearestSession(config?.schedule, d, 1);
       lines.push(`${dayLabel(d)} is an exchange holiday · next session after it ${next ? dayLabel(next) : UNAVAILABLE}`);
     }
   }
@@ -311,7 +311,7 @@ export function dataCheck({config, routine, now, facts: cf, factsError = '', hea
     : {state: 'FAIL', text: `holiday list for ${year ?? '?'} NOT verified (market_calendar.json year ${cal?.year ?? UNAVAILABLE}): fails closed`});
   // previous-session candles: actual archive coverage wins over the scheduler ledger. Docker owns Windows data and
   // does not run the WSL scheduler, so a missing execution row must not hide already-persisted candles.
-  const prev = date ? nearestSession(config?.schedule, config?.calendar, date, -1) : null;
+  const prev = date ? nearestSession(config?.schedule, date, -1) : null;
   const candles = (health?.jobs || []).find(j => j.job === 'minute_history');
   if (!health) lines.push({state: 'UNAVAILABLE', text: `previous-session candles ${UNAVAILABLE} (batch health unreadable)`});
   else if (health.minute_history_data) {

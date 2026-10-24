@@ -24,6 +24,14 @@ export function sectionValue(text, section, key) {
   return null;
 }
 
+/** config/session_days.json ({days: {iso: state}, special: {iso: era}}), or null when unreadable (every day UNVERIFIED). */
+export function parseSessionDays(raw) {
+  try {
+    const body = raw ? JSON.parse(raw) : null;
+    return body && body.days && typeof body.days === 'object' ? {days: body.days, special: body.special || {}} : null;
+  } catch { return null; }
+}
+
 export function configDir() {
   return process.env.MIA_CONFIG_DIR || path.resolve(process.cwd(), '../config');
 }
@@ -34,12 +42,16 @@ async function text(file) {
 
 export async function loadDashboardConfig(dir = configDir()) {
   const calendarFile = process.env.MARKET_CALENDAR_FILE || path.join(dir, 'market_calendar.json');
-  const [scheduleText, calendarText, riskText, ideasText] = await Promise.all([
+  const [scheduleText, calendarText, riskText, ideasText, daysText] = await Promise.all([
     text(path.join(dir, 'session_schedule.yaml')), text(calendarFile), text(path.join(dir, 'risk.yaml')), text(path.join(dir, 'ideas.yaml')),
+    text(path.join(dir, 'session_days.json')),
   ]);
   let schedule = null, calendar = null;
   try { schedule = scheduleText ? parseYamlSubset(scheduleText) : null; } catch { schedule = null; }
   try { calendar = calendarText ? JSON.parse(calendarText) : null; } catch { calendar = null; }
+  // T-1641: the server's one schedule reader decides which days are sessions (mia/market_schedule.py writes
+  // config/session_days.json); it rides on the schedule and the client applies no calendar rule of its own
+  if (schedule && Array.isArray(schedule.eras)) schedule.session_days = parseSessionDays(daysText);
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const openingMinutes = num(sectionValue(riskText, 'session_rules', 'opening_session_no_trade_minutes'));
   const lastEntry = sectionValue(riskText, 'entry', 'last_new_entry_time_ist');

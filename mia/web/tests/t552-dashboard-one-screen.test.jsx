@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import { sectionValue } from '../components/dashboard/server-config.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import { DashboardPrint } from './dashboard-print.jsx';
 import { fetchStaged, STAGED_MS } from '../components/dashboard/useDashboard.js';
+import { realSchedule } from './support/real-schedule.js';
 
 // T-552 (one screen, visuals over text) and T-547 (loading, not UNAVAILABLE, before the first answer). Config is MIA's
 // real config; market and desk payloads are SIMULATED.
@@ -16,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
 const css = readFileSync(path.resolve(here, '../components/dashboard/Dashboard.module.css'), 'utf8');
 const config = {
-  schedule: parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8')),
+  schedule: realSchedule(CONFIG),
   calendar: JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8')),
   staleSeconds: sectionValue(readFileSync(path.join(CONFIG, 'ideas.yaml'), 'utf8'), 'monitoring', 'quote_stale_seconds'),
   rules: {},
