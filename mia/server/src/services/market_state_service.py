@@ -71,6 +71,31 @@ def scan_phase(now: datetime | None = None) -> str:
     return "session" if minutes <= window[1] else "post_close"
 
 
+def last_close_while_closed(now: datetime | None = None, lookback_days: int = 10) -> datetime | None:
+    """T-1675: when no session is open at ``now``, the end (UTC) of F&O continuous trading of the last trading day at
+    or before ``now``: candles stamped before it are final. Before today's open that is the previous session's close.
+    None while a session is open, or when the calendar cannot say (UNKNOWN day or no session row): the caller then
+    treats data as possibly still forming."""
+    ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
+    for back in range(lookback_days + 1):
+        day = ist_now.date() - timedelta(days=back)
+        trading = is_trading_day(day)
+        if trading is None:
+            return None
+        if not trading:
+            continue
+        window = _fo_window(day)
+        if window is None:
+            return None
+        close = datetime.combine(day, dtime(window[1] // 60, window[1] % 60), _IST)
+        if close > ist_now:
+            if back == 0 and ist_now < datetime.combine(day, dtime(window[0] // 60, window[0] % 60), _IST):
+                continue   # before today's open: the previous session's close is the answer
+            return None    # today's session is open
+        return close.astimezone(timezone.utc)
+    return None
+
+
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:
     """Return {"isOpen": bool, "session": str, "istTime": iso, "reason": str}."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)

@@ -13,13 +13,14 @@ import json
 import os
 import re
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.core.swr import SWRCache
 
 router = APIRouter()
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -111,40 +112,46 @@ def _recorder_check(now_ist: datetime, recorder_age: float | None, last_type: st
 
 
 CACHE_SECONDS = 15.0
-_cache: dict = {"at": None, "inputs": None}
-_cache_lock = threading.Lock()
+STALE_SECONDS = 120.0
 
 
-def _session_inputs() -> dict:
+def _read_inputs(_key=None) -> dict:
     """T-451 (02 FT-51, 03 V14): the four slow reads (Kite status, Orchestrator status / health, AIAD) run
-    concurrently, so the page waits for the slowest one rather than their sum, and the result is reused for
-    CACHE_SECONDS. Confirmations, notes and the recorder file are cheap and stay read on every call."""
+    concurrently, so the page waits for the slowest one rather than their sum."""
     from concurrent.futures import ThreadPoolExecutor
 
     from src.controllers import news_controller
     from src.services import ai_gateway
 
-    with _cache_lock:
-        at = _cache["at"]
-        if at is not None and time.monotonic() - at < CACHE_SECONDS and _cache["inputs"] is not None:
-            return _cache["inputs"]
-        jobs = {"kite": news_controller.kite_auth_service.get_status,
-                "status": lambda: _orchestrator("/api/orchestrator/status") or {},
-                "health": lambda: _orchestrator("/health") or {},
-                "aiad": ai_gateway.status}
-        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="session-today") as pool:
-            futures = {name: pool.submit(fn) for name, fn in jobs.items()}
-            inputs = {name: future.result() for name, future in futures.items()}
-        _cache.update(at=time.monotonic(), inputs=inputs)
-        return inputs
+    jobs = {"kite": news_controller.kite_auth_service.get_status,
+            "status": lambda: _orchestrator("/api/orchestrator/status") or {},
+            "health": lambda: _orchestrator("/health") or {},
+            "aiad": ai_gateway.status}
+    with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="session-today") as pool:
+        futures = {name: pool.submit(fn) for name, fn in jobs.items()}
+        return {name: future.result() for name, future in futures.items()}
+
+
+# T-1693 (24 Oct: /session/today 0.46-0.55 s on most Dashboard views): the inputs were reused for CACHE_SECONDS only, so
+# a view after a quiet spell waited for the slowest input. Up to STALE_SECONDS old they are served at once while one
+# background read replaces them; the page's ``checked_at`` is when they were measured (src/core/swr.py).
+_inputs = SWRCache("session-today", _read_inputs, fresh_seconds=CACHE_SECONDS, stale_seconds=STALE_SECONDS)
+
+
+def _session_inputs():
+    """The inputs entry (``value`` and ``measured_at``). Confirmations, notes and the recorder file are cheap and
+    stay read on every call."""
+    return _inputs.get()
 
 
 @router.get("/session/today")
 def session_today() -> dict:
-    """Everything the operator must confirm before and during the session, measured within the last 15 s."""
+    """Everything the operator must confirm before and during the session. ``checked_at`` is when the service checks
+    were measured (at most STALE_SECONDS ago, fresh within CACHE_SECONDS); the recorder is read on every call."""
     day = _today()
     folder = _day_dir(day)
-    inputs = _session_inputs()
+    measured = _session_inputs()
+    inputs = measured.value
     kite, status, health, aiad = (inputs[k] for k in ("kite", "status", "health", "aiad"))
     recorder = MIA_ROOT / "replay_lab" / "data" / "live_sessions" / day / "session_log.jsonl"
     recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
@@ -161,7 +168,7 @@ def session_today() -> dict:
         _recorder_check(datetime.now(IST), recorder_age, recorder_last),
     ]
     confirmations = {row["step"]: row for row in _read_jsonl(folder / "confirmations.jsonl")}
-    return {"date": day, "checked_at": datetime.now(IST).isoformat(), "checks": checks,
+    return {"date": day, "checked_at": measured.measured_at.astimezone(IST).isoformat(), "checks": checks,
             "confirmations": confirmations, "notes": len(_read_jsonl(folder / "notes.jsonl")),
             "screenshots": len(_read_jsonl(folder / "screenshots.jsonl")),
             "read_only": "This page never changes trading mode or approvals."}
