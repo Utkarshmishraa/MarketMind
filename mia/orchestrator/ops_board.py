@@ -86,7 +86,30 @@ CARDS: tuple[tuple[str, str, str, str | None], ...] = (
     ("web", "Web", "CLIENT", "CLIENT"),
 )
 PROBE_HEALTH = {"UP": OK, "DEGRADED": WARN, "UNAVAILABLE": FAULT}
+# T-1623: what each /api/system/status source is, in words, so header.causes names the part behind header.overall
+# (live 24 Oct: overall FAULT came from the expired Kite login, which no card shows, and the tile blamed Market data)
+SOURCE_LABELS = {"kite": "Kite login", "data": "Market data feed", "workers": "Background workers",
+                 "services": "Service checks", "incidents": "Incidents", "watchdog": "Watchdog",
+                 "http_5xx": "Server errors"}
 BATCH_FAILURE_EVENTS = ("batch_job_failed",)
+
+
+def overall_causes(status: dict[str, Any], cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """T-1623: every part that is not OK and so sets header.overall: the system-status sources (FAULT / WARN /
+    UNAVAILABLE) and the service cards that FAULT (a card's FAULT also makes the overall FAULT). Worst first."""
+    rank = {FAULT: 0, WARN: 1, UNAVAILABLE: 1}
+    out: list[dict[str, Any]] = []
+    for name, src in (status.get("sources") or {}).items():
+        state = (src or {}).get("status")
+        if state not in rank:
+            continue
+        alarms = [a for a in (src.get("alarms") or []) if isinstance(a, dict)]
+        reason = (alarms[0].get("message") if alarms else None) or src.get("reason") or src.get("detail")
+        out.append({"id": name, "label": SOURCE_LABELS.get(name, name.replace("_", " ").capitalize()),
+                    "status": state, "reason": str(reason)[:200] if reason else None})   # the source's own words
+    out += [{"id": c["id"], "label": c["label"], "status": FAULT, "reason": None}
+            for c in cards if c["id"] != "ai" and c["health"] == FAULT]
+    return sorted(out, key=lambda c: rank[c["status"]])
 
 
 def _iso(value: datetime) -> str:
@@ -569,6 +592,7 @@ class OpsBoard:
             "header": {
                 "overall": overall,
                 "degrading": [c["id"] for c in cards if c.get("degrading")],
+                "causes": overall_causes(status, cards),
                 "market_session": status.get("market_session"), "market_open": status.get("market_open"),
                 "kite_usage": summary.get("market_data_requests"),
                 "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason")},

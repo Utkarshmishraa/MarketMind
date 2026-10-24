@@ -72,7 +72,7 @@ test('T-1086 Insight Spot uses the last-session close and move until the open', 
   // T-1394 port: the Spot card is the Market panel's NIFTY 50 row: last-session close, move and its session label
   const spot = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
   await expect(spot).toContainText('22,811.35', {timeout: 30_000});
-  await expect(spot).toHaveAttribute('title', /^−77\.60 pts · last session · 2026-10-21$/);
+  await expect(spot).toHaveAttribute('title', /^−77\.60 pts · last session · Wed 21 Oct$/);
   await expect(spot).toContainText('▼ −0.34%');
   await expect(page.getByTestId('market-insight-screen')).not.toContainText('22,811.35');
 });
