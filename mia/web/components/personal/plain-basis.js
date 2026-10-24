@@ -24,7 +24,7 @@ export function plainBasis(raw) {
   const code = BASIS_CODES.find(c => s.startsWith(c));
   const formula = FORMULAS.find(([f]) => s.startsWith(f));
   let text = code ? sentence(CODES[code]) : formula ? formula[1] : s;
-  text = withoutIds(wordsOf(text.replace(/risk_inputs\.entry_charges\s*\/\s*partial_exit_charges/g, 'entry and part-exit charges'))));
+  text = withoutIds(wordsOf(text.replace(/risk_inputs\.entry_charges\s*\/\s*partial_exit_charges/g, 'entry and part-exit charges')));
   return {text, title: text === s ? undefined : s};
 }
 

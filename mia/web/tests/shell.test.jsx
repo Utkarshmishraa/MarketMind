@@ -264,7 +264,7 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(v.text).not.toContain('STALE');
     // no schedule: no close time is invented
     const bare = kiteView({ kite, machine: 'live', phase: { id: 'CLOSED', afterClose: true }, stamps: [old], staleSeconds: 120, now });
-    expect(bare).toMatchObject({ text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: 'Kite connected', kind: 'closed' });
+    expect(bare).toMatchObject({ text: 'Kite logged in · closed · close time not known (session schedule unread)', short: 'Kite connected', kind: 'closed' });
   });
 
   it('in session the OLDEST quote decides, and over the limit is STALE', () => {
