@@ -477,6 +477,22 @@ class InsightData:
                                "last_session_reason": "previous session is being loaded from Kite daily candles"}
         return out
 
+    async def keep_last_sessions_held(self, period: float = LAST_SESSION_RETRY, clock=None) -> None:
+        """T-1086 root cause (live Sat 24 Oct 07:45): the off-market fallback reads daily candles this service holds,
+        but nothing put them there. The day's one daily-candle read ran only when a reader asked for the index list,
+        and a session's day candle counts as complete (storable) only after IST midnight, so Friday's candle could
+        reach the disk cache only between midnight and Kite's morning token expiry, and only if a reader happened to
+        ask then. This background loop makes that read on its own: once per IST day (the ``last_sessions`` bound, one
+        call per index; a refused login is retried every ``period`` seconds without a Kite call while the rejected
+        token is skipped), so the completed sessions are on disk (``history_days.sqlite3``) before the token expires
+        and survive a restart. A failure is recorded per symbol by ``last_sessions`` itself, never raised here."""
+        while True:
+            await self.last_sessions(clock() if clock else None, wait=0)   # ``clock``: a test's fixed time
+            task = self._last_session_task
+            if task is not None and not task.done():
+                await asyncio.wait({task})
+            await asyncio.sleep(period)
+
     async def last_session_indices(self, live_error: str, now: datetime | None = None) -> dict | None:
         """T-1086: the index list when the live Kite read fails OUT OF SESSION: each row is the last completed
         session's close and move (``last_session``), stamped at that session's close and labelled KITE_LAST_SESSION,
@@ -522,10 +538,18 @@ class InsightData:
                 if token and cache is not None:
                     try:
                         held_move, _ = last_session_move(await cache.held(token, "day", start, end, False), today)
-                    except Exception:  # noqa: BLE001 — the cache is a fallback; its failure keeps the Kite reason
-                        held_move = None
-                    if held_move:
+                    except Exception as held_exc:  # noqa: BLE001 — the cache is a fallback; the reason says why
+                        held_move, reason = None, f"{reason}; candle cache unreadable: {held_exc}"[:200]
+                    # Live Sat 24 Oct (second check): only the exchange's previous session is the last session. A
+                    # cache holding days only through an earlier session would present Wed as 'last session' on Sat.
+                    expected = market_schedule.previous_session(today).isoformat()
+                    if held_move and held_move["date"] == expected:
                         move = {**held_move, "source": LAST_SESSION_HELD_SOURCE}
+                    elif held_move:
+                        reason = (f"{reason}; the candle cache holds sessions through {held_move['date']} only, "
+                                  f"not the last session {expected}")[:200]
+                    elif "candle cache" not in reason:
+                        reason = f"{reason}; the {expected} daily candle is not in the candle cache"[:200]
             if self._last_session_day != day:
                 return                                    # the IST day rolled while loading; the next read reloads
             if move:
