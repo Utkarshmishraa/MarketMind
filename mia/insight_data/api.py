@@ -79,12 +79,19 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         async def recorded():
             CALLER.set("insight-recorder")          # T-1313: its Kite reads are tagged (this task's own context)
             await recorder.run()
+        async def last_sessions_held():
+            CALLER.set("insight-last-session")      # its once-a-day daily-candle reads are tagged
+            await data.keep_last_sessions_held()
         task = asyncio.create_task(recorded()) if record else None   # T-164: minute snapshots in session
+        # T-1086: the last completed sessions' daily candles reach the disk cache before Kite's token expires, without
+        # waiting for a reader (live Sat 24 Oct: nothing held them, so the off-market index cards had no answer)
+        held = asyncio.create_task(last_sessions_held()) if record else None
         try:
             yield
         finally:
-            if task:
-                task.cancel()
+            for running in (task, held):
+                if running:
+                    running.cancel()
 
     app = FastAPI(title="MIA Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
