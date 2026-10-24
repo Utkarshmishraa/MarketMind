@@ -99,6 +99,7 @@ test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten cha
     await expect(page.locator(`[data-card="${CARD[q]}"] [data-question-compact="${q}"]`), `${q} facts in the card`).toBeAttached();
     await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
     await expect(page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`), `${q} view in the drawer`).toBeAttached();
+    if (q === 'q3') await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q3"]')).toContainText('Charges and slippage are not included in this snapshot');
     await page.keyboard.press('Escape');
   }
   await page.locator('[data-card="means"] .ui-card-title').click();   // OI concentration (q1) is the drawer of "What this means"

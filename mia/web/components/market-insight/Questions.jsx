@@ -516,7 +516,7 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
           {cost.atLtp === null ? `UNAVAILABLE: ${liq.ltp === null ? 'no last price' : 'lot size not reported'}` : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
           {cost.askAbove ? ` · ₹${price(cost.atAsk)} at the ask (+₹${price(cost.askAbove)})` : ''}
         </span>
-        <span className={s.checkAge} title={chainSt?.title}>charges and slippage: UNAVAILABLE (not in the chain payload) · {age}</span>
+        <span className={s.checkAge} title={chainSt?.title}>Charges and slippage are not included in this snapshot · {age}</span>
       </div>
     </div>
   );
