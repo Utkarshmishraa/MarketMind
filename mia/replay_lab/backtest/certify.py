@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from replay_lab import trial_ledger
+from replay_lab.baseline import holm
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.gate_rules import ALL_MARKETS
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
@@ -103,16 +104,6 @@ def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple
     return cells
 
 
-def _holm_rejected(p_values: dict[str, float], alpha: float) -> set[str]:
-    """Holm (1979) step-down: the keys whose p-value is rejected at family-wise error ``alpha``."""
-    ordered, out = sorted(p_values.items(), key=lambda kv: (kv[1], kv[0])), set()
-    for rank, (key, p) in enumerate(ordered):
-        if p > alpha / (len(ordered) - rank):
-            break
-        out.add(key)
-    return out
-
-
 def regime_consistency(rows: list[dict], cfg: dict | None) -> tuple[list[tuple[str, str]], list[dict]]:
     """T-1584 sign-consistency check of one pooled certification cell (development trades): per market type with at
     least ``min_sessions`` sessions, the one-sided session-clustered test that its mean session R is below zero
@@ -140,7 +131,7 @@ def regime_consistency(rows: list[dict], cfg: dict | None) -> tuple[list[tuple[s
         elif entry["tested"]:     # every session the same R: a loss on every session is negative beyond doubt
             entry["p_negative"] = p_values[market] = 0.0 if entry["mean_r"] < 0 else 1.0
         detail.append(entry)
-    rejected = _holm_rejected(p_values, alpha)
+    rejected = {k for k, (_, hit) in holm(p_values, alpha).items() if hit}   # the one Holm (replay_lab.baseline)
     for entry in detail:
         entry["significantly_negative"] = entry["market_regime"] in rejected
     return [("REGIME_NEGATIVE", f"{e['market_regime']}: mean session R {e['mean_r']} t {e['t_stat']} over "

@@ -3855,6 +3855,33 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision only: ask your developer or assistant to make the change.'
   note: 'Process bars proposed by the quant review of 24 Oct 2026 (local-data/plugin-reviews/quant-specialist-2026-10-24.md) and accepted as T-1588; not a market rule.'
+- id: alerts.alert_candidates
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alert_review.yaml
+    path: candidates
+  default:
+    max_open_per_tag: 3
+    holm_alpha: 0.05
+    bootstrap_samples: 2000
+    grid:
+      WICK_ACTIVATION:
+        activation_filters.close_beyond_range_bars: [1, 2]
+      PREMIUM_ONLY_TRIGGER:
+        activation_filters.underlying_confirm: [true]
+      LEVELS_OUT_OF_SCALE:
+        stop_atr: [0.36, 0.30]
+  label: Nightly alert-candidate search
+  meaning: 'T-1346: the bounded list of one-parameter changes replayed every night on recorded days against the live rules; a change that wins on the development days and then once on the untouched recent days is shown to you for approval. Nothing changes a live rule by itself.'
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Pre-registered before any result (owner 22 Oct 2026 ~18:55 chose automatic nightly search with one-click approval).'
 - id: ops.batch_recovery
   group: ops
   source:

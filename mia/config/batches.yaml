@@ -427,6 +427,23 @@ jobs:
     require_output: true
 
 
+  - name: alert_candidates
+    # T-1346 phase 2: the nightly search of pre-registered one-parameter alert candidates (config/alert_review.yaml
+    # candidates) on the recorded sessions (orchestrator/alert_candidates.py; REPLAY / SIMULATED). Development, Holm
+    # across the night's candidates, then the holdout scored once per candidate; every attempt in the trial ledger.
+    # Appends to the paper-ledger file only; never a rule change, never an order. No Kite calls.
+    module: orchestrator.alert_candidates
+    args: []
+    schedule: {at_ist: "02:00", for: previous_session}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600                     # one staged replay per candidate over the recorded days
+    max_retries: 0
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # alert_review.yaml candidates unreadable / no recorded session
+    require_output: false                     # every candidate failing development is a normal night
+
+
   - name: backtest_certify
     # T-225 Batch 2: one-time holdout certification of family x market-regime cells for the current config version
     # (a recorded cell is never re-evaluated without an explicit --repeat), plus the gate report (eligible / held

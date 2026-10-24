@@ -447,7 +447,10 @@ def test_tagger_is_never_imported_by_gates_policy_or_risk():
     allowed = {"orchestrator/alert_review.py", "orchestrator/alert_review_router.py", "orchestrator/api.py",
                # T-1391: the Test-a-day report reads the flaw tags of a SIMULATED run offline (sandbox guard on, never
                # a gate, policy or risk path)
-               "replay_lab/sandbox/report.py"}
+               "replay_lab/sandbox/report.py",
+               # T-1346: the nightly candidate search reads the TUNABLE tags and the same config file (REPLAY only,
+               # never a gate, policy or risk path; its own guard test checks it never writes config)
+               "orchestrator/alert_candidates.py"}
     pattern = re.compile(r"\balert_review\b")
     users = []
     for path in MIA.rglob("*.py"):
