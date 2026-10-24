@@ -142,14 +142,16 @@ def run_staged(root: Path, gens: list[Generator]) -> int:
             print(f"regen: {g.name} FAILED, nothing committed: {(r.stdout + r.stderr).strip()[-1500:]}")
             bad += 1
             continue
+        # the outputs the generator rewrote: they now differ from what was staged (a hand edit or a stale rendering)
+        rewritten = [p for p in _git(root, "diff", "--name-only", "--", *g.outputs).stdout.split()]
+        rewritten += [p for p in _git(root, "ls-files", "--others", "--exclude-standard", "--", *g.outputs).stdout.split()]
         add = _git(root, "add", "-A", "--", *g.outputs)
         if add.returncode:
             print(f"regen: {g.name}: git add failed: {add.stderr.strip()}")
             bad += 1
             continue
-        now = [p for p in _git(root, "diff", "--cached", "--name-only").stdout.split() if _hit(p, g.outputs)]
         print(f"regen: {g.name}: {', '.join(why[:3])}{' ...' if len(why) > 3 else ''} staged -> regenerated and staged "
-              f"{', '.join(now) or '(no change)'}")
+              f"{', '.join(rewritten) or '(nothing differed)'}")
     return 1 if bad else 0
 
 
