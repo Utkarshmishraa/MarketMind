@@ -75,15 +75,18 @@ function Get-MmRestartPlan {
     # content than marketmind/<service>:<Tag> (T-1550's content rule), or a compose config that differs from the
     # container's: compose's own config hash (`docker compose config --hash`), computed with the container's
     # MARKETMIND_BUILD_SHA, because that commit stamp changes on every deploy and alone made every container restart.
-    # Anything that cannot be compared is recreated. Returns @{ Recreate; Keep } (service names, in the given order).
+    # Anything that cannot be compared is recreated. Returns @{ Recreate; Keep; Why } (service names in the given order;
+    # Why = service -> the reason it is recreated, printed by Format-MmRestartLine).
     param([Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Prefix, [string]$Tag = 'prod',
         [Parameter(Mandatory)] [string[]]$ComposeArgs)
-    $recreate = @(); $candidates = @()
+    $recreate = @(); $candidates = @(); $why = @{}
     foreach ($svc in $Services) {
         $n = "$Prefix-$svc"
         $running = "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim()
         $want = Get-MmImageContentId "marketmind/${svc}:$Tag"
-        if (-not $running -or -not $want -or (Get-MmImageContentId $running) -ne $want) { $recreate += $svc; continue }
+        if (-not $running) { $recreate += $svc; $why[$svc] = 'not running'; continue }
+        if (-not $want) { $recreate += $svc; $why[$svc] = 'no image to compare'; continue }
+        if ((Get-MmImageContentId $running) -ne $want) { $recreate += $svc; $why[$svc] = 'new image'; continue }
         $candidates += $svc
     }
     $keep = @()
@@ -96,7 +99,7 @@ function Get-MmRestartPlan {
         # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA (the ai service carries none) cannot
         # be compared - and setting $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required
         # variable MARKETMIND_BUILD_SHA is missing". Not comparable = recreate (never keep on doubt).
-        if (-not $stamp) { $recreate += $svc; continue }
+        if (-not $stamp) { $recreate += $svc; $why[$svc] = 'no build stamp to compare'; continue }
         if (-not $byStamp.ContainsKey($stamp)) { $byStamp[$stamp] = @() }
         $byStamp[$stamp] += $svc
     }
@@ -113,11 +116,27 @@ function Get-MmRestartPlan {
             }
             foreach ($svc in $byStamp[$stamp]) {
                 $label = Get-MmContainerLabel "$Prefix-$svc" 'com.docker.compose.config-hash'
-                if ($label -and $hash[$svc] -eq $label) { $keep += $svc } else { $recreate += $svc }
+                if ($label -and $hash[$svc] -eq $label) { $keep += $svc } else { $recreate += $svc; $why[$svc] = 'compose config changed' }
             }
         }
     } finally { $env:MARKETMIND_BUILD_SHA = $saved; $ErrorActionPreference = $savedPref }
-    return @{ Recreate = @($Services | Where-Object { $_ -in $recreate }); Keep = @($Services | Where-Object { $_ -in $keep }) }
+    return @{ Recreate = @($Services | Where-Object { $_ -in $recreate }); Keep = @($Services | Where-Object { $_ -in $keep }); Why = $why }
+}
+
+function Format-MmRestartLine {
+    # T-1707 follow-up (24 Oct: a normal `mm deploy` printed "-RestartAll recreates every service" and recreated all,
+    # read as if -RestartAll had been passed; it had not: that was a hint printed on every planned deploy). The one line
+    # a full deploy prints: each recreated service with its reason, and the kept ones. When every service gets a new
+    # image it says why that is the normal case: each Python image holds the whole mia/ tree plus docs/BOARD.md (the
+    # board changes with nearly every commit) and the web image bakes in the commit stamp, so only a commit that leaves
+    # mia/ and the runtime docs alone keeps services running.
+    param([Parameter(Mandatory)] $Plan)
+    $re = @($Plan.Recreate | ForEach-Object { "$_ ($($Plan.Why[$_]))" })
+    $line = "T-1707: recreate $(if ($re) { $re -join ', ' } else { 'nothing' }); kept running (same image and config): $(if ($Plan.Keep) { @($Plan.Keep) -join ', ' } else { 'none' })."
+    if (-not $Plan.Keep -and @($Plan.Recreate).Count -gt 1 -and @($Plan.Recreate | Where-Object { $Plan.Why[$_] -ne 'new image' }).Count -eq 0) {
+        $line += ' Every image is new: each Python image holds all of mia/ and docs/BOARD.md, and web carries the commit stamp.'
+    }
+    return $line
 }
 
 function Format-MmBacktestLine {

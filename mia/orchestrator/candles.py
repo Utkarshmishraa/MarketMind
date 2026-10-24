@@ -253,9 +253,8 @@ async def fetch_zerodha_candles(
 ) -> list[Candle]:
     """Fetch and parse historical candles through the shared Insight data service (the one Kite history gateway).
 
-    T-1176: the live Orchestrator readers (ideas service, NIFTY pipeline) reach this only through
-    ``orchestrator.bar_source.read_candles``, which serves the signal engine's 1m bars first when it can; the
-    tests/ops/test_t1176_one_history_gateway.py guard keeps Kite historical calls inside insight_data.
+    T-1176: called only by ``orchestrator.bar_source.insight_history`` (the Orchestrator's one Insight history client;
+    guard tests/ops/test_t1176_one_history_gateway.py, which also keeps Kite historical calls inside insight_data).
 
     insight_data holds the Kite session, so no Kite base URL or credentials are passed in (orphan sweep 22 Oct).
     A rejected token always raises PermissionError. Any other failure logs a warning and returns [] by default (chart

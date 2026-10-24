@@ -197,8 +197,11 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def source_files(source: Path, include_secrets: bool = False) -> list[Path]:
+def source_files(source: Path, include_secrets: bool = False, volume: str = "") -> list[Path]:
+    """The files to copy. ``volume``: the source is that ONE volume (the after-close copy mounts each volume alone), so
+    the T-1558 cache paths (<volume>/<path> below the data root) are matched with that prefix."""
     out = []
+    prefix = Path(volume) if volume else Path(".")
     for root, dirs, files in os.walk(source):
         rel_root = Path(root).relative_to(source)
         dirs[:] = sorted(d for d in dirs if not (rel_root == Path(".") and d in SKIPPED_DIRS))
@@ -207,7 +210,7 @@ def source_files(source: Path, include_secrets: bool = False) -> list[Path]:
                 continue
             if not include_secrets and is_secret(name):
                 continue
-            if (rel_root / name).as_posix() in SKIPPED_FILES:
+            if (prefix / rel_root / name).as_posix() in SKIPPED_FILES:
                 continue
             out.append(Path(root) / name)
     return out
@@ -254,7 +257,7 @@ def _copy_one(src: Path, out: Path, rel: Path) -> dict:
 
 
 def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time.monotonic,
-             key: bytes | None = None) -> dict:
+             key: bytes | None = None, volume: str = "") -> dict:
     if dest.exists():
         raise FileExistsError(f"{dest} exists: a snapshot never overwrites")
     started = clock()
@@ -265,7 +268,7 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
     entries = []
     vanished = []
     try:
-        for src in source_files(source, include_secrets):
+        for src in source_files(source, include_secrets, volume):
             rel = src.relative_to(source)
             stored = dest / "data" / rel
             stored.parent.mkdir(parents=True, exist_ok=True)
@@ -415,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--source", required=True)
     s.add_argument("--dest", required=True)
     s.add_argument("--include-secrets", action="store_true")
+    s.add_argument("--volume", default="", help="T-1558: the source is this one volume (key), not the whole data root")
     v = sub.add_parser("verify")
     v.add_argument("--backup", required=True)
     d = sub.add_parser("drill")
@@ -435,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     key = load_key(Path(args.key_file)) if args.key_file else None
     if args.cmd == "snapshot":
-        m = snapshot(Path(args.source), Path(args.dest), args.include_secrets, key=key)
+        m = snapshot(Path(args.source), Path(args.dest), args.include_secrets, key=key, volume=args.volume)
         print(json.dumps({"snapshot": args.dest, "files": len(m["files"]), "databases": m["databases"],
                           "bytes": m["bytes"], "seconds": m["seconds"], "includes_secrets": m["includes_secrets"],
                           "encrypted": key is not None}))

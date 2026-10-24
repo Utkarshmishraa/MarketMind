@@ -103,7 +103,7 @@ def test_engine_bars_still_serve_the_last_closed_bar_of_a_completed_window():
 
     end = completed_end("5m", ist(10, 17, 5))
     got = asyncio.run(bar_source.read_candles(1, "5m", start, end, history=history, engine=EngineBars(base="http://e"),
-                                              client=_Engine(body)))
+                                              client=_Engine(body), mode=bar_source.ENGINE))
     assert [c.open_time.astimezone(IST) for c in got][-1] == ist(10, 10)
     assert len(got) == 12 and all(c.is_closed for c in got)
 
