@@ -176,13 +176,19 @@ def test_background_read_holds_friday_on_disk_and_survives_the_restart(tmp_path,
     async def overnight():   # Sat 00:05: no reader, Kite still valid; the service's own loop reads once
         data = InsightData(CachedKite(hd.HistoryDays(path, now=lambda: SAT_MIDNIGHT), expired=False))
         loop = asyncio.ensure_future(data.keep_last_sessions_held(period=3600, clock=lambda: SAT_MIDNIGHT))
-        for _ in range(500):
-            if data._last_session_rows.get("NIFTY"):
+        # The read covers EVERY index, one after another, each stored to disk through a worker thread. Gate run of
+        # c5fc7ebb: waiting only for NIFTY and then ending the loop cancelled the read before the later indices were
+        # stored (a race only a loaded machine loses), so the restart had to ask Kite for them. Wait for the whole read.
+        for _ in range(1000):
+            task = data._last_session_task
+            if task is not None and task.done() and set(data._last_session_rows) == set(data.symbols):
                 break
             await asyncio.sleep(0.01)
         loop.cancel()
-        return data._last_session_rows.get("NIFTY")
-    assert asyncio.run(overnight())["date"] == "2026-10-23"
+        return set(data.symbols), dict(data._last_session_rows)
+    indices, held = asyncio.run(overnight())
+    assert set(held) == indices                                     # every index held overnight
+    assert {row["date"] for row in held.values()} == {"2026-10-23"}
 
     kite = CachedKite(hd.HistoryDays(path, now=lambda: SAT_MORNING), expired=True)   # restart + expired login
     payload = _client(tmp_path, monkeypatch, CLOSED, data=InsightData(kite)).get("/api/market/indices")
