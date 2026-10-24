@@ -3,11 +3,13 @@
 Read-only pass-through of the Trade Tracker's own closed-leg records (`/api/tracker/personal/positions?status=all`),
 limited to the fields the "what happened, what to learn" card needs: the MIA rule stop recorded at entry, the trail,
 targets, the first entry the levels are anchored to, the user's own plan, charges and their basis, events and fills.
-Nothing is recomputed here, nothing is written, and no account body or credential is passed on. The plan exit time comes from config/early_exit.yaml
-time_stop.last_exit_ist, read through the early-exit loader. Every unknown is null with a reason.
+Nothing is recomputed here, nothing is written, and no account body or credential is passed on. Every unknown is null
+with a reason.
 T-620 (D-04): each item carries the Tracker's per-leg P&L contract (gross / charges / net since entry and today, with
 basis or reason; orchestrator/pnl_contract.py) plus the aliases gross_pnl / net_pnl / net_pnl_reason / charges of
 its since-entry figures, so the Review card reads the one figure Personal trades shows instead of deriving charges.
+T-1525: `review` is the Tracker's closed-trade rule review (KEPT / BROKEN checks, the plan exit time included),
+passed through and rendered as is; the plan_exit block this route used to add for the card's own check is gone.
 """
 from __future__ import annotations
 
@@ -28,8 +30,7 @@ KEEP = ("id", "tradingsymbol", "display_name", "name", "exchange", "instrument_t
         "avg_price", "avg_basis", "entry_price", "anchor_entry", "realised", "pnl_basis", "opened_at",
         "opened_at_basis", "first_seen", "status", "closed_at", "exit_price", "exit_price_basis", "levels", "risk",
         "user_plan", "risk_inputs", "events", "fills", "fill_count", "fills_reason", "exit_source",
-        "exit_source_reason")
-PLAN_SOURCE = "config/early_exit.yaml time_stop.last_exit_ist"
+        "exit_source_reason", "review")
 
 
 async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | None]:
@@ -47,18 +48,6 @@ async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | Non
         return response.json(), None
     except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
         return None, f"Trade Tracker unreachable ({type(exc).__name__})"
-
-
-def plan_exit() -> dict:
-    """The plan exit time (policy) from early_exit.yaml; null + reason when the file is unreadable or the cause off."""
-    try:
-        from orchestrator.ideas import early_exit
-        cfg = early_exit.load_config()["time_stop"]
-        return {"last_exit_ist": cfg["last_exit"].strftime("%H:%M"), "enabled": bool(cfg.get("enabled")),
-                "source": PLAN_SOURCE, "reason": None}
-    except Exception as exc:  # noqa: BLE001 - an invalid file: unknown, with the reason
-        return {"last_exit_ist": None, "enabled": None, "source": PLAN_SOURCE,
-                "reason": f"{PLAN_SOURCE} not readable ({type(exc).__name__})"}
 
 
 def closed_items(body: Any, day: str | None) -> tuple[list[dict] | None, str | None]:
@@ -94,7 +83,7 @@ def build_router(tracker_url: str | None = None,
         if items is None:
             log.warning("personal_closed_unavailable reason=%s", bad)
         return {"as_of": (body or {}).get("as_of"), "date": day, "items": items or [],
-                "available": items is not None, "reason": bad, "plan_exit": plan_exit(),
+                "available": items is not None, "reason": bad,
                 "source": "Trade Tracker personal positions (fills basis); read-only", "mode": "READ_ONLY"}
 
     return router

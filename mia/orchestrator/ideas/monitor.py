@@ -1587,6 +1587,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
               "lot_size": p.get("lot_size"),
               "avg_price": p.get("avg_price"), "exit_price": p.get("exit_price"), "closed_at": p.get("closed_at"),
               "opened_at": p.get("opened_at"), **pnl_contract.contract_of(p), **pnl_contract.closed_aliases(p),
+              # T-1525: the Tracker's closed-trade rule review (KEPT / BROKEN checks), copied through, never rebuilt
+              "review": p.get("review"),
               # an older Tracker without the contract: its own realised figure, as before (never recomputed)
               "pnl": pnl_contract.contract_of(p)["gross_since_entry"] if p.get("pnl_contract") else p.get("realised")}
              for p in positions if p.get("status") == "CLOSED"),

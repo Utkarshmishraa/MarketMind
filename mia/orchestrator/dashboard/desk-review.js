@@ -89,9 +89,10 @@
   ]);
   // ── Closed-trade review from the Tracker's closed-leg record (8 Oct 2026: the card said UNAVAILABLE for fields the
   // record carries). Pure: rec = one item of GET /personal/closed (Tracker personal positions, fills basis); opts =
-  // {plan: plan_exit block, planReason, candles: 1-minute candles [{time, open, high, low, close}] | null,
-  // candlesReason, rules: {openFrom, lastEntry}, seen: the /monitor row this page saw while open, now}. A field that is
-  // really missing says UNAVAILABLE with the specific reason. Formulas from docs/designs/T-400-risk-and-sizing.md 5.5.
+  // {candles: 1-minute candles [{time, open, high, low, close}] | null, candlesReason, seen: the /monitor row this page
+  // saw while open, now}. A field that is really missing says UNAVAILABLE with the specific reason. Formulas from
+  // docs/designs/T-400-risk-and-sizing.md 5.5. T-1525: the KEPT / BROKEN rule checks are the record's own `review` (the
+  // Tracker's closed_rule_review), rendered by F.reviewLines; this card judges no rule.
   const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   const r2 = v => Math.round((v + Math.sign(v) * 1e-9) * 100) / 100;   // 262.725 -> 262.73 (binary-safe half up)
@@ -136,9 +137,6 @@
     const ruleStop = isNum(lv.stop) ? lv.stop : null;
     // R is measured from the stop recorded first: your own if you set one in MarketMind, else the MIA rule stop
     const stop0 = isNum(ownStop) ? ownStop : ruleStop;
-    const stopBasis = isNum(ownStop) ? `your own stop, set ${hm(plan.initial_set_at || plan.set_at)} in MarketMind${isNum(ruleStop) ? `; MIA rule stop at entry ${px(ruleStop)}` : ''}`
-      : 'MIA rule stop at entry, not your own stop — you set none in MarketMind';
-    const stopEnd = isNum(plan?.stop) ? plan.stop : isNum(lv.current_stop) ? lv.current_stop : stop0;
     const events = Array.isArray(c.events) ? c.events : [];
     const adds = events.filter(e => e.type === 'POSITION_ADDED');
     const openedMs = tsOf(c.opened_at), closedMs = tsOf(c.closed_at);
@@ -154,12 +152,8 @@
     };
     const fig = f => (hasContract && isNum(c[f]) ? c[f] : null);
     const gross = fig('gross_since_entry'), charges = fig('charges_since_entry'), net = fig('net_since_entry');
-    const lines = [], broken = [], kept = [], unchecked = [];
+    const lines = [];
     const kv = (k, v, tone) => lines.push({k, v, tone: tone || ''});
-    const rule = (name, label, status, text) => {
-      (status === 'broken' ? broken : status === 'kept' ? kept : unchecked).push(name);
-      kv(label, status === 'unavailable' ? U(text) : text, status === 'broken' ? 'crit' : status === 'kept' ? 'ok' : '');
-    };
     const name = contractName(c);
     const lotsText = isNum(qty) && lot ? (Number.isInteger(qty / lot) ? ` = ${qty / lot} lot${qty / lot === 1 ? '' : 's'} of ${lot}` : ` (lot ${lot}; not a whole number of lots)`) : '';
     kv('Contract', `${name} · ${c.side || '—'} ${isNum(qty) ? qty : '—'} qty${lotsText} · tradingsymbol ${c.tradingsymbol || '—'}`);
@@ -238,41 +232,12 @@
           + `best price vs your exit ${px(exit)}: ${sNum(move)} pts${isNum(qty) ? ` (${sRupees(move * qty)} at ${qty} qty)` : ''} · ${CANDLE_NOTE}${mins < 30 ? `; only ${mins} of 30 min so far` : ''}`);
       }
     }
-    // the rules
-    if (isNum(stop0)) rule('stop at entry', 'Stop set at entry', 'kept', `${px(stop0)} · ${stopBasis}`);
-    else rule('stop at entry', 'Stop set at entry', 'unavailable', `the Tracker record carries no stop (MIA levels ${String(lv.status || 'not recorded').toLowerCase()}) and you set none`);
-    const tIn = openedMs && c.opened_at_basis !== 'CARRIED_FROM_EARLIER_SESSION' ? istHm(openedMs) : null;
-    const rl = o.rules || {};
-    if (!tIn) rule('entry window', 'Entry inside the window', 'unavailable', 'no entry time today (carried from an earlier session)');
-    else if (!rl.lastEntry) rule('entry window', 'Entry before the last-entry time', 'unavailable', `entry ${tIn}; the last-entry limit is not in today's risk-gate checks`);
-    else { const ok = tIn < rl.lastEntry && (!rl.openFrom || tIn >= rl.openFrom); rule('entry window', `Entry before ${rl.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate last_entry_time: the spot freezes at the continuous close)`); }   // T-874
-    const idea = o.seen?.idea || null;
-    if (!idea || !isNum(idea.entry)) kv('Chase limit', 'N/A: personal trade, no MIA entry to compare');
-    else if (!isNum(rl.chase) || !isNum(first ?? avg)) rule('chase limit', 'Chase limit', 'unavailable', 'the chase limit is not in today\'s risk-gate checks');
-    else { const pct = ((first ?? avg) - idea.entry) / idea.entry * 100 * sign; rule('chase limit', `Entry vs chase limit ${rl.chase}%`, pct > rl.chase ? 'broken' : 'kept', `${sNum(pct, 1)}% vs idea entry ${px(idea.entry)} · ${pct > rl.chase ? 'broken' : 'within'}`); }
-    let slip = null;
-    if (!isNum(exit)) rule('stop', 'Exit at the stop', 'unavailable', 'no exit price in the Tracker record');
-    else if (!isNum(stopEnd)) rule('stop', 'Exit at the stop', 'unavailable', 'no stop in the Tracker record and you set none');
-    else {
-      const past = (stopEnd - exit) * sign;
-      const which = isNum(plan?.stop) ? 'your stop' : stopEnd !== stop0 ? `the MIA trailing stop ${px(stopEnd)} (${px(stop0)} at entry)` : `the stop ${px(stopEnd)}`;
-      if (past > 0) {
-        slip = {pts: past, rupees: isNum(qty) ? past * qty : null, r: riskPts > 0 ? past / riskPts : null};
-        rule('stop', 'Exit at the stop', 'broken', `${px(past)} pts past ${which}${isNum(slip.rupees) ? ` = ${rupees(slip.rupees)}` : ''}${isNum(slip.r) ? ` = ${slip.r.toFixed(2)} trade R` : ''}`);
-      } else rule('stop', 'Exit at the stop', 'kept', `no · exit ${px(exit)} ${sign > 0 ? 'above' : 'below'} ${which} in force at the exit`);
-    }
-    const pe = o.plan && /^\d{2}:\d{2}$/.test(String(o.plan.last_exit_ist || '')) ? o.plan.last_exit_ist : null;
-    if (!closedMs) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'no close time in the Tracker record');
-    else if (!pe) rule('plan exit', 'Exit before the plan exit', 'unavailable', o.plan?.reason || o.planReason || 'the plan exit time (exit-time settings) was not served');
-    else { const ok = istHm(closedMs) <= pe; rule('plan exit', `Exit before the plan exit ${pe}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${istHm(closedMs)} (${o.plan.source || 'early_exit.yaml time_stop.last_exit_ist'})`); }
-    kv('Alert vs your entry', idea ? 'linked MIA idea: see the case file on the desk' : 'no MIA alert: personal trade');
-    kv('Rules broken', broken.length ? broken.join(', ') : `none${unchecked.length ? ` (${unchecked.length} not checked: UNAVAILABLE)` : ''}`, broken.length ? 'crit' : '');
-    const toLearn = broken.length
-      ? `${broken.length === 1 ? 'One rule' : `${broken.length} rules`} broken: ${broken.join(' and ')}.${slip && isNum(slip.r) ? ` The slip past the stop cost ${slip.r.toFixed(2)} trade R.` : ''}`
-      : unchecked.length ? `Nothing broken among the ${kept.length} rule${kept.length === 1 ? '' : 's'} that could be checked; ${unchecked.length} could not be checked (UNAVAILABLE).` : 'Nothing broken.';
-    kv('To learn', toLearn, broken.length ? 'act' : '');
-    const badge = broken.length ? {text: 'RULES BROKEN', tone: 'act'} : unchecked.length ? {text: 'PARTLY CHECKED', tone: 'mute'} : {text: 'RULES KEPT', tone: 'info'};
-    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, rNet, gross, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
+    // the rules: T-1525, the Tracker's own review of this leg (review.checks), rendered once by F.reviewLines
+    kv('Alert vs your entry', o.seen?.idea ? 'linked MIA idea: see the case file on the desk' : 'no MIA alert: personal trade');
+    const rv = F.reviewLines(c.review);
+    rv.lines.forEach(l => kv(l.k, l.v, l.tone));
+    const {broken, unchecked, toLearn, badge} = rv;
+    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, unchecked, toLearn, badge, tradeR, rNet, gross, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
       note: 'From your own fills, the Tracker record and your rules; not advice.'};
   }
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
@@ -1103,8 +1068,6 @@
     function paint() {
       const rows = a.closedRows(), src = a.src(), now = Date.now();
       const recs = closed?.items || [], byId = new Map(recs.map(r => [String(r.id), r]));
-      const m = src.monitor || {};
-      const rules = a.M.rulesFromItems ? a.M.rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.hard_to_exit || []), ...(m.queue?.held || []), ...(src.history || [])], true) : {};
       const seenOf = id => (src.seen && typeof src.seen.get === 'function' ? src.seen.get(String(id)) || null : null);
       const items = [];
       const done = new Set();
@@ -1118,8 +1081,8 @@
         if (it.rec) {
           const cd = candles.get(String(it.rec.id));
           // T-647: the leg's gross / charges / net come from its own T-620 P&L contract (on the /personal/closed item)
-          const rv = closedTrackerReview(it.rec, {plan: closed?.plan_exit, candles: cd && !cd.busy ? cd.bars : cd?.bars || null,
-            candlesReason: cd ? (cd.busy && !cd.bars ? 'reading 1-minute candles…' : cd.reason) : 'reading 1-minute candles…', rules, seen: seenOf(it.rec.id), now});
+          const rv = closedTrackerReview(it.rec, {candles: cd && !cd.busy ? cd.bars : cd?.bars || null,
+            candlesReason: cd ? (cd.busy && !cd.bars ? 'reading 1-minute candles…' : cd.reason) : 'reading 1-minute candles…', seen: seenOf(it.rec.id), now});
           const rec = it.rec;
           return {it, rv, sig: [it.key, rv.lines], make: () => card(it.key, rv.name, `closed ${hmOf(rec.closed_at)} · ${px(rec.avg_price)} → ${px(rec.exit_price)}`,
             isNum(rv.gross) ? sRupees(rv.gross) : '—', rv, rec.tradingsymbol, it.row ? it.row.key : null, !many || opened.has(it.key),
