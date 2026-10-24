@@ -324,8 +324,6 @@ test('8 Oct: exit and stop sounds always play, also after 14:45 and for any rank
   assert.equal(stop[0].sound, 'siren');
   const tgt = fx.plan(fx.classify({now: late, alerts: [{event_id: 'X2', event_type: 'TARGET_1_HIT', position_id: 'P1', category: 'PERSONAL_TRADE', event_at: new Date(late - 5000).toISOString()}], active: []}), ctx());
   assert.equal(tgt[0].sound, 'coins');
-  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.match(src, /const loud = fresh\.filter\(id => newIdeaSound\(byId\.get\(id\), dayPolicy, now\)\.sound\)/);   // only the chime path reads the policy
 });
 
 test('8 Oct (user): index ideas always count as top-ranked, also with a missing scan; none after 14:45', () => {

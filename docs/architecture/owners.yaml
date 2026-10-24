@@ -448,8 +448,7 @@ domains:
     checks:
       - fact: monitor_url
         allowed: [mia/web/components/alerts-global/monitor-paths.js, mia/web/lib/desk-logic/desk-model.js]
-        exceptions:
-          - {path: mia/web/lib/desk-logic/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
+        # T-1745: the alerts-fx.js copy went with the old Desk's browser layer; no exception left
 
   - id: ui_domain_math
     table: false

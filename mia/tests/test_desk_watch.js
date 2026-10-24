@@ -114,21 +114,12 @@ test('approaching chime: coalesced (one chime for two notices in 5 s), 14:45 rul
   assert.equal(fx.newIdeaSound(appr('x'), policy, Date.parse('2026-10-09T10:00:00+05:30')).sound, true);
   assert.equal(fx.newIdeaSound(appr('x'), policy, Date.parse('2026-10-09T14:50:00+05:30')).sound, false);
   assert.equal(fx.chimeAllowed({muted: true}), false);
-  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  const body = src.slice(src.indexOf('function approachFx('), src.indexOf('function approachFx(') + 2200);
-  assert.match(body, /newIdeaSound\(byId\.get\(id\), dayPolicy, now\)\.sound/);
-  assert.match(body, /chimeAllowed\(context\(\)\)/);
-  assert.match(body, /soundOwner\(\) !== true/);
-  assert.match(body, /coalesce\(coalesceState, now, 'chime'/);
-  assert.match(body, /return play\('chime'\)/);
-  assert.doesNotMatch(body, /siren/);
 });
 
 const M = require(path.join(dashboard, 'desk-model.js'));
 test('T-531 D4 / D12 the AI box keeps its short placeholder; desk-watch keeps no watchlist panel code', () => {
   const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
   assert.doesNotMatch(src, /dw-row|paintPanel|trackingView|mia-dw-collapsed|mia-dw-tracked/);
-  assert.match(fs.readFileSync(path.join(dashboard, 'desk-ai.js'), 'utf8'), /input\.placeholder = 'Ask about this row or today'/);
 });
 
 // ── T-540 (T-538 D-A, user 9 Oct): the desk says why there is no index idea today ───────────────────────────────────

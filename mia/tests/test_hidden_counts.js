@@ -32,11 +32,3 @@ test('sound note explains runtime reasons a new-idea chime was suppressed', () =
   assert.equal(why({owner: true, rateAllowed: true, coalesced: false}), 'no chime: merged into the current sound batch');
   assert.equal(why({owner: true, rateAllowed: true, coalesced: true, played: false}), 'no chime: browser audio could not play');
 });
-
-test('runtime chime notes override a positive rank note on the pending idea row', () => {
-  const fx = fs.readFileSync(path.join(dash, 'alerts-fx.js'), 'utf8');
-  assert.match(fx, /if \(id && ideaChimeNotes\.has\(id\)\) return ideaChimeNotes\.get\(id\)/);
-  assert.match(fx, /rememberIdeaChime\(loud, initialReason\)/);
-  assert.match(fx, /rememberIdeaChime\(loud, chimeSuppressionReason\(\{rateAllowed: false\}\)\)/);
-  assert.match(fx, /rememberIdeaChime\(loud, chimeSuppressionReason\(\{coalesced: false\}\)\)/);
-});

@@ -54,9 +54,6 @@ test('a second CRITICAL event whose siren was coalesced still gets its own repea
   const s = {};
   assert.equal(fx.coalesce(s, 0, 'siren'), true);
   assert.equal(fx.coalesce(s, 2000, 'siren'), false);
-  // ... and ingest now arms its repeats instead of dropping it (wiring)
-  const src = fs.readFileSync(path.join(dash, 'alerts-fx.js'), 'utf8');
-  assert.match(src, /else if \(eff\.sound\) armRepeats\(rec, eff, maybePlay\(eff\), now\);/);
 });
 
 test('contract refusals are named on the desk silenced line', () => {

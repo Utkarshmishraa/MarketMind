@@ -103,12 +103,7 @@ test('the tour names the ticket and the fact cards, never boxes or a day budget 
  const T=require('../web/lib/desk-logic/desk-tour.js');const text=T.STEPS.map(s=>s.text).join(' ');
  assert.doesNotMatch(text,/\bbox(es)?\b|day budget|daily budget/i);assert.match(text,/ticket/);assert.match(text,/fact cards/);
 });
-const fs=require('node:fs'),vm=require('node:vm');
-test('browser dual export uses the existing MIA_FMT global',()=>{
- const window={MIA_DESK_MODEL:require('../web/lib/desk-logic/desk-model.js'),MIA_FMT:require('../web/lib/desk-logic/desk-format.js')};
- vm.runInNewContext(fs.readFileSync(require.resolve('../web/lib/desk-logic/desk-view.js'),'utf8'),{window});
- assert.equal(window.MIA_DESK_VIEW.ticketOf(row,[],src,NOW).entry.value,'100.00');
-});
+
 // T-1288: an APPROACHING option ticket shows the display quote as NOW with its age, the underlying trigger instead of
 // "ENTRY ≥ UNKNOWN" and "not set yet" instead of "none set". Old code: NOW UNKNOWN, "UNKNOWN · quote time missing".
 test('T-1288: APPROACHING option ticket reads the display quote and names the trigger',()=>{

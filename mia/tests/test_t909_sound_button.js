@@ -27,14 +27,3 @@ test('one click: off -> on, on but blocked by the browser -> unlock only, on -> 
   assert.match(fx.soundButton({muted: true, ready: true}).title, /CRITICAL banners and flashes still show/);
 });
 
-test('the desk keeps no volume, no Sound test, no mute chip; framed it shows no sound control at all', () => {
-  const src = read('alerts-fx.js');
-  assert.doesNotMatch(src, /fx-volume|fx-mute|fx-enable|fx-test|type = 'range'|prefs\.volume|default_volume/);
-  assert.match(src, /const ctl = embedded \? null : el\('span', 'fx-ctl'\)/);
-  assert.match(src, /synth\(audio, name, 1, times\)/);                       // full level: the system volume decides
-  assert.doesNotMatch(src, /mm: 'shell-play', v: 1, name, volume/);
-  assert.match(src, /if \(onToggle\(ev\)\) return;/);                         // the button's own click is not a page unlock
-  assert.match(src, /if \(st\.muted !== null\) prefs\.muted = st\.muted;/);   // the shell's button drives the framed desk
-  assert.doesNotMatch(src, /prefs: \{muted: prefs\.muted/);                   // the desk never sends its own on / off
-});
-
