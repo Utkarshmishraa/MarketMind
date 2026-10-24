@@ -7,6 +7,8 @@
 # Library (source it):
 #   heavy_run_acquire <slots> <label>   wait (printing why) for <slots> of the HEAVY_RUN_SLOTS machine-wide slots and
 #                                       for no memory hold; the slots are held until the calling script exits. Never fails.
+#   heavy_run_held                      0 while the guard is on and a memory hold is active (never waits): a periodic
+#                                       run that must not queue (the perf probe) skips instead
 #   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
 #                                       MemAvailable, at least 1, at most the default (PW_WORKERS or 4)
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
@@ -35,6 +37,8 @@ heavy__hold_active() {   # 0 while a hold file exists and was refreshed within H
   max="$(heavy__conf HOLD_MAX_MIN 15)"
   [ -n "$(find "$f" -mmin -"$max" 2>/dev/null)" ]
 }
+
+heavy_run_held() { heavy_run_enabled && heavy__hold_active; }
 
 heavy__busy() {   # the labels of the slots in use, for the waiting line
   local o out=""
