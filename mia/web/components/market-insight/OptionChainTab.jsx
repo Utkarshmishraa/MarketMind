@@ -125,7 +125,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                 return (
                   <tr key={k} className={k === atmStrike ? s.atmRow : undefined}>
                     <td className={`left ${ci || ''}`}><BuildupPill value={ce.buildup} side="CE" full={false} /></td>
-                    <td className={ci} style={{ background: heat(ce.totalTradedVolume, maxCeV) ? `rgba(241,128,116,${heat(ce.totalTradedVolume, maxCeV)})` : undefined }}>{lakhs(ce.totalTradedVolume)}</td>
+                    <td className={ci} style={{ background: heat(ce.totalTradedVolume, maxCeV) ? `color-mix(in srgb, var(--ce, var(--act)) ${Math.round(heat(ce.totalTradedVolume, maxCeV) * 100)}%, transparent)` : undefined }}>{lakhs(ce.totalTradedVolume)}</td>
                     <td className={ci}>{isNum(cc) ? `${cc >= 0 ? '+' : ''}${cc}%` : DASH}</td>
                     <OiCell leg={ce} max={maxCe} side="CE" />
                     <td className={ci}><LegLink c={c} k={k} leg={ce} side="CE"><Ltp leg={ce} deep={deepC} /></LegLink></td>
@@ -135,7 +135,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                     <td className={pi}><LegLink c={c} k={k} leg={pe} side="PE"><Ltp leg={pe} deep={deepP} /></LegLink></td>
                     <OiCell leg={pe} max={maxPe} side="PE" />
                     <td className={pi}>{isNum(pc) ? `${pc >= 0 ? '+' : ''}${pc}%` : DASH}</td>
-                    <td className={pi} style={{ background: heat(pe.totalTradedVolume, maxPeV) ? `rgba(198,242,119,${heat(pe.totalTradedVolume, maxPeV)})` : undefined }}>{lakhs(pe.totalTradedVolume)}</td>
+                    <td className={pi} style={{ background: heat(pe.totalTradedVolume, maxPeV) ? `color-mix(in srgb, var(--pe, var(--dec)) ${Math.round(heat(pe.totalTradedVolume, maxPeV) * 100)}%, transparent)` : undefined }}>{lakhs(pe.totalTradedVolume)}</td>
                     <td className={`left ${pi || ''}`}><BuildupPill value={pe.buildup} side="PE" full={false} /></td>
                   </tr>
                 );
