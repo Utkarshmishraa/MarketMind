@@ -127,6 +127,10 @@ class Candidate:
     # T-596 (D-19): the IDEA's underlying invalidation and the underlying 1-minute path over the same window
     u_invalidation: float | None = None
     underlying: list[Bar] = field(default_factory=list)
+    # T-1228: the broken underlying level (WATCHLIST event; None when the idea's cycle had none) and the session's
+    # hourly underlying closes [(hour end, close)], hours anchored at the F&O open (09:15-10:15, ...)
+    level: float | None = None
+    hours: list[tuple[datetime, float]] = field(default_factory=list)
 
     def to_json(self) -> dict:
         c = self.contract
@@ -137,7 +141,8 @@ class Candidate:
                 "stop": self.stop, "targets": self.targets, "spot_activation": self.spot_activation, "atr": self.atr,
                 "premium": [[b.ts.isoformat(), b.open, b.high, b.low, b.close] for b in self.premium],
                 "u_invalidation": self.u_invalidation,
-                "underlying": [[b.ts.isoformat(), b.open, b.high, b.low, b.close] for b in self.underlying]}
+                "underlying": [[b.ts.isoformat(), b.open, b.high, b.low, b.close] for b in self.underlying],
+                "level": self.level, "hours": [[ts.isoformat(), close] for ts, close in self.hours]}
 
     @classmethod
     def from_json(cls, row: dict) -> "Candidate":
@@ -149,7 +154,8 @@ class Candidate:
                    Contract(t, token, und, date.fromisoformat(exp), float(strike), side, int(lot)), row["entry"],
                    datetime.fromisoformat(row["idea_at"]), datetime.fromisoformat(row["activated_at"]), row["stop"],
                    list(row["targets"]), row["spot_activation"], row["atr"], bars("premium"),
-                   row.get("u_invalidation"), bars("underlying"))
+                   row.get("u_invalidation"), bars("underlying"), row.get("level"),
+                   [(datetime.fromisoformat(ts), close) for ts, close in row.get("hours") or []])
 
 
 def exit_window(premium: list[Bar], activated_at: datetime, session: date) -> list[Bar]:
@@ -164,6 +170,22 @@ def _spot_at(bars: list[Bar], at: datetime) -> float | None:
     return known[-1].close if known else None
 
 
+def hour_closes(bars: list[Bar], session: date) -> list[tuple[datetime, float]]:
+    """(hour end, close of its last 1-minute bar) of each hourly candle of the session, anchored at the F&O open;
+    an hour is closed once a bar ending at or after its end is known (the last, shorter candle ends at the close)."""
+    open_t, close_t, _ = fo_session(session)
+    start, end = datetime.combine(session, open_t, IST), datetime.combine(session, close_t, IST)
+    out, edge, last = [], start + timedelta(hours=1), None
+    for b in sorted((b for b in bars if b.session == session), key=lambda b: b.ts):
+        while b.ts >= edge and last is not None:
+            out.append((min(edge, end), last.close))
+            edge += timedelta(hours=1)
+        last = b
+    if last is not None and last.ts + timedelta(minutes=1) >= end:
+        out.append((end, last.close))
+    return out
+
+
 def candidates_from_ideas(layer: str, symbol: str, session: date, ideas, contracts: list[Contract],
                           bars: list[Bar], atr: float, premium_for) -> list[Candidate]:
     out = []
@@ -176,10 +198,12 @@ def candidates_from_ideas(layer: str, symbol: str, session: date, ideas, contrac
         spot = _spot_at(bars, act.at)
         if spot is None:
             continue
+        watch = next((e for e in idea.events if e.type == "WATCHLIST"), None)
         out.append(Candidate(layer, symbol, session, contract, plan.price, plan.at, act.at, plan.detail["stop"],
                              list(plan.detail["targets"]), spot, atr,
                              exit_window(premium_for(contract), act.at, session),
-                             plan.detail.get("underlying_invalidation"), exit_window(bars, act.at, session)))
+                             plan.detail.get("underlying_invalidation"), exit_window(bars, act.at, session),
+                             (watch.detail or {}).get("level") if watch else None, hour_closes(bars, session)))
     return out
 
 
