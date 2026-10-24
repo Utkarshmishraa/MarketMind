@@ -13,7 +13,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from market_observability.service_token import ENV, HEADER
+from market_observability.service_token import ENV, HEADER, LOOPBACK_WRITE_HEADER
 
 TEST_SERVICE_TOKEN = "test-service-token-t1190"
 _token_dir = Path(tempfile.mkdtemp(prefix="mm-service-token-"))
@@ -30,7 +30,9 @@ if TestClient is not None and not getattr(TestClient, "_t1190_service_token", Fa
     _original_init = TestClient.__init__
 
     def _init_with_service_token(self, *args, headers=None, **kwargs):
-        _original_init(self, *args, headers={HEADER: TEST_SERVICE_TOKEN, **dict(headers or {})}, **kwargs)
+        # T-1768: and the web proxy's from-this-PC marker (approve / reject need it); refusal tests pop it
+        _original_init(self, *args, headers={HEADER: TEST_SERVICE_TOKEN, LOOPBACK_WRITE_HEADER: "1",
+                                             **dict(headers or {})}, **kwargs)
 
     TestClient.__init__ = _init_with_service_token
     TestClient._t1190_service_token = True

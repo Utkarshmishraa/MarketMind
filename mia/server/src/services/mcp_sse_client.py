@@ -88,20 +88,25 @@ def call_tool(
         log.warning("Refusing MCP call: %s. Account marked config_invalid.", problem)
         broker_config_service.mark_config_invalid(server_url)
         return None
-    coro = _call_tool_async(server_url, tool_name, arguments, {})
+    async def _within_deadline():
+        # T-1769 (review MM-03): ONE end-to-end deadline for the whole round trip. httpx's read timeout is per chunk,
+        # so a stream that only sends heartbeats never timed out; wait_for cancels the call (closing the stream).
+        return await asyncio.wait_for(_call_tool_async(server_url, tool_name, arguments, {}), _SSE_TIMEOUT)
 
     # Run in a dedicated thread so we never conflict with an existing event loop
     # (FastAPI runs sync handlers in a threadpool that may share the main loop).
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as exe:
-        future = exe.submit(asyncio.run, coro)
-        try:
-            return future.result(timeout=_SSE_TIMEOUT + 5)
-        except concurrent.futures.TimeoutError:
-            log.warning("MCP SSE call timed out: %s / %s", server_url, tool_name)
-            return None
-        except Exception as exc:
-            log.warning("MCP SSE call failed: %s", exc)
-            return None
+    exe = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return exe.submit(asyncio.run, _within_deadline()).result(timeout=_SSE_TIMEOUT + 5)
+    except TimeoutError:   # asyncio's and concurrent.futures' TimeoutError (both the builtin since 3.11)
+        log.warning("MCP SSE call timed out: %s / %s", server_url, tool_name)
+        return None
+    except Exception as exc:
+        log.warning("MCP SSE call failed: %s", exc)
+        return None
+    finally:
+        # T-1769: the old `with` block waited for the coroutine on exit, so the caller blocked past the timeout
+        exe.shutdown(wait=False, cancel_futures=True)
 
 
 # ---------------------------------------------------------------------------

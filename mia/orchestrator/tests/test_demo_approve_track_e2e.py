@@ -46,6 +46,8 @@ class Clock:
 @pytest.fixture
 def demo(tmp_path, monkeypatch):
     simulated_eligible_evidence(monkeypatch)
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: these tests isolate approve-to-track; the essentials are verified
     clock = Clock("10:05")
     monkeypatch.setattr(monitor, "clock", clock)
     tracker = Tracker()

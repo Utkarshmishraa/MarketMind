@@ -530,11 +530,14 @@ class ScannerState:
         t = self._mono()
         if (self._cache is not None and self._cache_key == key and self._cache_at is not None
                 and t - self._cache_at < float(self.scfg.refresh_min_interval_s)):
-            return {**self._cache, "as_of": to_ist(now).replace(microsecond=0).isoformat()}
+            # T-1771 (review MM-09): a reused payload keeps the time it was computed (as_of / computed_at; its tick
+            # ages are as of then); only served_at is this read. Before, a new as_of was stamped on the old values.
+            return {**self._cache, "served_at": to_ist(now).replace(microsecond=0).isoformat()}
         payload = self._compute(now, session_open, mode)
+        payload["computed_at"] = payload["as_of"]
         self._cache, self._cache_at, self._cache_key = payload, t, key
         self.refreshes += 1
-        return payload
+        return {**payload, "served_at": payload["as_of"]}
 
     def _compute(self, now: datetime, session_open: bool, mode: str) -> dict:
         scfg, epoch = self.scfg, now.timestamp()

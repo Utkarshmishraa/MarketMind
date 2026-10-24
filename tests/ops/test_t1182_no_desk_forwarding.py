@@ -107,7 +107,7 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
     from orchestrator.tests.test_runtime import make_settings
 
     monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")   # read by nothing since T-1183
-    from market_observability.service_token import ENV, HEADER   # T-1190: writes need the service token
+    from market_observability.service_token import ENV, HEADER, LOOPBACK_WRITE_HEADER   # T-1190: writes need the token
     (tmp_path / "service-token").write_text("t1182-token", encoding="utf-8")
     monkeypatch.setenv(ENV, str(tmp_path / "service-token"))
     settings = replace(make_settings(tmp_path / "orchestrator.sqlite3", insight=False), trading_mode="PAPER")
@@ -123,7 +123,7 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
     event = {"event_id": "t1182:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER", "underlying": "NIFTY",
              "provider_symbol": "NFO:NIFTY26OCT25000CE", "event_timestamp": "2026-10-01T06:00:00+00:00",
              "setup": {"entry": 100, "target_1": 120}}
-    with TestClient(create_app(settings, repo), headers={HEADER: "t1182-token"}) as client:
+    with TestClient(create_app(settings, repo), headers={HEADER: "t1182-token", LOOPBACK_WRITE_HEADER: "1"}) as client:   # T-1768: from this PC
         inbox = lambda: {i["event_id"]: i for i in client.get("/api/orchestrator/inbox").json()["items"]}  # noqa: E731
         assert "forwarding_enabled" not in client.get("/api/orchestrator/inbox").json()   # no switch to report
         assert client.post("/api/orchestrator/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"

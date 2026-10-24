@@ -25,6 +25,9 @@ _stop = threading.Event()
 _worker = None
 _snapshots = {}
 _changed_until = 0.0   # monotonic: while now < this, the snapshot cache is short (a position just changed)
+_wake = threading.Event()   # T-1770: a position change wakes the capture loop at once (the read no longer captures)
+# T-1770: the last capture of this process: whose fills the read serves, when they were captured, how the last try went
+_last = {'account': None, 'captured_at': None, 'status': None, 'error_class': None}
 # G1 (time-awareness audit, 24 Oct 2026): background capture timing (OPERATIONS values; the times themselves come
 # from market_schedule, see plan()).
 SESSION_CAPTURE_SECONDS = 60.0     # while fills can appear
@@ -64,6 +67,7 @@ def mark_changed():
     """Kite's positions changed (a fill happened): re-read fills promptly for the next window."""
     global _changed_until
     _changed_until = time.monotonic() + _seconds('TRADE_JOURNAL_CHANGE_WINDOW_SECONDS', 30)
+    _wake.set()   # T-1770: the capture loop reads the new fill now, so the Tracker's next (stored) read carries it
 
 
 def connection():
@@ -193,7 +197,9 @@ def closed_pairs(fills):
 def capture(client=None, session_date=None):
     key=(kite_auth_service._read_env('ZERODHA_API_KEY') or kite_auth_service._read_env('KITE_API_KEY')).strip()
     token=(kite_auth_service._read_env('ZERODHA_ACCESS_TOKEN') or kite_auth_service._read_env('KITE_ACCESS_TOKEN')).strip()
-    if not key or not token: return {'status':'UNCONFIGURED','items':[],'pairs':[]}
+    if not key or not token:
+        if client is None: _last.update(status='UNCONFIGURED',error_class=None)
+        return {'status':'UNCONFIGURED','items':[],'pairs':[]}
     wall=_now()
     cache_key=hashlib.sha256(f'{key}:{token}:{session_date or wall.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()}'.encode()).hexdigest()
     cached=_snapshots.get(cache_key) if client is None else None
@@ -235,15 +241,9 @@ def capture(client=None, session_date=None):
                         conn.execute('INSERT INTO broker_fills VALUES (?,?,?,?) ON CONFLICT(account,trade_id,session_date) '
                                      'DO UPDATE SET payload=excluded.payload WHERE instr(broker_fills.payload,\'"placed_by"\')=0 '
                                      'AND instr(excluded.payload,\'"placed_by"\')>0',(account,fill['trade_id'],session,json.dumps(fill)))
-                rows=conn.execute('SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected)).fetchall()
-                notes=conn.execute('SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected)).fetchall()
-                sessions=[row[0] for row in conn.execute('SELECT DISTINCT session_date FROM broker_fills WHERE account=? ORDER BY session_date DESC LIMIT 100',(account,))]
             finally: conn.close()
-        items=[json.loads(row[0]) for row in rows]; pairs=closed_pairs(items)
-        report={'methodology_version':'same-day-fifo-v1','session_date':selected,'fill_count':len(items),
-            'matched_portions':len(pairs),'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
-            'reviewed_fills':len(notes),'costs_verified':False,'overnight_basis_verified':False,
-            'system_comparison':'USER_RECORDED_REFERENCES_ONLY','liquid_comparison':'USER_RECORDED_OBSERVATIONS_ONLY'}
+        result=_journal(account,selected,today,now.isoformat())
+        report=result['report']; items=result['items']
         local=now.astimezone(ZoneInfo('Asia/Kolkata'))
         # T-360: freeze today's report only after the F&O close of the session schedule (15:40 since 3 Aug 2026), so a
         # valid 15:30-15:40 fill is never left out; no schedule row -> not frozen today.
@@ -255,31 +255,65 @@ def capture(client=None, session_date=None):
             try:
                 with conn: conn.execute('INSERT OR IGNORE INTO broker_trade_reports VALUES (?,?,?,?,?)',(account,selected,digest,now.isoformat(),encoded))
             finally:conn.close()
-        result={'status':'AVAILABLE' if selected==today or items else 'NO_CAPTURED_HISTORY','session_date':selected,'available_sessions':sessions,'as_of':now.isoformat(),'items':items,'report':report,
-            'coverage':'Broker current-day fills plus locally captured history; pre-capture history is unavailable',
-            'pairs':pairs,'notes':{row[0]:json.loads(row[1]) for row in notes},
-            'wins':sum(p['gross_pnl']>0 for p in pairs),'losses':sum(p['gross_pnl']<0 for p in pairs),
-            'flat':sum(p['gross_pnl']==0 for p in pairs), 'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
-            'limitations':['Same-day matched fills only; overnight position basis is not reconstructed.',
-                'Brokerage, taxes and fees are unavailable; gross result is not net P&L.',
-                'System/Liquid comparison requires explicit review notes; no causal failure diagnosis is inferred.'],
-            '_account':account}
         if owned:
             _FAILURES.succeeded(memory_key)
             _snapshots.clear()
             _snapshots[cache_key]=(time.monotonic(),dict(result),now)
+            _last.update(account=account,captured_at=now.isoformat(),status='AVAILABLE',error_class=None)
         return result
     except Exception as error:
         if owned:
             rejected = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 403
             (_FAILURES.rejected if rejected else _FAILURES.failed)(memory_key, type(error).__name__)
+            _last.update(status='UNAVAILABLE',error_class=type(error).__name__)
         return {'status':'UNAVAILABLE','error_class':type(error).__name__,'items':[],'pairs':[]}
     finally:
         if owned: client.close()
 
 
+def _journal(account, selected, today, captured_at):
+    """The stored journal of one session for one account (capture and the read share it)."""
+    conn=connection()
+    try:
+        rows=conn.execute('SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected)).fetchall()
+        notes=conn.execute('SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected)).fetchall()
+        sessions=[row[0] for row in conn.execute('SELECT DISTINCT session_date FROM broker_fills WHERE account=? ORDER BY session_date DESC LIMIT 100',(account,))]
+    finally: conn.close()
+    items=[json.loads(row[0]) for row in rows]; pairs=closed_pairs(items)
+    report={'methodology_version':'same-day-fifo-v1','session_date':selected,'fill_count':len(items),
+        'matched_portions':len(pairs),'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
+        'reviewed_fills':len(notes),'costs_verified':False,'overnight_basis_verified':False,
+        'system_comparison':'USER_RECORDED_REFERENCES_ONLY','liquid_comparison':'USER_RECORDED_OBSERVATIONS_ONLY'}
+    return {'status':'AVAILABLE' if selected==today or items else 'NO_CAPTURED_HISTORY','session_date':selected,'available_sessions':sessions,
+        'as_of':captured_at,'captured_at':captured_at,'items':items,'report':report,
+        'coverage':'Broker current-day fills plus locally captured history; pre-capture history is unavailable',
+        'pairs':pairs,'notes':{row[0]:json.loads(row[1]) for row in notes},
+        'wins':sum(p['gross_pnl']>0 for p in pairs),'losses':sum(p['gross_pnl']<0 for p in pairs),
+        'flat':sum(p['gross_pnl']==0 for p in pairs), 'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
+        'limitations':['Same-day matched fills only; overnight position basis is not reconstructed.',
+            'Brokerage, taxes and fees are unavailable; gross result is not net P&L.',
+            'System/Liquid comparison requires explicit review notes; no causal failure diagnosis is inferred.'],
+        '_account':account}
+
+
+def stored(session_date=None):
+    """T-1770 (review MM-04): GET /broker/kite/trade-journal - the fills the capture stored, never a Kite call or a
+    write. Until this process has captured once it is NOT_CAPTURED_YET ("no data yet", never "no fills"); after a
+    failed capture the last stored fills stay, with their captured_at and the failure (last_capture)."""
+    account=_last.get('account')
+    if not account:
+        return {'status':'NOT_CAPTURED_YET' if _last.get('status') is None else _last['status'],
+                'error_class':_last.get('error_class'),'captured_at':None,'items':[],'pairs':[]}
+    today=_now().astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
+    selected=session_date or today
+    if selected>today: return {'status':'UNAVAILABLE','error_class':'ValueError','items':[],'pairs':[]}
+    result=_journal(account,selected,today,_last['captured_at'])
+    result['last_capture']={'status':_last.get('status'),'error_class':_last.get('error_class')}
+    return result
+
+
 def save_note(trade_id, note, session_date=None):
-    state=capture(session_date=session_date); account=state.get('_account')
+    state=stored(session_date=session_date); account=state.get('_account')
     if not account or trade_id not in {row['trade_id'] for row in state['items']}:
         raise ValueError('Fill unavailable in current account session')
     conn=connection()
@@ -336,14 +370,17 @@ def run_once(final_done):
     UNVERIFIED_CAPTURE_SECONDS; the failure memory keeps that from calling Kite until a new login)."""
     now = _now()
     run, wait = plan(now, final_done)
-    if run:
+    changed = time.monotonic() < _changed_until   # T-1770: a fill just happened (mark_changed)
+    if run or changed:
         result = capture()
-        if wait == 0.0:
+        if run and wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
                 final_done = market_state_service.settled_at(now)
                 wait = plan(now, final_done)[1]
             else:
                 wait = UNVERIFIED_CAPTURE_SECONDS
+    if changed:   # capture at the short cadence for the change window, so the Tracker's stored read carries the fill
+        wait = min(wait, cache_seconds())
     return wait, final_done
 
 
@@ -355,8 +392,10 @@ def start():
         final_done = None
         while not _stop.is_set():
             wait, final_done = run_once(final_done)
-            _stop.wait(wait)
+            _wake.wait(wait)
+            _wake.clear()
     _worker=threading.Thread(target=loop,daemon=True,name='broker-fill-capture'); _worker.start()
 
 
-def stop(): _stop.set()
+def stop():
+    _stop.set(); _wake.set()

@@ -15,7 +15,7 @@ from datetime import date, datetime, time as dtime
 
 import httpx
 
-from market_observability.service_token import service_headers
+from market_observability.service_token import LOOPBACK_WRITE_HEADER, service_headers
 import pytest
 
 from orchestrator import events as change_events
@@ -244,7 +244,8 @@ def test_an_inbox_decision_emits_inbox_changed(server):
                        message="SIMULATED idea for T-586", payload={"idea_id": "t586-x", "kind": "EQUITY"})
     reader = _Reader(_url(base))
     try:
-        response = httpx.post(f"{base}/api/orchestrator/inbox/t586-inbox-1/reject", json={"note": "test"}, timeout=10, headers=service_headers())   # T-1190: a write needs the service token
+        response = httpx.post(f"{base}/api/orchestrator/inbox/t586-inbox-1/reject", json={"note": "test"}, timeout=10,
+                              headers={**service_headers(), LOOPBACK_WRITE_HEADER: "1"})   # T-1190: a write needs the service token
         assert response.status_code == 200, response.text
         _, _, _, data = reader.next(lambda f: f[1] == "change" and f[3]["type"] == "inbox_changed"
                                     and f[3]["ids"] == ["t586-inbox-1"])
