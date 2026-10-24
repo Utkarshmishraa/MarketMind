@@ -3,15 +3,31 @@
   "exchange": "NSE",
   "segment": "EQUITY_DERIVATIVES",
   "year": 2026,
-  "verified_on": "2026-10-02",
+  "verified_on": "2026-10-24",
   "sources": [
     "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf",
+    "https://nsearchives.nseindia.com/content/circulars/FAOP72262.pdf",
     "https://www.nseindia.com/resources/exchange-communication-holidays?apiversion=v2"
+  ],
+  "evidence": [
+    {"url": "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf",
+     "title": "NSE/FAOP/71777, 12 Dec 2025: Trading holidays for the calendar year 2026 (F&O); Muhurat on Sun 8 Nov 2026, timings to be notified",
+     "retrieved": "2026-10-23"},
+    {"url": "https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf",
+     "title": "NSE/CMTR/71775, 12 Dec 2025: Trading holidays for the calendar year 2026 (Capital Market)",
+     "retrieved": "2026-10-23"},
+    {"url": "https://nsearchives.nseindia.com/content/circulars/FAOP72262.pdf",
+     "title": "NSE/FAOP/72262, 12 Jan 2026: Trading holiday on Thu 15 Jan 2026 (Municipal Corporation Election in Maharashtra), F&O, in partial modification of NSE/FAOP/71777",
+     "retrieved": "2026-10-24"},
+    {"url": "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf",
+     "title": "NSE/CMTR/72260, 12 Jan 2026: Trading holiday on 15 Jan 2026 in the Capital Market segment",
+     "retrieved": "2026-10-24"}
   ],
   "holidays": [
     "2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31",
     "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28", "2026-06-26",
     "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25"
   ],
-  "special_sessions_pending_times": ["2026-11-08"]
+  "special_sessions_pending_times": [],
+  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349) are served from session_schedule.yaml special_sessions with their own windows (mia/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
 }

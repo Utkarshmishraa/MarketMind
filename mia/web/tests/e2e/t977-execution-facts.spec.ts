@@ -43,7 +43,8 @@ const POSITIONS = {as_of: at('16:05:00'), items: [], day: {realised: -1131, clos
   sync: {last_ok_sync_at: at('16:05:00'), last_sync_at: at('16:05:00'), last_sync_status: 'OK', market: 'OUTSIDE_SESSION_HOURS'}};
 
 // T-1394 port (spec 6.3): the leg closed today is in Today's "Closed today" section; its review (execution facts, lessons,
-// orders) is the "Outcome and what to learn" card, opened in the drawer from its title; the range pattern line is on
+// orders) is the drawer of the "Result and outcome" card (T-1472: the outcome card merged into the result card), opened
+// from its title; the range pattern line is on
 // Trades › History (the range lives there).
 async function open(page: Page, trades: unknown, path = '/personal-trades') {
   await page.setViewportSize({width: 1366, height: 768});
@@ -65,8 +66,8 @@ async function open(page: Page, trades: unknown, path = '/personal-trades') {
 
 const review = (page: Page) => page.locator('.ui-drawer[data-open="true"]');
 async function openReview(page: Page) {
-  await page.locator('[data-card="outcome"] .ui-card-title').click({timeout: 30_000});
-  await expect(review(page).locator('.ui-drawer-title')).toHaveText('Outcome and what to learn');
+  await page.locator('[data-card="now"] .ui-card-title').click({timeout: 30_000});
+  await expect(review(page).locator('.ui-drawer-title')).toHaveText('Result and outcome');
 }
 
 test('T-977 the trade review shows the exit lesson, the entry lesson and the orders against the book', async ({page}) => {

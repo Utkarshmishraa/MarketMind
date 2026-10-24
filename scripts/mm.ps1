@@ -13,16 +13,21 @@
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
-                              from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist)
+                              from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist).
+                              T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED (one service: or a passed
+                              hotfix check); [-NoGate '<reason>'] deploys anyway and records why. Every deploy, rollback and
+                              hotfix adds a local-data\deploy-smoke\deploy-log.tsv row with its lane and evidence.
     rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
-                              only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing
+                              only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing.
+                              T-1488: only to a smoke-passed commit (last-good.txt / good-history.txt)
     smoke [sha]               Playwright smoke of the live stack (T-1133): pages read-only + one no-op write probe (T-1275)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
                               that one service only, its pages' smoke, auto rollback; evidence in
                               local-data\deploy-smoke\hotfix. Any time; the full gate still runs after 15:45.
-    dev up|down [-Mirror]     the agents' dev stack (T-1137) on http://localhost:3400: own containers/data/images, Kite
-                              login refused; replay data, or -Mirror = production's live market data read-only. Any time.
+    dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
+                              containers/data/images, Kite login refused; replay data, or -Mirror = production's live
+                              market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
     ai on|off|status          the AI service (T-1172, T-1258). ai-mode on-demand: start/stop only the ai container
                               (its screens are the web app's AI tab, T-1225), from the image the last full deploy built.
                               ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
@@ -47,13 +52,47 @@ function InWsl([string]$script, [string[]]$scriptArgs = @()) {
 function MarketHours {
     # Known problem 8: a plain weekday check treated NSE holidays as trading days; use the one holiday-aware rule
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
+    # T-1494 / T-1521: the change freeze from deploy\ops.conf (FREEZE_START/FREEZE_END), the same window and file
+    # scripts/market_hours_guard.py holds inside release-gate.sh; $script:Freeze keeps it for the refusal texts
+    $script:Freeze = Get-ChangeFreezeHold
+    return $script:Freeze.Held
 }
-$lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
+# T-1488: MM_EVIDENCE_ONLY_ROOT (tests only) reads the deploy evidence from that folder and stops right after the
+# evidence check of deploy/rollback, so a test can never start a real deploy
+$localData = if ($env:MM_EVIDENCE_ONLY_ROOT) { $env:MM_EVIDENCE_ONLY_ROOT } else { Join-Path $repo 'local-data' }
+$lastGood = Join-Path $localData 'deploy-smoke\last-good.txt'
+. (Join-Path $repo 'deploy\docker\DeployEvidence.ps1')   # T-1487/T-1488: the evidence rules and the deploy record
+$script:Lane = ''; $script:LaneEvidence = ''
+function TakeOption([string[]]$items, [string]$name) {
+    # '<name> <value>' out of the positional arguments: @{ Found; Value; Rest }
+    $items = @($items | Where-Object { $_ -ne $null })
+    $i = [array]::IndexOf([string[]]$items, $name)
+    if ($i -lt 0) { return @{ Found = $false; Value = ''; Rest = $items } }
+    $value = if ($i + 1 -lt $items.Count) { "$($items[$i + 1])".Trim() } else { '' }
+    return @{ Found = $true; Value = $value; Rest = @(@($items | Select-Object -First $i) + @($items | Select-Object -Skip ($i + 2))) }
+}
+function EvidenceOnly([hashtable]$ev) {
+    if (-not $env:MM_EVIDENCE_ONLY_ROOT) { return }
+    Say "evidence OK ($($ev.Lane): $($ev.Evidence)); MM_EVIDENCE_ONLY_ROOT is set, nothing deployed"; exit 0
+}
+. (Join-Path $repo 'deploy\docker\Environments.ps1')   # T-1575: the one list of environments (prod, dev)
+$ProdEnv = Get-MmEnvironment prod
+$DevEnv = Get-MmEnvironment dev
+function LatestSmoke {
+    # T-1459: post-deploy-smoke.sh keeps one folder per attempt (<UTC stamp>-<sha8>) and names the newest in latest.txt
+    $f = Join-Path (Split-Path $lastGood) 'latest.txt'
+    if (Test-Path -LiteralPath $f) { return ((Get-Content -LiteralPath $f -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/') }
+    return ''
+}
+function Record([string]$sha, [string]$service, [string]$outcome, [string]$folder = '', [string]$lane = $script:Lane, [string]$evidence = $script:LaneEvidence) {
+    # T-1459: one append-only row per deploy attempt, so a self-rollback is always explainable afterwards;
+    # T-1488: with the lane and the evidence it was allowed on (DeployEvidence.ps1, the one writer)
+    Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence
+}
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
-    $smokeArgs = @($sha, 'http://127.0.0.1:3300', $stamp)
+    $smokeArgs = @($sha, $ProdEnv.url, $stamp)
     if ($pages) { $smokeArgs += $pages }   # T-1253: a hotfix smokes its service's pages
     $code = InWsl 'scripts/post-deploy-smoke.sh' $smokeArgs
     if ($code -eq 0 -and $sha) {
@@ -61,14 +100,17 @@ function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     }
     return $code
 }
-function Deploy([string]$sha, [string]$service, [switch]$Reuse) {
+function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '') {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
     if ($service) { $a += @('-Service', $service) }
     if ($Reuse) { $a += '-ReuseImages' }   # T-1416: a rollback starts the commit-tagged images, no build
+    # T-1487: in the change freeze Run-Docker starts one service only with the hotfix check's PASSED evidence for this SHA
+    if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
     & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416' } | ForEach-Object { Write-Host "  $_" }
+    $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
     if ($LASTEXITCODE -ne 0) { Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged" }
@@ -97,7 +139,7 @@ function AiStatus {
     Say "ai-mode $($aiHost.Mode), news writer $($aiHost.NewsWriter)"
     $rows = @()
     foreach ($svc in @('ai')) {
-        $rows += @(& docker ps -a --filter 'label=com.docker.compose.project=marketmind-prod' --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')
+        $rows += @(& docker ps -a --filter "label=com.docker.compose.project=$($ProdEnv.name)" --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')
     }
     $rows = @($rows | Where-Object { $_ })
     if (-not $rows) {
@@ -109,48 +151,84 @@ function AiStatus {
     if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
     Say 'AI is on'; return 0
 }
-$KnownServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
-function RunningShaMismatch([string]$sha, [string]$service) {
+. (Join-Path $repo 'deploy\docker\Services.ps1')   # T-1495: the one service list, deploy/docker/services.json
+$KnownServices = Get-MmServices
+function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning) {
     # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
-    # smoke of a non-web deploy does not read the build stamp). Every running container of the deploy must run the image
-    # this SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
-    $want = $sha.Substring(0, [Math]::Min(8, $sha.Length))
-    $names = @(& docker ps --filter 'label=com.docker.compose.project=marketmind-prod' --format '{{.Names}}' 2>$null)
-    if ($service) { $names = @($names | Where-Object { $_ -eq "marketmind-prod-$service" }) }
-    $bad = @()
-    foreach ($n in $names) {
-        $svc = $n -replace '^marketmind-prod-', ''
-        $running = (& docker inspect -f '{{.Image}}' $n 2>$null)
-        $built = (& docker image inspect -f '{{.Id}}' "marketmind/${svc}:$want" 2>$null)
-        if (-not $built -or $running -ne $built) { $bad += "$n does not run marketmind/${svc}:$want" }
-    }
-    if (-not $names) { $bad += "no running container for $(if ($service) { $service } else { 'the stack' })" }
-    return $bad
+    # smoke of a non-web deploy does not read the build stamp). Every service the deploy covers must run the image this
+    # SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
+    # T-1550: the services come from Run-Docker's own rule (Get-MmDeployServices: ai on an always host, or when it ran
+    # before the deploy), and the image is compared by content (Get-MmImageContentId), as compose decides a recreate.
+    $aiHost = AiHostMode
+    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
+    return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix $ProdEnv.name)
 }
-function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
+function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse, [string]$HotfixEvidence = '') {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
-    Deploy $sha $service -Reuse:$Reuse
-    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
+    $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
+    Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence
+    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($ProdEnv.name)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
-    $mismatch = @(RunningShaMismatch $sha $service)
-    if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')" }
-    elseif ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
-    if ($prev -and $prev -ne $sha) { Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse; [void](Smoke $prev); return 1 }
-    Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
+    $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
+    $deployExit = $script:RunDockerExit
+    if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
+    else {
+        $code = Smoke $sha $stamp $pages
+        if ($code -eq 0) {
+            Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"
+            # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
+            # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
+            # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
+            Say 'post-deploy cleanup (images, build cache, old build contexts)'
+            # after a good deploy keep only what a rollback needs: the running images and ONE earlier smoke-passed commit;
+            # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 2 -KeepImageHours 0 | Out-Host
+            return 0
+        }
+        Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
+    }
+    if ($prev -and $prev -ne $sha) {
+        Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse
+        $rb = Smoke $prev; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: last-good.txt'; return 1
+    }
+    Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
 
 switch ($Command) {
-    'gate' { if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }; exit (InWsl 'scripts/run-gate.sh') }
+    'gate' {
+        if (MarketHours) { Say "refused: no gate $($Freeze.Start)-$($Freeze.End) IST on trading days (use hotfix)"; exit 2 }
+        $gateExit = InWsl 'scripts/run-gate.sh'
+        # T-1569 root cause: the cleanup skips itself while a gate runs, and on 23 Oct gates ran back to back all
+        # evening, so the gate's image builds and build cache piled up (19.9 GB cache). Clean once the gate is done.
+        Say 'post-gate cleanup (gate images, build cache)'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') | Out-Host
+        exit $gateExit
+    }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }
     'smoke' { exit (Smoke ($Rest | Select-Object -First 1)) }
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
     'deploy' {
-        if (-not $Rest) { Say 'usage: deploy <gated sha> [service]'; exit 2 }
-        $svc = $Rest | Select-Object -Skip 1 -First 1
+        # T-1488: only a commit with a passed gate log (or, for one service, a passed hotfix check) is deployed; -NoGate
+        # '<reason>' (owner's off-market rule: targeted tests only) deploys anyway and the record keeps the reason.
+        # Root cause: fee655e6, 8baf7fe5, 70e010b4, 10936704 and 942b5d5f reached live on 23 Oct with no gate log.
+        $opt = TakeOption $Rest '-NoGate'
+        $pos = $opt.Rest
+        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>']"; exit 2 }
+        $svc = $pos | Select-Object -Skip 1 -First 1
         if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
-        if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <service> <sha>'; exit 2 }
-        exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
+        if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
+        $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
+        $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Service $svc -Ref $pos[0]
+        if (-not $ev.Allowed -and $full -and $opt.Found) {
+            $ev = @{ Allowed = $true; Lane = 'no-gate'; Evidence = "reason: $($opt.Value -replace '[\t\r\n]+', ' ')"; Message = '' }
+            Say "WARNING: $($full.Substring(0, 8)) has no passed gate; deploying on -NoGate ($($opt.Value)), recorded in deploy-log.tsv"
+        }
+        if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
+        EvidenceOnly $ev
+        if (MarketHours) { Say "refused: full deploys wait until $($Freeze.End) IST on trading days; use: hotfix <sha> <service>"; exit 2 }
+        $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
+        exit (DeployWithSmoke $pos[0] $svc)
     }
     'rollback' {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
@@ -164,15 +242,22 @@ switch ($Command) {
             if ($service) { $a += @('-Service', $service) }
             & powershell.exe @a 2>&1 | ForEach-Object { Say "$_" }; exit $LASTEXITCODE
         }
-        if (-not $service -and (MarketHours)) { Say 'refused: a full rollback waits until 15:45 IST on trading days; roll back one service: rollback <sha> <service>'; exit 2 }
+        # T-1488: a rollback goes only to a commit whose live smoke passed (last-good.txt or good-history.txt); any other
+        # commit is a deploy and needs its gate (mm deploy)
+        $full = Resolve-MmFullSha -Repo $repo -Ref $sha
+        if (-not $full -or -not (Test-MmGoodSha -LocalData $localData -FullSha $full)) {
+            Say "refused: $sha is not a smoke-passed commit (local-data\deploy-smoke\good-history.txt); deploy a gated commit with: deploy <sha>"; exit 2
+        }
+        EvidenceOnly @{ Lane = 'rollback'; Evidence = 'good-history' }
+        if (-not $service -and (MarketHours)) { Say "refused: a full rollback waits until $($Freeze.End) IST on trading days; roll back one service: rollback <sha> <service>"; exit 2 }
+        $script:Lane = 'rollback'; $script:LaneEvidence = 'good-history'
         exit (DeployWithSmoke $sha $service '' -Reuse)
     }
     'hotfix' {
         # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,
         # migrations, dependency locks or shared config, every changed file reached by a test) live in scripts/hotfix_plan.py.
-        $services = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
-        if ($Rest.Count -lt 2) { Say 'usage: hotfix <sha> <service>   (web, server, decisions, trades, market-data)'; exit 2 }
-        if ($Rest[0] -in $services) { $service, $sha = $Rest[0], $Rest[1] } else { $sha, $service = $Rest[0], $Rest[1] }
+        if ($Rest.Count -lt 2) { Say "usage: hotfix <sha> <service>   ($((Get-MmServices -Kind hotfixable) -join ', '))"; exit 2 }
+        if ($Rest[0] -in $KnownServices) { $service, $sha = $Rest[0], $Rest[1] } else { $sha, $service = $Rest[0], $Rest[1] }
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
         $evidenceFile = Join-Path $repo 'local-data\deploy-smoke\hotfix\latest.txt'
         $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
@@ -183,7 +268,8 @@ switch ($Command) {
             $line = Get-Content -LiteralPath (Join-Path $evidence 'plan.txt') | Where-Object { $_ -like "PAGES`t*" } | Select-Object -First 1
             if ($line) { $pages = (($line -split "`t", 2)[1].Trim() -split ' ' | Where-Object { $_ }) -join ',' }
         }
-        $rc = DeployWithSmoke $sha $service $pages
+        $script:Lane = 'hotfix'; $script:LaneEvidence = $evidence   # T-1488: the record names the check that allowed it
+        $rc = DeployWithSmoke $sha $service $pages -HotfixEvidence $evidence
         if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+smoke exit $rc at $(Get-Date -Format o) pages=$(if ($pages) { $pages } else { 'all' })" -Encoding ascii }
         Say "REMINDER: reduced gate only. After 15:45 IST run the FULL gate on $sha (mm gate) before it reaches main."
         exit $rc
@@ -194,6 +280,14 @@ switch ($Command) {
         if ($Rest -contains '-Mirror') { $a += '-Mirror' }
         Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
+        $devExit = $LASTEXITCODE   # T-1575: a failed up was reported as success (exit 0) before
+        if ($devExit -ne 0) { Say "dev stack $act FAILED (Run-Docker exit $devExit)"; exit 1 }
+        if ($act -eq 'up') { Say "local app: $($DevEnv.url)" }
+        if ($act -eq 'down') {
+            # T-1569: the dev stack builds its own marketmind/<service>:dev set (~8 GB of tags); it goes with the stack
+            $devImages = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ -match '^marketmind/[a-z-]+:dev$' })
+            if ($devImages) { & docker rmi $devImages 2>&1 | Out-Null; Say "removed $($devImages.Count) dev-stack images" }
+        }
         exit 0
     }
     'ai' {

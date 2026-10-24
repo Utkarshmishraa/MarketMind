@@ -114,6 +114,69 @@ class RecordedBars:
         return self._day[name]
 
 
+TICKS = "market_minds/ticks"
+
+
+def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
+    """T-1552 / T-1553 stage 3: the 1m bars the LIVE engine builds for a leased option contract, rebuilt from its
+    recorded tick tape (``<data>/market_minds/ticks/symbol=<name>/date=<d>/*.parquet``) by the engine's own code
+    (signal_engine.leases.ContractRuntime: the FO-session BarBuilder; the minute the first tick was received is
+    dropped as possibly partial). None when the session has no tape for ``name``. Returns ``{"bars": [Candle],
+    "stream_from": datetime, "ticks": int}``; every bar is final (the tape is the whole day)."""
+    folder = Path(data_dir) / TICKS / f"symbol={file_name(name)}" / f"date={session.isoformat()}"
+    files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
+    if not files:
+        return None
+    import pyarrow.parquet as pq   # the engine store's tick schema (signal_engine/store.py _ticks_schema)
+    from signal_engine.leases import ContractRuntime
+    from signal_engine.types import Tick
+    rows = []
+    for path in files:
+        t = pq.read_table(path).to_pydict()
+        rows += [(t["seq"][i], Tick(token=int(t["token"][i]), symbol=name, ts_exchange=t["ts_exchange"][i],
+                                    ts_recv=t["ts_recv"][i], ltp=float(t["ltp"][i]), volume_cum=t["volume_cum"][i],
+                                    ltq=t["ltq"][i], prev_close=t["prev_close"][i])) for i in range(len(t["seq"]))]
+    if not rows:
+        return None
+    rows.sort(key=lambda r: r[0])
+    first = rows[0][1]
+    runtime = ContractRuntime(first.token, name, "C", first.ts_recv.timestamp(), 2.0, 1, backfill=False)
+    for _, tick in rows:
+        runtime.on_tick(tick)
+    runtime.flush(datetime.max.replace(tzinfo=UTC) - timedelta(days=2))
+    bars = [Candle(b.ts_open.astimezone(UTC), b.ts_open.astimezone(UTC) + timedelta(minutes=1), b.o, b.h, b.l, b.c,
+                   int(b.v), True, "1m") for b in runtime.stack.series("1m")]
+    return {"bars": bars, "stream_from": runtime.stream_from.astimezone(UTC), "ticks": len(rows),
+            "partial_dropped": runtime.partial_dropped}
+
+
+class TapeOptionBars(RecordedBars):
+    """``RecordedBars`` with option contracts' session bars as the stream path builds them (arm B of the stage-3
+    comparison, replay_lab/tools/stage3_compare.py): Kite-history bars before the contract's tape starts (what the
+    lease back-fill reads), the tape-built bars from ``stream_from`` on (no Kite bar after it: a minute the stream did
+    not build is missing, as it would be live). A contract without a tape keeps its Kite-history bars (live: never
+    leased, so read from history). ``contracts``: the option names (the day's NFO master); stocks / indices unchanged."""
+
+    def __init__(self, data_dir: Path | str, session: date, contracts: set[str], lookback_days: int | None = None) -> None:
+        super().__init__(data_dir, session, lookback_days)
+        self.contracts = set(contracts)
+        self.stream: dict[str, dict] = {}
+
+    def minute(self, name: str) -> list[Candle]:
+        if name in self._minute or name not in self.contracts:
+            return super().minute(name)
+        recorded = super().minute(name)
+        tape = tape_minutes(self.root, self.session, name)
+        if tape is not None:
+            cut = tape["stream_from"]
+            kept = [c for c in recorded if c.open_time < cut]
+            self.stream[name] = {"stream_from": cut.isoformat(), "ticks": tape["ticks"], "history_bars": len(kept),
+                                 "stream_bars": len(tape["bars"]), "partial_dropped": tape["partial_dropped"]}
+            self._minute[name] = sorted(kept + [c for c in tape["bars"] if c.open_time >= cut],
+                                        key=lambda c: c.open_time)
+        return self._minute[name]
+
+
 class ReplayBars:
     """BarsPort on recorded bars. ``names`` maps the engine's instrument tokens to recorded symbol names (the day's
     instrument catalogue)."""

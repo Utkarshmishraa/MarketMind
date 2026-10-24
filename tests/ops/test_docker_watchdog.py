@@ -63,14 +63,49 @@ def test_the_restart_budget_hands_over_to_a_human_and_resets_after_an_hour():
 def test_a_recovered_or_exited_container_resets_its_count_and_exited_is_only_reported():
     state = {"fails": {"server": 2, "web": 1}}
     actions, new = wd.decide(wd.containers([row("server"), row("web", status="exited", health=None)]), state, 1.0)
-    assert new["fails"] == {} and actions == [{"service": "web", "action": "report", "reason": "container exited (Docker restarts it)"}]
+    assert new["fails"] == {} and actions == [{"service": "web", "action": "report",
+                                         "reason": "container exited (exit code unknown) and Docker will not restart it "
+                                                   "(restart policy unknown)"}]
+
+
+def docker_row(service, status, exit_code=0, oom=False, policy="unless-stopped", finished="2026-10-23T19:27:40Z"):
+    r = row(service, status=status, health=None)
+    r["State"].update(ExitCode=exit_code, OOMKilled=oom, FinishedAt=finished)
+    r["HostConfig"] = {"RestartPolicy": {"Name": policy, "MaximumRetryCount": 0}}
+    return r
+
+
+def test_live_23_oct_an_intended_stop_is_not_read_as_a_crash():
+    """Live 23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs said "container exited (Docker restarts it)" for six services the
+    owner had stopped; Docker restarted none of them. Under restart: unless-stopped Docker restarts a crash itself, so a
+    container that stays exited was stopped on purpose: action 'stopped', never an incident row, still shown as not
+    running on System. Fails on the old code (action 'report' -> an incident row every run)."""
+    rows = wd.containers([docker_row("trades", "exited", exit_code=0), docker_row("web", "exited", exit_code=137)])
+    actions, _ = wd.decide(rows, {}, 1.0)
+    assert [a["action"] for a in actions] == ["stopped", "stopped"]
+    assert actions[0]["reason"].startswith("container stopped on purpose (exit code 0, stopped at 2026-10-23T19:27:40Z)")
+    assert "stopped" not in wd.INCIDENT_ACTIONS
+    report = {"at": "20261023T192843Z", "actions": actions, "disk": {"level": "ok"}}
+    assert json.loads(wd.incident_key(report))[0] == []                    # nothing that makes an incident
+    assert wd.status_body(report, interval_seconds=60)["required_failing"] == "trades web"
+
+
+def test_a_crash_is_still_reported_with_its_exit_code():
+    rows = wd.containers([docker_row("trades", "restarting", exit_code=1),
+                          docker_row("server", "exited", exit_code=137, oom=True),
+                          docker_row("jobs", "exited", exit_code=2, policy="no")])
+    actions, _ = wd.decide(rows, {}, 1.0)
+    assert [a["action"] for a in actions] == ["report", "report", "report"]
+    assert actions[0]["reason"] == "container crashed and Docker is restarting it (last exit code 1)"
+    assert actions[1]["reason"] == "container exited: killed for running out of memory (exit code 137)"
+    assert actions[2]["reason"] == ("container exited (exit code 2) and Docker will not restart it (restart policy no)")
 
 
 def test_disk_levels_follow_ops_conf_thresholds():
     assert wd.disk_state(25 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "ok"
     assert wd.disk_state(15 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "warn"
     assert wd.disk_state(5 * wd.GIB, warn_gb=20, fail_gb=10) == {"level": "fail", "free_gb": 5.0, "warn_gb": 20, "fail_gb": 10}
-    conf = wd.ops_conf()
+    conf = wd.POLICY.load_conf()
     assert conf["DISK_WARN_GB"] == "20" and conf["READY_FAIL_LIMIT"] == "3" and conf["RESTART_BUDGET"] == "3"
 
 
@@ -119,13 +154,14 @@ def test_t1276_every_real_run_writes_the_status_the_watchdog_card_reads(tmp_path
     real run now leaves <data>/watchdog/status.json (checked_at, interval, failing services); a dry run leaves none."""
     monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions"), row("trades", status="exited", health=None)])
     monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
+    monkeypatch.setattr(wd, "read_ready", lambda name: {"ready": True, "degraded": []})   # no Docker under test
     wd.run(dry_run=True, data_root=tmp_path)
     assert not (tmp_path / "watchdog" / "status.json").exists()
     report = wd.run(data_root=tmp_path)
     body = json.loads((tmp_path / "watchdog" / "status.json").read_text(encoding="utf-8"))
     assert body["source"] == "docker" and body["required_failing"] == "trades" and body["platform"] == "warn"
     assert body["checked_at"].startswith(f"{report['at'][:4]}-{report['at'][4:6]}-{report['at'][6:8]}T")
-    assert body["interval_seconds"] == 60 * int(wd.ops_conf().get("WIN_WATCHDOG_INTERVAL_MINUTES", 2))
+    assert body["interval_seconds"] == 60 * int(wd.POLICY.load_conf().get("WIN_WATCHDOG_INTERVAL_MINUTES", 2))
     assert not (tmp_path / "watchdog" / "status.json.tmp").exists()
 
 
@@ -177,10 +213,10 @@ def test_kernel_guard_names_a_runaway_handle_holder_and_stays_quiet_when_normal(
 
 
 def test_a_healthy_container_whose_published_port_refuses_is_restarted_others_are_left_alone():
-    """20 Oct 2026: after `wsl --shutdown` port 3300 refused from Windows while the web container reported healthy."""
+    """20 Oct 2026: after `wsl --shutdown` the live port refused from Windows while the web container reported healthy."""
     rows = [{"name": "marketmind-prod-web", "service": "web", "status": "running", "health": "healthy"},
             {"name": "marketmind-prod-decisions", "service": "decisions", "status": "running", "health": "healthy"}]
-    acts = wd.port_actions(rows, probe=lambda port: port != 3300)
+    acts = wd.port_actions(rows, probe=lambda port: port != wd.PROD["port"])
     assert [(a["name"], a["action"]) for a in acts] == [("marketmind-prod-web", "restart")]
     assert wd.port_actions(rows, probe=lambda port: True) == []
     starting = [{**rows[0], "health": "starting"}]
@@ -198,3 +234,32 @@ def test_t1117_a_one_day_spike_is_not_growth():
     grown = samples[:-1] + [{"day": "2026-10-22", "total": 60_000_000_000}]   # the newest jump is real growth: kept
     real = wd.storage_budget(grown, 147 * wd.GIB)
     assert "2026-10-22" not in real["dropped_spikes"] and real["state"] == "warn"
+
+
+def test_p4_a_degraded_decisions_loop_becomes_one_incident_row_and_never_a_restart(tmp_path, monkeypatch):
+    """Engineering review 23 Oct P4: 13:27-14:06 every ideas fast pass failed while /health/ready stayed ready. The
+    decisions readiness body now names degraded loops; the watchdog reports them (incident row, Watchdog card warn)
+    and never restarts a live container for it. A body without degraded loops adds nothing."""
+    calls = []
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions")])
+    monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
+    degraded = {"ready": True, "degraded": ["ideas_fast_pass"],
+                "degraded_detail": [{"name": "ideas_fast_pass", "reason": "3 fast passes in a row failed"}]}
+    report = wd.run(data_root=tmp_path, ready_reader=lambda name: degraded)
+    [action] = report["actions"]
+    assert action["service"] == "decisions" and action["action"] == "report" and action["degraded"] == ["ideas_fast_pass"]
+    assert action["reason"] == "degraded: ideas_fast_pass (3 fast passes in a row failed)"
+    assert not [c for c in calls if c and c[0] == "restart"]
+    rows = (tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 1 and json.loads(rows[0])["actions"][0]["degraded"] == ["ideas_fast_pass"]
+    status = json.loads((tmp_path / "watchdog" / "status.json").read_text(encoding="utf-8"))
+    assert status["required_failing"] == "decisions" and status["platform"] == "warn"
+    # one good pass later the body has no degraded loop: no action, no new incident row
+    report = wd.run(data_root=tmp_path, ready_reader=lambda name: {"ready": True, "degraded": [], "degraded_detail": []})
+    assert report["actions"] == []
+    assert len((tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+    # an unreadable body (None) or an unhealthy container is not a degraded report
+    assert wd.degraded_actions("decisions", None) == []
+    assert wd.ready_actions([{"name": "d", "service": "decisions", "status": "running", "health": "unhealthy"}],
+                            reader=lambda n: degraded) == []

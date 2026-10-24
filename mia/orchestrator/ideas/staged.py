@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 import yaml
 
@@ -23,7 +23,8 @@ from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from orchestrator.ideas.messages import DERIVATION_KEY
-from orchestrator.ideas.options import Contract, bs_price, implied_vol
+from orchestrator.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice, implied_vol,
+                                        session_eligible, sessions_to_expiry)
 from orchestrator.ideas.rvol import SlotProfile, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload
@@ -41,6 +42,12 @@ STOCK_OPTION_CARRY_NOTICE = (
     "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 109/2018 starts "
     "delivery margins four trading days before expiry."
 )
+def stock_card_notices(contract: Contract, session: date) -> list[str]:
+    """The physical-settlement reasons a stock-option card carries: always the E-4 carry notice, and the expiry-week
+    notice (options.expiry_week_notice, shared with the intraday option family) when the contract has
+    EXPIRY_WEEK_SESSIONS or fewer NSE trading sessions left (T-1592)."""
+    left = sessions_to_expiry(session, contract.expiry)
+    return [STOCK_OPTION_CARRY_NOTICE] + ([expiry_week_notice(left)] if left <= EXPIRY_WEEK_SESSIONS else [])
 
 
 def staged_defaults() -> dict:
@@ -209,22 +216,16 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     Index (T-597, D-22): at least ``index_min_sessions(params)`` trading sessions to expiry, counted by
     ``market_schedule.trading_sessions_to_expiry`` (entry day not counted, expiry day counted, weekends and NSE
     holidays excluded): with 3, a Friday entry on a Tuesday weekly (Mon + Tue = 2) moves to the next weekly.
-    Stock options (T-598): at least five trading sessions to expiry, so no new ideas inside E-4. NSE Clearing circular
-    109/2018 (4 Sep 2018, https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on
-    potential ITM long options four trading days before expiry. The archive URL was attempted on 9 Oct 2026 but was
-    inaccessible from this environment; the circular text was corroborated by the indexed NSE Clearing reproduction.
+    Stock options (T-1592, was T-598's five): at least ``staged.stock_min_sessions_to_expiry`` trading sessions (3):
+    the current month on E-4 and E-3, the next month from E-2. In the 21-23 Oct 2026 roll week the next-month
+    contracts were thin while the current month traded about 23x the volume (docs/reviews/2026-10/
+    t1592-expiry-week-contract.md). NSE Clearing circular 109/2018 (4 Sep 2018,
+    https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on potential ITM long
+    options four trading days before expiry, so a card inside that window says so (``stock_card_notices``). A missing
+    key fails (no code default).
     """
-    holidays = market_schedule.load().holidays
-    if not index:
-        minimum = int(params.get("stock_min_sessions_to_expiry", 5))
-        left = {expiry: market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
-                for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}}
-        return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
-    minimum = index_min_sessions(params)
-    left: dict[date, int] = {}
-    for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}:
-        left[expiry] = market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
-    return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
+    minimum = index_min_sessions(params) if index else int(params["stock_min_sessions_to_expiry"])
+    return session_eligible(contracts, side, session, minimum), minimum   # T-1610: the one floor helper (options.py)
 
 
 def choose_staged_contract(contracts: list[Contract], spot: float, side: str, session: date, atr: float,
@@ -410,11 +411,32 @@ def find_retest(setup: StagedSetup, bars: list[Bar], premium: list[Bar], atr: fl
 
 
 def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
-                     params: dict, symbol: str = "") -> tuple[datetime, float, float, float | None] | None:
+                     params: dict, symbol: str = "", stored_at: datetime | None = None,
+                     ) -> tuple[datetime, float, float, float | None] | None:
     """APPROACHING notice (T-185 variant): at a volume-window close, the underlying is still short of the
     previous-day level but within `within_atr` × ATR of it, and that window's volume is at least `volume_ratio` ×
     the session's earlier windows. Returns (time, spot, distance in ATR, volume ratio). The daily scan's
-    APPROACHING rows (scan.py) use the same ATR-distance idea on daily closes; this is its intraday form."""
+    APPROACHING rows (scan.py) use the same ATR-distance idea on daily closes; this is its intraday form.
+
+    T-1430 (live 23 Oct NIFTY: high 22,787.25 at 09:16 against the 22,785 previous-day high, rejected, then
+    "approaching" at 09:30 on a falling price): a NEW notice also needs (a) the session has not yet traded through the
+    level (high >= level for CE, low <= level for PE) and been pushed back: none for that side for the rest of the
+    session; (b) price is not moving away: the window close is not lower (CE) / higher (PE) than the close one window
+    earlier (later windows can still qualify).
+
+    ``stored_at``: the time of a notice ALREADY STORED for this idea. A live pass re-derives stored ideas, so a stored
+    notice is re-derived exactly as stored (the card the trader saw; T-1491 keys event ids by stage + bar time, so a
+    re-derivation without it no longer renames later events either): the window that closed at
+    ``stored_at`` under the conditions it was stored with (distance + volume, no T-1430 checks); when the bars no
+    longer give that window, the first window by those conditions (the rule before T-1430)."""
+    if stored_at is not None:
+        hit = _approach_scan(prev, bars, side, rule, params, symbol, strict=False, at=stored_at)
+        return hit or _approach_scan(prev, bars, side, rule, params, symbol, strict=False)
+    return _approach_scan(prev, bars, side, rule, params, symbol, strict=True)
+
+
+def _approach_scan(prev: DailyContext, bars: list[Bar], side: str, rule: dict, params: dict, symbol: str,
+                   strict: bool, at: datetime | None = None) -> tuple[datetime, float, float, float | None] | None:
     if prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 daily sessions
         return None
     ce = side == "CE"
@@ -426,19 +448,19 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
         end = bar.ts + timedelta(minutes=1)
         if end.astimezone(IST).time() > latest or (bar.close > level if ce else bar.close < level):
             return None
-        if (i + 1) % window or i + 1 < 2 * window:
+        # T-1430: a level already traded through and pushed back from is a failed break, not an approach
+        if strict and (bar.high >= level if ce else bar.low <= level):
+            return None
+        if (i + 1) % window or i + 1 < 2 * window or (at is not None and end != at):
             continue
         distance = ((level - bar.close) if ce else (bar.close - level)) / prev.atr
         recent = sum(b.volume for b in bars[i + 1 - window:i + 1])
         earlier = bars[:i + 1 - window]
         average = sum(b.volume for b in earlier) / (len(earlier) / window)
         volume_ok = index or (average and recent >= rule["volume_ratio"] * average)
-        # T-1428: the detection itself is unchanged on purpose. A live pass re-derives every stored idea from the
-        # session's bars and event ids are positional (lifecycle.emit), so dropping a stored APPROACHING from an idea
-        # that went on to WATCHLIST / IDEA shifts its later event ids and the save fails "event_id already exists
-        # with different content" (live 23 Oct 13:27-14:05: the fast pass stopped). The rejected-level and
-        # moving-away rules need a stored-aware path (only for notices not yet stored) - T-1430.
-        if distance <= rule["within_atr"] and volume_ok:
+        before = bars[i - window].close   # T-1430: the close one window earlier (an approach is not moving away)
+        toward = not strict or (bar.close >= before if ce else bar.close <= before)
+        if distance <= rule["within_atr"] and volume_ok and toward:
             ratio = round(recent / average, 2) if average else None
             return end, bar.close, round(distance, 2), ratio
     return None
@@ -601,8 +623,13 @@ def spot_at(bars: list[Bar], at: datetime) -> float | None:
 def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
                     option_bars: Callable[[Contract], list[Bar]], params: dict,
                     future_option_bars: Callable[[Contract], list[Bar]] | None = None,
-                    now: datetime | None = None, volume_profile: SlotProfile | None = None) -> list[Idea]:
+                    now: datetime | None = None, volume_profile: SlotProfile | None = None,
+                    stored_approaching: Mapping[str, datetime | None] | None = None) -> list[Idea]:
     """One session for one underlying. Returns ideas (pending, active or closed) with staged events.
+
+    T-1430: ``stored_approaching`` (live pass): {idea_id: time of its stored APPROACHING event, or None} for every
+    staged idea already stored this session. A stored idea is re-derived with exactly the notice it was stored with
+    (or none); the stricter APPROACHING rule applies only to ids not in it. None (replay, backtest): every notice is new.
 
     T-229 (RC5): an untriggered idea expires only once the session clock has passed ``staged.idea_expiry``: the
     bars reach the cut-off (replay / full sessions) or the live pass's ``now`` is at or after it. Before that the
@@ -622,7 +649,14 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     spot_by_minute = {b.ts: b for b in bars}
     for side in ("CE", "PE"):
         setup, at_signal = first_stage(symbol, prev, bars, side, params, profile=volume_profile)
-        approach = find_approaching(prev, bars, side, approaching, params, symbol) if approaching.get("enabled") else None
+        approach = None
+        first_id = stable_id("STAGED", root, side, bars[0].session, 1)   # the notice is always on cycle 1
+        if approaching.get("enabled") and not (stored_approaching is not None and first_id in stored_approaching
+                                               and stored_approaching[first_id] is None):
+            # T-1430: a stored idea without a notice never gains one (a late notice); a stored notice is
+            # re-derived as stored; only a notice not yet stored meets the stricter rule
+            stored_at = stored_approaching.get(first_id) if stored_approaching is not None else None
+            approach = find_approaching(prev, bars, side, approaching, params, symbol, stored_at)
         first_at = setup.watch_at if setup else at_signal[0] if at_signal else None
         if approach is not None and first_at is not None and approach[0] >= first_at:
             approach = None
@@ -640,8 +674,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         contract = choose_staged_contract(contracts, setup.spot_at_watch, side, setup.session, prev.atr, params, index)
         if contract is None:
             continue
-        if not index and STOCK_OPTION_CARRY_NOTICE not in setup.reasons:
-            setup.reasons.append(STOCK_OPTION_CARRY_NOTICE)
+        if not index:
+            setup.reasons += [n for n in stock_card_notices(contract, setup.session) if n not in setup.reasons]
         setup.contract = contract
         premium = option_bars(contract)
         watch_premium = spot_at(premium, setup.watch_at)
@@ -824,7 +858,7 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
     idea = Idea(idea_id=stable_id("STAGED", root, side, session, 1), kind="OPTION", symbol=root, side="BUY",
                 family="STAGED_BREAKOUT" if side == "CE" else "STAGED_BREAKDOWN", horizon="OPTION", entry=0.0,
                 entry_at=approach[0], stop=0.0, targets=[],
-                reasons=[] if index else [STOCK_OPTION_CARRY_NOTICE], opened_session=session,
+                reasons=[] if index else stock_card_notices(contract, session), opened_session=session,
                 contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
     _emit_approaching(idea, prev, side, approach)
     expiry = datetime.combine(session, time.fromisoformat(params["idea_expiry"]), IST)

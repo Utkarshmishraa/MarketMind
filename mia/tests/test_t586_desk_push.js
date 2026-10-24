@@ -1,12 +1,11 @@
 // T-586 client half: the Desk re-reads at once on an Orchestrator 'change' event (desk-poll.js events + coalescer,
-// desk-model.js changeSources). Fake timers and a fake EventSource; SIMULATED payloads only, never market evidence.
+// desk-poll.js changedUrls, push-first cadence, the frame bridge). Fake timers and a fake EventSource; SIMULATED payloads only, never market evidence.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../orchestrator/dashboard');
-const {create, createEvents, coalescer, EVENTS_PATH} = require(path.join(dashboard, 'desk-poll.js'));
-const M = require(path.join(dashboard, 'desk-model.js'));
+const {create, createEvents, createBridge, coalescer, changedUrls, EVENTS_PATH, PUSH_SAFETY_MS} = require(path.join(dashboard, 'desk-poll.js'));
 
 function clock() {
   let now = 0, seq = 0;
@@ -58,20 +57,91 @@ test('coalescer: a burst of change hints gives ONE re-read per source, 250 ms af
   assert.equal(c.pending(), 0);
 });
 
-test('changeSources: the documented types map to the desk sources; unknown or broken hints re-read nothing', () => {
+test('changedUrls: the documented types name their reads by URL (desk and web forms); unknown or broken hints name nothing', () => {
   // T-1380: a raw hint never re-reads /monitor (the server rebuilds its snapshot once, then sends monitor_changed)
-  assert.deepEqual(M.changeSources(JSON.stringify({type: 'new_idea', ids: ['I1'], seq: 4, epoch: 'aa', schema: 1})), ['ideas']);
-  assert.deepEqual(M.changeSources({type: 'idea_state_changed'}), ['ideas']);
-  assert.deepEqual(M.changeSources({type: 'inbox_changed'}), ['history']);
-  assert.deepEqual(M.changeSources({type: 'alert_raised'}), ['alertHistory']);
-  assert.deepEqual(M.changeSources({type: 'alert_acked'}), ['acks']);
-  assert.deepEqual(M.changeSources({type: 'position_changed'}), []);
-  assert.deepEqual(M.changeSources({type: 'monitor_changed', ids: ['live:all'], version: 'v2'}), ['monitor']);
-  assert.deepEqual(M.changeSources({type: 'decision_recorded'}), []);
-  assert.deepEqual(M.changeSources({type: 'quote_freshness_changed'}), []);
-  assert.deepEqual(M.changeSources({type: 'toString'}), []);
-  assert.deepEqual(M.changeSources('{not json'), []);
-  assert.deepEqual(M.changeSources(null), []);
+  const urls = ['/api/orchestrator/monitor?mode=live&view=desk', '/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=alerts',
+    '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', '/api/orchestrator/ideas/top?n=10', '/api/orchestrator/ideas/config',
+    '/api/orchestrator/inbox?mode=live&limit=200', '/api/orchestrator/inbox?mode=replay&view=queue&limit=500', '/api/orchestrator/inbox/E1',
+    '/api/orchestrator/alerts/history', '/api/orchestrator/alerts/acks?keys=a', '/mia-backend/tracker/api/tracker/personal/positions?status=all',
+    '/api/orchestrator/risk-day'];
+  assert.deepEqual(changedUrls(JSON.stringify({type: 'new_idea', ids: ['I1'], seq: 4, epoch: 'aa', schema: 1}), urls),
+    ['/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', '/api/orchestrator/ideas/top?n=10']);
+  assert.deepEqual(changedUrls({type: 'idea_state_changed'}, urls), changedUrls({type: 'new_idea'}, urls));
+  assert.deepEqual(changedUrls({type: 'inbox_changed'}, urls), ['/api/orchestrator/inbox?mode=live&limit=200', '/api/orchestrator/inbox?mode=replay&view=queue&limit=500']);
+  assert.deepEqual(changedUrls({type: 'alert_raised'}, urls), ['/api/orchestrator/alerts/history']);
+  assert.deepEqual(changedUrls({type: 'alert_acked'}, urls), ['/api/orchestrator/alerts/acks?keys=a']);
+  assert.deepEqual(changedUrls({type: 'position_changed'}, urls), ['/mia-backend/tracker/api/tracker/personal/positions?status=all']);
+  assert.deepEqual(changedUrls({type: 'monitor_changed', ids: ['live:all'], version: 'v2'}, urls),
+    ['/api/orchestrator/monitor?mode=live&view=desk', '/mia-backend/orchestrator/api/orchestrator/monitor?mode=live&view=alerts']);
+  for (const raw of [{type: 'decision_recorded'}, {type: 'quote_freshness_changed'}, {type: 'toString'}, '{not json', null]) {
+    assert.deepEqual(changedUrls(raw, urls), []);
+  }
+});
+
+test('push first: while the stream is open an event-covered source polls at the safety interval, the rest keep theirs', async () => {
+  const c = clock(), calls = [];
+  const p = create({...c, document: {hidden: false, addEventListener() {}}, fetch: async url => { calls.push(url); return {ok: true, status: 200, json: async () => ({})}; }});
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  p.subscribe('/api/orchestrator/monitor?mode=live&view=desk', 15000, () => {});
+  p.subscribe('/api/orchestrator/risk-day', 30000, () => {});
+  await flush();
+  p.setPushHealthy(true);
+  calls.length = 0;
+  for (let i = 0; i < 24; i += 1) { c.advance(5000); await flush(); }   // two minutes
+  assert.equal(calls.filter(u => u.includes('/monitor')).length, 1, 'monitor: once per PUSH_SAFETY_MS (was 8 at 15 s)');
+  assert.equal(calls.filter(u => u.includes('/risk-day')).length, 4, 'not event-covered: its own 30 s');
+  assert.equal(p.stats()['/api/orchestrator/monitor?mode=live&view=desk'].intervalMs, PUSH_SAFETY_MS);
+  p.setPushHealthy(false);                                             // the stream went away: back to 15 s
+  calls.length = 0;
+  for (let i = 0; i < 12; i += 1) { c.advance(5000); await flush(); }
+  assert.equal(calls.filter(u => u.includes('/monitor')).length, 4);
+});
+
+test('hidden tab: no poll at all while the stream is open, even for whileHidden; an event still re-reads it', async () => {
+  const c = clock(), calls = [];
+  const document = {hidden: false, addEventListener(n, fn) { this.l = fn; }};
+  const p = create({...c, document, fetch: async url => { calls.push(url); return {ok: true, status: 200, json: async () => ({})}; }});
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const MON = '/api/orchestrator/monitor?mode=live&view=desk';
+  p.subscribe(MON, 15000, () => {}, null, {whileHidden: true});
+  p.subscribe('/api/orchestrator/picks', 10000, () => {});
+  await flush();
+  p.setPushHealthy(true);
+  document.hidden = true; document.l();
+  calls.length = 0;
+  for (let i = 0; i < 60; i += 1) { c.advance(5000); await flush(); }  // five minutes hidden
+  assert.deepEqual(calls, [], 'a hidden tab makes no request while push works');
+  await p.refreshNow(MON, {unlessPaused: true}); await p.refreshNow('/api/orchestrator/picks', {unlessPaused: true}); await flush();
+  assert.deepEqual(calls, [MON], 'the CRITICAL source is woken by its event; the others wait for the tab to come back');
+  calls.length = 0;
+  p.setPushHealthy(false);                                             // stream lost while hidden: the safety source polls again
+  await flush();
+  for (let i = 0; i < 6; i += 1) { c.advance(5000); await flush(); }
+  assert.ok(calls.length >= 2 && calls.every(u => u === MON), calls.join(','));
+});
+
+test('the frame bridge: reads go to the shell with the source period as their age limit; the relayed stream opens the Desk', async () => {
+  const c = clock(), posted = [], win = {l: null, addEventListener(n, fn) { if (n === 'message') this.l = fn; }};
+  const parent = {postMessage: (m, o) => posted.push([m, o])};
+  const b = createBridge({...c, window: win, parent, origin: 'http://app.test'});
+  const answer = b.read('/api/orchestrator/picks', {maxAgeMs: 10000});
+  assert.deepEqual(posted[0], [{mm: 'hub-read', v: 1, rid: 1, url: '/api/orchestrator/picks', maxAgeMs: 10000}, 'http://app.test']);
+  win.l({source: {}, origin: 'http://app.test', data: {mm: 'hub-answer', rid: 1, ok: true, data: {forged: true}}});   // not the parent: ignored
+  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-answer', rid: 1, ok: true, data: {n: 1}}});
+  assert.deepEqual(await answer, {n: 1});
+  const failed = b.read('/api/orchestrator/picks', {});
+  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-answer', rid: 2, ok: false, message: 'HTTP 503', status: 503}});
+  await assert.rejects(failed, e => e.message === 'HTTP 503' && e.status === 503);
+  const health = [];
+  const ev = createEvents({...c, EventSource: b.RelayedEventSource, window: fakeWindow(), onHealth: h => health.push(h)});
+  const got = [];
+  ev.on('change', e => got.push(e.data));
+  assert.equal(posted.at(-1)[0].mm, 'hub-stream?', 'the frame asks for the stream state');
+  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-stream', open: true}});
+  assert.equal(ev.state(), 'open');
+  win.l({source: parent, origin: 'http://app.test', data: {mm: 'hub-event', type: 'change', data: '{"type":"new_idea"}', lastEventId: 'a-1'}});
+  assert.deepEqual(got, ['{"type":"new_idea"}']);
+  assert.deepEqual(health, [true]);
 });
 
 test('events: ONE connection for every listener and facade; frames reach all; the last one out closes it', () => {
@@ -151,6 +221,7 @@ test('wiring: the desk listens on the shared stream, re-reads through the polls 
   assert.match(v2, /POLL\.events\.on\('change'/);
   assert.match(v2, /POLL\.events\.on\('resync'[\s\S]{0,120}POLL\.refreshAll\(\)/);
   assert.match(v2, /POLL\.coalescer\(/);
+  assert.match(v2, /POLL\.changedUrls\(/);
   assert.match(v2, /POLL\.refreshNow\(url, \{unlessPaused: true\}\)/);
   assert.doesNotMatch(v2, /new EventSource/);
   const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');

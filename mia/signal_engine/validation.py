@@ -49,6 +49,7 @@ from typing import Iterable, Optional, Sequence
 import yaml
 
 import market_schedule
+from market_contracts.strikes import atm_strike   # T-967 / T-1250: the one ATM rule (was a mirror copy here)
 
 from .bars import to_ist
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
@@ -138,15 +139,6 @@ def _weekly_active(underlying: str, day: date, model: dict) -> bool:
     return underlying in set(model.get("weekly_expiry_underlyings") or [])
 
 
-def _previous_trading_day(day: date, holidays: dict | None = None) -> date:
-    """Mirror of the backtest engine's previous_trading_day (T-377: expiry on a holiday moves to the previous trading day)."""
-    if holidays is None:
-        holidays = market_schedule.load().holidays
-    while day.weekday() >= 5 or day.isoformat() in (holidays.get(day.year) or ()):
-        day -= timedelta(days=1)
-    return day
-
-
 def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3,
                       holidays: dict | None = None) -> list[date]:
     """Mirror of the backtest engine's modelled_expiries (parity unit-tested)."""
@@ -160,16 +152,8 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         if day.weekday() == _expiry_weekday(day, model) and _weekly_active(underlying, day, model):
             out.add(day)
         day += timedelta(days=1)
-    return sorted(e for e in {_previous_trading_day(d, holidays) for d in out} if e >= session)
-
-
-def atm_strike(spot: float, step: float) -> float:
-    """T-967: mirror of insight_data.options.atm_strike (the one ATM rule: an exact midpoint goes to the higher strike;
-    Python round() is half-to-even). The engine imports no other service, so the rule is mirrored and parity-tested."""
-    from decimal import ROUND_HALF_UP, Decimal
-
-    units = (Decimal(repr(float(spot))) / Decimal(repr(float(step)))).quantize(Decimal(1), rounding=ROUND_HALF_UP)
-    return float(units * Decimal(repr(float(step))))
+    # T-377 / T-1641: an expiry on a holiday moves to the previous session (the one schedule reader)
+    return sorted(e for e in {market_schedule.previous_session(d, holidays, inclusive=True) for d in out} if e >= session)
 
 
 def nice_step(value: float) -> float:

@@ -135,8 +135,14 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         # readiness (without it the REST snapshot stays the price, labelled delayed).
         _personal.tick_beat = lambda: supervisor.beat("personal_ticks")
         supervisor.spawn("personal_ticks", _personal.tick_worker, required=False, max_silence=_PERSONAL_SILENCE_MIN)
+        # T-1556: Kite order updates through live-signals (config/tracker.yaml account_reads: events); not required for
+        # readiness (while it is down the account reads run at today's cadence)
+        _personal.orders_beat = lambda: supervisor.beat("personal_order_updates")
+        supervisor.spawn("personal_order_updates", _personal.order_updates_worker, required=False,
+                         max_silence=_PERSONAL_SILENCE_MIN)
         # T-977: the owner's own orders (book + history), read-only through the server, in session only; not required for
         # readiness (without it the execution facts say UNAVAILABLE).
+        _personal.on_order_update.append(_orders.wake)   # T-1556: an order update reads the order book now
         _orders.beat = lambda: supervisor.beat("order_history")
         _orders.report = supervisor.reporter("order_history")   # T-1002
         supervisor.spawn("order_history", _orders.worker, required=False,
@@ -168,7 +174,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                                   "last_sync_status": sync.get("last_sync_status"),
                                   "last_ok_sync_at": sync.get("last_ok_sync_at"),
                                   "seconds_since_last_ok_sync": _age_seconds(sync.get("last_ok_sync_at"), now),
-                                  "last_error": sync.get("last_error")},
+                                  "last_error": sync.get("last_error"),
+                                  "account_reads": sync.get("account_reads")},   # T-1556: mode, reason, counts
                 "as_of": now.isoformat()}
 
     app = FastAPI(
@@ -180,11 +187,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from market_observability.client import RequestTelemetry
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.state.supervisor = supervisor   # T-261: readiness/tests read the loop states
-    from fastapi.middleware.cors import CORSMiddleware
-    # T-166: the Session page posts manual-trade evidence from the browser; same allow-list as Orchestrator.
-    app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
-        allow_methods=['GET', 'POST', 'PATCH'],
-        allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action'])
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)
     from market_observability.service_token import install_service_token_guard

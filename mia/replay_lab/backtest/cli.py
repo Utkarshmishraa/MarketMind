@@ -64,10 +64,12 @@ def not_evaluated_line(summary: dict) -> str:
 
 
 def _fmt(s: dict | None) -> str:
+    # T-1596: trades whose holding window has not closed are counted beside n, never inside it
+    still_open = f"  (+{s['still_open']} still open)" if s and s.get("still_open") else ""
     if not s or not s.get("n"):
-        return "n=0"
+        return "n=0" + still_open
     t = s.get("avg_time_to_t1_minutes")
-    return (f"n={s['n']:<5} T1 {s['t1_rate'] * 100:5.1f}%  exp Rs {s['expectancy_rupees']:>9,.0f}  "
+    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp Rs {s['expectancy_rupees']:>9,.0f}  "
             f"total Rs {s['total_rupees']:>11,.0f}  worst Rs {s['worst_trade_rupees']:>9,.0f}  "
             f"worst day Rs {s['worst_day_rupees']:>9,.0f}  maxDD Rs {s['max_drawdown_rupees']:>10,.0f}  "
             f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")
@@ -185,7 +187,8 @@ def compute_line(summary: dict) -> str:
     return (f"compute {summary.get('seconds')} s with {summary.get('workers')} worker(s), {summary.get('units')} "
             f"units; {summary.get('computed_sessions')} of {summary.get('sessions')} sub-unit sessions computed "
             f"({'incremental store' if summary.get('incremental') else 'no store'}"
-            f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}")
+            f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}"
+            f"{'; ' + str(summary['checkpoint_units']) + ' units from the restarted run checkpoint' if summary.get('checkpoint_units') else ''}")
 
 
 def _report_fetch(summary: dict, config: dict, args) -> int:
@@ -287,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         return _report_fetch(summary, config, args)
 
     if args.command == "run":
+        from orchestrator.ideas.lifecycle import time_limit_sessions
         from orchestrator.ideas.params import load_params
         from replay_lab.backtest import engine, stats
         from replay_lab.outcomes import load_costs
@@ -310,8 +314,12 @@ def main(argv: list[str] | None = None) -> int:
         print(compute_line(summary), flush=True)
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         validation = load_validation()
-        meta = {"costs_version": load_costs()["config_version"], "ideas_version": load_params()["config_version"],
+        params = load_params()
+        meta = {"costs_version": load_costs()["config_version"], "ideas_version": params["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
+                # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)
+                "equity_horizon_sessions": {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM",
+                                                                                        "INTRADAY")},
                 "ambiguous_bar_rule": (validation.get("labelling") or {}).get("ambiguous_bar_rule"),
                 "lots": (config.get("engine") or {}).get("lots", 1), "symbols": args.symbols or "ALL",
                 "elapsed_seconds": round(clock.monotonic() - started, 1),

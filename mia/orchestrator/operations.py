@@ -6,9 +6,9 @@ import ipaddress
 import ipaddress
 import json
 import logging
-import math
 import sqlite3
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -20,6 +20,8 @@ from starlette.requests import ClientDisconnect
 
 from market_observability.archive import archive_operations, archive_table_days
 from market_observability.client import sanitize
+from market_observability.ops_minutes import counts_as_server_error, request_weight
+from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
 from market_observability.settings import get as get_setting
 
@@ -210,6 +212,36 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
     return targets
 
 
+PRUNE_RECORD_NAME = 'prune.json'
+PRUNE_RECORD_SCHEMA = 'mm.ops_prune.v1'
+
+
+def write_prune_record(root: Path, result: dict, now=None) -> dict | None:
+    """T-1630: the record of the last archive-before-prune run, ``<archive.root>/prune.json`` (not a dated file, so it is
+    never taken for an archive day). The storage survey reads it read-only for System > Storage (storage_stores.json
+    ``cleanup`` of the Operations archive). removed = the UTC days whose raw rows left the hot stores after their
+    verified daily file; failed = the errors of this run (those rows were kept). Written atomically; a failure to write
+    it is logged and never undoes the prune."""
+    parts = [result.get(k) or {} for k in ('events', 'reports', 'evidence')]
+    removed = sorted({day for part in parts for day, d in (part.get('days') or {}).items() if (d or {}).get('pruned')})
+    failed = [{'day': (m.group(0) if (m := re.search(r'\d{4}-\d{2}-\d{2}', e)) else '-'),
+               'error': str(e)[:160]} for e in (result.get('errors') or [])]
+    stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    record = {'schema': PRUNE_RECORD_SCHEMA, 'at': stamp, 'ok': not failed, 'removed': removed, 'failed': failed[:20],
+              'events_archived': parts[0].get('archived_rows', 0), 'events_pruned': parts[0].get('pruned_rows', 0),
+              'reports_pruned': parts[1].get('pruned_rows', 0),
+              'evidence_archived': parts[2].get('archived_rows', 0), 'evidence_pruned': parts[2].get('pruned_rows', 0)}
+    try:
+        Path(root).mkdir(parents=True, exist_ok=True)
+        tmp = Path(root) / (PRUNE_RECORD_NAME + '.tmp')
+        tmp.write_text(json.dumps(record, separators=(',', ':')), encoding='utf-8')
+        os.replace(tmp, Path(root) / PRUNE_RECORD_NAME)
+    except OSError as exc:
+        _log.warning('operations_prune_record_failed: %s: %s', type(exc).__name__, exc)
+        return None
+    return record
+
+
 class Operations:
     def __init__(self, repository, urls, store=None, writer=None):
         self.repo, self.urls = repository, urls
@@ -293,9 +325,12 @@ class Operations:
                                     args).fetchall()
             return [json.loads(row['payload']) for row in rows]
 
-    def summary(self):
+    def summary(self, flush: bool = True):
         # T-250 V7: no payload is decoded in Python; SQL filters and extracts only service/duration/status, and the
         # result is cached for OPERATIONS_SUMMARY_CACHE_SECONDS (default 10) so several open dashboards share one query.
+        # T-1466: flush=False (the system-status 5xx source) skips the queued-telemetry WRITE before the read: that write
+        # waits on the writer's lock and the SQLite write lock, which is what can outlast a 2 s status budget under
+        # market-hour load (the read itself takes ~15 ms on a full hour); its hour window misses at most one flush.
         try:
             ttl = float(os.getenv('OPERATIONS_SUMMARY_CACHE_SECONDS', '') or 10)
         except ValueError:
@@ -303,23 +338,29 @@ class Operations:
         cached = getattr(self, '_summary_cache', None)
         if cached and time.monotonic() - cached[0] < ttl:
             return cached[1]
-        self.writer.flush()
+        if flush:
+            self.writer.flush()
         with self.store.connect() as conn:
             rows = conn.execute("SELECT service, json_extract(payload,'$.data.duration_ms') AS duration_ms,"
-                " json_extract(payload,'$.data.status') AS status FROM operational_events"
+                " json_extract(payload,'$.data.status') AS status, json_extract(payload,'$.data.sampled') AS sampled,"
+                " json_extract(payload,'$.data.unavailable') AS unavailable FROM operational_events"
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
                 " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000").fetchall()
             latest = conn.execute('SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1').fetchone()
         groups = {}
         for row in rows:
-            groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0})
-        def percentile(values, p):
-            return sorted(values)[max(0, math.ceil(len(values)*p)-1)] if values else None
+            groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0,
+                                                          'sampled': row['sampled'], 'unavailable': row['unavailable']})
         metrics = {}
         for name, items in groups.items():
             durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
-            metrics[name] = {'sample_size': len(items), 'errors': sum(i.get('status', 0) >= 500 for i in items),
-                'p50_ms': percentile(durations, .50), 'p95_ms': percentile(durations, .95), 'p99_ms': percentile(durations, .99)}
+            # errors: server faults only (an answer tagged unavailable, e.g. market-data while Kite is logged out, is
+            # counted apart); requests: the recorded rows weighted by their sampling (ops_minutes.request_weight)
+            metrics[name] = {'sample_size': len(items),
+                'requests': round(sum(request_weight(i.get('sampled')) for i in items), 1),
+                'errors': sum(counts_as_server_error(i.get('status'), i.get('unavailable')) for i in items),
+                'unavailable': sum(bool(i.get('unavailable')) for i in items),
+                'p50_ms': nearest_rank(durations, .50), 'p95_ms': nearest_rank(durations, .95), 'p99_ms': nearest_rank(durations, .99)}
         market_data_requests = _kite_usage()
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
                 'market_data_requests': market_data_requests,
@@ -387,7 +428,9 @@ class Operations:
         except Exception as exc:   # archive root not writable, disk full, ...: keep everything
             _log.warning('operations_prune_skipped: archive unavailable (%s: %s); no rows were deleted',
                          type(exc).__name__, exc)
-            return {'errors': [f'{type(exc).__name__}: {exc}']}
+            failed = {'errors': [f'{type(exc).__name__}: {exc}']}
+            write_prune_record(root, failed, now)
+            return failed
         # T-567: decision evidence retention follows the same archive-before-prune rule (verified daily files, kept
         # indefinitely under archive.root); only this path may delete evidence (side_stores.evidence_prune_connect).
         result['evidence'] = {'archived_rows': 0, 'pruned_rows': 0, 'errors': []}
@@ -403,6 +446,7 @@ class Operations:
             result['errors'] = result['errors'] + result['evidence']['errors']
         if result['errors']:
             _log.warning('operations_prune_errors: %s', '; '.join(result['errors'])[:1500])
+        write_prune_record(root, result, now)
         if result['events']['pruned_rows'] or result['reports']['pruned_rows'] or result['evidence']['pruned_rows']:
             _log.info('operations_pruned', extra={'log_event': 'operations_pruned', 'log_fields': {
                 'events_archived': result['events']['archived_rows'], 'events_pruned': result['events']['pruned_rows'],

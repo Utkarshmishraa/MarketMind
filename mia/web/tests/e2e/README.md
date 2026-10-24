@@ -522,3 +522,271 @@ T-1329 on System › AI (23 Oct 2026, ui/t1394-port): new baselines t1329-ai-{lo
 one-layout template. When the activity report does not answer, the AI KPI follows the model's own check, an "Activity
 figures not available" card says so, and when the model check does not answer either no "AI off" label or "Off" KPI is
 shown. Fixture data only, fixed clock.
+
+One-layout port of Dashboard, Trades and Holdings (23 Oct 2026, ui/area-dash-trades-hold): baselines re-taken on Linux
+Chromium (fixture data only, SIMULATED names, fixed clock) because these pages moved to the one layout. One line per spec:
+
+- `phone-data-first` dashboard-phone-data-first: the phone Dashboard is the one-layout KPI row and card stack.
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and 1673x908: the Dashboard is the KPI strip plus the card grid.
+- `t595-portfolio-single-screen` portfolio-1366x768 and 1673x908, `t1057-shared-palette` portfolio-1366x768 and 1673x908:
+  Holdings is the KPI strip plus one card per Kite holding. `t1057` stock-analysis-1366x768 was re-taken in the same run
+  (the shell around the popup changed).
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 and 1673x908: Trades is the KPI strip, the list column and the
+  trade's cards; T-1441 puts "Targets & stop" first in the first column, T-1433 shortens "How the money is counted".
+- `t1018-trades-tab` performance-tab-* and `t1019-ui` performance-columns-* (390, 1366, 1673): History > Performance
+  sits inside the one layout.
+- `t1087-main-text-token` dashboard-1366x768 and `t1100-light-theme` dashboard and trades: same move, dark and light palette.
+- `t757-broker-risk` broker-risk-390, 1366, 1920: "Your plan and GTT" is now a half-height card, not a full-width box.
+- `personal-trades-v2-layout` t529-open-row-*: deleted. The one-line list row (T-1348) ends its sub line with an ellipsis
+  by design and keeps the whole freshness line in its tooltip; the test checks that tooltip and the unclipped LTP line in
+  the trade file instead of a screenshot.
+
+Not re-taken (other areas, still on the old layout): `t1087` insight-1366x768 and `t1100` insight and system. Card heights
+are being changed centrally by the shell work: re-take these baselines again once that lands. Inventory PORT-15 (Insights)
+is "the Insights card, or listed in the More card" because at 1366 the Holdings grid has no free cell for it.
+
+## One-layout port: Options and Charts baselines (23 Oct 2026)
+
+Fixture data only, re-taken on Linux Chromium after the one-layout UI; one line per spec:
+
+- `t608-market-insight-layout` market-insight-v2-1366x768 / 1673x908: the Options card grid replaced the old question rail; the shell's Market panel and Alert box now show fixture data (mockShell), the cards show each answer's facts (card fit).
+- `t610-live-chart-layout` live-chart-1366x768 / 1673x908 and live-chart-option-pair-1366x768 / 1673x908: the Charts page sits on the one layout (KPI strip, picker rail, Market panel and Alert box on fixture data from `support/chart-fixtures`).
+- `t640-market-insight-drawers` chain-1280 / 1673 and confluence-1280 / 1673: the drawer is the shared 45 % drawer left of the right rail (was a 1,100 px overlay); the content is unchanged.
+- `t1309-sparse-pair-sync` t1309-sparse-pair-1366 / 1568: the pair of chart panes is sized by the one layout (640 x 438 instead of 564 x 482); the alignment checks of the spec are unchanged.
+- `t1324-standalone-link` t1324-desk-shell-1366 / 1920: the framed Desk sits under the one-layout header.
+- `session-research-tools` session-research-tools-1366x768 / 1673x908: the System page on the one layout (research scans open from the Nightly jobs card in the drawer); the capture now steps the paused clock until the Market panel and Alert box have answered.
+
+T-1432 (Options Rules · Reference labels): the rule table's labels are one line each (ellipsis plus the full text in the title), asserted in `t1432-rules-table-labels`.
+T-1439 (Options first paint): KPI strip and OI ladder come from the OI read alone; the chain, decision and smart-money reads start once OI has answered. Mocked slow relay (OI 0.5 s, ATM 1.8 s): ladder 1,967 ms before, 956 ms after (`t1439-options-first-paint`).
+Options cards (card fit): the Change in OI, Liquidity and cost, "<index> today" and Rules · Reference cards show the answer's facts and one small visual; each question's whole view is the card's drawer (click the title). Replaced check: "the full view is visible inside the card" is now "the card shows the facts, the drawer shows the view" in t895 / t898 / t608 / t773 / t832 / t640 / t1394-options.
+
+## 23 Oct 2026 evening: baselines re-taken on the one-layout UI (cards grow before they scroll, T-1445 no ticking ages)
+
+Linux Chromium, fixture data only, fixed clock; each PNG was opened and only the intended regions differ. One line per spec:
+
+- `phone-data-first` dashboard-phone-data-first: the one-layout phone page (header with "Updated 11:41", KPI row, bottom alert bar); card ages read "STALE · 4 h" (coarse words, no seconds).
+- `t1085-system-service-labels` t1085-service-labels-and-reasons: the services are System › Health cards in the one layout (the old services block is gone).
+- `t1100-light-theme` light dashboard / insight / system / trades at 1366x768: the light palette on the one-layout pages (header with page tabs, KPI strip, Market panel and Alert box rail).
+- `t1324-standalone-link` t1324-desk-shell-1366 and -1920: the Desk framed under the one header (page tabs, "Updated" stamp, rail).
+- `t1329-ai-status` t1329-ai-loaded, -idle, -unavailable: System › AI cards after T-1445 (a fresh KPI shows no ticking age) and grow-to-fill.
+- `t452-layout-audit` chart-phone-status: Charts on the phone in the one layout (KPI row, header "Updated").
+- `t629-one-screen-pages` system-page, market-news and development-board one-screen: the three screens on the one layout; short cards take the rows their content needs instead of scrolling.
+- `session-research-tools` 1366x768 and 1673x908: System › Health with the research-scans drawer; the spec now steps its paused clock until the shell's refused first reads settle (it used to time out waiting for the Market panel and the Alert box).
+
+- `t629-one-screen-pages` market-news-one-screen (re-taken again, 23 Oct 20:40): News story cards became compact rows, many per card, with a `+n more` line to the drawer.
+
+## 23 Oct 2026 night: Trades trade file (T-1472) and Dashboard index cards, baselines re-taken
+
+Linux Chromium, fixture data only, fixed clock; each PNG was opened. One line per spec:
+
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 / 1673x908: T-1472 - Targets & stop and the result card share the first row, the ladder is one line per level with position and per-lot rupees and fills its card, "How the money is counted" is three short facts (the rest in its drawer); T-1445 ages.
+- `t757-broker-risk` broker-risk-390: same "Your plan and GTT" card, its text moved by a sub-pixel because the Targets & stop card above it changed height (T-1472).
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 / 1673x908, `t1087-main-text-token` dashboard-1366x768, `t1100-light-theme` t1100-light-dashboard-1366x768: the NIFTY 50 / NIFTY BANK today cards declare two rows (no 141 -> 290 px jump while reading) and their day line fills the card; T-1445 ages (fresh = no chip).
+- `t1057-shared-palette` portfolio-1366x768 / 1673x908, `t595-portfolio-single-screen` portfolio-1366x768 / 1673x908: Holdings after T-1445 (no "0 s" chips) and the measured card heights (the Kite holdings card overflowing its two rows by a few px takes a third row at 1673, Insights below it).
+- `t1087-main-text-token` insight-1366x768, `t1100-light-theme` t1100-light-insight-1366x768, `t608-market-insight-layout` market-insight-v2-1366x768 / 1673x908: Options after T-1445 (fresh = no age chip) and the measured card heights.
+- `t610-live-chart-layout` live-chart-1366x768 / 1673x908 and live-chart-option-pair-1366x768: Charts after T-1445 (the KPI "0 s" chips are gone).
+- `t757-broker-risk` broker-risk-1920: same "Your plan and GTT" content; at 1920 the grid grows the card into the free rows below it (T-1394 grow-to-fill), so the element is taller.
+- Re-taken again on the merged build with T-1473 plain words and the Desk risk facts (text changes on purpose: e.g. "name match" -> "mentions NIFTY", file names -> what they hold, the stop's rupees per lot in the Desk header and Levels card): `t607` personal-trades-v2-1366x768 / 1673x908, `t608` market-insight-v2-1366x768 / 1673x908, `t1087` insight-1366x768, `t1100` t1100-light-insight-1366x768, `t640-market-insight-drawers` chain and confluence 1280 / 1673, `t757` broker-risk-390 / 1920, `t758` broker-desk-1366 / 1920 / 390, `t1085-system-service-labels` t1085-service-labels-and-reasons, `t629-one-screen-pages` market-news-one-screen-1366x768.
+- `t758-desk-data` broker-desk-1366 / 1920 / 390: the Desk case after the owner's 23 Oct order (Levels card first: AVG, current stop, your GTT apart; T-1311 MIA levels, T1 no longer taken from the GTT), T-1445 (no age chip) and the header with page tabs and "Updated".
+
+## 23 Oct 2026 night: no inner scrollbar in a collapsed card (T-1513), baselines re-taken
+
+The rule (lib/ui-core/card-scroll.js, web CardGrid, Desk case cards, ui-grid.js twin): a collapsed card never scrolls inside;
+a card that cuts content fades its last line and shows "more" (Show details: the whole card in the drawer). Headless
+Chromium hides scrollbars, so the old captures never showed the inner scrollbars the owner saw; the new ones differ only in
+the faded last line and the "more" word on the cards that cut content. Linux Chromium, fixture data only, fixed clock;
+each PNG was opened and compared with its old one:
+
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 / 1673x908, `t1087-main-text-token` dashboard-1366x768: Sectors,
+  Biggest moves, the heatmap and To approve fade at the cut and show "more" (they scrolled inside).
+- `t608-market-insight-layout` market-insight-v2-1366x768 / 1673x908, `t1087-main-text-token` insight-1366x768,
+  `t1100-light-theme` t1100-light-insight-1366x768: the Options cards that cut content (Change in OI, Liquidity and cost,
+  "<index> today", Rules · Reference, Charts, tables, other indices) fade and show "more".
+- `t595-portfolio-single-screen` portfolio-1366x768, `t1057-shared-palette` portfolio-1366x768 / 1673x908: Holdings'
+  Kite holdings / Portfolio summary cards fade and show "more".
+- `t629-one-screen-pages` system-page-one-screen-1366x768: System › Health's Jobs card fades and shows "more".
+- `t757-broker-risk` broker-risk-1366: "Your plan and GTT" shows "more" beside its GTT ON chip; its time facts are in the drawer.
+
+T-1512 (owner 23 Oct 22:20, card details read like a dump) refreshes the three `t758-desk-data` Desk fixture baselines: the
+case card facts are in the normal proportional font as phrases in words (no monospace "·" dumps, no capitals such as
+UNKNOWN), the collapsed My trade card shows its key facts, and the Levels card shows the rupees per lot muted beside the price.
+
+- `broker-desk-1366-linux.png` and `broker-desk-1920-linux.png`: My trade reads "Bought 2 (1 lot) at 10.00", "SL 8.00, Target 12.00, qty 2"; Risk is "Risk for 1 lot"; "Context: not available".
+- `broker-desk-390-linux.png`: the phone boxes read "Unknown: no stop at entry", "None set" and "SL 8.00, Target 12.00, qty 2" in the normal font.
+
+## 23 Oct 2026 late: live findings on f314c097 (popovers, page shift, clipped text), baselines re-taken
+
+Linux Chromium, fixture data only, fixed clock; each diff and new PNG was opened and only the intended region changed.
+The findings' own specs: `live-23oct-popovers`, `live-23oct-page-shift`, `live-23oct-data-fixes`, `live-23oct-clipped-text`.
+
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 / 1673x908, `t1018-trades-tab` performance-tab-1366x768 / 1673x908,
+  `t1019-ui` performance-columns-1366x768 / 1673x908, `t1100-light-theme` t1100-light-trades-1366x768: the Reconcile pill is
+  no longer cut in its 160 px slot ("Reconcile: UNAVAIL…" -> "Reconcile: UNAVAILABLE"); the fills-synced pill after it moves right.
+- `t629-one-screen-pages` market-news-one-screen-1366x768: a pinned story row has no "Pinned" chip of its own (its card is
+  titled "Pinned · 2"), so the date is never pushed off the row.
+- `t1329-ai-status` t1329-ai-loaded: the AI KPI value "Ready" is whole; its change words ("SIMULATED local model") give way
+  with an ellipsis instead (a KPI value is never cut, lib/ui-core/ui.css .ui-kpi-value).
+
+T-1510 (owner 23 Oct: one paired chart, synced timeframe / window / levels, simpler controls, the Desk list on Charts)
+re-takes seven fixture baselines, last, after the code and the behaviour tests were final. Each old / new pair was
+inspected; only fixture data is shown.
+
+- `t610-live-chart-layout` live-chart-1366x768 and live-chart-1673x908: the default trade now shows its NIFTY 50
+  underlying pane on top of the premium chart (always paired), the toolbar is timeframe + six switches + More, the
+  rail is the Desk list (My trades, Decide now, Waiting for entry ...) under the symbol search, and the rule levels
+  read MIA ... / your fills YOUR ... (no "MY").
+- `t610-live-chart-layout` live-chart-option-pair-1366x768 and -1673x908: the idea opens from the Desk list on its
+  option (main chart, below) with the index on top; both panes share bar times, window and price-axis width.
+- `t452-layout-audit` chart-phone-status: the phone toolbar wraps the six switches under the timeframe; More replaces
+  the Range select and the Indicators / Levels / Show menus; the symbol search sits beside the indices.
+- `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: the underlying pane is on top and the option below
+  (was the reverse), each title names its price unit, the sparse option carries the same bar times as the index.
+
+T-1561 (the fail-closed release gate on the merged UI) re-takes five System baselines, last, after the header and Kite
+card fixes and their behaviour tests (t1394-shell, t1394-system, t1515) passed. Linux Chromium on a clean copy of the
+commit with the gate's node_modules, fixture data only, fixed clock; each diff showed only the regions below.
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768 and development-board-one-screen-1366x768,
+  `t1100-light-theme` t1100-light-system-1366x768, `session-research-tools` session-research-tools-1366x768 and
+  -1673x908: System's seven header tabs (Storage added by T-1516) no longer overflow the 1366 header: the page links and
+  tabs draw with tighter side padding on a page with 7+ tabs, so "AI" and "Dev board" are visible again (before: cut).
+- the same, except the Dev board (System › Health only): the Kite card's "Start-of-day cash" line keeps two lines from the first paint, so
+  the links under it sit a few px lower and no longer jump when the risk-budget answer arrives (t1394-system CLS).
+
+## 24 Oct 2026: System › Health Restart… (T-1519), baseline re-taken
+
+Linux Chromium, fixture data only, fixed clock; the new PNG and its diff against develop's (T-1561 header and Kite card) were opened:
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the failing service cards of the fixture (Market data WARN, Jobs WARN, Web FAULT) carry a red `Restart…` button beside their state chip (T-1519, owner 23 Oct: a failing service gets restart details or a button). Nothing else changed.
+
+T-1576 / T-1577 (lead decision 24 Oct, last web gate failure: t595 Holdings at 1673 had a 13.6 % empty band) re-takes 38
+fixture baselines, last, after the code and the behaviour tests (t1576-page-help-rail, t595, t1394-trades, global-alerts)
+were final. Two shared changes reach almost every capture: the floating page "?" over the bottom-right of every page is
+gone (the page explanation is now "About this page" in the right rail foot beside "Checked HH:MM", so the rail's foot
+line changes on every desktop capture), and the 56 px every template page reserved under its cards for that button is
+gone (cards grow by 56 px at the bottom; a scrolled phone page sits 56 px higher). Linux Chromium on a disposable copy of
+the merged commit, fixture data only, fixed clock; each old / new diff was checked to touch only those regions, except
+the two Portfolio pairs below.
+
+- `t595-portfolio-single-screen` portfolio-1366x768 and -1673x908, `t1057-shared-palette` portfolio-1366x768 and
+  -1673x908: with nothing imported, Imported list, Insights and Portfolio summary take one row each; at 1673 the Kite
+  holdings card spans all four rows with a larger allocation chart beside its legend; at 1366 cash joins the holding
+  cards and Insights has its own card (was in "More (1)", with a blank cell under it). The summary is one sentence
+  ("Totals appear after you add or upload holdings.", was "Portfolio summary" three times); Insights says "in the
+  Imported list" (was "in the Holdings view"). Rail foot as above.
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and -1673x908, `t1087-main-text-token` dashboard-1366x768 and
+  insight-1366x768, `t608-market-insight-layout` market-insight-v2-1366x768 and -1673x908, `t1100-light-theme`
+  t1100-light-dashboard, -insight, -system and -trades 1366x768, `t607-personal-trades-fit` personal-trades-v2-1366x768
+  and -1673x908, `t629-one-screen-pages` system-page-, development-board- and market-news-one-screen-1366x768,
+  `session-research-tools` session-research-tools-1366x768 and -1673x908, `t1329-ai-status` t1329-ai-idle, -loaded and
+  -unavailable: the bottom cards are 56 px taller (no reserve), no floating "?", the rail foot shows "About this page".
+- `t1018-trades-tab` performance-tab-1366x768 and -1673x908, `t1019-ui` performance-columns-1366x768 and -1673x908,
+  `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908: no floating
+  "?" over the page's bottom-right; the rail foot shows "About this page".
+- `t1018-trades-tab` performance-tab-390x844, `t1019-ui` performance-columns-390x844: the phone page has no 56 px band
+  at its end, so the scrolled view shows the list 56 px higher; the "?" over the Alerts bar is gone.
+- `phone-data-first` dashboard-phone-data-first, `t452-layout-audit` chart-phone-status: the "?" over the phone's
+  Alerts bar is gone (on the phone the page explanation is in the Alerts sheet's foot).
+- `t757-broker-risk` broker-risk-1366 and broker-risk-1920: the plan card is 14 / 42 px taller (the grid's rows share
+  the 56 px the reserve used to take).
+
+## 24 Oct 2026: Options charts tell the truth (T-1534), four Options baselines re-taken
+
+Linux Chromium in an isolated copy of the commit, fixture data only, fixed clock; re-taken last, after the T-1534 behaviour
+spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old one were opened; only these regions changed:
+
+- `t608-market-insight-layout` market-insight-v2-1366x768 and -1673x908, `t1087-main-text-token` insight-1366x768,
+  `t1100-light-theme` t1100-light-insight-1366x768: calls and puts take the act / dec identity colours instead of the
+  up / down price colours (validated with the dataviz palette checker, both themes); the OI ladder's values sit in their
+  own column and its legend shows swatches drawn like the bars (outlined = largest, hatched = runner-up; it wraps at
+  1673); the change-in-OI bars grow from a zero line in each side's track; the build-up rows read "Calls 3 adding" /
+  "Puts 1 adding, 1 cutting, 1 other" (no glyph code, no "ATM ±2 build-up" sub-line); the IV smile (1673 only) has
+  y ticks and three strike labels. Nothing else moved.
+### 24 Oct 2026: Charts list lanes follow the Desk's new lanes (T-1580)
+
+- `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908: the Charts
+  list mirrors the Desk's lanes (T-1510), and T-1580 (lead decision 24 Oct, merge 94e06a5b, commit 4bd00f8e) renamed
+  them: "Decide now" is now "Ready to take", and "Take with care" (never folded, every card that needs a written reason)
+  sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
+  headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
+  disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
+### 24 Oct 2026: Dashboard visuals finished (T-1536), two Dashboard baselines re-taken
+
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and -1673x908: the index day lines end in a dot with the line's
+  last five-minute close (25,179.3 / 56,407.2; not the live price, which stays in the Market panel); the range bar under
+  them has a one-line key (low · prev close · open · now · high); the heatmap has a one-line colour key (−2 % … 0 … +2 %,
+  full colour at ±2 % or more), so its tiles start one key line lower; the breadth bar has a 2 px gap between its
+  segments. Linux Chromium on a disposable copy of the worktree, fixture data only, fixed clock; the new and old images
+  were opened side by side and only these regions changed.
+- Re-taken again after merging develop (24 Oct): develop's own T-1562 card-head rule moved the panel footer's
+  "About this page" button at 1366x768 (develop alone fails this baseline by that region only); nothing else changed.
+
+### 24 Oct 2026: chart colours from the UI tokens (T-1486), six chart baselines re-taken
+
+Linux Chromium in a disposable copy of the change, fixture data only, fixed clock. Old and new images were opened side by
+side; only line colours on the chart canvases changed, no layout moved:
+
+- `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908,
+  `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: market levels (PDH/PDL, OR, swing, 20D/52W) are one
+  neutral grey (`lineStrong`) told apart by dash pattern and name instead of six hues; the default indicators use the
+  `act` / `dec` / `muted` / `lineStrong` tones at 1 px (VWAP was a 2 px yellow line); idea entry is `dec`; the session
+  divider marker is `faint`, not the up-candle blue. Candles, your trade lines, labels and every panel are unchanged.
+
+### 24 Oct 2026: release-gate leftovers on develop ed31fa29 (gate 5ea53ab9 follow-up), 22 baselines re-taken
+
+Linux Chromium 1194 (Playwright 1.56.1) in a disposable `git archive` copy of the merged worktree, fixture data only,
+fixed clock, 2 workers at low load, `--update-snapshots=changed` (exactly these 23 files changed). Each old/new pair was
+compared region by region (a script lists every differing pixel outside the allowed region) before the retake:
+
+- Rail footer only (T-1616, bf77d00d: "Checked" now fills the rail foot, so "About this page" sits at the right edge
+  instead of after the text; 300-330 px in the bottom-right 280x32 corner, nothing else): `session-research-tools`
+  1366x768 and 1673x908, `t1100-light-theme` dashboard / trades / system 1366x768, `t610-live-chart-layout`
+  live-chart-1366x768 and live-chart-option-pair-1366x768, `t629-one-screen-pages` market-news 1366x768 (system-page:
+  develop's own T-1623 / T-1624 re-take below, which already has the moved button, was kept at the merge).
+- Options (T-1609, 87c4a69a; plus that footer): `t608-market-insight-layout` market-insight-v2 1366x768 and 1673x908,
+  `t1087-main-text-token` insight-1366x768: the "Change in open interest today" card puts its facts and the ATM +-2
+  rows side by side with a one-line key, and the ladder's "spot" label sits beside the strike column, off the CE value.
+  `t1100-light-theme` insight-1366x768 also has the Near-the-money card's intended four fixed rows while the ATM +-2
+  read is unavailable (793d7540, CLS 0; the state is the first row's value with its full text in the tooltip).
+- Dashboard (T-1536, 350e5956): `t1087-main-text-token` dashboard-1366x768 has the heatmap's one-line colour key (plus
+  the footer); `phone-data-first` dashboard-phone-data-first has the range bar's one-line key under each index day line.
+- Trades (T-1479, e86a0049 / 558a4c0f: the contract name is never cut, so the selected list card wraps it to two lines
+  and the rows below move down; plus the footer): `t1019-ui` performance-columns 390x844, 1366x768, 1673x908.
+- `t757-broker-risk` 390 / 1366 / 1920: the "Your plan and GTT" card's text is identical; only its height (1366: 147 ->
+  145 px, 1920: 691 -> 685 px, the grid row) and sub-pixel text position changed, because the trade file's other cards
+  changed with T-1479 (full name in the head) and T-1537 (d16fc2e5, one price unit per ladder column).
+- Development board (T-1625, f7c2038a; plus the footer): `t629-one-screen-pages` development-board-one-screen-1366x768
+  says "date unknown" instead of "no dates" for tickets without a recorded status day; the longer chip wraps under
+  the Blocked / area chips in the "Being built now" cards, so that column shows one card fewer.
+- `t1085-system-service-labels` t1085-service-labels-and-reasons: restored, not new. The new file is byte-identical to the
+  image before 9095f979; the T-1562 re-take (1 px shorter, 425x344) was not reproducible: the gate on 5ea53ab9 and this
+  run both render 425x345 (6 runs alone, repeat-each, same result), so that re-take came from a different environment.
+
+### 24 Oct 2026: the rail's data word fits its slot (T-1624) and System health tiles agree with the cards (T-1623)
+
+- `t452-layout-audit` chart-phone-status (T-1624): the status row's data word read "Data: stre" (cut) for a stopped Kite
+  stream; it now reads "No feed", whole (full words in its tooltip). Nothing else moved.
+- `t629-one-screen-pages` system-page-one-screen-1366x768 (T-1623 + T-1624): the rail's "Data: st…" is now "No feed";
+  the Overall tile names the slow part ("Market data", was "1 part slow"); the Nightly jobs tile is amber like the Jobs
+  card's WARN (was green beside it) and the Nightly jobs card carries the same WARN chip. Cards, sizes and the other
+  tiles are unchanged. The old image passes on the base 404ecbcc. Re-taken after merging develop 39f94a73: develop's
+  T-1562 card-head rule moved the panel footer's "About this page" button (410 px, that region only). The t452
+  /development audit, t1087, t1100, t608, t629 Development / News and phone-data-first images fail on develop alone
+  too (not touched here).
+
+### 24 Oct 2026: pages no longer move while they load (T-1648), three baselines re-taken
+
+- `t452-layout-audit` chart-phone-status: the two thin pane separator lines low in the empty chart are gone. The
+  indicator panes (RSI, ATR, ADX) used to start at a full share of the chart height and collapse on the first paint
+  (that collapse moved the chart's rows and time axis on load, part of the Charts CLS 0.141 of the 387f5b60 smoke); they
+  now start at the share the first paint gives them. Nothing else in the image changed.
+- `t758-desk-data` broker-desk-1366 / broker-desk-1920 (framed Desk v2 case card): the Desk's tools line (Desk | Review,
+  Live, Updated, ?) now keeps its usual full width from the first paint, so Desk | Review and Live sit ~90 px further
+  left; before, each late part (TEST data, Updated, the Tour chip) pushed them left on load. Only that line moved.
+
+### 24 Oct 2026: release gate 314934df, System baseline re-taken for T-1473
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the diff is only the two service cards whose fixture
+  (support/ops-board-fixture.ts, T-1473) now has no request latency, as live: Live signals' line "p95 180 ms" is now
+  the plain service name "live signal recorder", and Jobs' line is "nightly job scheduler" with p50 / p95 shown as
+  "—" instead of 42 ms / 180 ms. Region-checked (actual, expected and diff images); nothing else in the image changed.

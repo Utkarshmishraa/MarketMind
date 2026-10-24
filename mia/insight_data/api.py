@@ -17,15 +17,28 @@ from pathlib import Path
 from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from insight_data.chain import VIX, InsightData, market_session
+from insight_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag, credentials
 from insight_data.options import IST
 from insight_data.providers import KITE, DATA_TYPES, KiteProvider, ProviderError, SelectionStore, SourceRouter
 from insight_data.snapshots import Recorder, SnapshotStore
+from market_contracts.kite_session import KITE_LOGIN_TAG, LOGIN_BACKOFF_DEFAULT_S
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
                 "UNSUPPORTED": 409, "PENDING": 503}
 _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
+# Live 24 Oct: with Kite logged out, callers polled the same 503 every few seconds. A Kite-login answer is one clear
+# state: 503 + the reason, Retry-After (the callers back off for it) and UNAVAILABLE_HEADER, which the request telemetry
+# records so the Operations 5xx rate counts it as "waiting for a Kite login", not as a market-data fault.
+KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
+KITE_LOGIN_RETRY_AFTER_S = int(LOGIN_BACKOFF_DEFAULT_S)
+UNAVAILABLE_HEADER = "X-MarketMind-Unavailable"
+
+
+def _error_headers(status: str) -> dict[str, str] | None:
+    if status in KITE_LOGIN_STATES:
+        return {"Retry-After": str(KITE_LOGIN_RETRY_AFTER_S), UNAVAILABLE_HEADER: KITE_LOGIN_TAG}
+    return None
 
 
 class _CallerTag:
@@ -66,19 +79,23 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         async def recorded():
             CALLER.set("insight-recorder")          # T-1313: its Kite reads are tagged (this task's own context)
             await recorder.run()
+        async def last_sessions_held():
+            CALLER.set("insight-last-session")      # its once-a-day daily-candle reads are tagged
+            await data.keep_last_sessions_held()
         task = asyncio.create_task(recorded()) if record else None   # T-164: minute snapshots in session
+        # T-1086: the last completed sessions' daily candles reach the disk cache before Kite's token expires, without
+        # waiting for a reader (live Sat 24 Oct: nothing held them, so the off-market index cards had no answer)
+        held = asyncio.create_task(last_sessions_held()) if record else None
         try:
             yield
         finally:
-            if task:
-                task.cancel()
+            for running in (task, held):
+                if running:
+                    running.cancel()
 
     app = FastAPI(title="MIA Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
-    from fastapi.middleware.cors import CORSMiddleware
-    app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],   # T-1144: the :4173 Insight UI is retired
-                       allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     from market_observability.client import configure, RequestTelemetry
     telemetry = configure("INSIGHT_DATA")
     data.kite.request_observer = lambda **fields: telemetry.emit(
@@ -95,12 +112,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.exception_handler(KiteError)
     async def kite_error(_request, exc: KiteError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
                             content={"detail": str(exc), "status": exc.status, "provider": "KITE"})
 
     @app.exception_handler(ProviderError)
     async def provider_error(_request, exc: ProviderError):
-        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502),
+        return JSONResponse(status_code=_STATUS_HTTP.get(exc.status, 502), headers=_error_headers(exc.status),
                             content={"detail": str(exc), "status": exc.status, "provider": exc.provider})
 
     @app.get("/api/sources")
@@ -140,7 +157,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_logged_in": state == "VALID", "kite_token_present": bool(api_key and token),
                 "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
                 "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
-                "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None}   # T-1173
+                "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
+                # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
+                "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
+                # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
+                "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
+                # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
+                "quotes_answered_by": dict(getattr(data, "quote_counts", {}) or {})}
 
     @app.get("/api/market/session")
     async def session():
@@ -152,7 +175,15 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         daily candles {date, close, change, change_pct, previous_date, previous_close, source}, or null with
         ``last_session_reason``. Before: it was attached only when the payload source was exactly "KITE", but the
         feed is labelled KITE_LIVE / KITE_CLOSED / KITE_STALE, so pre-open rows never had it (live check 22 Oct)."""
-        result = await sources.indices()
+        try:
+            result = await sources.indices()
+        except KiteError as exc:
+            # T-1086 (live Sat 24 Oct: Kite login expired; the Dashboard said 'Not available' while /chart showed
+            # Friday): out of session the last completed session's close answers, labelled KITE_LAST_SESSION
+            fallback = await data.last_session_indices(str(exc))
+            if fallback is None:
+                raise
+            return fallback
         if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
             moves = await data.last_sessions()
             none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
@@ -191,17 +222,21 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/market/quotes")
     async def market_quotes(symbols: list[str] = Query(min_length=1, max_length=50)):
-        """Shared bounded NSE quote batch; account data and option quotes use their dedicated routes (T-287)."""
+        """Shared bounded NSE quote batch; account data and option quotes use their dedicated routes (T-287).
+        T-1148: answered from the engine's Kite WebSocket for every instrument it holds (``feeds``: KITE_WEBSOCKET, each
+        body's ``stream`` block says LIVE or "last trade HH:MM"); Kite REST only for the rest, in the background
+        (``pending``: still being fetched, ask again). Body shape per instrument: Kite /quote."""
         if len(symbols) > 50 or any(not re.fullmatch(r"NSE:[A-Z0-9 &._-]{1,60}", symbol) for symbol in symbols):
             raise KiteError("Quotes accept at most 50 NSE instruments", "INVALID")
-        return {"quotes": await data.kite.quote(symbols), "provider": "KITE", "mode": "MONITOR_ONLY"}
+        result = await data.quotes(symbols)
+        return {**result, "provider": "KITE", "mode": "MONITOR_ONLY"}
 
     @app.get("/api/market/historical/{instrument_token}/{interval}")
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
                                 to: str = Query(min_length=19, max_length=19), oi: bool = False):
-        """Bounded historical candles through the shared, rate-limited Kite client (T-287); completed windows are
-        served from the T-1173 candle cache, identical concurrent reads share one Kite call (counters on /health)."""
+        """Bounded historical candles through the shared, rate-limited Kite client (T-287); held days are served from
+        the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -213,6 +248,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Historical range start must not follow end", "INVALID")
         candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
         return {"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"}
+
+    @app.get("/api/market/option-chain-symbols")
+    async def option_chain_symbols():
+        """T-1566: the underlyings this service builds an option chain for (config/instruments.yaml rows with an
+        option_root); any other symbol is answered 400 "Unknown symbol", so callers ask only for these."""
+        return {"symbols": sorted(data.symbols), "provider": KITE}
 
     @app.get("/api/market/option-chain/{symbol}")
     async def option_chain(symbol: str, expiry: str | None = None):
@@ -241,10 +282,25 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/oi/analytics/{symbol}")
     async def oi_analytics(symbol: str):
-        result = await sources.oi_analytics(symbol)
+        try:
+            result = await sources.oi_analytics(symbol)
+        except KiteError as exc:
+            # T-1086: out of session with no live Kite read, the last recorded session's chain says where the money
+            # was (ATM strike, OI per strike), labelled KITE_LAST_SESSION; every other figure stays unknown (null)
+            fallback = None if market_session()["is_market_open"] else await asyncio.to_thread(
+                store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat())
+            if not fallback:
+                raise
+            return {"symbol": symbol.upper(), "spot_price": None, "atm_strike": fallback["atm_strike"], "pcr": None,
+                    "pcr_atm_5": None, "max_pain": None, "walls": {}, "pressure": {}, "straddle": {}, "timeline": [],
+                    "strike_comparison": [], "expiry": fallback.get("expiry"), "source": SOURCE_LAST_SESSION,
+                    "provider": KITE, "timestamp": fallback["timestamp"], "oi_change_status": None,
+                    "last_session": fallback, "live_error": str(exc)[:200],
+                    "basis": "last recorded session's option chain (market closed, no live Kite read)"}
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
-            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)
+            # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
+            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
             previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
                                                 result.get("expiry"))
             if previous:
@@ -272,7 +328,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return await sources.option_candles(symbol, strike, option_type, interval)
 
     async def provider_status() -> dict:
-        """Kite session state in the shape the UI and Orchestrator read from /api/fyers/status."""
+        """Kite session state: /api/provider/status (the Orchestrator) and the older /api/fyers/status alias the web
+        client's Insight relay still allows (T-1165: the alias goes with that relay entry)."""
         api_key, token = credentials()
         valid = None
         if api_key and token:
@@ -283,7 +340,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 valid = False if exc.status == "TOKEN_EXPIRED" else None
         return {"provider": "KITE", "is_configured": bool(api_key), "has_token": bool(token),
                 "token_valid": valid, "has_secret": None, "last_error": data.kite.last_error,
-                "note": "Kite replaces Fyers as this Insight's data source (T-143); log in from MIA Settings",
+                "note": "Kite is this Insight's data source (T-143); log in from MIA Settings",
                 "selected_sources": sources.selection()}
 
     @app.get("/api/fyers/status")
@@ -308,7 +365,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             while True:
                 api_key, token = credentials()
                 await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
-                                    "fyers_active": bool(api_key and token and not data.kite.last_error)})
+                                    "kite_active": bool(api_key and token and not data.kite.last_error)})
                 await asyncio.sleep(5)
         except (WebSocketDisconnect, RuntimeError):
             return

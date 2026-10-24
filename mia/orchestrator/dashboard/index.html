@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2300d4aa'/><text y='24' x='5' font-size='22' fill='%23060608' font-family='monospace' font-weight='bold'>M</text></svg>" />
 <script>/* T-345: density class before first paint (Comfort default; localStorage mia.density) */try{document.documentElement.classList.add(localStorage.getItem('mia.density')==='compact'?'density-compact':'density-comfort');}catch(e){document.documentElement.classList.add('density-comfort');}</script>
 <link rel="preload" href="/desk-v2.css" as="style" />
+<style>body:not(.desk-v2-on) > *{display:none}</style><!-- 23 Oct: the Desk is the only layout; until the inline script below marks the body (end of the page) nothing of the old #app markup may paint, or a paint before desk-v2.js ran showed it and the Desk then shifted it (boot CLS 0.68 on the framed phone, timing-dependent) -->
 <link rel="stylesheet" href="dashboard.css" />
 <link rel="stylesheet" href="/coach.css" />
 <!-- T-1401: the one-layout tokens and component styles (KPI strip, drawer), the same files the web app uses -->
@@ -47,190 +48,14 @@
     <div class="topbar-row topbar-row2">
       <div class="provider-badges" aria-label="Data providers">
         <span class="provider-badge" id="provider-zerodha"><span class="dot dot-grey" id="dot-zerodha"></span><span class="pname">Zerodha</span><span class="pstatus" id="pstatus-zerodha">NO DATA YET</span></span>
-        <span class="provider-badge" id="provider-fyers" title="Project Insight upstream; provider provenance is shown in evidence"><span class="dot dot-grey" id="dot-fyers"></span><span class="pname">Insight</span><span class="pstatus" id="pstatus-fyers">NO DATA YET</span></span>
+        <span class="provider-badge" id="provider-insight" title="Project Insight upstream; provider provenance is shown in evidence"><span class="dot dot-grey" id="dot-insight"></span><span class="pname">Insight</span><span class="pstatus" id="pstatus-insight">NO DATA YET</span></span>
       </div>
       <span id="mode-badge" class="mode-badge mode-shadow" role="status" title="Trading mode (status, not a button). SHADOW: signals are recorded and analysed, nothing is sent outside the app and nothing is traded. Changing the mode is deliberately not possible from this page.">SHADOW</span>
       <div class="topbar-right topbar-tools"></div>
     </div>
   </header>
 
-  <!-- ROW 2: INTEL GRID -->
-  <div class="intel-grid">
-
-    <!-- Card 1: Regime -->
-    <div class="intel-card panel">
-      <div class="section-label">MARKET REGIME</div>
-      <div id="regime-name" class="card-big text-muted">—</div>
-      <div id="regime-conf" class="card-sub2">Confidence —</div>
-      <div class="tech-row">
-        <span class="tech-key">Volatility</span>
-        <span id="regime-volatility" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">EMA Alignment</span>
-        <span id="regime-ema" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">Supertrend</span>
-        <span id="regime-st" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">Price vs VWAP</span>
-        <span id="regime-pvwap" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">RSI Zone</span>
-        <span id="regime-rsi-zone" class="tech-val">—</span>
-      </div>
-      <div id="regime-note" class="card-note" style="margin-top:10px">—</div>
-    </div>
-
-    <!-- Card 2: Direction Signal -->
-    <div class="intel-card panel">
-      <div class="section-label">DIRECTION SIGNAL</div>
-      <div id="signal-value" class="card-big text-muted">—</div>
-      <div id="signal-strength" class="card-sub2">Strength —</div>
-      <div class="tech-row">
-        <span class="tech-key">Data Confidence</span>
-        <span id="signal-conf" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">Provider Agreement</span>
-        <span id="signal-agree" class="tech-val">—</span>
-      </div>
-      <div style="margin-top:10px">
-        <div class="section-label" style="margin-bottom:4px">CONTRIBUTING</div>
-        <div id="signal-factors" class="card-note">—</div>
-      </div>
-      <div style="margin-top:8px">
-        <div class="section-label" style="margin-bottom:4px">OPPOSING</div>
-        <div id="signal-opposing" class="card-note">—</div>
-      </div>
-    </div>
-
-    <!-- Card 3: Technical Snapshot -->
-    <div class="intel-card panel">
-      <div class="section-label">TECHNICAL SNAPSHOT</div>
-      <div class="tech-row">
-        <span class="tech-key">VWAP</span>
-        <span id="tech-vwap" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">EMA 20</span>
-        <span id="tech-ema20" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">EMA 50</span>
-        <span id="tech-ema50" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">EMA 200</span>
-        <span id="tech-ema200" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">Supertrend</span>
-        <span id="tech-st" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">RSI (14)</span>
-        <span id="tech-rsi" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">ATR / ATR%</span>
-        <span id="tech-atr" class="tech-val">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">Candles</span>
-        <span id="tech-candles" class="tech-val">—</span>
-      </div>
-    </div>
-
-    <!-- Card 4: Breadth: NIFTY-50 constituents from the last decision cycle (F7-09: no STUB wording) -->
-    <div class="intel-card panel">
-      <div class="section-label">MARKET BREADTH</div>
-      <div id="breadth-sig" class="card-big text-amber">NEUTRAL</div>
-      <div class="card-sub2">NIFTY-50 Constituent Signal</div>
-      <div class="tech-row">
-        <span class="tech-key">A/D Line</span>
-        <span id="breadth-ad" class="tech-val text-muted">—</span>
-      </div>
-      <div class="tech-row">
-        <span class="tech-key">% Above VWAP</span>
-        <span id="breadth-vwap" class="tech-val text-muted">—</span>
-      </div>
-      <div id="breadth-note" class="card-note" style="margin-top:8px">
-        No breadth snapshot yet. One is stored with each decision cycle during market hours; the signal stays NEUTRAL until constituent quotes are available.
-      </div>
-    </div>
-
-  </div><!-- /intel-grid -->
-
-  <!-- ROW 3: TRADE SETUP -->
-  <div class="setup-panel panel">
-    <div class="setup-header">
-      <div class="section-label" style="margin:0" title="T-409 / U1 (user 8 Oct 2026): the NIFTY engine is a read-only market-context card; it does not alert. The staged NIFTY ideas are the alert source.">NIFTY SETUP · CONTEXT ONLY</div>
-      <span id="setup-state-badge" class="state-badge state-no-setup">NO SETUP</span>
-      <span id="setup-quality" class="quality-badge" style="display:none">—</span>
-    </div>
-    <div class="setup-body">
-      <div class="setup-levels">
-        <div class="level-item">
-          <span class="level-label">WATCH LEVEL</span>
-          <span id="setup-watch" class="level-value text-blue">—</span>
-        </div>
-        <div class="level-item">
-          <span class="level-label">ENTRY TRIGGER</span>
-          <span id="setup-entry" class="level-value text-amber">—</span>
-        </div>
-        <div class="level-item">
-          <span class="level-label">INVALIDATION</span>
-          <span id="setup-inv" class="level-value text-red">—</span>
-        </div>
-      </div>
-      <div>
-        <div class="section-label" style="margin-bottom:6px">WARNINGS</div>
-        <div id="setup-warnings" class="setup-warnings"></div>
-        <div id="setup-note" class="setup-note">Trigger a Refresh to run the analysis pipeline.</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ROW 4: SERVICE HEALTH -->
-  <div class="health-bar">
-    <span class="health-title">SERVICE HEALTH</span>
-    <div id="health-services" class="health-services">
-      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Orchestrator</div><div class="svc-port">:8001</div></div><span class="svc-lat">—</span></div>
-      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">MarketMind server</div><div class="svc-port">:8000</div></div><span class="svc-lat">—</span></div>
-      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Insight</div><div class="svc-port">:4173</div></div><span class="svc-lat">—</span></div>
-      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Tracker</div><div class="svc-port">:8002</div></div><span class="svc-lat">—</span></div>
-    </div>
-  </div>
-
-  <!-- ROW 5: DECISION AUDIT TRAIL -->
-  <div class="audit-section panel">
-    <div class="audit-header">
-      <div class="section-label" style="margin:0">DECISION AUDIT TRAIL</div>
-      <span id="audit-count" class="card-note">— decisions</span>
-    </div>
-    <div class="audit-scroll">
-      <table class="audit-table">
-        <thead>
-          <tr>
-            <th>TIME (IST)</th>
-            <th>DECISION</th>
-            <th>CONFIDENCE</th>
-            <th>CONFLICT</th>
-            <th>REASONS</th>
-            <th>VERSION</th>
-          </tr>
-        </thead>
-        <tbody id="audit-tbody">
-          <tr><td colspan="6" class="empty-cell">No decisions yet — trigger a Refresh.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
+  <!-- T-1607: Review > Diagnostics and Operations draw desk-review.js views on their own reads (no hidden panels to copy) -->
   <section class="panel sub-tab-panel markets-panel" aria-label="Markets and contract watch">
     <div class="watch-controls">
       <label>Index / NIFTY 50 stock <select id="market-picker"><option>Discovering instruments…</option></select></label>
@@ -343,6 +168,8 @@ window.MIA_CHART = (function () {
   return {create};
 })();
 </script>
+<script type="module">/* T-1473: the one plain-words map (shared with the web) for the classic Desk scripts (desk-format.js reads it when it renders) */ import * as P from '/ui-core/plain-words.js'; globalThis.MIA_PLAIN = P;</script>
+<script type="module">/* T-1512: the one card-detail formatter (shared with the web) for the Desk's fact rows, levels and AI text; a case drawn before it loaded is drawn again */ import * as FX from '/ui-core/fact-format.js'; globalThis.MIA_FACTS = FX; try { if (window.MIA_DESK_V2) window.MIA_DESK_V2.render(true); if (window.MIA_DESK_AI) window.MIA_DESK_AI.render(); } catch { /* presentation only */ }</script>
 <script src="/desk-format.js"></script>   <!-- T-938: first, so dashboard.js / related-charts.js format times with its IST stamp -->
 <script src="dashboard.js"></script>
 <script src="/chart-library.js"></script>
@@ -351,16 +178,16 @@ window.MIA_CHART = (function () {
 <script src="/trade-alarm.js"></script>
 <script src="/related-charts.js"></script>
 <script src="/option-alerts.js"></script>
-<script src="/operations.js"></script>
-<script src="/release-ui.js"></script>
 <script src="/coach.js"></script>
 <script src="/workspace.js"></script>
 <script src="/replay-view.js"></script>
 <script src="/alert-acks.js"></script>
 <script src="/context-panel.js"></script>
 <!-- the Desk (desk v2, the only layout) -->
+<script src="/desk-rows.js"></script>   <!-- T-1655: the list row model (buildDesk), shared with the Charts list; before desk-model.js -->
 <script src="/desk-model.js"></script>
 <script src="/desk-view.js"></script>   <!-- T-886: pure view helpers (ticket, fact cards, formats) -->
+<script src="/desk-quick-view.js"></script>   <!-- T-1475: the shell's Contract quick view (postMessage; no drawer of its own) -->
 <script src="/desk-v2.js"></script>
 <script src="/desk-review.js"></script>
 <script src="/desk-tour.js"></script>

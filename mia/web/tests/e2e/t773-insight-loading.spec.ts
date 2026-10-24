@@ -31,7 +31,11 @@ test(`T-773 ${delayed ? 'option chain loading is honest' : 'OI lots come from ca
   releaseChain();
   }
   // T-1402: q3 (liquidity and cost) is the "Liquidity and cost" card; the ladder card is always on screen (no question tab)
-  await expect(page.locator('[data-card="liquidity"]').getByRole('group', {name: 'Contract', exact: true}).getByRole('button').first()).toBeVisible();
+  // card fit (23 Oct): the card shows the contract's facts; the contract picker is in the card's drawer (title click)
+  await expect(page.locator('[data-card="liquidity"] [data-testid="mi-facts-compact"]')).toContainText('25000 CE');
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  await expect(page.locator('.ui-drawer[data-open="true"]').getByRole('group', {name: 'Contract', exact: true}).getByRole('button').first()).toBeVisible();
+  await page.keyboard.press('Escape');
   // T-895: the ladder shows lots on hover; the strike table opens as a drawer (launcher on the tools card)
   await expect(page.locator('[data-card="ladder"] [data-testid="mi-ladder"] [data-strike="25000"]')).toHaveAttribute('title', /CE 0\.0\d L \(100 lots\) · PE 0\.13 L \(200 lots\)/);
   await page.locator('[data-card="tools"] [data-drawer-launcher="oiTable"] button').click();

@@ -134,3 +134,69 @@ def test_t814_a_database_written_throughout_the_backup_still_snapshots(tmp_path)
     assert len(writes) > 0
     facts = sn.db_facts(tmp_path / "copy.sqlite3")
     assert facts["integrity"] == "ok" and facts["rows"]["log"] >= 40_000
+
+
+def _plain_db(path):
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+    conn.commit()
+    conn.close()
+
+
+def test_review_a_database_deleted_before_its_connect_is_vanished_not_a_failure(tmp_path, monkeypatch):
+    """Review 23 Oct: a rotated database deleted between is_sqlite and connect raised sqlite3.OperationalError ("unable
+    to open database file"), which the T-1073 vanished-file handling (FileNotFoundError only) missed: the snapshot
+    failed."""
+    src = tmp_path / "data"
+    src.mkdir()
+    _plain_db(src / "rotated.sqlite3")
+    (src / "keep.json").write_text("{}", encoding="utf-8")
+    real = sn.is_sqlite
+
+    def deleted_after_the_check(path):
+        answer = real(path)
+        if path.name == "rotated.sqlite3":
+            path.unlink()                                # a service rotates it away right after the check
+        return answer
+
+    monkeypatch.setattr(sn, "is_sqlite", deleted_after_the_check)
+    m = sn.snapshot(src, tmp_path / "snap")
+    assert m["vanished"] == ["rotated.sqlite3"] and [e["path"] for e in m["files"]] == ["keep.json"]
+
+
+def test_review_an_operational_error_on_a_present_database_still_fails(tmp_path, monkeypatch):
+    src = tmp_path / "data"
+    src.mkdir()
+    _plain_db(src / "locked.sqlite3")
+
+    def boom(s, d):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(sn, "backup_sqlite", boom)
+    with pytest.raises(sqlite3.OperationalError):
+        sn.snapshot(src, tmp_path / "snap")
+
+
+def test_t1558_the_history_day_cache_is_left_out_and_named_in_the_manifest(tmp_path):
+    """T-1558 (lead, 25 Oct): history_days.sqlite3 (up to 256 MB) is a refetchable cache. Old: every nightly snapshot
+    copied it (and the drill verified it); now it is skipped with its WAL files, and only that file: the other
+    market-data files of the same volume, and a same-named file elsewhere, are still copied."""
+    src = tmp_path / "data"
+    ins = src / "insight-data-state"
+    ins.mkdir(parents=True)
+    cache = live_db(ins / "history_days.sqlite3")                 # live, with -wal beside it
+    _plain_db(ins / "instrument_master.sqlite3")
+    (ins / "snapshots.db").write_bytes(b"not a database")
+    (src / "replay-data").mkdir()
+    _plain_db(src / "replay-data" / "history_days.sqlite3")
+    try:
+        m = sn.snapshot(src, tmp_path / "snap")
+    finally:
+        cache.close()
+    paths = {e["path"] for e in m["files"]}
+    assert paths == {"insight-data-state/instrument_master.sqlite3", "insight-data-state/snapshots.db",
+                     "replay-data/history_days.sqlite3"}
+    assert m["excluded_files"] == ["insight-data-state/history_days.sqlite3"]
+    assert not list((tmp_path / "snap" / "data" / "insight-data-state").glob("history_days*"))
+    result = sn.drill(tmp_path / "snap", tmp_path / "scratch")
+    assert result["ok"] is True and not (tmp_path / "scratch" / "insight-data-state" / "history_days.sqlite3").exists()

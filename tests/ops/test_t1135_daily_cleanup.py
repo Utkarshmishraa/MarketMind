@@ -9,7 +9,7 @@ SCRIPT = (ROOT / "deploy" / "docker" / "Daily-Cleanup.ps1").read_text(encoding="
 def test_images_in_use_are_never_removed_and_only_marketmind_images_are_candidates():
     block = SCRIPT[SCRIPT.index("# 1b."):SCRIPT.index("# 2. build contexts")]
     assert "docker ps -a --format '{{.Image}}'" in block and "if ($inUse -contains $ref" in block   # running or stopped
-    assert "$imgRepo -like 'marketmind-local/*'" in block and "$tag -like 'gate-*'" in block
+    assert "$tag -like 'gate-*'" in block and "marketmind-local" not in SCRIPT   # T-1575: the 20 Oct name's cleanup is retired
     assert "($imgRepo -like 'marketmind/*' -and $old)" in block and "KeepImageHours" in SCRIPT and "AddHours(-$KeepImageHours)" in SCRIPT
     # 20 Oct bug: the image loop overwrote $repo (the checkout folder), so the log landed in .\python\local-data
     assert "$repo," not in block and "$repo =" not in block
@@ -31,7 +31,9 @@ def test_docker_volumes_are_never_pruned():
 
 
 def test_one_off_containers_go_but_the_stack_containers_stay_and_a_running_gate_is_never_pruned_under():
-    assert "docker container prune -f --filter 'label!=com.docker.compose.project=marketmind-prod'" in SCRIPT
+    # T-1575: the production project name comes from deploy/docker/environments.json
+    assert '& docker container prune -f --filter "label!=com.docker.compose.project=$prodProject"' in SCRIPT
+    assert "$prodProject = (Get-MmEnvironment prod).name" in SCRIPT
     assert "pgrep -f 'release-gate.sh'" in SCRIPT and "if ($gateRunning -and -not $Force)" in SCRIPT
 
 
@@ -51,5 +53,6 @@ def test_running_image_ids_come_from_inspect_and_prod_tags_always_stay():
 
 def test_build_cache_prune_uses_the_docker_29_flag_and_reports_failure():
     """Docker 29 removed --keep-storage; the old call failed silently with its output discarded (cache stayed 17 GB)."""
-    assert '--max-used-space "${KeepCacheGB}gb"' in SCRIPT and "--keep-storage" not in SCRIPT
-    assert "WARN: build cache prune failed" in SCRIPT
+    cache = (ROOT / "deploy" / "docker" / "BuildCache.ps1").read_text(encoding="utf-8-sig")
+    assert "@('--max-used-space', \"${KeepGB}gb\")" in cache and "--keep-storage" not in SCRIPT + cache
+    assert "WARN: build cache prune failed" in cache and "Invoke-MmBuildCacheTrim -KeepGB $KeepCacheGB" in SCRIPT

@@ -3,8 +3,8 @@
   T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
 
   Removes only rebuildable debris:
-    - Docker build cache above -KeepCacheGB (default 4 GB) and dangling images
-    - MarketMind images no container uses: the old 'marketmind-local/*' name, gate leftovers, and marketmind/* older
+    - Docker build cache above -KeepCacheGB (default 4 GB, measured with docker system df: BuildCache.ps1) and dangling images
+    - MarketMind images no container uses: gate leftovers, and marketmind/* older
       than -KeepImageHours (default 2; was 1 day until 23 Oct; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
       necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
     - stopped one-off containers (docker run leftovers such as copy helpers); the stack's own compose containers stay
@@ -17,6 +17,7 @@
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
     - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
+    - T-1571: agent worktrees in .claude\worktrees merged into develop, clean and idle > 2 h (Windows git; AgentWorktrees.ps1)
   Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a trading day 08:45-15:45 IST
   (holiday-aware MarketHoursHold.ps1; the live stack and data capture share this PC) unless -Force. Appends one JSON line with disk before/after to
   local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
@@ -50,20 +51,14 @@ function Drop([string]$path) {
 function FreeGB([string]$drive) { [math]::Round((Get-PSDrive $drive).Free / 1GB, 1) }
 $before = @{C = FreeGB 'C'; D = FreeGB 'D'}
 
-# 1. Docker build cache and dangling images (images in use and named tags stay)
+# 1. dangling images (images in use and named tags stay); the build cache is trimmed in 1d, after the image removals
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    if ($DryRun) { $removed.Add("docker builder prune --max-used-space ${KeepCacheGB}gb; docker image prune (dangling)") }
-    else {
-        # Docker 29 removed the old keep-storage flag (that call failed silently; cache stayed at 17 GB, 23 Oct): --max-used-space
-        $prune = & docker builder prune -f --max-used-space "${KeepCacheGB}gb" 2>&1
-        if ($LASTEXITCODE -ne 0) { Write-Output "WARN: build cache prune failed: $(($prune | Select-Object -Last 1))" }
-        & docker image prune -f 2>&1 | Out-Null
-        $removed.Add("docker build cache trimmed to ${KeepCacheGB} GB; dangling images removed")
-    }
+    if ($DryRun) { $removed.Add("docker image prune (dangling)") }
+    else { & docker image prune -f 2>&1 | Out-Null; $removed.Add("dangling images removed") }
 }
 
 # 1b. owner 20 Oct ("delete old docker images which is taking gb of size"): MarketMind images no container uses.
-#     The old 'marketmind-local/*' name (replaced by marketmind/* on 20 Oct) always goes; marketmind/* images go once
+#     marketmind/* images go once
 #     unused, not a rollback target and older than -KeepImageHours (a just-built image of a deploy or the dev stack
 #     stays); gate leftovers (:gate-*) go. Owner 23 Oct 19:20 ('docker images pilling up again'): the old 1-day age
 #     kept every image of a day with a dozen deploys (45 images, 15.6 GB); hours, not days.
@@ -87,7 +82,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
         if ($tag -eq 'prod') { continue }   # the tag the stack starts from (compose image: marketmind/<svc>:prod), never removed
         $old = $false
         try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
-        $drop = $imgRepo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
+        $drop = $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
         if (-not $drop) { continue }
         $removed.Add("image $ref")
         if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }
@@ -97,11 +92,22 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 
 # 1c. stopped one-off containers (docker run leftovers); the compose project's own containers are never removed here
 if (Get-Command docker -ErrorAction SilentlyContinue) {
-    if ($DryRun) { $removed.Add('docker container prune (stopped, not compose project marketmind-prod)') }
+    . (Join-Path $PSScriptRoot 'Environments.ps1')   # T-1575: the production project name from environments.json
+    $prodProject = (Get-MmEnvironment prod).name
+    if ($DryRun) { $removed.Add("docker container prune (stopped, not compose project $prodProject)") }
     else {
-        & docker container prune -f --filter 'label!=com.docker.compose.project=marketmind-prod' 2>&1 | Out-Null
+        & docker container prune -f --filter "label!=com.docker.compose.project=$prodProject" 2>&1 | Out-Null
         $removed.Add('stopped one-off containers removed')
     }
+}
+
+# 1d. T-1569: the build cache, AFTER the image removals (an image's cache records are "shared" and BuildKit's
+#     --max-used-space leaves them out until the image is gone). Reports the size measured after the trim, not the target.
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    . (Join-Path $PSScriptRoot 'BuildCache.ps1')
+    $cache = Invoke-MmBuildCacheTrim -KeepGB $KeepCacheGB -DryRun:$DryRun
+    if ($cache.Line -like 'WARN:*') { Write-Output $cache.Line }
+    $removed.Add($cache.Line)
 }
 
 # 2. build contexts: keep the newest few
@@ -125,6 +131,20 @@ $wslCmd = "find /tmp /dev/shm -maxdepth 1 -mindepth 1 -mmin +720 \( -name 'relea
 if (-not $DryRun) { $wslCmd += ' -print -exec rm -rf {} +' } else { $wslCmd += ' -print' }
 $wslOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash -c $wslCmd 2>$null
 foreach ($line in @($wslOut)) { if ($line) { $removed.Add("wsl:$line") } }
+# 5. T-1571 (owner 24 Oct: "my C drive is getting full ... why we keep piling up things"): Claude / Codex agent
+#    scratch folders, WSL test copies in /var/tmp and /dev/shm, and the collaboration test archives (36.5 GB on 23 Oct)
+if (-not $DryRun) {
+    $agentOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh 2>$null
+    $removed.Add("agents: $(@($agentOut) | Select-Object -Last 1)")
+}
+# 6. T-1571: finished agent worktrees in .claude\worktrees (merged into develop, clean, idle > 2 h, not locked by a
+#    running agent). Windows git only, never WSL git (COMMANDS.md Known problem 19). Lists what it removes first.
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    . (Join-Path $PSScriptRoot 'AgentWorktrees.ps1')
+    $wtLine = Remove-MmAgentWorktrees -Repo $repo -Base develop -IdleHours 2 -DryRun:$DryRun
+    if ($wtLine -like 'WARN:*') { Write-Output $wtLine }
+    $removed.Add($wtLine)
+}
 
 $after = @{C = FreeGB 'C'; D = FreeGB 'D'}
 $record = [ordered]@{at = $ist.ToString('yyyy-MM-ddTHH:mm:ss+05:30'); dry_run = [bool]$DryRun; removed = $removed.Count;

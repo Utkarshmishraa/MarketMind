@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("collaboration", ROOT / "scripts/collaboration.py")
 m = importlib.util.module_from_spec(spec)
@@ -233,6 +234,32 @@ def test_interactive_session_requires_explicit_stopped_confirmation(c):
         c.put(db, current)
     assert not c.recover()
     assert c.recover(confirmed_stopped=True)[0]["status"] == "REASSIGNABLE"
+
+
+def test_recover_releases_a_confirmed_stopped_task_whose_worktree_is_already_absent(c, tmp_path):
+    """T-1378: recover refused AUDIT-20261021-R3 because its recorded worktree and branch no longer existed."""
+    import shutil
+    add(c)
+    add(c, "T-2", scopes=("b.txt",))
+    task = start(c)
+    other = start(c, "T-2", agent="claude")
+    recorded_sha, recorded_tree = task["sha"], task["worktree"]
+    shutil.rmtree(recorded_tree, ignore_errors=True)
+    stale(c, task)
+    with c.db() as db:
+        current = c.get(db, "tasks", "T-1")
+        current["pid"] = None                                 # an interactive session: no pid to probe
+        c.put(db, current)
+    assert c.recover() == []                                  # still needs the explicit confirmation
+    out = c.recover(confirmed_stopped=True)
+    assert [t["id"] for t in out] == ["T-1"]
+    assert out[0]["status"] == "REASSIGNABLE" and out[0]["lease"] is None
+    assert out[0]["checkpoint_missing"] is True
+    assert out[0]["sha"] == recorded_sha and out[0]["worktree"] == recorded_tree   # metadata preserved
+    assert "absent" in out[0]["failures"][-1]["reason"]
+    with c.db() as db:
+        assert c.get(db, "tasks", "T-2")["lease"] == other["lease"]          # nobody else touched
+    assert Path(other["worktree"]).exists()
 
 
 def test_failed_task_does_not_block_unrelated_work(c):

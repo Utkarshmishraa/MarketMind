@@ -172,6 +172,21 @@ jobs:
     kite_heavy: true
     require_output: true
 
+  - name: traded_contracts
+    # T-1454: 1-minute bars of every contract the owner traded in the session (closed legs + open positions, from the
+    # Trade Tracker's read API, never its database file) that minute_history / session_options do not already hold,
+    # into the same archive folders. Listed after them and before kite_archive, so the day's archive includes them.
+    # No contract traded = success (expected 0); an unreadable tracker FAILS (retried).
+    module: replay_lab.tools.fetch_traded_contracts
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 52}      # 16:22 IST, right after session_options
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+
   - name: replay_universe
     # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
     # every machine from its own Kite data instead of a copy from another machine.
@@ -227,6 +242,23 @@ jobs:
     require_output: true                      # expected = entered ideas; a session with none is not a failure
 
 
+  - name: paper_replay
+    # T-831: REPLAY / SIMULATED scoring of the pre-registered candidate rule versions over the session's recorded ideas
+    # (orchestrator/paper_replay.py) into the paper-ledger file's own paper_replay table, never into LIVE scores. Local
+    # data only, no Kite call, never an order. Without this job nothing ever ran the replay (22 Oct: 0 REPLAY rows).
+    # Idempotent per rule version and session.
+    module: orchestrator.paper_replay
+    args: ["--rule-version", "current", "--rule-version", "t857-cap2-15m", "--rule-version", "t857-cap4-15m",
+           "--rule-version", "t857-nifty-agrees", "--sessions", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / pre-registration missing: not retried
+    require_output: true
+
   - name: alert_review
     # T-1343: flaw tags per LIVE entered idea of the session (orchestrator/alert_review.py; review labels, never a rule
     # change or an order) from the paper ledger above, the idea events and the archived 1-minute bars (minute_history),
@@ -244,13 +276,29 @@ jobs:
     require_output: true
 
 
+  - name: budget_report
+    # T-491: the evening budget report. Weighted p95 of each service's GET reads during the IST session day against
+    # mia/config/ui/perf-budget.json apiP95Ms (the release gate's T-1515 numbers), from the Operations collector's
+    # request rows, into <trading db folder>/budget_reports/budget-<session>.json. Replaces the budget report the
+    # retired WSL session bundle was to carry (P19). Local data only, no Kite call, never an order.
+    module: orchestrator.budget_report
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, with the other local evening jobs
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # one indexed scan of a day's request rows
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # observability database or budget file missing: not retried
+
+
   - name: kite_archive
     # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a
     # manifest of row counts and SHA-256 checksums, in the archive outbox; deploy/docker/Mirror-Archive.ps1 copies it to
     # the external drive and verifies it. Read-only on every source. A trading day with no core market data FAILS.
     module: replay_lab.tools.kite_archive
     args: ["--date", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, last of the evening jobs (after minute_history, session_options, replay_universe)
+    schedule: {after_close_minutes: 75}      # 16:45 IST, last of the evening jobs (after minute_history, session_options, traded_contracts, replay_universe)
     trading_days_only: true
     catch_up: each
     timeout_seconds: 600                     # one day takes ~20 s (16 Oct: 16 datasets, 51 MB)

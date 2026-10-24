@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import market_schedule
+from config_cache import load_yaml
 from market_contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
 from orchestrator.ideas import ban_gate
@@ -134,7 +135,7 @@ def engine_settings(path: Path | None = None) -> dict:
     engine package). Unreadable or malformed file -> mode 'observe' with ``error`` set (fail closed)."""
     src = Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
     try:
-        raw = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+        raw = load_yaml(src) or {}   # T-1515: parsed once per file content (the Observed board reads it per view)
         gateway, window = raw["gateway"], raw["rules"]["window"]
         start, end = str(window["start"]), str(window["end"])
         if not (_HHMM.match(start) and _HHMM.match(end)):

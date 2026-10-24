@@ -55,7 +55,8 @@ def test_a_version_mismatch_verdict_has_no_figure_so_enforce_negative_holds_noth
 def test_todays_share_counts_only_todays_ist_verdicts_and_skips_not_applicable(tmp_path):
     store = store_with(tmp_path, [
         ("2026-10-22T10:05:00+05:30", "IDEA", mismatch_verdict()),
-        ("2026-10-22T10:06:00+05:30", "IDEA", {**mismatch_verdict(), "routing": "HELD_BACKTEST"}),   # older figure
+        ("2026-10-22T10:06:00+05:30", "IDEA", {**mismatch_verdict(), "routing": "HELD_BACKTEST",
+                                               "older_version": {"expectancy": -211.0}}),   # held on the older figure
         ("2026-10-21T19:00:00+00:00", "ACTIVATED", mismatch_verdict()),     # 00:30 IST on the 22nd: today
         ("2026-10-22T11:00:00+05:30", "IDEA", figured_verdict(-211.0)),
         ("2026-10-22T11:10:00+05:30", "IDEA", {"verdict": "N/A", "code": "N/A"}),

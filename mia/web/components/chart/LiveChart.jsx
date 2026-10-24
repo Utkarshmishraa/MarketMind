@@ -3,52 +3,54 @@
 // (symbol, Premium/Underlying, range, timeframe), one chart instance updated with setData (never recreated), context
 // panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { serverBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backend-transport';
+import { serverBaseUrl } from '@/lib/backend-transport';
+import { getJson } from '@/lib/get-json';
+import { useDataset } from '@/hooks/query-core';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istDateTimeLong, clampAge, sourceClockSkewTitle, istTickFormatter } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
-  LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
+  LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { tradeComparisonFor, chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
+import { deskSections } from './desk-list';
+import { useShellSession } from '@/lib/shell-session';
+import { liveResult } from '@/lib/use-live-query';
+import { coarseDuration } from '@/lib/ui-core/age.js';
 import { createVisibilityPoller } from './poller';
-import { createTimeSync } from './time-sync';
-import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
-import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
+import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
+import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
-import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, loadShow, paintPriceLines, parseReplayLink, replayLines, replayNote, saveShow } from './display';
-import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
+import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
+import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, supertrendColor } from './catalogue';
+import { indicatorColor } from '@/lib/chart-history';
+import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
 const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
-const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
-const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
-const FROZEN_EDGE = '#f2b544';
-const IDEAS_POLL_MS = 60_000;
-// Live 8 Oct 2026 ("UI shows my trades late"): the rail read the Tracker every 60 s, so a new or closed trade took up to
-// a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through the server).
-export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
+// T-1486: every colour is a token tone (lib/chart-palette). Volume: lineStrong, >= 3:1 on the plot in both themes (review:
+// the old grey was 1.82:1). The closing-auction / freeze band is info-tinted: amber (act) stays for "act now".
+const volumeColor = () => chartColor('lineStrong');
+const freezeFill = () => chartColor('info', { alpha: 0.16 });
+const frozenEdge = () => chartColor('info');
+// T-1105: the candle reads pass HISTORY_TIMEOUT_MS as a time limit or the load's AbortSignal (lib/get-json takes either).
+// T-586 follow-up: the rail's legs, the ideas and the Desk list are the query-core datasets (one read per browser,
+// re-read on their change events): personalPositions (5 s while a session or position is open, else 15 s), deskIdeas,
+// monitorDesk and deskInbox.
+const itemsOf = (body) => (Array.isArray(body) ? body : body?.ideas || body?.items || []);
 
-// T-1105 (owner 19 Oct 09:38 "charts are just loading one candle and not showing anything on scroll"): loadOlder passed
-// HISTORY_TIMEOUT_MS (a number) as the signal since 58d060ee (16 Oct), so fetch threw "Failed to convert value to
-// 'AbortSignal'" and older candles never loaded. A number is now a time limit; an AbortSignal is used as given.
-export function fetchSignal(signalOrTimeout) {
-  if (typeof signalOrTimeout === 'number' && Number.isFinite(signalOrTimeout)) return AbortSignal.timeout(signalOrTimeout);
-  return signalOrTimeout && typeof signalOrTimeout === 'object' && 'aborted' in signalOrTimeout ? signalOrTimeout : undefined;
+// The indicator panes' share of the fixed chart height: the price pane 3 : 1 per shown pane; an off pane all but nothing
+function paneStretch(chart, on, other) {
+  try {
+    const panes = chart.panes();
+    panes[0]?.setStretchFactor(PANES.some(id => on[id] && other) ? 3 : 1);
+    PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
+  } catch { /* panes API absent */ }
 }
-
-async function getJson(url, signalOrTimeout) {
-  const res = await fetch(url, { cache: 'no-store', signal: fetchSignal(signalOrTimeout) });
-  const json = res.headers.get('content-type')?.includes('application/json');
-  const body = json ? await res.json() : null;
-  if (!res.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`);
-  if (!json) throw new Error(`HTTP ${res.status}: not JSON`);
-  return body;
-}
-
 function focusPriceScale(chart, level) {
   const price = Number(level?.price);
   if (!chart || !Number.isFinite(price) || price <= 0) return false;
@@ -61,57 +63,24 @@ function focusPriceScale(chart, level) {
   } catch { return false; }
 }
 
-/** Refresh ideas on committed Orchestrator change hints; the 60 s GET is recovery, paused while hidden. */
-export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer,
-  EventSourceClass = globalThis.EventSource, eventsUrl = '/api/orchestrator/events',
-  sessionDate = () => istDate(Math.floor(Date.now() / 1000)), onError = () => {} } = {}) {
-  const documentRef = doc ?? globalThis.document;
-  let stopped = false;
-  let requestedSession = null;
-  const load = () => {
-    if (stopped || documentRef?.hidden) return;
-    const session = sessionDate();
-    if (requestedSession !== null && requestedSession !== session) onIdeas([]);
-    requestedSession = session;
-    fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=100&session=${encodeURIComponent(session)}`)
-      .then(b => { onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || [])); onError(null); })
-      .catch(error => { if (!stopped) onError(error); });
-  };
-  const stopPolling = createVisibilityPoller({ intervalMs: IDEAS_POLL_MS, doc: documentRef, setTimer, clearTimer, load });
-  let stream = null;
-  try {
-    if (typeof EventSourceClass === 'function') {
-      stream = new EventSourceClass(eventsUrl);
-      const onChange = event => {
-        try {
-          const change = JSON.parse(event.data || '{}');
-          if (change.type === 'resync' || ['new_idea', 'idea_state_changed'].includes(change.type)) load();
-        } catch { /* the recovery poll remains available */ }
-      };
-      stream.addEventListener('change', onChange);
-      stream.addEventListener('resync', onChange);
-    }
-  } catch { /* SSE is an acceleration path; the recovery poll remains available */ }
-  return () => { stopped = true; stopPolling(); stream?.close?.(); };
-}
-
 export default function LiveChart({ config }) {
-  const SERVER = serverBaseUrl(), TRACKER = trackerBaseUrl();
+  const SERVER = serverBaseUrl();
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
-  const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef('');
+  const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef(''), alignFitRef = useRef('');
   const autoHistoryKeyRef = useRef('');
-  const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
+  const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null), stretchRef = useRef({ on: {}, other: false });
   // T-1051: panning/zooming re-derives the trend lines for the swings in view (the ref alone never repainted)
   const [visibleTick, setVisibleTick] = useState(0);
   const visibleTimer = useRef(null);
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState(null);
-  const [compareIdeaId, setCompareIdeaId] = useState(null);
+
   const [focusedLevel, setFocusedLevel] = useState(null);
   const timeSync = useMemo(() => createTimeSync(), []);   // T-1146: the chart pair shares one time window
   const pendingFocusRef = useRef(null);
-  const [basis, setBasis] = useState('premium');
+  // T-1510: the bar times both panes of a pair carry (PairedChart tells the main chart; whitespace where it has no candle)
+  const [alignTimes, setAlignTimes] = useState(null);
   const [range, setRange] = useState('1D');
   const [timeframe, setTimeframe] = useState('5minute');
   const [payload, setPayload] = useState(null);
@@ -124,10 +93,13 @@ export default function LiveChart({ config }) {
   const [retryAt, setRetryAt] = useState(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
-  const [positions, setPositions] = useState([]);
+  const [paintedKey, setPaintedKey] = useState('');   // T-1648: the key whose candles the chart has drawn (laid out)
+  const positionsRead = useDataset('personalPositions');
+  const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
   const [journal, setJournal] = useState(null);
-  const [ideas, setIdeas] = useState([]);
-  const [ideasError, setIdeasError] = useState('');
+  const ideasRead = useDataset('deskIdeas', { select: itemsOf });
+  const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
+  const ideasError = ideasRead.error ? 'Idea refresh failed; listed rows may be stale.' : '';
   const [indOn, setIndOn] = useState(INDICATORS_DEFAULT);
   const [groupsOn, setGroupsOn] = useState({ ...LEVEL_GROUPS_DEFAULT, mine: true });
   const [show, setShow] = useState(SHOW_DEFAULT);   // T-521 "Show:" toggles (display preference only)
@@ -169,7 +141,12 @@ export default function LiveChart({ config }) {
   const pickedDefault = useRef(false);
   useEffect(() => {
     const link = parseReplayLink(window.location.search);
-    if (!link) return;
+    if (!link) {
+      // T-1475: the quick view's "Open full chart" (/chart?trade= or ?symbol=[&exchange=]) opens on that contract
+      const open = parseChartLink(window.location.search);
+      if (open) { pickedDefault.current = true; setSelection(open); }
+      return;
+    }
     pickedDefault.current = true;
     setReplayLink(link);
     setSelection({ kind: link.kind, symbol: link.symbol });
@@ -179,19 +156,28 @@ export default function LiveChart({ config }) {
   }, []);
   useEffect(() => {
     const fallback = window.setTimeout(() => { if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || { kind: 'index', symbol: 'NIFTY' }); } }, 4000);
-    const stop = createVisibilityPoller({
-      intervalMs: POSITIONS_POLL_MS,
-      load: () => getJson(`${TRACKER}/api/tracker/personal/positions?status=all`).then(b => b?.items || []).catch(() => null).then(items => {
-        if (items) setPositions(items);
-        if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || defaultSelection(items || [])); }
-      }),
-    });
-    return () => { stop(); window.clearTimeout(fallback); };
-  }, [TRACKER]);
+    return () => window.clearTimeout(fallback);
+  }, []);
+  // the first answer of the legs (or its failure) picks the default chart: an open leg first
+  const positionsSettled = positionsRead.isSuccess || positionsRead.isError;
+  useEffect(() => {
+    if (!positionsSettled || pickedDefault.current) return;
+    pickedDefault.current = true;
+    setSelection(s => s || defaultSelection(positions));
+  }, [positionsSettled, positions]);
 
-  useEffect(() => startIdeasPoll(setIdeas, { onError: error => setIdeasError(error ? 'Idea refresh failed; listed rows may be stale.' : '') }), []);
-
-  const view = useMemo(() => resolveView(selection, positions, basis), [selection, positions, basis]);
+  const view = useMemo(() => resolveView(selection, positions), [selection, positions]);
+  // T-1510: every chart that can be paired is: a leg or a contract (an idea's option from the Desk list, a typed or linked
+  // symbol) is the main chart with its underlying on top. A plain stock or index is one pane.
+  const pair = useMemo(() => {
+    const own = view.trade ? pairForTrade(view.trade) : resolvePair({ symbol: view.chartSymbol, exchange: view.exchange });
+    return own?.mode === 'pair' ? { ...own, main: 'contract', source: view.trade ? 'trade' : selection?.ideaId ? 'idea' : 'symbol' } : null;
+  }, [view, selection?.ideaId]);
+  // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
+  const deskMonitor = liveResult(useDataset('monitorDesk'));
+  const deskHistory = liveResult(useDataset('deskInbox'));
+  const deskSession = useShellSession();   // the shell's one session/mode read (T-1515: one read per URL)
+  const listError = ideasError || (deskMonitor.error ? `Desk list refresh failed (${deskMonitor.error}); rows may be stale.` : '');
   const tradeId = view.trade?.id || null;
   // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
   const tradeFills = view.trade ? `${view.trade.quantity}:${view.trade.status}:${(view.trade.fill_list || []).length}` : null;
@@ -203,7 +189,11 @@ export default function LiveChart({ config }) {
   }, [SERVER, tradeId, tradeFills]);
 
   // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
+  // T-1510: created once the first selection is known, so the page never draws one pane and then splits it into a pair
+  // (a 0.12 layout shift on load: the contract pane moved under the arriving underlying pane)
+  const decided = selection !== null;
   useEffect(() => {
+    if (!decided) return undefined;
     let disposed = false, cleanup = null;
     (async () => {
       let mod;
@@ -211,40 +201,45 @@ export default function LiveChart({ config }) {
       const el = containerRef.current;
       if (disposed || !el) return;
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;
-      const light = document.documentElement?.dataset?.theme === 'light';
-      const plot = light ? '#fbfcfd' : '#12161c', text = light ? '#4a5462' : '#a9b2bf', grid = light ? '#d5dae1' : '#2b3340';
-      const up = light ? '#1f5f99' : '#79b8ff', down = light ? '#944308' : '#f0883e';
+      const pal = chartPalette();
+      const { plot, text, grid, up, down } = pal;
       const chart = createChart(el, chartInteractionOptions({
         layout: { background: { color: plot }, textColor: text, fontFamily: "'IBM Plex Mono', ui-monospace, monospace" },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
-        rightPriceScale: { borderColor: grid },
-        timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false, tickMarkFormatter: istTickFormatter, rightOffset: 4 },
+        // T-1510: the same price-axis width and right offset as the other pane, so one time has one x on both
+        rightPriceScale: { borderColor: grid, minimumWidth: PRICE_AXIS_PX },
+        timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false, tickMarkFormatter: istTickFormatter, rightOffset: RIGHT_OFFSET },
         localization: { timeFormatter: t => istDateTimeLong(new Date(Number(t) * 1000), true) },
         crosshair: { mode: 1 }, width: el.clientWidth, height: el.clientHeight,
       }));
       chartRef.current = chart;
-      const unsync = timeSync.add(chart, { leader: true, element: el });   // T-1146: the main chart leads the pair
       if (pendingFocusRef.current && focusPriceScale(chart, pendingFocusRef.current)) pendingFocusRef.current = null;
       const unwire = wireChartInteraction(chart, el);
       const unTouch = wireTouchPan(chart, el);
       const s = {};
-      s.candle = chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down }, 0);
-      s.freeze = chart.addSeries(HistogramSeries, { priceScaleId: 'freeze', color: FREEZE_FILL, lastValueVisible: false, priceLineVisible: false }, 0);
+      s.candle = chart.addSeries(CandlestickSeries, candleColors(pal), 0);
+      s.freeze = chart.addSeries(HistogramSeries, { priceScaleId: 'freeze', color: freezeFill(), lastValueVisible: false, priceLineVisible: false }, 0);
       chart.priceScale('freeze').applyOptions({ visible: false, scaleMargins: { top: 0, bottom: 0 } });
-      s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: VOLUME_COLOR }, 0);
+      s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: volumeColor() }, 0);
       chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
       const line = createLineSeriesAdder(chart, LineSeries);
-      OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' || id === 'supertrend' ? 2 : 1); });
-      ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
+      // T-1486: indicators are 1 px context lines (VWAP was a 2 px yellow line, the loudest mark on the chart)
+      OVERLAYS.forEach(id => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), id === 'supertrend' ? 2 : 1); });
+      ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line(chartColor('faint'), 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
       // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
       // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
-      s.trend_support = line('#79b8ff', 2, 0, { lineStyle: 1 }); s.trend_resist = line('#f0883e', 2, 0, { lineStyle: 1 });
+      s.trend_support = line(up, 2, 0, { lineStyle: 1 }); s.trend_resist = line(down, 2, 0, { lineStyle: 1 });
       // T-1123: the session's main trend from bigger swings, solid and thicker so it reads apart from the short-term lines
-      s.trend_main_support = line('#79b8ff', 3, 0, { lineStyle: 0 }); s.trend_main_resist = line('#f0883e', 3, 0, { lineStyle: 0 });
-      s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
+      s.trend_main_support = line(up, 3, 0, { lineStyle: 0 }); s.trend_main_resist = line(down, 3, 0, { lineStyle: 0 });
+      s.volavg = chart.addSeries(LineSeries, { color: chartColor('muted'), lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       // T-1051: pane values keep their axis number but no title (the names crowded the price axis); the chip names the pane
-      PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { lastValueVisible: true }); });
+      PANES.forEach((id, n) => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), 1, n + 1, { lastValueVisible: true }); });
+      // T-1648: the panes start at the share the first paint gives them (an off pane was a full-height empty row until the
+      // candles came, then collapsed: the chart's rows and time axis moved on load)
+      paneStretch(chart, stretchRef.current.on, stretchRef.current.other);
       seriesRef.current = s;
+      // T-1146: the main chart leads the pair's time window; T-1510: and shares its crosshair through its candles
+      const unsync = timeSync.add(chart, { leader: true, element: el, series: s.candle });
       markersRef.current = createSeriesMarkers ? createSeriesMarkers(s.candle, []) : null;
       chart.timeScale().subscribeVisibleLogicalRangeChange(logical => {
         const r = chart.timeScale().getVisibleRange();
@@ -280,15 +275,20 @@ export default function LiveChart({ config }) {
       if (disposed) cleanup();
     })();
     return () => { disposed = true; requestRef.current?.abort(); cleanup?.(); };
-  }, []);
+  }, [decided]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── candles ────────────────────────────────────────────────────────────────────────────────────────────────
   const symbol = view.chartSymbol;
   const exchange = view.exchange || '';
   const key = `${symbol}|${exchange}|${range}|${timeframe}`;
   useEffect(() => { timeSync.reset(); }, [key, timeSync]);
+  const pairKey = pair ? `${pair.underlying.symbol}|${pair.contract.symbol}` : '';
+  // only the bar times PairedChart worked out for THIS chart and pair (never another timeframe's)
+  const pairAlign = pair && alignTimes?.key === `${key}|${pairKey}` ? alignTimes.times : null;
   const rawCandlesRef = useRef([]);
   rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
+  // T-1452: the forming candle drawn is the ticks' bar on the read's bar of the same time
+  const drawnLive = useMemo(() => liveBar(liveCandle, rawCandlesRef.current), [liveCandle, payload, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setLiveTick(null);
     setLiveCandle(null);
@@ -334,7 +334,7 @@ export default function LiveChart({ config }) {
     requestRef.current = controller;
     setLoading(true);
     try {
-      const body = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal, HISTORY_TIMEOUT_MS);
+      const body = await getJson(`${SERVER}/zerodha/candles/history?${historyRequest({ symbol, exchange }, { timeframe, range })}`, controller.signal, HISTORY_TIMEOUT_MS);
       if (controller.signal.aborted) return;
       const got = Math.floor(Date.now() / 1000);
       // T-1106 (owner, live-checked 22 Oct): right after the open 1D also loads the previous session (one older page when
@@ -343,8 +343,8 @@ export default function LiveChart({ config }) {
       if (range === '1D' && isIntraday(timeframe) && body.candles?.length > 0 && body.candles.length < 60 && autoHistoryKeyRef.current !== key) {
         autoHistoryKeyRef.current = key;
         try {
-          const older = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, {
-            interval: serverInterval(timeframe), range: 'MAX', before: body.candles[0].time, days: 7,
+          const older = await getJson(`${SERVER}/zerodha/candles/history?${historyRequest({ symbol, exchange }, {
+            timeframe, range: 'MAX', before: body.candles[0].time, days: 7,
           })}`, controller.signal, HISTORY_TIMEOUT_MS);
           if (controller.signal.aborted) return;
           if (older.candles?.length) complete = { ...body, candles: mergeCandles(older.candles, body.candles) };
@@ -398,7 +398,7 @@ export default function LiveChart({ config }) {
     if (olderRef.current.loading || olderRef.current.exhausted || !cur?.length) return;
     olderRef.current = { ...olderRef.current, loading: true };
     try {
-      const page = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range: 'MAX', before: cur[0].time, days: PAGE_DAYS[timeframe] || 30 })}`, HISTORY_TIMEOUT_MS);
+      const page = await getJson(`${SERVER}/zerodha/candles/history?${historyRequest({ symbol, exchange }, { timeframe, range: 'MAX', before: cur[0].time, days: PAGE_DAYS[timeframe] || 30 })}`, HISTORY_TIMEOUT_MS);
       if (!page.candles?.length) { olderRef.current.exhausted = true; setNote('Reached the oldest candles Kite has for this symbol.'); return; }
       setPayload(prev => (prev && prev.__key === key ? { ...prev, candles: mergeCandles(page.candles, prev.candles) } : prev));
     } catch (e) { setNote(`Could not load older candles: ${e.message}`); } finally { olderRef.current.loading = false; }
@@ -412,7 +412,9 @@ export default function LiveChart({ config }) {
     if (error) derived.empty = emptyState({ error, retrySeconds: retryAt === null ? null : Math.max(0, Math.ceil(retryAt / 1000 - nowSec)) });
     // T-844 (owner 16 Oct: "it keeps showing me one candle for few mins"): until this chart's history arrives, say so;
     // never "No candles in this window", and the lone live candle is not presented as the chart
-    else if (loading && !(payload && payload.__key === key)) derived.empty = { kind: 'loading', reconnect: false, text: 'Loading candle history from Kite… (the live candle shows until it arrives)' };
+    // T-1648: from the first render, not only once the read is under way (before the chart had loaded, the empty chart said
+    // "No candles: ... weekend" and the KPIs "Not available" for a moment, then changed: the KPI values moved)
+    else if (!(payload && payload.__key === key)) derived.empty = { kind: 'loading', reconnect: false, text: 'Loading candle history from Kite… (the live candle shows until it arrives)' };
     if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) {
       return derived.age?.tone === 'LIVE' ? {...derived, age: {...derived.age, tone: 'DELAYED',
         text: `${derived.age.text.replace(/^LIVE/, 'SNAPSHOT')} · waiting for ticks`}} : derived;
@@ -422,10 +424,15 @@ export default function LiveChart({ config }) {
     if (derived.age?.tone === 'CLOSED' || derived.age?.tone === 'FROZEN') return { ...derived, lastPrice: liveTick.ltp };
     const priceAge = clampAge(nowSec - liveTick.received);
     const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
-    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: `${tone} · Kite WebSocket · ${priceAge} s ago`, secs: priceAge, title: sourceClockSkewTitle(nowSec - liveTick.at) } };
+    // T-1445 / T-1510: no ticking seconds on the pill; a fresh price says LIVE, a stale one its age in whole minutes; the
+    // exact age is the tooltip
+    const words = tone === 'LIVE' ? 'LIVE · Kite WebSocket' : `STALE · Kite WebSocket · ${coarseDuration(priceAge)}`;
+    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: words, secs: priceAge,
+      title: [`${priceAge} s since the last tick`, sourceClockSkewTitle(nowSec - liveTick.at)].filter(Boolean).join(' · ') } };
   },
     [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, retryAt, liveTick, symbol, exchange, visibleTick, replayLink]); // eslint-disable-line react-hooks/exhaustive-deps
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
+  stretchRef.current = { on: indOn, other: d.rules.other.ok };   // T-1648: read when the chart is created
   const selectedLiveTick = liveTick?.symbol === symbol && liveTick?.exchange === (exchange || 'NSE') ? liveTick : null;
   const marketShut = d.age?.tone === 'CLOSED' || d.age?.tone === 'FROZEN';
   const chartStreamStatus = selectedLiveTick && marketShut ? 'MARKET CLOSED' : selectedLiveTick
@@ -433,14 +440,17 @@ export default function LiveChart({ config }) {
     : liveStatus;
 
   // Painting depends on the data, not on the 1 s clock: a stable signature avoids re-setting data every second.
-  const paintSig = `${key}|${d.closed.length}|${d.closed.at(-1)?.time}|${d.closed.at(-1)?.close}|${d.zones.length}|${d.zones.at(-1)?.officialKnown}|${JSON.stringify(indOn)}|${JSON.stringify(show)}|${d.lines.map(l => `${l.title}@${l.price}`).join('|')}|${d.markers.map(m => m.text).join('|')}|${(d.trend?.lines || []).map(l => `${l.id}:${l.points.map(p => `${p.time}=${p.value}`).join(',')}`).join(';')}|${JSON.stringify(groupsOn)}`;
+  const paintSig = `${key}|${timesSignature(pairAlign)}|${d.closed.length}|${d.closed.at(-1)?.time}|${d.closed.at(-1)?.close}|${d.zones.length}|${d.zones.at(-1)?.officialKnown}|${JSON.stringify(indOn)}|${JSON.stringify(show)}|${d.lines.map(l => `${l.title}@${l.price}`).join('|')}|${d.markers.map(m => m.text).join('|')}|${(d.trend?.lines || []).map(l => `${l.id}:${l.points.map(p => `${p.time}=${p.value}`).join(',')}`).join(';')}|${JSON.stringify(groupsOn)}`;
   useEffect(() => {
     const s = seriesRef.current, chart = chartRef.current;
     if (!s.candle || !chart) return;
     const dd = d;
-    const on = effectiveIndicators(indOn, show);   // T-521 "Show: Indicators" off hides every indicator series
-    const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: FROZEN_EDGE, wickColor: FROZEN_EDGE } : {});
-    s.candle.setData(dd.closed.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c) })));
+    const on = indOn;
+    const edge = frozenEdge();
+    const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: edge, wickColor: edge } : {});
+    // T-1510: in a pair the main chart carries the other pane's bar times too (whitespace), so the candles line up
+    s.candle.setData(withWhitespace(dd.closed, pairAlign).map(c => (c.whitespace ? { time: c.time }
+      : { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c) })));
     s.freeze.setData(dd.closed.filter(c => inFreeze(c, dd.zones)).map(c => ({ time: c.time, value: 1 })));
     const ind = dd.indicators, other = dd.rules.other.ok;
     const put = (id, values, visible) => s[id]?.setData(visible && values ? seriesPoints(dd.closed, values) : []);
@@ -449,25 +459,26 @@ export default function LiveChart({ config }) {
     // Supertrend: one line coloured by side (under price = up colour, over price = down colour), never a signal.
     s.supertrend?.setData(on.supertrend && other && ind.supertrend
       ? dd.closed.flatMap((c, i) => (ind.supertrend[i] === null ? []
-        : [{ time: c.time, value: ind.supertrend[i], color: ind.supertrend_dir[i] === 1 ? SUPERTREND_UP : SUPERTREND_DOWN }]))
+        : [{ time: c.time, value: ind.supertrend[i], color: supertrendColor(ind.supertrend_dir[i]) }]))
       : []);
     put('bb_upper', ind.bb_upper, on.bb && other); put('bb_mid', ind.bb_mid, on.bb && other); put('bb_lower', ind.bb_lower, on.bb && other);
     const vol = on.volume && dd.rules.volume.ok;
     put('volavg', ind.vol_sma20, vol && other);
-    s.volume.setData(vol ? dd.closed.filter(c => Number(c.volume) > 0).map(c => ({ time: c.time, value: Number(c.volume), color: VOLUME_COLOR })) : []);
+    s.volume.setData(vol ? dd.closed.filter(c => Number(c.volume) > 0).map(c => ({ time: c.time, value: Number(c.volume), color: volumeColor() })) : []);
     PANES.forEach(id => put(id, ind[id], on[id] && other));
-    try {   // panes take space inside the fixed chart height (CLS 0)
-      const panes = chart.panes();
-      panes[0]?.setStretchFactor(PANES.some(id => on[id] && other) ? 3 : 1);
-      PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
-    } catch { /* panes API absent */ }
+    paneStretch(chart, on, other);   // panes take space inside the fixed chart height (CLS 0)
     for (const id of ['trend_support', 'trend_resist', 'trend_main_support', 'trend_main_resist']) {
-      const t = show.levels === false ? null : (dd.trend?.lines || []).find(l => l.id === id);
+      const t = (dd.trend?.lines || []).find(l => l.id === id);
       s[id]?.setData(t ? t.points : []);
     }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show, dd.closed.at(-1)?.close);
     markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...sessionDividers(dd.closed, istDate, show, timeframe)]);
+    // T-1648: the chart lays its data out on its next frame (the price axis widens to the prices): the pane is shown after it
+    if (dd.closed.length && paintedKey !== key) requestAnimationFrame(() => requestAnimationFrame(() => setPaintedKey(key)));
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
+    // T-1510: the pair's shared bar times arrive after the first paint; the first time they do, the chart fits them (else
+    // it kept the window of its own bars and opened half-way into the session)
+    else if (pairAlign && alignFitRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); alignFitRef.current = key; }
     if (replayLink && !replayScrolled.current && dd.closed.length && dd.closed[0].time <= replayLink.at && dd.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
       try { chart.timeScale().setVisibleRange({ from: replayLink.at - 2 * 3600, to: replayLink.at + 3 * 3600 }); } catch { /* range outside the data */ }
@@ -476,14 +487,14 @@ export default function LiveChart({ config }) {
 
   // Live ticks update the forming intraday candle. Indicators and levels stay based on closed candles.
   useEffect(() => {
-    const candle = liveCandle;
+    const candle = drawnLive;
     const series = seriesRef.current.candle;
     const lastClosed = d.closed.at(-1);
     if (!series || !candle || (lastClosed && candle.time <= lastClosed.time)) return;
     if (![candle.open, candle.high, candle.low, candle.close].every(v => Number.isFinite(Number(v)) && v !== null)) return;   // T-1124
     try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
     catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
-  }, [liveCandle, paintSig]);
+  }, [drawnLive, paintSig]);
 
   // T-1146 root cause (owner 20 Oct: "for nifty it will show levels of 180 so we have to do unlimited scroll"): a level
   // click turns the price scale's auto-scale OFF and pins it around that price. The pin outlived the selection, so after
@@ -511,20 +522,27 @@ export default function LiveChart({ config }) {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
-  const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id ?? i.idea_id) === String(compareIdeaId)) || null;
-  const comparisonPair = ideaComparisonFor(comparisonIdea);
-  const tradePair = view.trade && view.basis === 'premium' ? tradeComparisonFor(view.trade) : null;   // T-843
-  const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
+  const nowMinute = Math.floor(nowSec / 60);
+  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data, session: deskSession },
+    { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) }), [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute]);
+  // T-1510: the other pane's idea and trade lines from the same rule as the main chart's (pairing.paneLevels). On an
+  // idea's contract your open leg on it (if any) adds its MIA levels vs YOUR GTT.
+  const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
+  const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
+  const journalOk = journal?.status === 'AVAILABLE';
+  const peerLevels = useMemo(() => (pair ? { [peerRole]: paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas }).lines } : {}),
+    [pair, peerRole, peerTrade, d.fills, journalOk, ideas]);
+  const selectedKey = selection ? (selection.key || (selection.kind === 'trade' ? `trade:${selection.id}` : `index:${selection.symbol}`)) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
-    if (it.kind === 'trade') { setCompareIdeaId(null); setSelection({ kind: 'trade', id: it.id }); }
-    else if (it.kind === 'idea') {
-      setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
-      const selected = ideas.find(idea => String(idea.id ?? idea.idea_id) === String(it.id));
-      setCompareIdeaId(String(selected?.kind || '').toUpperCase() === 'OPTION' ? it.id : null);
+    if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id, key: it.key });
+    else if (it.kind === 'desk') {
+      // a Desk row opens its own contract (an option idea: the option with its underlying on top) or stock
+      if (!it.symbol) return;
+      const exchange = String(it.exchange || '').toUpperCase();
+      setSelection({ kind: 'stock', symbol: String(it.symbol).toUpperCase(), label: it.label, key: it.key, ideaId: it.ideaId || null, ...(exchange && exchange !== 'NSE' ? { exchange } : {}) });
     }
-    else { setCompareIdeaId(null); setSelection({ kind: 'index', symbol: it.symbol }); }
+    else setSelection({ kind: 'index', symbol: it.symbol, key: it.key });
   };
   const focusLevel = useCallback(level => {
     const price = Number(level?.price);
@@ -538,16 +556,25 @@ export default function LiveChart({ config }) {
 
   return (
     <LiveChartView
-      d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
-      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} staleSeconds={config?.staleSeconds ?? null}
+      d={d} view={view} sections={sections} listError={listError} listLoading={!deskMonitor.data && !deskMonitor.error} selectedKey={selectedKey} range={range} timeframe={timeframe}
+      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel} timeSync={timeSync}
-      historyStart={d.closed[0]?.time}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
+      onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
+      historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
-      onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
-      onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}
+      onStockSubmit={e => {
+        e.preventDefault();
+        const sym = stock.trim().toUpperCase();
+        if (!sym) return;
+        // T-1510: a typed option / future symbol opens on its exchange, paired with its underlying
+        const typed = resolvePair({ symbol: sym });
+
+        setSelection({ kind: 'stock', symbol: sym, ...(typed?.mode === 'pair' ? { exchange: typed.contract.exchange } : {}) });
+      }}
+      onSelect={onSelect} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={tf => { setRange(r => rangeForTimeframe(tf, r)); setTimeframe(tf); }}
       onRefresh={() => fetchCandles()} onToggleTable={() => setShowTable(v => !v)}
       onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
       onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}

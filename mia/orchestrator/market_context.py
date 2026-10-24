@@ -30,6 +30,7 @@ from fastapi import APIRouter, Query
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
 INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
+CALLER = "orchestrator-market-context"   # T-1620: the X-MarketMind-Caller tag of this module's reads
 IST = timezone(timedelta(hours=5, minutes=30))
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",
@@ -181,7 +182,7 @@ def atm_buildup(chain: Any, atm: Any, cfg: dict) -> dict | None:
     if not rows or not _real(atm):
         return None
     n = int(cfg["buildup"]["atm_strikes_each_side"])
-    from insight_data.options import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
+    from market_contracts.strikes import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
 
     centre_strike = atm_from_strikes(atm, [r["strikePrice"] for r in rows])
     centre = next(i for i, r in enumerate(rows) if float(r["strikePrice"]) == centre_strike)
@@ -378,6 +379,10 @@ class MarketContext:
         # per event loop (one shared instance serves every router of the app; a test client runs its own loop)
         self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._refreshing: dict[str, asyncio.Task] = {}   # T-966: the one background refresh per symbol
+        from market_contracts.kite_session import LoginBackoff
+        # 24 Oct (Kite logged out): every Desk open asked market-data three times for the same 503; now one ask per
+        # market-data Retry-After for all symbols
+        self._login = LoginBackoff()
 
     def _base(self, key: str, env: str, default: str) -> str:
         url = str(self.cfg.get(key) or os.environ.get(env) or default).rstrip("/")
@@ -387,21 +392,28 @@ class MarketContext:
         return require_loopback(url, default, env)
 
     def _client(self, timeout: float):
-        from orchestrator.loopback_url import service_client   # T-1381: shared TLS context (no CA-bundle load on the loop)
-        return self._factory(timeout) if self._factory else service_client(timeout)
+        # T-1381: shared TLS context (no CA-bundle load on the loop). T-1620: tagged with this module's caller, so
+        # market-data's "Kite API use" counts the chain / analytics / indices / confluence reads (and the served-list
+        # read) as orchestrator-market-context, not "unknown".
+        from orchestrator.loopback_url import caller_headers, service_client
+        return self._factory(timeout) if self._factory else service_client(timeout, headers=caller_headers(CALLER))
 
     @staticmethod
-    async def _get(client, url: str, expired: list | None = None, timeout: float | None = None) -> Any:
+    async def _get(client, url: str, expired: list | None = None, timeout: float | None = None,
+                   answered: list | None = None) -> Any:
         from orchestrator.loopback_url import within
         try:
             # T-1381: a total deadline per read (httpx's timeout is per phase); a timeout is a missing block as before
             response = await (within(client.get(url), timeout) if timeout is not None else client.get(url))
             if response.status_code == 200:
                 return response.json()
+            if answered is not None and response.status_code == 400:   # T-1566: an "Unknown symbol" is remembered
+                from orchestrator import chain_symbols
+                answered.append(chain_symbols.detail_of(response))
             # T-774: keep WHY an answer is missing; an expired Kite session is not 'Insight not answering'
             from market_contracts.kite_session import response_session_expired
             if expired is not None and response_session_expired(response):
-                expired.append(url)
+                expired.append(response)   # its Retry-After sets the Kite-login pause (MarketContext._login)
             return None
         except Exception:   # noqa: BLE001 - upstream trouble becomes a missing block, never an error
             return None
@@ -413,12 +425,28 @@ class MarketContext:
         try:
             expired: list = []
             wait = float(self.cfg["timeout_seconds"])
+            # T-1566 / T-1573: market-data builds the chain, the OI analytics and the confluence of the underlyings in
+            # its served list only (each is read from the symbol's chain); any other symbol is a 400 "Unknown symbol" on
+            # all three (23 Oct: ~1,500 analytics + confluence 400s a session). An unserved symbol is not asked at all:
+            # the answer is the one the three 400s gave (no option data), without the requests.
+            from orchestrator import chain_symbols
+            if not chain_symbols.may_ask(symbol, base, self._client):
+                return {"symbol": symbol, "available": False, "reason": "NO_OPTION_DATA"}
+            if self._login.waiting():   # Kite logged out: no market-data read until its Retry-After has passed
+                return {"symbol": symbol, "available": False, "reason": "KITE_SESSION_EXPIRED"}
+            refused: list = []
             async with self._client(wait) as client:
                 analytics, chain, indices, conf = await asyncio.gather(
-                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait),
-                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait),
+                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait, refused),
+                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait, refused),
                     self._get(client, f"{base}/api/market/indices", expired, wait),
-                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait))
+                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait, refused))
+            for detail in refused:   # while the served list is unknown: a refusal is remembered for the IST day
+                chain_symbols.note_answer(symbol, base, 400, detail)
+            if expired:
+                self._login.note(expired[0])
+            elif any(isinstance(block, dict) for block in (analytics, chain, indices, conf)):
+                self._login.clear()
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
                 reason = ("KITE_SESSION_EXPIRED" if expired else
                           "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")
@@ -469,23 +497,35 @@ class MarketContext:
         self._refreshing[symbol] = task
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved-exception warning
 
-    async def get(self, symbol: str) -> dict:
+    async def get(self, symbol: str, wait: bool = True) -> dict:
         """The base context (no hint) for ``symbol``, cached for cache_seconds.
 
         T-966 (17 Oct live: a cold Insight read took 5.9 s, and the Desk's plan, NIFTY context and watch panel each waited
         for their own): once the cached good answer is older than cache_seconds but younger than
         serve_while_refreshing_seconds, it is returned at once (its age and stale flag are computed from its own as_of
         below, so it is never shown as fresher than it is) and ONE background refresh replaces it. Older than that, or
-        nothing good cached, the read waits for the fetch as before."""
+        nothing good cached, the read waits for the fetch as before.
+
+        T-1648 (smoke of 387f5b60: the Dashboard's first card after 8.5 s): ``wait=False`` is for a reader that must not
+        wait on Insight (the pre-market plan, which every Dashboard open waits for). Outside the session, with Kite logged
+        out, no answer is good, so the serve-while-refreshing path never applied and each plan build waited for both
+        index fetches (~2.6-3.7 s alone, up to the plan's 8 s source limit inside a build: "contexts TimeoutError" on
+        every build). Such a reader gets the newest answer this process has (good, last good or the last failure, with
+        ``refreshing``), or ``NOT_READ_YET`` when there is none, and ONE background refresh starts; a later read has it."""
         if not _SYMBOL.match(symbol or ""):
             return {"symbol": symbol, "available": False, "reason": "INVALID_SYMBOL"}
         hit = self._cache.get(symbol)
         age = time.monotonic() - hit[0] if hit else None
         keep = float(self.cfg.get("serve_while_refreshing_seconds") or 0)
+        fresh = hit is not None and age < float(self.cfg["cache_seconds"])
         if hit and hit[1].get("available") is True and float(self.cfg["cache_seconds"]) <= age < keep:
             self._refresh_in_background(symbol)
             data = dict(hit[1])
             data["refreshing"] = True
+        elif not wait and not fresh:
+            self._refresh_in_background(symbol)
+            known = hit or self._last_good.get(symbol)
+            data = {**known[1], "refreshing": True} if known else {"symbol": symbol, "available": False, "reason": "NOT_READ_YET"}
         else:
             data = await self._load(symbol)
         data = dict(data)

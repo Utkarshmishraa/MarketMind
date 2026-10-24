@@ -183,7 +183,7 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-kv { margin: 6px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; }
 .dv-kv div { display: flex; flex-direction: column; min-width: 0; }
 .dv-kv dt { font-size: 12px; color: var(--dv-dim); }
-.dv-kv dd { margin: 0; font-family: var(--dv-mono); font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: anywhere; }
+.dv-kv dd { margin: 0; font-family: var(--dv-font); font-variant-numeric: tabular-nums;   /* T-1512: facts in the normal font */ font-size: 14px; overflow-wrap: anywhere; }
 .dv-kv dd[data-tone="crit"] { color: var(--dv-crit); } .dv-kv dd[data-tone="act"] { color: var(--dv-act); } .dv-kv dd[data-tone="up"] { color: var(--dv-up); }
 .dv-kv dd[data-tone="down"] { color: var(--dv-down); } .dv-kv dd[data-tone="stale"] { color: var(--dv-dim); }
 .dv-note { margin: 5px 0 0; font-size: 14px; color: var(--dv-mu); }
@@ -637,6 +637,8 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 .dv-dir { font-weight: 600; white-space: nowrap; font-size: 14px; }
 .dv-dir[data-side="BUY"] .dv-glyph, .dv-dir .dv-sidetag:not([data-side]) { color: var(--dv-up); }
 .dv-glyph { font-size: 12px; }
+.dv-age[hidden], .dv-updated[hidden] { display: none; }
+.dv-updated { font-size: 12px; color: var(--dv-mu); white-space: nowrap; }
 .dv-age { font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--dv-mu); border: 1px solid var(--dv-line); border-radius: 999px; padding: 1px 8px; }
 .dv-age[data-state="fresh"]::first-letter { color: var(--dv-ok); }
 .dv-age[data-state="ageing"] { color: var(--dv-act); border-color: var(--dv-act-l); }
@@ -676,6 +678,15 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 .dv-frow dd[data-tone="crit"] { color: var(--dv-crit); } .dv-frow dd[data-tone="act"] { color: var(--dv-act); } .dv-frow dd[data-tone="up"] { color: var(--dv-up); }
 .dv-frow dd[data-tone="down"] { color: var(--dv-down); } .dv-frow dd[data-tone="ok"] { color: var(--dv-ok); } .dv-frow dd[data-tone="dec"] { color: var(--dv-dec); }
 .dv-frow dd[data-tone="stale"] { color: var(--dv-dim); text-decoration: underline dotted; }
+/* T-1512: fact values in the normal proportional font with aligned figures (no monospace dump); a normal state is calm.
+   A collapsed card shows its key facts only; "Show details" (data-open) shows the rest under small headings. */
+.dv-frow dd { font-family: var(--dv-font); font-variant-numeric: tabular-nums; }
+.dv-frow dd[data-tone="calm"] { color: var(--dv-tx); } .dv-frow dd[data-tone="info"] { color: var(--dv-dec); }
+.dv-factcard:not([data-open="1"]) > .dv-fmore { display: none; }
+.dv-fmore { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.dv-fgroup h4 { margin: 0 0 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--dv-mu); }
+.dv-moneyv { font-variant-numeric: tabular-nums; text-align: right; }
+.dv-moneysub { color: var(--dv-mu); font-size: 12px; }
 .dv-fnote { margin: 0; font-size: 12px; line-height: 16px; color: var(--dv-mu); }
 .dv-factcard > .dv-boxstore:not([hidden]) { border-top: 1px dashed var(--dv-line); padding-top: 4px; }
 .dv-factcard > .dv-boxstore > .dv-step { border: 0; background: transparent; padding: 0; }
@@ -701,6 +712,11 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 /* T-886 step 12 (spec 5): loading skeleton (five fixed 64 px rows), Orchestrator down (rows greyed), detail read failed */
 .dv-skeleton[hidden] { display: none; }
 .dv-skeleton-row { height: var(--dv-row); border-top: 1px solid var(--dv-line); background: linear-gradient(90deg, var(--dv-s1) 0, var(--dv-s2) 40%, var(--dv-s1) 80%); }
+/* T-1648 (smoke of 387f5b60: Desk CLS 0.14 at 1366): wide screens do not hold the boot (T-937), and the in-flow skeleton
+   pushed the empty lanes ~450 px down; when /monitor answered the skeleton went and the lanes jumped up. The skeleton now
+   lies OVER the list (out of flow) and the list is laid out hidden under it, so the rows appear in place: nothing moves. */
+#desk-v2.dv-3col .dv-skeleton:not([hidden]) { position: absolute; top: 0; left: 0; right: 0; z-index: 1; pointer-events: none; }
+#desk-v2.dv-3col .dv-skeleton:not([hidden]) ~ .dv-list, #desk-v2.dv-3col .dv-skeleton:not([hidden]) ~ .dv-listfooter { visibility: hidden; }
 /* T-937: the phone boot hold (desk-v2.js): until every load-time source answered once, the desk is laid out hidden under
    this out-of-flow mask, then shown in one frame at its settled geometry (no shift while the first answers land) */
 .dv-bootmask { display: none; }
@@ -790,13 +806,15 @@ body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); fon
 
 /* T-1348 (owner 22 Oct 15:40: "reduce the size of cards, keep them of same height, 10 cards at max in 2 rows"): under the
    compact case header ONE grid of equal-height cards (steps, AI, events, context, score), at most two rows that fill the
-   pane; desk-v2.js layoutFacts sets --dv-ccols and --dv-cardh. A card's content scrolls inside it. */
+   pane; desk-v2.js layoutFacts sets --dv-ccols and --dv-cardh. T-1513: a collapsed card never scrolls inside (the shared rule,
+   /ui-core/card-scroll.js + ui.css): what does not fit is behind its "Show details"; an opened card and a config list card scroll. */
 #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { display: grid; grid-template-columns: repeat(var(--dv-ccols, 4), minmax(0, 1fr)); grid-template-rows: none;
   grid-auto-rows: var(--dv-cardh, 220px); gap: var(--dv-card-gap); align-content: start; overflow: auto; padding: var(--dv-card-gap); }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow > .dv-fcols,
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side { display: contents; }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side > *, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-factcard {
-  height: auto; min-height: 0; margin: 0; overflow: auto; overscroll-behavior: contain; }
+  height: auto; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: contain; }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side > [data-scroll="list"], #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-factcard[data-scroll="list"] { overflow: auto; }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow > .dv-fstate { grid-column: 1 / -1; }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-boxstore { display: none; }
 body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
@@ -828,6 +846,14 @@ body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-c
 .dv-money { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 18px; }
 .dv-moneyk { color: var(--dv-mu); font-size: 12px; }
 .dv-money[data-tone="bad"] .dv-moneyv { color: var(--dv-bad); } .dv-money[data-tone="good"] .dv-moneyv { color: var(--dv-good); }
+/* T-1480: the act-now facts (stop, loss at the stop, distance) are never cut: in the ticket the cell wraps as a whole; on the
+   phone header one line that wraps between facts */
+#desk-v2 .dv-ticket [data-act] { overflow: visible; text-overflow: clip; }
+#desk-v2 .dv-ticket .dv-lvl[data-kind="dist"] .dv-lvlk { color: var(--dv-mu); }
+.dv-actnow { margin: 0; flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 14px; line-height: 18px; }
+.dv-actfact { display: inline-flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; min-width: 0; max-width: 100%; }
+.dv-actk { font-size: 12px; color: var(--dv-mu); }
+.dv-actfact [data-act="stop"], .dv-actfact [data-act="loss"] { color: var(--dv-bad); }
 .dv-qmark { flex: none; border: 1px solid var(--dv-line2); background: transparent; color: var(--dv-mu); border-radius: 999px; font: inherit; font-size: 12px; line-height: 14px; padding: 0 5px; cursor: help; margin-left: 2px; }
 .dv-qmark[data-open="1"] { white-space: normal; text-align: left; max-width: 320px; color: var(--dv-tx); }
 
@@ -866,6 +892,10 @@ body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; h
 #desk-v2 .dv-casetop { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px 0; min-width: 0; }
 #desk-v2 .dv-casetop > .dv-banners { flex: 1 1 auto; min-width: 0; margin: 0; }
 .dv-tools { flex: none; display: flex; align-items: center; gap: 6px; height: 26px; white-space: nowrap; margin-left: auto; }
+/* T-1648: the tools line is right-aligned and its parts land late (TEST data once /session/mode answers, Updated with
+   /monitor, the Tour chip after the session phase), so each one pushed Desk | Review and Live left on load (live: 0.0011).
+   A reserved width (the usual full line) keeps the left group at its place (the dv-grow spacer absorbs the late parts). */
+#desk-v2 .dv-casetop > .dv-tools { min-width: min(var(--dv-tools-min, 460px), 100%); }
 .dv-tools > .dv-pill { min-height: 22px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .dv-tools > [hidden] { display: none; }
 .dv-tools .dv-seg button { min-height: 24px; padding: 2px 8px; }

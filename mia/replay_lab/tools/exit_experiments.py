@@ -18,11 +18,11 @@ import json
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST
 
 DEPLOYED_DATA = Path("/opt/marketmind/mia/replay_lab/data")
-CLOSING = {"STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT", "TARGET_HIT"}
 
 # name → dotted overrides of the staged parameter block, applied on top of BASELINE
 BASELINE = {"ambiguous_bar_rule": "stop_first", "exits.trailing.mode": "off", "exits.stop_to_cost.enabled": False,
@@ -79,7 +79,7 @@ def trade_rows(ideas, options) -> list[dict]:
         if not any(e.type == "ACTIVATED" for e in idea.events):
             continue
         lot = idea.contract["lot_size"]
-        closing = next((e for e in idea.events if e.type in CLOSING
+        closing = next((e for e in idea.events if e.type in TERMINAL_EVENT_KINDS
                         or (e.type.startswith("TARGET_") and e.detail.get("final"))), None)
         if closing is not None:
             exit_price, outcome = closing.price, closing.detail.get("reason") or closing.type

@@ -20,7 +20,8 @@ GATE_PATH = ROOT / "scripts" / "release-gate.sh"
 GATE = GATE_PATH.read_text(encoding="utf-8")
 RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 BASH = shutil.which("bash")
-pytestmark = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
+pytestmark = [pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)"),
+              pytest.mark.usefixtures("git_sandbox")]   # T-1628: git runs only in a sandboxed environment
 
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 # records argv and the compose variables; `build` fails when the context lacks mia/needed.js (a COPY source)
@@ -70,6 +71,7 @@ def fixture(tmp_path):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")
     shutil.copy(RUNNER, repo / "deploy" / "docker" / "run-docker.sh")
+    shutil.copy(RUNNER.parent / "environments.json", repo / "deploy" / "docker" / "environments.json")   # T-1575
     _git(repo, "init", "-q")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "good")

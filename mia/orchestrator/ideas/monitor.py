@@ -159,9 +159,9 @@ def _trading_day(day: date) -> bool:
     global _HOLIDAYS
     if _HOLIDAYS is None:
         from orchestrator.session import MarketSessionEngine
-        calendar = MarketSessionEngine().calendar
-        _HOLIDAYS = set(calendar.get("holidays") or []) | set(calendar.get("special_sessions_pending_times") or [])
-    return day.weekday() < 5 and day.isoformat() not in _HOLIDAYS
+        _HOLIDAYS = MarketSessionEngine().schedule.closed_days()   # T-1641: the reader's closed days, pending included
+    import market_schedule
+    return market_schedule.may_be_session(day, _HOLIDAYS)   # T-1613: the one counting rule (special sessions count)
 
 
 def stock_cutoff(event_at: datetime, cfg: dict) -> datetime:
@@ -617,8 +617,8 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
             card = first[idea_ids[0]]
             out[position_id] = {"state": "MATCH", "idea_id": idea_ids[0], "card": card, "idea": ideas[idea_ids[0]],
                                 "reason": ALERT_LINK_REASON.format(
-                                    alert=_parse(card["received_at"]).astimezone(IST).strftime("%H:%M"),
-                                    entered=by_id[position_id][1].astimezone(IST).strftime("%H:%M"))}
+                                    alert=clk.ist_hhmm(_parse(card["received_at"])),
+                                    entered=clk.ist_hhmm(by_id[position_id][1]))}
             continue
         out[position_id] = {"state": "UNLINKED", "reason": reason, "idea_ids": idea_ids}
     return out
@@ -672,8 +672,9 @@ async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | Non
     import httpx
     if not url:
         return None, "Trade Tracker URL not configured"
+    from orchestrator.loopback_url import service_client   # T-1568: shared TLS context (no CA-bundle load per read)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with service_client(timeout) as client:
             response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions", params={"status": "all"})
         response.raise_for_status()
         body = response.json()
@@ -1093,7 +1094,8 @@ def _market_open(now: datetime, kind: str | None) -> bool | None:
 
 def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> dict:
     """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED) for one monitor row."""
-    old = age is None or age > cfg["quote_stale_seconds"]
+    # code review 23 Oct #1: the Tracker's own price block says stale (a stored tick the stream no longer vouches for)
+    old = age is None or age > cfg["quote_stale_seconds"] or (position.get("price") or {}).get("stale") is True
     tracker = str(((position.get("quote") or {}).get("state")) or "").upper()
     if tracker == "MARKET_CLOSED":
         closed = True
@@ -1274,7 +1276,11 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
 
     T-262: every synchronous part (config read, SQLite reads and writes, early-exit evaluation, the version hash) runs
     in a worker thread, in the same order as before; only the Tracker read and ``annotate`` (both async) run on the
-    event loop. The loop is never held for the whole read, so /health and other requests answer while it runs."""
+    event loop. The loop is never held for the whole read, so /health and other requests answer while it runs.
+
+    T-1501 / T-1148: a GET build (no writes) annotates inside liquidity.build_read, so its card quote read takes the
+    engine stream and the cache and starts at most one background REST batch; it never waits for Insight (23 Oct:
+    522 of 755 slow builds spent the full 0.8 s cap there). The worker pass still makes the waiting read."""
     rows, loaded_at = catalogue if catalogue else (None, None)
     writes = persist_early_exit if bookkeeping is None else bookkeeping
     # T-262: the Tracker read (0.2-0.4 s live) runs while the lapse sweep runs in its thread; the sweep never uses the
@@ -1306,7 +1312,12 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                                     state.get("liquidity_watch"), now)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
         await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
-    await annotate(state["pending"])
+    if writes:
+        await annotate(state["pending"])
+    else:   # T-1501 / T-1148: a Desk build's card quotes come from the stream and the cache, never a REST wait
+        from orchestrator.ideas import liquidity
+        with liquidity.build_read():
+            await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
 
@@ -1468,6 +1479,9 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "quantity": position.get("quantity"), "lots": position.get("lots"),
                 "lot_size": quote_contract.get("lot_size") or position.get("lot_size"),
                 "avg_price": position.get("avg_price"), "ltp": position.get("ltp"), "quote_age_seconds": age,
+                # T-1327: the Tracker's one price block for this leg (source, its own time, age, label): the same
+                # price and age the 1 s price feed (/personal/prices) serves; quote_age_seconds stays the sync's age
+                "price": position.get("price"),
                 # 8 Oct 2026: outside the session an old quote is the last price at the close, not STALE (the Tracker's
                 # quote.state for personal legs when it says so; else the session schedule). Unknown session = as before.
                 **_quote_state(position, age, cfg, now, open_by_kind),
@@ -1482,8 +1496,15 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "display_name": position.get("display_name"),
                 "broker_gtt": position.get("broker_gtt"),
                 "risk_now": position.get("risk_now"), "product_reconciliation": position.get("product_reconciliation"),
-                "stop": levels.get("stop"), "current_stop": (position.get("risk_now") or {}).get("stop") if (position.get("risk_now") or {}).get("stop") is not None else levels.get("current_stop"),
-                "current_stop_source": (position.get("risk_now") or {}).get("stop_source"),
+                # T-1311: SL is MIA's own stop (rule / adopted plan, trailed) on every view and every stop check; the
+                # risk stop (the farther of MIA / your own / your GTT stop, for the money at risk) is its own field and
+                # your GTT levels are in level_sources.yours. Before, current_stop WAS the risk stop, so a GTT stop could
+                # show as SL and drive STOP_APPROACHING.
+                "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
+                "current_stop_source": "MIA_RULE" if levels.get("current_stop") is not None else None,
+                "risk_stop": (position.get("risk_now") or {}).get("stop"),
+                "risk_stop_source": (position.get("risk_now") or {}).get("stop_source"),
+                "level_sources": position.get("level_sources"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),
                 # 9 Oct rehearsal: ONE trade R for an open leg, the Tracker's (risk_now.r_multiple_now, from its anchor

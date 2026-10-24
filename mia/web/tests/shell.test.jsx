@@ -5,16 +5,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
-vi.mock('../components/CardGuide', () => ({ default: () => null }));
+vi.mock('../components/CardGuide', () => ({ default: () => null, PageHelp: () => null }));
 
 import Shell from '../components/shell/Shell.jsx';
 import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { createStatusPoller, INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
-import {QUERY_KEYS} from '../hooks/query-core';
-import { parseYamlSubset } from '../components/dashboard/schedule.js';
+import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
+import { realSchedule } from './support/real-schedule.js';
 
 function renderShell(props = {}, children = 'content') {
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
@@ -23,7 +23,7 @@ function renderShell(props = {}, children = 'content') {
 
 const CONFIG_DIR = path.resolve(__dirname, '../../config');
 const config = {
-  schedule: parseYamlSubset(readFileSync(path.join(CONFIG_DIR, 'session_schedule.yaml'), 'utf8')),
+  schedule: realSchedule(CONFIG_DIR),
   calendar: JSON.parse(readFileSync(path.join(CONFIG_DIR, 'market_calendar.json'), 'utf8')),
   rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
   staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
@@ -186,10 +186,10 @@ describe('shell phase (review must-fix 1)', () => {
     expect(shellPhase({ server: server('CLOSED', 'CLOSED'), config, now: ist('2026-10-08', '05:30') }).id).toBe('CLOSED');
   });
 
-  it('09:05 is PRE-OPEN with the F&O pre-open 09:00–09:08 from session_schedule.yaml', () => {
+  it('09:05 is PRE-OPEN with the F&O pre-open 09:00–09:10 from session_schedule.yaml (T-1543, era from 7 Sep 2026)', () => {
     const p = shellPhase({ server: server('PRE_OPEN', 'PRE_MARKET'), config, now: ist('2026-10-08', '09:05') });
     expect(p.id).toBe('PREOPEN');
-    expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:08 · opens 09:15');
+    expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:10 · opens 09:15');
   });
 
   it('09:16 is OPENING (quiet) until 09:30', () => {
@@ -344,7 +344,10 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
       .toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
     expect(statusView({kite: undefined, context: {machine: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
     expect(statusView({at: now - 2000, stream: {connected: true, subscribed: 42, lastTickAgeS: 1}}, now, phase).data.text).toBe('Data 2 s');
-    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'Data: stream down', tone: 'act'});
+    // T-1624: the rail's data slot (about 60 px) shows a word that fits whole; the full words are its tooltip
+    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'No feed', tone: 'act'});
+    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data.full).toMatch(/Kite stream down/);
+    expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'REPLAY', tone: 'act'});
     expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
   });
 
@@ -377,48 +380,26 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     // pre-open: the last session's close and move, labelled, never today's 0.00 %
     const pre = {indices: [{symbol: 'NIFTY', last: 22811.35, percent_change: 0, timestamp: at,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34}}], orchestrator: {observed_at: at}};
-    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: '−77.60 pts · last session · 2026-10-07'});
+    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: '−77.60 pts · last session · Wed 7 Oct'});
     expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'SESSION'}).rows[0].change).toBe('• 0.00%');
     expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'UNVERIFIED'}).rows[0].change, 'session unknown, no move yet: last session').toBe('▼ −0.34%');
   });
 });
 
 describe('one shared poll every 15 s, paused while hidden', () => {
-  function fakeDoc() {
-    const listeners = new Map();
-    return {
-      hidden: false,
-      addEventListener: (t, fn) => listeners.set(t, fn),
-      removeEventListener: (t) => listeners.delete(t),
-      fire: (t) => listeners.get(t)?.(),
-      listeners,
-    };
-  }
-  function fakeTimers() {
-    const t = { fn: null, ms: null, cleared: false };
-    return { t, setInterval: (fn, ms) => { t.fn = fn; t.ms = ms; return 1; }, clearInterval: () => { t.cleared = true; } };
-  }
-
-  it('loads on start, polls while visible, skips while hidden, re-reads on becoming visible, stops cleanly', () => {
-    const calls = [];
-    const doc = fakeDoc();
-    const timers = fakeTimers();
-    const poller = createStatusPoller({ load: (why) => calls.push(why), doc, timers });
-    poller.start();
+  // the shell's status reads are the query-core datasets (one leader tab per browser reads them; React Query's focus
+  // manager pauses each poll while the tab is hidden and re-reads it when the tab is visible again). The old private
+  // poll loop (createStatusPoller) is gone.
+  it('reads session, Kite, data source, WS line and readiness as datasets at the strip cadence, never in the background', () => {
     expect(SHELL_POLL_MS).toBe(15000);
-    expect(timers.t.ms).toBe(15000);
-    expect(calls).toEqual(['start']);
-    timers.t.fn();
-    expect(calls).toEqual(['start', 'poll']);
-    doc.hidden = true;
-    timers.t.fn(); timers.t.fn();
-    doc.fire('visibilitychange');
-    expect(calls).toEqual(['start', 'poll']);   // nothing while hidden
-    doc.hidden = false;
-    doc.fire('visibilitychange');
-    expect(calls).toEqual(['start', 'poll', 'visible']);
-    poller.stop();
-    expect(timers.t.cleared).toBe(true);
-    expect(doc.listeners.has('visibilitychange')).toBe(false);
+    for (const name of ['sessionMode', 'kiteStatus', 'dataSources', 'shellStream']) {
+      const q = datasetQuery(name);
+      expect(q.refetchInterval({state: {}})).toBe(SHELL_POLL_MS);
+      expect(q.refetchIntervalInBackground).toBe(false);
+      expect(q.refetchOnWindowFocus).toBe(true);
+    }
+    expect(datasetQuery('sessionToday').refetchInterval({state: {}})).toBe(60_000);   // readiness changes slowly: once a minute
+    const src = readFileSync(new URL('../lib/use-shell-status.js', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/setInterval|createStatusPoller|\bfetch\(/);
   });
 });

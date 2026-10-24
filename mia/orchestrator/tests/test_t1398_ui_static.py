@@ -18,6 +18,7 @@ def test_ui_components_and_shared_core_are_served_read_only():
             for url, kind, marker in [("/ui-kpi.js", "javascript", "renderKpiStrip"), ("/ui-grid.js", "javascript", "renderCardGrid"),
                                       ("/ui-drawer.js", "javascript", "createDrawer"), ("/ui-core/layout-cards.js", "javascript", "layoutCards"),
                                       ("/ui-core/age.js", "javascript", "ageOf"), ("/ui-core/ui.css", "text/css", ".ui-kpi"),
+                                      ("/ui-core/card-scroll.js", "javascript", "clipCard"),   # T-1513: the no-inner-scroll rule
                                       ("/ui-layout.js", "javascript", "LAYOUT"), ("/ui-tokens.css", "text/css", "--top-h")]:
                 r = client.get(url)
                 assert r.status_code == 200 and kind in r.headers["content-type"], url

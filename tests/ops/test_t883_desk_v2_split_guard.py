@@ -29,13 +29,20 @@ RETIRED_BY_T1348 = ["T-603", "T-525", "T-1054"]
 # assert.<method>( calls: 417 in desk-v2-ui.cjs at ae2295c7; T-1348 removed the three cases above (370 remain on 22 Oct)
 # T-1401 (owner 23 Oct: the Desk lives only inside the web shell): the stand-alone strip / alert bar assertions and the
 # T-1026 case were retired with that mode (their facts are the shell's Market panel and Alert box); 357 remain
-PRE_SPLIT_ASSERTS = 357
+# Audit 23 Oct (floor was 357 but the file counted 356: one more assertion had been lost than stated). 14 assertions net left
+# with T-1401, all of the retired stand-alone mode: T-1026 (3, the strip's NIFTY / BANKNIFTY quotes), the strip / budget-pill
+# widths and title (6), the CRITICAL banner texts, the stop siren and the "three URGENT banners above the case" pair (6, the
+# shell's Alert box owns banners and sound), the sound-control fit / placement (4), the collapsed context line height. Each
+# was replaced by a behaviour check where the Desk still has the behaviour. The one with a live Desk equivalent that had
+# been dropped, T-622 "controls never overlap or overflow", is restored on the tools line (358 now).
+PRE_SPLIT_ASSERTS = 358
 # The cases registered since the split, in run order, each added deliberately (a new case is listed here when it is
 # registered, so a case that silently disappears fails too): T-883 the late-stylesheet boot, T-937 the phone boot CLS,
 # T-966 the Desk time-to-filled with live-like latencies, T-934 the Desk wording facts, T-833 the review link to the ledger,
 # and T-590 immediate feedback for safe actions.
 # T-1401 retired T-1026 (the stand-alone strip's NIFTY / BANKNIFTY quotes; the web shell's Market panel shows the indices).
-ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1059", "T-1060", "T-1061"]
+# T-1648: the 1366 Desk's load CLS (framed and stand-alone) with a late /monitor.
+ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-1648", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1059", "T-1060", "T-1061"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 

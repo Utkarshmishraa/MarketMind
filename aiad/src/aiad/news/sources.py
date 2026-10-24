@@ -138,7 +138,9 @@ def _universe() -> tuple[list[tuple[str, str]], list[str]]:
     if path:
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
-            keywords = [(str(k), str(v)) for k, v in data["keyword_ticker_map"] if str(k).strip() and str(v).strip()]
+            # T-1631: the server's builder no longer writes first-word shorthands ("indian", "bank"); its list is trusted.
+            keywords = [(str(k).strip().lower(), str(v).strip()) for k, v in data["keyword_ticker_map"]
+                        if str(k).strip() and str(v).strip()]
             queries = [str(q) for q in data["india_feed_queries"] if str(q).strip()]
             if keywords and queries:
                 return keywords, queries

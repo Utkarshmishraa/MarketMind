@@ -70,7 +70,8 @@ def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
 def test_push_failure_warns(tmp_path, caplog):
     with caplog.at_level(logging.INFO, logger="market_events"):
         events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
-                            push_transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+                            push_transport=httpx.MockTransport(lambda r: httpx.Response(503)),
+                            push_sleep=lambda s: None)   # T-1465: the push retries a 5xx
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_ban_push_failed"]
     assert record.levelno == logging.WARNING and record.log_fields["trade_date"] == "2026-10-05"
 

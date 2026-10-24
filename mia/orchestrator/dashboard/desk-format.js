@@ -25,12 +25,30 @@
   const price = v => num(v) ? NF_PRICE.format(v) : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
-  const hhmm = iso => { const date = dateOf(iso); return date ? DT_HHMM.format(date) : '—'; };
+  // T-1607: HH:MM of an instant is kept like its day (dayOfMs below): the same answer, one Intl format per instant
+  const HHMM_MEMO = new Map();
+  const hhmm = iso => {
+    const date = dateOf(iso);
+    if (!date) return '—';
+    const ms = date.getTime();
+    let v = HHMM_MEMO.get(ms);
+    if (v === undefined) { if (HHMM_MEMO.size > 4000) HHMM_MEMO.clear(); v = DT_HHMM.format(date); HHMM_MEMO.set(ms, v); }
+    return v;
+  };
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
-  const istDay = iso => { const date = dateOf(iso); return date ? DT_DAY.format(date) : ''; };
-  const todayIst = nowMs => DT_DAY.format(dateOf(num(nowMs) ? nowMs : Date.now()));
+  // T-1607 (gate: Desk render median over its 4 ms budget): the IST day of a timestamp was formatted afresh for every row
+  // on every render (Intl format ~ 20 us each; istClock, expiryFacts and stampAt were a quarter of a render). The same
+  // instant always has the same IST day, so the answers are kept (bounded); output unchanged.
+  const DAY_MEMO = new Map();
+  const dayOfMs = ms => {
+    let v = DAY_MEMO.get(ms);
+    if (v === undefined) { if (DAY_MEMO.size > 4000) DAY_MEMO.clear(); v = DT_DAY.format(new Date(ms)); DAY_MEMO.set(ms, v); }
+    return v;
+  };
+  const istDay = iso => { const date = dateOf(iso); return date ? dayOfMs(date.getTime()) : ''; };
+  const todayIst = nowMs => dayOfMs(num(nowMs) ? nowMs : Date.now());
   // T-802: "today" comes from the caller's clock when it has one (the desk model's opts.now), else the wall clock.
   const stampAt = (iso, nowMs) => {
     if (!dateOf(iso)) return '—';
@@ -214,12 +232,15 @@
   // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
   // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
   const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';
+  // T-1607: THE test-mode gate of the whole client (the web's hooks/useTestMode reads it too; lib/test-mode.js no longer
+  // has its own): {available, enabled, marketLive, label, reason}.
+  const TEST_LABEL = 'TEST / HISTORICAL REPLAY';
   function testGate(status) {
-    if (!status || typeof status !== 'object') return {available: false, enabled: false, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: 'TEST / HISTORICAL REPLAY'};
+    if (!status || typeof status !== 'object') return {available: false, enabled: false, marketLive: null, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: TEST_LABEL};
     const available = status.available === undefined ? status.active === true : status.available === true;
     const why = String(status.reason || 'UNKNOWN').toLowerCase().replace(/_/g, ' ');
-    return {available, enabled: status.enabled === true, label: status.label || 'TEST / HISTORICAL REPLAY',
-      reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
+    return {available, enabled: status.enabled === true, marketLive: typeof status.market_live === 'boolean' ? status.market_live : null,
+      label: status.label || TEST_LABEL, reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
   }
 
   // ── 9 Oct 2026 clarity pass (user: "numbers floating everywhere; the user is an inexperienced trader"). Pure helpers
@@ -519,7 +540,10 @@
     return {items: rows.items, watch: rows.watch, blocked: [], held: [], day, today: day === today};
   }
 
-  const MIA_FMT = Object.freeze({tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
+  // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
+  const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;

@@ -73,13 +73,17 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     up = text.split("        'up' {", 1)[1].split("        'down'", 1)[0]
     assert "$buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }" in up
     assert "& docker @dockerArgs @buildProfile build @Service" in up
-    assert "if ($aiRunning -or $aiNamed) { $dockerArgs += $aiProfile }" in up
+    # T-1550: the one coverage rule (DeployImages.ps1 Get-MmDeployServices) decides the ai profile; mm.ps1 checks the same list
+    assert "Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning" in up
+    assert "if (@($upServices | Where-Object { $_ -in $AiServices }).Count -gt 0) { $dockerArgs += $aiProfile }" in up
     assert up.index("$dockerArgs += $aiProfile") < up.index("@('up', '--detach', '--no-build', '--remove-orphans')")
     # AI running is read from the live project before the deploy changes anything
-    assert '--filter "label=com.docker.compose.service=$ai"' in text
+    helper = (RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
+    assert '--filter "label=com.docker.compose.service=$ai"' in helper.split("function Test-MmAiRunning", 1)[1]
+    assert "Test-MmAiRunning -Project $Project" in text
     assert text.index("$aiRunning = $true") < text.index("        'up' {")
-    # the one-time switch from the old project, down, build, ps and logs include the AI services
-    assert "--file compose.yaml --profile ai down --remove-orphans" in text
+    # down, build, ps and logs include the AI services (T-1575: the one-time switch from the old project is retired)
+    assert "marketmind-local" not in text
     for line in ("'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }",
                  "'build' { $dockerArgs += $aiProfile + @('build') }",
                  "'ps' { $dockerArgs += $aiProfile + @('ps') }",
@@ -101,9 +105,8 @@ def test_linux_runner_matches_build_ai_always_up_and_rollback_only_when_running(
     text = LINUX_RUNNER.read_text(encoding="utf-8")
     assert "compose --profile ai build" in text
     assert text.count("compose $(ai_profile) up --detach --no-build --remove-orphans") == 1   # rollback
-    # T-1201: up reads AI-running before it removes the containers that still carry the old service names
     up = text.split("    build|up)", 1)[1].split(";;", 1)[0]
-    assert up.index('profile="$(ai_profile)"') < up.index("remove_renamed") < up.index("compose $profile up --detach --no-build --remove-orphans")
+    assert up.index('profile="$(ai_profile)"') < up.index("compose $profile up --detach --no-build --remove-orphans")
     for line in ("down) compose --profile ai down --remove-orphans ;;", "ps|status) compose --profile ai ps ;;",
                  "logs) compose --profile ai logs --follow ;;"):
         assert line in text, line
@@ -129,7 +132,7 @@ def row(service, status="running", health="healthy"):
 
 
 def test_watchdog_reads_absent_or_stopped_ai_as_off_with_no_action():
-    tier1 = [row(s) for s in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs")]
+    tier1 = [row(s["name"]) for s in wd.SERVICES if s["tier"] == 1]   # T-1495: services.json
     rows = wd.containers(tier1)
     actions, _ = wd.decide(rows, {}, 1.0)
     assert actions == [] and wd.ai_state(rows) == "off"
@@ -141,7 +144,8 @@ def test_watchdog_reads_absent_or_stopped_ai_as_off_with_no_action():
 def test_watchdog_still_reports_tier1_and_heals_running_ai():
     rows = wd.containers([row("decisions", status="exited", health=None)])
     assert wd.decide(rows, {}, 1.0)[0] == [{"service": "decisions", "action": "report",
-                                             "reason": "container exited (Docker restarts it)"}]
+                                             "reason": "container exited (exit code unknown) and Docker will not "
+                                                       "restart it (restart policy unknown)"}]
     rows = wd.containers([row("ai", health="unhealthy")])
     actions, _ = wd.decide(rows, {"fails": {"ai": 2}}, 1.0)
     assert actions[0]["action"] == "restart" and wd.ai_state(rows) == "on"

@@ -6,10 +6,12 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
+import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
 import {breakpointFor, kpiCount, gridCols} from '@/lib/ui-core/breakpoint.js';
+import {clipCard, isListCard} from '@/lib/ui-core/card-scroll.js';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
 const cards = (n, extra = {}) => Array.from({length: n}, (_, i) => ({id: `c${i + 1}`, ...extra}));
@@ -196,13 +198,114 @@ describe('breakpoints from the one layout config', () => {
 });
 
 describe('the core is loadable by the Desk as plain static ES modules', () => {
-  it('has no imports, no DOM, no network and no bundler-only syntax', () => {
+  it('has no imports (but a sibling core file), no DOM, no network and no bundler-only syntax', () => {
     const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'kpi-state.js', 'layout-cards.js', 'money.js']);
+    // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule; T-1512: + the card-detail formatter (it imports
+    // its sibling plain-words.js)
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'plain-words.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
-      expect(src, f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
+      // the one import form a static Desk page can load: a sibling file of this folder by its relative path
+      for (const m of src.matchAll(/^\s*import\b.*$/gm)) expect(m[0], f).toMatch(/^\s*import \{[^}]+\} from '\.\/[a-z-]+\.js';$/);
+      expect(src.replace(/^\s*import \{[^}]+\} from '\.\/[a-z-]+\.js';$/gm, ''), f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
       expect(src, f).toMatch(/^export (function|const) /m);
     }
+  });
+});
+
+// T-1445: what an age shows (no seconds, nothing while fresh) and T-1431: the one stale-limit reader.
+describe('ageChip (T-1445)', () => {
+  const now = Date.parse('2026-10-23T12:03:00+05:30');
+  const ago = (s) => now - s * 1000;
+  it('fresh: no chip, the exact time for the tooltip', () => {
+    expect(ageChip({asOf: ago(7), now, staleAfterS: 120})).toMatchObject({chip: '', exact: 'updated 12:02:53'});
+  });
+  it('stale: minutes, never seconds', () => {
+    expect(ageChip({asOf: ago(130), now, staleAfterS: 120}).chip).toBe('STALE · 2 min');
+    expect(ageChip({asOf: ago(121), now, staleAfterS: 120}).chip).toBe('STALE · 2 min');
+    expect(ageChip({asOf: ago(3 * 3600), now, staleAfterS: 120}).chip).toBe('STALE · 3 h');
+    expect(coarseDuration(59)).toBe('1 min');
+  });
+  it('closed and unknown', () => {
+    expect(ageChip({asOf: Date.parse('2026-10-23T15:30:00+05:30'), now: Date.parse('2026-10-23T18:00:00+05:30'), closed: true}).chip).toBe('Closed · 15:30');
+    expect(ageChip({asOf: null, now}).chip).toBe('No data');
+  });
+});
+describe('quoteStaleLimit (T-1431)', () => {
+  it('a positive number of seconds, else null (never a guess)', () => {
+    expect(quoteStaleLimit({staleSeconds: 120})).toBe(120);
+    expect(quoteStaleLimit({staleSeconds: '60'})).toBe(60);
+    for (const bad of [null, undefined, {}, {staleSeconds: null}, {staleSeconds: 0}, {staleSeconds: 'x'}]) expect(quoteStaleLimit(bad)).toBeNull();
+  });
+});
+describe('layoutCards content awareness (grow before scroll)', () => {
+  const L = {rows: 4, maxCards: 10};
+  const cards = (needs) => needs.map((need, i) => ({id: `c${i}`, w: 1, h: 1, nogrow: true, need}));
+  it('a card whose content needs 3 rows gets 3 rows when the column has room', () => {
+    const r = layoutCards(cards([3]), 1, L);
+    expect(r[0].h).toBe(3);
+  });
+  it('a wish that would push another card out is dropped, longest need first', () => {
+    const r = layoutCards(cards([4, 1, 1, 1, 1]), 1, L);
+    expect(r.filter((p) => !p.card.more).map((p) => p.card.id)).toEqual(['c0', 'c1', 'c2']);   // the plain layout: three cards and More (2); c0's 4-row wish would hide more
+    expect(r.find((p) => p.card.id === 'c0').h).toBe(1);
+  });
+  it('no need given: the plain layout', () => {
+    expect(layoutCards(cards([undefined, undefined]), 1, L).map((p) => p.h)).toEqual([1, 1]);
+  });
+});
+describe('card-scroll: the one no-inner-scroll rule (T-1513)', () => {
+  // a minimal element: scroll / client heights, attributes, computed overflow-y, children (node: no DOM here)
+  const box = (sh, ch, oy = 'visible', kids = [], attrs = {}) => {
+    const a = new Map(Object.entries(attrs));
+    const el = {scrollHeight: sh, clientHeight: ch, oy, kids,
+      hasAttribute: (k) => a.has(k), setAttribute: (k, v) => a.set(k, String(v)), removeAttribute: (k) => a.delete(k), getAttribute: (k) => a.get(k) ?? null,
+      querySelectorAll: (sel) => {
+        const all = [];
+        const walk = (n) => n.kids.forEach((k) => { all.push(k); walk(k); });
+        walk(el);
+        return sel === '*' ? all : all.filter((k) => k.hasAttribute('data-noscroll'));
+      }};
+    return el;
+  };
+  const win = {getComputedStyle: (el) => ({overflowY: el.oy})};
+  it('the list ids come from the config only', () => {
+    expect(isListCard('heat', {listCards: {ids: ['heat']}})).toBe(true);
+    expect(isListCard('heat', {listCards: {ids: []}})).toBe(false);
+    expect(isListCard('heat', {})).toBe(false);
+    expect(Array.isArray(LAYOUT.listCards.ids)).toBe(true);
+  });
+  it('a collapsed card: a scrolling box inside is marked (ui.css clips it) and the card says it cuts content', () => {
+    const inner = box(300, 100, 'auto');
+    const card = box(200, 200, 'hidden', [box(200, 200, 'hidden', [inner], {'data-card-body': ''})]);
+    expect(clipCard(card, false, win)).toBe(true);
+    expect(card.getAttribute('data-scroll')).toBe('clip');
+    expect(inner.hasAttribute('data-noscroll')).toBe(true);
+  });
+  it('the card body cut by its slot means "Show details"; a one-line ellipsis box does not', () => {
+    const cut = box(200, 200, 'hidden', [box(260, 180, 'hidden', [], {'data-card-body': ''})]);
+    expect(clipCard(cut, false, win)).toBe(true);
+    const fits = box(200, 200, 'hidden', [box(180, 180, 'hidden', [box(20, 16, 'hidden')], {'data-card-body': ''})]);
+    expect(clipCard(fits, false, win)).toBe(false);
+  });
+  it('a list card (or a Desk card opened in place) keeps its scroll: the marks are removed', () => {
+    const inner = box(300, 100, 'auto');
+    const card = box(200, 200, 'hidden', [inner]);
+    clipCard(card, false, win);
+    expect(clipCard(card, true, win)).toBe(false);
+    expect(card.getAttribute('data-scroll')).toBe('list');
+    expect(inner.hasAttribute('data-noscroll')).toBe(false);
+  });
+  it('web CardGrid, the Desk case cards and the Desk grid twin all apply it (parity)', () => {
+    for (const rel of ['../../components/ui/CardGrid.tsx', '../../../orchestrator/dashboard/desk-v2.js', '../../../orchestrator/dashboard/ui-grid.js']) {
+      const src = readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+      expect(src, rel).toMatch(/card-scroll\.js/);
+      expect(src, rel).toMatch(/clipCard\(/);
+      expect(src, rel).toMatch(/isListCard\(/);
+    }
+    // the shared stylesheet holds the rule; a card body no longer scrolls by default
+    const css = readFileSync(join(CORE, 'ui.css'), 'utf8');
+    expect(css).toMatch(/\[data-scroll="clip"\] \[data-noscroll\] \{ overflow-y: hidden !important; \}/);
+    expect(css).toMatch(/\.ui-card-body \{[^}]*overflow: hidden;/);
   });
 });

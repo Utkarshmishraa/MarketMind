@@ -34,7 +34,9 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(kpis).toHaveCount(LAYOUT.bp[bp].kpis);
     await expect(page.locator('[data-kpi="ai"]')).toContainText('Ready');
     await expect(page.locator('[data-kpi="ai"]')).toContainText('qwen2.5 7b');
-    await expect(page.locator('[data-kpi="ai"] .ui-kpi-age')).toHaveText('40 s');
+    // T-1445: a fresh figure shows no ticking age (was '40 s'); its exact time is in the tooltip
+    await expect(page.locator('[data-kpi="ai"] .ui-kpi-age')).toHaveText('');
+    await expect(page.locator('[data-kpi="ai"]')).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
     await expect(page.locator('[data-kpi="p95"]')).toContainText('6.4');
     await expect(page.locator('[data-kpi="pass"]')).toContainText('88');
     // the AI surface carries its provider and "not advice"; nothing approves, sizes or places a trade
@@ -69,11 +71,11 @@ test('T-1403 News › Knowledge: what the AI knows, with ages; the drawer explai
   await expect(page.locator('[data-kpi="docs"]')).toContainText('1,840');
   await expect(page.locator('[data-kpi="today"]')).toContainText('64');
   await expect(page.locator('[data-kpi="ratings"]')).toContainText('None');
-  await expect(page.locator('[data-card="read"]')).toContainText('market_event');
+  await expect(page.locator('[data-card="read"]')).toContainText('Market events');   // T-1473: the collection name in words (live 23 Oct: AIAD's sourceType named, ai-screens sourceTypeLabel)
   await expect(page.locator('[data-card="where"]')).toContainText('labelled');
   await page.locator('[data-kpi="docs"]').click();
   await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
-  await expect(page.locator('.ui-drawer')).toContainText('Source: ai.knowledge.documents');
+  await expect(page.locator('.ui-drawer [data-fact="source"] dd')).toHaveText('ai.knowledge.documents');   // T-1512: a fact row
   await page.keyboard.press('Escape');
   await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'false');
 });

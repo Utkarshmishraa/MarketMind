@@ -5,6 +5,7 @@ import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, enumLabel, fixed, isNum, price, strike as fmtStrike } from './lib/format';
 import { SCORE_NOTE, SYMBOLS, modelIvNote } from './lib/labels';
+import { plainCode } from '@/lib/plain-words';
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
 // (all / bullish / bearish / high score), the summary panel and the 23-column table (sticky strike; CE 6 columns;
@@ -146,7 +147,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
 export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart, compact = false }) {
   return (
     <div className={s.column}>
-      <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source || 'no data'}</Pill>}>
+      <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source ? plainCode(data.source) : 'no data'}</Pill>}>
         <p className={`${s.small} ${s.muted}`}>Raw option chain + build-up classes + AlphaTrend &amp; TrendDirection + confluence score (uncalibrated weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>INDEX:</span>
@@ -154,7 +155,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
           <span className={s.tiny}>CORRIDOR:</span>
           <BtnGroup label="Confluence corridor" value={range} onChange={setRange} options={[[2, 'ATM ± 2 (5)'], [3, '± 3 (7)'], [5, '± 5 (11)']]} />
           <BtnGroup label="Confluence filter" value={filter} onChange={setFilter}
-            options={[['ALL', 'All'], ['BULLISH', 'Bullish'], ['BEARISH', 'Bearish'], ['HIGH_SCORE', 'High score (≥65 or ≤35, UNCALIBRATED)']]} />
+            options={[['ALL', 'All'], ['BULLISH', 'Bullish'], ['BEARISH', 'Bearish'], ['HIGH_SCORE', 'High score (≥65 or ≤35, not yet tested on past data)']]} />
         </div>
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       </Panel>

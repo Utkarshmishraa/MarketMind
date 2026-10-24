@@ -151,9 +151,9 @@ test('static checks: no HTML string building, no Notification API, no order call
   assert.ok(!/fetch\([^)]*method:\s*['"](POST|PUT|DELETE)/.test(js));   // read-only GETs; the acknowledge goes through alert-acks.js
 });
 test('wiring: routes and allowlists carry both new files', () => {
-  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
-  assert.match(routes, /'alerts-fx\.js'/);
-  assert.match(routes, /'alerts-fx\.css'/);
+  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/front-door-routes.json'), 'utf8');
+  assert.match(routes, /"alerts-fx\.js"/);
+  assert.match(routes, /"alerts-fx\.css"/);
   const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
   assert.match(api, /'alerts-fx'/);
   assert.match(api, /"\/alerts-fx\.css"/);
@@ -172,6 +172,18 @@ test('T-1115: a STOP_HIT after an explicit trail names the trailing stop and car
   const e = one([stop], ctx(), {active});
   assert.match(e.text, /Trailing stop reached: your plan says exit/);
   assert.match(e.text, /Trail history: 18\.35 → 47\.15 at 10:29/);
+});
+
+test('code review 23 Oct #3: a TRAILING_STOP_HIT keeps its trail history (old code: only the raw type STOP_HIT had one)', () => {
+  const stop = alert('TRAILING_STOP_HIT', {event_at: '2026-10-06T10:29:55+05:30'});
+  const active = [{position_id: 'P1', name: 'NIFTY 24500 CE', alerts: [
+    {type: 'TRAIL_MOVED', at: '2026-10-06T09:34:00+05:30', detail: {previous_stop: 108.40, new_stop: 147.45}},
+  ]}];
+  const e = one([stop], ctx(), {active});
+  assert.match(e.text, /Trailing stop reached: your plan says exit/);
+  assert.match(e.text, /Trail history: 108\.40 → 147\.45 at 09:34/);
+  const [c] = fx.classify({now: Date.parse('2026-10-06T10:30:00+05:30'), alerts: [stop], active});
+  assert.match(c.detail, /^Trailing stop reached: your plan says exit · Trail history: 108\.40 → 147\.45 at 09:34$/);
 });
 
 test('T-366: events from an earlier IST day or older than the cap never reach the effects layer (X4a Friday stop on Monday)', () => {

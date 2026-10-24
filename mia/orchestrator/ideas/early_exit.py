@@ -69,9 +69,9 @@ def _number(block: dict, key: str, name: str, *, integer: bool = False, minimum:
 
 def load_config(path: Path | None = None) -> dict:
     """The validated early-exit config. Raises EarlyExitConfigError (never guesses)."""
-    import yaml
+    from config_cache import load_yaml
     try:
-        raw = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8")) or {}
+        raw = load_yaml(path or CONFIG_PATH) or {}   # T-1515: parsed once per file content
     except (OSError, ValueError) as exc:
         raise EarlyExitConfigError(f"early-exit config unreadable: {exc}") from exc
     if not isinstance(raw, dict):
@@ -145,10 +145,6 @@ def _time(value: Any) -> datetime | None:
 
 def _fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:,.2f}"
-
-
-def _hhmm(at: datetime) -> str:
-    return at.astimezone(IST).strftime("%H:%M")
 
 
 def closed_session_bars(bars: list[Bar] | None, day: date, now: datetime, minutes: int) -> list[Bar]:
@@ -230,7 +226,7 @@ def _cause_invalidation(trade, bars, ctx):
     name = trade["underlying"] or "Underlying"
     word = "below" if usign > 0 else "above"
     return {"reason": f"{name} closed {_fmt(last.close)} {word} the invalidation level {_fmt(level)} "
-                      f"(5m bar {_hhmm(last.ts)}): the level your idea depended on has failed on a closed bar.",
+                      f"(5m bar {clk.ist_hhmm(last.ts)}): the level your idea depended on has failed on a closed bar.",
             "evidence": {"underlying_close": last.close, "invalidation": level, "bar_time": last.ts.isoformat()}}
 
 
@@ -260,7 +256,7 @@ def _cause_vwap_ema(trade, bars, ctx):
         return None
     names = " and ".join(f"{h['level']} {_fmt(h['value'])}" for h in hit)
     word = "below" if sign > 0 else "above"
-    return {"reason": f"A closed 5m bar ({_hhmm(sess[last].ts)}) closed at {_fmt(sess[last].close)}, back {word} {names} "
+    return {"reason": f"A closed 5m bar ({clk.ist_hhmm(sess[last].ts)}) closed at {_fmt(sess[last].close)}, back {word} {names} "
                       f"after your entry.",
             "evidence": {"close": sess[last].close, "bar_time": sess[last].ts.isoformat(), "levels": hit}}
 
@@ -288,7 +284,7 @@ def _cause_momentum(trade, bars, ctx):
         return None
     if not all(b.volume > cfg["volume_ratio_min"] * average for b in tail):
         return None
-    return {"reason": f"{n} consecutive adverse 5m closes ending {_hhmm(tail[-1].ts)}, each with a wider range than the "
+    return {"reason": f"{n} consecutive adverse 5m closes ending {clk.ist_hhmm(tail[-1].ts)}, each with a wider range than the "
                       f"bar before and volume above the {len(pool)}-bar average ({average:,.0f}).",
             "evidence": {"bars": [{"time": b.ts.isoformat(), "open": b.open, "close": b.close,
                                    "range": round(b.high - b.low, 4), "volume": b.volume} for b in tail],
@@ -412,7 +408,7 @@ def evaluate_detailed(trade_or_subject: dict, bars: list[Bar] | None, context: d
             continue
         series = series_of.get(cause)
         if series and now - (series[-1].ts + ctx["step"]) > max_age:   # T-366 (X1b): the feed behind this cause is frozen
-            skipped[cause] = (f"not evaluated: stale data (newest closed bar {_hhmm(series[-1].ts)} is more than "
+            skipped[cause] = (f"not evaluated: stale data (newest closed bar {clk.ist_hhmm(series[-1].ts)} is more than "
                               f"{cfg.get('max_bar_age_bars', 3)} bars old)")
             continue
         try:
@@ -640,7 +636,10 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
         body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True,
                              quotes=liquidity.prefetch_contract_quotes)
         rows = body.get("active") or []
-        return {"positions": sum(1 for r in rows if not r.get("closing")),
+        # T-1579: each new pending / held entry card's quote and gate verdict, recorded once (journal; never raises)
+        from orchestrator.ideas import journal
+        verdicts = await journal.record_new_card_verdicts(store, now) if build is None else 0
+        return {"card_verdicts": verdicts, "positions": sum(1 for r in rows if not r.get("closing")),
                 "warnings_active": sum(len((r.get("early_exit") or {}).get("active") or []) for r in rows)}
     finally:
         _running = False

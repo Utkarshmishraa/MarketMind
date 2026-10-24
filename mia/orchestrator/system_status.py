@@ -80,10 +80,14 @@ class Source:
     ``observed_at`` (ISO time of the evidence, or None). ``blocking=True`` runs it in a worker thread; an async
     ``fn`` (or ``blocking=False``) runs on the loop and must not block."""
 
-    def __init__(self, name: str, fn: SourceFn, *, blocking: bool = True, timeout: float | None = None):
+    def __init__(self, name: str, fn: SourceFn, *, blocking: bool = True, timeout: float | None = None,
+                 monotonic: Callable[[], float] = time.monotonic):
         self.name, self.fn, self.blocking = name, fn, blocking
         self.timeout = timeout
         self._busy = threading.Event()      # a worker thread from an earlier refresh is still inside fn
+        self._monotonic = monotonic
+        self._late: float | None = None     # T-1466: the budget a timed-out read missed (its thread is still running)
+        self._started: float | None = None
 
     async def read(self, default_timeout: float) -> dict[str, Any]:
         timeout = self.timeout or default_timeout
@@ -96,7 +100,15 @@ class Source:
                 value = self.fn()
                 result = await asyncio.wait_for(value, timeout) if inspect.isawaitable(value) else value
         except (TimeoutError, asyncio.TimeoutError):
-            _log.warning("system_status_source_timeout source=%s timeout_s=%s", self.name, timeout)
+            # T-1466: say which source, its budget, how long it has run, and that it is shown UNAVAILABLE until a later
+            # refresh; a blocking read keeps running and logs its measured duration when it ends (system_status_source_late)
+            running = self.blocking and self._busy.is_set()
+            if running:
+                self._late = timeout
+            ran = (self._monotonic() - self._started) if running and self._started is not None else timeout
+            _log.warning("system_status_source_timeout source=%s timeout_s=%g ran_s=%.1f state=%s", self.name, timeout,
+                         ran, "UNAVAILABLE until a later refresh; the read is still running and its duration is logged "
+                         "when it ends" if running else "UNAVAILABLE until a later refresh")
             return unavailable(f"did not answer within {timeout:g} s")
         except asyncio.CancelledError:
             raise
@@ -108,10 +120,15 @@ class Source:
         return result
 
     def _run_blocking(self) -> Any:
+        self._started = self._monotonic()
         self._busy.set()
         try:
             return self.fn()
         finally:
+            late, self._late = self._late, None
+            if late is not None:   # T-1466: the measured latency of the read that missed its budget
+                _log.warning("system_status_source_late source=%s took_s=%.1f timeout_s=%g", self.name,
+                             self._monotonic() - self._started, late)
             self._busy.clear()
 
 
@@ -194,12 +211,22 @@ def workers_source(supervisor: Any, now: Callable[[], datetime]) -> SourceFn:
             return {"status": UNAVAILABLE, "observed_at": None, "reason": "no supervised worker is registered yet",
                     "workers": []}
         restarting = [r["name"] for r in rows if r["state"] == "restarting"]
-        status = FAULT if required_bad else WARN if (optional_bad or restarting) else OK
+        # P4: a loop that is alive but whose passes keep failing (or stopped completing) is DEGRADED: a warning
+        degraded = [{"name": d["name"], "reason": _clean(d.get("reason"))}
+                    for d in supervisor.degraded()]
+        status = FAULT if required_bad else WARN if (optional_bad or restarting or degraded) else OK
         out = {"status": status, "observed_at": _iso(now()), "workers": rows, "required_failing": required_bad,
-               "optional_failing": optional_bad, "restarting": restarting}
+               "optional_failing": optional_bad, "restarting": restarting, "degraded": degraded}
+        alarms = []
         if required_bad:
             out["reason"] = f"required loop(s) failed or stale: {', '.join(required_bad)}"
-            out["alarms"] = [{"code": "WORKER_NOT_READY", "message": out["reason"]}]
+            alarms.append({"code": "WORKER_NOT_READY", "message": out["reason"]})
+        if degraded:
+            message = "degraded: " + "; ".join(f"{d['name']} ({d['reason']})" for d in degraded)
+            out.setdefault("reason", message)
+            alarms.append({"code": "WORKER_DEGRADED", "message": message})
+        if alarms:
+            out["alarms"] = alarms
         return out
     return read
 
@@ -269,7 +296,7 @@ def kite_source(read_state: Callable[[], dict[str, Any]], witness: Callable[[], 
 
 def data_source(provider_rows: Callable[[], list[dict]], latest_decision: Callable[[], dict | None],
                 freshness_seconds: float, trading_active: Callable[[datetime], bool],
-                now: Callable[[], datetime], canonical: frozenset = frozenset({"ZERODHA", "FYERS"})) -> SourceFn:
+                now: Callable[[], datetime], canonical: frozenset = frozenset({"ZERODHA", "INSIGHT"})) -> SourceFn:
     """Ages of the market data the Orchestrator holds: canonical provider last success + the latest decision.
     Stale data only counts while the market trades (outside it, old quotes are expected and labelled so)."""
     def read() -> dict[str, Any]:
@@ -324,7 +351,10 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
     """T-1282: the Docker watchdog's incident log (deploy/docker/watchdog.py appends one JSON line per run that found
     something: a container report / handover, disk, storage forecast, kernel memory, a failed model load), mounted
     read-only into decisions under MARKETMIND_STATE_DIR. The WSL-era .md folder is retired. "Today" = IST; a
-    ``handover`` (restart budget used up) needs a human and raises the alarm. Repeats of one problem count once."""
+    ``handover`` (restart budget used up) needs a human and raises the alarm. Repeats of one problem count once as
+    an incident, but its ``count`` is the number of watchdog runs that saw it: since T-1497 the watchdog rewrites one
+    row (``at`` = first seen, ``last_at`` = latest, ``count`` = runs) for an ongoing condition, so rows are summed by
+    their own count and placed in the day by ``last_at`` (T-1504)."""
     def read() -> dict[str, Any]:
         if not path.is_file():
             return unavailable(f"{path} is missing: the watchdog has written no incident log on this machine")
@@ -336,7 +366,10 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
         for line in lines:
             try:
                 report = json.loads(line)
-                when = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                began = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                when = datetime.strptime(report.get("last_at") or report["at"],
+                                         "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                runs = max(1, int(report.get("count") or 1))
             except (ValueError, KeyError, TypeError):
                 continue
             if when.astimezone(IST).date() != day:
@@ -346,8 +379,8 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
             needs_human += human
             first = today.get(title)
             today[title] = {"title": title, "needs_human": human or bool(first and first["needs_human"]),
-                            "at": _iso(when), "first_at": first["first_at"] if first else _iso(when),
-                            "count": (first["count"] + 1) if first else 1}
+                            "at": _iso(when), "first_at": first["first_at"] if first else _iso(began),
+                            "count": (first["count"] if first else 0) + runs}
         latest = sorted(today.values(), key=lambda r: r["at"], reverse=True)[:limit]
         out = {"observed_at": _iso(at), "window": "today (IST)", "count_today": len(today),
                "needs_human_today": needs_human, "latest": latest, "newest_at": latest[0]["at"] if latest else None}
@@ -404,8 +437,12 @@ def http_errors_source(summary: Callable[[], dict], now: Callable[[], datetime])
             return unavailable("the Operations summary has no request metrics")
         services = []
         for name, m in sorted(metrics.items()):
-            n, errors = int(m.get("sample_size") or 0), int(m.get("errors") or 0)
+            # requests: sample-weighted (successful GETs are recorded at a fraction, errors always); errors_5xx: server
+            # faults only, an expected-state answer (market-data while Kite is logged out) is unavailable_answers
+            n = round(float(m.get("requests") if m.get("requests") is not None else m.get("sample_size") or 0))
+            errors = int(m.get("errors") or 0)
             services.append({"service": name, "requests": n, "errors_5xx": errors,
+                             "unavailable_answers": int(m.get("unavailable") or 0),
                              "rate_5xx": round(errors / n, 4) if n else None})
         total = sum(s["requests"] for s in services)
         errors = sum(s["errors_5xx"] for s in services)
@@ -471,7 +508,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
                                    session_engine.is_trading_active, clock)),
         Source("incidents", incidents_source(state_dir / "incidents.jsonl", clock)),
         Source("watchdog", watchdog_source(state_dir / "status.json", clock)),
-        Source("http_5xx", http_errors_source(operations.summary, clock)),
+        Source("http_5xx", http_errors_source(lambda: operations.summary(flush=False), clock)),   # T-1466: no write
     ]
 
     def context(at: datetime) -> dict[str, Any]:

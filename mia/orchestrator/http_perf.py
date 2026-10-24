@@ -3,18 +3,25 @@
 * `SelectiveGZip` - gzip for JSON / JS / CSS / HTML, never for the decision SSE stream or binary images.
 * `JsonETag` - (T-570) an ETag on every 200 JSON GET under /api/ and 304 Not Modified when the request's
   If-None-Match names it, so an unchanged poll sends no body. SelectiveGZip wraps it (hash of the plain body).
+* `json_body` / `json_off_loop` - (T-1515) a large JSON body encoded the way FastAPI encodes a returned dict, but
+  in a worker thread, so a 1 MB list read does not hold the event loop while every other read waits.
 * `ChartCache` - candle cache whose lifetime follows the bar interval, keeps the last good result for stale
   serving when Kite fails (marked stale, never fabricated).
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
+import os
 import time
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, Response
 from starlette.middleware.gzip import GZipMiddleware
 
 import market_schedule
@@ -48,6 +55,27 @@ class SelectiveGZip:
         await self.app(scope, receive, send)
 
 
+def json_body(content: Any) -> Response:
+    """``content`` rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then JSONResponse). Call it
+    from a sync (threadpool) handler; an async handler awaits ``json_off_loop``.
+
+    T-1515: a body of plain JSON types (the store's rows) is written straight with JSONResponse's own json.dumps
+    settings; jsonable_encoder's walk of a 0.8 MB list cost ~25 ms and leaves such a body unchanged. A body holding
+    anything json cannot write as is (a datetime, a set, a model) still goes through jsonable_encoder."""
+    try:
+        raw = json.dumps(content, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+    except TypeError:
+        return Response(content=JSONResponse(jsonable_encoder(content)).body, media_type="application/json")
+    return Response(content=raw.encode("utf-8"), media_type="application/json")
+
+
+async def json_off_loop(content: Any) -> Response:
+    """T-1515 (owner 23 Oct 2026: every page too slow): FastAPI encodes a returned dict ON the event loop, also for a
+    sync handler. The Desk's list reads (inbox 0.8 MB, ideas 0.85 MB, session outcomes 1 MB live) each held the loop
+    0.2-0.7 s, so the Desk's ~40 parallel load reads queued behind them (3-6 s each). Same bytes, worker thread."""
+    return await asyncio.to_thread(json_body, content)
+
+
 def etag_matches(if_none_match: str | None, etag: str | None) -> bool:
     """RFC 9110 13.1.2 weak comparison: any listed entity tag (or ``*``) equal to ``etag`` ignoring the W/ prefix."""
     if not if_none_match or not etag:
@@ -60,14 +88,180 @@ def etag_matches(if_none_match: str | None, etag: str | None) -> bool:
     return False
 
 
+# T-1564 (data-architecture review 24 Oct: the Desk's 60 s list reads re-sent 0.3-1 MB bodies whose weak body-hash ETag
+# changed on every read, because each body carries its read instant): these reads get a strong ETag over the body WITHOUT
+# the fields that only restate the read instant, so an unchanged list is a 304. Left out of the hash: the top-level
+# `as_of` and, inside a row's display quote, its age (`age_s`, `cache_age_s`: seconds since a timestamp the body also
+# carries, which the Desk counts from itself) and the cache-read word (`read`, which only feeds `state`, still hashed).
+# Every other byte is hashed, so a changed row, state, price or count is a 200.
+VERSIONED_READS = {"/api/orchestrator/ideas": "ideas", "/api/orchestrator/inbox": "inbox",
+                   "/api/orchestrator/alerts/history": "alerts-history",
+                   "/api/orchestrator/session-outcomes": "outcomes"}
+READ_INSTANT_KEYS = ("as_of",)
+QUOTE_AGE_KEYS = ("age_s", "cache_age_s", "read")
+# T-1564: a repeat read naming the last ETag is answered 304 WITHOUT running the handler while the store's write
+# version (app.state.read_version: the change-bus sequence plus the SQLite file's size and mtime, so a write by another
+# process counts too) is unchanged and the last full answer is younger than this window. Technical window (no trading
+# value), the T-570 /monitor idle window: what changes without a write (a Tracker position, a quote) shows at most this
+# late, and after it the handler runs again and the body hash decides.
+READ_REVALIDATE_SECONDS = 30.0
+_READ_MEMO_MAX = 256
+# T-1565 (data-architecture review 24 Oct, step 5: a whole 0.8-1 MB list re-read after every idea / inbox change): these
+# list reads also answer DELTAS. Every 200 names its cursor (`X-Delta-Cursor`: the body's strong ETag without quotes);
+# a read with `since=<cursor>` of one of the last DELTA_KEEP bodies of the same query gets that query's top-level fields
+# plus `delta` = {base, cursor, id, changed: the rows that are new or differ (same rule as the ETag: a display-quote age
+# alone is no change), removed: the row ids that left, order: every row id in the new order}. An unknown or expired cursor
+# is answered with the whole body (the client then reloads in full). The rows are keyed by the field named here.
+DELTA_READS = {"/api/orchestrator/ideas": "idea_id", "/api/orchestrator/inbox": "event_id",
+               "/api/orchestrator/session-outcomes": "idea_id"}
+DELTA_ROWS = "items"
+DELTA_KEEP = 8          # cursors kept per query (a tab that missed a few changes still gets a delta)
+_DELTA_QUERIES_MAX = 64
+
+
+def split_since(query_string: bytes) -> tuple[bytes, str | None]:
+    """T-1565: the query without its `since` cursor (the memo / snapshot key) and the cursor (None without one)."""
+    since, keep = None, []
+    for part in query_string.split(b"&") if query_string else []:
+        if part.startswith(b"since="):
+            since = part[6:].decode("latin-1").strip() or None
+        elif part:
+            keep.append(part)
+    return b"&".join(keep), since
+
+
+def _dumps(clean) -> str:
+    return json.dumps(clean, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
+def _canonical(value, top: bool = True) -> bytes:
+    """The bytes the read ETag and the row hashes are taken over: sorted keys, no read-instant fields."""
+    return _dumps(_without_read_instant(value, top)).encode("utf-8")
+
+
+def _hash(text: str) -> str:
+    return hashlib.blake2b(text.encode("utf-8"), digest_size=12).hexdigest()
+
+
+def _index(rows: list, row_texts: list[str], id_field: str) -> dict | None:
+    """T-1565: {order: [row ids], hashes: {id: row hash}} of a list body (each row's canonical text given), or None
+    when a row has no id or an id repeats (then the read never answers a delta)."""
+    order, hashes = [], {}
+    for row, text in zip(rows, row_texts):
+        rid = row.get(id_field) if isinstance(row, dict) else None
+        if not isinstance(rid, str) or not rid or rid in hashes:
+            return None
+        order.append(rid)
+        hashes[rid] = _hash(text)
+    return {"order": order, "hashes": hashes}
+
+
+def delta_body(full: dict, base: str, cursor: str, id_field: str, old: dict, new: dict) -> dict:
+    """T-1565: the delta of `full` (indexed as `new`) against the body indexed as `old`."""
+    rows = full[DELTA_ROWS]
+    changed = [r for r in rows if old["hashes"].get(r[id_field]) != new["hashes"][r[id_field]]]
+    removed = [rid for rid in old["order"] if rid not in new["hashes"]]
+    top = {k: v for k, v in full.items() if k != DELTA_ROWS}
+    return {**top, "delta": {"base": base, "cursor": cursor, "id": id_field, "changed": changed, "removed": removed,
+                             "order": new["order"]}}
+
+
+def _read_answer(name: str, body: bytes, id_field: str | None):
+    """The strong ETag of a VERSIONED_READS body and, for a DELTA_READS body, its parsed JSON and row index."""
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return read_etag(name, body), None, None
+    rows = parsed.get(DELTA_ROWS) if id_field and isinstance(parsed, dict) else None
+    if not isinstance(rows, list):
+        return _parsed_etag(name, parsed), None, None
+    # T-1515: one canonical pass serves both the ETag and the row hashes (each row was serialised twice before); the
+    # whole-body text is spliced from the row texts, byte for byte what json.dumps(sort_keys=True) writes
+    clean = _without_read_instant(parsed)
+    row_texts = [_dumps(r) for r in clean[DELTA_ROWS]]
+    text = "{" + ",".join(_dumps(k) + ":" + ("[" + ",".join(row_texts) + "]" if k == DELTA_ROWS else _dumps(clean[k]))
+                          for k in sorted(clean)) + "}"
+    etag = f'"{name}-{_hash(text)}"'
+    index = _index(rows, row_texts, id_field)
+    return etag, (parsed if index is not None else None), index
+
+
+def _without_read_instant(value, top: bool = True):
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if top and k in READ_INSTANT_KEYS:
+                continue
+            if k == "quote_display" and isinstance(v, dict):
+                out[k] = {qk: qv for qk, qv in v.items() if qk not in QUOTE_AGE_KEYS}
+                continue
+            out[k] = _without_read_instant(v, False)
+        return out
+    if isinstance(value, list):
+        return [_without_read_instant(v, False) for v in value]
+    return value
+
+
+def read_etag(name: str, body: bytes) -> str:
+    """T-1564: the strong ETag of a VERSIONED_READS body (see above); a body that is not JSON hashes as bytes."""
+    try:
+        return _parsed_etag(name, json.loads(body))
+    except ValueError:
+        return f'"{name}-{hashlib.blake2b(body, digest_size=12).hexdigest()}"'
+
+
+def _parsed_etag(name: str, parsed) -> str:
+    return f'"{name}-{hashlib.blake2b(_canonical(parsed), digest_size=12).hexdigest()}"'
+
+
+def sqlite_version(path) -> tuple:
+    """T-1564: (size, mtime_ns) of a SQLite file and its WAL; any commit by any process changes one of them."""
+    out = []
+    for p in (str(path), f"{path}-wal"):
+        try:
+            st = os.stat(p)
+            out.append((st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
 class JsonETag:
     """T-570 (desk polling load): a weak ETag on every 200 ``application/json`` GET under ``/api/`` and a 304 with no
     body when If-None-Match names it. The handler still runs (this saves bytes and browser JSON parsing, not server
     work; GET /monitor has its own cheaper path and sets its own ETag, which is left alone). Event streams, other
-    media types, non-GET methods and responses that already carry an ETag pass through untouched."""
+    media types, non-GET methods and responses that already carry an ETag pass through untouched.
+    T-1564: the VERSIONED_READS paths get the strong read ETag instead, and a repeat inside READ_REVALIDATE_SECONDS
+    with an unchanged store version is a 304 before the handler runs."""
 
-    def __init__(self, app, prefix: str = "/api/"):
+    def __init__(self, app, prefix: str = "/api/", versioned: dict | None = None, deltas: dict | None = None):
         self.app, self.prefix = app, prefix
+        self.versioned = VERSIONED_READS if versioned is None else versioned
+        self.deltas = DELTA_READS if deltas is None else deltas
+        self.memo: OrderedDict = OrderedDict()   # (path, query) -> (etag, version, monotonic at)
+        self.snapshots: OrderedDict = OrderedDict()   # T-1565: (path, query) -> OrderedDict(cursor -> row index)
+        self.stats = {"read_304_fast": 0, "read_304_hash": 0, "read_200": 0, "delta_200": 0, "delta_miss": 0}
+
+    def _remember(self, key, cursor: str, index: dict) -> None:
+        kept = self.snapshots.setdefault(key, OrderedDict())
+        kept[cursor] = index
+        kept.move_to_end(cursor)
+        while len(kept) > DELTA_KEEP:
+            kept.popitem(last=False)
+        self.snapshots.move_to_end(key)
+        while len(self.snapshots) > _DELTA_QUERIES_MAX:
+            self.snapshots.popitem(last=False)
+
+    @staticmethod
+    def _version(scope):
+        app = scope.get("app")
+        fn = getattr(getattr(app, "state", None), "read_version", None)
+        if not callable(fn):
+            return None
+        try:
+            return fn()
+        except Exception:   # an unreadable version never answers 304 from memory
+            return None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("method") != "GET" or not scope.get("path", "").startswith(self.prefix):
@@ -78,6 +272,22 @@ class JsonETag:
             if key == b"if-none-match":
                 inm = value.decode("latin-1")
                 break
+        name = self.versioned.get(scope.get("path", ""))
+        id_field = self.deltas.get(scope.get("path", "")) if name else None
+        query, since = split_since(scope.get("query_string", b"")) if id_field else (scope.get("query_string", b""), None)
+        memo_key = (scope.get("path", ""), query)
+        # the replay store is another SQLite file (test mode): its reads always run the handler; the hash still 304s
+        replay = b"mode=replay" in memo_key[1]
+        version = self._version(scope) if name and not replay else None
+        if name and inm and version is not None:
+            hit = self.memo.get(memo_key)
+            if (hit is not None and hit[1] == version and time.monotonic() - hit[2] < READ_REVALIDATE_SECONDS
+                    and etag_matches(inm, hit[0])):
+                self.stats["read_304_fast"] += 1
+                await send({"type": "http.response.start", "status": 304,
+                            "headers": [(b"etag", hit[0].encode("latin-1")), (b"cache-control", b"no-cache")]})
+                await send({"type": "http.response.body", "body": b""})
+                return
         start: dict | None = None
         chunks: list[bytes] = []
         passthrough = False
@@ -101,14 +311,38 @@ class JsonETag:
                 if message.get("more_body", False):
                     return
                 body = b"".join(chunks)
-                etag = 'W/"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"'
+                parsed = index = None
+                if name:
+                    # 1 MB parse + hash off the event loop (T-1565: the same parse indexes the rows of a delta read)
+                    etag, parsed, index = await asyncio.to_thread(_read_answer, name, body, id_field)
+                    if version is not None:
+                        self.memo[memo_key] = (etag, version, time.monotonic())
+                        self.memo.move_to_end(memo_key)
+                        while len(self.memo) > _READ_MEMO_MAX:
+                            self.memo.popitem(last=False)
+                else:
+                    etag = 'W/"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"'
                 headers = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-length"]
                 headers.append((b"etag", etag.encode("latin-1")))
+                if name:
+                    headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"] + [(b"cache-control", b"no-cache")]
+                    self.stats["read_304_hash" if etag_matches(inm, etag) else "read_200"] += 1
                 if etag_matches(inm, etag):
                     keep = [(k, v) for k, v in headers if k.lower() != b"content-type"]
                     await send({"type": "http.response.start", "status": 304, "headers": keep})
                     await send({"type": "http.response.body", "body": b""})
                     return
+                if index is not None:   # T-1565: this body's cursor; a read naming a kept cursor gets the delta
+                    cursor = etag.strip('"')
+                    old = self.snapshots.get(memo_key, {}).get(since) if since else None
+                    self._remember(memo_key, cursor, index)
+                    headers.append((b"x-delta-cursor", cursor.encode("latin-1")))
+                    if since and old is None:
+                        self.stats["delta_miss"] += 1
+                    if old is not None:
+                        self.stats["delta_200"] += 1
+                        body = await asyncio.to_thread(
+                            lambda: JSONResponse(delta_body(parsed, since, cursor, id_field, old, index)).body)
                 headers.append((b"content-length", str(len(body)).encode("latin-1")))
                 await send({**start, "headers": headers})
                 await send({"type": "http.response.body", "body": body})

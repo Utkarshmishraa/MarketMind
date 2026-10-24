@@ -3,7 +3,7 @@
   "volumes": [
     {"key": "orchestrator-state", "host_dir": "orchestrator-state", "owner": "10001:10001",
      "exclude": ["morning-check"],
-     "why": "decisions + jobs SQLite (orchestrator, evidence, observability, paper ledger), scheduler state, market events, settings snapshots: written every few seconds"},
+     "why": "decisions + jobs SQLite (orchestrator, evidence, observability, paper ledger), scheduler state, market events, settings snapshots: written every few seconds; archive/ = the verified daily Operations and decision-evidence archive the hourly prune writes before it deletes (T-1630)"},
     {"key": "tracker-state", "host_dir": "tracker-state", "owner": "10001:10001", "exclude": [],
      "why": "trades SQLite (positions, fills, lifecycle)"},
     {"key": "insight-data-state", "host_dir": "insight-data-state", "owner": "10001:10001", "exclude": [],
@@ -31,7 +31,8 @@
     {"host_dir": "server-candles/tickers", "why": "offline instrument lists: rarely written"},
     {"host_dir": "orchestrator-state/morning-check", "why": "written on the HOST by scripts/go_no_go.py (08:30 task); decisions reads it read-only"},
     {"host_dir": "watchdog", "why": "written on the HOST by deploy/docker/watchdog.py; decisions reads it read-only"},
-    {"host_dir": "archive-outbox", "why": "read on the HOST by Mirror-Archive.ps1 (copies to the external drive)"}
+    {"host_dir": "archive-outbox", "why": "read on the HOST by Mirror-Archive.ps1 (copies to the external drive)"},
+    {"host_dir": "restart-requests", "why": "T-1519: decisions writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
   "after_close": {"folder": "local-data\\volume-backup", "keep_days": 5, "times_ist": ["16:10", "20:30"]}

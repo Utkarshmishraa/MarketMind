@@ -22,12 +22,12 @@ const KITE_EXPIRY_MIN = hm(KITE_TOKEN.expiresAt);
 
 function localPhase(config, now) {
   if (!config || !config.schedule) return null;
-  try { return phaseAt({schedule: config.schedule, calendar: config.calendar, rules: config.rules || {}}, now); } catch { return null; }
+  try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
 }
 
 function nextSession(config, iso) {
-  if (!config?.schedule || !config?.calendar || !iso) return null;
-  try { return nearestSession(config.schedule, config.calendar, iso, 1); } catch { return null; }
+  if (!config?.schedule || !iso) return null;
+  try { return nearestSession(config.schedule, iso, 1); } catch { return null; }
 }
 
 /** LAST HOUR only when config names where it starts (rules.lastHourStart "HH:MM"); otherwise it is not shown. */
@@ -195,7 +195,7 @@ export function dataSourcePill(selection) {
   // source) is named and kept in view
   const label = names.map((n) => providerLabel(n).short).join(' + ');
   const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
-  return {text: `Data: ${label}`, short: 'Data: not Kite', detail, tone: 'action'};
+  return {text: `Data: ${label}`, label, short: 'Data: not Kite', detail, tone: 'action'};
 }
 
 /** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */

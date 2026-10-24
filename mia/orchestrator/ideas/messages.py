@@ -1,6 +1,8 @@
 """Notification text for idea events. Our own branding; replay events carry an explicit TEST label."""
 from __future__ import annotations
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
+from orchestrator import reward_risk
 from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
 
@@ -28,7 +30,6 @@ STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED"
 # inbox to the one alert service (in-app only; nothing is forwarded outside the app).
 NO_TRADE_YET = "⏸ No trade yet: the engine is waiting for its entry level; there is nothing to act on until an entry alert."
 WHOLE_PLAN = "The plan tracks the whole position to the next target or the stop; exit or hold is your decision."
-CLOSING_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT", "TARGET_HIT"}
 FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
           "(do not trade on this message alone) · most retail F&O traders lose money (SEBI FY25: 91%) · "
           "Education, not advice · no orders placed")
@@ -68,7 +69,7 @@ def name(idea: Idea) -> str:
 
 def is_final(event: IdeaEvent) -> bool:
     """The event that closes the idea (a stop, a time / expiry exit, the last target)."""
-    return event.type in CLOSING_EVENTS or (event.type.startswith("TARGET_") and event.type.endswith("_HIT")
+    return event.type in TERMINAL_EVENT_KINDS or (event.type.startswith("TARGET_") and event.type.endswith("_HIT")
                                             and bool((event.detail or {}).get("final")))
 
 
@@ -204,8 +205,10 @@ def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
     """Title and risk lines of a positional follow-up (lifecycle.positional_followup): a new idea with its own entry,
     stop and target. The risk from the Flash entry is shown for anyone still holding the earlier position."""
     d = event.detail
-    stop, target = d["stop"], d["targets"][0]
-    risk, reward = abs(event.price - stop), abs(target - event.price)
+    stop = d["stop"]
+    risk = abs(event.price - stop)
+    # T-1522: the one helper; T1 by name (this message names one target, the first)
+    rr = reward_risk.value(event.price, stop, d["targets"][:1], "t1")
     flash_entry, flash_stop = d["flash_entry"], d["flash_stop"]
     flash_risk = abs(flash_entry - flash_stop)
     from_flash = abs(flash_entry - stop) / flash_entry * 100
@@ -222,7 +225,7 @@ def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
                   "plan stop has already been hit.")
     return [f"{title} — Market Inteli Assist",
             f"RULE-MATCH (unproven): new, separate {HORIZONS['SHORT_TERM']} idea. {closed}",
-            f"Reward:risk from this entry {money(event.price)}: {reward / risk:.2f} (risk "
+            f"Reward:risk from this entry {money(event.price)}: {'unknown' if rr is None else f'{rr:.2f}'} (risk "
             f"{risk / event.price * 100:.2f}%). From the Flash entry {money(flash_entry)} this stop is "
             f"{from_flash:.2f}% away{times}."]
 

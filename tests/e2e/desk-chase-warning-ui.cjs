@@ -58,7 +58,7 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
       await expect(chip).toHaveText('Chased ₹643/lot', {timeout: 10000});
       assert.ok(await chip.evaluate(n => n.classList.contains('t-act')), 'amber chip');
       const note = page.locator('.dv-case [data-testid="chase-note"]');
-      for (const want of ['Live buy price ₹134.00 (3 s old) is ₹12.85 past MIA\'s entry ₹121.15', '₹643 per lot', '60% of the way to T1',
+      for (const want of ['Live buy price ₹134.00 is ₹12.85 past MIA\'s entry ₹121.15', '₹643 per lot', '60% of the way to T1',
         'reward:risk from here 0.25 to T1, 0.76 to T2 (MIA\'s stop)', 'Advisory — nothing is blocked'])
         await expect(note).toContainText(want);
       assert.doesNotMatch(await note.textContent(), /points?\b/i, 'rupees, not points');
@@ -69,14 +69,14 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
       assert.deepEqual(await offScale(page, '.dv-case [data-testid="chase-note"], .dv-case [data-testid="chase-warning"]'), []);
       await ctx.close();
     });
-    await check('stale quote: says "Price 40 s old", never a fresh-looking chase figure; not amber', async () => {
+    await check('stale quote: says "Price 1 min old", never a fresh-looking chase figure; not amber', async () => {
       const {ctx, page} = await openDesk('STALE');
       await select(page, 'q:25100');
       const chip = page.locator('.dv-case [data-testid="chase-warning"]');
-      await expect(chip).toHaveText('Price 40 s old', {timeout: 10000});
+      await expect(chip).toHaveText('Price 1 min old', {timeout: 10000});
       assert.equal(await chip.getAttribute('data-state'), 'STALE');
       const note = page.locator('.dv-case [data-testid="chase-note"]');
-      await expect(note).toContainText('Price 40 s old: how far it is past MIA\'s entry ₹121.15 is not worked out from an old price');
+      await expect(note).toContainText('Price 1 min old: how far it is past MIA\'s entry ₹121.15 is not worked out from an old price');
       assert.doesNotMatch(await note.textContent(), /per lot|reward:risk/);
       assert.equal(await note.getAttribute('data-tone'), 'info');
       await ctx.close();

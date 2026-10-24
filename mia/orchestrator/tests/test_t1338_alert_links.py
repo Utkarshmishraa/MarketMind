@@ -182,7 +182,7 @@ def test_migration_keeps_every_link_and_allows_the_automatic_basis(tmp_path):
             conn.execute("INSERT INTO idea_position_links (link_id, idea_id, inbox_event_id, category, segment,"
                          " session, state, link_basis, approved_at, updated_at) VALUES"
                          " ('l2','i2','e2','OPTION_IDEA','FNO','2026-10-22','ENTERED','AUTO_ALERT',NULL,'t')")
-    assert migrate(path, _MIGRATIONS).applied == [4]
+    assert migrate(path, _MIGRATIONS).applied == [4, 5]   # T-1579: 5 = card verdicts
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT link_id, link_basis, position_id, approved_at FROM idea_position_links").fetchall() \
             == [("l1", "AUTO_SYMBOL", "p0", "t")]

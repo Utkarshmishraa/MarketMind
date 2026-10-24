@@ -24,10 +24,10 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
 from orchestrator.ideas import early_exit as ee
 from orchestrator.ideas.series import IST, Bar
 
-STOP_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT"}
 BASELINE_R = 0.5
 STEP = timedelta(minutes=5)
 
@@ -67,7 +67,7 @@ def price_at(minutes: list[Bar], at: datetime) -> float | None:
 def classify(idea) -> dict:
     """{group, end, exit_price, first_target_at} from the idea's recorded events."""
     targets = [e for e in idea.events if e.type.startswith("TARGET_") and e.type != "TARGET_HIT"]
-    stop = next((e for e in idea.events if e.type in STOP_EVENTS), None)
+    stop = next((e for e in idea.events if e.type in STOP_HIT_KINDS), None)
     final = next((e for e in idea.events if e.type in {"TIME_EXIT", "EXPIRY_EXIT", "TARGET_HIT"}
                   or (e.type.startswith("TARGET_") and e.detail.get("final"))), None)
     first_target = min(targets, key=lambda e: e.at) if targets else None

@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, PERSONAL_TRADES_SESSION_POLL_MS, personalPollMs } from '../lib/personal-trades';
-import { personalPositionsQuery, personalPricesQuery, personalTradesQuery } from '../hooks/usePersonalTrades';
-import { POSITIONS_POLL_MS } from '../components/chart/LiveChart.jsx';
+import { personalTradesQuery } from '../hooks/usePersonalTrades';
+import { datasetQuery } from '../hooks/query-core';
 import { stripFigures } from '../components/personal/model.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -22,8 +22,9 @@ describe('personal poll cadence', () => {
     expect(personalPollMs({ items: [{ id: 'a', status: 'CLOSED', quantity: 65 }], sync: { market: 'OUTSIDE_SESSION_HOURS' } })).toBe(15000);
     expect(personalPollMs(null)).toBe(15000);
   });
-  it('the Live chart rail reads the Tracker every 5 s (was 60 s)', () => {
-    expect(POSITIONS_POLL_MS).toBe(5000);
+  it('the Live chart rail reads the Tracker every 5 s (was 60 s): the same positions dataset as Trades', () => {
+    expect(src('components/chart/LiveChart.jsx')).toMatch(/useDataset\('personalPositions'\)/);
+    expect(datasetQuery('personalPositions').refetchInterval({ state: { data: { items: [], sync: { market: 'OPEN' } } } })).toBe(5000);
   });
   it('polls closed trades every 30 s only in session; every poll pauses hidden tabs and refreshes on return (T-1227 React Query)', () => {
     const range = { from: '2026-10-01', to: '2026-10-08' };
@@ -34,13 +35,13 @@ describe('personal poll cadence', () => {
     const closed = personalTradesQuery(range, false);
     expect(closed.refetchInterval).toBe(false);
     expect(closed.refetchOnWindowFocus).toBe(false);
-    for (const q of [inSession, personalPositionsQuery(), personalPricesQuery(true)]) expect(q.refetchIntervalInBackground).toBe(false);
+    for (const q of [inSession, datasetQuery('personalPositions'), datasetQuery('personalPrices')]) expect(q.refetchIntervalInBackground).toBe(false);
   });
   it('Trades v2 uses the shared cadence (the desk charts: orchestrator/tests/test_personal_latency_desk.py)', () => {
-    const q = personalPositionsQuery();
+    const q = datasetQuery('personalPositions');
     expect(q.refetchInterval({ state: { data: { items: [], sync: { market: 'OPEN' } } } })).toBe(PERSONAL_POLL_ACTIVE_MS);
     expect(q.refetchInterval({ state: { data: undefined } })).toBe(PERSONAL_POLL_IDLE_MS);
-    expect(personalPricesQuery(true).refetchInterval).toBe(1000);
+    expect(datasetQuery('personalPrices').refetchInterval({ state: {} })).toBe(1000);
     expect(src('components/personal/PersonalTrades.jsx')).not.toMatch(/usePoll|setInterval|backendFetch|fetch\(/);
   });
 });

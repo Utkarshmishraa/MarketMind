@@ -96,6 +96,17 @@ def service_client(timeout: float, **kwargs) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, verify=_shared_tls(), **kwargs)
 
 
+# T-1313 / T-1557 / T-1620: market-data records which service used the Kite budget from this request header (its tag
+# rule: insight_data.kite CALLER_HEADER / caller_tag, lower-case [a-z0-9._-], at most 40 chars). The one helper every
+# decisions -> market-data caller uses: ``service_client(t, headers=caller_headers("orchestrator-..."))``, or per
+# request when the client is handed in.
+CALLER_HEADER = "X-MarketMind-Caller"
+
+
+def caller_headers(caller: str) -> dict[str, str]:
+    return {CALLER_HEADER: caller}
+
+
 async def within(awaitable, timeout: float):
     """T-1349: a TOTAL deadline for one local-service call. httpx's timeout is per phase (connect, write, each read), so
     a slow or dribbling peer could hold a reader for several timeouts; this bounds the whole call at ``timeout`` +

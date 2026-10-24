@@ -100,7 +100,7 @@ def test_day_states_holiday_weekend_and_unverified():
     assert s.status(date(2026, 10, 10)).state == ms.WEEKEND
     unverified = s.status(date(2027, 1, 4))                                         # no 2027 holiday list yet
     assert unverified.state == ms.UNVERIFIED and "2027" in unverified.reasons[0] and s.is_trading_day(date(2027, 1, 4)) is None
-    assert s.status(date(2026, 11, 8)).state == ms.UNVERIFIED                       # Muhurat timings pending
+    assert s.status(date(2026, 11, 8)).state == ms.OPEN       # T-1613: Muhurat served (NSE/FAOP/76940, CMTR76941)
     health = s.health(at(date(2027, 1, 4), 10, 0))
     assert health["new_alerts_allowed"] is False and health["state"] == "UNVERIFIED"
     assert s.health(at(CAS, 10, 0))["new_alerts_allowed"] is True
@@ -146,7 +146,7 @@ def test_cas_era_minutes_to_close_and_trading_activity():
     assert engine.session_close_time(CAS) == datetime(2026, 10, 6, 15, 15, tzinfo=IST)
     assert engine.derivatives_close_time(CAS) == datetime(2026, 10, 6, 15, 40, tzinfo=IST)
     status = engine.schedule_status(at(CAS, 10, 0))
-    assert status["era"] == "NSE-CAS-2026-08" and status["new_alerts_allowed"] is True
+    assert status["era"] == "NSE-CAS-2026-09" and status["new_alerts_allowed"] is True   # T-1543: era from 7 Sep 2026
     assert "NSE/FAOP/74467" in status["circulars"]
 
 
@@ -237,7 +237,7 @@ def test_no_new_hard_coded_session_close_in_python():
     assert offenders == [], "hard-coded session close (use market_schedule):\n" + "\n".join(offenders)
 
 
-# T-906 (SSOT-07/08): the ops scripts (watchdog, session report, crash report) read the session from the schedule too.
+# T-906 (SSOT-07/08): the ops scripts (watchdog, session bundle, go/no-go) read the session from the schedule too.
 # Prose in comments is fine; a quoted / tuple / HHMM / 375-minute literal is not.
 _OPS_LITERAL = re.compile(r"[\"']15:30[\"']|15:30:00|\b1530\b|\(15, ?30\)|SESSION_MINUTES = 375|>= ?375\b|15\*60\+30|"
                           r"AddHours\(15\)\.AddMinutes\(30\)")

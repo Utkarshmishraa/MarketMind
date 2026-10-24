@@ -47,11 +47,13 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Health'})).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(LAYOUT.bp[bp].kpis);
     await expect(page.locator('[data-kpi="overall"]')).toContainText('Slow');
-    await expect(page.locator('[data-kpi="overall"] .ui-kpi-age')).toHaveText('5 s');
+    // T-1445: fresh = no ticking age (was '5 s'); the exact time is in the tooltip
+    await expect(page.locator('[data-kpi="overall"] .ui-kpi-age')).toHaveText('');
+    await expect(page.locator('[data-kpi="overall"]')).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
     await expect(page.locator('[data-kpi="kite"]')).toContainText('06:00');
     await expect(page.locator('[data-kpi="kite"]')).toContainText('tomorrow');
     await expect(page.locator('[data-kpi="jobs"]')).toContainText('7 / 8');
-    await expect(page.locator('[data-kpi="jobs"]')).toHaveAttribute('data-state', 'crit');   // one job failed
+    await expect(page.locator('[data-kpi="jobs"]')).toHaveAttribute('data-state', 'act');   // one job failed: WARN, as the board's Jobs card says (T-1623)
     await expect(page.locator('[data-kpi="incidents"]')).toContainText('1 need');
     await expect(page.locator('[data-kpi="kiteuse"]')).toContainText('Near limit');
     // one card per platform service (the AI one is System › AI); the degrading reason travels with it

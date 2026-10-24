@@ -3,17 +3,21 @@
 // (lib/ui-core/breakpoint gridCols: 3 / 4 full width, 2 / 3 beside a list, 1 on the phone), rows are always
 // LAYOUT.rows equal half-height rows that fill the grid area, placement is lib/ui-core/layoutCards (reading order,
 // first fit, at most LAYOUT.maxCards with a "More (n)" card, then each card grows down into free cells), so no slot is
-// blank and the page never scrolls; a card's body scrolls inside. "more" grows a card one row in place when the cell
+// blank and the page never scrolls. T-1513: a collapsed card never scrolls inside (lib/ui-core/card-scroll.js): what does not
+// fit is behind "Show details" (the drawer); only the config's list cards (layout.json listCards) scroll. "more" grows a card one row in place when the cell
 // below is free, else opens the drawer; the title opens the drawer. The grid renders after mount, once the width is
 // known (the area is reserved, so nothing shifts). Presentation only.
-import {useMemo, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {flushSync} from 'react-dom';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
+import {clipCard, isListCard} from '@/lib/ui-core/card-scroll.js';
 import {gridCols} from '@/lib/ui-core/breakpoint.js';
-import {ageOf} from './KpiStrip';
+import {ageChip} from '@/lib/ui-core/age.js';
 import {useDrawer} from './Drawer';
-import {useNow} from './use-now';
+import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
+import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 
 export interface GridCard {
   id: string;
@@ -51,30 +55,58 @@ export function useGridCols(hasList: boolean): number | null {
   return width === null ? null : gridCols(width, hasList, LAYOUT);
 }
 
-function CardView({p, now, grown, onMore}: {p: {card: GridCard; r0: number; c0: number; w: number; h: number}; now: number | null; grown: boolean; onMore: (id: string) => void}) {
+// T-1607: a card's drawer shows the card as it is NOW. The drawer keeps the body it was opened with, so a body built from
+// the card at the click froze there (the Desk's AI note in "More (n)" stayed "Asking the AI assistant…" after its answer
+// came). The grid publishes its current cards to a small store; the drawer body reads the card by id from it.
+interface CardStore { get: () => GridCard[]; subscribe: (fn: () => void) => () => void; set: (cards: GridCard[]) => void }
+function createCardStore(cards: GridCard[]): CardStore {
+  let cur = cards;
+  const subs = new Set<() => void>();
+  return {get: () => cur, subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn); }; },
+    set: (next) => { if (next !== cur) { cur = next; subs.forEach((fn) => fn()); } }};
+}
+const cardBody = (c: GridCard) => c.detail || <>{drawerText(c.body)}{drawerText(c.full) || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>;
+function LiveCardBody({store, id, fallback}: {store: CardStore; id: string; fallback: GridCard}) {
+  const cards = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return cardBody(cards.find((x) => x.id === id) || fallback);
+}
+function LiveMoreBody({store, rest}: {store: CardStore; rest: GridCard[]}) {
+  const cards = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return <>{rest.map((r) => { const c = cards.find((x) => x.id === r.id) || r; return (
+    <section key={c.id} data-more-item={c.id}><h3 className="ui-card-title">{c.title}</h3>{c.state === 'na' ? <UnavailableState reason={c.reason || ''} lastGood={c.lastGood} /> : <>{drawerText(c.body)}{drawerText(c.full) || null}</>}</section>); })}</>;
+}
+
+function CardView({p, now, grown, onMore, plainH, tight, clipped, store}: {p: {card: GridCard; r0: number; c0: number; w: number; h: number}; now: number | null; grown: boolean; onMore: (id: string) => void; plainH: number; tight: boolean; clipped: boolean; store: CardStore}) {
   const drawer = useDrawer();
   const c = p.card;
   const style = {gridColumn: `${p.c0 + 1} / span ${p.w}`, gridRow: `${p.r0 + 1} / span ${p.h}`};
-  const age = c.asOf !== undefined && now !== null ? ageOf({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
+  // T-1445: a fresh card shows no age (its exact time is the title tooltip); stale / closed / no data show one coarse chip
+  const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
   const state = c.state === 'na' ? 'na' : c.state === 'stale' || age?.state === 'stale' ? 'stale' : 'ok';
-  const tall = p.h >= 2 || grown;
-  const open = () => drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null,
-    body: c.detail || <>{c.body}{c.full || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>});
+  // the card's extra detail (`full`) follows the plain layout's height, never a height won by measuring its content
+  const tall = plainH >= 2 || grown;
+  const open = () => drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null, body: <LiveCardBody store={store} id={c.id} fallback={c} />});
+  const list = isListCard(c.id, LAYOUT);
+  // T-1513: content cut by the card's slot is one click away in the drawer ("more" already offers it when it is shown)
+  const details = clipped && !list && !(c.full && !tall);
   return (
-    <article className="ui-card" data-card={c.id} data-state={state} data-rows={p.h} data-cols={p.w} style={style}>
+    <article className="ui-card" data-card={c.id} data-state={state} data-tight={tight || undefined} data-scroll={list ? 'list' : 'clip'} data-clipped={details || undefined} data-rows={p.h} data-cols={p.w} style={style}>
       <header className="ui-card-head">
-        <button type="button" className="ui-card-title" onClick={open} title="Open the details">{c.title}</button>
+        <button type="button" className="ui-card-title" onClick={open} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
-        {c.chip || (age && age.state !== 'unavailable') || c.full ? <span className="ui-card-right">
+        {c.chip || age?.chip || c.full || details ? <span className="ui-card-right">
           {c.chip || null}
-          {age && age.state !== 'unavailable' ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.text}</span> : null}
+          {age?.chip ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.chip}</span> : null}
           {c.full && !tall ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>more</button> : null}
           {c.full && grown ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>less</button> : null}
+          {/* T-1513: the content this card cuts is in its drawer; the grid's short word, so the title keeps its width */}
+          {details ? <button type="button" className="ui-btn" data-card-details="" title="Show details: the whole card in the drawer"
+            aria-label={`Show details of ${typeof c.title === 'string' ? c.title : 'this card'}`} onClick={open}>more</button> : null}
         </span> : null}
       </header>
-      {/* a card body scrolls inside (spec 3.3): it takes keyboard focus so a body with no control of its own can still be
-          scrolled from the keyboard (axe scrollable-region-focusable, t617 on Trades › Holdings) */}
-      <div className="ui-card-body" tabIndex={0} role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
+      {/* only a declared list card's body scrolls (T-1513); it takes keyboard focus so it can be scrolled from the keyboard
+          (axe scrollable-region-focusable, t617 on Trades › Holdings) */}
+      <div className="ui-card-body" data-card-body="" tabIndex={list ? 0 : undefined} role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
         {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <>{c.body}{tall && c.full ? c.full : null}</>}
       </div>
       {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
@@ -82,14 +114,13 @@ function CardView({p, now, grown, onMore}: {p: {card: GridCard; r0: number; c0: 
   );
 }
 
-function MoreCard({p}: {p: {card: {id: string; title: string; cards: GridCard[]}; r0: number; c0: number; w: number; h: number}}) {
+function MoreCard({p, store}: {p: {card: {id: string; title: string; cards: GridCard[]}; r0: number; c0: number; w: number; h: number}; store: CardStore}) {
   const drawer = useDrawer();
   const rest = p.card.cards;
   const style = {gridColumn: `${p.c0 + 1} / span ${p.w}`, gridRow: `${p.r0 + 1} / span ${p.h}`};
   return (
     <button type="button" className="ui-card ui-card-more" data-card="more" data-more-count={rest.length} style={style}
-      onClick={() => drawer.open({id: 'card:more', title: p.card.title, body: rest.map((c) => (
-        <section key={c.id} data-more-item={c.id}><h3 className="ui-card-title">{c.title}</h3>{c.state === 'na' ? <UnavailableState reason={c.reason || ''} lastGood={c.lastGood} /> : <>{c.body}{c.full || null}</>}</section>))})}>
+      onClick={() => drawer.open({id: 'card:more', title: p.card.title, body: <LiveMoreBody store={store} rest={rest} />})}>
       <span className="ui-card-more-title">{p.card.title}</span>
       <span className="ui-card-more-list">{rest.map((c) => c.title).join(' · ')}</span>
     </button>
@@ -107,27 +138,98 @@ export function growOneRow<T extends Placed>(placed: T[], id: string, rows: numb
   return busy ? null : placed.map((q) => (q === p ? {...q, h: q.h + 1} : q));
 }
 
+/**
+ * Owner 23 Oct 2026 ("small cards have a scrollbar despite having space"): the rows each card's content needs, measured
+ * from the rendered grid (body scrollHeight over clientHeight). The layout then gives a card that many rows when its
+ * column has room (lib/ui-core/layout-cards.js); only a card that still does not fit scrolls. Needs only grow while the
+ * columns stay the same, so a card cannot flip between two sizes. A card that overflows by only a few pixels (a line
+ * and a bit) is not given a row it cannot always have: it gets tighter padding (`tight`, TIGHT_PX) so no scrollbar shows for it.
+ */
+const TIGHT_PX = 14;
+function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null) {
+  const [needs, setNeeds] = useState<Record<string, number>>({});
+  const [tight, setTight] = useState<Record<string, true>>({});
+  const [clipped, setClipped] = useState<string>('');
+  const clippedRef = useRef('');   // the observers' measure is an older closure: compare with the latest value, not its state
+  const colsRef = useRef(cols);
+  const measure = (flush = false) => {
+    const grid = gridRef.current;
+    if (!grid || !cols) return;
+    const els = Array.from(grid.querySelectorAll<HTMLElement>('article.ui-card[data-card]'));
+    // T-1513: the no-inner-scroll rule on every card (phone included); the cards that cut content show "Show details"
+    const cut = els.filter((el) => clipCard(el, isListCard(el.dataset.card, LAYOUT), window)).map((el) => el.dataset.card as string).sort().join(' ');
+    if (cut !== clippedRef.current) { clippedRef.current = cut; if (flush) flushSync(() => setClipped(cut)); else setClipped(cut); }
+    if (cols === 1) return;
+    const ref = els.find((e) => Number(e.dataset.rows) >= 1);
+    if (!ref) return;
+    const gap = parseFloat(getComputedStyle(grid).rowGap) || LAYOUT.gap;
+    const rows = Number(ref.dataset.rows);
+    const rowH = (ref.offsetHeight - (rows - 1) * gap) / rows;
+    if (!(rowH > 10)) return;
+    const found: Record<string, number> = {};
+    const foundTight: Record<string, true> = {};
+    for (const el of els) {
+      const body = el.querySelector<HTMLElement>('.ui-card-body');
+      if (!body) continue;
+      const extra = body.scrollHeight - body.clientHeight;
+      if (extra <= 1) continue;
+      if (extra <= TIGHT_PX) foundTight[el.dataset.card as string] = true;
+      found[el.dataset.card as string] = Math.ceil((el.offsetHeight + extra + gap) / (rowH + gap) - 0.02);
+    }
+    const apply = () => { setTight((prev) => (Object.keys(foundTight).some((id) => !prev[id]) ? {...prev, ...foundTight} : prev)); setNeeds((prev) => {
+      let next: Record<string, number> | null = null;
+      for (const [id, n] of Object.entries(found)) if (n > (prev[id] || 0)) { next = next || {...prev}; next[id] = n; }
+      return next || prev;
+    }); };
+    // data that arrives after the first paint is measured and re-laid-out BEFORE the next paint (observers run ahead of it),
+    // so a card never visibly jumps from its small slot to its final one (CLS)
+    if (flush) flushSync(apply); else apply();
+  };
+  useLayoutEffect(() => {
+    if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); setTight({}); clippedRef.current = ''; setClipped(''); }
+    measure();
+  });
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return undefined;
+    const later = () => measure(true);
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null;
+    ro?.observe(grid);
+    const mo = new MutationObserver(later);
+    mo.observe(grid, {childList: true, subtree: true, characterData: true});
+    return () => { ro?.disconnect(); mo.disconnect(); };
+  }, [cols]);
+  return {needs, tight, clipped: new Set(clipped ? clipped.split(' ') : [])};
+}
+
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
   const cols = useGridCols(hasList);
-  const now = useNow();
+  const now = useAgeNow();
   const drawer = useDrawer();
   const [grown, setGrown] = useState<string | null>(null);
+  const store = useRef<CardStore | null>(null);
+  if (!store.current) store.current = createCardStore(cards);
+  useEffect(() => { store.current?.set(cards); }, [cards]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const {needs, tight, clipped} = useCardNeeds(gridRef, cols);
   // a card that is empty for the whole session is left out by the page; here every given card is placed
   // spec 3.6: on a phone (one column) every card is stacked at its natural height; the 4-row capacity and the More card
   // are the desktop grid's (they hid every Trades card after the third behind More on a phone)
   const base = useMemo(() => (cols === 1 ? cards.map((c, i) => ({card: {...c, w: 1, h: 1}, r0: i, c0: 0, w: 1, h: 1})) as unknown as Placed[]
-    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols]);
+    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1, need: needs[c.id]})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols, needs]);
+  // the plain layout (no measured needs): decides which cards show their extra detail
+  const plain = useMemo(() => new Map<string, number>((cols && cols > 1 ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []).map((q) => [q.card.id, q.h])), [cards, cols]);
   const placed = useMemo(() => (grown ? growOneRow(base, grown, LAYOUT.rows) || base : base), [base, grown]);
   const onMore = (id: string) => {
     if (grown === id) { setGrown(null); return; }
     if (growOneRow(base, id, LAYOUT.rows)) { setGrown(id); return; }
     const c = cards.find((x) => x.id === id);
-    if (c) drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null, body: c.detail || <>{c.body}{c.full || null}</>});
+    if (c) drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null, body: <LiveCardBody store={store.current as CardStore} id={c.id} fallback={c} />});
   };
   return (
-    <div className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}
+    <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}
       style={cols ? {'--cols': String(cols)} as React.CSSProperties : undefined}>
-      {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} />))}
+      {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} store={store.current as CardStore} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} plainH={plain.get(p.card.id) ?? p.h} tight={Boolean(tight[p.card.id])} clipped={clipped.has(p.card.id)} store={store.current as CardStore} />))}
     </div>
   );
 }

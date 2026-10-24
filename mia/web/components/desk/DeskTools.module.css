@@ -1,0 +1,35 @@
+/* T-1601 (part B): the React Desk's tools and state lines, the chart drawer and the phone layout, on the app tokens. */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-control); overflow: hidden; }
+.seg button { background: var(--panel); color: var(--muted); border: 0; padding: 2px 8px; font: inherit; font-size: var(--f12); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--panel2); color: var(--text); font-weight: 600; }
+.seg button:disabled { cursor: not-allowed; opacity: .55; }
+/* TEST data is hatched and says so in words: replayed rows never look like live ones */
+.test { margin: 0 0 var(--gap); padding: 4px 8px; border: 1px dashed var(--act); border-radius: var(--radius); color: var(--text); font-size: var(--f12);
+  background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--act) 14%, transparent) 8px 16px); }
+.line { display: block; width: 100%; margin: 0 0 var(--gap); padding: 4px 8px; text-align: left; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
+.line[data-tone="action"] { border-color: var(--act); color: var(--act); animation: pulse 1s ease-in-out 0s infinite alternate; }   /* T-1348 audit / T-1607 */
+@keyframes pulse { from { opacity: 1; } to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .line[data-tone="action"] { animation: none; } }
+/* T-1270 / T-1607: an alert on no row reads its kind at a glance: the service kind's label first; a monitoring failure (the
+   service could not watch your trades) has a dashed edge; the colour is the severity tone (desk-view.js looseTagOf) */
+.kindtag { white-space: normal; letter-spacing: 0; }
+.kindtag[data-kind="MONITORING_FAILED"] { border: 1px dashed currentColor; }
+.kindlabel { font-weight: 800; margin-right: 4px; text-transform: uppercase; letter-spacing: .04em; }
+.capline { align-self: flex-start; background: none; border: 0; padding: 2px 0; color: var(--info); font: inherit; font-size: var(--f12); cursor: pointer; text-decoration: underline; }
+.alertlist { display: flex; flex-direction: column; gap: 6px; font-size: var(--f12); }
+.alertlist p { margin: 0; }
+.groups { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.muted { color: var(--muted); }
+.chart { display: flex; flex-direction: column; gap: 6px; }
+.chartlevels { display: flex; flex-wrap: wrap; gap: 4px; }
+.chartstatus { margin: 0; color: var(--muted); font-size: var(--f12); }
+.tabs { display: flex; gap: 6px; padding: 0 0 8px; }
+.tabs button { flex: 1 1 0; min-height: 44px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); font: inherit; font-weight: 600; }
+.tabs button[aria-pressed="true"] { background: var(--panel2); color: var(--text); }
+.back { align-self: flex-start; min-height: 44px; }
+/* T-937 / T-1607: the phone boot hold's loading mask (DeskPhone.jsx BootMask), over the hidden Desk, out of flow */
+.bootmask { position: absolute; inset: 0 0 auto; padding: 6px 8px; visibility: visible; }
+.bootmask p { margin: 0 0 8px; font-size: var(--f14); color: var(--muted); }
+.skeleton { height: var(--row-card); margin: 0 0 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }

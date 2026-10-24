@@ -24,9 +24,11 @@ from urllib.parse import quote
 
 import yaml
 
+from config_cache import load_yaml
 from orchestrator.ideas import ban_gate
 from orchestrator.ideas.series import IST
 from orchestrator import clock as clk
+from orchestrator import reward_risk
 
 _log = logging.getLogger(__name__)
 
@@ -116,9 +118,9 @@ def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
     """picks.yaml resolved against risk.yaml (min R:R, last entry) and ideas.yaml (entry buffer, max gap, flash stop ATR).
     Raises PicksConfigError when anything needed is missing: the board then reports the reason and shows nothing."""
     try:
-        raw = yaml.safe_load(Path(picks_path or PICKS_CONFIG).read_text(encoding="utf-8")) or {}
-        risk = yaml.safe_load(Path(risk_path or RISK_CONFIG).read_text(encoding="utf-8")) or {}
-        ideas = yaml.safe_load(Path(ideas_path or IDEAS_CONFIG).read_text(encoding="utf-8")) or {}
+        raw = load_yaml(picks_path or PICKS_CONFIG) or {}   # T-1515: each parsed once per file content
+        risk = load_yaml(risk_path or RISK_CONFIG) or {}
+        ideas = load_yaml(ideas_path or IDEAS_CONFIG) or {}
         board, tracking, selection = raw["board"], raw["tracking"], raw["selection"]
         entry = risk.get("entry") or {}
         equity = ideas["equity"]
@@ -144,6 +146,7 @@ def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
             "flash_stop_atr": float(equity["flash"]["stop_atr"]), "lookback": int(equity["breakout"]["lookback_sessions"]),
             "algorithm_version": raw.get("algorithm_version"),
             "gate_mode": (risk.get("backtest_gate") or {}).get("mode"),
+            "rr_basis": reward_risk.basis_of(entry),   # T-1522: the gate's basis, judged against the same minimum
         }
     except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError) as exc:
         raise PicksConfigError(f"{type(exc).__name__}: {exc}"[:300]) from exc
@@ -175,11 +178,16 @@ def trigger_level(entry: float, side: str, buffer_pct: float) -> float:
     return round(entry * (1 + side_sign(side) * buffer_pct / 100), 4)
 
 
-def reward_risk(levels: dict) -> float | None:
-    entry, stop, t1 = levels.get("entry"), levels.get("stop"), (levels.get("targets") or [None])[0]
-    if None in (entry, stop, t1) or entry == stop:
-        return None
-    return round(abs(t1 - entry) / abs(entry - stop), 2)
+def with_rr(levels: dict, basis: str) -> dict:
+    """T-1522: the levels plus reward:risk on the gate's basis (risk.yaml entry.rr_basis) from the one helper, so a
+    pick shows and is judged on the same figure as the idea card (`rr` and the target it used, `rr_used`)."""
+    m = reward_risk.measure(levels.get("entry"), levels.get("stop"), levels.get("targets"), basis)
+    return {**levels, "rr": m["value"], "rr_used": m["used"]}
+
+
+def _rr_words(levels: dict) -> str:
+    used = levels.get("rr_used")
+    return f"reward:risk {levels['rr']:.2f} " + ("(mean of the targets)" if used == "blended" else f"to {used}")
 
 
 def distance_atr_to(side: str, level: float, ltp: float | None, atr: float | None) -> float | None:
@@ -218,11 +226,11 @@ def component_values(row: dict, live: dict, index: dict | None, cfg: dict) -> tu
         out["market"] = clamp(0.5 + 0.5 * side_sign(side) * chg / c["market_full_pct"])
         word = "agrees with" if side_sign(side) * chg > 0 else ("is flat against" if chg == 0 else "disagrees with")
         why.append(f"index {chg:+.2f}% vs previous close {word} the {side} side")
-    # (e) reward:risk to T1
-    rr = row["levels"].get("rr_t1")
+    # (e) reward:risk on the gate's basis
+    rr = row["levels"].get("rr")
     out["rr"] = None if rr is None else clamp(rr / c["rr_full"])
     if rr is not None:
-        why.append(f"reward:risk to T1 {rr:.2f}")
+        why.append(_rr_words(row["levels"]))
     # (f) liquidity
     tv = src.get("turnover_cr")
     out["liquidity"] = None if not tv else clamp(tv / c["liquidity_full_cr"])
@@ -368,10 +376,10 @@ def emit(state: dict, now: datetime, row: dict, event: str, price: float | None,
     state.setdefault("new_events", []).append(item)
 
 
-def new_row(src: dict, now: datetime) -> dict:
+def new_row(src: dict, now: datetime, basis: str) -> dict:
     return {"key": row_key(src["symbol"], src["side"]), "symbol": src["symbol"], "name": src["name"], "side": src["side"],
             "src": src, "trigger": dict(src["trigger"]),
-            "levels": {**src["levels"], "rr_t1": reward_risk(src["levels"])},
+            "levels": with_rr(src["levels"], basis),
             "instrument_token": None, "status": "WATCHING", "phase": "PRE", "listed": "MORE", "slot": None,
             "locked": False, "score": None, "score_parts": {}, "ltp": None, "change_pct": None, "distance_pct": None,
             "distance_atr": None, "rel_volume": None, "tags": [], "tick_age_s": None, "added_at": _iso(now),
@@ -416,11 +424,11 @@ def refresh_row(row: dict, live: dict, index: dict | None, cfg: dict) -> None:
     blocked = []
     if stale:
         blocked.append("STALE_QUOTE")
-    rr = row["levels"].get("rr_t1")
+    rr = row["levels"].get("rr")
     if cfg["enforce_min_rr"] and (rr is None or rr < cfg["min_rr"]):
         blocked.append("RR_BELOW_MIN")
         if rr is not None:
-            row["why"] = row["why"] + [f"reward:risk to T1 {rr:.2f} is below the minimum {cfg['min_rr']:g}: shown, never picked"]
+            row["why"] = row["why"] + [f"{_rr_words(row['levels'])} is below the minimum {cfg['min_rr']:g}: shown, never picked"]
     if (row.get("backtest") or MISSING_BACKTEST).get("status") == "MISSING":
         blocked.append(NO_BACKTEST)   # informational: shown, never stops a pick (R-094)
     row["blocked_by"] = blocked
@@ -624,12 +632,12 @@ def step(state: dict, sources: dict[tuple, dict], excluded: dict[tuple, str], li
     for (symbol, side), src in sources.items():
         key = row_key(symbol, side)
         if key not in rows:
-            rows[key] = new_row(src, now)
+            rows[key] = new_row(src, now, cfg["rr_basis"])
             emit(state, now, rows[key], "CANDIDATE", None, f"score pending, trigger {src['trigger']['kind']} {src['trigger']['level']:g}")
         elif rows[key]["phase"] == "PRE" and not rows[key]["locked"]:
             r = rows[key]
             r["src"], r["trigger"], r["contract_to_watch"] = src, dict(src["trigger"]), src.get("contract_to_watch")
-            r["levels"] = {**src["levels"], "rr_t1": reward_risk(src["levels"])}
+            r["levels"] = with_rr(src["levels"], cfg["rr_basis"])
             if r["listed"] == "GONE":
                 r["listed"] = "MORE"
     for (symbol, side), reason in excluded.items():
@@ -658,7 +666,7 @@ def public_row(row: dict, rank: int | None) -> dict:
         "instrument_token": row["instrument_token"], "status": row["status"], "locked": row["locked"],
         "score": row["score"], "score_parts": row["score_parts"], "trigger": row["trigger"],
         "levels": {"entry": row["levels"]["entry"], "stop": row["levels"]["stop"], "targets": row["levels"]["targets"],
-                   "rr_t1": row["levels"].get("rr_t1")},
+                   "rr": row["levels"].get("rr"), "rr_used": row["levels"].get("rr_used")},
         "ltp": row["ltp"], "change_pct": row["change_pct"], "distance_pct": row["distance_pct"],
         "distance_atr": row["distance_atr"], "rel_volume": row["rel_volume"], "tags": row["tags"],
         "added_at": row["added_at"], "triggered_at": row["triggered_at"], "triggered_price": row["triggered_price"],
@@ -952,13 +960,10 @@ class PicksService:
                 state = copy.deepcopy(self.state)   # a read never changes the worker's state
             else:
                 state = await asyncio.to_thread(self.store.load, session)
-            weekday = local.weekday() < 5
-            if weekday:
-                try:   # a weekday exchange holiday is not a session (committee 6 Oct: picks.py used the weekday only)
-                    from orchestrator.session import MarketSessionEngine
-                    weekday = bool(MarketSessionEngine().is_market_open_today(local.date()))
-                except Exception:  # noqa: BLE001 - an unreadable calendar keeps the weekday rule
-                    pass
+            # T-1641: the one trading-day answer (market_schedule): a weekday holiday is not a session, a served
+            # special session (Muhurat Sun 8 Nov 2026) is; UNKNOWN / pending days are not (fail closed)
+            from orchestrator.session import MarketSessionEngine
+            weekday = bool(MarketSessionEngine().is_market_open_today(local.date()))
             end = session_end_on(cfg, local.date())
             after_end = local.time() >= end
             notes: list[str] = []
@@ -972,7 +977,7 @@ class PicksService:
             if weekday and not (after_end and state["formed_at"] is None):
                 sources, excluded, _scan, notes = await asyncio.to_thread(self._read_sources, cfg, local.date())
             elif not weekday:
-                notes.append("Weekend: no board is formed.")
+                notes.append("No session today (weekend or exchange holiday): no board is formed.")
             else:
                 notes.append("Session ended before a board was formed today.")
             live: dict[str, dict] = {}
@@ -1011,7 +1016,7 @@ class PicksService:
                 step(state, sources, {k: v for k, v in excluded.items()}, live, index, now, cfg)
             blocked = sum(1 for r in state["rows"].values() if "RR_BELOW_MIN" in r["blocked_by"] and r["listed"] != "GONE")
             if blocked:
-                notes.append(f"{blocked} setup(s) are below the minimum reward:risk {cfg['min_rr']:g} to T1 "
+                notes.append(f"{blocked} setup(s) are below the minimum reward:risk {cfg['min_rr']:g} on the {cfg['rr_basis']} basis "
                              "(levels reused from the idea engine unchanged): shown, never picked.")
             gone = [f"{s} ({r})" for (s, _), r in excluded.items()]
             if gone:

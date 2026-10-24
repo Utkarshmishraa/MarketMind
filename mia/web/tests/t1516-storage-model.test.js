@@ -1,0 +1,53 @@
+import {describe, expect, it} from 'vitest';
+import {backupRows, dayText, diskRows, headline, sizeText, spanText, storageKpis, storeRows} from '../components/system/storage-model';
+import {internalTokens} from '../lib/ui-core/plain-words.js';
+import STORAGE from './fixtures/t1516-storage-view.json';
+
+// T-1516 System › Storage view model on the decisions service's own answer (tests/fixtures/t1516-storage-view.json,
+// kept equal to mia/orchestrator/storage_view.py by its pytest). The service decides levels and order; this only words them.
+const NOW = Date.parse('2026-10-23T22:30:00+05:30');
+const byId = list => Object.fromEntries(list.map(k => [k.id, k]));
+
+describe('T-1516 storage model', () => {
+  it('formats sizes, days and spans', () => {
+    expect([sizeText(1300 * 2 ** 20), sizeText(90 * 2 ** 20), sizeText(2048), sizeText(12), sizeText(null)]).toEqual(['1.3 GB', '90.0 MB', '2 KB', '12 B', '—']);
+    expect([dayText('2026-10-15', 2026), dayText('2016-10-21', 2026), dayText('bad', 2026)]).toEqual(['15 Oct', '21 Oct 2016', '']);
+    expect([spanText(1), spanText(9), spanText(3654), spanText(null)]).toEqual(['1 day', '9 days', '10.0 years', '']);
+  });
+
+  it('keeps the service order (act / check first) and says each row in words', () => {
+    const rows = storeRows(STORAGE, NOW);
+    expect(rows.map(r => [r.id, r.word])).toEqual([['news', 'Check'], ['spool', 'Check'], ['decisions', 'OK'], ['tapes', 'OK'], ['backtest', 'OK']]);
+    const spool = byId(rows).spool;
+    expect([spool.held, spool.range, spool.size, spool.growth, spool.kept]).toEqual(['7 days', '17 Oct – 23 Oct', '1.3 GB', '+41.4 MB', '3 days']);
+    const news = byId(rows).news;
+    expect([news.held, news.size, news.growth, news.kept]).toEqual(['—', '10.0 MB', '—', '30 days']);
+    expect(byId(rows).backtest.kept).toBe('Forever');
+    const detail = Object.fromEntries(spool.detail);
+    expect(detail['Set by']).toBe('live signal recorder settings: spool keep days');
+    expect(spool.settingTitle).toBe('signal_engine.yaml data.spool_keep_days');
+    // T-1551: the last clean-up time of a store whose owner records it; none for a store without a record
+    expect(detail['Last clean-up']).toBe('16 Oct 16:00: 1 day(s) removed');
+    expect(Object.fromEntries(byId(rows).decisions.detail)['Last clean-up']).toBeUndefined();
+    for (const r of rows) expect(internalTokens(r.detail.map(([k, v]) => `${k} ${v}`).join(' ')), r.id).toEqual([]);
+  });
+
+  it('puts the failed copy first in the KPIs and the line; disks with days left', () => {
+    const k = byId(storageKpis(STORAGE, {now: NOW}));
+    expect(storageKpis(STORAGE, {now: NOW}).map(x => x.id)).toEqual(['backups', 'docker', 'backupdrive', 'stored']);
+    expect(k.backups).toMatchObject({value: 'Failed', change: 'Nightly snapshot', state: 'crit'});
+    expect(k.docker).toMatchObject({value: '200 GB', state: 'ok', change: 'over a year left'});
+    expect(k.stored).toMatchObject({value: sizeText(STORAGE.total_bytes), change: '5 stores', state: 'act', asOf: STORAGE.measured_at});
+    expect(headline(STORAGE)).toMatchObject({tone: 'crit', word: 'Act now'});
+    expect(backupRows(STORAGE, NOW)[0]).toMatchObject({id: 'nightly', word: 'Failed', tone: 'crit', when: 'last good 22 Oct 04:30'});
+    expect(diskRows(STORAGE).map(d => d.id)).toEqual(['docker', 'backup']);
+  });
+
+  it('unknown stays unknown: loading, failed read, no survey', () => {
+    expect(storageKpis(null, {loading: true}).every(k => k.loading && k.value === null)).toBe(true);
+    expect(storageKpis(null, {failed: true}).every(k => k.reason === 'the storage view did not answer')).toBe(true);
+    const empty = {...STORAGE, stores: [], total_bytes: null};
+    expect(byId(storageKpis(empty, {now: NOW})).stored).toMatchObject({value: null, reason: 'no storage survey yet'});
+    expect(storeRows(empty)).toEqual([]);
+  });
+});

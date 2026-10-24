@@ -39,8 +39,15 @@
 .folds { flex: none; border-top: 1px solid var(--line); padding: 4px 10px; display: flex; flex-direction: column; align-items: flex-start; max-height: 40%; overflow: auto; }
 .folds > button { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--f12); padding: 2px 0; cursor: pointer; }
 .folds > button:hover { color: var(--text); }
-.foot { flex: none; margin: 0; padding: 4px 10px; border-top: 1px solid var(--line); font-size: var(--f12); color: var(--faint); }
-.foot[data-stale='true'] { color: var(--act); }
+.foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 2px 10px; border-top: 1px solid var(--line); font-size: var(--f12); color: var(--faint); }
+/* T-1616: "Checked" fills the line (fixed slot, tabular digits), so "· 2 s" / "· 12 s" never pushes "About this page": its
+   popover wrapper, not the button, is the flex item, so the button's margin-left: auto alone did not hold it */
+.checked { flex: 1 1 auto; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.foot > [data-popover] { flex: none; }
+.checked[data-stale='true'] { color: var(--act); }
+.help { margin-left: auto; flex: none; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control);
+  font: inherit; font-size: var(--f12); line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
+.help:hover, .help[aria-expanded='true'] { color: var(--text); border-color: var(--lineStrong); }
 /* a new CRITICAL flashes at most 5 s (15 steps of 0.33 s, under 3 flashes per second, WCAG 2.3.1), then a static outline */
 @keyframes flash { 50% { background: var(--panel2); } }
 @media (prefers-reduced-motion: reduce) { .item[data-tier='crit'] { animation: none; } }

@@ -17,8 +17,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Iterable
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
+from orchestrator import reward_risk
+
 ENTRY_EVENT_TYPES = ("ACTIVATED", "NEW_IDEA")   # the event at which the position would be open
-STOP_TYPES = {"STOP_HIT", "TRAILING_STOP_HIT"}
 OTHER_EXIT_TYPES = {"TIME_EXIT", "EXPIRY_EXIT"}
 
 
@@ -29,7 +31,8 @@ def entry_evidence(*, entry: float, stop: float, targets: list[float], lot_size:
     return {"entry": entry, "stop": stop, "targets": list(targets), "lot_size": lot_size,
             "risk_points": round(risk, 4),
             "risk_per_lot": round(risk * lot_size, 2) if lot_size and risk > 0 else None,
-            "reward_risk_t1": round((first - entry) / risk, 3) if first is not None and risk > 0 else None,
+            # T-1522: the one helper; T1 by name (the evidence row's first-target outcome), long premium (risk > 0)
+            "reward_risk_t1": reward_risk.value(entry, stop, [first], "t1", side="BUY"),
             "underlying_price": underlying_price}
 
 
@@ -103,13 +106,13 @@ def compute_outcome(idea: dict, events: list[dict], bars: Iterable = (), bar_min
         kind = event["type"]
         if kind in ("TARGET_1_HIT", "TARGET_HIT"):
             first_outcome, outcome_event = "T1", event
-        elif kind in STOP_TYPES:
+        elif kind in STOP_HIT_KINDS:
             first_outcome, outcome_event = "STOP", event
         elif kind in OTHER_EXIT_TYPES:
             first_outcome, outcome_event = "EXIT_OTHER", event
         if outcome_event:
             break
-    closing = next((e for e in after if e["type"] in STOP_TYPES | OTHER_EXIT_TYPES | {"TARGET_HIT"}
+    closing = next((e for e in after if e["type"] in STOP_HIT_KINDS | OTHER_EXIT_TYPES | {"TARGET_HIT"}
                     or (e["type"].startswith("TARGET_") and (e.get("detail") or {}).get("final"))), None)
     end = _parse(closing["at"]) if closing else None
     risk = (entry_price - stop) if entry_price is not None and stop is not None else None

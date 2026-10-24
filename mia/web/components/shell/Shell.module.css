@@ -47,9 +47,7 @@
 .appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: hidden; }
 .content { position: relative; flex: 1; min-height: 0; }
 /* a page on the one-layout template (ui/PageLayout) fills the area itself: no extra padding, no scroll of its own */
-.content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; }
-/* the page's floating card guide sits left of the rail, never over the Alert box */
-.root :global(.page-learning-help) { right: calc(var(--rail-w) + 16px); }
+.content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; overflow: clip !important; }   /* clip: never scrolled sideways by a focus move (ui.css .ui-page) */
 
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -83,6 +81,11 @@
 .cName { width: 32%; } .cLast { width: 29%; } .cChg { width: 25%; } .cAge { width: 14%; }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .age { text-align: right; color: var(--faint); }
+/* T-1616: a right-aligned number that gains a digit (9.98 -> 10.02, "—" -> 22,687.65, 7 s -> 1 min) moved its text start,
+   a layout shift on every poll. The cell runs right-to-left, so its text starts at the fixed right edge; the inner span takes
+   its order from its own characters (unicode-bidi: plaintext), so "▼ −0.54%" still reads left to right */
+.num, .age { direction: rtl; }
+.cell { unicode-bidi: plaintext; }
 .mkt[data-state='stale'] .num, .mkt[data-state='unreadable'] .num, .mktTable tr[data-age-state='stale'] .num { color: var(--faint); }
 .mktTable tr[data-age-state='stale'] .age { color: var(--act); }
 .mktTable td[data-tick='up'] { color: var(--up); text-decoration: underline; }
@@ -118,6 +121,13 @@
 .sheetClose, .sheetLink { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel2); color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
 .sheetSub { margin-left: 16px; color: var(--muted); }
+
+/* T-1561: a page with many tabs (Strip.jsx TIGHT_HEADER_TABS; System since Storage) at the 1366 breakpoint: the links and
+   tabs keep every word and lose side padding, so the header stays one line and no tab is hidden */
+@media (min-width: 780px) and (max-width: 1599px) {
+  .bar[data-fit='tight'] .link { padding: 4px 2px; }
+  .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
+}
 
 /* ---- narrow desktops / tablets: the page links move into the page menu (the header stays one line) ---- */
 @media (min-width: 780px) and (max-width: 1279px) {

@@ -67,10 +67,10 @@ def _alerts(store, conn=None) -> list[dict]:
 
 def test_alert_tables_are_numbered_migrations_of_the_orchestrator_list(store):
     from orchestrator.ideas.persistence_migrations import _MIGRATIONS
-    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4]   # T-1338: 4 = links AUTO_ALERT basis
+    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5]   # T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts
     assert "T-911" in _MIGRATIONS[1].name and _MIGRATIONS[2].apply is not None
     with store.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"alerts", "alert_events", "alert_refs"} <= names
         conn.execute("INSERT INTO alert_events (alert_id, at, action) VALUES ('x', 'now', 'FIRED')")
@@ -102,7 +102,7 @@ def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
                       json.dumps(payload), "ALERT_ONLY"))
         conn.execute("INSERT INTO alert_acks (alert_key, action, acked_at) VALUES ('old-1', 'ACK', ?)",
                      ((now + timedelta(seconds=5)).isoformat(),))
-    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4]
+    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5]   # T-1579: 5 = card verdicts
     with sqlite3.connect(path) as conn:
         conn.row_factory = sqlite3.Row
         row = dict(conn.execute("SELECT * FROM alerts").fetchone())
@@ -378,6 +378,51 @@ def test_t1248_target_approach_hysteresis_one_fire_no_flap(store, monkeypatch):
 def test_t1248_stop_approach_hysteresis_holds_on_and_through_the_line(store, monkeypatch):
     assert _desk_states(store, monkeypatch, [92.4, 92.6, 92.4, 89.9, 92.9], current_stop=90.0) == ["FIRED"]
     assert _desk_states(store, monkeypatch, [94.0], current_stop=90.0)[-1] == "RESOLVED"   # 0.40 > 0.25 + 0.05
+
+
+def _desk_replay(store, monkeypatch, row, polls):
+    """Replay recorded Desk polls ``[(IST "HH:MM:SS", ltp)]`` of one position through the worker pass; the alert_events
+    actions that change the alert (REFRESHED repeats left out)."""
+    monkeypatch.setattr(service, "load_config", lambda: CFG_H)
+    ist = timezone(timedelta(hours=5, minutes=30))
+    with store.connect() as conn:
+        for hhmmss, ltp in polls:
+            at = datetime.combine(row["day"], datetime.strptime(hhmmss, "%H:%M:%S").time(), tzinfo=ist)
+            service.report_derived_in(conn, [{k: v for k, v in row.items() if k != "day"} | {"ltp": ltp}], at)
+        return [r[0] for r in conn.execute("SELECT action FROM alert_events WHERE action != 'REFRESHED' ORDER BY id")]
+
+
+# Real rows (levels, events and prices only; no account data). 22 Oct NIFTY26OCT22600PE pos:94f20d6088c42e09: Tracker
+# STOP_HIT 09:40:08 IST at stop 147.45; the Desk fired STOP_APPROACHING 09:41:24 (ltp 147.85) and cleared it 09:41:55.
+STOPPED_22OCT = {"day": datetime(2026, 10, 22).date(), "position_id": "P-SIM-22600PE", "side": "BUY", "avg_price": 160.45,
+                 "current_stop": 147.45, "targets": [201.05, 240.45, 284.1],
+                 "alerts": [{"type": "TRAIL_MOVED"}, {"type": "STOP_HIT"}]}
+# 23 Oct NIFTY26OCT23000PE pos:eaa1bd0d1cd9b06c: Tracker TARGET_1_HIT 10:07:53, TARGET_2_HIT 10:15:45 (493.8); the Desk
+# re-fired TARGET_APPROACHING for target 2 at 10:19:47 (ltp 485.5) and cleared it 10:20:50 when the price crossed it again.
+TARGETS_23OCT = {"day": datetime(2026, 10, 23).date(), "position_id": "P-SIM-23000PE", "side": "BUY", "avg_price": 352.25,
+                 "current_stop": 384.45, "targets": [427.35, 493.8, 561.4],
+                 "alerts": [{"type": "TARGET_1_HIT"}, {"type": "TARGET_2_HIT"}]}
+
+
+def test_t1248_no_stop_approaching_after_the_positions_own_stop_hit(store, monkeypatch):
+    """Old code: FIRED 09:41:25 then RESOLVED 09:41:56 (31 s), 76 s after the position's STOP_HIT (quote tape prices)."""
+    polls = [("09:40:54", 159.25), ("09:41:25", 148.65), ("09:41:56", 152.7), ("09:42:28", 142.8), ("09:42:58", 145.9)]
+    assert _desk_replay(store, monkeypatch, STOPPED_22OCT, polls) == []
+
+
+def test_t1248_no_target_approaching_for_a_target_already_hit(store, monkeypatch):
+    """Old code: REFIRED/FIRED at 10:19:47 then RESOLVED 10:20:50 and SUPPRESSED 10:21:24 for a target already hit."""
+    polls = [("10:19:15", 505.5), ("10:19:47", 485.5), ("10:20:19", 477.65), ("10:20:50", 494.1), ("10:21:24", 491.35),
+             ("10:21:56", 472.9)]
+    assert _desk_replay(store, monkeypatch, TARGETS_23OCT, polls) == []
+
+
+def test_t1248_a_target_still_ahead_is_approached_as_before():
+    """After TARGET_1_HIT only, 487.5 is 0.045 of the way left to target 2 (493.8): TARGET_APPROACHING level 2."""
+    row = {**TARGETS_23OCT, "alerts": [{"type": "TARGET_1_HIT"}], "ltp": 487.5}
+    (fact,) = facts.derived([row], T0, CFG_H)
+    assert (fact.kind, fact.detail["level"], fact.detail["target"]) == ("TARGET_APPROACHING", 2, 493.8)
+    assert facts.levels_reached({"alerts": [{"type": "TARGET_2_HIT"}, {"type": "x"}, "bad", {"type": "TARGET_X_HIT"}]}) == (False, 2)
 
 
 def test_t1248_clear_margin_is_read_from_alerts_yaml_and_an_invalid_one_is_zero():

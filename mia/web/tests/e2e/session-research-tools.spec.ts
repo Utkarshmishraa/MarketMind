@@ -137,6 +137,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByTestId('session-services').getByText('healthy', {exact: true})).toHaveCount(4);
     await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
     await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
+    // the clock is paused, so the shell's refused first reads (alerts, index prices: unmocked here) wait on their one retry
+    // timer; step the clock until the Market panel and the Alert box have settled, then compare
+    await expect.poll(async () => { await page.clock.runFor(1000); return page.locator('[data-testid="alert-box"][data-state="loading"], [data-testid="market-panel"][data-state="loading"]').count(); }, {timeout: 20_000}).toBe(0);
     await expectScreen(page, `session-research-tools-${width}x${height}`);
   });
 }

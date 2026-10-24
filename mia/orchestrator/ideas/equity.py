@@ -47,7 +47,7 @@ class DailyContext:
     # T-876: sessions behind ``hh252``. It is a 52-week (252-session) high only when 252 sessions were available;
     # otherwise it is the high of the sessions actually held and is named so (``long_high_label``).
     hh252_sessions: int | None = None
-    # T-876: the instrument's own price tick from the Kite instrument master (None = unknown: 0.05 fallback, labelled).
+    # T-876: the instrument's own price tick from the Kite instrument master (None = unknown: NSE band fallback).
     tick_size: float | None = None
 
     @property
@@ -59,12 +59,31 @@ class DailyContext:
 
 LONG_HIGH_SESSIONS = 252   # NSE trading sessions in a year (the conventional 52-week window)
 
-# T-876 (industry-standard audit 16 Oct 2026): NSE equity tick sizes are set per instrument (price-band based, e.g.
-# Rs 0.01 below Rs 250 since 2025) and published in the Kite instrument master's tick_size column, which the
-# Orchestrator already loads through Insight (watch_market.catalogue). This 0.05 is ONLY the FALLBACK for an instrument
-# whose tick_size is not in the loaded catalogue (replay, hand-built contexts); every multiple of 0.05 is also a
-# multiple of 0.01, so the fallback never produces an off-tick price. Levels on the fallback say so in their reasons.
-EQUITY_TICK_FALLBACK = 0.05
+# T-876 (industry-standard audit 16 Oct 2026): NSE equity tick sizes are set per instrument and published in the Kite
+# instrument master's tick_size column, which the Orchestrator already loads through Insight (watch_market.catalogue).
+# The price bands below are ONLY the FALLBACK for an instrument whose tick_size is not in the loaded catalogue (replay,
+# hand-built contexts); levels on the fallback say so in their reasons.
+# T-1548 (24 Oct 2026): the fallback was a flat 0.05, which is off-tick above Rs 1,000. NSE/CMTR/67133, 13 Mar 2025,
+# "Revision in tick size of securities in CM segment - Update" (https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf,
+# retrieved 2026-10-24), effective 15 Apr 2025: below Rs 250 -> 0.01; 250-1,000 -> 0.05; >1,000-5,000 -> 0.10;
+# >5,000-10,000 -> 0.50; >10,000-20,000 -> 1.00; >20,000 -> 5.00 (EQ-type series, ETFs excluded). NSE re-sets each
+# security's tick monthly from the previous month's last close, so near a band edge the fallback (from the context's
+# close) can still differ from the real tick: the catalogue tick always wins.
+NSE_EQUITY_TICK_BANDS: tuple[tuple[float, float], ...] = (
+    (250.0, 0.01), (1000.0, 0.05), (5000.0, 0.10), (10000.0, 0.50), (20000.0, 1.00))
+NSE_EQUITY_TICK_ABOVE = 5.00
+
+
+def nse_equity_tick(price: float) -> float:
+    """NSE/CMTR/67133 price-band tick for an NSE equity at ``price`` ("below 250" is strict, the others inclusive)."""
+    if price < NSE_EQUITY_TICK_BANDS[0][0]:
+        return NSE_EQUITY_TICK_BANDS[0][1]
+    for upper, tick in NSE_EQUITY_TICK_BANDS[1:]:
+        if price <= upper:
+            return tick
+    return NSE_EQUITY_TICK_ABOVE
+
+
 _INSTRUMENT_TICKS: dict[str, float] = {}
 
 
@@ -199,8 +218,12 @@ def _breakout_levels(ctx: DailyContext, lookback: int) -> tuple[float, float]:
 
 
 def round_level(value: float, ctx: DailyContext) -> float:
-    """A stock price on the instrument's own tick (T-876), the 0.05 fallback when the tick is unknown."""
-    return round_tick(value, ctx.tick_size or EQUITY_TICK_FALLBACK)
+    """A stock price on the instrument's own tick (T-876), NSE's price-band tick of its close when unknown (T-1548)."""
+    return round_tick(value, equity_tick(ctx))
+
+
+def equity_tick(ctx: DailyContext) -> float:
+    return ctx.tick_size or nse_equity_tick(ctx.close)
 
 
 def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
@@ -231,8 +254,8 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
                      + (f"; inbox minimum {min_score} (UNCALIBRATED)" if min_score is not None else "") + ")"
                      + (f"; extreme vs the {ctx.long_high_label} {ctx.hh252:,.2f}" if side == "BUY" else "")]
             if not ctx.tick_size:
-                notes.append(f"price tick {EQUITY_TICK_FALLBACK} assumed (instrument tick_size not in the loaded "
-                             f"catalogue: fallback)")
+                notes.append(f"price tick {equity_tick(ctx)} assumed from NSE's price bands (instrument tick_size not "
+                             f"in the loaded catalogue: fallback)")
             setups.append(EquitySetup(ctx.symbol, side, family, ctx.session, round(trigger, 2), round(distance, 2),
                                       score, tuple(reasons + notes), ctx, breakdown))
 
@@ -381,5 +404,5 @@ def short_term_levels(side: str, price: float, ctx: DailyContext, params: dict) 
     return round_level(target, ctx), round_level(ctx.hh20, ctx)
 
 
-def round_tick(value: float, tick: float = EQUITY_TICK_FALLBACK) -> float:
+def round_tick(value: float, tick: float) -> float:
     return round(round(value / tick) * tick, 2)

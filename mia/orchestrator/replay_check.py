@@ -25,6 +25,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from market_contracts.event_kinds import STOP_HIT_KINDS
+
 log = logging.getLogger(__name__)   # routed through market_observability by the service setup
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -87,7 +89,7 @@ def compact(report: dict, run: dict | None = None) -> dict:
     checks = res.get("state_checks") or []
     ideas = report.get("ideas") or []
     outcome = {"target": sum(1 for i in ideas if str(i.get("outcome", "")).startswith("TARGET")),
-               "stopped": sum(1 for i in ideas if i.get("outcome") in ("STOP_HIT", "TRAILING_STOP_HIT")),
+               "stopped": sum(1 for i in ideas if i.get("outcome") in STOP_HIT_KINDS),
                "open_at_end": sum(1 for i in ideas if i.get("outcome") == "OPEN_AT_END")}
     outcome["other"] = len(ideas) - sum(outcome.values())
     return {"label": report.get("label"), "sessions": report.get("sessions") or [], "generated_at": report.get("generated_at"),

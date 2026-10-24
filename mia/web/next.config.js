@@ -1,15 +1,9 @@
-// T-129 same-origin routing: the browser calls these prefixes on :3000 and Next proxies them to the
-// internal services, so no browser REST call goes to :8000/:8001 directly. Streams (SSE/WebSocket)
-// stay direct. Prefixes must match lib/backend-transport.js. Destinations are resolved at build time.
+// T-129 same-origin routing: the browser calls this app's own origin and Next proxies the paths of the one route table
+// (lib/front-door-routes.json, T-1575) to the internal services, so no browser call goes to a service port directly.
+// Destinations are resolved at build time (lib/front-door.cjs serverBackend).
 const { orchestratorRewrites } = require('./lib/orchestrator-routes.cjs');
+const { pageRedirects, proxyRewrites, serverBackend } = require('./lib/front-door.cjs');
 const {marketMindVersion} = require('./lib/version-source.cjs');
-const trimSlash = (url) => String(url).replace(/\/$/, '');
-const SERVER_INTERNAL_URL = trimSlash(process.env.SERVER_INTERNAL_URL || process.env.AI_BASE_URL
-  || `http://127.0.0.1:${process.env.AI_PORT || '8000'}`);
-const ORCHESTRATOR_INTERNAL_URL = trimSlash(process.env.ORCHESTRATOR_INTERNAL_URL || process.env.ORCHESTRATOR_URL
-  || `http://127.0.0.1:${process.env.ORCHESTRATOR_PORT || '8001'}`);
-const TRACKER_INTERNAL_URL = trimSlash(process.env.TRACKER_INTERNAL_URL || process.env.TRACKER_URL
-  || `http://127.0.0.1:${process.env.TRACKER_PORT || '8002'}`);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -29,28 +23,22 @@ const nextConfig = {
       { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
     ] }];
   },
-  // User, 8 Oct: /fno, /signals and /analysis never had a page; old bookmarks land on the Dashboard.
+  // Old bookmarks land on their current page (lib/front-door-routes.json redirects).
   async redirects() {
-    return [
-      ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
-      ...['/settings', '/session', '/batches', '/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/system', permanent: false })),
-      // T-1403 (T-1394 section 6.9): the AI board is System › AI; News is /news again (its Knowledge tab holds what the AI knows).
-      { source: '/ai', destination: '/system?tab=ai', permanent: false },
-      { source: '/ai/news', destination: '/news', permanent: false },
-      // T-1225 (owner 22 Oct): the AIAD web app is retired; old /chat links land on News › Knowledge (T-1403: /news).
-      { source: '/chat', destination: '/news?tab=knowledge', permanent: false },
-    ];
+    return pageRedirects();
   },
   async rewrites() {
     return [
-      {source: '/mia-backend/server/:path*', destination: `${SERVER_INTERNAL_URL}/:path*`},
-      {source: '/mia-backend/orchestrator/:path*', destination: `${ORCHESTRATOR_INTERNAL_URL}/:path*`},
-      {source: '/mia-backend/tracker/:path*', destination: `${TRACKER_INTERNAL_URL}/:path*`},
-      // Orchestrator dashboard through this origin so local and Tailscale clients share the same app entry point.
-      ...orchestratorRewrites(ORCHESTRATOR_INTERNAL_URL),
+      ...proxyRewrites(),
+      // The framed Desk's paths (retire with T-1574)
+      ...orchestratorRewrites(serverBackend('orchestrator')),
     ];
   },
   webpack: (config, { dev }) => {
+    // T-1607: a named import the module does not export fails the build. Without it webpack only warns and the
+    // import is undefined at run time (T-586 moved getJson out of hooks/query-core; four Desk files kept importing
+    // it from there, so the TEST switch, alert cap, chart, Market context and Review reads threw silently).
+    config.module = {...config.module, strictExportPresence: true};
     if (dev) {
       config.watchOptions = {
         ...config.watchOptions,

@@ -1,6 +1,8 @@
 // Live chart history helpers (6 Oct 2026 feedback): range / timeframe combinations, key-level groups and scroll-back
 // paging. Pure functions (no DOM, no network) so they are unit-tested. Display only: nothing here approves a trade.
 
+import { chartColor } from './chart-palette';
+
 // Calendar days each range spans; MAX is "as far back as Kite has" (day candles).
 export const RANGES = [
   { id: '1D', label: '1D' }, { id: '5D', label: '5D' }, { id: '1M', label: '1M' }, { id: '3M', label: '3M' },
@@ -31,6 +33,10 @@ export const allowedTimeframes = range => RANGE_TIMEFRAMES[range] || RANGE_TIMEF
 export const isValidCombo = (range, timeframe) => allowedTimeframes(range).includes(timeframe);
 // Keep the user's timeframe when the new range allows it, otherwise the range's default.
 export const timeframeForRange = (range, current) => (isValidCombo(range, current) ? current : DEFAULT_TIMEFRAME[range] || '5minute');
+// T-1510: the timeframe is the one switch on the toolbar: keep the range when it offers that timeframe, else the
+// shortest range that does (1D candles -> 5D, 1W -> 3M).
+export const rangeForTimeframe = (timeframe, current) => (isValidCombo(current, timeframe) ? current
+  : RANGES.map(r => r.id).find(id => isValidCombo(id, timeframe)) || current);
 // The server speaks Kite intervals; a week is aggregated from day candles here.
 export const serverInterval = timeframe => (timeframe === 'week' ? 'day' : timeframe);
 
@@ -72,16 +78,20 @@ export const LEVEL_GROUPS = [
   { id: 'idea', label: 'Idea / pick levels (entry, stop, targets)', defaultOn: true },
 ];
 export const LEVEL_GROUPS_DEFAULT = Object.fromEntries(LEVEL_GROUPS.map(g => [g.id, g.defaultOn]));
+// T-1486 (dataviz review 23 Oct, section 8): market levels are ONE neutral tone told apart by dash pattern and name
+// (six hues could not be told apart under deuteranopia); idea levels keep their status tones, dashed. Tones are token
+// names, resolved by lib/chart-palette.chartColor for the current theme. lineStyle: 0 solid, 1 dotted, 2 dashed,
+// 3 large dashed, 4 sparse dotted.
 const STYLE = {
-  PDH: { color: '#f59e0b', lineStyle: 0, lineWidth: 2 }, PDL: { color: '#f59e0b', lineStyle: 0, lineWidth: 2 },
-  PDC: { color: '#fbbf24', lineStyle: 2, lineWidth: 1 },
-  ORH: { color: '#38bdf8', lineStyle: 2, lineWidth: 2 }, ORL: { color: '#38bdf8', lineStyle: 2, lineWidth: 2 },
-  SH: { color: '#c084fc', lineStyle: 1, lineWidth: 1 }, SL: { color: '#c084fc', lineStyle: 1, lineWidth: 1 },
-  '20D H': { color: '#2dd4bf', lineStyle: 3, lineWidth: 1 }, '20D L': { color: '#2dd4bf', lineStyle: 3, lineWidth: 1 },
-  '52W H': { color: '#f472b6', lineStyle: 3, lineWidth: 2 }, '52W L': { color: '#f472b6', lineStyle: 3, lineWidth: 2 },
-  'RNG H': { color: '#94a3b8', lineStyle: 4, lineWidth: 1 }, 'RNG L': { color: '#94a3b8', lineStyle: 4, lineWidth: 1 },
-  ENTRY: { color: '#60a5fa', lineStyle: 0, lineWidth: 2 }, SL_IDEA: { color: '#ef4444', lineStyle: 0, lineWidth: 2 },
-  TARGET: { color: '#22c55e', lineStyle: 0, lineWidth: 2 },
+  PDH: { tone: 'lineStrong', lineStyle: 0, lineWidth: 1 }, PDL: { tone: 'lineStrong', lineStyle: 0, lineWidth: 1 },
+  PDC: { tone: 'lineStrong', lineStyle: 0, lineWidth: 1 },
+  ORH: { tone: 'lineStrong', lineStyle: 2, lineWidth: 1 }, ORL: { tone: 'lineStrong', lineStyle: 2, lineWidth: 1 },
+  SH: { tone: 'lineStrong', lineStyle: 1, lineWidth: 1 }, SL: { tone: 'lineStrong', lineStyle: 1, lineWidth: 1 },
+  '20D H': { tone: 'lineStrong', lineStyle: 3, lineWidth: 1 }, '20D L': { tone: 'lineStrong', lineStyle: 3, lineWidth: 1 },
+  '52W H': { tone: 'lineStrong', lineStyle: 3, lineWidth: 1 }, '52W L': { tone: 'lineStrong', lineStyle: 3, lineWidth: 1 },
+  'RNG H': { tone: 'lineStrong', lineStyle: 4, lineWidth: 1 }, 'RNG L': { tone: 'lineStrong', lineStyle: 4, lineWidth: 1 },
+  ENTRY: { tone: 'dec', lineStyle: 2, lineWidth: 1 }, SL_IDEA: { tone: 'crit', lineStyle: 2, lineWidth: 1 },
+  TARGET: { tone: 'ok', lineStyle: 2, lineWidth: 1 },
 };
 const num = v => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
 const price = v => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -89,7 +99,8 @@ const price = v => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 
 function add(out, group, key, title, value, extra = {}) {
   const p = num(value);
   if (p === null) return;
-  out.push({ id: `${group}:${key}:${p}`, group, title, price: p, ...(STYLE[extra.styleKey || key] || STYLE.PDH), ...extra });
+  const { tone, ...style } = STYLE[extra.styleKey || key] || STYLE.PDH;
+  out.push({ id: `${group}:${key}:${p}`, group, title, price: p, color: chartColor(tone), ...style, ...extra });
 }
 
 // Idea / pick levels for one symbol, from the Orchestrator ideas API ({entry, stop, targets, symbol, status, side}).
@@ -105,6 +116,10 @@ export function ideaLevelsFor(symbol, ideas) {
     if (kind === 'opt' && !premium) {
       const inv = num(idea.underlying_invalidation);
       if (inv !== null) add(out, 'idea', `inv${idea.id}`, `INVALIDATION ${price(inv)}`, inv, { styleKey: 'SL_IDEA', lineStyle: 2 });
+      // T-1510: the underlying price when the option idea triggered (the server's underlying_at_entry, ideas/router.py)
+      const opened = Array.isArray(idea.events) && idea.events[0]?.detail ? idea.events[0].detail : {};
+      const at = num(idea.evidence?.underlying_price ?? idea.underlying_price ?? opened.evidence?.underlying_price);
+      if (at !== null) add(out, 'idea', `trg${idea.id}`, `TRIGGER ${price(at)} (underlying at entry)`, at, { styleKey: 'ENTRY', lineStyle: 2 });
       continue;
     }
     const tag = idea.side ? `${String(idea.side).toUpperCase()} ` : '';
@@ -145,18 +160,22 @@ export function buildLevelLines(levels, { candles = [], visible = null, ideas = 
 }
 
 // The overlay / pane catalogue shown as toggles. kind: overlay (main pane) | pane (own pane under the price).
+// T-1486: `tone` is a token name (indicatorColor resolves it per theme): the price is the point, the lines are quiet
+// context, 1 px, at most three tones (act, dec, muted) plus neutral greys on the main pane.
 export const INDICATORS = [
-  { id: 'ema9', label: 'EMA 9', kind: 'overlay', color: '#f472b6', on: true },
-  { id: 'ema20', label: 'EMA 20', kind: 'overlay', color: '#f39c12', on: true },
-  { id: 'ema50', label: 'EMA 50', kind: 'overlay', color: '#3498db', on: true },
-  { id: 'ema200', label: 'EMA 200', kind: 'overlay', color: '#a78bfa', on: false },
-  { id: 'vwap', label: 'VWAP', kind: 'overlay', color: '#eab308', on: true },
-  { id: 'bb', label: 'Bollinger 20,2', kind: 'overlay', color: '#64748b', on: false },
-  { id: 'volume', label: 'Volume', kind: 'overlay', color: '#475569', on: true },
-  { id: 'rsi14', label: 'RSI 14', kind: 'pane', color: '#22d3ee', on: false },
-  { id: 'atr14', label: 'ATR 14', kind: 'pane', color: '#fb923c', on: false },
-  { id: 'adx14', label: 'ADX 14', kind: 'pane', color: '#a3e635', on: false },
+  { id: 'ema9', label: 'EMA 9', kind: 'overlay', tone: 'muted', on: true },
+  { id: 'ema20', label: 'EMA 20', kind: 'overlay', tone: 'dec', on: true },
+  { id: 'ema50', label: 'EMA 50', kind: 'overlay', tone: 'lineStrong', on: true },
+  { id: 'ema200', label: 'EMA 200', kind: 'overlay', tone: 'faint', on: false },
+  { id: 'vwap', label: 'VWAP', kind: 'overlay', tone: 'act', on: true },
+  { id: 'bb', label: 'Bollinger 20,2', kind: 'overlay', tone: 'faint', on: false },
+  { id: 'volume', label: 'Volume', kind: 'overlay', tone: 'lineStrong', on: true },
+  { id: 'rsi14', label: 'RSI 14', kind: 'pane', tone: 'dec', on: false },
+  { id: 'atr14', label: 'ATR 14', kind: 'pane', tone: 'act', on: false },
+  { id: 'adx14', label: 'ADX 14', kind: 'pane', tone: 'muted', on: false },
 ];
+/** An indicator's colour in the current theme. */
+export const indicatorColor = def => chartColor(def?.tone);
 export const INDICATORS_DEFAULT = Object.fromEntries(INDICATORS.map(i => [i.id, i.on]));
 
 // Series points from a server indicator array aligned to the candles (null = undefined, skipped).

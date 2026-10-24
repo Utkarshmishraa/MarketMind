@@ -3,7 +3,9 @@
 // a small set of key figures (label · value · short basis), a price ladder and one-line meanings of the words used.
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
+import {plainText} from './plain-basis';
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
+import {isIndexSymbol} from '@/components/chart/model';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => fmtRupees(Math.abs(Number(v)), {signed: false});
@@ -27,10 +29,10 @@ export function closedSentence(p = {}) {
   const sell = sideOf(p) === 'SELL';
   const name = displayNameOf(p);
   const did = `You ${sell ? 'sold' : 'bought'} ${sizeWords(p)} of ${name} at ${isNum(p.entry_price) ? rs(p.entry_price) : `a price ${UNKNOWN}`} and ${sell ? 'bought back' : 'sold'} at ${isNum(p.exit_price) ? rs(p.exit_price) : `a price ${UNKNOWN}`}`;
-  const money = isNum(p.net_since_entry) ? pnlWords(p.net_since_entry, 'after charges') : pnlWords(p.gross_since_entry, `before charges · ${p.gross_since_entry_basis || 'basis unavailable'}`);
+  const money = isNum(p.net_since_entry) ? pnlWords(p.net_since_entry, 'after charges') : pnlWords(p.gross_since_entry, `before charges · ${plainText(p.gross_since_entry_basis) || 'basis unavailable'}`);
   const r = isNum(p.r_net) ? fmtTradeR(p.r_net) : isNum(p.r_gross) ? `${fmtTradeR(p.r_gross)} before charges` : `trade R ${UNKNOWN}: no stop recorded at entry`;
-  const charges = isNum(p.charges_since_entry) ? `${fmtRupees(p.charges_since_entry, {signed: false})} charges (${p.charges_since_entry_basis || 'basis unavailable'})`
-    : `charges UNAVAILABLE: ${p.charges_since_entry_reason || 'Trade Tracker did not provide a charges reason'}`;
+  const charges = isNum(p.charges_since_entry) ? `${fmtRupees(p.charges_since_entry, {signed: false})} charges (${plainText(p.charges_since_entry_basis) || 'basis unavailable'})`
+    : `charges UNAVAILABLE: ${plainText(p.charges_since_entry_reason) || 'Trade Tracker did not provide a charges reason'}`;
   return `${did} — ${money} (${charges}; ${r}).`;
 }
 
@@ -94,7 +96,7 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
     card('exit', opt ? 'Exit premium ₹' : 'Exit ₹', isNum(p.exit_price) ? fmtPrice(p.exit_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'bought back' : 'sold'}${istHM(p.exit_at) ? ` at ${istHM(p.exit_at)}` : ''}`, undefined, !isNum(p.exit_price)),
     card('stop', 'Stop at entry ₹', entryStop.stop != null ? fmtPrice(entryStop.stop) : UNKNOWN, entryStop.stop != null ? stopSourceWord(entryStop.source) : 'none recorded', entryStop.stop != null ? undefined : 'act', entryStop.stop == null),
     card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target recorded'),
-    card('pnl', 'P&L', net ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : `UNAVAILABLE${p.gross_since_entry_reason ? ` · ${p.gross_since_entry_reason}` : ''}`, net ? `net after ${fmtRupees(p.charges_since_entry, {signed: false})} charges` : `gross · ${p.gross_since_entry_basis || p.gross_since_entry_reason || 'basis unavailable'} · charges ${p.charges_since_entry_reason || UNKNOWN}`, tone(net ? p.net_since_entry : p.gross_since_entry), !net && !isNum(p.gross_since_entry)),
+    card('pnl', 'P&L', net ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : `UNAVAILABLE${p.gross_since_entry_reason ? ` · ${plainText(p.gross_since_entry_reason)}` : ''}`, net ? `net after ${fmtRupees(p.charges_since_entry, {signed: false})} charges` : `gross · ${plainText(p.gross_since_entry_basis || p.gross_since_entry_reason) || 'basis unavailable'} · charges ${plainText(p.charges_since_entry_reason) || UNKNOWN}`, tone(net ? p.net_since_entry : p.gross_since_entry), !net && !isNum(p.gross_since_entry)),
     card('r', 'Trade R', isNum(p.r_net) ? fmtTradeR(p.r_net).replace(' trade R', '') : UNKNOWN, isNum(p.r_net) ? 'after charges' : 'no stop recorded at entry', tone(p.r_net), !isNum(p.r_net)),
   ];
 }
@@ -103,7 +105,7 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
  * The price ladder, highest first: T3, T2, T1, now/exit, entry, stop(s) (a sell is the mirror), then the underlying invalidation (T-532, T-529
  * V2). Each priced rung says what it means for the whole position in ₹ from the entry (gross, before charges). Target
  * slots the MIA rule did not set, and a missing invalidation, keep their place with "—" and the reason. Invalidation is
- * an UNDERLYING level (spot), not a premium, so it sits apart at the bottom with no ₹ for the position. Returned only
+ * an UNDERLYING level (spot), not a premium, so it sits apart at the bottom with its own unit (T-1537) and no ₹ for the position. Returned only
  * when at least three prices of the trade itself are known.
  */
 export function priceLadder(p = {}, {open} = {}) {
@@ -111,6 +113,9 @@ export function priceLadder(p = {}, {open} = {}) {
   const qty = n(p.quantity) == null ? null : Math.abs(n(p.quantity));
   const sign = sideOf(p) === 'SELL' ? -1 : 1;
   const fromEntry = v => (entry == null || qty == null || !isNum(v) ? null : sign * (Number(v) - entry) * qty);
+  // T-1472 (owner 23 Oct): each level also in rupees per lot (one lot = the exchange lot size, from the payload)
+  const lot = n(p.lot_size) != null && n(p.lot_size) > 0 ? n(p.lot_size) : null;
+  const perLot = v => (entry == null || lot == null || !isNum(v) ? null : sign * (Number(v) - entry) * lot);
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = (open ? p.levels : p.levels_at_entry) || null;
   const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');
@@ -131,7 +136,8 @@ export function priceLadder(p = {}, {open} = {}) {
   rungs.sort((a, b) => b.price - a.price);
   const priced = rungs.map(r => {
     const rupees = r.kind === 'entry' ? null : fromEntry(r.price);
-    return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), tone: tone(rupees)};
+    const lotRs = r.kind === 'entry' ? null : perLot(r.price);
+    return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), perLot: lotRs == null ? null : fmtRupees(lotRs), rupeesN: rupees, perLotN: lotRs, tone: tone(rupees)};
   });
   // the slots the rule did not fill sit beyond the targets it did (above them for a buy, below them for a sell, where
   // targets are lower prices), so the order of the rungs never changes
@@ -140,7 +146,9 @@ export function priceLadder(p = {}, {open} = {}) {
     value: DASH, rupees: null, note: lvOk ? `the MIA rule set no T${i}` : lvWhy}));
   const inv = n(lv?.underlying_invalidation);
   const und = p.underlying || 'underlying';
-  const invalid = {key: 'invalid', label: 'Invalidation', kind: 'invalid', missing: inv == null, value: inv != null ? fmtPrice(inv) : DASH, rupees: null,
+  // T-1537: its own unit (an index in points, a stock's spot price in ₹), shown in its own section of the ladder
+  const unit = isIndexSymbol(p.underlying) ? 'index pts' : 'spot ₹';
+  const invalid = {key: 'invalid', label: 'Invalidation', kind: 'invalid', missing: inv == null, value: inv != null ? fmtPrice(inv) : DASH, rupees: null, unit, underlying: und,
     note: inv != null ? `${und} spot, not premium` : lvOk ? 'the MIA rule levels carry no invalidation' : lvWhy};
   return sell ? [...priced, ...missing, invalid] : [...missing, ...priced, invalid];
 }

@@ -9,14 +9,14 @@ from datetime import datetime
 from math import isfinite
 
 import market_schedule
+from market_contracts.event_kinds import STOP_HIT_KINDS, TERMINAL_EVENT_KINDS
 from orchestrator.ideas.series import IST, Bar
 
-CLOSING = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 
 
 def _closing_event(idea: dict) -> dict | None:
     for event in idea["events"]:
-        if event["type"] in CLOSING or (event["type"].startswith("TARGET_") and event["detail"].get("final")):
+        if event["type"] in TERMINAL_EVENT_KINDS or (event["type"].startswith("TARGET_") and event["detail"].get("final")):
             return event
     return None
 
@@ -57,7 +57,7 @@ def review_idea(idea: dict, bars: list[Bar], bar_minutes: int) -> dict:
 
     outcome = closing["type"] if closing else "OPEN"
     exit_price = closing["price"] if closing else None
-    stopped = outcome in {"STOP_HIT", "TRAILING_STOP_HIT"}
+    stopped = outcome in STOP_HIT_KINDS
     target_exit = outcome == "TARGET_HIT" or (closing is not None and outcome.startswith("TARGET_"))
 
     def excursion(series: list[Bar], favourable: bool) -> float | None:
@@ -77,7 +77,7 @@ def review_idea(idea: dict, bars: list[Bar], bar_minutes: int) -> dict:
     flags = []
     risk_pct = abs(entry - initial_stop) / entry * 100
     mfe, mae = excursion(during, True), excursion(during, False)
-    if outcome in {"STOP_HIT", "TRAILING_STOP_HIT"}:
+    if outcome in STOP_HIT_KINDS:
         stop_bar = next((b for b in during[-3:] + after[:1] if (b.low <= idea["stop"] if buy_premium else b.high >= idea["stop"])), None)
         if stop_bar and (stop_bar.close > idea["stop"] if buy_premium else stop_bar.close < idea["stop"]):
             flags.append("STOPPED_BY_WICK: the stop traded intrabar but the bar closed back inside the stop")

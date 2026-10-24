@@ -3,14 +3,14 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseYamlSubset, phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
+import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
 import {
   freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView, ageText,
 } from '../components/dashboard/model.js';
-import { sectionValue } from '../components/dashboard/server-config.js';
+import { sectionValue } from '../lib/server/mia-config.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
@@ -20,13 +20,14 @@ import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawe
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
 import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
+import { realSchedule } from './support/real-schedule.js';
 
 // T-395 Dashboard. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
-const schedule = parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8'));
+const schedule = realSchedule(CONFIG);
 const calendar = JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8'));
 const riskText = readFileSync(path.join(CONFIG, 'risk.yaml'), 'utf8');
 const config = {
@@ -36,15 +37,21 @@ const config = {
 const ist = (day, hms) => Date.parse(`${day}T${hms}+05:30`);
 const D = '2026-10-08';   // a Thursday trading day in the CAS era
 const at = hms => phaseAt(config, ist(D, hms));
+// T-1543: the era that covers a day, found by its dates (never by list position: a new era appends to the list)
+const eraCovering = (sched, iso) => sched.eras.find(e => e.valid_from <= iso && (!e.valid_to || iso <= e.valid_to));
 
 describe('schedule and config are read, not hard-coded', () => {
   it('parses the real session_schedule.yaml (eras, CAS auction, FO pre-open)', () => {
-    expect(schedule.eras.map(e => e.id)).toEqual(['NSE-PRE-CAS', 'NSE-CAS-2026-08']);
-    const cas = schedule.eras[1].segments;
+    // T-1543: the modified F&O pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970) is its own era
+    expect(schedule.eras.map(e => e.id)).toEqual(['NSE-PRE-CAS', 'NSE-CAS-2026-08', 'NSE-CAS-2026-09']);
+    const era = eraCovering(schedule, D);
+    expect(era.id).toBe('NSE-CAS-2026-09');
+    const cas = era.segments;
     expect(cas.CM_CAS.auction).toEqual(['15:15', '15:35']);
-    expect(cas.FO.preopen).toEqual(['09:00', '09:08']);
+    expect(cas.FO.preopen).toEqual(['09:00', '09:10']);   // order entry to the latest random close
+    expect(eraCovering(schedule, '2026-09-04').segments.FO.preopen).toEqual(['09:00', '09:08']);   // older days keep theirs
     expect(cas.INDEX.official_close_known_at).toBe('15:35');
-    expect(schedule.eras[1].sources.length).toBeGreaterThan(0);
+    expect(era.sources.length).toBeGreaterThan(0);
   });
   it('reads the labelled limits from risk.yaml and ideas.yaml', () => {
     // T-874: the owner's opening window is removed; the last entry is the sourced anchor (resolved by the schedule)
@@ -53,7 +60,7 @@ describe('schedule and config are read, not hard-coded', () => {
   });
   it('moves with the schedule: a shifted auction window moves the freeze', () => {
     const shifted = structuredClone(schedule);
-    shifted.eras[1].segments.CM_CAS.auction = ['15:00', '15:20'];
+    eraCovering(shifted, D).segments.CM_CAS.auction = ['15:00', '15:20'];
     expect(phaseAt({ ...config, schedule: shifted }, ist(D, '15:05:00')).id).toBe('AUCTION');
     expect(at('15:05:00').id).toBe('SESSION');
   });
@@ -107,7 +114,7 @@ describe('phase states', () => {
   });
   it('labels every boundary from the schedule and risk.yaml', () => {
     expect(phaseLabel(at('08:55:00'))).toBe('EARLY · pre-open from 09:00 · opens 09:15');
-    expect(phaseLabel(at('09:05:00'))).toContain('pre-open prices from about 09:08');
+    expect(phaseLabel(at('09:05:00'))).toContain('pre-open prices from about 09:10');
     expect(phaseLabel(at('09:16:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');   // T-874
     expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
     expect(phaseLabel(at('15:20:00'))).toBe('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
@@ -126,7 +133,9 @@ describe('phase states', () => {
     const none = phaseAt({ ...config, schedule: null }, ist(D, '10:00:00'));
     expect(none.id).toBe('UNVERIFIED');
     expect(phaseLabel(none)).toContain('session schedule unreadable');
-    expect(dayStatus(schedule, calendar, '2026-11-08').state).toBe('WEEKEND');   // a Sunday, pending Muhurat timings
+    // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
+    expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
+    expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { openingMinutes: null, lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
     expect(phaseLabel(noRule)).toContain('entry cut-off UNAVAILABLE');
@@ -170,23 +179,43 @@ describe('pre-open honesty (must-fix 1)', () => {
       last: 22811.35, change: 0, percent_change: 0,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34},
     })});
-    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · 2026-10-07'});
+    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · Wed 7 Oct'});
+    // T-1086 (live Sat 24 Oct): a Saturday row the market-data service built from Friday (no live Kite read) is labelled
+    // with its session day too; the old page labelled only pre-open rows
+    const saturday = buildView(inputs(ist('2026-10-24', '12:00:00'), {insight: insightAt('2026-10-23T15:30:00+05:30', {
+      source: 'KITE_LAST_SESSION', last: 22600, change: -135.4, percent_change: -0.6, previous_close: 22735.4,
+      last_session: {date: '2026-10-23', close: 22600, previous_close: 22735.4, change: -135.4, change_pct: -0.6},
+    })}));
+    expect(saturday.indexRows[0]).toMatchObject({last: 22600, change: -135.4, move_label: 'last session · Fri 23 Oct'});
+    expect(saturday.indexRows[1].move_label).toBeUndefined();   // a row without the label stays as sent
     // T-1399 / T-1402: the price and its move are shown once, in the Market & status panel (tests/shell.test.jsx)
     expect(html).not.toContain('−77.60');
   });
   it('shows a short start-time label before F&O pre-open prices arrive', () => {
-    const row = indexRow('NIFTY', { timestamp: `${D}T09:09:30+05:30` });
-    expect(gapFor(row, at('08:55:00')).text).toBe('Pre-open prices from about 09:08');
-    expect(gapFor(row, at('09:05:00')).text).toBe('Pre-open prices from about 09:08');
-    expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:10:00')).text).toBe('UNAVAILABLE · no pre-open price received yet today');
-    const g = gapFor(row, at('09:10:00'));
+    const row = indexRow('NIFTY', { timestamp: `${D}T09:11:30+05:30` });
+    expect(gapFor(row, at('08:55:00')).text).toBe('Pre-open prices from about 09:10');
+    expect(gapFor(row, at('09:05:00')).text).toBe('Pre-open prices from about 09:10');
+    expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:12:00')).text).toBe('UNAVAILABLE · no pre-open price received yet today');
+    const g = gapFor(row, at('09:12:00'));
     expect(g.value).toBeCloseTo((25184.3 / 25079.6 - 1) * 100, 6);
-    expect(g.text).toMatch(/^Indicative pre-open ▲ \+0\.417% · as of 09:09:30$/);
+    expect(g.text).toMatch(/^Indicative pre-open ▲ \+0\.417% · as of 09:11:30$/);
   });
   it('labels a fresh indicative pre-open quote as pre-open, not as yesterday’s close', () => {
-    const p = at('09:10:00');
-    expect(freshness(`${D}T09:09:30+05:30`, ist(D, '09:10:00'), 120, p))
-      .toMatchObject({stale: false, closed: false, text: 'pre-open · as of 09:09:30 · 30 s'});
+    const p = at('09:12:00');
+    expect(freshness(`${D}T09:11:30+05:30`, ist(D, '09:12:00'), 120, p))
+      .toMatchObject({stale: false, closed: false, text: 'pre-open · as of 09:11:30 · 30 s'});
+  });
+  it('T-1543: a quote stamped 09:08-09:10 is not yet called the pre-open price (random close)', () => {
+    // Since 7 Sep 2026 F&O order entry closes at a RANDOM time between 09:08 and 09:10 (NSE/FAOP/74970; NSE
+    // Equity Derivatives pre-open page). Before 09:10 the book may still be open, so a quote then is not shown as the
+    // discovered pre-open price: the conservative reading keeps it as the previous close and the gap unavailable.
+    const p = at('09:09:30');
+    expect(p.id).toBe('PREOPEN');
+    expect(freshness(`${D}T09:09:00+05:30`, ist(D, '09:09:30'), 120, p)).toMatchObject({closed: true, text: 'as of 09:09:00'});
+    expect(freshness(`${D}T09:09:00+05:30`, ist(D, '09:09:30'), 120, p).preopen).toBeUndefined();
+    expect(gapFor(indexRow('NIFTY', { timestamp: `${D}T09:09:00+05:30` }), p).text).toBe('Pre-open prices from about 09:10');
+    expect(gapFor(indexRow('NIFTY', { timestamp: `${D}T09:09:00+05:30` }), at('09:10:30')).text)
+      .toBe('UNAVAILABLE · no pre-open price received yet today');
   });
   it('uses the same-day pre-open quote: the gap KPI keeps a small move and the stocks KPI the quote stamp', () => {
     const ts = `${D}T09:09:30+05:30`;
@@ -209,7 +238,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     const { html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
     const t = text(html);
     expect(t).toContain('Before you trade');
-    expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:08');
+    expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:10');
     expect(t).toContain('GIFT Nifty not available from Kite');
     expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by Session control, not duplicated
     expect(t).not.toMatch(/India VIX/);                   // VIX is the Market panel's

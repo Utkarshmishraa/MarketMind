@@ -1,4 +1,4 @@
-import { serverBaseUrl, serverStreamBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
+import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 
 export async function getDashboardMarket(path, params = '') {
@@ -8,9 +8,8 @@ export async function getDashboardMarket(path, params = '') {
 }
 
 
-// T-129: REST goes through this origin's /mia-backend/server proxy; streams stay direct.
+// T-129: REST and streams go through this origin's server proxy (T-771, T-1598).
 const AI_BASE_URL = serverBaseUrl();
-const AI_STREAM_URL = serverStreamBaseUrl();
 
 const _bootstrapFetch = typeof globalThis.fetch === 'function'
   ? globalThis.fetch.bind(globalThis)
@@ -34,6 +33,11 @@ function _pageName() {
 
 const directTransport = createReadTransport((input, init) => _resolveFetch()(input, init));
 
+/** Window event after a write (any method but GET / HEAD) the backend accepted; the data hub then drops its kept
+ * answers (lib/data-hub.js), so a page's re-read after its write is a request, not the answer from before the write. */
+export const BACKEND_WRITE_EVENT = 'mm-backend-write';
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 async function tracedFetch(input, init = {}) {
   const method = (init?.method || 'GET').toUpperCase();
   const url = backendUrl(typeof input === 'string' ? input : String(input?.url || ''), AI_BASE_URL);
@@ -50,6 +54,7 @@ async function tracedFetch(input, init = {}) {
     const res = await directTransport(url, { ...init, headers });
     const elapsed = Date.now() - started;
     recordRequest({path:url,method,status:res.status,duration_ms:elapsed,request_id:rid});
+    if (res.ok && !READ_METHODS.has(method) && typeof window !== 'undefined') window.dispatchEvent(new Event(BACKEND_WRITE_EVENT));
     return res;
   } catch (err) {
     const elapsed = Date.now() - started;
@@ -373,7 +378,7 @@ export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
   let retryMs = 1000;
   let retryTimer = null;
 
-  const wsBase = AI_STREAM_URL.replace(/^http/, 'ws');
+  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
 
   const connect = () => {
     if (closedByCaller) return;
@@ -431,7 +436,7 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
   let retryMs = 1000;
   let retryTimer = null;
 
-  const wsBase = AI_STREAM_URL.replace(/^http/, 'ws');
+  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
 
   const connect = () => {
     if (closedByCaller) return;
@@ -757,7 +762,6 @@ async function sessionPost(path, body) {
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`);
   return data;
 }
-export const getSessionToday = () => aiFetch('/session/today');
 export const getSessionNotes = () => aiFetch('/session/notes');
 export const confirmSessionStep = (step, note = '') => sessionPost('/session/confirm', { step, note });
 export const addSessionNote = (text, category = 'observation') => sessionPost('/session/notes', { text, category });

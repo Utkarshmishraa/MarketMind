@@ -22,40 +22,26 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path, PurePosixPath
 
-HOTFIXABLE = ("web", "server", "decisions", "trades", "market-data")
-CAPTURE = ("live-signals", "jobs")   # T-1130: they capture market data; never rebuilt in market hours
-# Deployable service -> repository path prefixes whose files enter only that service's image.
-OWNED = {
-    "web": ("mia/web/",),
-    "server": ("mia/server/",),
-    "decisions": ("mia/orchestrator/", "mia/replay_lab/", "mia/tests/"),
-    "trades": ("mia/trade_tracker/",),
-    "market-data": ("mia/insight_data/",),
-    "live-signals": ("mia/signal_engine/",),
-    "jobs": ("mia/batch_scheduler/",),
-    "ai": ("aiad/",),
-}
-# Files one service owns by path but a second image COPYs too (deploy/docker/compose.yaml, the web build).
-ALSO_IN = {"mia/orchestrator/dashboard/alerts-fx.js": "web", "mia/orchestrator/dashboard/desk-format.js": "web"}
-# Python services: (directory pytest runs in, its tests directory relative to that directory).
-PY_SUITE = {
-    "server": ("mia/server", "tests"),
-    "decisions": ("mia", "orchestrator/tests"),
-    "trades": ("mia", "trade_tracker/tests"),
-    "market-data": ("mia", "insight_data/tests"),
-}
-# The smoke's pages for each service (scripts/post-deploy-smoke.cjs --pages); web = every page.
-PAGES = {
-    "web": (),
-    "server": ("/dashboard", "/news", "/system", "/chart"),
-    "decisions": ("/dashboard", "/orchestrator", "/backtesting"),
-    "trades": ("/dashboard", "/personal-trades", "/portfolio"),
-    "market-data": ("/dashboard", "/market-insight", "/chart"),
-}
+# T-1495: from the one service list. Hotfixable = tier 1 and not capture; capture services record market data and are
+# never rebuilt in market hours (T-1130).
+_SERVICES = json.loads((Path(__file__).resolve().parents[1] / "deploy" / "docker" / "services.json")
+                       .read_text(encoding="utf-8"))["services"]
+HOTFIXABLE = tuple(s["name"] for s in _SERVICES if s["tier"] == 1 and not s["capture"])
+CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])
+# T-1532: the per-service hotfix facts live in the services.json rows too (never a second per-service table here):
+#   owns         repository path prefixes whose files enter only that service's image
+#   also_copies  files another service owns by path that this image COPYs too (deploy/docker/compose.yaml, the web build)
+#   py_suite     a Python service's (directory pytest runs in, its tests directory relative to that directory)
+#   smoke_pages  the smoke's pages for the service (scripts/post-deploy-smoke.cjs --pages); web's [] = every page
+OWNED = {s["name"]: tuple(s["owns"]) for s in _SERVICES}
+ALSO_IN = {path: s["name"] for s in _SERVICES for path in s.get("also_copies", ())}
+PY_SUITE = {s["name"]: tuple(s["py_suite"]) for s in _SERVICES if "py_suite" in s}
+PAGES = {s["name"]: tuple(s["smoke_pages"]) for s in _SERVICES if "smoke_pages" in s}
 E2E_MAX = 15   # more specs than this = a shared layout / shell change: not a hotfix
 REFUSE_PREFIX = {
     "deploy/": "deploy / compose / Docker files",

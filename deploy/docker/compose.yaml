@@ -1,5 +1,10 @@
 name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 
+# T-1602: the ONE quote-tape folder (quote_tape.TAPE_DIR_ENV). Every service that writes or reads the tape (decisions,
+# market-data, jobs) sets MIA_QUOTE_TAPE_DIR from this anchor and mounts replay-data at /opt/mia/replay_lab/data; 23 Oct
+# the jobs container lacked the reader's variable and every nightly paper-ledger / alert-review run saw no tape.
+x-quote-tape-dir: &quote-tape-dir /opt/mia/replay_lab/data/live_sessions
+
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
@@ -14,10 +19,10 @@ x-python-defaults: &python-defaults
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
       # T-1421: the base image's setuptools carries an old vendored wheel / jaraco.context (Scout HIGH); one current version
-      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
-          && python -m pip install setuptools==84.2.1 \
+      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+          && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
           && groupadd --gid 10001 mia \
-          && useradd --system --uid 10001 --gid 10001 --create-home mia \
+          && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
              /opt/mia/server/data/zerodha \
           && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
@@ -66,18 +71,17 @@ services:
         COPY web/ ./
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
-        COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
-        # T-960: alerts-fx.js requires desk-format.js (one IST formatter); every module it requires is copied (tests/ops guard)
-        COPY orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
+        # T-1608 (24 Oct): the web app imports the Desk's shared modules (alerts-fx, desk-model, desk-view, desk-poll, ...).
+        # Copying them one by one broke the image four times (T-960, T-1510, T-1574, T-586: a new import, no COPY line), so
+        # the whole folder is copied (1.6 MB of static JS/CSS). tests/ops/test_client_image_copies_desk_modules.py checks it.
+        COPY orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/
         ARG MARKETMIND_BUILD_SHA
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
         ARG TRACKER_INTERNAL_URL=http://trades:8002
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
             NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
-            AI_BASE_URL=$${SERVER_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
-            ORCHESTRATOR_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL} \
-            TRACKER_URL=$${TRACKER_INTERNAL_URL}
+            ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
         # typescript were shipped and scanned: most of the web image's critical findings)
@@ -93,8 +97,7 @@ services:
         COPY --from=build --chown=node:node /opt/mia/web /opt/mia/web
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
@@ -104,7 +107,7 @@ services:
         ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
         TRACKER_INTERNAL_URL: http://trades:8002
     ports:
-      - "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"   # T-1137: 3400 for the dev stack
+      - "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000"   # T-1603: environments.json prod port; the dev stack sets its own
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
@@ -133,11 +136,8 @@ services:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       SERVER_INTERNAL_URL: http://server:8000
-      AI_BASE_URL: http://server:8000
       ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
-      ORCHESTRATOR_URL: http://decisions:8001
       TRACKER_INTERNAL_URL: http://trades:8002
-      TRACKER_URL: http://trades:8002
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
       COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
@@ -251,9 +251,11 @@ services:
         target: /var/lib/mia/insight-session
         bind:
           create_host_path: true
+      # T-1567: read-only (the server only checks the session recorder's log age; jobs owns replay_lab/data)
       - type: volume
         source: replay-data
         target: /opt/mia/replay_lab/data
+        read_only: true
         volume:
           nocopy: true
     networks: [backend, kite-egress]
@@ -290,18 +292,26 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       TRACKER_URL: http://trades:8002
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: quotes the liquidity gate used, for the REPLAY
+      MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: quotes the liquidity gate used, for the REPLAY
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
+      # T-1540 (tests/ops/test_compose_env_contract.py): every *_URL this code reads is set here, never left to a
+      # loopback default. The web app's origin for a direct visit, the ops-board web probe, the ban-list push (the
+      # Retry NSE fetch path; same address as jobs).
+      MARKETMIND_WEB_URL: http://127.0.0.1:${MARKETMIND_WEB_PORT:-4000}
+      WEB_INTERNAL_URL: http://web:3000
+      MARKET_EVENTS_BAN_PUSH_URL: http://decisions:8001/api/orchestrator/ban-list
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
       MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file decisions writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
+      MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
     networks: [backend, kite-egress]
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -353,6 +363,14 @@ services:
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
         target: /var/lib/mia/watchdog
         read_only: true
+        bind:
+          create_host_path: true
+      # T-1519: System > Health's Restart button. decisions writes ONE request file here (pending.json) and nothing else;
+      # the host watchdog reads it as untrusted data and runs the allow-listed `docker restart` itself. No container
+      # gets the Docker socket; the outcome comes back through the read-only watchdog folder above (restarts.json).
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/restart-requests
+        target: /var/lib/mia/restart-requests
         bind:
           create_host_path: true
       - type: volume
@@ -435,7 +453,7 @@ services:
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
-      INSIGHT_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: live option quotes for the off-hours replay
+      MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
       SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -494,12 +512,12 @@ services:
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
         COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
         # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
-            && python -m pip install -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
-            && python -m pip install setuptools==84.2.1 \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+            && python -m pip install --root-user-action=ignore -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+            && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
             && python -c "import pyarrow, polars, duckdb, numba" \
             && groupadd --gid 10001 mia \
-            && useradd --system --uid 10001 --gid 10001 --create-home mia \
+            && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
             && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
                /opt/mia/server/data/zerodha \
             && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
@@ -590,10 +608,19 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      # T-831: the nightly paper ledger, its REPLAY and the alert review read the recorded quote tape (without this every
+      # fill was FALLBACK and every tape check UNAVAILABLE)
+      MIA_QUOTE_TAPE_DIR: *quote-tape-dir
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
+      # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
+      TRADE_TRACKER_URL: http://trades:8002
+      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. No AIAD token is mounted
+      # here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
+      AIAD_URL: http://ai:8766
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
       - type: bind
@@ -685,10 +712,10 @@ services:
         # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
         COPY pyproject.toml /tmp/aiad-pyproject.toml
         RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
-            && python -m pip install -r /tmp/aiad-requirements.txt
+            && python -m pip install --root-user-action=ignore -r /tmp/aiad-requirements.txt
         COPY . /opt/aiad
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --no-deps /opt/aiad \
-            && groupadd --gid 10001 aiad && useradd --system --uid 10001 --gid 10001 --create-home aiad \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps /opt/aiad \
+            && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]

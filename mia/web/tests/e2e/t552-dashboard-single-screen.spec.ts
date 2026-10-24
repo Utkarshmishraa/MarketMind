@@ -103,7 +103,9 @@ test('dashboard v2 changes the heatmap index using the mocked Kite catalogue', a
 });
 
 test('dashboard labels fresh pre-open index data and preserves small point-derived percentages', async ({page}) => {
-  const stamp = '2026-10-08T09:09:30+05:30';
+  // T-1543: era NSE-CAS-2026-09 (NSE/FAOP/74970, from 7 Sep 2026) closes F&O pre-open order entry at a random time up
+  // to 09:10, so the indicative price is the first one stamped after 09:10 (was 09:08 in era NSE-CAS-2026-08)
+  const stamp = '2026-10-08T09:10:30+05:30';
   const preopen = {...INDICES, orchestrator: {status: 'VALID', observed_at: stamp}, indices: [
     idx('NIFTY', 22363.8, 0.45, 0, 22363.35, 22363.8, 22363.8, 22363.35),
     idx('BANKNIFTY', 54901.3, -16.7, 0, 54918, 54901.3, 54901.3, 54918),
@@ -111,7 +113,7 @@ test('dashboard labels fresh pre-open index data and preserves small point-deriv
     idx('MIDCPNIFTY', 13628.9, -5.1, 0, 13634, 13628.9, 13628.9, 13634),
   ].map(row => ({...row, timestamp: stamp}))};
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.setFixedTime(new Date('2026-10-08T09:10:00+05:30'));
+  await page.clock.setFixedTime(new Date('2026-10-08T09:11:00+05:30'));
   await mockBackends(page);
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route =>
     route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(preopen)}));
@@ -122,7 +124,7 @@ test('dashboard labels fresh pre-open index data and preserves small point-deriv
   const panel = page.getByTestId('market-panel');
   await expect(panel.locator('tr[data-index="NIFTY 50"]')).toContainText('30 s');
   await expect(panel.locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('data-age-state', 'fresh');
-  await expect(main).not.toContainText('as of 09:09:30 · 30 s');
+  await expect(main).not.toContainText('as of 09:10:30 · 30 s');
   await expect(main).toContainText('0.002%');
   await expect(main).toContainText('Indicative pre-open');
   await expect(main).not.toContainText('last session close · Wed 07 Oct');
@@ -144,15 +146,15 @@ test('T-1086 Dashboard keeps last-session index moves and result colours before 
     await page.clock.setFixedTime(new Date(at));
     await page.goto('/dashboard');
     const main = page.locator('main[data-phase]');
-    await expect(main).toContainText('last session · 2026-10-16');
+    await expect(main).toContainText('last session · Fri 16 Oct');
     // T-1399: the index move (points and %) is shown once, in the Market & status panel, labelled with its session
     const panel = page.getByTestId('market-panel');
-    await expect(panel.locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('title', /^\+148\.80 pts · last session · 2026-10-16$/);
+    await expect(panel.locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('title', /^\+148\.80 pts · last session · Fri 16 Oct$/);
     await expect(panel.locator('tr[data-index="NIFTY 50"]')).toContainText('▲ +0.65%');
     await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toHaveAttribute('title', /^−5\.20 pts · last session/);
     await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toContainText('▼ −0.04%');
     // T-1394 port: the index day card says which session the move is from; the result colours are on the panel rows
-    await expect(main.locator('[data-card="n50"]')).toContainText('last session · 2026-10-16');
+    await expect(main.locator('[data-card="n50"]')).toContainText('last session · Fri 16 Oct');
     await expect(panel.locator('tr[data-index="NIFTY 50"] td.ui-tone')).toHaveAttribute('data-tone', 'up');
     await expect(panel.locator('tr[data-index="BANK NIFTY"] td.ui-tone')).toHaveAttribute('data-tone', 'down');
   }
@@ -416,7 +418,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByTestId('sector-bars').locator('li')).toHaveCount(Object.keys(SECTORS).length);
     for (const id of ['sectors', 'moves']) {
       const card = page.locator(`[data-card="${id}"]`);
-      await expect(card.locator('.ui-card-head .ui-age')).toContainText('0 s');
+      // T-1445: a fresh card shows no age chip; its exact time is the title's tooltip
+      await expect(card.locator('.ui-card-head .ui-age')).toHaveCount(0);
+      await expect(card.locator('.ui-card-title')).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
       await card.locator('.ui-card-title').click();
       const drawer = page.locator('.ui-drawer[data-open="true"]');
       await expect(drawer).toBeVisible();

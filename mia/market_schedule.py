@@ -17,6 +17,12 @@ Behaviour:
     in MIA and the server. A year the calendar does not cover is UNKNOWN (None: never open, shown as unknown); a special
     session with pending timings is SPECIAL_PENDING, NOT a trading day (False) until its times are verified. Session
     COUNTS over a span use ``may_be_session`` (an UNKNOWN weekday counts, so staleness / DTE are never under-stated).
+  * Special sessions (T-1613): a ``special_sessions`` row of the schedule (a session on an otherwise closed day, e.g.
+    Diwali Muhurat on Sun 8 Nov 2026) is SERVED when it is cited (verified_on, circulars, evidence rows with url, title
+    and retrieved date), names all four segments and its declared ``session_span`` equals its windows. That day is then
+    OPEN with the special session's OWN windows (``era_for`` returns it), so every consumer of this module (session
+    clock, anchors such as ``FO.close``, history fetch bounds, session counts) uses them. A row that fails any check
+    leaves its day SPECIAL_PENDING (fail closed) with the problem in ``special_problems``.
   * ``check_observed`` compares observed last-bar times with the schedule and returns contradictions
     (data-contradicts-schedule alert), which is how an unannounced or missed change is caught within a day.
 """
@@ -222,6 +228,9 @@ class Era:
     circulars: tuple[str, ...]
     index_option_expiry_instant: time
     segments: dict
+    special: bool = False                          # T-1613: a one-day special session, not an effective-dated era
+    name: str = ""
+    span: tuple[time, time] | None = None          # special session only: earliest pre-open .. latest trading end
 
     def covers(self, day: date) -> bool:
         return self.valid_from <= day and (self.valid_to is None or day <= self.valid_to)
@@ -244,11 +253,10 @@ class DayStatus:
                 "reasons": list(self.reasons), "era": self.era_id, "sources": list(self.sources)}
 
 
-def _parse_era(raw: dict) -> Era:
-    segs = raw.get("segments") or {}
+def _parse_segments(segs: dict, label: str) -> dict:
     unknown = set(segs) - set(SEGMENTS)
     if unknown:
-        raise ScheduleError(f"era {raw.get('id')}: unknown segments {sorted(unknown)}")
+        raise ScheduleError(f"{label}: unknown segments {sorted(unknown)}")
     parsed: dict = {}
     for name, body in segs.items():
         body = body or {}
@@ -261,10 +269,18 @@ def _parse_era(raw: dict) -> Era:
                 seg[key] = _hm(body[key])
         seg["close_method"] = body.get("close_method")
         seg["auction_phases"] = {k: _window(v) for k, v in (body.get("auction_phases") or {}).items()}
+        # T-1543: the F&O futures pre-open call auction phases (order entry, limit only, random close, matching,
+        # buffer) from 7 Sep 2026 (NSE/FAOP/74970); absent in older eras
+        seg["preopen_phases"] = {k: _window(v) for k, v in (body.get("preopen_phases") or {}).items()}
         parsed[name] = seg
     missing = set(SEGMENTS) - set(parsed)
     if missing:
-        raise ScheduleError(f"era {raw.get('id')}: missing segments {sorted(missing)}")
+        raise ScheduleError(f"{label}: missing segments {sorted(missing)}")
+    return parsed
+
+
+def _parse_era(raw: dict) -> Era:
+    parsed = _parse_segments(raw.get("segments") or {}, f"era {raw.get('id')}")
     valid_to = raw.get("valid_to")
     era = Era(id=str(raw.get("id") or ""), valid_from=_day(raw.get("valid_from")),
               valid_to=_day(valid_to) if valid_to is not None else None,
@@ -278,6 +294,105 @@ def _parse_era(raw: dict) -> Era:
     return era
 
 
+def era_json(era: Era) -> dict:
+    """An era in the session_schedule.yaml shape (HH:MM strings), for the web client (T-1641)."""
+    hm = lambda t: t.strftime("%H:%M")           # noqa: E731
+    segments = {}
+    for name, seg in era.segments.items():
+        out: dict = {}
+        for key, value in seg.items():
+            if isinstance(value, tuple):
+                out[key] = [hm(value[0]), hm(value[1])]
+            elif isinstance(value, time):
+                out[key] = hm(value)
+            elif isinstance(value, dict):
+                if value:
+                    out[key] = {k: [hm(w[0]), hm(w[1])] for k, w in value.items()}
+            elif value is not None:
+                out[key] = value
+        segments[name] = out
+    body = {"id": era.id, "valid_from": era.valid_from.isoformat(),
+            "valid_to": era.valid_to.isoformat() if era.valid_to else None, "verified_on": era.verified_on,
+            "sources": list(era.sources), "circulars": list(era.circulars),
+            "index_option_expiry_instant": hm(era.index_option_expiry_instant), "segments": segments}
+    if era.special:
+        body.update({"special": True, "name": era.name, "session_span": [hm(era.span[0]), hm(era.span[1])]})
+    return body
+
+
+def _trading_end(seg: dict) -> time:
+    return seg["auction"][1] if "auction" in seg else seg["continuous"][1]
+
+
+def session_span(segments: dict) -> tuple[time, time]:
+    """[earliest pre-open / continuous start, latest end of continuous trading, closing auction or trade modification]
+    over all segments: the span a special session occupies (the change freeze holds it, T-1613)."""
+    starts = [min(s["continuous"][0], s["preopen"][0]) if "preopen" in s else s["continuous"][0]
+              for s in segments.values()]
+    ends = [_trading_end(s) for s in segments.values()]
+    ends += [s["trade_modification_end"] for s in segments.values() if s.get("trade_modification_end")]
+    return min(starts), max(ends)
+
+
+def _parse_special(raw: dict, eras: tuple[Era, ...]) -> Era:
+    """T-1613: one cited special session -> a one-day Era with its own windows. Raises ScheduleError when anything
+    is missing (the caller keeps the day SPECIAL_PENDING). The close facts it does not state (official close time,
+    close method, option expiry instant) are taken from the covering era ONLY where the special session ends trading
+    at the same time as that era (same closing mechanism); anything else must be stated in the row."""
+    sid = str(raw.get("id") or "")
+    day = _day(raw.get("date"))
+    if not sid:
+        raise ScheduleError(f"special session on {day.isoformat()} without id")
+    if not raw.get("verified_on") or not raw.get("circulars"):
+        raise ScheduleError(f"special session {sid}: verified_on and circulars are required")
+    evidence = raw.get("evidence") or []
+    if not evidence or any(not (isinstance(e, dict) and str(e.get("url") or "").startswith("https://")
+                                and e.get("title") and e.get("retrieved")) for e in evidence):
+        raise ScheduleError(f"special session {sid}: every evidence row needs an https url, a title and a retrieved date")
+    base = next((e for e in eras if e.covers(day)), None)
+    if base is None:
+        raise ScheduleError(f"special session {sid}: no era covers {day.isoformat()}")
+    segments = _parse_segments(raw.get("segments") or {}, f"special session {sid}")
+    for name, seg in segments.items():
+        known = base.segments[name]
+        if _trading_end(seg) == _trading_end(known):
+            for key in ("official_close_known_at", "close_method"):
+                if seg.get(key) is None and known.get(key) is not None:
+                    seg[key] = known[key]
+    if raw.get("index_option_expiry_instant") is not None:
+        expiry_instant = _hm(raw["index_option_expiry_instant"])
+    elif segments["INDEX"].get("official_close_known_at") == base.segments["INDEX"].get("official_close_known_at"):
+        expiry_instant = base.index_option_expiry_instant
+    else:
+        raise ScheduleError(f"special session {sid}: index_option_expiry_instant is required (index close differs)")
+    span = session_span(segments)
+    declared = _window(raw.get("session_span"))
+    if declared != span:
+        raise ScheduleError(f"special session {sid}: session_span {raw.get('session_span')} does not match its "
+                            f"windows ({span[0]:%H:%M}-{span[1]:%H:%M})")
+    return Era(id=sid, valid_from=day, valid_to=day, verified_on=str(raw["verified_on"]),
+               sources=tuple(str(e["url"]) for e in evidence), circulars=tuple(raw.get("circulars") or ()),
+               index_option_expiry_instant=expiry_instant, segments=segments, special=True,
+               name=str(raw.get("name") or sid), span=span)
+
+
+def _parse_specials(rows: list, eras: tuple[Era, ...]) -> tuple[dict, dict]:
+    """(ISO date -> served special Era, ISO date -> why a listed special session is not served)."""
+    served: dict = {}
+    problems: dict = {}
+    for raw in rows or []:
+        if not isinstance(raw, dict):
+            raise ScheduleError("special_sessions rows must be mappings")
+        day = _day(raw.get("date")).isoformat()        # an unreadable date invalidates the whole file (fail closed)
+        if day in served or day in problems:
+            raise ScheduleError(f"two special sessions on {day}")
+        try:
+            served[day] = _parse_special(raw, eras)
+        except (ScheduleError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            problems[day] = str(exc)
+    return served, problems
+
+
 @dataclass
 class Schedule:
     eras: tuple[Era, ...] = ()
@@ -286,6 +401,8 @@ class Schedule:
     holiday_sources: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()
     path: str = ""
+    special: dict = field(default_factory=dict)            # T-1613: ISO date -> served special session (Era)
+    special_problems: dict = field(default_factory=dict)   # ISO date -> why a listed special session is not served
 
     # ---- lookups ----
     def coverage(self, today: date, warn_days: int = 30) -> dict:
@@ -303,7 +420,20 @@ class Schedule:
                     "detail": f"holiday calendar verified only through {last.isoformat()} ({days} days left): add {last.year + 1} from the NSE circular"}
         return {"state": "OK", "through": last.isoformat(), "days_left": days, "detail": f"holiday calendar verified through {last.isoformat()}"}
 
+    def special_session(self, day: date) -> Era | None:
+        """T-1613: the served special session on ``day`` (its own windows), or None."""
+        return self.special.get(day.isoformat())
+
+    def session_span(self, day: date) -> tuple[time, time] | None:
+        """T-1613: [start, end) a special session occupies on ``day`` (Muhurat 8 Nov 2026: 14:05-15:50); None on any
+        other day (a regular session's protected window is each caller's policy)."""
+        sp = self.special_session(day)
+        return sp.span if sp else None
+
     def era_for(self, day: date) -> Era | None:
+        sp = self.special.get(day.isoformat())
+        if sp is not None:
+            return sp
         for era in self.eras:
             if era.covers(day):
                 return era
@@ -380,7 +510,9 @@ class Schedule:
     def status(self, day: date) -> DayStatus:
         reasons = list(self.errors)
         era = self.era_for(day)
-        if era is None:
+        if era is not None and era.special:
+            pass                                     # T-1613: cited and complete by construction (_parse_special)
+        elif era is None:
             reasons.append(f"no session schedule row covers {day.isoformat()}")
         elif not era.verified_on or not era.sources:
             reasons.append(f"schedule era {era.id} has no verified_on/sources")
@@ -392,6 +524,8 @@ class Schedule:
         sources = (era.sources if era else ()) + self.holiday_sources
         if reasons:
             return DayStatus(day, UNVERIFIED, tuple(reasons), era_id, sources)
+        if era is not None and era.special:
+            return DayStatus(day, OPEN, (), era_id, sources)
         if day.weekday() >= 5:
             return DayStatus(day, WEEKEND, (), era_id, sources)
         if day.isoformat() in self.holidays[day.year]:
@@ -423,7 +557,7 @@ class Schedule:
         under-counting is the risk: a trading day, or an UNKNOWN day that is a weekday not in a known holiday list
         (documented approximation, T-597 / D-22). Never used to say the market is open."""
         answer = self.is_trading_day(day)
-        return answer if answer is not None else may_be_session(day, self.closed_days())
+        return answer if answer is not None else may_be_session(day, self.closed_days(), self)
 
     def closed_days(self) -> set[str]:
         """ISO dates known not to be sessions: every verified holiday plus pending special sessions (T-956)."""
@@ -437,8 +571,25 @@ class Schedule:
         injected by a service or a test); the rule stays this module's."""
         years, pending, sources, errors = parse_calendar(calendar if isinstance(calendar, dict) else {})
         kept = tuple(e for e in self.errors if not e.startswith("holiday"))
-        return Schedule(eras=self.eras, holidays=years, pending_special=pending,
-                        holiday_sources=sources or self.holiday_sources, errors=kept + tuple(errors), path=self.path)
+        return Schedule(eras=self.eras, holidays=years,
+                        pending_special=_pending(pending, self.special, self.special_problems),
+                        holiday_sources=sources or self.holiday_sources, errors=kept + tuple(errors), path=self.path,
+                        special=self.special, special_problems=self.special_problems)
+
+    def session_days(self) -> dict:
+        """T-1641: this reader's answer for every day of every verified calendar year, for the web client (it applies no
+        calendar rule of its own): ``days`` ISO date -> day_state, ``special`` ISO date -> the served special session's
+        era (its own windows). Written to config/session_days.json by ``python market_schedule.py --write``."""
+        days: dict = {}
+        for year in sorted(y for y in self.holidays if isinstance(y, int)):
+            day = date(year, 1, 1)
+            while day.year == year:
+                days[day.isoformat()] = self.day_state(day)
+                day += timedelta(days=1)
+        special = {iso: era_json(era) for iso, era in sorted(self.special.items()) if iso in days}
+        return {"generated_by": "python mia/market_schedule.py write (T-1641); do not edit by hand",
+                "inputs": ["config/session_schedule.yaml", "config/market_calendar.json"],
+                "days": days, "special": special}
 
     def health(self, now: datetime | None = None) -> dict:
         now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
@@ -448,6 +599,12 @@ class Schedule:
         out.update({"schedule_file": self.path, "new_alerts_allowed": st.state != UNVERIFIED,
                     "verified_on": era.verified_on if era else None,
                     "circulars": list(era.circulars) if era else []})
+        if era is not None and era.special:
+            out["special_session"] = {"id": era.id, "name": era.name,
+                                      "span": [era.span[0].strftime("%H:%M"), era.span[1].strftime("%H:%M")]}
+        problem = self.special_problems.get(now_ist.date().isoformat())
+        if problem:
+            out["special_session_problem"] = problem
         if era:
             out["segments"] = {name: {"continuous": [s["continuous"][0].strftime("%H:%M"),
                                                      s["continuous"][1].strftime("%H:%M")],
@@ -565,7 +722,7 @@ def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | Non
     count, cursor = 0, day
     while cursor < expiry:
         cursor += timedelta(days=1)
-        if may_be_session(cursor, holidays):
+        if may_be_session(cursor, holidays, schedule):
             count += 1
     return count
 
@@ -573,12 +730,46 @@ def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | Non
 def may_be_session(day: date, closed=None, schedule: Schedule | None = None) -> bool:
     """The session-COUNT rule (T-956) for spans: a weekday that is not a known closed day. ``closed``: a set of ISO
     dates or a mapping year -> ISO dates (injected data); default: ``Schedule.closed_days()`` of ``load()``. Answers
-    whether the day is or may be a session; the trading-day answer itself is ``Schedule.is_trading_day``."""
+    whether the day is or may be a session; the trading-day answer itself is ``Schedule.is_trading_day``. A served
+    special session (T-1613: Muhurat Sun 8 Nov 2026, Budget Sun 1 Feb 2026) is a session also with injected data."""
     if closed is None:
         return (schedule or load()).may_be_session(day)
     if isinstance(closed, dict):
         closed = closed.get(day.year) or ()
-    return day.weekday() < 5 and day.isoformat() not in closed
+    if day.weekday() < 5 and day.isoformat() not in closed:
+        return True
+    return day.isoformat() in (schedule or _current()).special
+
+
+def is_holiday(day: date, closed=None, schedule: Schedule | None = None) -> bool:
+    """T-1641: an exchange holiday: a weekday that is not a session (``may_be_session``). A weekend day is not a holiday
+    and a served special session (Muhurat Sun 8 Nov 2026) is a session, so neither is one."""
+    return day.weekday() < 5 and not may_be_session(day, closed, schedule)
+
+
+_SESSION_SEARCH_DAYS = 15   # longer than any NSE closure run (weekend + consecutive holidays)
+
+
+def previous_session(day: date, closed=None, schedule: Schedule | None = None, *, inclusive: bool = False) -> date:
+    """T-1641: the one previous-session walk (``may_be_session``: weekends and closed days skipped, a served special
+    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session (the T-377
+    expiry rule: an expiry on a holiday moves to the previous trading day). ``closed`` as in ``may_be_session``."""
+    cursor = day if inclusive else day - timedelta(days=1)
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def next_session(day: date, closed=None, schedule: Schedule | None = None) -> date:
+    """T-1641: the first session after ``day`` (same counting rule as ``previous_session``)."""
+    cursor = day + timedelta(days=1)
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor += timedelta(days=1)
+    return cursor
 
 
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
@@ -606,6 +797,11 @@ def parse_calendar(cal: dict) -> tuple[dict, frozenset, tuple[str, ...], list[st
     return years, pending, tuple(cal.get("sources") or ()), errors
 
 
+def _pending(calendar_pending, served: dict, problems: dict) -> frozenset:
+    """T-1613: the calendar's pending days minus served special sessions, plus listed special sessions not served."""
+    return frozenset((set(calendar_pending) - set(served)) | set(problems))
+
+
 def parse_schedule(text: str, calendar_path: Path | None = None, path: str = "") -> Schedule:
     try:
         raw = parse_yaml_subset(text) or {}
@@ -619,14 +815,15 @@ def parse_schedule(text: str, calendar_path: Path | None = None, path: str = "")
                 raise ScheduleError(f"eras {a.id} and {b.id} overlap")
             if a.valid_to + timedelta(days=1) != b.valid_from:
                 raise ScheduleError(f"gap between eras {a.id} and {b.id}")
+        special, problems = _parse_specials(raw.get("special_sessions") or [], eras)
     except (ScheduleError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return _calendar_only(f"session schedule invalid: {exc}", calendar_path, path)
     cal_name = raw.get("holiday_calendar") or "market_calendar.json"
     cal_path = calendar_path or (Path(path).parent / cal_name if path else DEFAULT_PATH.parent / cal_name)
     years, pending, cal_sources, errors = _read_calendar(cal_path)
-    return Schedule(eras=eras, holidays=years, pending_special=pending,
+    return Schedule(eras=eras, holidays=years, pending_special=_pending(pending, special, problems),
                     holiday_sources=tuple(raw.get("holiday_sources") or ()) or cal_sources,
-                    errors=tuple(errors), path=path)
+                    errors=tuple(errors), path=path, special=special, special_problems=problems)
 
 
 def _calendar_only(error: str, calendar_path: Path | None, path: str) -> Schedule:
@@ -661,6 +858,18 @@ def unpin() -> None:
     _PINNED.clear()
 
 
+def _current() -> Schedule:
+    """The default schedule already parsed in this process (pinned or cached), else ``load()``: session COUNTS with an
+    injected holiday list ask it on every closed day of a span, so they must not stat the file each time (T-927)."""
+    if _PINNED:
+        return _PINNED[0]
+    default = str(default_path())
+    for key, hit in _CACHE.items():
+        if key[0] == default and key[2] == "None":
+            return hit
+    return load()
+
+
 def load(path: Path | str | None = None, calendar_path: Path | str | None = None) -> Schedule:
     """Parse the schedule (cached by file path + mtimes). Never raises: problems yield an UNVERIFIED schedule."""
     if _PINNED and path is None and calendar_path is None:
@@ -684,3 +893,36 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
         _CACHE.clear()
         _CACHE[key] = hit
     return hit
+
+
+SESSION_DAYS_PATH = DEFAULT_PATH.parent / "session_days.json"
+
+
+def session_days_text(schedule: Schedule | None = None) -> str:
+    """config/session_days.json as this reader writes it (T-1641: the web client's session answer)."""
+    return json.dumps((schedule or load()).session_days(), indent=1) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """--write regenerates config/session_days.json after an edit of session_schedule.yaml or market_calendar.json;
+    --check exits 1 when the committed file differs from this reader's answer."""
+    import argparse
+    parser = argparse.ArgumentParser(description="T-1641: the web client's session answer (config/session_days.json)")
+    parser.add_argument("mode", choices=("write", "check"))
+    mode = parser.parse_args(argv).mode
+    text = session_days_text(load(DEFAULT_PATH, DEFAULT_PATH.parent / "market_calendar.json"))
+    if mode == "write":
+        SESSION_DAYS_PATH.write_text(text, encoding="utf-8", newline="\n")
+        return 0
+    try:
+        current = SESSION_DAYS_PATH.read_text(encoding="utf-8")
+    except OSError:
+        current = None
+    if current != text:
+        print(f"{SESSION_DAYS_PATH.name} is stale: run python mia/market_schedule.py write")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

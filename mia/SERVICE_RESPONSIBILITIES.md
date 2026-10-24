@@ -10,7 +10,7 @@
 | Domain | Owning Service | Inputs | Outputs | Notes |
 |--------|---------------|--------|---------|-------|
 | Kite session / Zerodha auth | Server (:8000) | Kite credentials in `.env.local` | Live prices, portfolio, holdings | Orchestrator reads via HTTP adapter |
-| Option-chain data | Insight data service (:8004, Kite; UI at :4173) | Kite session file (read-only) | OI, option chain, bid/ask, IV, OI analytics | Orchestrator reads option evidence via `INSIGHT_OPTION_BASE_URL`; Kite-derived values are not independent confirmation of Kite |
+| Option-chain data | Insight data service (:8004, Kite; read through the web app) | Kite session file (read-only) | OI, option chain, bid/ask, IV, OI analytics | Orchestrator reads option evidence via `INSIGHT_OPTION_BASE_URL`; Kite-derived values are not independent confirmation of Kite |
 | NIFTY 5m candles | Orchestrator (:8001) | Zerodha Kite historical API | `CandleManager` ring buffer | `fetch_zerodha_candles()` |
 | Technical indicators | Orchestrator (:8001) | Closed 5m candles | `TechnicalSnapshot` | EMA/ATR/Supertrend/RSI/VWAP/Bollinger |
 | Market regime | Orchestrator (:8001) | TechnicalSnapshot + breadth stub | `RegimeEvidence` | classify_regime() |
@@ -41,7 +41,7 @@
 
 ```
 Orchestrator ← HTTP GET ← Server (/zerodha/live-prices, /broker/kite/status)
-Orchestrator ← HTTP GET ← Insight (/api/fyers/status, /api/market/indices)
+Orchestrator ← HTTP GET ← Insight (/api/provider/status, /api/market/indices)
 Orchestrator → HTTP GET → Zerodha Kite API (candles, direct, own adapter)
 Dashboard  ← HTTP poll (30s) ← Orchestrator API
 Trade Tracker ← HTTP POST ← Orchestrator (future, when ALERT tokens fire)

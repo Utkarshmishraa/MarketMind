@@ -174,11 +174,15 @@ def test_an_alarm_from_any_source_makes_the_platform_fault_and_is_listed():
 # ── the individual sources ─────────────────────────────────────────────────────────────────────────────────────
 
 class FakeSupervisor:
+    """The two reads workers_source makes of orchestrator.supervisor.Supervisor (no loop is degraded here)."""
     def __init__(self, states):
         self._states = states
 
     def states(self):
         return self._states
+
+    def degraded(self):
+        return []
 
 
 def _w(state, required=True):
@@ -214,11 +218,11 @@ def test_kite_source_reports_state_only_redacts_detail_and_alarms_when_expired()
 def test_data_source_counts_stale_quotes_only_while_the_market_trades():
     clock = Clock()
     rows = [{"source": "ZERODHA", "status": "VALID", "last_success_at": (NOW - timedelta(seconds=200)).isoformat()},
-            {"source": "FYERS", "status": "UNCONFIGURED", "last_success_at": None},
+            {"source": "INSIGHT", "status": "UNCONFIGURED", "last_success_at": None},
             {"source": "OTHER", "status": "VALID", "last_success_at": None}]
     decision = {"created_at": (NOW - timedelta(seconds=90)).isoformat()}
     trading = ss.data_source(lambda: rows, lambda: decision, 60, lambda _: True, clock.now)()
-    assert trading["status"] == "WARN" and [p["source"] for p in trading["providers"]] == ["ZERODHA", "FYERS"]
+    assert trading["status"] == "WARN" and [p["source"] for p in trading["providers"]] == ["ZERODHA", "INSIGHT"]
     assert trading["providers"][0]["stale"] is True and trading["providers"][1]["stale"] is False
     assert trading["latest_decision_age_seconds"] == 90.0
     closed = ss.data_source(lambda: rows, lambda: None, 60, lambda _: False, clock.now)()
@@ -248,6 +252,32 @@ def test_incidents_source_reads_the_docker_watchdog_log_today_ist_and_alarms_on_
     out = read()
     assert out["status"] == "FAULT" and out["needs_human_today"] == 1 and out["alarms"][0]["code"] == "INCIDENT_NEEDS_HUMAN"
     assert ss.incidents_source(tmp_path / "missing.jsonl", clock.now)()["status"] == "UNAVAILABLE"
+
+
+def _stamp(at: datetime) -> str:
+    return at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def test_incidents_source_sums_the_watchdog_repeat_count_of_one_ongoing_row(tmp_path):
+    # T-1504: since T-1497 an ongoing condition is ONE row the watchdog rewrites with count+1 and last_at; counting
+    # rows showed 1 for a condition seen on 45 runs. A row that began yesterday but is still seen today counts today.
+    clock, log = Clock(), tmp_path / "incidents.jsonl"
+    unhealthy = [{"service": "server", "action": "report", "reason": "unhealthy"}]
+    _incident(log, NOW - timedelta(hours=2), actions=unhealthy, count=45, last_at=_stamp(NOW - timedelta(minutes=5)))
+    _incident(log, NOW - timedelta(days=1), actions=[{"service": "web", "action": "report", "reason": "down"}],
+              count=3, last_at=_stamp(NOW - timedelta(minutes=10)))
+    _incident(log, NOW - timedelta(days=1), actions=[{"service": "trades", "action": "report", "reason": "old"}],
+              count=9, last_at=_stamp(NOW - timedelta(days=1)))
+    out = ss.incidents_source(log, clock.now)()
+    by_title = {r["title"]: r for r in out["latest"]}
+    assert out["count_today"] == 2 and set(by_title) == {"server: report (unhealthy)", "web: report (down)"}
+    assert by_title["server: report (unhealthy)"]["count"] == 45
+    assert by_title["server: report (unhealthy)"]["at"] == ss._iso(NOW - timedelta(minutes=5))
+    assert by_title["server: report (unhealthy)"]["first_at"] == ss._iso(NOW - timedelta(hours=2))
+    assert by_title["web: report (down)"]["count"] == 3
+    _incident(log, NOW - timedelta(minutes=2), actions=unhealthy)   # the condition came back after a gap: new row
+    assert {r["title"]: r for r in ss.incidents_source(log, clock.now)()["latest"]}[
+        "server: report (unhealthy)"]["count"] == 46
 
 
 def test_watchdog_source_faults_when_the_last_check_is_older_than_three_runs(tmp_path):
@@ -293,8 +323,10 @@ def test_http_errors_source_reports_the_5xx_share_and_no_traffic_is_not_ok():
     assert out["status"] == "WARN" and out["rate_5xx"] == 0.01 and out["errors_5xx"] == 2
     # services are sorted by name (ORCHESTRATOR before SERVER since the rename of the old first-sorting service)
     assert [s["service"] for s in out["services"]] == ["ORCHESTRATOR", "SERVER"]
-    assert out["services"][0] == {"service": "ORCHESTRATOR", "requests": 200, "errors_5xx": 2, "rate_5xx": 0.01}
-    assert out["services"][1] == {"service": "SERVER", "requests": 0, "errors_5xx": 0, "rate_5xx": None}
+    assert out["services"][0] == {"service": "ORCHESTRATOR", "requests": 200, "errors_5xx": 2, "unavailable_answers": 0,
+                                  "rate_5xx": 0.01}
+    assert out["services"][1] == {"service": "SERVER", "requests": 0, "errors_5xx": 0, "unavailable_answers": 0,
+                                  "rate_5xx": None}
     empty = ss.http_errors_source(lambda: {"request_metrics": {}}, clock.now)()
     assert empty["status"] == "UNAVAILABLE"
 

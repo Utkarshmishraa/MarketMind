@@ -9,13 +9,15 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator.ideas import cash_short
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, intraday_square_off, open_idea,
                                           positional_followup, positional_followup_at_time_limit, stable_id,
                                           step_equity, step_option)
-from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
+from orchestrator.ideas.options import (Contract, choose_contract, expiry_week_notice, find_intraday_signal,
+                                        premium_levels, same_day_exit_due, sessions_to_expiry)
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.series import IST, Bar
 
@@ -29,6 +31,15 @@ def session_close_at(session: date) -> datetime:
     if known is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()}")
     return datetime.combine(session, known, IST)
+
+
+def fo_close_at(session: date) -> datetime:
+    """T-1610: end of continuous F&O trading on ``session`` (config/session_schedule.yaml FO.close: 15:40 in the CAS
+    eras). The same-day expiry-week exit of an intraday option idea uses the last 5-minute bar ending by then."""
+    close = market_schedule.resolve_time("FO.close", session)
+    if close is None:
+        raise ValueError(f"no session schedule row covers {session.isoformat()}")
+    return datetime.combine(session, close, IST)
 
 
 @dataclass(frozen=True)
@@ -52,8 +63,8 @@ def prior_context(contexts, session: date):
 
 
 def active_at(idea: Idea, moment: datetime) -> bool:
-    closing = [e for e in idea.events if e.type in {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT",
-                                                     "EXPIRY_EXIT"} or (e.type.startswith("TARGET_") and e.detail.get("final"))]
+    closing = [e for e in idea.events if e.type in TERMINAL_EVENT_KINDS
+               or (e.type.startswith("TARGET_") and e.detail.get("final"))]
     return idea.entry_at <= moment and not any(e.at <= moment for e in closing)
 
 
@@ -99,7 +110,11 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
             short = cash_short.is_cash_short("EQUITY", setup.side)
             if short:
                 # T-514: a stock SELL is a cash short, INTRADAY only; no entry at or after its square-off bar
-                square_off = square_off or cash_short.square_off_at(session, params)
+                try:
+                    square_off = square_off or cash_short.square_off_at(session, params)
+                except ValueError as exc:   # T-1642: square-off unknown (special session): no cash short (fail closed)
+                    notes.append(Note(symbol, session, "CASH_SHORT_SQUARE_OFF_UNKNOWN", f"SELL {setup.family}: {exc}"))
+                    continue
                 if entry_at + timedelta(minutes=bar_minutes) > square_off:   # no full bar left before the square-off
                     notes.append(Note(symbol, session, "CASH_SHORT_PAST_SQUARE_OFF",
                                       f"SELL {setup.family} entry {entry_at.isoformat()} leaves no full bar before "
@@ -210,22 +225,40 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
     underlying = by_session(underlying_5m)
     ideas: list[Idea] = []
-    exit_gap = timedelta(days=params["options"]["exit_days_before_expiry"])
+    # T-1610: ideas due for the same-day expiry-week exit whose F&O-close bar was not seen in their session (a live pass
+    # before the close, or a thin contract with no trade in the last slot): the last bar before that close, used once a
+    # LATER session is simulated (the earlier session is then over). Live never has a later session mid-day.
+    unclosed: dict[str, Bar] = {}
 
     def advance(idea: Idea, session: date, after: datetime) -> None:
         series = [b for b in option_bars.get(idea.contract["instrument_token"], []) if b.session == session
                   and b.ts >= after]
-        exit_day = date.fromisoformat(idea.contract["expiry"]) - exit_gap
+        # T-1610 (was options.exit_days_before_expiry 7 calendar days, closed at the latest bar: at once in a live pass
+        # on a current-month idea): in the expiry week (E-4 on) the idea is not carried; it exits at this F&O close
+        due = same_day_exit_due(session, date.fromisoformat(idea.contract["expiry"]))
+        close = fo_close_at(session) if due else None
         spot = {b.ts: b for b in underlying.get(session) or []}
         for bar in series:
             if idea.status != "ACTIVE":
                 return
+            if close is not None and bar.ts + timedelta(minutes=5) > close:
+                break
             step_option(idea, bar, 5, params, spot.get(bar.ts))
-        if idea.status == "ACTIVE" and session >= exit_day and series:
-            expiry_exit(idea, series[-1], 5)
+        if idea.status != "ACTIVE" or close is None:
+            return
+        final = _square_off_bar(series, 5, close)
+        if final is not None:
+            unclosed.pop(idea.idea_id, None)
+            expiry_exit(idea, final, 5)
+            return
+        before = [b for b in series if b.ts + timedelta(minutes=5) <= close]
+        if before:
+            unclosed[idea.idea_id] = before[-1]
 
     for session in sessions:
         for idea in ideas:
+            if idea.status == "ACTIVE" and idea.idea_id in unclosed and idea.opened_session < session:
+                expiry_exit(idea, unclosed.pop(idea.idea_id), 5)   # its session ended without an F&O-close bar
             if idea.status == "ACTIVE" and idea.opened_session < session:
                 advance(idea, session, datetime.combine(session, time(0, 0), IST))
         bars, prev = underlying.get(session) or [], prior_context(contexts, session)
@@ -262,10 +295,13 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
             notes.append(Note(symbol, session, "PREMIUM_LEVELS_UNAVAILABLE", contract.tradingsymbol))
             continue
         family = "INTRADAY_BREAKDOWN" if signal.side == "PE" else "INTRADAY_BREAKOUT"
+        expiry_line = ([expiry_week_notice(sessions_to_expiry(session, contract.expiry))]
+                       if same_day_exit_due(session, contract.expiry) else [])   # T-1610: says the same-day exit
         idea = open_idea(idea_id=stable_id("OPTION", symbol, signal.side, session), kind="OPTION", symbol=symbol,
                          side="BUY", family=family, horizon="OPTION", entry=levels.entry, entry_at=at,
                          stop=levels.stop, targets=list(levels.targets),
-                         reasons=list(signal.reasons) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
+                         reasons=list(signal.reasons) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"]
+                         + expiry_line,
                          opened_session=session, contract=contract_payload(contract),
                          underlying_invalidation=signal.invalidation)
         idea.events[0].detail["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop,

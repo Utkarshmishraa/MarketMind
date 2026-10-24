@@ -1,6 +1,5 @@
-# Logging, journald and retention settings (T-251, R-077 "keep all logs for post-market analysis").
-# Read by market_observability.settings (services), scripts/mm_logs.py (journald drop-in, coverage, incident
-# archive) and scripts/session_bundle.py (nightly bundle). Two levels only (section: key: scalar | [a, b]).
+# Logging and retention settings (T-251, R-077 "keep all logs for post-market analysis").
+# Read by market_observability.settings (services). Two levels only (section: key: scalar | [a, b]).
 # Any value can be overridden by the environment variable MIA_<SECTION>_<KEY> (upper case), e.g.
 # MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE=1 puts every request back into the Operations collector.
 
@@ -18,21 +17,6 @@ logging:
   request_success_get_sample: 0.25
   request_slow_ms: 1000
 
-journald:
-  # Written to /etc/systemd/journald.conf.d/zz-marketmind.conf by `marketmind logs journald-conf --install`.
-  # Sizing: measured worst day 360 MB (3 Oct 2026). 45 days x 360 MB = 16.2 GB <= system_max_use_mb, so even a
-  # storm every day keeps 45 days; a normal day (17-50 MB) keeps years until max_retention_days.
-  measured_peak_mb_per_day: 360
-  min_days_guaranteed: 45
-  system_max_use_mb: 20480
-  system_keep_free_mb: 10240
-  max_retention_days: 120
-  max_file_sec: 1day
-  rate_limit_interval_sec: 30
-  rate_limit_burst: 50000
-  # Units whose journal lines belong to the session bundle (globs, journalctl -u).
-  units: [mia-*, aiad-*, marketmind-*, ollama]
-
 retention:
   # Hot-store windows. Rows older than this are archived (compressed, checksummed, verified) and only then deleted.
   # T-567: these tables live in orchestrator-observability.sqlite3 (not the trading database). 14 days (to calibrate):
@@ -46,12 +30,6 @@ retention:
   # be live is served from the hot file (alert chart, AIAD validation, go/no-go read the latest); at the measured
   # ~80 MB/day (112 KB x ~700 decisions) the hot file stays near 2.4 GB.
   decision_evidence_days: 30
-  # Incident reports stay in /var/log/marketmind/incidents for 400 days (T-265, ADR-4), then go into the archive
-  # (verified tarball, kept indefinitely); a file is removed from the folder only after its tarball verifies.
-  incident_files_days: 400
-  # verify / go-no-go reports (/var/log/marketmind/verify) follow the same rule (T-450, 01 P3): verified tarball
-  # "verify-<day>.tar.gz" under the archive root after 400 days, kept indefinitely; `marketmind logs archive-verify`.
-  verify_reports_days: 400
   prune_interval_seconds: 3600
 
 telemetry_writer:
@@ -67,24 +45,8 @@ telemetry_writer:
   queue_max: 20000
 
 archive:
-  # <root>/<yyyy>/<mm>/ holds daily Operations files, incident archives and session bundles. Kept indefinitely.
-  root: /var/lib/mia/archive
-  # Off-VM copy of every bundle (T-265). auto = the Windows owner's %LOCALAPPDATA%\MarketMind\bundles seen through
-  # /mnt/c (the profile that has a MarketMind folder). A WSL path picks another place; empty = no mirror.
-  # The live machine has no D: in WSL (checked 8 Oct 2026), so the old /mnt/d default never received a copy.
-  mirror: auto
-  # Mirror COPIES older than this are removed, and only while the local bundle of that day still verifies.
-  # The source bundles under root are never deleted. About 65 MB per session (bundles of 7-8 Oct 2026): 60 days ~ 2.7 GB.
-  mirror_keep_days: 60
-  # Low free space only warns (incident file + log); nothing is ever deleted to make room.
-  min_free_gb: 20
-  mirror_min_free_gb: 20
-
-bundle:
-  # The bundle waits (up to wait_minutes) for these after-close jobs to finish for the session.
-  required_jobs: [market_events, insight_archive, minute_history, scoreboard]
-  wait_minutes: 90
-  # IST times of the systemd timer (deploy/systemd/marketmind-session-bundle.timer) and of the Windows study task.
-  bundle_at_ist: "19:20"
-  morning_rerun_at_ist: "08:00"
-  study_at_ist: "19:45"
+  # <root>/<yyyy>/<mm>/ holds the verified daily Operations and decision-evidence files. Kept indefinitely.
+  # T-1630: inside the decisions-owned orchestrator-state volume (writable in Docker; the container file system is
+  # read-only, so the old /var/lib/mia/archive could not be written and the hourly prune deleted nothing). The one
+  # source: compose sets no MIA_ARCHIVE_ROOT; tests/ops/test_t1630_ops_archive_mount.py checks the mount.
+  root: /var/lib/mia/orchestrator/archive

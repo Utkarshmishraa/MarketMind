@@ -245,7 +245,7 @@ the owner's written "remove".
 | SHELL-16 | Global CRITICAL banner on a held trade (URGENT / STOP NEAR) | under header | Alert box, CRITICAL pinned on top | MERGED (Alert box) |
 | SHELL-17 | Banner Acknowledge / "read-only: acknowledge on the PC" / "Show on the desk" | under header | Alert box Seen / ack | MOVED |
 | SHELL-18 | Live announcer + "Sound blocked" note | under header | Alert box | MOVED |
-| SHELL-19 | Page "?" CardGuide ("Explain this information") + card tooltips | page | per-KPI / card glossary "?" (one glossary, T-1359) + ? menu Help | MOVED |
+| SHELL-19 | Page "?" CardGuide ("Explain this information") + card tooltips | page | per-KPI / card glossary "?" (one glossary, T-1359) + ? menu Help; the page explanation is "About this page" in the right rail foot beside "Checked HH:MM" (T-1576, 24 Oct) | MOVED |
 | SHELL-20 | Learn ON / OFF | footer | header ? menu › Learn mode | MOVED |
 | SHELL-21 | Tour of the status strip | footer | not in the ? menu list | MISSING IN SPEC |
 | SHELL-22 | Help (keyboard dialog toggle) | footer | header ? menu › Help | MOVED |
@@ -353,7 +353,7 @@ Endpoints: `monitor?view=desk`, `picks`, `observed-signals`, `premarket-plan`, `
 | DESK-35 | Opening quiet rule line | alert bar | one state line over the case card | KEPT (T-1401) |
 | DESK-36 | URGENT / STALE PRICE / WARNING / NOTE fx-banner, Acknowledge all | alert bar | Alert box | MERGED (Alert box) |
 | DESK-37 | Entry alarm "Acknowledge / stop sound" | overlay | Alert box | MERGED (Alert box) |
-| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401) |
+| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401); T-1580: Hard to exit and Held by backtest are one Take with care section (chips HARD TO EXIT, BACKTEST SAYS THIS LOSES) |
 | DESK-39 | Lane folds, More / Show fewer, cap line, ended summary, new-rows pill | list column | list column | KEPT |
 | DESK-40 | Row card (glyph, distance, weak entry, chips, PAST SL) | list column | list column 4-line card | KEPT |
 | DESK-41 | List width grip | list column | kept on the list edge; the default width is the layout token (400 / 480), double-click resets to it | KEPT (T-1401) |

@@ -8,6 +8,9 @@ market rules from primary sources with URL and date).
 2. mia/config/strategies.yaml: a strategy class with status VALIDATED needs citation_verified: true and the same
    evidence entries.
 3. Any `evidence` written on a registry row is well-formed, whatever the status.
+4. T-1548: mia/config/session_schedule.yaml (eras and special sessions) and mia/config/market_calendar.json, which the
+   registry excludes as exchange data, carry primary-source URLs / evidence too, and a future special session that no
+   reader serves stays pending (fail closed).
 
 The rows that were VALIDATED without a citation on 22 Oct are UNCITED_VALIDATED below: a shrink-only list (T-1240
 re-verifies each one from a primary source, or moves it to UNVALIDATED / UNCALIBRATED with an owner-visible reason).
@@ -15,6 +18,7 @@ They were NOT silently downgraded. Never add a row to this list: cite it or do n
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from urllib.parse import urlsplit
 
@@ -25,6 +29,8 @@ from .index import ROOT
 
 REGISTRY = ROOT / "mia" / "config" / "settings_registry.yaml"
 STRATEGIES = ROOT / "mia" / "config" / "strategies.yaml"
+SCHEDULE = ROOT / "mia" / "config" / "session_schedule.yaml"      # T-1548: exchange session data, outside the registry
+CALENDAR = ROOT / "mia" / "config" / "market_calendar.json"
 RULE_CLASSES = {"TRADING_RULE", "SAFETY_LIMIT"}
 # Primary sources: the regulator, the exchanges, the broker's own docs, RBI (policy rates), and DOI / journal hosts for
 # research. A blog, forum, summary site or a person's statement is not a primary source.
@@ -117,6 +123,141 @@ def test_validated_strategy_classes_are_cited():
     assert data.get("classes"), "strategies.yaml has no classes"
     problems = strategy_citation_problems(data["classes"])
     assert not problems, "\n".join(problems)
+
+
+def _past_date(value) -> bool:
+    text = str(value or "")
+    try:
+        return bool(DATE.match(text)) and dt.date.fromisoformat(text) <= dt.date.today()
+    except ValueError:
+        return False
+
+
+def calendar_citation_problems(cal: dict) -> list[str]:
+    """T-1548: market_calendar.json (the NSE holiday list every service reads) carries checked citations: its sources
+    are https primary-source URLs, `evidence` is well-formed and verified_on is a past date. Special-session timings
+    and their citations live in session_schedule.yaml (one place), checked by schedule_citation_problems."""
+    problems = [f"calendar: {p}" for p in evidence_problems(cal.get("evidence"))]
+    sources = cal.get("sources") or []
+    if not sources:
+        problems.append("calendar: sources missing")
+    problems += [f"calendar: source {u!r} is not an https primary source" for u in sources if not primary_host(u)]
+    if not _past_date(cal.get("verified_on")):
+        problems.append(f"calendar: verified_on {cal.get('verified_on')!r} is not a past YYYY-MM-DD date")
+    return problems
+
+
+def schedule_citation_problems(raw: dict, pending: set[str], unserved: dict) -> list[str]:
+    """T-1548: session_schedule.yaml (excluded from the settings registry as exchange data) carries checked citations:
+    every era names https primary-source URLs and a past verified_on; every special session has well-formed evidence
+    and (T-1613) is served by mia/market_schedule.py: a listed row the reader rejects would silently keep a real session
+    closed, so it fails here (``unserved``: market_schedule's ``special_problems``). The calendar keeps only days with no notified timings."""
+    problems = []
+    for era in raw.get("eras") or []:
+        eid = era.get("id", "?")
+        sources = era.get("sources") or []
+        if not sources:
+            problems.append(f"era {eid}: sources missing")
+        problems += [f"era {eid}: source {u!r} is not an https primary source" for u in sources if not primary_host(u)]
+        if not _past_date(era.get("verified_on")):
+            problems.append(f"era {eid}: verified_on {era.get('verified_on')!r} is not a past YYYY-MM-DD date")
+    for s in raw.get("special_sessions") or []:
+        sid = s.get("id", "?")
+        problems += [f"special session {sid}: {p}" for p in evidence_problems(s.get("evidence"))]
+        if not _past_date(s.get("verified_on")):
+            problems.append(f"special session {sid}: verified_on {s.get('verified_on')!r} is not a past date")
+        day = str(s.get("date") or "")
+        if day in pending:
+            problems.append(f"special session {sid}: {day} has cited timings, remove it from the calendar's "
+                            "special_sessions_pending_times")
+    problems += [f"special session on {d}: not served by market_schedule ({why})" for d, why in sorted(unserved.items())]
+    return problems
+
+
+def _schedule_raw() -> dict:
+    return yaml.safe_load(SCHEDULE.read_text(encoding="utf-8"))
+
+
+def _calendar() -> dict:
+    return json.loads(CALENDAR.read_text(encoding="utf-8"))
+
+
+def _market_schedule():
+    import sys
+    if str(ROOT / "mia") not in sys.path:
+        sys.path.insert(0, str(ROOT / "mia"))
+    import market_schedule
+    return market_schedule
+
+
+def test_market_calendar_cites_primary_sources():
+    problems = calendar_citation_problems(_calendar())
+    assert not problems, "\n".join(problems)
+
+
+def test_session_schedule_cites_primary_sources():
+    problems = schedule_citation_problems(_schedule_raw(), set(_calendar().get("special_sessions_pending_times") or []),
+                                          _market_schedule().load(SCHEDULE, CALENDAR).special_problems)
+    assert not problems, "\n".join(problems)
+
+
+def test_the_schedule_reader_still_parses_the_file_with_special_sessions():
+    """The special_sessions block must not break mia/market_schedule.py's small YAML reader (an unparsable file makes
+    every day UNVERIFIED): its subset parse equals PyYAML's, the file loads without errors, and a normal day is open."""
+    ms = _market_schedule()
+    assert ms.parse_yaml_subset(SCHEDULE.read_text(encoding="utf-8"))["special_sessions"] == \
+        _schedule_raw()["special_sessions"]
+    sched = ms.load(SCHEDULE, CALENDAR)
+    assert not sched.errors, sched.errors
+    assert sched.day_state(dt.date(2026, 10, 23)) == ms.OPEN
+
+
+def test_muhurat_2026_times_are_the_nse_circulars_and_the_day_is_served():
+    """NSE/FAOP/76940 and NSE/CMTR/76941 (19 Oct 2026, read 24 Oct 2026). Served since T-1613: OPEN."""
+    muhurat = {s["id"]: s for s in _schedule_raw()["special_sessions"]}["NSE-MUHURAT-2026"]
+    seg = muhurat["segments"]
+    assert muhurat["date"] == "2026-11-08"
+    assert seg["FO"]["preopen_phases"] == {"order_entry": ["14:05", "14:10"], "limit_only": ["14:10", "14:15"],
+                                           "random_close": ["14:13", "14:15"], "matching": ["14:15", "14:17"],
+                                           "buffer": ["14:17", "14:20"]}
+    assert seg["FO"]["continuous"] == ["14:20", "15:40"] and seg["FO"]["trade_modification_end"] == "15:50"
+    assert seg["CM_CAS"]["continuous"] == ["14:20", "15:15"] and seg["CM_CAS"]["auction"] == ["15:15", "15:35"]
+    assert seg["CM_CAS"]["auction_phases"]["limit_only_random_close"] == ["15:25", "15:30"]
+    assert seg["CM_CAS"]["postclose"] == ["15:50", "16:00"]
+    assert seg["CM_NONCAS"]["continuous"] == ["14:20", "15:30"]
+    assert muhurat["session_span"] == ["14:05", "15:50"]
+    assert "2026-11-08" not in _calendar()["special_sessions_pending_times"]
+    ms = _market_schedule()
+    assert ms.load(SCHEDULE, CALENDAR).day_state(dt.date(2026, 11, 8)) == ms.OPEN
+
+
+def test_15_jan_2026_holiday_is_cited():
+    """NSE/FAOP/72262 and NSE/CMTR/72260 (12 Jan 2026) add 15 Jan 2026 to the list of NSE/FAOP/71777."""
+    cal = _calendar()
+    assert "2026-01-15" in cal["holidays"]
+    assert {"https://nsearchives.nseindia.com/content/circulars/FAOP72262.pdf",
+            "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf"} <= {e["url"] for e in cal["evidence"]}
+
+
+def test_the_calendar_and_schedule_checkers_catch_bad_citations():
+    good = {"url": "https://nsearchives.nseindia.com/content/circulars/FAOP76940.pdf", "title": "t",
+            "retrieved": "2026-10-24"}
+    problems = calendar_citation_problems({"sources": ["https://www.example-blog.com/holidays"],
+                                           "verified_on": "2999-01-01", "evidence": [good]})
+    assert any("not an https primary source" in p for p in problems)
+    assert any("verified_on '2999-01-01'" in p for p in problems)
+    assert any("evidence missing" in p for p in calendar_citation_problems({"sources": [good["url"]],
+                                                                           "verified_on": "2026-10-24"}))
+    raw = {"eras": [{"id": "E", "sources": [], "verified_on": "2999-01-01"}],
+           "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24",
+                                 "evidence": [{"url": "https://blog.example/x", "title": "", "retrieved": "x"}]}]}
+    problems = schedule_citation_problems(raw, {"2999-11-08"}, {"2999-11-08": "session_span does not match"})
+    for needle in ("sources missing", "verified_on '2999-01-01'", "not an https primary source", "title missing",
+                   "not served by market_schedule (session_span", "remove it from the calendar"):
+        assert any(needle in p for p in problems), needle
+    ok = {"eras": [{"id": "E", "sources": [good["url"]], "verified_on": "2026-10-24"}],
+          "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24", "evidence": [good]}]}
+    assert schedule_citation_problems(ok, set(), {}) == []
 
 
 def test_the_checker_catches_an_uncited_or_badly_cited_rule():

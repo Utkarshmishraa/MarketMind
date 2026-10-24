@@ -19,7 +19,29 @@ scratch="$(ls -1 scripts/.tmp_* 2>/dev/null)"
 [ -z "$scratch" ] || say "scratch scripts left in scripts/: $(echo $scratch)"
 
 # 3. worktree records whose folder is gone (a session ended without removing its worktree)
-stale="$("${G[@]}" worktree prune --dry-run 2>&1)"
+# T-1379: Codex's native worktrees are Windows folders (gitdir file says C:/Users/...). From WSL they look "non-existent"
+# and a real prune from there would delete their records. A record counts as stale only when its folder is missing on
+# BOTH sides: the gitdir path is tried as written and with the drive letter mapped to <CLEANUP_WIN_MOUNT:-/mnt>/<drive>.
+win_gitdir_exists() {  # $1 = worktree record name; true when its gitdir points at a folder that exists (as a Windows path)
+  local file target drive rest
+  file="$("${G[@]}" rev-parse --git-common-dir)/worktrees/$1/gitdir"
+  [ -f "$file" ] || return 1
+  target="$(tr -d '\r' < "$file" | head -n 1)"
+  [ -e "$target" ] && return 0
+  if [[ "$target" =~ ^([A-Za-z]):[\\/](.*)$ ]]; then
+    drive="$(printf '%s' "${BASH_REMATCH[1]}" | tr 'A-Z' 'a-z')"; rest="${BASH_REMATCH[2]//\\//}"
+    [ -e "${CLEANUP_WIN_MOUNT:-/mnt}/$drive/$rest" ] && return 0
+  fi
+  return 1
+}
+stale=""
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  name="$(printf '%s' "$line" | sed -n 's#^Removing worktrees/\([^:]*\):.*#\1#p')"
+  if [ -n "$name" ] && win_gitdir_exists "$name"; then continue; fi
+  stale+="$line"$'\n'
+done < <("${G[@]}" worktree prune --dry-run 2>&1)
+stale="${stale%$'\n'}"
 [ -z "$stale" ] || say "stale worktree records (git worktree prune):"$'\n'"$(printf '%s\n' "$stale" | sed 's/^/  /')"
 
 # 4. local branches whose work is fully in develop and that no worktree uses (delete with git branch -d)

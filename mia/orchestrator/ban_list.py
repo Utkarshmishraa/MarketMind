@@ -62,7 +62,7 @@ _LOAD_COLUMNS = {"file_trade_date": "TEXT", "fetched_at": "TEXT", "source_url": 
 SYMBOL_PATTERN = re.compile(r"[A-Z0-9&\-]{1,32}")
 MAX_SYMBOLS = 500
 SOURCES = ("NSE", "MANUAL")
-# TIMER = mia-ban-list.timer slot, BATCH = nightly market_events job, RETRY = "Retry NSE fetch" on the Session page.
+# TIMER = a batches.yaml loop.ban_list_slots_ist slot, BATCH = nightly market_events job, RETRY = "Retry NSE fetch" on the Session page.
 TRIGGERS = ("TIMER", "BATCH", "RETRY")
 ATTEMPT_STATUSES = ("OK", "FAILED")
 

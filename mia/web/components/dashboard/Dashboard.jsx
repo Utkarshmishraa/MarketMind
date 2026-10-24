@@ -7,7 +7,7 @@
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {PageLayout, Chip, useDrawer, AgeChip, useNow as useUiNow} from '@/components/ui';
+import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow} from '@/components/ui';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
@@ -18,7 +18,8 @@ import {
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
-import {useMonitor, useNow, usePremarketPlan} from './useDashboard';
+import {LAST_SESSION_SOURCE, lastSessionLabel} from '@/lib/last-session';
+import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
 import {
   BreadthBody, GlossaryBody, HeatBody, HeatControls, IndexToday, LevelsBody, MoversBody, NewsBody, PreOpenBody, SectorBars, sectorLabel, ToApproveBody,
@@ -27,6 +28,7 @@ import PnlContractFigures from '../personal/PnlContractFigures';
 import ResearchDrawer from './ResearchDrawer';
 import MorningBrief from './MorningBrief';
 import EveningRecap from './EveningRecap';
+import NiftyPlanCard from './NiftyPlanCard';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -63,12 +65,14 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => {
     const previous = r.last_session;
-    const usePrevious = ['EARLY', 'PREOPEN'].includes(phase.id) && previous
+    // T-1086: pre-open, and off-market rows the market-data service built from the last session (KITE_LAST_SESSION,
+    // no live Kite read), show that session's close and move, labelled with its day; never as live
+    const usePrevious = (['EARLY', 'PREOPEN'].includes(phase.id) || r.source === LAST_SESSION_SOURCE) && previous
       && Number.isFinite(Number(previous.close)) && Number.isFinite(Number(previous.change))
       && Number.isFinite(Number(previous.change_pct)) && Number.isFinite(Number(previous.previous_close));
     return {...r, ...(usePrevious ? {last: previous.close, change: previous.change,
       percent_change: previous.change_pct, previous_close: previous.previous_close,
-      move_label: `last session · ${previous.date}`} : {}),
+      move_label: lastSessionLabel(previous.date)} : {}),
     provider: PROVIDER[r.symbol] || null};
   });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
@@ -124,7 +128,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     showPre: PRE_PHASES.has(phase.id), plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null,
     dashboardSource: `Dashboard company quotes · ${universe?.source || 'Kite quote snapshot'}`,
     dashboardAsOf: heatStamp, dashboardStale: heatFresh.stale || Boolean(frozen),
-    dashboardLoading: universe?.status === 'LOADING' || universe?.status === 'SWITCHING',
+    dashboardLoading: ['LOADING', 'SWITCHING', 'FILLING'].includes(universe?.status),
     moverLists, briefMovers,
     sectorLeaders: best ? [{...best, displayMove: signedPct(best.avg)}] : [],
     sectorLaggards: worst ? [{...worst, displayMove: signedPct(worst.avg)}] : [],
@@ -143,7 +147,7 @@ function MyDayDetail({yourDay}) {
 
 /** An age chip for a card footer (the shared clock and age rules of the template). */
 function CardAge({asOf, staleAfterS, closed}) {
-  const now = useUiNow();
+  const now = useAgeNow();
   if (now === null) return null;
   return <AgeChip age={ageOf({asOf, now, staleAfterS, closed})} />;
 }
@@ -160,12 +164,18 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
   const closed = view.closed;
   const indexAge = row => (row?.timestamp ? {asOf: row.timestamp, staleAfterS: stale, closed} : {});
   const heatAge = view.dashboardAsOf ? {asOf: view.dashboardAsOf, staleAfterS: stale, closed: closed || Boolean(view.frozen)} : {};
+  // T-1328: the heatmap heading is the index just picked; the Sectors and Biggest moves cards name the index their
+  // figures come from, and say which one is loading while the previous list is still shown
+  const picked = String(ui.selected || '').replace(/^NSE:/, '') || universe.name || 'Index';
+  const dataIndex = universe.status === 'SWITCHING' ? `${universe.name} (loading ${universe.switchingTo})` : universe.name || 'index';
   // T-584: until the shell's first index answer arrives the index cards say they are reading, never "not in the feed"
   const reading = <p className="ui-state" role="status" aria-label="Loading indices">Reading the index feed…</p>;
+  // h 2: an index day card's range, spark and selector need two rows; declaring them keeps the reading skeleton at its
+  // final size (it was one row, then the measured need grew it to two: a 141 -> 290 px jump at 1366, t552 T-584)
   const indexCard = (id, row, title) => {
-    if (!row && view.indexLoading) return {id, title, body: reading};
+    if (!row && view.indexLoading) return {id, title, h: 2, body: reading};
     const can = Boolean(row?.provider) && view.selectable.has(row.provider);
-    return {id, title, ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
+    return {id, title, h: 2, ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
       body: <IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={can} selected={can && row.provider === ui.selected} onSelect={set.selected} />,
       detail: <><IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={false} /><p className="ui-state">The price itself is in the Market panel on the right.</p></>};
   };
@@ -177,6 +187,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
   } else if (view.showPre) {
     cards.push({id: 'pre', title: phase.id === 'OPENING' ? 'The open' : 'Before you trade', body: <PreOpenBody phaseId={phase.id} gaps={view.gaps} />});
   }
+  // T-1448: the day's NIFTY plan in every phase (the brief leaves at the open, the 09:30 plan row lapses at 15:40). Its
+  // own UNAVAILABLE states come from the service; a failed plan read is already the Levels to watch card's state line.
+  if (view.plan?.session_plan) {
+    cards.push({id: 'niftyplan', title: 'NIFTY plan · today', body: <NiftyPlanCard sessionPlan={view.plan.session_plan} />,
+      detail: <NiftyPlanCard sessionPlan={view.plan.session_plan} full />});
+  }
   if (view.plan?.evening_recap?.visible) cards.push({id: 'recap', title: 'Evening recap', w: 2, body: <EveningRecap plan={view.plan} />});
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today'),
@@ -185,14 +201,14 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
     {id: 'plan', title: 'Levels to watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: <LevelsBody prevRanges={view.prevRanges} events={view.events} />},
-    {id: 'sectors', title: `Sectors · ${universe.name || 'index'}`, ...heatAge, body: <SectorBars sectors={view.sectors} frozen={view.frozen} />},
-    {id: 'moves', title: `Biggest moves · ${universe.name || 'index'}`, ...heatAge,
+    {id: 'sectors', title: `Sectors · ${dataIndex}`, ...heatAge, body: <SectorBars sectors={view.sectors} frozen={view.frozen} />},
+    {id: 'moves', title: `Biggest moves · ${dataIndex}`, ...heatAge,
       body: <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />},
     {id: 'news', title: 'Market news', ...(view.news.asOf ? {asOf: view.news.asOf, staleAfterS: 900} : {}),
       chip: view.news.about.length ? <Chip tone="dec">{view.news.about.length} about your stocks</Chip> : null,
       body: <NewsBody news={view.news} mine={view.news.symbols} />, detail: <NewsBody news={view.news} limit={20} mine={view.news.symbols} />},
     // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
-    {id: 'heat', title: `${universe.name || 'Index'} heatmap`, w: 2, h: 2,
+    {id: 'heat', title: `${picked} heatmap`, w: 2, h: 2,
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
@@ -244,7 +260,7 @@ export default function Dashboard({config}) {
 }
 
 function DashboardLive({config}) {
-  const now = useNow(1000);
+  const now = useNow() ?? Date.now();
   const [selected, setSelected] = useState('NSE:NIFTY 50');
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');

@@ -43,16 +43,19 @@ export default function KiteLoginSection({config, Section}) {
   const kiteError = kite.isError ? kite.error?.message || 'unavailable' : '';
   const state = kiteState({status: kite.data ?? null, statusError: kiteError, phase, machineRole: config?.machine?.role, now,
     frozenAt: frozenAt(budget.data ?? null)});
-  const cashLine = cashLineOf(budget.data ?? null, budget.isError ? budget.error?.message || 'unavailable' : '');
+  // T-1561: "reading…" while the risk-budget read is out (it said UNAVAILABLE before any answer came)
+  const cashLine = budget.isPending && !budget.isError ? 'reading…'
+    : cashLineOf(budget.data ?? null, budget.isError ? budget.error?.message || 'unavailable' : '');
 
   return <Section id="kite" title={<>Zerodha Kite login <Tag tone={state.tone}>{state.tag}</Tag></>}
     help="Save the Kite key, log in on Kite each morning, check the read-only permissions. MarketMind never places an order."
     freshness={readAt} open={state.attention || Boolean(notice)}>
     {notice ? <p role="status">{notice}</p> : null}
-    {/* T-1072: the overview keeps it short (state, the login button, cash); key, checks and disconnect are one tab away */}
+    {/* T-1072: the overview keeps it short (state, the login button, cash); key, checks and disconnect are one tab away.
+        T-1483: while connected the login is a quiet outlined button, filled only when a login is needed */}
     <div className={styles.kiteCompact} data-kite-state={state.code}>
       <p title={state.line}>{state.line}</p>
-      {state.step2 && kite.data?.hasApiKey ? <a className={styles.kiteLogin} href={KITE_LOGIN_PATH}>{state.login}</a> : null}
+      {state.step2 && kite.data?.hasApiKey ? <a className={styles.kiteLogin} data-emphasis={state.primary ? 'primary' : 'secondary'} href={KITE_LOGIN_PATH}>{state.login}</a> : null}
       {!state.step2 ? <p className={styles.kiteWarn}>Development PC: never log in here.</p> : null}
       <p className={styles.kiteCash}>Start-of-day cash: {cashLine}</p>
       <a href="/system?view=settings">{kite.data?.hasApiKey ? 'Key, permission checks and disconnect' : 'Save the API key and secret (step 1)'} →</a>

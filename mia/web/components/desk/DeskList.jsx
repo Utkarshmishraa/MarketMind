@@ -1,0 +1,158 @@
+'use client';
+// T-1574: the Desk's list column in React: My trades, Ready to take, Take with care, Waiting for entry price, Watch
+// only, then the footer section Finished (folded by default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
+// Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
+// reorders the list.
+import {useEffect, useRef, useState} from 'react';
+import {useDrawer} from '@/components/ui/Drawer';
+import {M, V} from './desk-core';
+import styles from './Desk.module.css';
+
+// T-1645 (T-1348 port, owner 22 Oct: "we can increase the width of left section"): the drag handle on the list column's
+// right edge sets the page template's --list-w on the Desk (drag; arrow keys step 20 px; double-click resets to the
+// layout's width). The width is remembered per viewer under the old Desk's key, so both Desks share one choice. The
+// narrowest list and the case pane it always leaves are Desk.module.css --desk-listw-min / --desk-case-min-w.
+export const LISTW_PREF = 'mia-dv-listw';
+export const LISTW_STEP = 20;
+export function ListGrip({host}) {
+  const px = (name, fallback) => { const v = parseFloat(getComputedStyle(host.current).getPropertyValue(name)); return Number.isFinite(v) ? v : fallback; };
+  const clamp = w => { const lo = px('--desk-listw-min', 340); return Math.round(Math.max(lo, Math.min(w, Math.max(lo, window.innerWidth - px('--desk-case-min-w', 640))))); };
+  const set = (w, save) => {
+    if (!host.current) return;
+    if (w == null) host.current.style.removeProperty('--list-w'); else host.current.style.setProperty('--list-w', `${clamp(w)}px`);
+    if (save) { try { if (w == null) localStorage.removeItem(LISTW_PREF); else localStorage.setItem(LISTW_PREF, String(clamp(w))); } catch { /* preference only */ } }
+  };
+  const list = () => host.current?.querySelector('.ui-list')?.getBoundingClientRect();
+  useEffect(() => {
+    let v = null;
+    try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
+    if (Number.isFinite(v) && v > 0) set(v, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const onPointerDown = ev => {
+    const box = list();
+    if (!box) return;
+    ev.preventDefault();
+    const grip = ev.currentTarget;
+    grip.setPointerCapture?.(ev.pointerId);
+    const move = e => set(e.clientX - box.left, false);
+    const up = e => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); set(e.clientX - box.left, true); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+  };
+  const onKeyDown = ev => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    const box = list();
+    if (!box) return;
+    ev.preventDefault(); ev.stopPropagation();
+    set(box.width + (ev.key === 'ArrowRight' ? LISTW_STEP : -LISTW_STEP), true);
+  };
+  return <button type="button" className={styles.listgrip} data-testid="desk-listgrip" aria-label="Resize the list (drag, or arrow keys; double-click resets)"
+    title="Drag to widen or narrow the list" onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => set(null, true)} />;
+}
+
+export function Chip({text, tone, title, testid, ...rest}) {
+  return <span className="ui-chip" data-tone={tone || 'mute'} title={title || undefined} data-testid={testid} {...rest}>{text}</span>;
+}
+
+export function DeskRow({row, selected, glossary, onSelect}) {
+  const v = M.rowView(row, glossary, selected);
+  return (
+    <button type="button" className={styles.row} role="option" data-key={row.key} data-pos={row.kind === 'position' ? row.positionId : undefined}
+      aria-selected={selected} aria-label={v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
+      data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
+      <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
+      <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
+      <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
+      <span className={styles.rsub}>
+        <span title={v.subTitle} data-field="line2">{v.line2}</span>
+        {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
+      </span>
+      <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>
+      <span className={styles.rchips}>
+        {v.dots.length ? <span className={styles.dots} data-testid="plain-dots" title={v.dotsTitle} aria-label={v.dotsLabel}>
+          {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
+        {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
+        {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
+        {v.chips.map(c => <Chip key={c.text} text={c.text} tone={c.tone} data-field="chip" />)}
+      </span>
+    </button>
+  );
+}
+
+/** The footer sections' folds ({laneId: folded}), folded by default (desk-model.js FOLDED_BY_DEFAULT); owned by DeskApp so
+ * the keys g then 1-6 can open a folded section (T-1607). */
+export function useDeskFolds() {
+  const [folds, setFolds] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
+  return [folds, setFolds];
+}
+
+/** {laneId: rows below the list's visible edge} for the idea sections (desk-view.js BELOW_LANES), kept current on scroll
+ * and resize: the line under a section says how many wait below, so a card out of view is never taken for a lost one. */
+function useBelowCounts(ref, sig) {
+  const [counts, setCounts] = useState({});
+  useEffect(() => {
+    const host = ref.current;
+    if (!host) return undefined;
+    let scroller = host;
+    while (scroller && scroller !== document.body && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (!scroller || scroller === document.body) scroller = null;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      const next = {};
+      host.querySelectorAll('section[data-lane]').forEach(sec => {
+        const id = sec.getAttribute('data-lane');
+        if (!V.BELOW_LANES.includes(id)) return;
+        next[id] = [...sec.querySelectorAll('[data-testid="desk-row"]')].filter(n => n.getBoundingClientRect().top >= bottom).length;
+      });
+      setCounts(c => (JSON.stringify(c) === JSON.stringify(next) ? c : next));
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure); };
+    measure();
+    const target = scroller || window;
+    target.addEventListener('scroll', schedule, {passive: true});
+    window.addEventListener('resize', schedule);
+    return () => { cancelAnimationFrame(raf); target.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); };
+  }, [ref, sig]);
+  return counts;
+}
+
+export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFolds, laneFoot = null}) {
+  // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
+  // old Desk's panel did; the chart drawer stays (it follows the selection)
+  const drawer = useDrawer();
+  const host = useRef(null);
+  const pick = key => { if (String(drawer.openId || '').startsWith('kpi:')) drawer.close(); onSelect(key); };
+  const [entryAll, setEntryAll] = useState(false);
+  const below = useBelowCounts(host, desk.lanes.map(l => `${l.id}:${l.rows.length}`).join('|') + `|${JSON.stringify(folds)}|${entryAll}`);
+  return (
+    <div ref={host} className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
+      {desk.lanes.filter(l => !l.hideLane).map(lane => {
+        const folded = Boolean(lane.footer && folds[lane.id]);
+        let rows = lane.rows;
+        const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
+        if (ev) rows = rows.slice(0, ev.shown);
+        const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
+        const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
+        const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
+        const head = <><span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span></>;
+        return (
+          <section key={lane.id} className={styles.lane} data-lane={lane.id} data-folded={folded || undefined} aria-label={lane.title}>
+            {lane.footer ? <button type="button" className={styles.lanehead} aria-expanded={!folded} onClick={() => setFolds(f => ({...f, [lane.id]: !folded}))}>{head}</button>
+              : <div className={styles.lanehead}>{head}</div>}
+            {folded ? null : <>
+              {lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
+              {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
+              {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
+              {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}
+              {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
+              {below[lane.id] ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - below[lane.id], rows.length, below[lane.id])}</p> : null}
+              {laneFoot ? laneFoot(lane) : null}
+            </>}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

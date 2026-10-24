@@ -75,32 +75,86 @@ def members(symbol,client=None):
         if owned:client.close()
 
 
+# T-1328: the last row of each instrument this service answered, served (re-aged by its own timestamp) when the
+# market-data service cannot answer a batch, so an index switch never turns into a 503 or a blank map. Bounded.
+_HELD={};_HELD_MAX=2_000;_HELD_SERVE_S=900
+
+
+def _quote_row(symbol,raw,now):
+    price=float(raw.get('last_price',0));stamp=raw.get('timestamp')
+    observed=datetime.fromisoformat(str(stamp).replace('Z','+00:00')) if stamp else None
+    if observed and observed.tzinfo is None:observed=observed.replace(tzinfo=ZoneInfo('Asia/Kolkata'))
+    valid=math.isfinite(price) and price>0
+    age=(now-observed.astimezone(timezone.utc)).total_seconds() if observed else None
+    ohlc=raw.get('ohlc') or {};close=ohlc.get('close');opened=ohlc.get('open')
+    # T-835: Kite's quote carries the day's open; it was dropped here, so Movers "vs open" was always UNAVAILABLE
+    day_open=float(opened) if isinstance(opened,(int,float)) and not isinstance(opened,bool) and math.isfinite(opened) and opened>0 else None
+    # T-1148: a stream answer with no update since (stream.state QUIET: connected, held) keeps its last price,
+    # labelled "last trade HH:MM", never STALE (the T-1327 rule); its timestamp stays the last update's own
+    quiet=isinstance(raw.get('stream'),dict) and raw['stream'].get('state')=='QUIET'
+    return {'instrument':symbol,'last_price':price if valid else None,'open':day_open if valid else None,
+        'change_pct':round((price/close-1)*100,2) if valid and isinstance(close,(int,float)) and close>0 else None,
+        'status':'INVALID' if not valid else 'VALID' if quiet or (age is not None and 0<=age<=60) else 'STALE',
+        'price_label':raw['stream'].get('label') if quiet else None,
+        'timestamp':observed.astimezone(timezone.utc).isoformat() if observed else None}
+
+
+def _upstream_reason(error):
+    """The market-data service's own words for a failed batch (its KiteError detail), else the failure class."""
+    response=getattr(error,'response',None)
+    if response is not None:
+        try:detail=response.json().get('detail')
+        except ValueError:detail=None
+        return f"{detail or 'market data service unavailable'} (HTTP {response.status_code})"
+    return str(error) if isinstance(error,ValueError) else f'market data service unreachable ({type(error).__name__})'
+
+
+def _held_rows(symbols,now):
+    """A batch the service could not answer: each instrument's last row from here, re-aged (VALID only while at most
+    60 s old, as a fresh answer), else PENDING (the page asks again; never MISSING, which means Kite has no quote)."""
+    rows=[]
+    with _lock:hits={symbol:_HELD.get(symbol) for symbol in symbols}
+    for symbol in symbols:
+        hit=hits[symbol]
+        if hit and time.monotonic()-hit[0]<_HELD_SERVE_S:
+            row=dict(hit[1]);stamp=row.get('timestamp')
+            age=(now-datetime.fromisoformat(stamp)).total_seconds() if stamp else None
+            if row['status']=='VALID' and not row.get('price_label') and (age is None or age>60):row['status']='STALE'
+            rows.append(row)
+        else:rows.append({'instrument':symbol,'status':'PENDING'})
+    return rows
+
+
 def quotes(symbols,client=None):
+    """One batch of at most 50 NSE quotes from the market-data service (stream first, Kite REST for the rest, T-1148).
+    T-1328: an instrument the service is still fetching (its ``pending`` list) is PENDING, not MISSING, so the page asks
+    again shortly; a batch the service cannot answer is served from the rows held here with ``error`` in the service's
+    words (200, never a 503: the map keeps its companies and says why prices are old or still loading)."""
     if not symbols or len(symbols)>50 or any(not re.fullmatch(r'NSE:[A-Z0-9 &._-]{1,60}',symbol) for symbol in symbols):
         raise ValueError('Invalid quote selection')
     owned=client is None; client=client or httpx.Client(timeout=8)
     try:
         response=client.get(f'{_marketdata_base_url()}/api/market/quotes',
-                            params=[('symbols',symbol) for symbol in symbols]);response.raise_for_status()
+                            params=[('symbols',symbol) for symbol in symbols],
+                            headers={'X-MarketMind-Caller':'server-dashboard'});response.raise_for_status()   # 24 Oct: was 'unknown' in market-data's Kite use
         payload=response.json()
         if payload.get('provider')!='KITE' or not isinstance(payload.get('quotes'),dict):
             raise ValueError('Market data service returned an invalid quote payload')
-        now=datetime.now(timezone.utc);rows=[]
-        for symbol in symbols:
-            raw=payload['quotes'].get(symbol)
-            if not raw:rows.append({'instrument':symbol,'status':'MISSING'});continue
-            price=float(raw.get('last_price',0));stamp=raw.get('timestamp')
-            observed=datetime.fromisoformat(str(stamp).replace('Z','+00:00')) if stamp else None
-            if observed and observed.tzinfo is None:observed=observed.replace(tzinfo=ZoneInfo('Asia/Kolkata'))
-            valid=math.isfinite(price) and price>0
-            age=(now-observed.astimezone(timezone.utc)).total_seconds() if observed else None
-            ohlc=raw.get('ohlc') or {};close=ohlc.get('close');opened=ohlc.get('open')
-            # T-835: Kite's quote carries the day's open; it was dropped here, so Movers "vs open" was always UNAVAILABLE
-            day_open=float(opened) if isinstance(opened,(int,float)) and not isinstance(opened,bool) and math.isfinite(opened) and opened>0 else None
-            rows.append({'instrument':symbol,'last_price':price if valid else None,'open':day_open if valid else None,
-                'change_pct':round((price/close-1)*100,2) if valid and isinstance(close,(int,float)) and close>0 else None,
-                'status':'INVALID' if not valid else 'VALID' if age is not None and 0<=age<=60 else 'STALE',
-                'timestamp':observed.astimezone(timezone.utc).isoformat() if observed else None})
-        return {'quotes':rows,'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY'}
+    except (httpx.HTTPError,ValueError) as error:
+        now=datetime.now(timezone.utc)
+        return {'quotes':_held_rows(symbols,now),'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY',
+                'error':_upstream_reason(error)}
     finally:
         if owned:client.close()
+    now=datetime.now(timezone.utc)   # after the answer: a body stamped during the call is not "from the future"
+    pending=set(payload.get('pending') or []);rows=[];stored=time.monotonic()
+    for symbol in symbols:
+        raw=payload['quotes'].get(symbol)
+        if not raw:rows.append({'instrument':symbol,'status':'PENDING' if symbol in pending else 'MISSING'});continue
+        row=_quote_row(symbol,raw,now);rows.append(row)
+        if row['status']!='INVALID':
+            with _lock:_HELD[symbol]=(stored,row)
+    with _lock:
+        if len(_HELD)>_HELD_MAX:
+            for key in sorted(_HELD,key=lambda k:_HELD[k][0])[:len(_HELD)-_HELD_MAX]:_HELD.pop(key,None)
+    return {'quotes':rows,'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY'}

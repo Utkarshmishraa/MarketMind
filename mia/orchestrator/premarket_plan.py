@@ -15,8 +15,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+import market_schedule
 from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import to_canonical
+from orchestrator.clock import ist_hhmm
 from orchestrator.session import IST
 
 _log = logging.getLogger(__name__)
@@ -47,7 +49,8 @@ _GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")
 # T-774: the market-context reason in words (Insight answering TOKEN_EXPIRED is a Kite login problem, not Insight down).
 CONTEXT_REASONS = {"INSIGHT_UNREACHABLE": "Insight data service not answering",
                    "KITE_SESSION_EXPIRED": "the Kite session has expired (Insight answered TOKEN_EXPIRED); log in to Kite again",
-                   "NO_OPTION_DATA": "no option data for this symbol"}
+                   "NO_OPTION_DATA": "no option data for this symbol",
+                   "NOT_READ_YET": "not read yet (the first read is running; the next plan has it)"}   # T-1648
 
 def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
@@ -75,6 +78,9 @@ def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
 
 # -- (a) backdrop ----------------------------------------------------------------------------------------------------------
 def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | None = None) -> dict:
+    # T-1648: the reason of an unavailable context is kept (it was dropped with the context, so every one read
+    # "Insight data service not answering", an expired Kite session and a first read still running included)
+    ctx_reason = ctx.get("reason") if isinstance(ctx, dict) and not ctx.get("available") else None
     ctx = ctx if isinstance(ctx, dict) and ctx.get("available") else None
     sc = scan_ctx or {}
     prev = prev or {}
@@ -114,7 +120,7 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
         "stale": bool((ctx or {}).get("stale")) if ctx else None,
         "scanner_stale": scanner_stale,
     }
-    why = str((ctx or {}).get("reason") or "INSIGHT_UNREACHABLE")
+    why = str(ctx_reason or "INSIGHT_UNREACHABLE")
     no_ctx = "market-context unavailable: " + CONTEXT_REASONS.get(why, why)
     return _reasoned(out, {
         "spot": "no live index price held right now",
@@ -209,8 +215,10 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
     if holidays is None:
         reason = "exchange calendar unreadable"
     else:
+        # T-1641: holiday / session answers from the one schedule reader (a served special session such as Muhurat
+        # Sun 8 Nov 2026 is a session, never a holiday; a weekend is not a holiday)
         def is_hol(d: date) -> bool:
-            return d.weekday() < 5 and d.isoformat() in holidays
+            return market_schedule.is_holiday(d, holidays)
         yesterday, tomorrow = today - timedelta(days=1), today + timedelta(days=1)
         flags = []
         if is_hol(today):
@@ -219,8 +227,12 @@ def calendar_block(today: date, events: list[dict], banned: list[str] | None, ba
             flags.append("Yesterday was an exchange holiday")
         if is_hol(tomorrow):
             flags.append("Tomorrow is an exchange holiday")
-        if today.weekday() == 4 and (today + timedelta(days=3)).isoformat() in holidays:
-            flags.append("Monday is an exchange holiday")
+        # a holiday later in the break before the next session (Friday: "Monday is an exchange holiday")
+        later, upcoming = tomorrow + timedelta(days=1), market_schedule.next_session(today, holidays)
+        while later < upcoming:
+            if is_hol(later):
+                flags.append(f"{later:%A} is an exchange holiday")
+            later += timedelta(days=1)
         adjacent = flags
     out = {"events_today": todays, "events_reason": "no entries for today in config/event_calendar.yaml (the file ships empty; nothing is invented)" if not todays else None,
            "fno_ban": banned, "holiday_adjacent": adjacent,
@@ -273,7 +285,7 @@ def watch_block(picks: dict | None, scanner: dict | None, banned: list[str] | No
         lv = row.get("levels") or {}
         p_rows.append({"symbol": row.get("symbol"), "side": row.get("side"), "status": row.get("status"), "rank": row.get("rank"),
                        "entry": _num(lv.get("entry")), "stop": _num(lv.get("stop")), "targets": [t for t in (lv.get("targets") or []) if _num(t) is not None],
-                       "rr_t1": _num(lv.get("rr_t1")), "tags": list(row.get("tags") or []), "triggers": pick_triggers(row)})
+                       "rr": _num(lv.get("rr")), "rr_used": lv.get("rr_used"), "tags": list(row.get("tags") or []), "triggers": pick_triggers(row)})
     rising: list[dict] = []
     falling: list[dict] = []
     if not isinstance(scanner, dict) or scanner.get("stale") or scanner.get("engine") == "UNREACHABLE":
@@ -379,6 +391,120 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
             "india_vix": vix_value, "pcr": pcr_value, "events": events, "fno_ban": bans,
             "yesterday": yesterday_copy,
             "source": "GET /api/orchestrator/premarket-plan", "as_of": now.isoformat()}
+
+
+# -- T-1448: the day's NIFTY plan, all session ------------------------------------------------------------------------
+# The 09:30 INDEX_PLAN row lapses at its window close by the approval_lapse rule (config/ideas.yaml) and then leaves the
+# Desk's watch lane and the paged inbox feeds; the morning brief is shown only before the open. This block keeps the day's
+# plan readable all session: today's row read by its event id (never the paged feed), its status in words, the window
+# close from the SAME lapse rule (monitor.cutoff_for, nothing re-decided here) and the last sessions' plans as history.
+INDEX_PLAN_SYMBOL = "NIFTY"
+PLAN_HISTORY_SESSIONS = 5
+PLAN_LOOKBACK_DAYS = 14   # calendar days searched for the last PLAN_HISTORY_SESSIONS plans (weekends, holidays)
+
+
+def index_plan_event_id(day: date) -> str:
+    """The id ideas/service.py `_post_index_plan` records the day's plan under."""
+    return f"INDEX_PLAN:{INDEX_PLAN_SYMBOL}:{day.isoformat()}"
+
+
+def index_plan_window() -> Callable[[dict], datetime | None]:
+    """When a plan's window closes: the lapse sweep's own rule (monitor.cutoff_for, config read once). The function
+    returns None when the rule is unreadable."""
+    try:
+        from orchestrator.ideas import monitor
+        cfg = monitor.load_monitoring()
+    except Exception:   # noqa: BLE001 - display only: an unreadable rule shows no close time, never an error
+        return lambda row: None
+
+    def closes(row: dict) -> datetime | None:
+        try:
+            return monitor.cutoff_for(row, None, cfg)[0]
+        except Exception:   # noqa: BLE001 - display only
+            return None
+    return closes
+
+
+def read_index_plans(inbox: Any, today: date, window: Callable[[dict], datetime | None] | None = None,
+                     history: int = PLAN_HISTORY_SESSIONS, lookback_days: int = PLAN_LOOKBACK_DAYS) -> dict:
+    """Today's INDEX_PLAN row and the previous sessions' rows, each by its event id (Inbox.get / get_many), so newer rows
+    never page it out. Each row gets ``window_closes_at`` (ISO) from ``window`` (default: the lapse rule). Read only."""
+    window = window or index_plan_window()
+    def with_window(row: dict | None) -> dict | None:
+        if row is None:
+            return None
+        closes = window(row)
+        return {**row, "window_closes_at": closes.isoformat() if closes else None}
+    past_ids = [index_plan_event_id(today - timedelta(days=n)) for n in range(1, lookback_days + 1)]
+    past = inbox.get_many(past_ids)
+    return {"today": with_window(inbox.get(index_plan_event_id(today))),
+            "history": [with_window(past[i]) for i in past_ids if i in past][:history]}
+
+
+def _ist_hhmm(value: Any) -> str | None:
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return ist_hhmm(stamp if stamp.tzinfo else stamp.replace(tzinfo=IST))   # a stored time without a zone is IST
+
+
+def _plan_entry(row: dict, now: datetime) -> dict:
+    p = row.get("payload") or {}
+    closes = row.get("window_closes_at")
+    stored = str(row.get("status") or "")
+    lapsed_at = next((h.get("at") for h in reversed(row.get("history") or []) if h.get("to") == "LAPSED"), None)
+    try:
+        passed = closes is not None and now >= datetime.fromisoformat(closes)
+    except ValueError:
+        passed = False
+    # PENDING while the window is open; LAPSED once the lapse sweep stored it or the window has passed (the same verdict
+    # monitor.project_lapses shows at read time); a person's decision is kept as it is.
+    status = stored if stored in ("APPROVED", "REJECTED") else "LAPSED" if stored == "LAPSED" or passed else "PENDING"
+    contracts = {side: {"label": c.get("label"), "lot_size": c.get("lot_size")}
+                 for side, c in (p.get("contracts") or {}).items() if isinstance(c, dict)}
+    return {"event_id": row.get("event_id"), "session": p.get("session") or str(row.get("event_id", "")).rsplit(":", 1)[-1],
+            "set_at": row.get("event_at"), "set_at_ist": _ist_hhmm(row.get("event_at")),
+            "status": status, "inbox_status": stored or None, "info_only": stored == "INFO_ONLY" or p.get("approval") == "INFO_ONLY",
+            "window_closes_at": closes, "window_closes_ist": _ist_hhmm(closes),
+            "lapsed_at": (lapsed_at or closes) if status == "LAPSED" else None,
+            "lapsed_at_ist": _ist_hhmm(lapsed_at or closes) if status == "LAPSED" else None,
+            "levels": {"bullish_above": _num(p.get("bullish_above")), "bearish_below": _num(p.get("bearish_below")),
+                       "upside": [v for v in (p.get("upside") or []) if _num(v) is not None],
+                       "downside": [v for v in (p.get("downside") or []) if _num(v) is not None],
+                       "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))},
+            "contracts": contracts, "contract_reasons": dict(p.get("contract_reasons") or {}),
+            "text": (f"Bias: bullish above {_fmt(p.get('bullish_above'))}; bearish below {_fmt(p.get('bearish_below'))}."
+                     if _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None else None)}
+
+
+def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: str | None = None) -> dict:
+    """T-1448: the bias (the brief's, with its as_of and stale flag) and the day's NIFTY plan with its status, levels and
+    contracts, plus the last sessions' plans. ``plans`` = read_index_plans(...) or None when the inbox was unreadable."""
+    today = now.date()
+    as_of = bias.get("as_of")
+    try:
+        bias_day = datetime.fromisoformat(str(as_of).replace("Z", "+00:00")).astimezone(IST).date() if as_of else None
+    except ValueError:
+        bias_day = None
+    old = bias_day is not None and bias_day < today
+    bias_out = {**bias, "stale": bool(bias.get("stale")) or old,
+                "stale_reason": (f"regime snapshot is from {bias_day.isoformat()}, not today" if old
+                                 else "regime snapshot marked stale" if bias.get("stale") else None)}
+    if plans is None:
+        return {"bias": bias_out, "today": None, "history": [], "status": "UNAVAILABLE",
+                "reason": reason or "the inbox could not be read", "source": "Orchestrator inbox (INDEX_PLAN by event id)",
+                "as_of": now.isoformat()}
+    row = plans.get("today")
+    out = {"bias": bias_out, "today": _plan_entry(row, now) if row else None,
+           "history": [_plan_entry(r, now) for r in plans.get("history") or [] if r],
+           "source": "Orchestrator inbox (INDEX_PLAN by event id)", "as_of": now.isoformat()}
+    if row is None:
+        out.update(status="UNAVAILABLE",
+                   reason=reason or "no NIFTY plan recorded today yet (it is set at 09:30 IST from the opening 15 minutes)")
+    else:
+        out.update(status=out["today"]["status"], reason=None)
+    return out
 
 
 def evening_recap_block(outcomes: dict | None, session: date | None, now: datetime) -> dict:
@@ -506,6 +632,9 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     }
     plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now)
     plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
+    plans = inp.get("index_plans") if isinstance(inp.get("index_plans"), dict) else None
+    plan["session_plan"] = session_plan_block(plan["morning_brief"]["bias"], plans, now,
+                                              None if plans is not None else "the Orchestrator inbox could not be read")
     return plan
 
 
@@ -556,7 +685,8 @@ class PremarketPlanService:
             inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
-                       kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"))
+                       kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"),
+                       index_plans=values.get("index_plans"))
             try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
                 import market_schedule
                 inp["calendar"] = market_schedule.load().coverage(self.clock().astimezone(IST).date())

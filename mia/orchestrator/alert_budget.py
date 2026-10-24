@@ -4,15 +4,10 @@ Presentation and load control only (ISA-18.2 / EEMUA 191 alarm management). It n
 selection rule or an approval, and it never hides an alert: CRITICAL is always shown and never grouped, everything else
 stays in the log and is expandable. All values come from config/alerts.yaml (uncalibrated defaults, documented there);
 the opening quiet window length is read from config/risk.yaml and is not duplicated.
-
-Standalone on purpose: stdlib plus a lazy PyYAML import, so scripts/session_report.py can load this file by path.
-    python alert_budget.py --dump-config     # the validated config as JSON (used by the session report)
 """
 from __future__ import annotations
 
-import json
 import math
-import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -31,8 +26,9 @@ class AlertConfigError(ValueError):
 
 
 def _yaml(path: Path) -> dict:
-    import yaml   # lazy: the session report may run where PyYAML is absent and gets the config as JSON instead
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    # lazy (config_cache imports PyYAML on first use). T-1515: parsed once per file content.
+    from config_cache import load_yaml
+    data = load_yaml(path) or {}
     if not isinstance(data, dict):
         raise AlertConfigError(f"{path} is not a mapping")
     return data
@@ -59,8 +55,8 @@ def _positive(value: Any, name: str, *, integer: bool = False, allow_zero: bool 
 
 def _market_open(value):
     """T-873: risk.yaml idea_gate.market_open_ist is a session-schedule anchor ('CM_CAS.open') or 'HH:MM'. Works when this
-    module is loaded on its own (scripts/session_report.py loads the file, not the package): the schedule module is
-    found from this file's location and IST is a fixed +05:30 offset."""
+    module is loaded on its own by path: the schedule module is found from this file's location and IST is a fixed
+    +05:30 offset."""
     import sys
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
     text = str(value).strip()
@@ -378,26 +374,3 @@ def by_hour(alerts: Iterable[dict], day: date, cfg: dict) -> dict[str, dict[str,
             table[f"{at.astimezone(IST).hour:02d}:00"][tier_of(alert, cfg)] += 1
     return {hour: {t: counts.get(t, 0) for t in TIERS} for hour, counts in sorted(table.items())}
 
-
-def _jsonable(cfg: dict) -> dict:
-    return {k: (sorted(v) if isinstance(v, set) else v.isoformat() if isinstance(v, time) else v) for k, v in cfg.items()}
-
-
-def config_from_json(data: dict) -> dict:
-    cfg = dict(data)
-    for key in ("critical_events", "action_events", "held_categories", "count_tiers", "entry_events",
-                "idea_action_events", "idea_categories"):
-        cfg[key] = set(cfg[key])
-    cfg["market_open"] = time.fromisoformat(cfg["market_open"]) if cfg.get("market_open") else None
-    return cfg
-
-
-if __name__ == "__main__":
-    if "--dump-config" in sys.argv:
-        try:
-            print(json.dumps(_jsonable(load_config())))
-        except AlertConfigError as exc:
-            print(json.dumps({"error": str(exc)}))
-            sys.exit(2)
-    else:
-        print(__doc__)

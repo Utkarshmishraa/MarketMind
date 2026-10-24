@@ -49,7 +49,7 @@ def slow_insight(monkeypatch):
             liquidity.CACHE[liquidity._quote_key(s)] = (now, answer)
         return answers
 
-    async def no_ws(contracts, client_factory=None, timeout=1.5):
+    async def no_ws(contracts, client_factory=None, timeout=1.5, **_kw):   # T-1148: display reads pass quiet=True
         return {}
     monkeypatch.setattr(liquidity, "_load_batch", load_batch)
     monkeypatch.setattr(ws_quotes, "fetch", no_ws)

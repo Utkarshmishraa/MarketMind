@@ -31,6 +31,8 @@ from typing import Any, Iterable
 
 import yaml
 
+from config_cache import load_yaml
+
 import market_schedule
 
 log = logging.getLogger(__name__)
@@ -61,7 +63,7 @@ def _aware(value: Any) -> datetime | None:
 
 
 def _is_trading_day(day: date, holidays: set[str]) -> bool:
-    return day.weekday() < 5 and day.isoformat() not in holidays
+    return market_schedule.may_be_session(day, holidays)   # T-1613: the one counting rule (special sessions count)
 
 
 def add_trading_days(start: date, n: int, holidays: set[str]) -> date:
@@ -101,7 +103,7 @@ def window_for(*, now: datetime, horizon: str | None, kind: str | None, expiry: 
 def read_calendar(path: Path) -> tuple[list[dict] | None, str | None]:
     """config/event_calendar.yaml entries; (None, reason) when the file is missing or unreadable."""
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        data = load_yaml(path)   # T-1515: parsed once per file content
     except OSError as exc:
         return None, f"config/event_calendar.yaml not readable ({type(exc).__name__})"
     except yaml.YAMLError:
@@ -283,10 +285,12 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
     catalogue = catalogue_path or me_store.resolve(config.get("kite_catalogue_file") or "")
     holiday_set = option_guide.holidays() if holidays is None else holidays
     if horizon_sessions is None:
+        # T-1597: the one source of the live time limit (ideas.yaml equity.flash / equity.short_term max_sessions); the
+        # old top-level params.get("flash") read found nothing, so every Flash / Short Term window shrank to today only
+        from orchestrator.ideas.lifecycle import time_limit_sessions
         from orchestrator.ideas.params import load_params
         params = load_params()
-        horizon_sessions = {"FLASH": int((params.get("flash") or {}).get("max_sessions") or 0),
-                            "SHORT_TERM": int((params.get("short_term") or {}).get("max_sessions") or 0)}
+        horizon_sessions = {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM")}
     return {"sources": sources, "holidays": holiday_set, "horizon_sessions": horizon_sessions,
             "calendar": read_calendar(calendar_path or option_guide.CONFIG_DIR / "event_calendar.yaml"),
             "universe": load_universe(catalogue), "schedule": schedule}

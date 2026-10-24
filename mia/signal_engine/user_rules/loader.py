@@ -7,8 +7,8 @@ raise :class:`UserRulesError` with every problem listed in plain words, and noth
 The on/off switch is ``user_rules.enabled`` (default false). A machine-local override file
 (``/etc/mia/user_rules.override.yaml``, env ``MIA_USER_RULES_OVERRIDE``) holding ``enabled: true|false`` wins over the
 committed value, so the live machine can be switched without a code change and an update cannot undo it. A damaged
-override means OFF. Both are read once when the signal engine starts: a change needs ``systemctl restart
-mia-collector``.
+override means OFF. Both are read once when the signal engine starts: a change needs a restart of the
+live-signals container (``docker restart marketmind-prod-live-signals``).
 """
 from __future__ import annotations
 

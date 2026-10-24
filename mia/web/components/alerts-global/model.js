@@ -4,10 +4,13 @@ import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-form
 // alerts-fx.js, imported through ./fx; this file only adapts its output to the shell banner and stores nothing secret.
 import fx from './fx';
 
+// The web app's /monitor URLs live in this one module, the owner of GET /monitor in the web app (docs/architecture/
+// owners.yaml monitor_poll); hooks/query-core DATASETS reads them from here (monitorAlerts, monitorDashboard, monitorDesk).
 export const MONITOR_PATH = '/api/orchestrator/monitor?mode=live&view=alerts';
-// T-1269: the Dashboard's full monitor read (its own React Query key). Both /monitor URLs live in this one module, the
-// owner of GET /monitor in the web app (docs/architecture/owners.yaml monitor_poll).
+// T-1269: the Dashboard's full monitor read.
 export const DASHBOARD_MONITOR_PATH = '/api/orchestrator/monitor?mode=live';
+// T-1510: the Desk's own list read (desk-v2.js polls the same URL), so the Charts list is the Desk's list
+export const DESK_MONITOR_PATH = '/api/orchestrator/monitor?mode=live&view=desk';
 export const ACKS_PATH = '/api/orchestrator/alerts/acks';
 export const ACK_PATH = '/api/orchestrator/alerts/ack';
 export const DAY_POLICY_PATH = '/api/orchestrator/desk/day-policy';
@@ -17,19 +20,6 @@ export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser
 export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)
 // The shell plays the desk's three sound families only (siren = stop / money at risk, coins = exit as planned, chime = idea).
 export const SHELL_SOUNDS = Object.freeze(['siren', 'coins']);
-
-/** Read the compact shell contract; a 304 reuses the last payload without advancing its observed time. */
-export async function readAlertsView(fetcher, url, etag) {
-  const headers = {Accept: 'application/json'};
-  if (etag) headers['If-None-Match'] = etag;
-  const response = await fetcher(url, {cache: 'no-store', headers});
-  const nextEtag = response.headers?.get?.('ETag') || etag || null;
-  if (response.status === 304) return {unchanged: true, data: null, etag: nextEtag};
-  if (!response.ok) throw new Error(`Monitor answered HTTP ${response.status}`);
-  const data = await response.json();
-  if (!data || data.view !== 'alerts') throw new Error('Monitor answered an unknown alerts view');
-  return {unchanged: false, data, etag: nextEtag};
-}
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (v === null || v === undefined ? '' : String(v));

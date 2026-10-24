@@ -176,3 +176,38 @@ def test_t831_cli_refuses_a_missing_database(tmp_path, capsys):
 def test_t831_no_order_call_in_the_replay_code():
     text = (MIA / "orchestrator" / "paper_replay.py").read_text(encoding="utf-8")
     assert not any(word in text for word in ("place_order", "modify_order", "cancel_order"))
+
+
+def dicts_in(node):
+    if isinstance(node, dict):
+        yield node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from dicts_in(child)
+
+
+# -- 23 Oct: why the live check failed (all 198 rows FALLBACK, 0 REPLAY rows) ------------------------------------------
+def test_t831_the_nightly_replay_is_scheduled_for_every_candidate():
+    import yaml
+    # the jobs container's tape variable and volume: tests/ops/test_docker_compose_contract.py (T-1602, one contract)
+    for name in ("batches.yaml", "settings_registry.yaml"):
+        data = yaml.safe_load((MIA / "config" / name).read_text(encoding="utf-8"))
+        job = next(j for j in dicts_in(data) if j.get("name") == "paper_replay")
+        assert job["module"] == "orchestrator.paper_replay" and "{session}" in job["args"]
+        ids = [job["args"][i + 1] for i, a in enumerate(job["args"]) if a == "--rule-version"]
+        assert set(ids) == set(pr.CANDIDATES)                      # every pre-registered candidate, scored together
+
+
+def test_t831_cli_run_stores_replay_rows_and_reports_to_the_batch_runner(tmp_path, monkeypatch):
+    import json as _json
+    no_network(monkeypatch)
+    result = tmp_path / "result.json"
+    monkeypatch.setenv("BATCH_RESULT_FILE", str(result))
+    session(tmp_path)
+    ledger = tmp_path / "ledger.sqlite3"
+    assert pr.main(["--rule-version", "current", "--sessions", DAY.isoformat(), "--db", str(tmp_path / "i.sqlite3"),
+                    "--ledger", str(ledger), "--tapes"]) == 0
+    report = _json.loads(result.read_text(encoding="utf-8"))
+    assert report["produced"] == 3 and "REPLAY / SIMULATED" in report["detail"]
+    assert len(replay_rows(pl.PaperLedger(ledger))) == 3

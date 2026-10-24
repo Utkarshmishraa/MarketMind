@@ -1,22 +1,20 @@
 'use client';
-import {useState} from 'react';
 // T-395 / T-1402 (T-1394 section 6.1) Dashboard card bodies. Props in, markup out: no fetching, no clock (tested with
 // static rendering). The template (components/ui PageLayout) draws the card frame, title, age chip and drawer; these
 // draw what is inside. Every visual is drawn from data already on the page; none is invented. No index price, India
 // VIX, session, Kite or open risk here: the Market & status panel shows them once.
-import IndexSpark from './IndexSpark';
+import {IndexDayLine} from './IndexSpark';
+import Popover from '../ui/Popover';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
 import {UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
+import {LAST_SESSION_SOURCE} from '@/lib/last-session';
 import {GLOSSARY} from './teaching';
 
 export function InfoNote({id, label, text}) {
-  const [open, setOpen] = useState(false);
-  return <span className={styles.whyWrap}>
-    <button type="button" className={styles.why} aria-label={label} aria-expanded={open} aria-controls={`pre-info-${id}`}
-      onClick={() => setOpen(value => !value)}>ⓘ</button>
-    {open && <span id={`pre-info-${id}`} role="note" className={styles.whyText}>{text}</span>}
-  </span>;
+  // the shared popover: Esc / a click outside close it, focus returns to the (i); it floats above the cards (never cut off)
+  return <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} label={label}
+    id={`pre-info-${id}`} trigger="ⓘ" width={300}>{text}</Popover>;
 }
 
 /** The page's terms, shown in the drawer from the heatmap card's footer (one place, not a page bar). */
@@ -24,21 +22,29 @@ export function GlossaryBody() {
   return <dl className={styles.gloss} data-testid="dash-glossary">{GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}</dl>;
 }
 
-// ── an index's day: the line through the day, the range bar, low / high / previous close; never the last price ──────
+// ── an index's day: the line through the day (T-1536: its end dot and last five-minute close), the range bar with
+// its key, low / high / previous close; never the live price (the Market panel has it) ──────────────────────────────
 export function RangeBar({low, high, last, previous, open}) {
   const ok = [low, high, last].every(isNum) && Number(high) > Number(low);
   if (!ok) return <span className={styles.range} aria-label="Day range unavailable" data-testid="index-range" data-viz />;
   const pos = v => `${Math.min(100, Math.max(0, ((Number(v) - Number(low)) / (Number(high) - Number(low))) * 100))}%`;
   const inside = v => isNum(v) && Number(v) >= Number(low) && Number(v) <= Number(high);
-  // the solid mark is where it trades now inside today's range; the number itself is in the Market panel
-  return (
+  // the solid mark is where it trades now inside today's range; the number itself is in the Market panel.
+  // T-1536: the marks carry a one-line key (they were unlabelled | | □), the ends say low and high
+  return (<>
     <span className={styles.range} role="img" data-testid="index-range" data-viz
       aria-label={`Day range ${price(low)} to ${price(high)}${isNum(open) ? `, open ${price(open)}` : ''}${isNum(previous) ? `, previous close ${price(previous)}` : ''}; the solid mark is where it trades now`}>
       {inside(previous) && <i className={styles.markPrev} style={{left: pos(previous)}} />}
       {inside(open) && <i className={styles.markOpen} style={{left: pos(open)}} data-testid="open-marker" />}
       <b style={{left: pos(last)}} />
     </span>
-  );
+    <small className={styles.rangeKey} data-testid="index-range-key" aria-hidden="true">
+      <span>low</span>
+      <span className={styles.rangeKeyMarks}>{inside(previous) && <><i className={styles.keyPrev} />prev close</>}
+        {inside(open) && <><i className={styles.keyOpen} />open</>}<i className={styles.keyNow} />now</span>
+      <span>high</span>
+    </small>
+  </>);
 }
 
 export function IndexToday({row, phase, spark, can, selected, onSelect}) {
@@ -49,7 +55,10 @@ export function IndexToday({row, phase, spark, can, selected, onSelect}) {
   return (
     <div className={styles.idx} data-index={row.symbol}>
       {row.move_label ? <small className={styles.dim}>{row.move_label}</small> : null}
-      <IndexSpark symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
+      {/* T-1086: off-market, no live Kite read: the last session's close and move, labelled above, never live */}
+      {row.source === LAST_SESSION_SOURCE && isNum(row.last) ? <p className={`${styles.line} ${styles.num}`} data-testid="index-last-close">
+        Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedPts(row.change)} ({signedPct(row.percent_change)})</span></p> : null}
+      <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <p className={`${styles.line} ${styles.num}`} data-testid="index-levels">
         Low {rangeAvailable ? price(row.low) : '—'} · High {rangeAvailable ? price(row.high) : '—'} · previous close {price(row.previous_close)}</p>
@@ -195,10 +204,12 @@ export function NewsBody({news, limit = 3, mine = []}) {
 
 // ── heatmap: sector blocks of the selected index (or one block by move); a tile opens the company research ─────────
 const pricedItem = i => isNum(i.dayChangePct) && i.quoteStatus !== 'MISSING';
-/** Tile tint from the move: the up/down token mixed into the surface, stronger for a bigger move (2 % = full). */
+/** The move at which a tile's tint is full, the same both ways (a symmetric cap: −2 % and +2 % are equally strong). */
+export const HEAT_FULL_PCT = 2;
+/** Tile tint from the move: the up/down token mixed into the surface, stronger for a bigger move (HEAT_FULL_PCT = full). */
 export function moveTint(move, stale = false, base = 'var(--panel2)') {
   if (!isNum(move)) return undefined;
-  const strength = Math.round((12 + Math.min(1, Math.abs(Number(move)) / 2) * 48) * (stale ? 0.45 : 1));
+  const strength = Math.round((12 + Math.min(1, Math.abs(Number(move)) / HEAT_FULL_PCT) * 48) * (stale ? 0.45 : 1));
   return `color-mix(in srgb, ${Number(move) >= 0 ? 'var(--up)' : 'var(--down)'} ${strength}%, ${base})`;
 }
 
@@ -218,11 +229,26 @@ export function HeatControls({mode, onMode, choices, more, selected, onSelect}) 
   );
 }
 
+/** T-1536: the one-line diverging key of the tile colours, drawn with the tiles' own tint (moveTint), capped both ways. */
+export function HeatKey() {
+  const cap = HEAT_FULL_PCT, steps = [-cap, -cap / 2, -cap / 8, cap / 8, cap / 2, cap];
+  const pct = v => `${v < 0 ? '−' : '+'}${Math.abs(v)} %`;
+  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${pct(-cap)} and ${pct(cap)} or more`}>
+    <span>{pct(-cap)}</span>
+    {steps.slice(0, 3).map(v => <i key={v} style={{background: moveTint(v)}} />)}
+    <span>0</span>
+    {steps.slice(3).map(v => <i key={v} style={{background: moveTint(v)}} />)}
+    <span>{pct(cap)}</span>
+    <small>full colour at ±{cap} % or more</small>
+  </p>;
+}
+
 export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
-    {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies…</p>}
+    {universe.items.length > 0 && <HeatKey />}
+    {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
@@ -238,10 +264,12 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
             const has = pricedItem(item);
             const lastClose = item.quoteStatus === 'LAST_CLOSE';
             const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
-            const value = !has ? 'no quote' : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
-            const ariaValue = !has ? 'no quote' : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
+            const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
+            const value = !has ? none : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
+            const ariaValue = !has ? none : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
             return (
               <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
+                data-pending={item.quoteStatus === 'PENDING' || undefined}
                 style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
                 title={`${item.symbol} · ${item.sector}`}
                 aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>

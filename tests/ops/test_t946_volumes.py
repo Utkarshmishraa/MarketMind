@@ -130,7 +130,8 @@ def test_linux_runner_lists_the_same_volumes_and_prepares_them_before_every_star
     rollback = SH_RUNNER.split("    rollback)", 1)[1].split(";;", 1)[0]
     for block in (up, rollback):
         assert block.index("prepare_volumes") < block.index("up --detach --no-build --remove-orphans")
-    assert 'PROJECT="marketmind-prod"' in SH_RUNNER and 'name="$PROJECT-$key"' in SH_RUNNER   # = compose's default prefix
+    # = compose's default prefix (T-1575: production's name from deploy/docker/environments.json)
+    assert 'PROJECT="$(prod_env name)"' in SH_RUNNER and 'name="$PROJECT-$key"' in SH_RUNNER
 
 
 def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():
@@ -161,7 +162,7 @@ def test_snapshot_reads_the_volumes_and_the_host_written_morning_check():
 # ── migration script ─────────────────────────────────────────────────────────────────────────────────────────────────
 def test_migration_refuses_in_the_change_freeze_before_touching_docker():
     code = _code("Migrate-ToVolumes.ps1")
-    hold = code.index("Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start '08:15' -End '15:45'")
+    hold = code.index("$hold = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile")   # T-1521: ops.conf window
     assert "if ($hold.Held -and -not $DryRun)" in code and code.index("if ($hold.Held -and -not $DryRun)") > hold
     first_docker = code.index("& docker")
     assert hold < first_docker and code.index("exit 3") < first_docker
@@ -386,7 +387,7 @@ def test_after_close_copy_runs_only_after_the_close_and_raises_incidents():
     assert all(_minutes(t) >= _minutes("15:45") for t in SPEC["after_close"]["times_ist"])
     assert SPEC["after_close"]["keep_days"] == 5 and SPEC["after_close"]["folder"] == "local-data\\volume-backup"
     code = _code("Volume-Copy.ps1")
-    assert "Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start '08:15' -End '15:45'" in code
+    assert "$freeze = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile" in code   # T-1521: ops.conf window
     assert "if ($freeze.Held -and -not $Force)" in code and code.index("exit 3") < code.index("& docker")
     assert "data_backup.snapshot" in code and "verify --backup" in code
     assert "Enter-RunDockerLock -Action 'after-close-copy'" in code

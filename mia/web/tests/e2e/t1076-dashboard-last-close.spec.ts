@@ -63,11 +63,11 @@ test('T-1076 pre-open uses last close values and labels the session date', async
   await expect(page.getByTestId('heat-age')).toHaveText('last close · Fri 16 Oct');
   await expect(hdfc).toContainText('₹812.40');
   await expect(hdfc).not.toHaveAttribute('data-missing', 'true');
-  // T-1394 port: the Sectors and Biggest moves cards carry the template age chip, "close" for last-session values; the
-  // session date is on the heatmap's footer (heat-age above), one place
-  await expect(page.locator('[data-card="sectors"] .ui-card-head .ui-age')).toHaveText('close');
+  // T-1394 port: the Sectors and Biggest moves cards carry the template age chip, closed for last-session values (T-1445
+  // wording "Closed · HH:MM", the snapshot's stamp); the session date is on the heatmap's footer (heat-age above), one place
+  await expect(page.locator('[data-card="sectors"] .ui-card-head .ui-age')).toHaveText('Closed · 15:30');
   await expect(page.getByTestId('sector-bars')).toContainText('Financials');
-  await expect(page.locator('[data-card="moves"] .ui-card-head .ui-age')).toHaveText('close');
+  await expect(page.locator('[data-card="moves"] .ui-card-head .ui-age')).toHaveText('Closed · 15:30');
   await expect(page.getByTestId('movers-bars')).toContainText('HDFCBANK');
   await expect(heat).not.toContainText('no quote');
 });

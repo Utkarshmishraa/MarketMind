@@ -97,7 +97,7 @@ def test_display_read_never_waits_for_insight(monkeypatch):
         await asyncio.sleep(2.0)
         return {}
 
-    async def no_ws(contracts, client_factory=None, timeout=1.5):
+    async def no_ws(contracts, client_factory=None, timeout=1.5, **_kw):   # T-1148: display reads pass quiet=True
         return {}
     monkeypatch.setattr(liquidity, "_load_batch", slow_batch)
     monkeypatch.setattr(ws_quotes, "fetch", no_ws)

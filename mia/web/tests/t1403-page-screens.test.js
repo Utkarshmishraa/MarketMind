@@ -1,9 +1,10 @@
 import {describe, expect, it} from 'vitest';
-import {healthKpis, serviceCards, jobsCard, kiteUseRows} from '../components/system/system-screens';
+import {healthKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidentsState, overallChange, overallParts} from '../components/system/system-screens';
 import {familyKpis, familyCards, paperKpi, resultWord, shortDay} from '../components/backtesting/backtest-screens';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
+import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
 
 // T-1403 P5-P8 (T-1394 sections 6.5-6.8): the pure KPI / card mappers of System › Health, Backtest, News and Charts.
 // SIMULATED bodies shaped like the real payloads; each KPI names its source field; unknown stays unknown (never 0).
@@ -17,13 +18,39 @@ describe('System › Health', () => {
     const k = healthKpis({board: BOARD_AI_ON, batch, kite: {connected: true}, now: NOW});
     expect(k.map(x => x.label)).toEqual(['Overall', 'Kite login good until', 'Nightly jobs', 'Incidents today', 'Kite API use', 'Data']);
     const v = byId(k);
-    expect(v.overall).toMatchObject({value: 'Slow', state: 'act'});
+    expect(v.overall).toMatchObject({value: 'Slow', state: 'act', change: 'Market data'});
     expect(v.kite).toMatchObject({value: '06:00', change: 'tomorrow', state: 'ok'});
-    expect(v.jobs).toMatchObject({value: '1 / 2', change: '1 failed', state: 'crit'});
+    // T-1623: the board's Jobs card says WARN, so the tile is amber too (was red: the tile had its own rule)
+    expect(v.jobs).toMatchObject({value: '1 / 2', change: '1 failed', state: 'act'});
     expect(v.incidents).toMatchObject({value: '2', change: '1 needs you', state: 'crit'});
     expect(v.kiteuse).toMatchObject({value: 'Near limit', state: 'act'});
     expect(v.data).toMatchObject({value: 'Partial', change: '200 of 235 files'});
     for (const x of k) expect(String(x.value ?? '').length, `${x.id} value`).toBeLessThanOrEqual(10);
+  });
+  it('T-1623: one status answer per item: jobs tile = Jobs card, incidents by who must act, Overall names the part', () => {
+    const jobsCardOf = health => ({...BOARD_AI_ON, cards: BOARD_AI_ON.cards.map(c => (c.id === 'jobs' ? {...c, health} : c))});
+    for (const [health, tone] of [['OK', 'ok'], ['WARN', 'act'], ['FAULT', 'crit']]) {
+      const board = jobsCardOf(health);
+      expect(jobsHealth(board, batch)).toBe(health);
+      expect(byId(healthKpis({board, batch, kite: {connected: true}, now: NOW})).jobs.state).toBe(tone);
+      expect(jobsCard(batch, board).health).toBe(health);
+    }
+    // no Jobs card on the board: the server's rule on the batch rows (a failed latest round = WARN)
+    expect(jobsHealth({cards: []}, batch)).toBe('WARN');
+    expect(jobsHealth(null, {jobs: [{job: 'a', status: 'SUCCESS'}, {job: 'b', status: 'NEVER_RUN'}]})).toBe('OK');
+    // incidents: red only while one needs you; handled ones are information; none is green
+    expect([incidentsState(9, 0), incidentsState(9, 1), incidentsState(0, 0)]).toEqual(['info', 'crit', 'ok']);
+    const calm = {...BOARD_AI_ON, header: {...BOARD_AI_ON.header, incidents_today: {status: 'WARN', count: 9, needs_human: 0, latest: []}}};
+    expect(byId(healthKpis({board: calm, batch, now: NOW})).incidents).toMatchObject({value: '9', change: 'none need you', state: 'info'});
+    // Overall: the slow part's name, more than one as "+N"; not OK but nothing slowing -> the cards to check
+    const head = over => ({...BOARD_AI_ON, header: {...BOARD_AI_ON.header, ...over}});
+    expect(overallChange(head({degrading: ['market-data', 'server', 'web']}))).toBe('Market data +2');
+    expect(overallChange(head({degrading: []}))).toBe('Market data +2');   // the WARN / FAULT cards: market data, jobs, web
+    expect(overallChange({header: {overall: 'OK', degrading: []}, cards: []})).toBe('all parts OK');
+    for (const b of [head({degrading: ['market-data']}), head({degrading: ['live-signals', 'web']})]) expect(overallChange(b).length).toBeLessThanOrEqual(15);
+    // live 24 Oct: FAULT from the expired Kite login (header.causes), cards OK but slowing -> the Kite login, not a card
+    expect(overallChange(LIVE_BOARD)).toBe('Kite login');
+    expect(overallParts(LIVE_BOARD)).toMatchObject({heading: 'Fault', reasons: ['Kite login: Kite rejected the access token: log in again']});
   });
   it('a logged-out Kite is red; the development PC never reads it; reads not answered yet are loading, failed ones say why', () => {
     expect(byId(healthKpis({board: BOARD_AI_ON, batch, kite: {connected: false}, now: NOW})).kite).toMatchObject({value: 'Logged out', state: 'crit'});
@@ -53,7 +80,7 @@ describe('Backtest', () => {
     const v = byId(familyKpis({families: body, paper: {status: 'OK', min_n: 30, cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}}));
     expect(v.families.value).toBe('3');
     expect(v.made).toMatchObject({value: '1', state: 'ok'});
-    expect(v.lost).toMatchObject({value: '1', state: 'crit'});
+    expect(v.lost).toMatchObject({value: '1', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
     expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
@@ -75,7 +102,7 @@ describe('Backtest', () => {
   });
   it('one card per family and side: rupees after costs first, "Lost money in testing" (never "Unproven"), untested stays untested', () => {
     const {cards} = familyCards(body, () => '22 Oct');
-    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'crit'], ['fam-B-PE', '+₹140', 'ok'], ['fam-C-CE', 'Not tested', 'info']]);
+    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'loss'], ['fam-B-PE', '+₹140', 'gain'], ['fam-C-CE', 'Not tested', 'none']]);
     expect(resultWord(-1)).toBe('Lost money in testing');
     expect(shortDay('2026-10-21')).toBe('21 Oct');
   });
@@ -126,5 +153,24 @@ describe('Charts', () => {
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
+  });
+});
+
+// T-1435: the Feed KPI carries every failed source by name (reason, when), not only a count.
+describe('News failed sources (T-1435)', () => {
+  const at = new Date(NOW - 60_000).toISOString();
+  const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
+  it('names each source, reads other key names, and falls back to the feed read time', () => {
+    const feed = byId(newsKpis([body], {tab: 'india', now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'Partial', change: '4 sources failed'});
+    expect(feed.failures).toEqual([
+      {source: 'Reuters RSS', error: 'timeout', at},
+      {source: 'ET RSS', error: 'HTTP 503', at},
+      {source: 'News source', error: 'plain', at},
+      {source: 'News source', error: 'Request failed', at}]);
+  });
+  it('no failures: an empty list and "all sources read"', () => {
+    const feed = byId(newsKpis([{fetchedAt: at, ingestion: {sourceCount: 4}, items: []}], {tab: 'india', now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'OK', failures: []});
   });
 });

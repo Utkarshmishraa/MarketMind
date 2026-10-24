@@ -2,13 +2,14 @@
 // (lib/use-shell-status.js: session mode, Kite booleans, WS stream, data source, mode, the ONE /api/market/indices poll)
 // and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths here). Unit-tested in
 // tests/t1399-market-panel.test.js. Open risk only, never a P&L figure (owner 22 Oct).
-import {ageOf} from '../../lib/ui-core/age.js';
+import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
 import {countdown, kiteView, modeView, phaseShort, readinessModeView, shellPhase, dataSourcePill} from './model';
 import {ageText} from '../dashboard/model';
 import {wsView} from './ws-view';
+import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
 // The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
 // "no SENSEX for now").
@@ -18,7 +19,7 @@ export const PANEL_INDICES = Object.freeze([
 const VIX = 'India VIX';
 const PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
-const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
+export const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
 
 /** "IN SESSION · 3 h 19 m left", "CLOSED · opens in 14 h", "PRE-OPEN · opens in 9 min"; the clock is in the header. */
 export function sessionView(status, now) {
@@ -37,7 +38,7 @@ export function statusView(status, now, phase) {
   const ctx = status?.context || null;
   const mode = status?.overviewNotRequested ? readinessModeView(status?.today)
     : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview);
-  const kite = kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now});
+  const kite = kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
   const ws = wsView(status?.stream);
   const data = dataSourcePill(status?.selection);
   const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'
@@ -48,7 +49,9 @@ export function statusView(status, now, phase) {
   // "Data 2 s": the age of the shell's last good status read; WS folds into it (its detail is behind "?")
   const dataAge = Number.isFinite(status?.at) && Number.isFinite(now) ? Math.max(0, Math.round((now - status.at) / 1000)) : null;
   const wsDown = ws.tone === 'critical';
-  const dataWord = data ? data.text : wsDown ? 'Data: stream down' : dataAge === null ? 'Data …' : `Data ${ageText(dataAge)}`;
+  // T-1624 (live: "Data: st…"): the data slot is about 60 px at 1366 (the rail's fixed slots), so its word fits it whole:
+  // a non-Kite source by its name ("REPLAY"), a stopped Kite stream "No feed"; the full words are the tooltip and "?"
+  const dataWord = data ? data.label : wsDown ? 'No feed' : dataAge === null ? 'Data …' : `Data ${ageText(dataAge)}`;
   const dataTone = data || wsDown ? 'act' : 'info';
   return {
     // a mode the server did not report reads "Mode —" here (the full words are its title); a reported mode is shown as is
@@ -84,7 +87,7 @@ export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
 export function indicesView(status, now, phase) {
   const body = status?.indices || null;
-  const staleAfterS = Number(status?.context?.staleSeconds) > 0 ? Number(status.context.staleSeconds) : 60;
+  const staleAfterS = quoteStaleLimit(status?.context) ?? 60;
   const closed = Boolean(phase && CLOSED_PHASES.has(phase.id));
   const rows = Array.isArray(body?.indices) ? body.indices : [];
   const bySymbol = new Map(rows.map((r) => [String(r?.symbol || '').toUpperCase(), r]));
@@ -96,7 +99,8 @@ export function indicesView(status, now, phase) {
   const unknownToday = (r) => (!phase || phase.id === 'UNVERIFIED') && !num(r?.change) && !num(r?.percent_change);
   const lastSession = (r) => {
     const p = r?.last_session;
-    return (preOpen || unknownToday(r)) && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
+    // T-1086: also an off-market row the market-data service built from the last session (no live Kite read)
+    return (preOpen || unknownToday(r) || r?.source === LAST_SESSION_SOURCE) && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
   };
   const make = (name, last, pct, asOf, prev = null, points = null) => {
     const age = ageOf({asOf, now, staleAfterS, closed: closed || Boolean(prev)});
@@ -107,9 +111,9 @@ export function indicesView(status, now, phase) {
       change: Number.isFinite(p) ? `${p > 0 ? '▲' : p < 0 ? '▼' : '•'} ${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(2)}%` : '—',
       tone: changeTone(p, 'price'), age: age.text === 'Not available' ? '—' : age.state === 'stale' ? age.text.replace('STALE ', '') : age.text,
       ageState: age.state, ageTone: age.tone,
-      ageTitle: prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
+      ageTitle: prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
       // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399)
-      title: [ptsText, prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
+      title: [ptsText, prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
   };
   const list = PANEL_INDICES.map(([sym, name]) => {
     const r = bySymbol.get(sym);

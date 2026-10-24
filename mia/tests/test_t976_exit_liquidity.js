@@ -35,7 +35,7 @@ const src = (queue, active = [], limits = {}) => ({session: {mode: 'LIVE', calen
   monitor: {version: 'v1', view: 'desk', config: {}, alerts_policy: {enabled: false}, active, waiting: [], alerts: [],
     queue: {items: [], blocked: [], held: [], watch: [], ...queue}}});
 
-test('a THIN card is an entry under To decide, approvable with a written reason, with the hard-to-exit warning', () => {
+test('a THIN card is an entry under Take with care, approvable with a written reason, with the hard-to-exit warning', () => {
   const d = M.buildDesk(src({blocked: [thinCard]}, [], GATE), {now: NOW});
   const row = d.byKey.get('q:THIN1');
   assert.ok(row);
@@ -45,7 +45,9 @@ test('a THIN card is an entry under To decide, approvable with a written reason,
   assert.equal(row.approval.mode, 'override');
   assert.ok(row.flags.includes('HARD TO EXIT'));
   assert.equal(row.hardToExit, thinLine, 'old code read item.watch_only only (the server sent THIN cards in queue.watch_only)');
-  assert.match(row.approval.reason, /Hard to exit: spread 3\.49% above maximum 2%.*exits may not fill at the last price.*written reason \(at least 10 characters/);
+  assert.match(row.approval.reason, /^Approve needs a reason: hard to exit \(/);   // T-1580: plain words first
+  assert.match(row.approval.reason, /Hard to exit: spread 3\.49% above maximum 2%.*exits may not fill at the last price.*Write at least 10 characters/);
+  assert.equal(M.sectionOf(row), 'care', 'T-1580: listed under Take with care');
   const steps = M.caseSteps(row, src({blocked: [thinCard]}, [], GATE), {now: NOW});
   const ev = JSON.stringify(steps.find(s => s.id === 'evidence'));
   assert.match(ev, /Hard to exit/);

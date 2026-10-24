@@ -7,10 +7,16 @@ container gets the Docker socket. Each run:
 1. Reads every container of the Compose project (`docker inspect`). A container whose health check has said
    ``unhealthy`` for READY_FAIL_LIMIT consecutive runs is restarted, at most RESTART_BUDGET times per container per
    rolling hour; past the budget it is handed to a human (incident, no restart). Docker itself restarts a container
-   that EXITED (restart: unless-stopped), so the watchdog only reports those.
+   that CRASHED (restart: unless-stopped), so the watchdog only reports those; one that stays exited under that policy
+   was stopped on purpose (``stopped``: shown as not running, never an incident row; not_running_action).
 2. Before restarting the Orchestrator it sends SIGUSR1 (all-thread stack dump, T-793) and saves the last minutes of
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
+4. T-1497: records a recreated container (new id: a deploy) as "recreated" with its image, a Docker that does not
+   answer as one "docker" row, and an ongoing condition as one incidents.jsonl row whose count rises each run.
+5. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
+   decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
+   restarts.json plus one incidents.jsonl audit row.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -27,6 +33,7 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -34,13 +41,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = "marketmind-prod"   # owner 20 Oct: stacks are prod and dev
+# T-1575: production's compose project and published web port from the one list of environments
+PROD = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
+PROJECT = PROD["name"]
 DATA_ROOT = ROOT / "local-data" / "docker"
 STATE_DIR = DATA_ROOT / "watchdog"
 DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
 # T-1172 (owner 21 Oct, tier 3 on demand): the AI service sits behind the compose profile 'ai' (T-1225: its ai-web page is retired). Absent or stopped is a
 # normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
-ON_DEMAND = {"ai"}
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
+ON_DEMAND = {s["name"] for s in SERVICES if s["tier"] != 1}
 AI_MODES = ("always", "on-demand")
 NEWS_WRITERS = ("aiad", "server")
 
@@ -72,6 +82,19 @@ MAINTENANCE_MAX_S = 7200
 HOUR = 3600.0
 GIB = 1024 ** 3
 REDACT_MODULE = ROOT / "mia" / "market_observability" / "redact.py"
+POLICY_MODULE = ROOT / "scripts" / "mm_policy.py"
+
+
+def _load_policy(path: Path = POLICY_MODULE):
+    """T-1521: scripts/mm_policy.py (standard library only) by file: the one ops.conf parser and the one reading of the
+    change-freeze window, shared with scripts/market_hours_guard.py and the morning go/no-go."""
+    spec = importlib.util.spec_from_file_location("mm_policy_watchdog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+POLICY = _load_policy()
 WITHHELD = "[log capture withheld: the shared redaction (mia/market_observability/redact.py) could not be loaded]\n"
 
 
@@ -87,23 +110,16 @@ def _load_redactor(path: Path = REDACT_MODULE):
         return None
 
 
+_REDACTOR: list = []   # T-1532: [redact_text or None] after the first load; loaded once per process, not per call
+
+
 def redact(text: str, redactor=None) -> str:
     """Credential redaction for anything this watchdog writes to disk (incident rows, diagnostics logs)."""
-    redactor = redactor or _load_redactor()
+    if redactor is None:
+        if not _REDACTOR:
+            _REDACTOR.append(_load_redactor())
+        redactor = _REDACTOR[0]
     return WITHHELD if redactor is None else redactor(text)
-
-
-def ops_conf(path: Path = ROOT / "deploy" / "ops.conf") -> dict[str, str]:
-    out: dict[str, str] = {}
-    try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, _, value = line.partition("=")
-                out[key.strip()] = value.split("#", 1)[0].strip().strip('"')
-    except OSError:
-        pass
-    return out
 
 
 def _int(conf: dict, key: str, default: int) -> int:
@@ -124,9 +140,43 @@ def containers(inspect: list[dict]) -> list[dict]:
         if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
             continue
         state = c.get("State") or {}
-        rows.append({"name": str(c.get("Name", "")).lstrip("/"), "service": labels.get("com.docker.compose.service", ""),
-                     "status": state.get("Status"), "health": (state.get("Health") or {}).get("Status")})
+        row = {"name": str(c.get("Name", "")).lstrip("/"), "service": labels.get("com.docker.compose.service", ""),
+               "status": state.get("Status"), "health": (state.get("Health") or {}).get("Status")}
+        if state.get("Status") != "running":   # 24 Oct live check: why it is not running (intended stop vs crash), from Docker
+            row.update(exit_code=state.get("ExitCode"), oom_killed=bool(state.get("OOMKilled")),
+                       finished_at=state.get("FinishedAt") or "",
+                       restart_policy=((c.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") or "")
+        rows.append(row)
     return rows
+
+
+# 24 Oct live check (23 Oct 19:28Z - 24 Oct 00:26Z: 299 runs of "container exited (Docker restarts it)" for web, trades,
+# live-signals, server, market-data and ai while the owner had stopped them on purpose; Docker restarted none of them).
+# Every service runs with restart: unless-stopped (compose.yaml), so a CRASHED container is restarted by Docker itself
+# (status "restarting", or running again with a higher RestartCount: lifecycle_actions). One that stays "exited" under
+# that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
+SELF_RESTART_POLICIES = ("unless-stopped", "always")
+STOPPED_ACTION = "stopped"
+
+
+def not_running_action(svc: str, row: dict) -> dict:
+    """The watchdog's reading of one container that is not running, from Docker's own state fields."""
+    status, code = row.get("status"), row.get("exit_code")
+    exit_text = f"exit code {code}" if code is not None else "exit code unknown"
+    if row.get("oom_killed"):
+        return {"service": svc, "action": "report",
+                "reason": f"container {status}: killed for running out of memory ({exit_text})"}
+    if status == "restarting":
+        return {"service": svc, "action": "report",
+                "reason": f"container crashed and Docker is restarting it (last {exit_text})"}
+    if status == "exited" and row.get("restart_policy") in SELF_RESTART_POLICIES:
+        when = f", stopped at {row['finished_at']}" if row.get("finished_at") else ""
+        return {"service": svc, "action": STOPPED_ACTION,
+                "reason": f"container stopped on purpose ({exit_text}{when}): Docker does not restart a stopped "
+                          "container; a deploy or `docker start` starts it again"}
+    policy = row.get("restart_policy") or "unknown"
+    return {"service": svc, "action": "report",
+            "reason": f"container {status} ({exit_text}) and Docker will not restart it (restart policy {policy})"}
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -147,7 +197,7 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
             fails.pop(svc, None)
             if svc in on_demand:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
                 continue
-            actions.append({"service": svc, "action": "report", "reason": f"container {row['status']} (Docker restarts it)"})
+            actions.append(not_running_action(svc, row))
             continue
         if row["health"] != "unhealthy":
             fails.pop(svc, None)
@@ -165,6 +215,92 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
         actions.append({"service": svc, "name": row["name"], "action": "restart", "diagnose": svc in DIAG_SERVICES,
                         "reason": f"unhealthy for {fail_limit} runs"})
     return actions, {"fails": fails, "restarts": restarts}
+
+
+# ── T-1497: recreations, Docker stalls and repeated rows ─────────────────────────────────────────────────────────────
+# A deploy recreates containers (a new container id, RestartCount 0); Docker's restart policy keeps the id and raises
+# RestartCount. Before, the watchdog saw only status snapshots, so a deploy read as "container exited (Docker restarts
+# it)" for every service, a dead Docker as "ai container missing" (tier 1 was never named), and an ongoing condition
+# wrote the same row every run (3 694 rows by 23 Oct, most of them repeats).
+def container_ids(inspect: list[dict] | None) -> dict[str, dict]:
+    """service -> {id, started_at, restart_count, image} from `docker inspect` rows (one-off runs skipped, like containers)."""
+    out = {}
+    for c in inspect or []:
+        config = c.get("Config") or {}
+        labels = config.get("Labels") or {}
+        svc = labels.get("com.docker.compose.service", "")
+        if not svc or str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
+        out[svc] = {"id": str(c.get("Id", ""))[:12], "started_at": (c.get("State") or {}).get("StartedAt", ""),
+                    "restart_count": int(c.get("RestartCount") or 0), "image": config.get("Image", "")}
+    return out
+
+
+def lifecycle_actions(now_ids: dict, prev_ids: dict, deploy_note: str = "") -> list[dict]:
+    """A new container id = recreated (by a deploy or a compose up), recorded as such; the same id with a higher
+    RestartCount = it crashed and Docker restarted it between two runs."""
+    actions = []
+    for svc, cur in sorted(now_ids.items()):
+        old = prev_ids.get(svc)
+        if not old or not cur.get("id"):
+            continue
+        if cur["id"] != old.get("id"):
+            by = f"by a deploy ({deploy_note})" if deploy_note else "by a deploy or compose up"
+            actions.append({"service": svc, "action": "recreated", "image": cur["image"],
+                            "reason": f"container recreated {by}: image {cur['image']}, new container {cur['id']}, "
+                                      f"started {cur['started_at']}, restart count {cur['restart_count']}"})
+        elif cur["restart_count"] > int(old.get("restart_count") or 0):
+            actions.append({"service": svc, "action": "report",
+                            "reason": f"container crashed and Docker restarted it (restart count {cur['restart_count']}, "
+                                      f"started {cur['started_at']})"})
+    return actions
+
+
+def stall_reason(inspect: list[dict] | None, prev_ids: dict) -> str:
+    """'' unless Docker is not answering: `docker ps` failed, or it lists no container of the stack that ran last time."""
+    if inspect is None:
+        return "docker not answering: `docker ps` failed or timed out"
+    if not containers(inspect) and prev_ids:
+        return f"docker not answering: 0 containers of {PROJECT} (the last run saw {len(prev_ids)})"
+    return ""
+
+
+INCIDENT_ACTIONS = ("handover", "report", "recreated")
+
+
+def incident_key(report: dict) -> str:
+    """What makes two incident rows the same condition: the actions and the levels, never times or byte counts."""
+    acts = sorted((a.get("service", ""), a.get("action", ""), a.get("reason", "")) for a in report.get("actions") or []
+                  if a.get("action") in INCIDENT_ACTIONS + ("restart", "owner-restart"))
+    load_failed = str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed")
+    return json.dumps([acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
+                       (report.get("kernel") or {}).get("level"), load_failed])
+
+
+def write_incident(path: Path, report: dict) -> None:
+    """Append the run's incident row, or, when the last row is the same condition (incident_key), rewrite that row with
+    count + 1 and last_at: 60 identical minutes give one row with count 60."""
+    key = incident_key(report)
+    row = {**report, "repeat_key": key, "count": 1, "last_at": report["at"]}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        end = fh.tell()
+        start = max(0, end - 262144)
+        fh.seek(start)
+        tail = fh.read()
+        body = tail.rstrip(b"\n")
+        cut = body.rfind(b"\n") + 1
+        last_start = start + cut
+        try:
+            last = json.loads(body[cut:].decode("utf-8")) if body else None
+        except ValueError:
+            last = None
+        if isinstance(last, dict) and last.get("repeat_key") == key and (cut > 0 or start == 0):
+            row = {**row, "at": last.get("at", report["at"]), "count": int(last.get("count") or 1) + 1}
+            fh.truncate(last_start)
+        fh.seek(0, os.SEEK_END)
+        fh.write((json.dumps(row) + "\n").encode("utf-8"))
 
 
 def ai_state(rows: list[dict]) -> str:
@@ -390,7 +526,7 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
 
 # 20 Oct 2026: after `wsl --shutdown` Docker Desktop kept the containers healthy but stopped forwarding their published
 # ports, so the owner's browser got "connection refused" while every health check (inside the container) passed.
-PUBLISHED = {"web": 3300}   # compose service -> 127.0.0.1 port on Windows
+PUBLISHED = {"web": int(PROD["port"])}   # compose service -> 127.0.0.1 port on Windows
 
 
 def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
@@ -413,11 +549,279 @@ def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
     return out
 
 
+# P4: the decisions service's own readiness body, read inside its container (no published port): "degraded" names a loop
+# that is alive but not doing its work (e.g. ideas_fast_pass). Reported as an incident, never a restart.
+# T-1532: its port from the services.json row (compose.yaml's --port is checked against it).
+READY_SERVICE = "decisions"
+READY_URL = f"http://127.0.0.1:{next(s['port'] for s in SERVICES if s['name'] == READY_SERVICE)}/health/ready"
+# T-1532: a body with no degraded loop is trusted for this long for the same container, so a healthy minute costs no
+# `docker exec` (one every 5 runs); a degraded body is read again every run, so its recovery shows within a minute.
+READY_PROBE_EVERY_S = 300
+_READY_READ = ("import sys, urllib.request as u, urllib.error as e\n"
+               "try:\n b = u.urlopen(sys.argv[1], timeout=5).read()\n"
+               "except e.HTTPError as x:\n b = x.read()\n"
+               "sys.stdout.write(b.decode('utf-8', 'replace'))")
+
+
+def degraded_actions(service: str, body: dict | None) -> list[dict]:
+    """P4 (pure): one ``report`` action naming every degraded loop in a /health/ready body; none when it is absent."""
+    detail = [d for d in (body or {}).get("degraded_detail") or [] if isinstance(d, dict) and d.get("name")]
+    names = [d["name"] for d in detail] or [str(n) for n in (body or {}).get("degraded") or []]
+    if not names:
+        return []
+    why = {d["name"]: str(d.get("reason") or "") for d in detail}
+    text = "; ".join(f"{n} ({why[n]})" if why.get(n) else n for n in names)
+    return [{"service": service, "action": "report", "degraded": names, "reason": f"degraded: {text}"[:300]}]
+
+
+def read_ready(name: str) -> dict | None:
+    """The decisions /health/ready JSON, read with the container's own python; None when it cannot be read."""
+    try:
+        out = _docker("exec", name, "python", "-c", _READY_READ, READY_URL, timeout=20)
+        return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def cached_ready_reader(state: dict, new_state: dict, ids: dict, now: float, reader=read_ready):
+    """T-1532: ``reader`` behind a cache in state.json (``ready_probe``: container id + time of the last body that named
+    no degraded loop). The same container within READY_PROBE_EVERY_S -> no probe; a new container (deploy, restart),
+    an older entry, a degraded or unreadable body -> probe now."""
+    def read(name: str) -> dict | None:
+        cid = (ids.get(READY_SERVICE) or {}).get("id", "")
+        last = state.get("ready_probe") or {}
+        try:
+            fresh = bool(cid) and last.get("id") == cid and 0 <= now - float(last.get("at") or 0) < READY_PROBE_EVERY_S
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            new_state["ready_probe"] = last
+            return {"ready": True, "degraded": []}
+        body = reader(name)
+        if body is not None and not degraded_actions(READY_SERVICE, body) and cid:
+            new_state["ready_probe"] = {"id": cid, "at": now}
+        else:
+            new_state.pop("ready_probe", None)
+        return body
+    return read
+
+
+def ready_actions(rows: list[dict], reader=read_ready) -> list[dict]:
+    """P4: a running, healthy decisions container whose readiness body says degraded -> one report action."""
+    for row in rows:
+        if row.get("service") == READY_SERVICE and row.get("status") == "running" and row.get("health") == "healthy":
+            body = reader(row["name"])
+            return [{**a, "name": row["name"]} for a in degraded_actions(READY_SERVICE, body)]
+    return []
+
+
+def _flag_text(flag: Path) -> str:
+    """The maintenance flag's text ('deploy <sha>', written by Run-Docker.ps1), one line, for a recreation row."""
+    try:
+        return " ".join(flag.read_text(encoding="utf-8-sig").split())[:80]
+    except OSError:
+        return ""
+
+
 def maintenance_active(flag: Path, now: float) -> bool:
     try:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
     except OSError:
         return False
+
+
+# ── T-1519: restarts the owner asks for on System › Health ─────────────────────────────────────────────────────────
+# Owner 23 Oct: "if any service is failing user should get details on how to restart it or just a button for it". The
+# button never reaches Docker: decisions only validates the request and writes ONE file, <data root>/restart-requests/
+# pending.json (the only folder it may write outside its own stores). This host watchdog, which already runs docker,
+# reads that file as untrusted data each run, re-checks every rule itself and runs only `docker restart
+# marketmind-prod-<service>` for a name in services.json whose container it sees. Nothing from the file reaches argv
+# except that matched name. The outcome is published in <state>/restarts.json (decisions mounts it read-only) with the
+# allow-list, each service's cost (services.json "restart") and the command, and audited as one incidents.jsonl row.
+REQUESTS_DIRNAME = "restart-requests"
+PENDING_FILE = "pending.json"
+TAKEN_FILE = "taken.json"          # the last decided request, kept for a look by hand
+RESTARTS_FILE = "restarts.json"
+REQUEST_MAX_BYTES = 4096
+REQUEST_MAX_AGE_S = 600            # a request the watchdog did not see within 10 minutes is refused, never run late
+OWNER_RESTART_BUDGET = 2           # deploy/ops.conf OWNER_RESTART_BUDGET: per service per rolling hour
+RESULTS_KEPT = 20
+SESSION_GUARDED_EXTRA = {"decisions"}   # besides the capture services: in session its cold caches delay ideas and alerts
+OWNER_RESTART_ACTION = "owner-restart"
+
+
+def restart_command(service: str) -> str:
+    """The exact command a person runs by hand for the same restart (docs/COMMANDS.md, PowerShell on the PC)."""
+    return f"docker restart {PROJECT}-{service}"
+
+
+def session_guarded(service: str) -> bool:
+    return any(s["name"] == service and s["capture"] for s in SERVICES) or service in SESSION_GUARDED_EXTRA
+
+
+def _parse_iso(raw) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def parse_request(raw: bytes | None) -> tuple[dict | None, str]:
+    """The pending file as untrusted data -> (request, '') or (None, why). Only these fields are kept, each checked."""
+    import re
+    if raw is None:
+        return None, ""
+    if len(raw) > REQUEST_MAX_BYTES:
+        return None, f"request file is over {REQUEST_MAX_BYTES} bytes"
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, "request file is not JSON"
+    if not isinstance(body, dict):
+        return None, "request file is not a JSON object"
+    rid, service = body.get("id"), body.get("service")
+    if not isinstance(rid, str) or not re.fullmatch(r"[0-9a-f]{16,32}", rid):
+        return None, "request id is missing or malformed"
+    if not isinstance(service, str) or service not in {s["name"] for s in SERVICES}:
+        return None, "service is not in deploy/docker/services.json"
+    at = _parse_iso(body.get("requested_at"))
+    if at is None:
+        return None, "requested_at is missing or not a time"
+    confirmed = body.get("confirm_in_session", False)
+    if not isinstance(confirmed, bool):
+        return None, "confirm_in_session is not true or false"
+    reason = body.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return None, "reason is missing"
+    reason = " ".join(redact(reason[:200]).split())
+    return {"id": rid, "service": service, "requested_at": at.astimezone(timezone.utc).isoformat(), "reason": reason,
+            "confirm_in_session": confirmed, "by": "owner (System > Health)"}, ""
+
+
+def owner_restart_decision(req: dict, now: datetime, *, in_session: bool, recent: list[datetime],
+                           budget: int, present: set[str], freeze: tuple[str, str], blocked: str = "") -> dict:
+    """Pure. {"outcome": "restart" | "refused", "reason"}. ``in_session``: inside the freeze window on a day that is or
+    may be a session (in_freeze: an unreadable calendar counts as one, so a guarded restart then needs the
+    confirmation). ``recent``: this service's owner restarts (done or failed)
+    in the last hour; ``present``: services with a container; ``blocked``: why nothing may run now (a deploy, Docker
+    not answering, the watchdog restarted it this run), '' when free."""
+    svc = req["service"]
+    age = (now - _parse_iso(req["requested_at"])).total_seconds()
+    if age > REQUEST_MAX_AGE_S:
+        return {"outcome": "refused", "reason": f"expired: asked {int(age // 60)} min ago, the limit is "
+                                                f"{REQUEST_MAX_AGE_S // 60} min (the watchdog did not run); ask again"}
+    if blocked:
+        return {"outcome": "refused", "reason": blocked}
+    if svc not in present:
+        return {"outcome": "refused", "reason": f"no {PROJECT}-{svc} container: a restart cannot start it (run a deploy)"}
+    if session_guarded(svc) and in_session and not req["confirm_in_session"]:
+        return {"outcome": "refused", "reason": f"{svc} is not restarted {freeze[0]}-{freeze[1]} IST on a trading day "
+                                                f"without the owner's in-session confirmation of the cost"}
+    window = [t for t in recent if (now - t).total_seconds() < HOUR]
+    if len(window) >= budget:
+        return {"outcome": "refused", "reason": f"restart budget used: {len(window)} owner restarts of {svc} in the "
+                                                f"last hour (limit {budget}); look at its log before another"}
+    return {"outcome": "restart", "reason": "all rules passed"
+            + (" (in-session cost confirmed by the owner)" if req["confirm_in_session"] else "")}
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        return body if isinstance(body, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_atomic(path: Path, body: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(body), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: float, *, dry_run: bool, blocked: str,
+                       data_root: Path = DATA_ROOT, docker=None, schedule_fn=None, sleep=time.sleep) -> dict:
+    """Side effects around owner_restart_decision. Returns {"action": incident action or None, "body": the restarts.json
+    body}. The pending file is consumed (renamed to taken.json) once decided, so a request runs at most once; a dry run reads only."""
+    docker = docker or _docker
+    at = datetime.fromtimestamp(now, timezone.utc)
+    state_dir = data_root / "watchdog"
+    previous = _read_json(state_dir / RESTARTS_FILE)
+    results = [r for r in previous.get("results") or [] if isinstance(r, dict)][-RESULTS_KEPT:]
+    freeze = POLICY.freeze_window(conf)   # T-1521: deploy/ops.conf, the one window
+    budget = max(1, _int(conf, "OWNER_RESTART_BUDGET", OWNER_RESTART_BUDGET))
+    session_now = in_freeze(at, conf, schedule_fn or _load_schedule)   # the change freeze, one rule (T-1516)
+    pending = data_root / REQUESTS_DIRNAME / PENDING_FILE
+    raw, not_plain = None, ""
+    try:
+        mode = os.lstat(pending).st_mode
+    except OSError:
+        mode = None
+    if mode is not None and not stat.S_ISREG(mode):
+        # a link would make this host process read a file of the container's choosing: refused, never followed
+        raw, not_plain = b"", "request file is not a plain file (a link or a folder), not read"
+    elif mode is not None:
+        try:
+            with open(pending, "rb") as handle:
+                raw = handle.read(REQUEST_MAX_BYTES + 1)   # bounded: parse_request refuses anything longer
+        except OSError:
+            raw = None
+    action = None
+    if raw is not None:
+        req, bad = (None, not_plain) if not_plain else parse_request(raw)
+        if req is None:
+            result = {"id": "", "service": "", "outcome": "refused", "reason": f"unreadable request: {bad}"}
+        else:
+            svc = req["service"]
+            recent = [t for r in results if r.get("service") == svc and r.get("outcome") in ("done", "failed")
+                      for t in [_parse_iso(r.get("decided_at"))] if t]
+            healed = any(a.get("service") == svc and a.get("action") == "restart" for a in actions)
+            decision = owner_restart_decision(
+                req, at, in_session=session_now, recent=recent, budget=budget,
+                present={r["service"] for r in rows if r.get("name") == f"{PROJECT}-{r.get('service')}"},
+                blocked=blocked or ("the watchdog restarted it this run" if healed else ""), freeze=freeze)
+            result = {**{k: v for k, v in req.items() if k != "reason"}, "reason_given": req["reason"],
+                      "outcome": decision["outcome"], "reason": decision["reason"]}
+            if decision["outcome"] == "restart" and not dry_run:
+                name = f"{PROJECT}-{svc}"
+                if svc in DIAG_SERVICES:
+                    result["diagnostics"] = str(diagnose(name, state_dir / "diagnostics",
+                                                         at.strftime("%Y%m%dT%H%M%SZ"), docker=docker, sleep=sleep))
+                done = docker("restart", name, timeout=120)
+                result["outcome"] = "done" if done.returncode == 0 else "failed"
+                result["reason"] = (f"restarted ({decision['reason']})" if done.returncode == 0
+                                    else f"docker restart failed: {redact(done.stderr.strip()[:200])}")
+        result["decided_at"] = at.isoformat()
+        if dry_run:
+            result["skipped"] = "dry run"
+        else:
+            results = (results + [result])[-RESULTS_KEPT:]
+            try:   # consumed by a rename, never deleted (this watchdog deletes nothing): it can never run twice
+                os.replace(pending, pending.with_name(TAKEN_FILE))
+            except OSError:
+                pass
+        # the audit row: who asked, why, what was decided (the reason text is redacted and cut in parse_request)
+        action = {"service": result.get("service") or "restart-request", "action": OWNER_RESTART_ACTION,
+                  "request_id": result.get("id", ""), "outcome": result["outcome"],
+                  "confirm_in_session": bool(result.get("confirm_in_session")),
+                  "reason": f"owner restart {result['outcome']} (request {result.get('id') or '?'}): {result['reason']}"
+                            + (f"; asked because: {result['reason_given']}" if result.get("reason_given") else "")}
+    interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
+    seen = {a.get("service"): a.get("reason") for a in actions if a.get("action") in ("report", "handover", "restart", "wait", STOPPED_ACTION)}
+    body = {
+        "schema": "mm.owner_restarts.v1", "checked_at": at.isoformat(), "interval_seconds": interval,
+        "services": [{"name": s["name"], "capture": s["capture"], "tier": s["tier"], "cost": s.get("restart", ""),
+                      "command": restart_command(s["name"]), "session_guarded": session_guarded(s["name"]),
+                      "watchdog_saw": seen.get(s["name"]) or ""} for s in SERVICES],
+        "rules": {"budget_per_hour": budget, "freeze_ist": f"{freeze[0]}-{freeze[1]}",
+                  "in_session_now": session_now, "request_max_age_seconds": REQUEST_MAX_AGE_S},
+        "results": results,
+    }
+    return {"action": action, "body": body}
 
 
 # ── side effects ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -428,19 +832,31 @@ def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
                           timeout=timeout, check=False, creationflags=flags)
 
 
-def inspect_project() -> list[dict]:
-    ids = _docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}").stdout.split()
-    if not ids:
-        return []
-    out = _docker("inspect", *ids)
-    return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else []
+def inspect_project() -> list[dict] | None:
+    """`docker inspect` of every container of the project; None when Docker does not answer (T-1497: a failed or hung
+    `docker ps` is a stall, not an empty stack)."""
+    try:
+        ps = _docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}")
+        if ps.returncode != 0:
+            return None
+        ids = ps.stdout.split()
+        if not ids:
+            return []
+        out = _docker("inspect", *ids)   # a container removed meanwhile (a deploy) fails the call but prints the others
+    except (OSError, subprocess.SubprocessError):
+        return None
+    try:
+        return json.loads(out.stdout) if out.stdout.strip() else ([] if out.returncode == 0 else None)
+    except ValueError:
+        return None
 
 
-def diagnose(name: str, diag_dir: Path, stamp: str) -> Path:
+def diagnose(name: str, diag_dir: Path, stamp: str, *, docker=None, sleep=time.sleep) -> Path:
     """SIGUSR1 (faulthandler dump of every thread, T-793), then the last 10 minutes of the log to a file."""
-    _docker("kill", "-s", "USR1", name, timeout=15)
-    time.sleep(3)
-    logs = _docker("logs", "--since", "10m", name, timeout=60)
+    docker = docker or _docker
+    docker("kill", "-s", "USR1", name, timeout=15)
+    sleep(3)
+    logs = docker("logs", "--since", "10m", name, timeout=60)
     diag_dir.mkdir(parents=True, exist_ok=True)
     path = diag_dir / f"{stamp}-{name}.log"
     path.write_text(redact(logs.stdout + logs.stderr), encoding="utf-8")   # T-490: never raw
@@ -478,8 +894,115 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     return decision
 
 
-def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
-    conf = ops_conf()
+# ── T-1516: the storage survey behind System > Storage ───────────────────────────────────────────────────────────────
+# Every run refreshes the backup results and the backup drive's free space in <state>/storage.json (cheap: two small
+# result files); every STORAGE_SURVEY_EVERY_S, outside the 08:15-15:45 IST freeze on a trading day, a throwaway
+# container of the running decisions image mounts every data volume READ-ONLY and measures the stores
+# (mia/data_backup/storage_survey.py, at nice 19 / idle I/O, no network). Decisions reads the file read-only.
+SURVEY_MODULE = ROOT / "mia" / "data_backup" / "storage_survey.py"
+VOLUMES_FILE = ROOT / "deploy" / "docker" / "data-volumes.json"
+STORAGE_SURVEY_EVERY_S = 6 * 3600     # sizes change slowly; four measurements a day give the daily growth sample
+STORAGE_SURVEY_TIMEOUT_S = 300
+SNAPSHOT_KEEP = 1                     # Snapshot-Retention.ps1 -Keep default (T-907: keep ONE verified snapshot)
+
+
+def _load_survey(path: Path = SURVEY_MODULE):
+    spec = importlib.util.spec_from_file_location("mm_storage_survey", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def in_freeze(now: datetime, conf: dict, schedule_fn=_load_schedule) -> bool:
+    """Inside the ops.conf freeze window IST (scripts/mm_policy.py freeze_window: no valid window = the whole day) on a
+    weekday that may be a session (an unreadable calendar counts as one)."""
+    local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    start, end = POLICY.freeze_window(conf)
+    if local.weekday() >= 5 or not start <= local.strftime("%H:%M") < end:
+        return False
+    schedule = schedule_fn()
+    try:
+        return schedule is None or bool(schedule.may_be_session(local.date()))
+    except Exception:   # noqa: BLE001 - unknown day: treat it as a session (no load)
+        return True
+
+
+def data_volume_keys(path: Path = VOLUMES_FILE) -> tuple[list[str], dict]:
+    """The data volumes to measure (data-volumes.json; the disposable copy:false cache is left out) and the file."""
+    body = json.loads(path.read_text(encoding="utf-8"))
+    return [v["key"] for v in body.get("volumes", []) if v.get("copy", True) is not False], body
+
+
+def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, str | None]:
+    """(survey body, None) or (None, why): the survey in a throwaway container, every volume mounted read-only."""
+    docker = docker or _docker
+    mounts = [arg for key in keys for arg in ("-v", f"{PROJECT}-{key}:/v/{key}:ro")]
+    try:
+        out = docker("run", "--rm", "--network", "none", "--user", "0", "--cpus", "1", *mounts, image,
+                     "nice", "-n", "19", "ionice", "-c", "3", "python", "-m", "data_backup.storage_survey",
+                     "--root", "/v", "--catalogue", "/opt/mia/config/storage_stores.json",
+                     "--config-dir", "/opt/mia/config", timeout=STORAGE_SURVEY_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"the survey container did not finish: {type(exc).__name__}"
+    line = next((ln for ln in reversed((out.stdout or "").splitlines()) if ln.startswith("{")), None)
+    try:
+        body = json.loads(line) if line else None
+    except ValueError:
+        body = None
+    if out.returncode != 0 or not isinstance(body, dict) or body.get("error"):
+        why = (body or {}).get("error") or redact((out.stderr or "").strip()[-200:]) or "no output"
+        return None, f"the survey failed (exit {out.returncode}): {why}"
+    return body, None
+
+
+def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
+                 survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE) -> dict:
+    """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due."""
+    docker = docker or _docker
+    mod = survey_mod or _load_survey()
+    path = data_root / "watchdog" / "storage.json"
+    local = data_root.parent            # local-data: volume-backup (after-close + safety results) and snapshots
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = {}
+    try:
+        last = datetime.fromisoformat(str(previous.get("survey_attempt_at")).replace("Z", "+00:00"))
+    except ValueError:
+        last = None
+    due = last is None or (now - last).total_seconds() >= STORAGE_SURVEY_EVERY_S
+    survey_body, error = None, None
+    try:
+        keys, volumes = data_volume_keys(volumes_file)
+    except (OSError, ValueError, KeyError) as exc:
+        keys, volumes, error = [], {}, f"data-volumes.json unreadable: {type(exc).__name__}"
+    if not dry_run and allow_survey and due and keys and not in_freeze(now, conf, schedule_fn):
+        image = docker("inspect", "--format", "{{.Config.Image}}", f"{PROJECT}-decisions", timeout=30)
+        if image.returncode != 0 or not image.stdout.strip():
+            error = f"the {PROJECT}-decisions container is not there: no image to measure with"
+        else:
+            survey_body, error = run_survey(image.stdout.strip(), keys, docker)
+    backup_folder = local / "volume-backup"
+    rows = mod.backups(backup_folder / "copies.jsonl", local / "snapshots" / "nightly.jsonl")
+    try:
+        usage = shutil.disk_usage(backup_folder if backup_folder.exists() else local)
+        host_disk = {"total_bytes": usage.total, "free_bytes": usage.free, "measured_on": "backup drive"}
+    except OSError:
+        host_disk = None
+    policy = {"after_close_keep_days": (volumes.get("after_close") or {}).get("keep_days"), "snapshot_keep": SNAPSHOT_KEEP,
+              "safety_keep": (volumes.get("safety") or {}).get("keep"),
+              "disk_warn_gb": float(conf.get("DISK_WARN_GB", 20)), "disk_fail_gb": float(conf.get("DISK_FAIL_GB", 10))}
+    body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now)
+    if not dry_run:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name("storage.json.tmp")   # whole file or none: the reader never sees half a write
+        tmp.write_text(json.dumps(body), encoding="utf-8")
+        os.replace(tmp, path)
+    return {"surveyed": survey_body is not None, "error": error}
+
+
+def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
+    conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     state_dir = data_root / "watchdog"
@@ -489,13 +1012,31 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
     except (OSError, ValueError):
         state = {}
     paused = maintenance_active(state_dir / "maintenance", now)
-    rows = containers(inspect_project())
+    raw = inspect_project()
+    rows = containers(raw)
     ai_host = ai_host_mode(data_root)
-    actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
-                                budget=_int(conf, "RESTART_BUDGET", 3), on_demand=on_demand_services(data_root))
-    if os.name == "nt":   # the forwarded ports are only seen from the Windows side
-        already = {a.get("name") for a in actions}
-        actions += [a for a in port_actions(rows) if a["name"] not in already]
+    prev_ids = state.get("containers") or {}
+    stalled = stall_reason(raw, prev_ids)
+    if stalled:   # T-1497: one Docker problem, not a missing/exited row per service; the last seen stack is kept
+        actions = [{"service": "docker", "action": "report", "reason": stalled}]
+        new_state = dict(state)
+    else:
+        actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
+                                    budget=_int(conf, "RESTART_BUDGET", 3), on_demand=on_demand_services(data_root))
+        if paused:   # a deploy is recreating containers: a stopped or created one is that deploy, not a crash
+            for a in actions:
+                if a["action"] in ("report", STOPPED_ACTION) and a["reason"].startswith("container "):
+                    a.update(action="deploying", reason=a["reason"].split(" (", 1)[0] + " during a deploy (maintenance flag)")
+        if os.name == "nt":   # the forwarded ports are only seen from the Windows side
+            already = {a.get("name") for a in actions}
+            actions += [a for a in port_actions(rows) if a["name"] not in already]
+        ids = container_ids(raw)
+        # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
+        actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
+        actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "")
+        # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
+        known = {s["name"] for s in SERVICES}
+        new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
@@ -514,6 +1055,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         result = _docker("restart", a["name"], timeout=120)
         a["result"] = "restarted" if result.returncode == 0 else f"restart failed: {redact(result.stderr.strip()[:200])}"
         done.append(a)
+    # T-1519: one owner restart request from System › Health, after the healing above (never the same service twice)
+    blocked = (f"Docker is not answering ({stalled}); run the command by hand once it does" if stalled
+               else "a deploy is running (maintenance flag): ask again after it" if paused else "")
+    owner = owner_restart_step(rows, actions, conf, now, dry_run=dry_run, blocked=blocked, data_root=data_root)
+    if owner["action"]:
+        actions.append(owner["action"])
     # T-810: one size sample per IST day, then the measured 7-day budget against the free space
     sizes_file = state_dir / "sizes.jsonl"
     try:
@@ -530,10 +1077,15 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused, data_root=data_root)
+    try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
+        storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
+                                    allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
+    except Exception as exc:   # noqa: BLE001
+        storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel}
+              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
@@ -543,9 +1095,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
         tmp.write_text(json.dumps(status_body(report, interval_seconds=interval)), encoding="utf-8")
         os.replace(tmp, state_dir / "status.json")
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in ("handover", "report") for a in actions):
-            with (state_dir / "incidents.jsonl").open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(report) + "\n")
+        _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
+            write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 
 
@@ -556,7 +1108,9 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
     """T-1276: the last run's summary for the decisions service's Watchdog card (orchestrator system_status
     watchdog_source reads <state>/status.json, mounted read-only). Pure; names services only, no log text."""
     at = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    failing = sorted({a["service"] for a in report.get("actions") or [] if a.get("action") in ("report", "handover", "restart")})
+    # a service stopped on purpose is still not running: named here (System shows it down), but never an incident row
+    failing = sorted({a["service"] for a in report.get("actions") or []
+                      if a.get("action") in ("report", "handover", "restart", STOPPED_ACTION)})
     code = exit_code(report)
     level = "warn" if failing and code == 0 else PLATFORM_WORDS.get(code, "warn")   # a reported container is not ok
     return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,

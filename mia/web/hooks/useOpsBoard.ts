@@ -6,7 +6,8 @@
 // another schema is an error, so the page says "board unavailable", never green.
 import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson, POLL_DEFAULTS, QUERY_KEYS} from './query-core';
+import {getJson} from '@/lib/get-json';
+import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
 export type BoardHealth = 'OK' | 'WARN' | 'FAULT' | 'UNAVAILABLE';
 
@@ -90,7 +91,7 @@ export const OPS_BOARD_SCHEMA = 'mm.operations_board.v1';
 export const OPS_BOARD_POLL_MS = 15_000;
 
 export async function fetchOpsBoard(): Promise<OpsBoard> {
-  const body = await getJson<OpsBoard>(`${orchestratorBaseUrl()}/api/operations/board`);
+  const body = await getJson<OpsBoard>(`${orchestratorBaseUrl()}/api/operations/board`, {maxAgeMs: OPS_BOARD_POLL_MS * 0.8});
   if (!body || body.schema !== OPS_BOARD_SCHEMA) throw new Error('Operations board answered an unknown schema');
   return body;
 }

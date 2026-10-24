@@ -213,8 +213,7 @@ def test_t1194_premarket_plan_polled_ten_times_builds_and_reads_the_tape_once(tm
     last = write_tape(folder, 5_000, start=at("10:30"), step_us=200_000)
     s = store(tmp_path)
     s.save_ideas(stop_ideas(2))
-    monkeypatch.setenv("ORCH_QUOTE_TAPE_DIR", str(tapes))
-    monkeypatch.delenv("INSIGHT_QUOTE_TAPE_DIR", raising=False)
+    monkeypatch.setenv("MIA_QUOTE_TAPE_DIR", str(tapes))
 
     class Clock(datetime):
         @classmethod

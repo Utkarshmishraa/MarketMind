@@ -61,7 +61,7 @@ async function mockChart(page: Page) {
       exchange: 'NFO', option_type: 'CE', quantity: 25, fill_list: []},
   ]})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({mode: 'LIVE', items: []})));
-  await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await page.route('**/mia-backend/server/broker/kite/trade-journal*', route => route.fulfill(json({status: 'AVAILABLE', items: []})));
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
     const symbol = new URL(route.request().url()).searchParams.get('symbol') || 'NIFTY';
@@ -75,9 +75,9 @@ test('T-1121 Charts option and underlying stay within the post-GC heap bound dur
   await page.clock.install({time: new Date(FIXED_NOW)});
   await mockChart(page);
   await page.goto('/chart');
-  await expect(page.getByTestId('live-chart-trade-premium-pane')).toBeVisible({timeout: 60_000});
-  await expect(page.getByTestId('live-chart-trade-underlying-pane')).toBeVisible({timeout: 60_000});
-  await expect(page.getByTestId('live-chart-trade-underlying-pane')).toHaveAttribute('data-live-candle', /.+/);
+  await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('paired-chart-underlying')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('paired-chart-underlying')).toHaveAttribute('data-live-candle', /.+/);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('HeapProfiler.enable');

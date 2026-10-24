@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import etag_matches
+from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
@@ -224,22 +224,141 @@ def desk_row(item: dict) -> dict:
     return out
 
 
+# T-1563 (data-architecture review 24 Oct: view=desk 719 KB, of which ~440 KB was the held cards' backtest records; 125
+# held cards of 3 families each carried a 2.4 KB backtest_gate and a 0.9 KB backtest_hold): in view=desk a held card keeps
+# only the backtest fields a Desk reader uses (desk-model.js backtestHoldLine, ideaRow's held approval, the case file's
+# "Backtest gate" line and the family name), and the values its family's held cards share are sent ONCE in the body's
+# `backtest_families` map. The card names its family in payload.backtest_family; desk-model.js joinBacktestFamilies puts
+# the card back together ({...family part, ...card part}, exact for these keys). The full records (reasons, regime,
+# older-version figures, cache keys) stay on GET /api/orchestrator/inbox/{event_id}, which the case file reads on open
+# (T-602), and on the default /monitor body.
+DESK_HELD_BACKTEST_KEYS = {
+    "backtest_gate": ("verdict", "code", "reason", "mode", "routing", "family", "cell", "view"),
+    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures)
+    "backtest_hold": ("family", "code", "reason", "status", "gate", "mode", "figures", "n", "t1_rate",
+                      "break_even_rate", "expectancy_after_costs", "stressed", "as_of"),
+}
+
+
+# T-1578: the approval line of a HELD_BACKTEST card (approval_decision). Plain words first, then the hold's own figures
+# (payload.backtest_hold, backtest_gate.hold_record); a missing figure is left out, never invented.
+HELD_PREFIX = "Held by the backtest gate"
+
+
+def held_override_reason(hold: dict) -> str:
+    from orchestrator.ideas.backtest_gate import NEGATIVE_EXPECTANCY_HOLD, finite
+    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+    why = hold.get("reason") or hold.get("code") or "no reason recorded"
+    if hold.get("code") != NEGATIVE_EXPECTANCY_HOLD:
+        return f"{HELD_PREFIX}: {why} (approve only with a written reason)"
+    ex, st = finite(figures.get("expectancy")), finite(figures.get("stressed_expectancy"))
+    t1, be = finite(figures.get("t1_rate")), finite(figures.get("break_even_t1_rate"))
+    parts = [f"expectancy {ex:,.0f} rupees per lot after costs" if ex is not None else None,
+             f"stressed {st:,.0f}" if st is not None else None,
+             f"n {figures['n']}" if figures.get("n") is not None else None,
+             f"T1 {t1:.0%} vs break-even {be:.0%}" if t1 is not None and be is not None else None,
+             f"as of {str(figures['as_of'])[:10]}" if figures.get("as_of") else None]
+    detail = ", ".join(p for p in parts if p) or why
+    older = (hold.get("older_version") or {}).get("label") if isinstance(hold.get("older_version"), dict) else None
+    return (f"{HELD_PREFIX}: the backtest loses money after costs ({detail}"
+            + (f"; {older}" if older else "") + "); approve only with a written reason")
+
+
+def _family_of(payload: dict) -> str | None:
+    for part in ("backtest_hold", "backtest_gate"):
+        block = payload.get(part)
+        if isinstance(block, dict) and isinstance(block.get("family"), str) and block["family"]:
+            return block["family"]
+    return payload.get("family") if isinstance(payload.get("family"), str) and payload.get("family") else None
+
+
+def _shared(blocks: list[dict]) -> dict:
+    """The values every block has equal; for a key whose value is a mapping in every block, the shared part of those
+    mappings one level down (a card then keeps only its own sub-keys). Exactly what desk-model.js joinBacktestFamilies
+    undoes: {...family, ...card}, and for a mapping on both sides {...family[k], ...card[k]}."""
+    first, out = blocks[0], {}
+    for k, v in first.items():
+        if not all(k in b for b in blocks[1:]):
+            continue
+        if all(b[k] == v for b in blocks[1:]):
+            out[k] = v
+        elif all(isinstance(b[k], dict) for b in blocks):
+            part = {sk: sv for sk, sv in v.items() if all(sk in b[k] and b[k][sk] == sv for b in blocks[1:])}
+            if part:
+                out[k] = part
+    return out
+
+
+def _residue(block: dict, shared: dict) -> dict:
+    out = {}
+    for k, v in block.items():
+        if k not in shared:
+            out[k] = v
+        elif shared[k] != v and isinstance(v, dict) and isinstance(shared[k], dict):
+            out[k] = {sk: sv for sk, sv in v.items() if sk not in shared[k]}
+    return out
+
+
+def backtest_families(rows: list) -> tuple[list, dict]:
+    """T-1563: the held lane of view=desk with each card's backtest records cut to DESK_HELD_BACKTEST_KEYS and the
+    values shared by all held cards of one family (two or more cards) moved into one map entry. Returns (rows,
+    families); a card with no family, or alone in its family, keeps its cut records whole. Pure: the input rows are not
+    changed."""
+    cut, groups = [], {}
+    for row in rows:
+        pay = row.get("payload") if isinstance(row, dict) else None
+        if not isinstance(pay, dict) or not any(isinstance(pay.get(p), dict) for p in DESK_HELD_BACKTEST_KEYS):
+            cut.append(row)
+            continue
+        pay = dict(pay)
+        for part, keys in DESK_HELD_BACKTEST_KEYS.items():
+            if isinstance(pay.get(part), dict):
+                pay[part] = {k: pay[part][k] for k in keys if k in pay[part]}
+        family = _family_of(pay)
+        out = {**row, "payload": pay}
+        cut.append(out)
+        if family:
+            groups.setdefault(family, []).append(out)
+    families: dict[str, dict] = {}
+    for family, members in groups.items():
+        if len(members) < 2:
+            continue
+        entry = {}
+        for part in DESK_HELD_BACKTEST_KEYS:
+            blocks = [m["payload"].get(part) for m in members]
+            if not all(isinstance(b, dict) for b in blocks):
+                continue
+            shared = _shared(blocks)
+            if shared:
+                entry[part] = shared
+                for m in members:
+                    m["payload"][part] = _residue(m["payload"][part], shared)
+        for m in members:
+            m["payload"]["backtest_family"] = family
+        families[family] = entry
+    return cut, families
+
+
 def desk_view(result: dict) -> dict:
     """T-602: the /monitor body for view=desk. The entry-card lists (items, blocked, held) leave out their evidence
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
-    and counts are the default body's, so a field the desk reads elsewhere is kept."""
+    and counts are the default body's, so a field the desk reads elsewhere is kept. T-1563: the held cards' backtest
+    records are cut and shared per family (backtest_families above)."""
     queue = dict(result.get("queue") or {})
     # T-1348: hard_to_exit = the thin-only cards (footer); T-1356: notices = the APPROACHING cards (Waiting for entry)
     for lane in ("items", "blocked", "hard_to_exit", "held", "notices"):
         queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    queue["held"], families = backtest_families(queue["held"])
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
-    return {**result, "queue": queue, "view": "desk",
+    return {**result, "queue": queue, "view": "desk", "backtest_families": families,
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",
-                                         "queue.notices", "queue.watch"]}}
+                                         "queue.notices", "queue.watch"],
+                       "backtest_families": {"lane": "queue.held", "ref": "payload.backtest_family",
+                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}}}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
@@ -406,6 +525,15 @@ class LinkAdopt(BaseModel):
     idea_id: str = Field(min_length=1, max_length=128)
     position_id: str = Field(min_length=1, max_length=64)
     override_reason: str = Field(default="", max_length=500)
+
+
+class ProcessNote(BaseModel):
+    """T-494: the user's process note for one idea (journal.add_process_entry checks the vocabulary and limits)."""
+    followed_plan: bool | None = None
+    rule_broken: str | None = Field(default=None, max_length=128)
+    failure_code: str | None = Field(default=None, max_length=32)
+    note: str | None = Field(default=None, max_length=500)
+    mood: str | None = Field(default=None, max_length=32)
 
 
 class ReplayRun(BaseModel):
@@ -592,9 +720,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         gate = test_mode.status()
         if not gate["enabled"] or (require_active and not gate["active"]):
             raise HTTPException(403, f"Test mode unavailable: {gate['reason']}. {gate.get('disabled_reason') or ''}".strip())
-        store = IdeaStore(Path(gate["database"]), "REPLAY")
-        store.initialize()
-        return store
+        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
 
     def catalogue_snapshot() -> tuple:
         """T-229: the cached Kite instrument list (rows, loaded_at) or (None, None); never a Kite call."""
@@ -624,7 +750,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     except Exception:  # noqa: BLE001 - without it the bar-based causes report "no bar source wired"
         pass
 
-    def show_lapses(store: IdeaStore, items: list[dict]) -> set[str]:
+    def show_lapses(store: IdeaStore, items: list[dict], cfg: dict | None = None) -> set[str]:
         """T-442: a GET never writes. The lapse sweep runs in the background (api.lapse_sweeper, sweep_seconds); a live
         read shows each due item exactly as the sweep will store it (monitor.project_lapses), so an expired item is
         never shown approvable. A rule that cannot be read leaves rows as stored and is logged. Returns the ids."""
@@ -633,7 +759,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         import logging
         from orchestrator.ideas import monitor
         try:
-            return {event_id for event_id, _ in monitor.project_lapses(live, items, None, catalogue_snapshot()[0])}
+            return {event_id for event_id, _ in monitor.project_lapses(live, items, None, catalogue_snapshot()[0],
+                                                                       cfg=cfg)}
         except monitor.MonitoringConfigError as exc:
             logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
             return set()
@@ -646,14 +773,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return {}
         from orchestrator.ideas import monitor
         try:
-            categories = monitor.load_monitoring()["queue_categories"]
+            cfg = monitor.load_monitoring()   # T-1515: one read serves the selection and the projection
         except monitor.MonitoringConfigError as exc:   # rows stay as stored, as the sweep would leave them
             import logging
             logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
             return {}
-        rows = store.inbox.select(statuses=[monitor.PENDING], categories=categories, limit=100000,
+        rows = store.inbox.select(statuses=[monitor.PENDING], categories=cfg["queue_categories"], limit=100000,
                                   include_quarantined=True)
-        due = show_lapses(store, rows)
+        due = show_lapses(store, rows, cfg)
         return {row["event_id"]: row for row in rows if row["event_id"] in due}
 
     def store_for(mode: str) -> IdeaStore:
@@ -724,8 +851,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             annotate_ideas(items)
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
-        return {"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset, "events": events,
-                "label": test_mode.status()["label"] if mode == "replay" else None, "disclaimer": DISCLAIMER}
+        return json_body({"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset,   # T-1515
+                          "events": events, "label": test_mode.status()["label"] if mode == "replay" else None,
+                          "disclaimer": DISCLAIMER})
 
     def annotate_ideas(items: list[dict]) -> None:
         """T-229 2.5: contract_state on each live idea, a display status (an ACTIVE / PENDING idea on an EXPIRED or
@@ -895,10 +1023,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     counts.pop("PENDING_APPROVAL")
             if not quarantined and row.get("segment") in pending:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
-        return {"mode": mode.upper(), "test": mode == "replay", "items": items,
-                "counts": counts, "pending_by_segment": pending,
-                "view": "full" if full else "list",
-                "label": test_mode.status()["label"] if mode == "replay" else None}
+        return await json_off_loop({"mode": mode.upper(), "test": mode == "replay", "items": items,   # T-1515
+                                    "counts": counts, "pending_by_segment": pending,
+                                    "view": "full" if full else "list",
+                                    "label": test_mode.status()["label"] if mode == "replay" else None})
 
     @router.get("/api/orchestrator/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
@@ -928,7 +1056,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
                   "computed_at": datetime.now(timezone.utc).isoformat(),
                   "label": test_mode.status()["label"] if mode == "replay" else None}
-        body = await asyncio.to_thread(lambda: JSONResponse(jsonable_encoder(result)).body)
+        body = (await json_off_loop(result)).body
         if cacheable:
             with detail_lock:
                 if detail_state["epoch"] == epoch:   # nothing changed while it was computed
@@ -954,7 +1082,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
         async def fetch() -> tuple[dict | None, str | None]:
             try:
-                async with httpx.AsyncClient(timeout=5) as client:
+                from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
+                async with service_client(5) as client:
                     response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions",
                                                 params={"status": "all"})
                 response.raise_for_status()
@@ -987,25 +1116,23 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             body, why = await personal_positions_today()
             legs, reason = rbr.legs_from_tracker(body) if body is not None else (None, why)
             return cfg, budget, rbr.day_block(budget, legs, reason)
-        except Exception:  # noqa: BLE001 - the cards load without it
+        except Exception as exc:  # noqa: BLE001 - the cards load without it (logged, T-1120)
+            import logging
+            logging.getLogger(__name__).warning("idea_sizing_budget_failed error=%s", type(exc).__name__)
             return None
 
     def _attach_rr(item: dict, subject: dict, risk: dict) -> None:
-        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively."""
+        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively.
+        T-1522: the one helper's card fields (reward_risk.card_fields); also called on the gate-error path, so every
+        reader (plain_facts, the Desk) only reads it."""
         from orchestrator import reward_risk
         from orchestrator.ideas import risk_gate
         try:
-            entry_cfg = risk.get("entry") or {}
             levels = risk_gate._levels(subject, "risk_reward")
             if isinstance(levels, dict):
                 return
-            basis = reward_risk.basis_of(entry_cfg)
-            m = reward_risk.measure(levels[0], levels[1], subject.get("targets"), basis)
-            rs = m["rs"] + [None] * (3 - len(m["rs"]))
-            item["rr_basis"] = basis
-            item["reward_risk"] = m["value"]
-            item["rr_used"] = m["used"]
-            item["rr_t1"], item["rr_t2"], item["rr_t3"] = rs[0], rs[1], rs[2]
+            item.update(reward_risk.card_fields(levels[0], levels[1], subject.get("targets"),
+                                                reward_risk.basis_of(risk.get("entry"))))
         except Exception:  # noqa: BLE001 - display only; the gate verdict is unaffected
             pass
 
@@ -1040,7 +1167,20 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     never.append("Strategy eligibility evidence is missing or not ELIGIBLE; risk overrides cannot release it")
                 elif not live_gate_version or evidence.get("config_version") != live_gate_version:
                     never.append("Strategy eligibility belongs to an unavailable or obsolete configuration")
-            if mode == "live" and item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate):
+            if item.get("status") == HELD_BACKTEST:
+                # T-1578 (owner 22 Oct 2026, docs/DECISIONS.md): a held card is approvable with a written reason when
+                # risk.yaml backtest_gate.allow_override is true (the approve route's HELD_BACKTEST path); the reason
+                # names the hold and its figures. Without this a held card that passed the risk gate came back OK and
+                # the Desk showed "not approvable".
+                hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else {}
+                if policy.get("allow_override") is True:
+                    override.insert(0, held_override_reason(hold))
+                else:
+                    never.append(f"{HELD_PREFIX}: {hold.get('reason') or hold.get('code') or 'no reason recorded'}; "
+                                 "risk.yaml backtest_gate.allow_override is false, so a held idea cannot be approved")
+            if mode == "live" and item.get("status") in FULL_STATUSES and _option_entry(item, gate):
+                # T-1605: a HELD_BACKTEST option card is approvable (with a reason, T-1578), so it needs the same
+                # fresh live quote as a pending one; before, a held card went through on the reason alone
                 quote = item.get("liquidity")
                 if not isinstance(quote, dict):
                     never.append("no live option quote was fetched for this card (the gate could not run): approval "
@@ -1242,13 +1382,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         try:
             # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
             def annotation_config():
-                from replay_lab.backtest.gate_store import gate_config_version
+                from orchestrator.ideas.backtest_gate import live_gate_version   # T-1515: re-hashed only on a file change
                 loaded = risk_gate.load_config()
                 policy = loaded[0].get("backtest_gate") or {}
                 live_version = None
                 if policy.get("mode") not in {"off", "shadow"}:
                     try:
-                        live_version = gate_config_version()
+                        live_version = live_gate_version()
                     except Exception as exc:
                         logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
                 return loaded, risk_gate.approval_quote_config(), live_version, per_call_inputs()
@@ -1278,7 +1418,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     wanted = []
                     for item in items:
                         pay = item.get("payload") or {}
-                        if item.get("status") != "PENDING_APPROVAL" or not pay.get("idea_id") \
+                        if item.get("status") not in FULL_STATUSES or not pay.get("idea_id") \
                                 or not _option_entry(item, gate) or not is_full(item):
                             continue
                         contract = pay.get("contract")
@@ -1369,14 +1509,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     t = time.monotonic()
                     item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea, backtest_shared)   # its own 60 s stats cache
                     _lap("annotate.row.backtest", t)
+                    # T-1605: every approvable row (PENDING_APPROVAL, HELD_BACKTEST) is judged at the approval / read
+                    # instant with its live quote; before, a held card got neither (no quote, time checks at event time)
                     pending = item.get("status") == "PENDING_APPROVAL"
+                    approvable = item.get("status") in FULL_STATUSES
                     subject = risk_gate.subject_from_item(item, idea)
-                    when = now if (now is not None and pending) else None
+                    when = now if (now is not None and approvable) else None
                     ban_day = when.date() if when else day
                     context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
                                "ban": await once(("ban", ban_day), lambda: asyncio.to_thread(ban_status, ban_day)),
                                "now": when, "approval_quote": quote_cfg, "schedule": schedule}
-                    if mode == "live" and pending and _option_entry(item, gate):
+                    if mode == "live" and approvable and _option_entry(item, gate):
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
                         from orchestrator.ideas import liquidity
@@ -1402,12 +1545,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _lap("annotate.row.risk_gate", t)
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
-                    if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
+                    entry_card = subject.get("event_type") in set(gate.get("entry_events") or [])
+                    sizing_budget = None
+                    # T-1120 (root cause): a HELD_BACKTEST entry card (the 22 Oct negative-expectancy hold) is an entry
+                    # card the desk shows and can approve with a reason, but the sizing block was built for
+                    # PENDING_APPROVAL rows only, so its Risk and size said "no server sizing". Facts only (D-006).
+                    if entry_card and item.get("status") in FULL_STATUSES:
+                        from orchestrator import risk_budget as _rb
+                        from replay_lab.backtest.engine import equity_costs   # the one cash-equity charges formula
                         t = time.monotonic()
                         sizing_budget = await once("sizing", sizing)   # T-323: display only, never decides
                         _lap("annotate.row.sizing", t)
                         if sizing_budget:
-                            from orchestrator import risk_budget as _rb
                             q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
                             bid, ask = q.get("bid"), q.get("ask")
                             spread = (ask - bid) if all(isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -1416,8 +1565,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread,
-                                                             costs=per_call["costs"])
+                                                             costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
+                    if pending and entry_card:
+                        if sizing_budget:
                             t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
@@ -1437,6 +1588,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                                                  "reason": "backtest lookup skipped (inbox annotation failed)"})
+                    if "reward_risk" not in item:   # T-1522 (T-1503 root): the card's own levels, the gate's basis
+                        try:
+                            _attach_rr(item, risk_gate.subject_from_item(item, None), risk)
+                        except Exception:  # noqa: BLE001 - display only; a malformed payload has no figure
+                            pass
                 item["approval"] = approval_decision(item, gate, mode, version is not None,
                                                       risk.get("backtest_gate"), live_gate_version)
 
@@ -1465,6 +1621,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
                                         "min_override_chars": 10, "why": ["the risk gate could not run"]}
+
+    # T-1579: the worker pass records each new entry card's quote and gate verdict with this same annotation
+    from orchestrator.ideas import journal as _journal
+
+    async def _annotate_for_journal(items: list[dict]) -> None:
+        await annotate_gate(live, items, "live", full=lambda _item: True, use_cache=True)
+    _journal.set_card_annotator(_annotate_for_journal)
 
     og_cache: dict[str, Any] = {"cfg": None}
 
@@ -1608,9 +1771,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if len(reason) < minimum:
                     raise HTTPException(409, "; ".join(decision["override"]) + f". Approving needs an override reason "
                                              f"(at least {minimum} characters) that says what you checked yourself.")
-                note = (f"OVERRIDE ({' | '.join(decision['override'])}): {reason}"
-                        + (f" | {body.note}" if body.note else ""))
-                body = Decision(note=note[:500], override_reason=body.override_reason)
+                # T-1578: the held line is already in the HELD_BACKTEST note above (stored once, in one form)
+                others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
+                if others and also_from == HELD_BACKTEST:
+                    # T-1605: a held option card now also carries its quote / gate overrides; the held line (which
+                    # already holds the reason) stays first so the 500-character cut never removes it
+                    note = f"{body.note} | OVERRIDE ({' | '.join(others)})"
+                    body = Decision(note=note[:500], override_reason=body.override_reason)
+                elif others:
+                    note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))
+                    body = Decision(note=note[:500], override_reason=body.override_reason)
         snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,
                                      risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
@@ -1816,15 +1986,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         url = getattr(config, "trade_tracker_url", None)
         if not url:
             raise HTTPException(503, "Trade Tracker URL not configured")
+        from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with service_client(5) as client:
                 response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions")
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(503, f"Trade Tracker unreachable: {type(exc).__name__}") from exc
         keep = ("id", "tradingsymbol", "display_name", "exchange", "instrument_token", "underlying", "kind", "option_type",
-                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels")
+                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels",
+                "level_sources", "price")   # T-1311 / T-1327: the one level block (MIA vs yours) and the one price
         items = [{k: p.get(k) for k in keep} for p in body.get("items") or []
                  if str(p.get("status") or "").upper() != "CLOSED" and p.get("quantity")]
         return {"as_of": body.get("as_of"), "items": items, "mode": "WATCH_ONLY"}
@@ -2129,5 +2301,31 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return await asyncio.to_thread(lambda: link_transition(   # T-564: SQLite write off the loop
             link_id, to, ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
             clear_position=True))
+
+    @router.get("/api/orchestrator/ideas/{idea_id}/process")
+    async def idea_process_notes(idea_id: str, mode: str = "live"):
+        """T-1657: the idea's saved process notes (journal.load, oldest first) and the vocabulary a new note may use
+        (journal.process_vocabulary), for the Desk's process-note form. Read only. 404 = no such idea."""
+        from orchestrator.ideas import journal
+        store = store_for(mode)
+        await asyncio.to_thread(find_idea, store, idea_id)
+        notes = await asyncio.to_thread(lambda: journal.load(store, [idea_id])[idea_id]["process"])
+        return {"idea_id": idea_id, "mode": str(store.mode).upper(), "notes": notes, **journal.process_vocabulary()}
+
+    @router.post("/api/orchestrator/ideas/{idea_id}/process")
+    async def idea_process_note(idea_id: str, body: ProcessNote, mode: str = "live"):
+        """T-494: append the user's process note to idea_process_journal (followed the plan, rule broken, failure code
+        from the fixed 05 §11.4 vocabulary, note, mood). Recording only: no decision path reads it. Before this route
+        journal.add_process_entry had no caller outside the tests, so the live table stayed empty (live 24 Oct: 0 rows).
+        422 = the note does not fit the vocabulary or limits; 404 = no such idea."""
+        from orchestrator.ideas import journal
+        store = store_for(mode)
+        await asyncio.to_thread(find_idea, store, idea_id)
+        try:
+            return await asyncio.to_thread(lambda: journal.add_process_entry(
+                store, idea_id, followed_plan=body.followed_plan, rule_broken=body.rule_broken,
+                failure_code=body.failure_code, note=body.note, mood=body.mood))
+        except journal.JournalError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     return router

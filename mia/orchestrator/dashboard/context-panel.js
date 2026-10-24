@@ -14,10 +14,86 @@
   const signed = (v, d = 2) => real(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {maximumFractionDigits: d})}` : '—';
   const words = s => String(s || '').toLowerCase().replaceAll('_', ' ');
   const BIAS_TONE = {BULLISH: 'up', BEARISH: 'down'};
+  const F = typeof module === 'object' && module.exports ? require('./desk-format.js') : globalThis.MIA_FMT;
   // T-1144 (owner 20 Oct): the old :4173 Insight UI is retired; every visitor (this PC or the tailnet) opens the app's
   // own Market insights page, same origin.
   const insightLink = () => ({href: '/market-insight', text: 'Open Market insights ↗'});
-  if (typeof module === 'object' && module.exports) { module.exports = {insightLink}; return; }
+  const urlFor = spec => {
+    const q = new URLSearchParams({symbol: spec.symbol});
+    if (spec.side) { q.set('side', spec.side); q.set('action', spec.action === 'SELL' ? 'SELL' : 'BUY'); if (real(spec.strike)) q.set('strike', String(spec.strike)); }
+    return `${ENDPOINT}?${q}`;
+  };
+
+  function whenText(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'time unknown';
+    const dateKey = F.istDay(d), todayKey = F.todayIst();
+    const days = Math.round((Date.parse(`${todayKey}T00:00:00Z`) - Date.parse(`${dateKey}T00:00:00Z`)) / 86400000);
+    const time = F.hhmm(d);
+    return days <= 0 ? `${time} today` : days === 1 ? `${time} yesterday` : F.stampAt(d);
+  }
+  const ageText = s => !real(s) ? '' : `${F.ageLabel(s)}${s < 86400 ? ' ago' : ''}`;
+
+  function chipTexts(d) {
+    const out = {};
+    if (real(d.spot)) out.spot = [`${d.symbol} ${fmt(d.spot)}${real(d.spot_change_pct) ? ` ${signed(d.spot_change_pct)}%` : ''}`, real(d.spot_change_pct) ? (d.spot_change_pct > 0 ? 'up' : d.spot_change_pct < 0 ? 'down' : '') : '',
+      `Spot from Insight${real(d.previous_close) ? `; change against the previous close ${fmt(d.previous_close)}` : ''}`];
+    if (d.pcr) out.pcr = [`PCR ${d.pcr.value.toFixed(2)} ${words(d.pcr.band)}${d.pcr.bias !== 'NEUTRAL' ? ` · ${words(d.pcr.bias)}` : ''}`, BIAS_TONE[d.pcr.bias] || '',
+      `Put/call ratio on open interest. At or above ${d.pcr.bullish_above}: put-heavy, bullish bias. At or below ${d.pcr.bearish_below}: call-heavy, bearish bias. One band with Market Insight (config/insight_signals.yaml votes, UNCALIBRATED).${real(d.pcr_atm5) ? ` Near the money (ATM ±5): ${d.pcr_atm5.toFixed(2)}.` : ''}`];
+    const wallText = (w, name) => w && [`${name === 'Support' ? 'Sup' : 'Res'} ${fmt(w.strike, 0)}${real(w.distance_pct) ? ` ${signed(w.distance_pct)}%` : ''}${real(w.distance_atr) ? ` ${signed(w.distance_atr, 1)}ATR` : ''}`, '',
+      `${name === 'Support' ? 'Strike with the most put open interest' : 'Strike with the most call open interest'}${real(w.oi) ? ` (${fmt(w.oi, 0)} contracts)` : ''}. Distance is from spot${real(d.atr) ? `; ATR is the engine's ${d.atr_timeframe} ATR(14) = ${fmt(d.atr)}` : '; ATR distance is skipped (engine ATR unavailable)'}.`];
+    const sup = wallText(d.walls?.support, 'Support'), res = wallText(d.walls?.resistance, 'Resistance');
+    if (sup) out.support = sup;
+    if (res) out.resistance = res;
+    if (d.max_pain) out.maxpain = [`Max pain ${fmt(d.max_pain.strike, 0)}${real(d.max_pain.distance_pct) ? ` ${signed(d.max_pain.distance_pct)}%` : ''}`, '', `Strike where option writers would pay out least at expiry (${d.max_pain.source}).`];
+    if (d.writer_pressure) {
+      const w = d.writer_pressure;
+      out.writers = [`Writers ${w.dominant === 'BALANCED' ? 'balanced' : w.dominant === 'CALL_WRITERS' ? 'call-heavy' : 'put-heavy'} ${w.call_pct.toFixed(0)}C/${w.put_pct.toFixed(0)}P`, BIAS_TONE[w.bias] || '',
+        'Share of fresh option writing on each side. Call writers cap the market (bearish); put writers support it (bullish).'];
+    }
+    if (d.buildup) {
+      const part = (k, side) => d.buildup[k]?.label ? `${side} ${words(d.buildup[k].label).replace(' build-up', ' b/u')}` : null;
+      const parts = [part('ce', 'CE'), part('pe', 'PE')].filter(Boolean);
+      const net = [d.buildup.ce?.bias, d.buildup.pe?.bias].filter(b => b && b !== 'NEUTRAL');
+      out.buildup = [`ATM ${parts.join(' · ')}`, net.length && net.every(b => b === net[0]) ? BIAS_TONE[net[0]] || '' : '',
+        `Premium and OI change of the strikes ${d.buildup.strikes?.[0]}-${d.buildup.strikes?.at(-1)} (ATM ±2). Price up + OI up = long build-up; price down + OI up = short build-up; price down + OI down = long unwinding; price up + OI down = short covering. Call short build-up is bearish, put short build-up bullish.`];
+    }
+    if (d.confluence) {
+      const c = d.confluence;
+      out.confluence = [`Confluence ${c.bias ? words(c.bias) : ''}${real(c.score) ? ` ${fmt(c.score, 1)}` : ''}`.trim(), BIAS_TONE[c.bias] || '',
+        (c.components || []).map(x => `${x.name}: ${real(x.value) ? fmt(x.value, 1) : x.bias ? words(x.bias) : '—'}`).join(' · ') || 'Weighted confluence from Insight.'];
+    }
+    return out;
+  }
+  const CHIP_ORDER = ['spot', 'pcr', 'support', 'resistance', 'maxpain', 'writers', 'buildup', 'confluence'];
+
+  // T-1601: the position hint line and the source / age line, one builder for both Desks (createView below, the React
+  // Desk's Market context card). {status, label, text, title} | null; the meta line text.
+  function hintView(h) {
+    if (!h || !Array.isArray(h.reasons)) return null;
+    return {status: /^(ALIGNED|CONFLICTING|NEUTRAL)$/.test(h.status) ? h.status : 'NEUTRAL', label: `${h.status}`,
+      text: `${h.action === 'SELL' ? 'short' : 'long'} ${h.side}${real(h.strike) ? ` ${fmt(h.strike, 0)}` : ''} (${words(h.direction)}) — ${h.reasons.join('; ')}`,
+      title: `${h.reasons.join('\n')}\n\n${h.note || ''}`};
+  }
+  function metaText(data) {
+    const when = data.as_of ? whenText(data.as_of) : 'time unknown';
+    const age = ageText(data.age_seconds);
+    return `${data.source || '?'} · ${when}${age ? ` · ${age}` : ''}${data.expiry ? ` · exp ${data.expiry}` : ''} · information only, UNCALIBRATED`;
+  }
+  // T-836: say why (not live / too old / last refresh failed), never a bare STALE
+  const staleText = data => (data.stale ? (data.stale_reason ? `STALE · ${data.stale_reason}` : 'STALE') : '');
+  // What the case file's Market context card asks for (desk-v2.js contextCard): the idea's contract underlying (its side and
+  // strike), the row's underlying, NIFTY for the plan and watch rows, the pick's symbol; null = no symbol for this row.
+  function rowSpec(row, M) {
+    if (!row) return null;
+    const c = row.kind === 'idea' && M && typeof M.levelsOfItem === 'function' ? M.levelsOfItem(row.src, row.idea).c : null;
+    const symbol = (c && c.underlying) || (row.src && row.src.underlying) || (row.kind === 'plan' || row.kind === 'watch' ? 'NIFTY' : row.kind === 'pick' ? row.symbol : null);
+    return symbol ? {symbol, side: c ? c.option_type : undefined, strike: Number(c ? c.strike : undefined), action: 'BUY'} : null;
+  }
+  const usable = data => Boolean(data && typeof data === 'object' && data.available === true);
+  const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
+  const api = {insightLink, urlFor, chipTexts, CHIP_ORDER, hintView, metaText, staleText, rowSpec, usable, whenText, CONTEXT_WAIT_MS, POLL_MS, ENDPOINT};
+  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
   const style = document.createElement('style');
@@ -58,11 +134,6 @@
     if (/^[A-Z][A-Z0-9&-]{0,29}$/.test(ts)) return {symbol: ts};
     return null;
   }
-  const urlFor = spec => {
-    const q = new URLSearchParams({symbol: spec.symbol});
-    if (spec.side) { q.set('side', spec.side); q.set('action', spec.action === 'SELL' ? 'SELL' : 'BUY'); if (real(spec.strike)) q.set('strike', String(spec.strike)); }
-    return `${ENDPOINT}?${q}`;
-  };
 
   // One request per URL at a time and a 5 s memo, so the dock and several cards never multiply the polling.
   const memo = new Map();
@@ -79,48 +150,7 @@
   }
 
   // ── rendering ────────────────────────────────────────────────────────────────────────────────────────────────────
-  function whenText(iso) {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return 'time unknown';
-    const dateKey = window.MIA_FMT.istDay(d), todayKey = window.MIA_FMT.todayIst();
-    const days = Math.round((Date.parse(`${todayKey}T00:00:00Z`) - Date.parse(`${dateKey}T00:00:00Z`)) / 86400000);
-    const time = window.MIA_FMT.hhmm(d);
-    return days <= 0 ? `${time} today` : days === 1 ? `${time} yesterday` : window.MIA_FMT.stampAt(d);
-  }
-  const ageText = s => !real(s) ? '' : `${window.MIA_FMT.ageLabel(s)}${s < 86400 ? ' ago' : ''}`;
 
-  function chipTexts(d) {
-    const out = {};
-    if (real(d.spot)) out.spot = [`${d.symbol} ${fmt(d.spot)}${real(d.spot_change_pct) ? ` ${signed(d.spot_change_pct)}%` : ''}`, real(d.spot_change_pct) ? (d.spot_change_pct > 0 ? 'up' : d.spot_change_pct < 0 ? 'down' : '') : '',
-      `Spot from Insight${real(d.previous_close) ? `; change against the previous close ${fmt(d.previous_close)}` : ''}`];
-    if (d.pcr) out.pcr = [`PCR ${d.pcr.value.toFixed(2)} ${words(d.pcr.band)}${d.pcr.bias !== 'NEUTRAL' ? ` · ${words(d.pcr.bias)}` : ''}`, BIAS_TONE[d.pcr.bias] || '',
-      `Put/call ratio on open interest. At or above ${d.pcr.bullish_above}: put-heavy, bullish bias. At or below ${d.pcr.bearish_below}: call-heavy, bearish bias. One band with Market Insight (config/insight_signals.yaml votes, UNCALIBRATED).${real(d.pcr_atm5) ? ` Near the money (ATM ±5): ${d.pcr_atm5.toFixed(2)}.` : ''}`];
-    const wallText = (w, name) => w && [`${name === 'Support' ? 'Sup' : 'Res'} ${fmt(w.strike, 0)}${real(w.distance_pct) ? ` ${signed(w.distance_pct)}%` : ''}${real(w.distance_atr) ? ` ${signed(w.distance_atr, 1)}ATR` : ''}`, '',
-      `${name === 'Support' ? 'Strike with the most put open interest' : 'Strike with the most call open interest'}${real(w.oi) ? ` (${fmt(w.oi, 0)} contracts)` : ''}. Distance is from spot${real(d.atr) ? `; ATR is the engine's ${d.atr_timeframe} ATR(14) = ${fmt(d.atr)}` : '; ATR distance is skipped (engine ATR unavailable)'}.`];
-    const sup = wallText(d.walls?.support, 'Support'), res = wallText(d.walls?.resistance, 'Resistance');
-    if (sup) out.support = sup;
-    if (res) out.resistance = res;
-    if (d.max_pain) out.maxpain = [`Max pain ${fmt(d.max_pain.strike, 0)}${real(d.max_pain.distance_pct) ? ` ${signed(d.max_pain.distance_pct)}%` : ''}`, '', `Strike where option writers would pay out least at expiry (${d.max_pain.source}).`];
-    if (d.writer_pressure) {
-      const w = d.writer_pressure;
-      out.writers = [`Writers ${w.dominant === 'BALANCED' ? 'balanced' : w.dominant === 'CALL_WRITERS' ? 'call-heavy' : 'put-heavy'} ${w.call_pct.toFixed(0)}C/${w.put_pct.toFixed(0)}P`, BIAS_TONE[w.bias] || '',
-        'Share of fresh option writing on each side. Call writers cap the market (bearish); put writers support it (bullish).'];
-    }
-    if (d.buildup) {
-      const part = (k, side) => d.buildup[k]?.label ? `${side} ${words(d.buildup[k].label).replace(' build-up', ' b/u')}` : null;
-      const parts = [part('ce', 'CE'), part('pe', 'PE')].filter(Boolean);
-      const net = [d.buildup.ce?.bias, d.buildup.pe?.bias].filter(b => b && b !== 'NEUTRAL');
-      out.buildup = [`ATM ${parts.join(' · ')}`, net.length && net.every(b => b === net[0]) ? BIAS_TONE[net[0]] || '' : '',
-        `Premium and OI change of the strikes ${d.buildup.strikes?.[0]}-${d.buildup.strikes?.at(-1)} (ATM ±2). Price up + OI up = long build-up; price down + OI up = short build-up; price down + OI down = long unwinding; price up + OI down = short covering. Call short build-up is bearish, put short build-up bullish.`];
-    }
-    if (d.confluence) {
-      const c = d.confluence;
-      out.confluence = [`Confluence ${c.bias ? words(c.bias) : ''}${real(c.score) ? ` ${fmt(c.score, 1)}` : ''}`.trim(), BIAS_TONE[c.bias] || '',
-        (c.components || []).map(x => `${x.name}: ${real(x.value) ? fmt(x.value, 1) : x.bias ? words(x.bias) : '—'}`).join(' · ') || 'Weighted confluence from Insight.'];
-    }
-    return out;
-  }
-  const CHIP_ORDER = ['spot', 'pcr', 'support', 'resistance', 'maxpain', 'writers', 'buildup', 'confluence'];
 
   // A view owns stable nodes; render() only changes text / hidden, so a refresh never reflows the page.
   function createView(opts = {}) {
@@ -137,14 +167,14 @@
     const hintText = el('span', 'ctx-hint-text');
     hint.append(hintBadge, hintText);
     const meta = el('p', 'ctx-meta');
-    const metaText = el('span', 'ctx-meta-text');
+    const metaNode = el('span', 'ctx-meta-text');
     const stale = el('span', 'ctx-stale');
     const target = insightLink(location);
     const link = el('a', null, target.text);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.href = target.href;
-    meta.append(title, stale, metaText, link);
+    meta.append(title, stale, metaNode, link);
     node.append(chips, hint, meta);
     const view = {node, spec: null, last: null, busy: false, opts};
     view.render = data => {
@@ -160,23 +190,18 @@
         if (n.title !== t[2]) n.title = t[2];
         n.hidden = false;
       }
-      const h = data.position_hint;
-      if (h && Array.isArray(h.reasons)) {
-        const label = `${h.status}`;
-        hintBadge.className = `h-${/^(ALIGNED|CONFLICTING|NEUTRAL)$/.test(h.status) ? h.status : 'NEUTRAL'}`;
-        if (hintBadge.textContent !== label) hintBadge.textContent = label;
-        const text = `${h.action === 'SELL' ? 'short' : 'long'} ${h.side}${real(h.strike) ? ` ${fmt(h.strike, 0)}` : ''} (${words(h.direction)}) — ${h.reasons.join('; ')}`;
-        if (hintText.textContent !== text) hintText.textContent = text;
-        hint.title = `${h.reasons.join('\n')}\n\n${h.note || ''}`;
+      const h = hintView(data.position_hint);
+      if (h) {
+        hintBadge.className = `h-${h.status}`;
+        if (hintBadge.textContent !== h.label) hintBadge.textContent = h.label;
+        if (hintText.textContent !== h.text) hintText.textContent = h.text;
+        hint.title = h.title;
         hint.hidden = false;
       } else hint.hidden = true;
-      const when = data.as_of ? whenText(data.as_of) : 'time unknown';
-      const age = ageText(data.age_seconds);
-      const text = `${data.source || '?'} · ${when}${age ? ` · ${age}` : ''}${data.expiry ? ` · exp ${data.expiry}` : ''} · information only, UNCALIBRATED`;
-      if (metaText.textContent !== text) { metaText.textContent = text; metaText.title = text; }
-      // T-836: say why (not live / too old / last refresh failed), never a bare STALE
-      const staleText = data.stale ? (data.stale_reason ? `STALE · ${data.stale_reason}` : 'STALE') : '';
-      if (stale.textContent !== staleText) stale.textContent = staleText;
+      const text = metaText(data);
+      if (metaNode.textContent !== text) { metaNode.textContent = text; metaNode.title = text; }
+      const st = staleText(data);
+      if (stale.textContent !== st) stale.textContent = st;
       stale.hidden = !data.stale;
       node.hidden = false;
     };
@@ -240,6 +265,6 @@
     return wrap;
   }
 
-  window.MIA_CONTEXT = {evidence, specFromDesc, createView, refreshAll: () => { views.forEach(v => { if (live(v)) v.refresh(); }); }};
+  window.MIA_CONTEXT = {...api, evidence, specFromDesc, createView, refreshAll: () => { views.forEach(v => { if (live(v)) v.refresh(); }); }};
   mountDock();
 })();

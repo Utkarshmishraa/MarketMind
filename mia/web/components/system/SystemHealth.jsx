@@ -6,7 +6,8 @@
 // checks link), the F&O ban-list load, one card per service, the nightly jobs with the stale-backtest warning and the
 // research scans, Kite API use per family, and every setting with its search (read only when opened: the 56 KB
 // settings read no longer runs on load). Session, SHADOW, Kite OK and open risk live in the Market & status panel.
-// Read-only except the Kite login and the ban-list load. Places, modifies or cancels no order.
+// Read-only except the Kite login, the ban-list load and (T-1519) asking the host watchdog to restart a failing service.
+// Places, modifies or cancels no order.
 import {useMemo, useState} from 'react';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -17,11 +18,12 @@ import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
-import {healthKpis, jobsCard, kiteUseRows, serviceCards} from './system-screens';
+import {useRestartState} from '@/hooks/useServiceRestart';
+import {RestartOpener} from './ServiceRestart';
+import {restartPanel} from './restart-model';
+import {healthKpis, healthTone, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
 import styles from './SystemScreens.module.css';
-
-const HEALTH_TONE = {OK: 'ok', WARN: 'act', FAULT: 'crit'};
 
 /** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
  * state tag ("Zerodha Kite login CONNECTED") stay as the first line, and `data-open` says whether it needs attention. */
@@ -71,12 +73,16 @@ function OpenSettings() {
 
 function ServiceBody({svc}) {
   return <div data-testid={`system-card-${svc.id.replace(/^svc-/, '')}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
-    <p className={styles.lead} data-tone={HEALTH_TONE[svc.health] || 'act'}>{svc.word}{svc.degrading ? ' · slowing' : ''}</p>
+    <p className={styles.lead} data-tone={healthTone(svc.health)}>{svc.word}{svc.degrading ? ' · slowing' : ''}</p>
     <p className={styles.line}>{svc.line}</p>
     {svc.reasons.length ? <ul className={styles.warn} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
     {svc.message ? <p className={styles.line}>{svc.message}</p> : null}
   </div>;
 }
+
+// T-1519: a failing service's header carries Restart… beside its state chip: the drawer has why, the cost, the command
+// and the confirmed Restart (ServiceRestart.jsx); the card's own body and size are unchanged
+const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{svc.health}</Chip></>;
 
 const serviceFull = svc => <>
   <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>
@@ -95,15 +101,18 @@ export default function SystemHealth({config, kiteConfig = null}) {
     errors: {board: board.isError, batch: batch.isError, kite: kite.isError}, dev, now: Date.now(), kiteAt: kite.dataUpdatedAt || null,
   });
   const boardAt = board.data?.computed_at || null;
-  const jobs = jobsCard(batch.data);
+  const jobs = jobsCard(batch.data, board.data);
   const usage = board.data?.header?.kite_usage || null;
   const services = serviceCards(board.data);
+  const restarts = useRestartState();
   // the watchdog (it checks every service and restarts a stuck one) and the slow parts are the drawer of Overall
   const overallKpi = kpis.find(k => k.id === 'overall');
   if (overallKpi && board.data) {
     const head = mapBoard(board.data).header;
+    const parts = overallParts(board.data);
     overallKpi.detail = <div data-testid="board-overall">
-      <p className={styles.line}>{head.degrading.length ? `Slow: ${head.degrading.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+      <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+      {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
       <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
         Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
     </div>;
@@ -122,7 +131,8 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <BanListPanel missing={missingBan} onLoaded={() => batch.refetch()} />
       <p className={styles.links}><a href="/system?view=checks">Today's checks and readiness →</a><a href="/system?view=accounts">Broker accounts and imports →</a></p>
     </>},
-    {id: 'jobs', title: 'Nightly jobs', h: 2, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
+    // T-1623: the same answer as the Nightly jobs tile and the Jobs service card (system-screens jobsHealth)
+    {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{jobs.health}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
       body: <>
         {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
@@ -130,7 +140,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       </>,
       // the research scans (run a scan, its progress, service health) need room: they open in the drawer
       footer: <OpenScans />},
-    ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: <Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip>,
+    ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: chipOf(svc, restartPanel(svc, restarts.data, {now: Date.now(), stateError: restarts.isError && !restarts.data})),
       // T-1284: a service whose data is over its own budget greys as STALE (the board's freshness state, not a guess)
       ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
       asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
@@ -146,6 +156,8 @@ export default function SystemHealth({config, kiteConfig = null}) {
   // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
   // isFetched stays true once a read has answered or failed: with `status` a failed Kite read that a mounting card retried
   // went back to pending, unplaced the grid, unmounted the card, and looped (about 120 reads a second, found by t1284)
+  // T-1519: the restart rules are NOT waited for: a failing card's Restart… is drawn from the board alone (the rules only
+  // fill its drawer), and waiting for that extra read moved the Kite card's late line into a measured shift (t1394)
   const placed = (board.isFetched || board.status !== 'pending') && (dev || kite.isFetched || kite.status !== 'pending');
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>

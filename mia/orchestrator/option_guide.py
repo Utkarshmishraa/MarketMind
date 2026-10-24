@@ -22,6 +22,8 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from config_cache import load_yaml
+
 import market_rates
 import market_schedule
 import option_charges
@@ -37,7 +39,7 @@ MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock
 # ── configuration ────────────────────────────────────────────────────────────
 def _yaml(name: str) -> dict:
     try:
-        data = yaml.safe_load((CONFIG_DIR / name).read_text(encoding="utf-8")) or {}
+        data = load_yaml(CONFIG_DIR / name) or {}   # T-1515: parsed once per file content
     except (OSError, yaml.YAMLError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -73,7 +75,7 @@ def holidays() -> set[str]:
 def load_events(path: Path | None = None) -> list[dict]:
     """config/event_calendar.yaml entries that are well formed; anything malformed is skipped, never invented."""
     try:
-        data = yaml.safe_load((path or CONFIG_DIR / "event_calendar.yaml").read_text(encoding="utf-8")) or {}
+        data = load_yaml(path or CONFIG_DIR / "event_calendar.yaml") or {}   # T-1515: parsed once per file content
     except (OSError, yaml.YAMLError):
         return []
     out = []
@@ -450,7 +452,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
     today = now.astimezone(IST).date()
     atm = _num(chain.get("atm_strike"))
     if atm is None:   # T-967: the one ATM rule (an exact midpoint goes to the higher strike; Python round is half-even)
-        from insight_data.options import atm_strike
+        from market_contracts.strikes import atm_strike
         atm = atm_strike(spot, step)
     by_strike = {float(r["strikePrice"]): r for r in rows if isinstance(r, dict) and _real(r.get("strikePrice"))}
     minutes = int(exit_minutes if exit_minutes is not None else cfg["plan"]["default_exit_minutes"])
@@ -624,8 +626,12 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     else:
         out["unavailable"]["plan_exit"] = "early_exit.yaml time_stop.last_exit_ist not readable"
     rules = (cfg.get("broker_rules") or {}).get("zerodha") or {}
+    special = (schedule or market_schedule.load()).special_session(today)
     try:
-        mis = market_schedule.resolve_time(((rules.get("mis_square_off_ist") or {}).get("fo")), today, schedule)
+        # T-1642: the regular-day times are Zerodha's for regular sessions only; no cited Zerodha notice gives them for
+        # a special session (Muhurat Sun 8 Nov 2026), so there the square-off is UNAVAILABLE (fail closed), never guessed
+        mis = None if special is not None else market_schedule.resolve_time(
+            ((rules.get("mis_square_off_ist") or {}).get("fo")), today, schedule)
     except Exception:  # noqa: BLE001
         mis = None
     prod = str(product or "").upper() or None
@@ -638,6 +644,9 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         out["minutes_to_mis_square_off"] = _minutes_until(now, today, mis)
         if prod not in (None, "MIS"):
             out["mis_note"] = f"{prod}: not auto squared off by Zerodha; an open position carries overnight (D-001)"
+    elif special is not None:
+        out["unavailable"]["mis_square_off"] = (f"Zerodha has not published MIS square-off times for {special.name} "
+                                                f"({today.isoformat()}); check the broker's notice")
     else:
         out["unavailable"]["mis_square_off"] = "broker_rules.yaml zerodha.mis_square_off_ist.fo not readable"
     try:

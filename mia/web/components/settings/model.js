@@ -2,6 +2,7 @@
 // (/api/orchestrator/settings-overview), the risk budget (/api/orchestrator/risk-budget, T-400), the server's Kite status
 // or the session schedule. A missing input is UNAVAILABLE with its reason, never a default figure.
 import {hm, hmText, istNow, phaseAt} from '../dashboard/schedule';
+import {plainText} from '@/lib/plain-words';
 
 export const UNAVAILABLE = 'UNAVAILABLE';
 
@@ -14,7 +15,7 @@ const MARK = '\u0000';
 export function plainWords(text) {
   const raw = text === null || text === undefined ? '' : String(text);
   const refs = raw.match(REF) || [];
-  if (!refs.length) return {text: raw, refs: []};
+  if (!refs.length) return {text: plainText(raw), refs: []};   // T-1473: config, field and code names in words too
   const t = raw.replace(REF, MARK)
     .replace(/\u0000(?:\s*(?:[,/;]|and|or)\s*\u0000)+/g, MARK)   // "T-362 / D-006", "T-362, B-004"
     .replace(/\(\s*\u0000\s*\)/g, '')                            // "(T-882)"
@@ -28,7 +29,7 @@ export function plainWords(text) {
     .replace(/\s{2,}/g, ' ')
     .replace(/\s*[,;:/]\s*$/, '')
     .trim();
-  return {text: t, refs};
+  return {text: plainText(t), refs};
 }
 /** The ids plainWords removed, for a tooltip ('' when none). */
 export const refsTitle = (refs) => (refs && refs.length ? `References: ${[...new Set(refs)].join(', ')}` : '');
@@ -87,7 +88,9 @@ export function sessionValidUntil(now) {
 
 /**
  * The connection state shown first on the page.
- * {code, tag, tone, line, banner, attention, login, step2}
+ * {code, tag, tone, line, banner, attention, login, primary, step2}
+ *   primary: the login is the page's main action (false while connected: T-1483, a healthy session looks calm and the
+ *     page never invites a login that could log the live machine out)
  *   code: UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
  */
 export function kiteState({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
@@ -96,7 +99,7 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
   const before = preopen ? `before ${preopen}` : 'before the pre-open (time UNAVAILABLE: session schedule unreadable)';
   const noticed = istNow(now) ? hmText(istNow(now).minutes) : '';
   const dev = machineRole === 'dev';
-  const base = {step2: !dev, login: 'Open Kite login'};
+  const base = {step2: !dev, login: 'Open Kite login', primary: true};
   if (dev) {
     return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', tone: 'act', attention: false,
       line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
@@ -116,7 +119,7 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
       line: 'No API key saved on this machine yet: start with step 1.', banner: null};
   }
   if (status.connected) {
-    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again',
+    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false,
       line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · login time not reported by the MarketMind server`,
       banner: null};
   }
@@ -393,7 +396,7 @@ export function frozenAt(budget) {
 // ── phase and data health helpers ────────────────────────────────────────────────────────────────────────────────────
 export function phaseFor(config, now) {
   if (!config) return null;
-  try { return phaseAt({schedule: config.schedule, calendar: config.calendar, rules: config.rules || {}}, now); } catch { return null; }
+  try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
 }
 
 /** Which section opens first: Kite when it needs attention, otherwise Rules and limits. */

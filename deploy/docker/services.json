@@ -1,0 +1,27 @@
+{
+  "_doc": "T-1495: the one list of the stack's services (compose.yaml defines them; tests/ops/test_t1495_services_list.py checks the two agree). tier 1 = always runs, checked by the morning go/no-go and the watchdog; tier 3 = on demand (T-1172). capture = records market data, never rebuilt or restarted in session (T-1130). dev = part of the agents' dev stack (T-1137). Hotfixable = tier 1 and not capture. restart (T-1519) = what a restart does and costs, in plain words, shown on System > Health before the owner restarts it; the watchdog publishes it (local-data/docker/watchdog/restarts.json). T-1532: owns / also_copies / py_suite / smoke_pages = the hotfix lane's per-service facts (scripts/hotfix_plan.py: the image's own repository paths, files another image also copies, the Python suite as [run dir, tests dir], the smoke's pages; web [] = every page); port = the container port a service listens on inside the stack (decisions: the watchdog's readiness probe; compose.yaml's --port is checked against it). Readers: Run-Docker.ps1, scripts/mm.ps1, scripts/go_no_go.py, scripts/hotfix_plan.py, deploy/docker/watchdog.py, deploy/docker/tests/Test-DeployImages.ps1, tests/ops.",
+  "services": [
+    {"name": "web", "tier": 1, "capture": false, "dev": true, "owns": ["mia/web/"],
+     "also_copies": ["mia/orchestrator/dashboard/alerts-fx.js", "mia/orchestrator/dashboard/desk-format.js"], "smoke_pages": [],
+     "restart": "The pages stop answering until the web container is healthy again (usually under a minute); nothing is lost. If this page itself is down, the button cannot reach it: run the command instead."},
+    {"name": "server", "tier": 1, "capture": false, "dev": true, "owns": ["mia/server/"], "py_suite": ["mia/server", "tests"],
+     "smoke_pages": ["/dashboard", "/news", "/system", "/chart"],
+     "restart": "The Kite login is kept (it is a file), but broker reads, the price stream and news stop until the server is healthy again; screens show the last values as stale meanwhile."},
+    {"name": "decisions", "tier": 1, "capture": false, "dev": true, "port": 8001,
+     "owns": ["mia/orchestrator/", "mia/replay_lab/", "mia/tests/"], "py_suite": ["mia", "orchestrator/tests"],
+     "smoke_pages": ["/dashboard", "/orchestrator", "/backtesting"],
+     "restart": "Decisions loses its warm caches (quotes, board, ideas): the Desk, alerts and new ideas pause until it is healthy again (start allowance 60 s) and the caches refill over the next minutes. Stored decisions and trades are kept. The watchdog saves a stack dump first."},
+    {"name": "trades", "tier": 1, "capture": false, "dev": true, "owns": ["mia/trade_tracker/"],
+     "py_suite": ["mia", "trade_tracker/tests"], "smoke_pages": ["/dashboard", "/personal-trades", "/portfolio"],
+     "restart": "Trade tracking pauses until the service is healthy again; open trades are kept in its store and read again at start."},
+    {"name": "market-data", "tier": 1, "capture": false, "dev": true, "owns": ["mia/insight_data/"],
+     "py_suite": ["mia", "insight_data/tests"], "smoke_pages": ["/dashboard", "/market-insight", "/chart"],
+     "restart": "Option chain, OI and market reads stop until the service is healthy again; its caches refill afterwards."},
+    {"name": "live-signals", "tier": 1, "capture": true, "dev": true, "owns": ["mia/signal_engine/"],
+     "restart": "Capture service: the one Kite tick stream closes, so ticks during the gap are lost for good and the minute bars of those minutes are incomplete; signals pause until it reconnects."},
+    {"name": "jobs", "tier": 1, "capture": true, "dev": false, "owns": ["mia/batch_scheduler/"],
+     "restart": "Capture service: the session recorder and any running batch job stop; what would have been recorded in those minutes is lost and a stopped job waits for its next slot."},
+    {"name": "ai", "tier": 3, "capture": false, "dev": false, "owns": ["aiad/"],
+     "restart": "AI answers stop until the model is loaded again (can take minutes); trading never waits on AI."}
+  ]
+}

@@ -129,7 +129,7 @@ test('wiring: desk-watch is served, allow-listed, proxied and mounted by desk-v2
   const root = path.join(__dirname, '..');
   assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /'desk-ai', 'desk-watch'(, '[a-z-]+')*\}/);   // T-886: later desk scripts (desk-view) may follow
   assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /desk-watch\.css/);
-  assert.match(fs.readFileSync(path.join(root, 'web/lib/orchestrator-routes.cjs'), 'utf8'), /'desk-watch\.js', 'desk-watch\.css'/);
+  assert.match(fs.readFileSync(path.join(root, 'web/lib/front-door-routes.json'), 'utf8'), /"desk-watch\.js", "desk-watch\.css"/);
   assert.match(fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8'), /<script src="\/desk-watch\.js"><\/script>/);
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
   assert.match(v2, /watchSlot\.id = 'dv-watchslot'/);
@@ -160,9 +160,11 @@ test('T-531 D6 / T-1348 cards carry a levels line: avg / SL / T1 for a trade, E 
   assert.equal(d.byKey.get('pos:p1').lvl, 'avg 150.40 · SL 98.00 · T1 191.00');
   assert.equal(d.byKey.get('pos:p2').lvl, 'avg 10.00 · NO STOP · T1 —');
   assert.equal(d.byKey.get('wait:w1').lvl, 'E 90.00 · SL 70.00 · T1 110.00');
+  // T-1574: the card's line 3 is desk-model.js rowView (a held card's backtest numbers first, else the levels)
+  assert.equal(M.rowView(d.byKey.get('pos:p1')).line3, 'avg 150.40 · SL 98.00 · T1 191.00');
+  assert.equal(M.rowView({kind: 'idea', name: 'SIM', src: {}, holdLine: 'HELD figures', lvl: 'E 1'}).line3, 'E 1');   // T-1580: a held card shows its levels; its figures are the tooltip
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /line3 = row\.holdLine \|\| row\.lvl \|\| ''/);
-  assert.match(v2, /setText\(entry\.lvl, line3\)/);
+  assert.match(v2, /setText\(entry\.lvl, v\.line3\)/);
 });
 
 // ── T-541 superseded by T-612 (user 9 Oct ~20:05, Q4: "closed trades removed from the desk") ───────────────────────────

@@ -254,3 +254,51 @@ def test_t1333_history_sorts_in_memory_not_in_temp_files(store, monkeypatch):
     monkeypatch.setattr(store, "connect", connect)
     out = ops_board.history(store, NOW)
     assert seen["temp_store"] == 2 and "sparklines" in out and "restarts" in out
+
+
+def test_live_23_oct_a_stack_restart_is_not_the_service_restarting(tmp_path):
+    """Live 23 Oct: System said trades restarted 13 times in 24 h; all 13 were the whole stack restarting together
+    (deploys, a rollback, Docker restarts), with RestartCount 0 and no OOM. A restart that the same probe report shows
+    for two or more services is a stack restart, counted apart; a service restarting alone is still its own."""
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    cpu = {  # minutes ago -> (ORCHESTRATOR, TRACKER, SERVER) cpu_seconds
+        120: (500.0, 90.0, 300.0), 100: (3.0, 2.0, 4.0),        # deploy: all three restart together
+        80: (40.0, 20.0, 30.0), 60: (2.0, 25.0, 35.0),          # the decisions worker restarts alone
+        40: (10.0, 1.0, 1.5), 20: (20.0, 5.0, 6.0)}              # Docker restarts trades + server together
+    with ops.store.connect() as conn:
+        for minutes, values in cpu.items():
+            r = {"captured_at": (NOW - timedelta(minutes=minutes)).isoformat(),
+                 "services": [{"service": name, "status": "UP", "runtime": {"pid": 1, "cpu_seconds": value}}
+                              for name, value in zip(("ORCHESTRATOR", "TRACKER", "SERVER"), values)]}
+            conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
+    with ops.store.connect() as conn:
+        own, stack = ops_board.restart_history(conn, NOW)
+        assert ops_board.restarts(conn, NOW) == own
+    assert own == {"ORCHESTRATOR": 1, "TRACKER": 0, "SERVER": 0}
+    assert stack == {"ORCHESTRATOR": 1, "TRACKER": 2, "SERVER": 2}
+    out = ops_board.history(ops.store, NOW)
+    assert out["restarts"]["TRACKER"] == 0 and out["stack_restarts"]["TRACKER"] == 2
+
+
+def test_live_24_oct_a_service_that_starts_one_report_late_is_still_the_stack_restart(tmp_path):
+    """Live 24 Oct (ops board 'trades restarts 9'): 8 of the 9 were deploys. trades starts after decisions is healthy,
+    so the probe report that saw decisions and server restart saw trades UNAVAILABLE (no runtime), and the next report
+    ~60 s later showed trades' restart alone: it was counted as trades' own. Restart reports less than
+    STACK_RESTART_WINDOW_S apart are one event. Fails on the old per-report rule (own TRACKER 2)."""
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    reports = [  # (seconds ago, {service: cpu_seconds, or None = UNAVAILABLE without a runtime})
+        (3600, {"ORCHESTRATOR": 500.0, "TRACKER": 90.0, "SERVER": 300.0}),
+        (3000, {"ORCHESTRATOR": 2.0, "TRACKER": None, "SERVER": 3.0}),      # deploy: trades not up yet
+        (2940, {"ORCHESTRATOR": 4.0, "TRACKER": 1.0, "SERVER": 5.0}),       # 60 s later: trades' restart alone
+        (1200, {"ORCHESTRATOR": 40.0, "TRACKER": 0.5, "SERVER": 30.0})]     # trades alone, 29 min later: its own
+    with ops.store.connect() as conn:
+        for seconds, values in reports:
+            r = {"captured_at": (NOW - timedelta(seconds=seconds)).isoformat(),
+                 "services": [{"service": name, "status": "UP" if value is not None else "UNAVAILABLE",
+                               **({"runtime": {"pid": 1, "cpu_seconds": value}} if value is not None else {})}
+                              for name, value in values.items()]}
+            conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
+    with ops.store.connect() as conn:
+        own, stack = ops_board.restart_history(conn, NOW)
+    assert own == {"ORCHESTRATOR": 0, "TRACKER": 1, "SERVER": 0}
+    assert stack == {"ORCHESTRATOR": 1, "TRACKER": 1, "SERVER": 1}

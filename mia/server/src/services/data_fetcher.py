@@ -67,12 +67,6 @@ _BACKFILL_GAP_TOLERANCE_DAYS: int = 10
 # Cache helpers
 # ---------------------------------------------------------------------------
 
-try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
-    import kite_limiter as _kite_limiter
-    _kite_wait = _kite_limiter.acquire_sync
-except ImportError:  # pragma: no cover
-    def _kite_wait(family):
-        return None
 
 
 def _candle_path(symbol: str) -> Path:

@@ -18,11 +18,11 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 
-from .bars import IST
+from .bars import IST, current_schedule
 from .types import Tick
 
 log = logging.getLogger("signal_engine.spool")
@@ -233,6 +233,34 @@ class SpoolWriter:
                 self._path = None
 
 
+# --- when ticks are spooled (T-1606) -----------------------------------------------------------------------------------
+def tape_window(day: date, schedule=None) -> Optional[Tuple[dtime, dtime]]:
+    """[earliest phase start, latest phase end) of ``day``'s schedule era over every segment and phase (pre-open,
+    continuous, closing auction, post-close: 09:00-16:00 IST in the CAS era), or None when the day is no session.
+
+    A session day is a verified trading day (``Schedule.is_trading_day``) or, when the calendar does not know the day
+    (UNKNOWN), a weekday that is not a known closed day (``may_be_session``): ticks of a day that may be a session are
+    evidence and are kept. Weekends, holidays and special sessions with pending timings spool nothing."""
+    sched = schedule if schedule is not None else current_schedule()
+    answer = sched.is_trading_day(day)
+    if answer is False or (answer is None and not sched.may_be_session(day)):
+        return None
+    era = sched.era_for(day)
+    if era is None:
+        return None
+    windows = [w for seg in era.segments.values() for w in seg.values()
+               if isinstance(w, tuple) and len(w) == 2 and all(isinstance(x, dtime) for x in w)]
+    return (min(w[0] for w in windows), max(w[1] for w in windows)) if windows else None
+
+
+def tape_open(epoch: float, schedule=None) -> bool:
+    """T-1606: a tick received at ``epoch`` belongs to the day's tick tape (inside that IST day's ``tape_window``).
+    Before, every tick the socket delivered was spooled: folders for weekends and files for 00-01 h and 22-23 h."""
+    local = datetime.fromtimestamp(epoch, IST)
+    w = tape_window(local.date(), schedule)
+    return w is not None and w[0] <= local.time().replace(tzinfo=None) < w[1]
+
+
 def _ends_with_newline(path: Path) -> bool:
     with open(path, "rb") as fh:
         fh.seek(-1, os.SEEK_END)
@@ -253,7 +281,7 @@ def mark_compacted(root: Path, day: date) -> None:
     (d / COMPACTED_MARKER).write_text("ok", encoding="ascii")
 
 
-def prune_spool(root: Path, today: date, keep_days: int = 3, max_mb: Optional[float] = None) -> dict:
+def prune_spool(root: Path, today: date, keep_days: int, max_mb: Optional[float] = None) -> dict:
     """Age and size caps. Only days that are verified-compacted (marker) and older than ``keep_days`` are
     deleted; if the spool is still above ``max_mb`` the oldest compacted days go next. A day that was never
     compacted is evidence and is NEVER deleted (``over_cap`` / ``kept_uncompacted`` report it instead)."""
@@ -287,3 +315,55 @@ def prune_spool(root: Path, today: date, keep_days: int = 3, max_mb: Optional[fl
     if removed:
         _emit("spool_pruned", days=removed)
     return {"removed": removed, "kept_uncompacted": kept_uncompacted, "over_cap": over}
+
+
+# --- the one daily clean-up (T-1551) -----------------------------------------------------------------------------------
+CLEANUP_NAME = "cleanup.json"
+CLEANUP_SCHEMA = "mm.spool_cleanup.v1"
+
+
+def cleanup_path(root: Path) -> Path:
+    """The record of the last clean-up: ``spool/cleanup.json`` (not a day folder, so pruning never touches it). The
+    storage survey reads it read-only for System > Storage (mia/config/storage_stores.json ``cleanup``)."""
+    return Path(root) / "spool" / CLEANUP_NAME
+
+
+def clean_spool(root: Path, today: date, keep_days: int, compact: Callable[[date], object],
+                now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> dict:
+    """T-1551: enforce ``data.spool_keep_days`` (the one setting) on every past day, not only on the day a session ended.
+
+    A past day older than the rule without a ``.compacted`` marker (ticks spooled on a weekend, a day the engine was not
+    running at the close, a failed end of day) is first compacted to Parquet through ``compact`` (the store's verified
+    compaction); only then may ``prune_spool`` delete it. A day whose compaction fails stays, with its error in the
+    record. A compaction that verified no valid tick marks the day. Today is never touched. The result is written
+    atomically to ``cleanup.json`` and returned."""
+    base = Path(root) / "spool"
+    compacted: List[str] = []
+    failed: List[dict] = []
+    if base.is_dir():
+        for d in sorted(base.iterdir()):
+            try:
+                day = date.fromisoformat(d.name)
+            except ValueError:
+                continue
+            if not d.is_dir() or (today - day).days <= keep_days or (d / COMPACTED_MARKER).exists():
+                continue
+            try:
+                compact(day)
+                if not (d / COMPACTED_MARKER).exists():
+                    mark_compacted(root, day)        # the verified compaction found no valid tick to keep
+                compacted.append(d.name)
+            except Exception as exc:                 # one day's failure never stops the others
+                failed.append({"day": d.name, "error": f"{type(exc).__name__}: {str(exc)[:160]}"})
+    pruned = prune_spool(root, today, keep_days)
+    record = {"schema": CLEANUP_SCHEMA, "at": now().astimezone(timezone.utc).isoformat(), "day": today.isoformat(),
+              "keep_days": int(keep_days), "removed": pruned["removed"], "compacted_late": compacted,
+              "kept_uncompacted": pruned["kept_uncompacted"], "failed": failed, "ok": not failed,
+              "spool_mb": round(spool_size_mb(root), 1)}
+    base.mkdir(parents=True, exist_ok=True)
+    tmp = base / (CLEANUP_NAME + ".tmp")
+    tmp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, cleanup_path(root))
+    _emit("spool_cleaned", day=today.isoformat(), removed=len(pruned["removed"]), compacted_late=len(compacted),
+          failed=len(failed))
+    return record

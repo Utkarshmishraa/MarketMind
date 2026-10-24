@@ -57,7 +57,7 @@ eras:
         close_method: "INDEX_FROM_CONSTITUENT_CLOSES"
   - id: "NSE-CAS-2026-08"
     valid_from: "2026-08-03"
-    valid_to: null
+    valid_to: "2026-09-06"
     verified_on: "2026-10-06"
     verified_by: "T-360 (sources read in W4-EXPERT-decisions.md section 0 and X-data-temporal-crossexam.md, 6 Oct 2026)"
     circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467", "NSE/CMTR/73362"]
@@ -65,7 +65,7 @@ eras:
       - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
       - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
       - "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
-    notes: "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. The internal pre-open split from 7 Sep 2026 (09:00-09:05 / 09:05-09:10 / 09:10-09:12 matching / 09:12-09:15 buffer) is search-confirmed only and is used by no MIA rule, so it is not encoded."
+    notes: "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. F&O futures pre-open of this era: order entry 09:00-09:08 (NSE/FAOP/73928 consolidated circular of 28 Apr 2026, sec. 1.1). T-1543 (23 Oct 2026): the modified pre-open from 7 Sep 2026 is era NSE-CAS-2026-09 below."
     # Index options settle on the index closing value, which comes from the CAS closing prices (determined about
     # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
     # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
@@ -102,3 +102,176 @@ eras:
         frozen: ["15:15", "15:35"]
         official_close_known_at: "15:35"
         close_method: "INDEX_FROM_CAS_CLOSES"
+  - id: "NSE-CAS-2026-09"
+    valid_from: "2026-09-07"
+    valid_to: null
+    verified_on: "2026-10-23"
+    verified_by: "T-1543 (rules research local-data/plugin-reviews/rules-research-2026-10-23.md, owner approved 23 Oct 2026 23:25)"
+    circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467", "NSE/CMTR/73362", "NSE/FAOP/74970", "NSE/FAOP/76186"]
+    sources:
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP76186.pdf"
+    # Rule pages for the F&O pre-open split (not circular archives; retrieved 2026-10-23):
+    #   NSE "Pre-Open Session" (Equity Derivatives): https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session
+    #   SEBI circular 16 Jan 2026 "Introduction of Closing Auction Session (CAS)...", para 5.1:
+    #   https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf
+    # NSE/FAOP/74970 "Modifications in the Pre-Open Call Auction framework" supersedes the 09:00-09:08 split of
+    # NSE/FAOP/73928 sec. 1.1; it went live on 7 Sep 2026 after the mock sessions of 29 Aug and 5 Sep 2026 (NSE/FAOP/76186).
+    # T-1548 (24 Oct 2026): NSE/FAOP/74970 itself read (https://nsearchives.nseindia.com/content/circulars/FAOP74970.zip,
+    # circular of 1 Jul 2026, sec. A, effective 7 Sep 2026): 09:00-09:05 limit + market, 09:05-09:10 limit only with a
+    # random close in the last 2 minutes, matching 09:10-09:12, buffer 09:12-09:15 = the FO preopen_phases below.
+    # NSE/FAOP/74467 (29 May 2026, sec. A and D, read the same day) confirms the previous era's FO rows: pre-open close
+    # 09:08 (random in the last minute), normal market 09:15-15:40, trade modification to 16:15, close = VWAP 15:10-15:40.
+    # INDEX.frozen: NSE/CMTR/73362 (18 Mar 2026) sec. 6.5 re-read 24 Oct 2026
+    # (https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf): while CAS runs NSE disseminates two values.
+    # 6.5.2 actual index = LTP of the continuous session for CAS stocks (so it stops moving at 15:15) and the real-time
+    # LTP for non-CAS stocks; 6.5.3 indicative close = the indicative CAS equilibrium price for CAS stocks and the VWAP
+    # of trades from 15:00 for non-CAS stocks. An index made only of F&O (CAS) stocks (NIFTY, BANKNIFTY, FINNIFTY,
+    # MIDCPNIFTY) is therefore frozen from 15:15; one with non-CAS members still moves until 15:30. The 15:35 end is the
+    # CAS matching end (CM_CAS.auction), not a number stated in sec. 6.5. NSE/CMTR/76170 (3 Sep 2026) changes only
+    # sec. 2.3 / 3.2 (futures reference price and +/-3 % band 15:15-15:40, index futures included from 7 Sep 2026).
+    # NSE/CMTR/76963 (16 Oct 2026, https://nsearchives.nseindia.com/content/circulars/CMTR76963.zip, read 24 Oct 2026)
+    # only forwards the SEBI 15 Oct 2026 circular below; NSE's implementing SOP with the 7 Dec 2026 timings is not out yet.
+    # T-1546 (dated note, no value change): SEBI circular 15 Oct 2026 "Review of certain aspects of the CAS, market
+    # timings and settlement methodology" (https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf,
+    # retrieved 2026-10-23) changes this era from 7 Dec 2026: F&O continuous to 15:45 (expiring index contracts stop at
+    # 15:30 on expiry day), CAS 15:30-15:40 (ref price 15:30, entry 15:31-15:36, limit only 15:36-15:40, random close
+    # 15:38-15:40), CAS-stock continuous to 15:30 (so INDEX.close and the last entry move to 15:30), expiry settlement
+    # on a last-30-minute VWAP. Add it as a NEW era valid_from 2026-12-07 once NSE's implementing circular is read.
+    notes: "Modified pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970); everything else as era NSE-CAS-2026-08. F&O futures pre-open: 09:00-09:05 limit and market orders, 09:05-09:10 limit orders only, order entry closes at a random time 09:08-09:10, matching to 09:12, buffer 09:12-09:15. Options have no pre-open (they open at 09:15)."
+    # Index options settle on the index closing value, which comes from the CAS closing prices (determined about
+    # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
+    # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
+    index_option_expiry_instant: "15:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:15"]
+        auction: ["15:15", "15:35"]
+        auction_phases:
+          reference_price: ["15:15", "15:20"]
+          order_entry: ["15:20", "15:25"]
+          limit_only_random_close: ["15:25", "15:30"]
+          matching: ["15:30", "15:35"]
+        postclose: ["15:50", "16:00"]
+        official_close_known_at: "15:35"
+        close_method: "CAS_EQUILIBRIUM_PRICE"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        # preopen = the order-entry window, ending at the latest random close (09:10); FUTURES only, options excluded
+        preopen: ["09:00", "09:10"]
+        preopen_phases:
+          order_entry: ["09:00", "09:05"]
+          limit_only: ["09:05", "09:10"]
+          random_close: ["09:08", "09:10"]
+          matching: ["09:10", "09:12"]
+          buffer: ["09:12", "09:15"]
+        continuous: ["09:15", "15:40"]
+        trade_modification_end: "16:15"
+        official_close_known_at: "15:40"
+        close_method: "VWAP_15:10-15:40"
+      INDEX:
+        # The published index uses the continuous-session LTP of CAS stocks: frozen from 15:15 until the
+        # official close is disseminated after the auction (NSE/CMTR/73362 section 6.5). Spot-derived values
+        # (VWAP, ATR, IV/delta, spot vs strike) after 15:15 are stale.
+        continuous: ["09:15", "15:15"]
+        frozen: ["15:15", "15:35"]
+        official_close_known_at: "15:35"
+        close_method: "INDEX_FROM_CAS_CLOSES"
+# Special sessions (T-1548, 24 Oct 2026; served by mia/market_schedule.py since T-1613): exchange sessions on a day
+# that is otherwise closed (a Sunday), with their own timings from the NSE circular. A row is SERVED (the day is a
+# trading day with THESE windows for every consumer) only when it has verified_on, circulars, evidence rows (url, title,
+# retrieved), all four segments, and a session_span equal to its windows (earliest pre-open start .. latest end of
+# continuous trading, closing auction or trade modification; the change-freeze guards hold this span, and the Windows
+# guard reads only this line). A row failing any check keeps its day SPECIAL_PENDING (no new alerts; fail closed).
+# Close facts a row does not state (official close time, close method, option expiry instant) come from the era that
+# covers the date only where the row ends trading at the same time as that era. Same window rules: [start, end).
+special_sessions:
+  - id: "NSE-MUHURAT-2026"
+    date: "2026-11-08"
+    name: "Diwali Muhurat trading"
+    session_span: ["14:05", "15:50"]
+    verified_on: "2026-10-24"
+    circulars: ["NSE/FAOP/76940", "NSE/CMTR/76941"]
+    evidence:
+      - url: "https://nsearchives.nseindia.com/content/circulars/FAOP76940.pdf"
+        title: "NSE/FAOP/76940, 19 Oct 2026: Muhurat Trading session on account of Diwali (F&O)"
+        retrieved: "2026-10-24"
+      - url: "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf"
+        title: "NSE/CMTR/76941, 19 Oct 2026: Muhurat Trading session on account of Diwali (Capital Market)"
+        retrieved: "2026-10-24"
+    notes: "All trades settle as normal obligations. Block deal session 13:50-14:05; CM trade modification to 16:15."
+    segments:
+      CM_CAS:
+        preopen: ["14:05", "14:20"]
+        preopen_phases:
+          order_entry: ["14:05", "14:10"]
+          limit_only: ["14:10", "14:15"]
+          random_close: ["14:13", "14:15"]
+          matching: ["14:15", "14:17"]
+          buffer: ["14:17", "14:20"]
+        continuous: ["14:20", "15:15"]
+        auction: ["15:15", "15:35"]
+        auction_phases:
+          reference_price: ["15:15", "15:20"]
+          order_entry: ["15:20", "15:25"]
+          limit_only_random_close: ["15:25", "15:30"]
+          matching: ["15:30", "15:35"]
+        postclose: ["15:50", "16:00"]
+        official_close_known_at: "15:35"
+        close_method: "CAS_EQUILIBRIUM_PRICE"
+      CM_NONCAS:
+        preopen: ["14:05", "14:20"]
+        continuous: ["14:20", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        # futures pre-open (options open at 14:20); futures price bands are re-aligned with CAS at 15:15
+        preopen: ["14:05", "14:15"]
+        preopen_phases:
+          order_entry: ["14:05", "14:10"]
+          limit_only: ["14:10", "14:15"]
+          random_close: ["14:13", "14:15"]
+          matching: ["14:15", "14:17"]
+          buffer: ["14:17", "14:20"]
+        continuous: ["14:20", "15:40"]
+        trade_modification_end: "15:50"
+      INDEX:
+        # T-1613: not a circular row of its own. The index is computed from constituent LTPs (NSE/CMTR/73362 sec. 6.5,
+        # cited in the era above): it follows the CM_CAS continuous session 14:20-15:15 and is frozen during the CAS.
+        continuous: ["14:20", "15:15"]
+        frozen: ["15:15", "15:35"]
+  - id: "NSE-BUDGET-2026"
+    date: "2026-02-01"
+    name: "Union Budget live trading session"
+    session_span: ["09:00", "16:15"]
+    verified_on: "2026-10-24"
+    circulars: ["NSE/FAOP/72352", "NSE/CMTR/72349"]
+    evidence:
+      - url: "https://nsearchives.nseindia.com/content/circulars/FAOP72352.pdf"
+        title: "NSE/FAOP/72352, 16 Jan 2026: Live Trading Session on February 01, 2026 - Presentation of Union Budget"
+        retrieved: "2026-10-24"
+      - url: "https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf"
+        title: "NSE/CMTR/72349, 16 Jan 2026: Live Trading Session on February 01, 2026 - Presentation of Union Budget (CM)"
+        retrieved: "2026-10-24"
+    notes: "Standard timings of era NSE-PRE-CAS (pre-open 09:00-09:08 with a random close in the last minute, normal market 09:15-15:30, F&O trade modification to 16:15). Past day: replays and session counts treat it as a session (T-1613)."
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+      FO:
+        preopen: ["09:00", "09:08"]
+        continuous: ["09:15", "15:30"]
+        trade_modification_end: "16:15"
+      INDEX:
+        # T-1613: the index follows its constituents' continuous session (pre-CAS era: 09:15-15:30)
+        continuous: ["09:15", "15:30"]

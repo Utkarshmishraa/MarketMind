@@ -52,7 +52,8 @@ def limits(risk: dict | None = None, quote_cfg: dict | None = None) -> dict:
         quote_cfg = approval_quote_config()
     entry = risk.get("entry") if isinstance(risk.get("entry"), dict) else {}
     gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-    return {"min_rr": _num(entry.get("min_risk_reward")), "chase_pct": _num(entry.get("max_premium_chase_percent")),
+    return {"min_rr": _num(entry.get("min_risk_reward")),
+            "chase_pct": _num(entry.get("max_premium_chase_percent")),
             "quote_age_s": _num((quote_cfg or {}).get("max_quote_age_seconds")),
             "min_bt_trades": _num(gate.get("min_backtest_trades")),
             "min_bt_exp": _num(gate.get("min_backtest_expectancy_rupees"))}
@@ -170,17 +171,32 @@ def q_made_money(item: dict, lim: dict) -> dict:
 
 def q_gain_vs_loss(item: dict, f: dict, rupees: dict, lim: dict) -> dict:
     """Q2 from the card's own reward:risk check (risk.yaml entry.rr_basis, the gate's basis): >= minimum GREEN,
-    1.0 up to the minimum AMBER, below 1 RED; the answer in rupees per lot."""
+    1.0 up to the minimum AMBER, below 1 RED; the answer in rupees per lot.
+
+    T-1503 / T-1522: a reader only. Without the gate's check it reads item["reward_risk"], which the router attaches on
+    every path (the gate-error path included) from the one helper on the gate's basis; nothing is measured here."""
     c = _check(item, "risk_reward")
-    value = _num(c.get("value")) if c and c.get("status") in ("PASS", "FAIL") else _num(item.get("reward_risk"))
+    gate_ran = bool(c and c.get("status") in ("PASS", "FAIL"))
+    value = _num(c.get("value")) if gate_ran else _num(item.get("reward_risk"))
+    used = str(item.get("rr_used") or "")
+    why = (c or {}).get("reason") or ""
+    entry, stop = f["entry"], f["stop"]
+    if not gate_ran and entry is not None and stop is not None:
+        # code review 23 Oct #6: the card's figure measures distances only; when the gate never checked the levels, a
+        # stop or target on the wrong side of the entry for the card's side is UNKNOWN, never green
+        sign = 1 if f["side"] == "BUY" else -1
+        if sign * (entry - stop) <= 0 or any(t is not None and sign * (t - entry) <= 0 for t in f["targets"]):
+            return _unknown("gain_vs_loss", "levels inconsistent",
+                            f"the stop or a target is on the wrong side of the entry {entry:g} for a {f['side']} "
+                            f"(stop {stop:g}, targets {', '.join(f'{t:g}' for t in f['targets'] if t is not None) or '-'})")
+    if value is None and not why:
+        why = "entry or stop missing on this card" if entry is None or stop is None else "no target on this card"
     limit = _num(c.get("limit")) if c and _num(c.get("limit")) is not None else lim.get("min_rr")
     if value is None:
-        why = (c or {}).get("reason") or "entry, stop or targets missing on this card"
         return _unknown("gain_vs_loss", "no entry, stop or target yet" if f["event"] in WATCH_EVENTS
-                        else "levels missing", str(why))
+                        else "levels missing", str(why or "entry, stop or targets missing on this card"))
     if limit is None:
         return _unknown("gain_vs_loss", "minimum not configured", "risk.yaml entry.min_risk_reward is not set")
-    used = str(item.get("rr_used") or "")
     gain = rupees.get({"T1": "at_t1", "T2": "at_t2"}.get(used, "")) if used in ("T1", "T2") else None
     loss = rupees.get("at_stop")
     where = _WORDS_TARGET.get(used, "targets")

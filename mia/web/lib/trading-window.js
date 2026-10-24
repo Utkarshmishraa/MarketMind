@@ -45,12 +45,12 @@ const sessionDay = iso => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
 export function marketSession(config, now = Date.now()) {
   if (!config?.schedule) return {state: 'unknown', closed: false, phase: null, title: 'Market session unknown: session schedule unreadable.'};
   let phase = null;
-  try { phase = phaseAt({schedule: config.schedule, calendar: config.calendar, rules: {}}, now); } catch { phase = null; }
+  try { phase = phaseAt({schedule: config.schedule, rules: {}}, now); } catch { phase = null; }
   const id = phase?.id || null;
   if (IN_SESSION.has(id)) return {state: 'open', closed: false, phase: id, title: ''};
   if (!OUT_OF_SESSION.has(id)) return {state: 'unknown', closed: false, phase: id, title: `Market session unknown${phase?.reason ? `: ${phase.reason}` : ''}.`};
   const t = phase.times || {};
-  const next = id === 'WEEKEND' || id === 'HOLIDAY' || id === 'CLOSED' ? sessionDay(phase.next || nearestSession(config.schedule, config.calendar, phase.date, 1)) : null;
+  const next = id === 'WEEKEND' || id === 'HOLIDAY' || id === 'CLOSED' ? sessionDay(phase.next || nearestSession(config.schedule, phase.date, 1)) : null;
   const why = id === 'WEEKEND' ? 'Weekend: no NSE session today'
     : id === 'HOLIDAY' ? 'NSE holiday: no session today'
       : id === 'CLOSED' ? `F&O closed at ${t.foCont ? hmText(t.foCont[1]) : 'the close (time UNAVAILABLE)'} today`

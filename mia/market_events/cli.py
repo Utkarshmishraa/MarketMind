@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -41,15 +42,49 @@ def _event(name: str, **fields) -> None:
 def _manual_ban_action(cfg: dict) -> str:
     """How to load the ban list by hand: the Batch-page panel (it posts to the configured Orchestrator route)."""
     return ('F&O ban list not refreshed; paste it into the "Load F&O ban list" panel on the Batch page '
-            "(source MANUAL); the mia-ban-list timer keeps retrying")
+            "(source MANUAL); the jobs container retries at the next ban-list slot")
 
 
-def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None) -> None:
-    """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store."""
-    with httpx.Client(timeout=10, transport=transport) as client:
-        response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
-                               headers=service_headers())   # T-1190
-        response.raise_for_status()
+PUSH_RETRY_GAPS_SECONDS = (3.0, 10.0)   # T-1465: a decisions container that is restarting answers within ~1-2 s
+
+
+class BanPushFailed(Exception):
+    """The ban-list push failed after every attempt: ``error`` is the last error class, ``attempts`` how many ran."""
+
+    def __init__(self, error: str, attempts: int):
+        super().__init__(f"{error} after {attempts} attempt(s)")
+        self.error, self.attempts = error, attempts
+
+
+def _transient(exc: httpx.HTTPError) -> bool:
+    """A connection problem or a 5xx (the Orchestrator down or starting) may pass; a 4xx (bad token, bad body) will not."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code >= 500
+    return isinstance(exc, httpx.TransportError)
+
+
+def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None,
+                  gaps: tuple[float, ...] = PUSH_RETRY_GAPS_SECONDS, sleep: Callable[[float], None] = time.sleep) -> int:
+    """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store. Returns the
+    attempts used. T-1465 (live 23 Oct 18:57 and 19:00 IST: the push hit ConnectError 1 s before the restarting
+    decisions container accepted connections; one try, so a WARN and a list that waited for the next slot): a transient
+    failure is retried after each of ``gaps`` seconds; the last failure raises BanPushFailed (error class, attempts)."""
+    attempts = 0
+    for gap in (*gaps, None):
+        attempts += 1
+        try:
+            with httpx.Client(timeout=10, transport=transport) as client:
+                response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
+                                       headers=service_headers())   # T-1190
+                response.raise_for_status()
+            return attempts
+        except httpx.HTTPError as exc:
+            if gap is None or not _transient(exc):
+                raise BanPushFailed(type(exc).__name__, attempts) from exc
+            _event("market_events_ban_push_retry", source="nse_fo_ban", error=type(exc).__name__, attempt=attempts,
+                   retry_in_s=gap)
+            sleep(gap)
+    raise AssertionError("unreachable")   # pragma: no cover
 
 
 def attempts_url(push_url: str) -> str:
@@ -72,7 +107,8 @@ def report_ban_attempt(push_url: str, body: dict, transport: httpx.BaseTransport
 def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHttp | None = None,
              now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), push: bool = True,
              push_transport: httpx.BaseTransport | None = None, use_cache: bool = True,
-             ban_slot: bool = False, trigger: str = "BATCH") -> dict[str, dict]:
+             ban_slot: bool = False, trigger: str = "BATCH",
+             push_sleep: Callable[[float], None] = time.sleep) -> dict[str, dict]:
     """`ban_slot`: a timer slot or a manual retry: ONE request for the ban file with `slot_timeout_seconds` (T-396,
     polite), instead of the nightly batch's spaced attempts. `trigger` labels the recorded ban-list attempt."""
     store = EventStore(data_dir(config))
@@ -121,13 +157,16 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                     push_url = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
                     if push and push_url:
                         try:
-                            push_ban_list(push_url, trade_date, symbols, push_transport)
+                            meta["push_attempts"] = push_ban_list(push_url, trade_date, symbols, push_transport,
+                                                                  sleep=push_sleep)
                             meta["pushed"] = True
-                        except httpx.HTTPError as exc:
-                            meta["push_error"] = type(exc).__name__
-                            _event("market_events_ban_push_failed", severity="WARNING", source=name,
-                                   trade_date=trade_date.isoformat(), error=type(exc).__name__,
-                                   action=_manual_ban_action(cfg))
+                        except BanPushFailed as exc:
+                            meta["push_error"], meta["push_attempts"] = exc.error, exc.attempts
+                            # T-1465: what failed first (the console line shows only the first fields), then the
+                            # retry state and the manual route
+                            _event("market_events_ban_push_failed", error=exc.error, attempts=exc.attempts,
+                                   trade_date=trade_date.isoformat(), action=_manual_ban_action(cfg),
+                                   severity="WARNING", source=name)
                 elif name == "nifty50_constituents":
                     # T-377 (audit RV-002): official index constituent CSV -> dated runtime file (fetched_on = today,
                     # source_url, official NSE industry). A short/blocked/HTML body is rejected and the last good file stays.
@@ -243,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     dl.add_argument("--no-push", action="store_true", help="do not push the ban list to the Orchestrator")
     dl.add_argument("--no-cache", action="store_true", help="ignore cached HTTP bodies")
     dl.add_argument("--scheduled-retry", action="store_true",
-                    help="timer mode (mia-ban-list): skip non-trading days and an already loaded list; exit 0 even "
+                    help="scheduled mode (batches.yaml loop.ban_list_slots_ist): skip non-trading days and an already loaded list; exit 0 even "
                          "when NSE is unreachable (the incident is raised by batch health)")
     sub.add_parser("status", help="per-source status of the stored files")
     ls = sub.add_parser("list", help="events between two dates")

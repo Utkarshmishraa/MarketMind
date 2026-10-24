@@ -1,7 +1,7 @@
 // T-610 / T-1403 P8: the SIMULATED Charts fixtures (trades, journal, ideas, candles, price stream) shared by the chart
 // specs (t610-live-chart-layout, t1394-charts). Every backend request is answered here; anything unmocked fails closed.
-import type {Page} from '@playwright/test';
-import {BASE_URL} from './env';
+import {expect, type Page} from '@playwright/test';
+import {mockShell} from './shell-fixtures';
 
 export const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
 export const D = '2026-10-08';
@@ -41,6 +41,37 @@ export const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status
 {idea_id: 'YESTERDAY', symbol: 'OLDWATCH', kind: 'EQUITY', status: 'WATCH_ONLY', opened_session: '2026-10-07',
   events: [{type: 'WATCHLIST', at: new Date(Date.parse('2026-10-07T11:20:00+05:30')).toISOString()}]}];
 
+/**
+ * T-1510: the Desk's list reads (GET /monitor?view=desk, /inbox, /session/mode), SIMULATED: your OPEN legs are the
+ * monitor's active rows and every live OPTION idea with a contract is a pending entry card (Decide now), as the Desk
+ * shows them. Other /monitor views fall through to the shell's own fixtures.
+ */
+export function deskMonitor({positions = [], ideas = []}: {positions?: any[]; ideas?: any[]}) {
+  const live = ideas.filter(i => i.kind === 'OPTION' && i.contract?.tradingsymbol && i.status === 'ACTIVE');
+  return {view: 'desk', mode: 'LIVE', as_of: new Date().toISOString(), config: {}, alerts: [],
+    active: positions.filter(p => p.status === 'OPEN').map(p => ({key: p.id, position_id: p.id, tradingsymbol: p.tradingsymbol, name: p.display_name,
+      exchange: p.exchange, side: p.side, option_type: p.option_type, quantity: p.quantity, avg_price: p.avg_price, ltp: p.ltp, opened_at: p.opened_at})),
+    waiting: [],
+    queue: {items: live.map(i => ({event_id: `E-${i.idea_id}`, status: 'PENDING_APPROVAL', category: 'IDEA', event_at: i.entry_at,
+      payload: {idea_id: i.idea_id, event_type: 'ACTIVATED', symbol: i.symbol, side: 'BUY', contract: {...i.contract, underlying: i.underlying || i.symbol}}})),
+    blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}};
+}
+export async function mockDeskList(page: Page, src: {positions?: any[]; ideas?: any[]}) {
+  const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/api/orchestrator/monitor*', route => (new URL(route.request().url()).searchParams.get('view') === 'desk'
+    ? route.fulfill(json(deskMonitor(src))) : route.fallback()));
+  await page.route('**/api/orchestrator/inbox*', route => route.fulfill(json({items: []})));
+  await page.route('**/api/orchestrator/session/mode*', route => route.fulfill(json({mode: 'LIVE'})));
+}
+/** Opens a Desk-list row on the Charts rail by its text, in one lane (desk-active = My trades, desk-decide = Decide now ...). */
+export async function openDeskRow(page: Page, text: string, laneId = 'desk-decide') {
+  const lane = page.locator(`nav[aria-label="Symbols"] details[data-rail="${laneId}"]`);
+  const button = lane.locator('button').filter({hasText: text}).first();
+  await expect(button).toBeAttached({timeout: 30_000});
+  if (!(await lane.evaluate(el => (el as HTMLDetailsElement).open))) await lane.locator(':scope > summary').click();
+  await button.click();
+}
+
 export async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null; interval?: string | null}> = []) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.addInitScript(() => {
@@ -61,7 +92,8 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
           this.onopen?.(new Event('open'));
           const fixture = browser.__miaPriceStreamFixture;
           if (fixture && this.url.includes('/api/zerodha/prices/stream')) {
-            this.onmessage?.({data: JSON.stringify(fixture.packet)} as MessageEvent);
+            // T-1452: `packets` replays a recorded tape in order; `packet` is one packet
+            for (const packet of fixture.packets || [fixture.packet]) this.onmessage?.({data: JSON.stringify(packet)} as MessageEvent);
           }
         });
       }
@@ -69,20 +101,17 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
     }
     Object.defineProperty(window, 'EventSource', {configurable: true, writable: true, value: FixtureEventSource});
   });
-  await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
-    const u = new URL(route.request().url());
-    const base = new URL(BASE_URL);
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
-    if (route.request().method() !== 'GET') return route.abort();
-    return route.fulfill(json({detail: 'T-610 fixture: not mocked'}, 503));
-  });
+  // the shell's reads (Market & status panel, Alert box) are answered by the shell fixtures so the page and its baselines show
+  // fixture data, not "not readable yet"; everything else not mocked below is refused (registered first, specific routes win)
+  await mockShell(page, {});
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => {
     const session = new URL(route.request().url()).searchParams.get('session');
     const items = session ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
     return route.fulfill(json({mode: 'LIVE', items}));
   });
-  await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await mockDeskList(page, {positions: POSITIONS, ideas: IDEAS});
   await page.route('**/mia-backend/server/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;

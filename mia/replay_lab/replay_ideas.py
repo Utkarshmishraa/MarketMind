@@ -16,14 +16,14 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import market_schedule
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import apply_notification_budget
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
-from orchestrator.ideas.store import IdeaStore
-from orchestrator.test_mode import status as test_mode_status
+from orchestrator.test_mode import open_store as open_test_store, status as test_mode_status
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
 from insight_data.gateway_client import historical
@@ -32,7 +32,6 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 UNIVERSE = DATA / "universe"
 REPORTS = reports_dir()   # writable data location, never the read-only code tree (replay_lab.paths)
-TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 
 
 def _load(path: Path) -> list[Bar]:
@@ -101,7 +100,7 @@ def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]
         times = [e.at for e in idea.events]
         if times != sorted(times):
             problems.append(f"{idea.idea_id}: events out of order")
-        closing = [n for n, e in enumerate(idea.events) if e.type in TERMINAL or e.detail.get("final")]
+        closing = [n for n, e in enumerate(idea.events) if e.type in TERMINAL_EVENT_KINDS or e.detail.get("final")]
         if closing and closing[0] != len(idea.events) - 1:
             problems.append(f"{idea.idea_id}: events after a closing event")
         if idea.kind == "EQUITY":
@@ -299,8 +298,7 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
             "sell": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["sell"]],
             "candidates": ranked["all_candidates"]}
     if persist:
-        store = IdeaStore(Path(database) if database is not None else Path(gate["database"]), "REPLAY")
-        store.initialize()
+        store = open_test_store(database if database is not None else gate["database"])   # T-488
         store.clear_replay({"BREAKOUT", "PULLBACK", "POSITIONAL_FOLLOWUP", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
         created = store.save_ideas(ideas, label=gate["label"])
         report["inbox_items_created"] = len(created)
