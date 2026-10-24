@@ -5,8 +5,8 @@ DRY RUN by default: reads the Tracker DB and the server's captured broker fills 
 before/after table per record and the plan checksum, and writes the JSON plan under the state-backups folder. Nothing
 in either database is changed.
 
-    sudo /opt/mia/.venv/bin/python scripts/repair_carried_legs.py
-    sudo /opt/mia/.venv/bin/python scripts/repair_carried_legs.py --apply --plan <plan.json>
+    python scripts/repair_carried_legs.py
+    python scripts/repair_carried_legs.py --apply --plan <plan.json>
 
 --apply --plan: takes a SQLite backup of the Tracker DB first (backup API, into the state-backups folder), applies
 exactly the plan's changes in ONE transaction (each row must still hold the plan's `before`; a row already at its
@@ -24,17 +24,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for candidate in (ROOT / "mia", Path("/opt/mia")):
-    if (candidate / "trade_tracker" / "carry_repair.py").exists():
-        sys.path.insert(0, str(candidate))
-        break
+sys.path.insert(0, str(ROOT / "mia"))
 
 from trade_tracker import carry_repair  # noqa: E402
 from trade_tracker.storage import TradeRepository  # noqa: E402
 
-DEFAULT_TRACKER_DB = "/opt/mia/trade_tracker/data/tracker.sqlite3"
-DEFAULT_FILLS_DB = "/opt/mia/server/data/news.db"
-DEFAULT_OUT = "/var/lib/marketmind/state-backups"
+DATA_ROOT = ROOT / "local-data" / "docker"
+DEFAULT_TRACKER_DB = DATA_ROOT / "tracker-state" / "tracker.sqlite3"
+DEFAULT_FILLS_DB = DATA_ROOT / "server-state" / "news.db"
+DEFAULT_OUT = DATA_ROOT / "state-backups"
 
 
 def _write_private(path: Path, text: str) -> None:
