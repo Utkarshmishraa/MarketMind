@@ -627,7 +627,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
             "used_live_chain": used_live, "change_basis": CHANGE_BASIS,
             "change_window": change_window_label(first.at if first else None, window, now)}
     if not last.rows or step is None or atm is None:
-        return _insufficient(symbol, "latest snapshot has no option rows or only one strike", **meta)
+        return _insufficient(symbol, "latest snapshot has no option rows or only one strike",
+                             **{k: v for k, v in meta.items() if k != "symbol"})
 
     # source label: live only when Kite is open and the data is fresh
     fresh = (now - last.at).total_seconds() <= float(cfg["stale_after_seconds"])
