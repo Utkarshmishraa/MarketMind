@@ -22,12 +22,12 @@ const KITE_EXPIRY_MIN = hm(KITE_TOKEN.expiresAt);
 
 function localPhase(config, now) {
   if (!config || !config.schedule) return null;
-  try { return phaseAt({schedule: config.schedule, calendar: config.calendar, rules: config.rules || {}}, now); } catch { return null; }
+  try { return phaseAt({schedule: config.schedule, rules: config.rules || {}}, now); } catch { return null; }
 }
 
 function nextSession(config, iso) {
-  if (!config?.schedule || !config?.calendar || !iso) return null;
-  try { return nearestSession(config.schedule, config.calendar, iso, 1); } catch { return null; }
+  if (!config?.schedule || !iso) return null;
+  try { return nearestSession(config.schedule, iso, 1); } catch { return null; }
 }
 
 /** LAST HOUR only when config names where it starts (rules.lastHourStart "HH:MM"); otherwise it is not shown. */

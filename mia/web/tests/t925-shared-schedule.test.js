@@ -54,6 +54,7 @@ describe('Insight shared schedule contract', () => {
         'risk.yaml': 'option_quality:\n  max_bid_ask_spread_percent: 2\n  min_option_volume: 100\n  min_option_oi: 500',
         'market_calendar.json': JSON.stringify({holidays: CONTEXT_CONFIG.holidays, year: 2026, verified_on: '2026-10-02'}),
         'session_schedule.yaml': schedule,
+        'session_days.json': JSON.stringify({days: {}, special: {}}),   // T-1641: the server reader's day answers
       };
       const read = vi.fn(async file => {
         if (!(path.basename(file) in inputs)) throw new Error('missing');

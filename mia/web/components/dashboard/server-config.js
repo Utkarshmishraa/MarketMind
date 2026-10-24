@@ -5,13 +5,24 @@ import {configDir, readConfigFiles, sectionValue} from '@/lib/server/mia-config'
 import {parseYamlSubset} from './schedule';
 
 /** The files dashboardConfig derives from (readConfigFiles keys). */
-export const DASHBOARD_FILES = ['schedule', 'calendar', 'risk', 'ideas'];
+export const DASHBOARD_FILES = ['schedule', 'sessionDays', 'calendar', 'risk', 'ideas'];
+
+/** config/session_days.json ({days: {iso: state}, special: {iso: era}}), or null when unreadable (every day UNVERIFIED). */
+export function parseSessionDays(raw) {
+  try {
+    const body = raw ? JSON.parse(raw) : null;
+    return body && body.days && typeof body.days === 'object' ? {days: body.days, special: body.special || {}} : null;
+  } catch { return null; }
+}
 
 /** Pure: the schedule, holiday calendar, entry rules and quote stale limit from readConfigFiles texts. */
 export function dashboardConfig(files) {
   let schedule = null, calendar = null;
   try { schedule = files.schedule ? parseYamlSubset(files.schedule) : null; } catch { schedule = null; }
   try { calendar = files.calendar ? JSON.parse(files.calendar) : null; } catch { calendar = null; }
+  // T-1641: the server's one schedule reader decides which days are sessions (mia/market_schedule.py writes
+  // config/session_days.json); it rides on the schedule and the client applies no calendar rule of its own
+  if (schedule && Array.isArray(schedule.eras)) schedule.session_days = parseSessionDays(files.sessionDays);
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const openingMinutes = num(sectionValue(files.risk, 'session_rules', 'opening_session_no_trade_minutes'));
   const lastEntry = sectionValue(files.risk, 'entry', 'last_new_entry_time_ist');

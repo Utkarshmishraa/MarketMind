@@ -23,7 +23,6 @@ import argparse
 import asyncio
 import csv
 import io
-import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -39,7 +38,6 @@ SYMBOL = "INDIA VIX"
 VIX_MIN, VIX_MAX = 5.0, 100.0
 CHUNK_DAYS = {"day": 1900, "5minute": 95}          # Kite per-request limits
 FIELDS = ["ts_ist", "open", "high", "low", "close"]
-CALENDAR = Path(__file__).resolve().parents[2] / "config" / "market_calendar.json"
 
 
 def plausible(bar: list) -> bool:
@@ -101,16 +99,13 @@ def append_bars(interval: str, candles: list, out: Path | None = None) -> dict:
 
 
 def _sessions(first: date, last: date) -> list[date]:
-    """NSE sessions in [first, last], only for the calendar's verified year(s); other years are not judged."""
-    try:
-        data = json.loads(CALENDAR.read_text(encoding="utf-8"))
-        holidays = {str(h) for h in data.get("holidays") or []}
-        years = {int(data["year"])}
-    except (OSError, ValueError, KeyError):
-        return []
+    """NSE sessions in [first, last], only for the calendar's verified year(s); other years are not judged. T-1641: the
+    one schedule reader decides (a served special session such as Muhurat Sun 8 Nov 2026 is a session)."""
+    import market_schedule
+    sched = market_schedule.load()
     days, cursor = [], first
     while cursor <= last:
-        if cursor.year in years and cursor.weekday() < 5 and cursor.isoformat() not in holidays:
+        if sched.is_trading_day(cursor) is True:
             days.append(cursor)
         cursor += timedelta(days=1)
     return days

@@ -294,7 +294,6 @@ domains:
           - {path: mia/signal_engine/bars.py, reason: *T904, ticket: T-904}
           - {path: mia/signal_engine/collector.py, reason: *T904, ticket: T-904}
           - {path: mia/signal_engine/service.py, reason: *T904, ticket: T-904}
-          - {path: mia/signal_engine/validation.py, reason: *T904, ticket: T-904}
           - {path: mia/trade_tracker/personal_trades.py, reason: *T904, ticket: T-904}
           - {path: scripts/mm_policy.py, reason: *T904, ticket: T-904}
           - {path: mia/web/components/market-insight/model.js, reason: *T904, ticket: T-904}
