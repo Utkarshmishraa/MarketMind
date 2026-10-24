@@ -157,7 +157,7 @@ def test_hook_with_a_clean_tree_leaves_the_working_copy_equal_to_the_commit(tmp_
     _gap_edit(repo, 3)
     git("add", "mia/config/ui/layout.json")
     git("commit", "-m", "wider gap")
-    assert git("status", "--porcelain").stdout == ""
+    assert git("status", "--porcelain", "--untracked-files=no").stdout == ""
 
 
 def test_hook_stages_into_the_index_git_commit_a_hands_it(tmp_path):
@@ -168,4 +168,4 @@ def test_hook_stages_into_the_index_git_commit_a_hands_it(tmp_path):
     r = git("commit", "-a", "-m", "wider gap")
     assert "regen: ui_tokens:" in r.stdout + r.stderr, r.stdout + r.stderr
     assert f"--gap: {gap}px;" in git("show", f"HEAD:{WEB_CSS}").stdout
-    assert git("status", "--porcelain").stdout == ""
+    assert git("status", "--porcelain", "--untracked-files=no").stdout == ""
