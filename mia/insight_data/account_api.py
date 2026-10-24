@@ -6,12 +6,22 @@ limiter and the rejected-token memory. Read only when the callers' switch ``MIA_
 off); the account bodies are passed through as Kite returned them and never logged. Nothing here orders anything."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException
 
 import market_schedule
-from market_contracts.gateway_reads import ACCOUNT_PATHS, probes
+from market_contracts.gateway_reads import ACCOUNT_PATHS
+
+
+def probes(today: date) -> list[tuple[str, str, dict | None]]:
+    """The user-run Kite permission probe (Settings, Kite diagnostics): (name, Kite path, query) per endpoint class, the
+    same five the Server probed directly. The day-candle probe asks the 30 days before ``today`` (the IST day)."""
+    since, until = (today - timedelta(days=30)).isoformat(), (today - timedelta(days=1)).isoformat()
+    return [("profile", "/user/profile", None), ("margins", "/user/margins", None),
+            ("quoteLtp", "/quote/ltp", {"i": "NSE:SBIN"}), ("quote", "/quote", {"i": "NSE:SBIN"}),
+            ("historical", "/instruments/historical/779521/day",
+             {"from": f"{since} 00:00:00", "to": f"{until} 23:59:59"})]
 
 
 def install(app: FastAPI, data) -> None:

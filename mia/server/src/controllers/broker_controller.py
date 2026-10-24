@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import httpx
 from datetime import date
+from datetime import timedelta as _td
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
@@ -257,13 +258,27 @@ def kite_diagnostics() -> dict:
             checks = gw.kite_diagnostics()
         except gw.GatewayReadError as exc:
             checks = [{"name": "gateway", "ok": False, "httpStatus": None, "errorType": exc.status, "message": str(exc)}]
-    else:
+    else:   # the direct probe, deleted once the gateway probe is proven live (T-1554)
         headers = {"Authorization": f"token {api_key}:{access_token}", "X-Kite-Version": "3"}
+        _today = ist_today()   # the IST day (containers run on UTC)
+        _hist_from = (_today - _td(days=30)).isoformat()
+        _hist_to = (_today - _td(days=1)).isoformat()
+        probes = [
+            ("profile", "https://api.kite.trade/user/profile"),
+            ("margins", "https://api.kite.trade/user/margins"),
+            ("quoteLtp", "https://api.kite.trade/quote/ltp?i=NSE:SBIN"),
+            ("quote", "https://api.kite.trade/quote?i=NSE:SBIN"),
+            (
+                "historical",
+                f"https://api.kite.trade/instruments/historical/779521/day"
+                f"?from={_hist_from}%2000:00:00&to={_hist_to}%2023:59:59",
+            ),
+        ]
         checks = []
-        for name, path, params in gateway_reads.probes(ist_today()):   # the IST day (containers run on UTC)
+        for name, url in probes:
             row = {"name": name, "ok": False, "httpStatus": None, "errorType": "", "message": ""}
             try:
-                resp = httpx.get(f"https://api.kite.trade{path}", params=params, headers=headers, timeout=8)
+                resp = httpx.get(url, headers=headers, timeout=8)
                 row["httpStatus"] = int(resp.status_code)
                 payload = resp.json() if resp.text else {}
                 if resp.status_code == 200 and payload.get("status") == "success":

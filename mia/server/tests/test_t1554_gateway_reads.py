@@ -65,7 +65,7 @@ def test_switched_off_the_probe_still_asks_kite_for_each_endpoint(monkeypatch, f
             return {"status": "success"}
 
     def get(url, params=None, headers=None, timeout=None):
-        asked.append(url.split("api.kite.trade", 1)[1])
+        asked.append(url.split("api.kite.trade", 1)[1].split("?", 1)[0])
         return Reply()
     monkeypatch.setattr(broker_controller.httpx, "get", get)
     out = broker_controller.kite_diagnostics()
