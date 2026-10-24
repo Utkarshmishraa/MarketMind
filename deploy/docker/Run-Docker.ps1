@@ -407,7 +407,7 @@ try {
                     $twin = Find-MmSameTreeSha8 -Services $imageServices -Repo $repoRoot -FullSha $sha
                     if ($twin) { $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG -SourceSha8 $twin }
                     if ($reused) { Write-Host "T-1707: ${sha8} has the same tree as $twin; its images reused (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
-                    else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present (and no same-tree build); rebuilding $sha8." -ForegroundColor Yellow }
+                    else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present (nor for a commit with the same tree); rebuilding $sha8." -ForegroundColor Yellow }
                 }
             }
             if (-not $reused) {
