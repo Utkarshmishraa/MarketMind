@@ -165,10 +165,10 @@ function GlossaryLink() {
  * one column wide, since a two-column card cannot sit beside it.
  */
 // The side cards' reading order while the heatmap is centred (act-now, then watch, then info): To approve (ideas waiting
-// on the Desk) or the pre-open brief lead, above the heatmap's first row; then the day's NIFTY plan (T-1448) and NIFTY
-// 50 today; the cards whose figures the heatmap and the KPI strip already show (breadth, movers, sectors) come after, so
-// on a three-column grid they are the ones listed under More (one click away).
-const CENTRED_ORDER = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', 'breadth', 'moves', 'bank', 'sectors', 'plan', 'news'];
+// on the Desk) or the pre-open brief lead, above the heatmap's first row; then the day's NIFTY plan (T-1448), NIFTY 50
+// today and the Sectors and Biggest moves cards (T-552: the visuals stay on the first screen); NIFTY BANK, Breadth (its
+// count is the KPI Stocks up / down), Levels to watch and Market news come after, so a full grid lists them under More.
+const CENTRED_ORDER = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', 'sectors', 'moves', 'bank', 'breadth', 'plan', 'news'];
 
 export function heatPlacement(cols) {
   const conf = LAYOUT.dashboardHeat;
