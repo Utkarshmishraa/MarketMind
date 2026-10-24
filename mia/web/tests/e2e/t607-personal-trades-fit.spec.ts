@@ -24,8 +24,8 @@ const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'SENSEX2610871500PE', display_name: 'SENSEX 8th w OCT 71500 PE (fixture, long contract name)', underlying: 'SENSEX', option_type: 'PE',
   kind: 'OPTION', exchange: 'BFO', product: 'NRML', side: 'BUY', quantity: 40, lots: 2, lot_size: 20, max_quantity: 40, avg_price: 150.4,
   ltp: 152.6, pnl: 88, unrealised: 88, gross_since_entry: 88, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null,
-  // Closed-market fix: a fresh stream tick (only that is "stream live"; the stream's last trade now reads "no trade since")
-  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK', price_at: at('11:41:50'),
+  // a fresh stream tick: the Tracker's state word is "live" (T-1720: the page shows that word, never its own)
+  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK', price_state: 'live', price_at: at('11:41:50'),
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
@@ -165,7 +165,7 @@ for (const [width, height] of SIZES) {
     // T-1394 port: the date range chip lives on Trades › History; on Today the way there (History link) is on screen
     await expect(page.getByTestId('history-link')).toBeInViewport({ratio: 1});
     // T-550: the price freshness label is shown: the selected trade's list row says how fresh its price is
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('stream live');
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText(/Premium [\d.,]+ · live\b/);
   });
 }
 

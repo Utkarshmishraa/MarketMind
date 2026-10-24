@@ -458,21 +458,21 @@ describe('the page: owner controls, strip, lanes', () => {
 });
 
 describe('T-550 position price source', () => {
-  it('a last stream packet names its age while the stream remains connected', () => {
-    // Closed-market fix: the stream's last trade is "no trade since", never "stream live" (that word is for a fresh tick only)
-    expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')},
-      {stream: {connected: true}}, NOW)).toEqual({text: 'last trade 10 s ago · no trade since', delayed: false});
+  it('a last stream trade names its age (T-1720: the Tracker word, its label the title)', () => {
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade', price_at: at('11:44:50'),
+      price_label: 'last trade 11:44:50 · Kite stream (no trade since)'}, {stream: {connected: true}}, NOW))
+      .toEqual({text: 'last trade · 10 s old', delayed: false, title: 'last trade 11:44:50 · Kite stream (no trade since)'});
   });
 
   it('REST or a down stream is labelled delayed', () => {
-    expect(positionPriceStatus({price_source: 'KITE_REST_POSITIONS', price_at: at('11:44:50')},
-      {stream: {connected: false}}, NOW)).toEqual({text: 'delayed', delayed: true});
+    expect(positionPriceStatus({price_source: 'KITE_REST_POSITIONS', price_state: 'delayed', price_at: at('11:44:50')},
+      {stream: {connected: false}}, NOW)).toEqual({text: 'delayed · 10 s old', delayed: true});
   });
 
   it('shows the position price source beside LTP in the trade file', () => {
-    const p = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
+    const p = {...T2, price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade', price_at: at('11:44:50')};
     const html = text(renderToStaticMarkup(<TradeFile row={{id: p.id, kind: 'open', p}} ctx={ctxFor({priceQuote: {stream: {connected: true}}})} />));
-    expect(html).toContain('LTP (premium) 131.60 · last trade 10 s ago · no trade since');
+    expect(html).toContain('LTP (premium) 131.60 · last trade · 10 s old');
   });
 });
 
@@ -633,7 +633,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(openRowLevels(E1).map((l) => [l.label, l.value])).toEqual([['Avg', '210.00'], ['Stop', '196.00'], ['T1', '238.00'], ['R', '−0.36']]);
     expect(openRowLevels(T3).find((l) => l.key === 'stop')).toMatchObject({ value: 'none', tone: 'act' });
     expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels not available' });
-    const streamedT2 = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
+    const streamedT2 = {...T2, price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade', price_at: at('11:44:50')};
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     const lanes = buildLanes({ positions: { items: [streamedT2, spotE1] }, trades: { items: [C1, C2] }, now: NOW });
     const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: {}, phone: false, now: NOW });
@@ -641,7 +641,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(4);   // T-1402: Open now + Closed today sections
     const row = html.split('</button>').find(r => r.includes('data-row-kind="open"') && r.includes('25200 CE')) || '';   // T-1402: rows are money-at-risk first
-    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade 10 s ago · no trade since .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
+    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade · 10 s old .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
     expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
     // the full spot sentence is on the selected trade's Now card ("more"): the cards draw after mount, so render them here
     const e1 = renderToStaticMarkup(<TradeFile row={lanes.open.find(r => r.id === 'E1')} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);

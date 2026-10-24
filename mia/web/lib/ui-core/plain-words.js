@@ -16,6 +16,7 @@ export const CODES = {
   NO_RECORDED_REPORTS: 'no report yet',
   WORKER_RUNNING: 'running',
   CONDITION_CLEARED: 'condition cleared',
+  POSITION_CLOSED: 'position closed',   // T-1720 (T-1471): an alert that ended because its position closed
   HELD_BACKTEST: 'held back by the backtest check',
   PENDING_APPROVAL: 'waiting for your decision',
   INDEX_PLAN: 'index plan',

@@ -16,7 +16,7 @@ test('T-1311 Charts: MIA levels and your GTT levels carry their owner; the posit
     level_sources: {rule: 'MIA stop and targets: MIA_RULE; your GTT and own stop: yours',
       mia: {source: 'MIA_RULE', status: 'AVAILABLE', stop: 112, initial_stop: 108, trailed: true, targets: [131.6, 140]},
       yours: {source: 'BROKER_GTT', gtt_status: 'AVAILABLE', gtt_stop: 104.5, gtt_target: 150, own_stop: 110, own_stop_source: 'USER_PLAN'}},
-    price: {ltp: 121.4, source: 'KITE_WS_TICK_LAST', age_seconds: 40, delayed: false, label: 'live · Kite stream'}};
+    price: {ltp: 121.4, source: 'KITE_WS_TICK_LAST', state: 'last trade', age_seconds: 40, delayed: false, label: 'last trade 11:20:05 · Kite stream (no trade since)'}};
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: [open, ...POSITIONS.slice(1)]})));
   await page.goto('/chart');
   await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
@@ -33,7 +33,7 @@ test('T-1311 Charts: MIA levels and your GTT levels carry their owner; the posit
   // the "On this symbol" card: the one price block and the two level owners side by side
   const card = page.locator('section[aria-labelledby="live-chart-on"]');
   await expect(card.getByTestId('live-chart-position-price')).toContainText('121.40');
-  await expect(card.getByTestId('live-chart-position-price')).toContainText('live · Kite stream · 40 s old');
+  await expect(card.getByTestId('live-chart-position-price')).toContainText('last trade · 40 s old');   // T-1720: the Tracker's state word, its label is the title
   await expect(card).toContainText('MIA stop now');
   await expect(card.getByTestId('live-chart-your-levels')).toContainText('GTT stop 104.50 · GTT target 150.00 · own stop 110.00');
 });

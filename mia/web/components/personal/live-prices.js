@@ -1,6 +1,6 @@
 // Live position prices for Personal trades (user, 8 Oct 2026: "position prices were not updating properly and lagging
 // a lot"). The Tracker's GET /api/tracker/personal/prices gives each open position's price from the Kite stream tick
-// (source KITE_WS_TICK) or, when the stream is down, the REST positions snapshot labelled delayed; with its age, the
+// or, when the stream is down, the REST positions snapshot, with its one state word (price_state), its age, the
 // P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open
 // (hooks/usePersonalTrades.ts, paused while the tab is hidden). Display only: nothing here decides, sizes or places anything.
 import {sourceClockSkewTitle, clampAge, istClock} from '@/lib/ist-format';
@@ -14,36 +14,34 @@ export function hasOpenPosition(body) {
 
 const ageWords = s => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`);
 
-/** The price word of one open position, from the Tracker's own price block (live_ticks.position_price):
- *  Closed-market fix, 23 Oct night (live 23 Oct: both tick sources said "stream live" while the stream was connected, even for a tick the stream
- *  no longer vouches for). After the close: "last price HH:MM (market closed)". In session: the server's `stale` flag
- *  wins (STALE with its age); KITE_WS_TICK_OLD is delayed with its age and the server's reason; KITE_WS_TICK_LAST is the
- *  stream's last trade (no trade since); only a fresh KITE_WS_TICK on a connected stream says "stream live". */
+/** T-1720 (T-1523): the Tracker's one price-state word of a position (live_ticks.position_price `state`; the 1 s feed's
+ *  price_state wins as the newer answer): 'live' | 'last trade' | 'delayed' | 'market closed'; '' when none was sent.
+ *  Trades, the Contract quick view and the Desk show this word; none of them words a price from its source. */
+export function trackerPriceWord(position) {
+  const block = position?.price && typeof position.price === 'object' ? position.price : {};
+  return String(position?.price_state || block.state || '');
+}
+
+/** The price word of one open position: the Tracker's state word; in session the server's `stale` flag wins (STALE with
+ *  its age), and a price that is not live carries its age. The Tracker's full label (source, time, reason) is the title. */
 export function positionPriceStatus(position, quote, now = Date.now()) {
   const block = position?.price && typeof position.price === 'object' ? position.price : {};
-  const source = position?.price_source || block.source;
+  const word = trackerPriceWord(position);
   const label = String(position?.price_label || block.label || '');
   const at = Date.parse(position?.price_at || block.price_at || '');
   const raw = Number.isFinite(at) && Number.isFinite(now) ? (now - at) / 1000 : null;
   const age = raw === null ? null : clampAge(Math.floor(raw));
-  const title = raw === null ? undefined : sourceClockSkewTitle(raw);
+  const title = [label, raw === null ? '' : sourceClockSkewTitle(raw)].filter(Boolean).join(' · ') || undefined;
   const withTitle = out => (title ? {...out, title} : out);
-  if (quote?.state === 'MARKET_CLOSED' || /\(market closed\)/.test(label)) {
-    return {text: `last price ${Number.isFinite(at) ? istClock(at) : 'time unknown'} (market closed)`, delayed: false, closed: true};
+  if (word === 'market closed' || quote?.state === 'MARKET_CLOSED') {
+    return withTitle({text: `market closed · last price ${Number.isFinite(at) ? istClock(at) : 'time unknown'}`, delayed: false, closed: true});
   }
   const stale = typeof position?.price_stale === 'boolean' ? position.price_stale : block.stale === true;   // the newest answer wins
-  const why = (/\(([^()]*)\)\s*$/.exec(label) || [])[1] || '';
-  if (source === 'KITE_WS_TICK_OLD') {
-    return withTitle({text: `delayed · last stream tick ${age === null ? 'age unknown' : `${ageWords(age)} old`}${why ? ` (${why})` : ''}`, delayed: true, stale});
-  }
-  if (stale) return withTitle({text: `STALE · ${age === null ? 'age unknown' : `${ageWords(age)} old`}`, delayed: true, stale: true});
-  if (quote?.stream?.connected === true && age !== null && source === 'KITE_WS_TICK') {
-    return withTitle({text: `last exchange update ${age} s ago · stream live`, delayed: false});
-  }
-  if (quote?.stream?.connected === true && age !== null && source === 'KITE_WS_TICK_LAST') {
-    return withTitle({text: `last trade ${ageWords(age)} ago · no trade since`, delayed: false});
-  }
-  return {text: 'delayed', delayed: true};
+  const old = age === null ? 'age unknown' : `${ageWords(age)} old`;
+  if (stale) return withTitle({text: `STALE · ${old}`, delayed: true, stale: true});
+  if (word === 'live') return withTitle({text: 'live', delayed: false});
+  if (word === 'last trade') return withTitle({text: `last trade · ${old}`, delayed: false});
+  return withTitle({text: word ? `${word} · ${old}` : 'price state not reported', delayed: true});
 }
 
 /** The positions body with each OPEN row's ltp / P&L replaced by the live price (only when the live body is newer). */
@@ -54,7 +52,7 @@ export function mergeLivePrices(body, live) {
     const l = p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' ? byId.get(String(p.id)) : null;
     if (!l || !num(l.ltp)) return p;
     const out = {...p, ltp: l.ltp, price_source: l.source, price_at: l.price_at, price_delayed: Boolean(l.delayed),
-      price_stale: l.stale === true, price_label: l.price_label || null};
+      price_stale: l.stale === true, price_label: l.price_label || null, price_state: l.price_state || null};
     if (num(l.pnl)) { out.pnl = l.pnl; out.unrealised = l.unrealised; }
     if (num(l.leg_pnl)) out.leg_pnl = l.leg_pnl;
     return out;

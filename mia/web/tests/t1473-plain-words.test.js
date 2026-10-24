@@ -19,6 +19,7 @@ describe('plain words', () => {
     expect(plainCode('KITE_LIVE')).toBe('live Kite data');
     expect(plainCode('HELD_BACKTEST')).toBe('held back by the backtest check');
     expect(plainCode('CONDITION_CLEARED')).toBe('condition cleared');
+    expect(plainCode('POSITION_CLOSED')).toBe('position closed');   // T-1720: the alert service's resolve reason (T-1471)
     expect(plainCode('fetch_timeout_cancelled')).toBe('timed out');
     expect(plainLabel('STAGED_BREAKOUT')).toBe('Staged breakout');
   });
