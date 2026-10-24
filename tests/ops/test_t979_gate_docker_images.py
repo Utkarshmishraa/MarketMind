@@ -76,6 +76,7 @@ def fixture(tmp_path):
     for rel, text in {"mia/needed.js": "module.exports = 1;\n", "mia/app.py": "print('x')\n",
                       "mia/requirements/runtime.lock.txt": "pyyaml==6.0\n", "mia/web/package.json": "{}\n",
                       "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\nname='aiad'\n",
+                      "aiad/requirements/runtime.lock.txt": "fixture==1.0\n",   # T-1772: in every commit's context
                       "docs/designs/ux-register.json": "{}\n", "deploy/docker/compose.yaml": COMPOSE}.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")

@@ -41,6 +41,8 @@ def test_runner_is_only_the_context_command_and_never_calls_docker_or_deletes():
 def _fixture_repo(tmp_path, extra: dict[str, str]):
     repo = tmp_path / "repo"
     files = {"mia/app.py": "print('x')\n", "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\n",
+             # T-1772: every commit carries the AIAD dependency lock; the context fallback list names aiad/requirements
+             "aiad/requirements/runtime.lock.txt": "fixture==1.0\n",
              "docs/designs/ux-register.json": "{}\n", **extra}
     for rel, text in files.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -75,6 +77,7 @@ def test_context_unpacks_head_from_committed_source_only(tmp_path):
     ctx = Path(result.stdout.strip())
     assert ctx.parent == base and (ctx / "mia" / "app.py").is_file()
     assert not (ctx / "mia" / "uncommitted.py").exists()
+    assert (ctx / "aiad" / "requirements" / "runtime.lock.txt").is_file()
     assert (ctx / ".source-sha").read_text() == ctx.name
 
 
