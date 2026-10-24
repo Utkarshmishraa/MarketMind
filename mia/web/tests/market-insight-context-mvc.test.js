@@ -17,7 +17,7 @@ describe('Market Insight context MVC boundary', () => {
     const values = new Map([
       ['market_context.yaml', 'stale_after_seconds: 90\nlive_sources: [KITE]'],
       ['risk.yaml', 'option_quality:\n  max_bid_ask_spread_percent: 5\n  min_option_volume: 10\n  min_option_oi: 20'],
-      ['market_calendar.json', '{"year":2026,"verified_on":"2026-10-01","holidays":[]}'],
+      ['session_days.json', '{"days":{"2026-10-08":"OPEN"},"special":{}}'],
     ]);
     const reads = [];
     const service = createMarketInsightContextService({
@@ -31,14 +31,13 @@ describe('Market Insight context MVC boundary', () => {
     });
     const body = await service.get();
 
-    expect(reads).toHaveLength(5);   // T-1208: market_context, risk, calendar, the schedule and its day answers (T-1641), each once
+    expect(reads).toHaveLength(4);   // T-1208: market_context, risk, the schedule and its day answers (T-1641, T-1652), each once
     expect(reads.every(file => file.startsWith(join('/safe/config', '')))).toBe(true);
     expect(body).toMatchObject({
       stale_after_seconds: 90,
       live_sources: ['KITE'],
       option_quality: { max_bid_ask_spread_percent: 5, min_option_volume: 10, min_option_oi: 20 },
-      holidays: [],
-      holidays_year: 2026,
+      session_days: { '2026-10-08': 'OPEN' },
       schedule: { source: 'mia/config/session_schedule.yaml', index_frozen: null },
     });
     expect(body.problems).toContain('index frozen window not readable in session_schedule.yaml');

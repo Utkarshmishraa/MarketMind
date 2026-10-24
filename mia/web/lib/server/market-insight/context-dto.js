@@ -13,9 +13,7 @@ export function marketInsightContextDto(context) {
       min_option_oi: quality.min_option_oi ?? null,
       source: quality.source ?? null,
     },
-    holidays: Array.isArray(context?.holidays) ? context.holidays : null,
-    holidays_year: context?.holidays_year ?? null,
-    holidays_verified_on: context?.holidays_verified_on ?? null,
+    session_days: context?.session_days && typeof context.session_days === 'object' ? context.session_days : null,
     holiday_source: context?.holiday_source ?? null,
     schedule: {
       era: schedule.era ?? null,

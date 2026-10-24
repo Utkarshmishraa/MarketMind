@@ -181,7 +181,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     atm: <div data-testid="expiry-detail">
       <p>Expiry {expiry.known ? expiry.label : `UNAVAILABLE (${expiry.reason})`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
       {expiry.known ? <p>{expiry.sessionsLeft !== null ? `${expiry.sessionsLeft} trading sessions incl. today.` : `Sessions left n/a (${expiry.holidaysReason}).`}</p> : null}
-      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'market_calendar.json'}).</p> : null}
+      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'session_days.json'}).</p> : null}
       {expiry.next ? <p>Next series {expiry.next.label}.</p> : null}
       <p>{EXPIRY_WHY}</p>
     </div>,
