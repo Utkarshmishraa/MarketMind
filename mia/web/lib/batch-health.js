@@ -24,6 +24,10 @@ function jobLabel(value) {
 }
 
 function incidentReason(alert, health) {
+  // T-1659: the service's plain cause when it knows one (a service that was not running, a missing study file, the
+  // backtest rebuild's progress or the files that changed), before any exit code or alert kind
+  const plain = String(alert.plain_reason || '').trim();
+  if (plain) return plain;
   const raw = String(alert.reason || alert.message || '').trim();
   if (/reported no result/i.test(raw)) return 'finished without a result record';
   const exitCode = raw.match(/exit code\s+(\d+)/i);
