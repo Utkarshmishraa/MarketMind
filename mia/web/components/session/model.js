@@ -1,11 +1,11 @@
 // T-396 Session and checks: pure read models. Every check reads an EXISTING endpoint or MIA's own config (passed in by
 // The server page); a missing input is UNKNOWN or UNAVAILABLE with its reason, never a guess and never 0. Nothing here
 // approves, sizes, sends or orders anything, and no check changes the system ("I read the checks" only records a time).
-import {istClock, timestampAge} from '@/lib/ist-format';
+import {ageSeconds, ageText, istClock, timestampAge} from '@/lib/ist-format';
 import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
-import {ageSeconds, ageText, eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
+import {eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
 import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 
 export {UNAVAILABLE};

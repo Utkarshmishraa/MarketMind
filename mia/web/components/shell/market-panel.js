@@ -3,11 +3,10 @@
 // and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths here). Unit-tested in
 // tests/t1399-market-panel.test.js. Open risk only, never a P&L figure (owner 22 Oct).
 import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
-import {timestampAge} from '../../lib/ist-format';
+import {ageText, timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
 import {countdown, kiteView, modeView, phaseShort, readinessModeView, shellPhase, dataSourcePill} from './model';
-import {ageText} from '../dashboard/model';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 

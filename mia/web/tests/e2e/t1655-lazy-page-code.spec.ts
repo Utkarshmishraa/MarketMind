@@ -69,3 +69,60 @@ test('T-1655 /chart builds the Desk list from the list row model only, without t
   expect(await scripts.has('Nothing is ready to take now.'), 'the list row model (desk-rows.js) is loaded').toBe(true);
   expect(await scripts.has('the Desk check could not run'), 'the Desk model beyond the list came with Charts').toBe(false);
 });
+
+// T-1655 (item 2): the alert box rules (alerts-fx.js with desk-format.js, the shell hook, the box) are not in any page's
+// first JavaScript; they arrive right after the first paint. A CRITICAL stop still shows and sounds on the first read, and
+// that read is not later than the hook's own 1.5 s after the rail mounted. Fails on the old app: every page's first scripts
+// (the HTML's own script tags) carried the alert rules.
+const ALERT_RULES = 'browser audio not enabled yet';   // a string only alerts-fx.js holds
+const AUDIO_STUB = `(() => {
+  window.__osc = 0; window.__firstAlertsRead = null;
+  class Param { setValueAtTime() {} linearRampToValueAtTime() {} set value(v) {} }
+  class Node { connect() {} }
+  class Osc extends Node { constructor() { super(); this.frequency = new Param(); } start() { window.__osc += 1; } stop() {} }
+  class Gain extends Node { constructor() { super(); this.gain = new Param(); } }
+  class Ctx { constructor() { this.state = 'running'; this.currentTime = 0; this.destination = new Node(); }
+    resume() { return Promise.resolve(); } createOscillator() { return new Osc(); } createGain() { return new Gain(); } }
+  window.AudioContext = Ctx; window.webkitAudioContext = Ctx;
+  const f = window.fetch.bind(window);
+  window.fetch = (input, init) => { const u = String((input && input.url) || input);
+    if (window.__firstAlertsRead === null && u.includes('/monitor') && u.includes('view=alerts')) window.__firstAlertsRead = performance.now();
+    return f(input, init); };
+})();`;
+
+/** The app scripts named by the page's own HTML (its first JavaScript, before any later download), as text. */
+async function firstScripts(page: Page, url: string) {
+  const html = await (await page.request.get(url)).text();
+  const srcs = [...new Set([...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m => m[1]).filter(s => s.startsWith('/_next/')))];
+  expect(srcs.length, 'the page names its scripts').toBeGreaterThan(3);
+  return (await Promise.all(srcs.map(async s => (await page.request.get(s)).text()))).join('\n');
+}
+
+for (const route of ['/ai/news', '/system', '/market-insight', '/personal-trades']) {
+  test(`T-1655 ${route}: the alert rules are not in the first JavaScript`, async ({page}) => {
+    expect((await firstScripts(page, route)).includes(ALERT_RULES), 'alerts-fx.js came with the page').toBe(false);
+  });
+}
+
+test('T-1655 a CRITICAL stop shows and sounds on the first read after the rules arrive', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.addInitScript(AUDIO_STUB);
+  await mockShell(page);
+  const scripts = scriptsOf(page);
+  await page.goto('/ui-fixture');
+  await page.locator('[data-chip="clock"]').click();   // the browser's audio gesture
+  // FUNCTIONAL: the stop is in the box, CRITICAL, announced, and the shell (the only tab, no Desk) plays its siren
+  const stop = page.getByTestId('alert-box').locator('[data-alert="k-stop"]');
+  await expect(stop).toBeVisible({timeout: 20_000});
+  await expect(stop).toHaveAttribute('data-tier', 'crit');
+  await expect(page.getByTestId('global-alert-announcer')).toContainText('Critical:');
+  await expect.poll(() => page.evaluate(() => (window as any).__osc), {timeout: 10_000}).toBeGreaterThan(0);
+  expect(await scripts.has(ALERT_RULES), 'the rules were downloaded after the first paint').toBe(true);
+  // UX: the first read was not moved later by the download (1.5 s after the rail mounted, which is after the HTML loaded)
+  const t = await page.evaluate(() => ({read: (window as any).__firstAlertsRead as number | null,
+    dom: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).domContentLoadedEventEnd}));
+  expect(t.read, 'the alerts were read').not.toBeNull();
+  expect(t.read! - t.dom, `first alerts read ${Math.round(t.read! - t.dom)} ms after the HTML`).toBeLessThan(2500);
+  await expect(page.getByTestId('alert-box-pending')).toHaveCount(0);
+});

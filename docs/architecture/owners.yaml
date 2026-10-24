@@ -447,10 +447,10 @@ domains:
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
     # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list both Desks read: desk-v2.js
     # and the React Desk under mia/web/components/desk); desk-v2.js polls it from there
-    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]}
+    owner: {service: web, modules: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]}
     checks:
       - fact: monitor_url
-        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]
+        allowed: [mia/web/components/alerts-global/monitor-paths.js, mia/orchestrator/dashboard/desk-model.js]
         exceptions:
           - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
           - {path: mia/orchestrator/dashboard/desk-live-prices.js, reason: "third copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
