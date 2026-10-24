@@ -10,25 +10,30 @@ trading day, so after `evening_cutoff_ist` the target is the next trading day, b
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 import httpx
 
+import market_schedule
 from market_events.store import IST
 
 
 def target_date(now: datetime, is_trading_day: Callable[[date], bool], cutoff: str = "16:00") -> date | None:
-    """Trade date the ban list should cover at `now`, or None when no trading day is found within 10 days."""
+    """Trade date the ban list should cover at `now`, or None when no trading day is found within 10 days.
+    G8 item 7: ``cutoff`` is 'HH:MM' or a schedule anchor (e.g. "CM_NONCAS.close+30m") resolved for today's era; an
+    anchor with no era today is treated as 'after the cutoff' (look for the next trading day's list: fetch rather than
+    miss one)."""
     local = now.astimezone(IST)
-    hour, minute = (int(part) for part in cutoff.split(":"))
     day = local.date()
-    if local.time() >= time(hour, minute):
+    resolved = market_schedule.resolve_time(cutoff, day)
+    after = resolved is None or local.time().replace(tzinfo=None) >= resolved
+    if after:
         day += timedelta(days=1)
     for _ in range(10):
         if is_trading_day(day):
             return day
-        if local.time() < time(hour, minute):
+        if not after:
             return None  # before the cutoff only today counts: a closed day needs no list
         day += timedelta(days=1)
     return None

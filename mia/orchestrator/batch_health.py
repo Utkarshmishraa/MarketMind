@@ -289,9 +289,9 @@ def scheduler_jobs(now: datetime) -> dict:
     from batch_scheduler.jobs import ExchangeCalendar, load_loop_schedule, load_settings
     from batch_scheduler.runner import StateStore, advisory_jobs
     settings = load_settings()
-    loop = load_loop_schedule()
+    day = load_loop_schedule().on(now.astimezone(IST).date())   # G8: the hold resolved in that day's era
     return {"rows": _jobs(settings, StateStore(settings.state_file).load(quarantine=False)), "now": now,
-            "hold": (loop.day_hold_start, loop.batch_slots[0]) if loop.batch_slots else None,
+            "hold": (day.day_hold_start, day.batch_slots[0]) if day.batch_slots else None,
             "trading_day": ExchangeCalendar(settings.calendar_file).is_trading_day(now.astimezone(IST).date()),
             "advisory": advisory_jobs()}
 

@@ -5,8 +5,8 @@
 <rect class="mm-box mm-box-crit" x="224.2" y="30" width="163.3" height="26" rx="3" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-small" x="305.85" y="47" text-anchor="middle" font-size="12" fill="currentColor">no heavy jobs</text>
 <rect class="mm-zone" x="20" y="30" width="560" height="26" rx="3" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
-<rect class="mm-box mm-box-soft" x="226.1" y="61" width="157.50000000000003" height="16" rx="3" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-small" x="304.85" y="73" text-anchor="middle" font-size="12" fill="currentColor">session recorder</text>
+<rect class="mm-box mm-box-soft" x="226.1" y="61" width="159.50000000000003" height="16" rx="3" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-small" x="305.85" y="73" text-anchor="middle" font-size="12" fill="currentColor">session recorder</text>
 <line class="mm-edge" x1="195.0" y1="80" x2="195.0" y2="90" stroke="currentColor"/>
 <line class="mm-edge" x1="202.8" y1="80" x2="202.8" y2="90" stroke="currentColor"/>
 <line class="mm-edge" x1="208.6" y1="80" x2="208.6" y2="90" stroke="currentColor"/>
@@ -49,28 +49,28 @@
 <text class="mm-t mm-small mm-strong" x="76" y="220" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">signal_outcomes</text>
 <text class="mm-t mm-small mm-muted" x="252" y="220" text-anchor="start" font-size="12" fill="currentColor">how the observed signals played out</text>
 <text class="mm-t mm-small mm-muted" x="14" y="238" text-anchor="start" font-size="12" fill="currentColor"> 4</text>
-<text class="mm-t mm-small" x="34" y="238" text-anchor="start" font-size="12" fill="currentColor">16:15</text>
-<text class="mm-t mm-small mm-strong" x="76" y="238" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">minute_history</text>
-<text class="mm-t mm-small mm-muted" x="252" y="238" text-anchor="start" font-size="12" fill="currentColor">the day&#x27;s 1-minute candles (F&amp;O universe)</text>
+<text class="mm-t mm-small" x="34" y="238" text-anchor="start" font-size="12" fill="currentColor">16:05</text>
+<text class="mm-t mm-small mm-strong" x="76" y="238" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_tail</text>
+<text class="mm-t mm-small mm-muted" x="252" y="238" text-anchor="start" font-size="12" fill="currentColor">the day&#x27;s session into the backtest history, by 17:00</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="238" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="256" text-anchor="start" font-size="12" fill="currentColor"> 5</text>
-<text class="mm-t mm-small" x="34" y="256" text-anchor="start" font-size="12" fill="currentColor">16:30</text>
-<text class="mm-t mm-small mm-strong" x="76" y="256" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">live_reconcile</text>
-<text class="mm-t mm-small mm-muted" x="252" y="256" text-anchor="start" font-size="12" fill="currentColor">live bars compared with Kite&#x27;s candles</text>
+<text class="mm-t mm-small" x="34" y="256" text-anchor="start" font-size="12" fill="currentColor">16:15</text>
+<text class="mm-t mm-small mm-strong" x="76" y="256" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">minute_history</text>
+<text class="mm-t mm-small mm-muted" x="252" y="256" text-anchor="start" font-size="12" fill="currentColor">the day&#x27;s 1-minute candles (F&amp;O universe)</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="256" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="274" text-anchor="start" font-size="12" fill="currentColor"> 6</text>
-<text class="mm-t mm-small" x="34" y="274" text-anchor="start" font-size="12" fill="currentColor">16:17</text>
-<text class="mm-t mm-small mm-strong" x="76" y="274" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">vix_history</text>
-<text class="mm-t mm-small mm-muted" x="252" y="274" text-anchor="start" font-size="12" fill="currentColor">India VIX day + 5-minute bars</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="274" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small" x="34" y="274" text-anchor="start" font-size="12" fill="currentColor">16:30</text>
+<text class="mm-t mm-small mm-strong" x="76" y="274" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">live_reconcile</text>
+<text class="mm-t mm-small mm-muted" x="252" y="274" text-anchor="start" font-size="12" fill="currentColor">live bars compared with Kite&#x27;s candles</text>
 <text class="mm-t mm-small mm-muted" x="14" y="292" text-anchor="start" font-size="12" fill="currentColor"> 7</text>
-<text class="mm-t mm-small" x="34" y="292" text-anchor="start" font-size="12" fill="currentColor">16:20</text>
-<text class="mm-t mm-small mm-strong" x="76" y="292" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">session_options</text>
-<text class="mm-t mm-small mm-muted" x="252" y="292" text-anchor="start" font-size="12" fill="currentColor">1-minute bars of the ideas&#x27; option contracts</text>
+<text class="mm-t mm-small" x="34" y="292" text-anchor="start" font-size="12" fill="currentColor">16:17</text>
+<text class="mm-t mm-small mm-strong" x="76" y="292" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">vix_history</text>
+<text class="mm-t mm-small mm-muted" x="252" y="292" text-anchor="start" font-size="12" fill="currentColor">India VIX day + 5-minute bars</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="292" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="310" text-anchor="start" font-size="12" fill="currentColor"> 8</text>
-<text class="mm-t mm-small" x="34" y="310" text-anchor="start" font-size="12" fill="currentColor">16:05</text>
-<text class="mm-t mm-small mm-strong" x="76" y="310" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_tail</text>
-<text class="mm-t mm-small mm-muted" x="252" y="310" text-anchor="start" font-size="12" fill="currentColor">the day&#x27;s session into the backtest history, by 17:00</text>
+<text class="mm-t mm-small" x="34" y="310" text-anchor="start" font-size="12" fill="currentColor">16:20</text>
+<text class="mm-t mm-small mm-strong" x="76" y="310" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">session_options</text>
+<text class="mm-t mm-small mm-muted" x="252" y="310" text-anchor="start" font-size="12" fill="currentColor">1-minute bars of the ideas&#x27; option contracts</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="310" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="328" text-anchor="start" font-size="12" fill="currentColor"> 9</text>
 <text class="mm-t mm-small" x="34" y="328" text-anchor="start" font-size="12" fill="currentColor">16:22</text>

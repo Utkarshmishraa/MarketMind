@@ -219,13 +219,16 @@ def model() -> dict:
         out_jobs.append({"order": position, "name": job["name"], "words": JOB_WORDS[job["name"]], "module": job["module"],
                          "due_ist": due, "when": when, "kite_heavy": bool(job.get("kite_heavy")),
                          "catch_up": job.get("catch_up"), "timeout_minutes": round(job["timeout_seconds"] / 60)})
-    blackout = _read("backtest")["fetch"]["blackout_ist"]
+    blackout = {k: _anchor(v, era) for k, v in _read("backtest")["fetch"]["blackout_ist"].items()}
     loop = batches["loop"]
-    schedule = {"close_ist": close, "close_anchor": anchor, "batch_slots_ist": loop["batch_slots_ist"],
-                "ban_list_slots_ist": loop["ban_list_slots_ist"], "recorder": loop["recorder"],
-                "day_hold_start_ist": loop["day_hold_start_ist"], "kite_history_blackout_ist": blackout,
-                "live_window_ist": [_anchor(batches["settings"]["live_window_start_ist"], era),
-                                    _anchor(batches["settings"]["live_window_end_ist"], era)],
+    recorder = {k: (_anchor(v, era) if k != "max_starts" else v) for k, v in loop["recorder"].items()}
+    # G8: the live window is market_schedule.quiet_since: earliest pre-open to the F&O close
+    pre_open = min(seg.get("preopen", seg["continuous"])[0] for seg in era["segments"].values())
+    schedule = {"close_ist": close, "close_anchor": anchor,
+                "batch_slots_ist": [_anchor(v, era) for v in loop["batch_slots_ist"]],
+                "ban_list_slots_ist": loop["ban_list_slots_ist"], "recorder": recorder,
+                "day_hold_start_ist": _anchor(loop["day_hold_start_ist"], era), "kite_history_blackout_ist": blackout,
+                "live_window_ist": [pre_open, _anchor(batches["settings"]["live_window_end_ist"], era)],
                 "schedule_era": era["id"],
                 "recovery_sessions": batches["settings"]["recovery_sessions"]}
 
@@ -259,13 +262,16 @@ def model() -> dict:
 
 
 def _anchor(value: str, era: dict) -> str:
-    """'HH:MM' as it is, or 'SEGMENT.close' = that segment's continuous-session end in the given schedule era."""
+    """'HH:MM' as it is, or 'SEGMENT.open|close[+-Nm]' = that segment's continuous-session start / end in the given
+    schedule era, shifted by N minutes (the market_schedule.resolve_time anchors the loop and the blackout use)."""
     if re.fullmatch(r"\d{2}:\d{2}", value):
         return value
-    segment, _, field = value.partition(".")
-    if field != "close" or segment not in era["segments"]:
+    m = re.fullmatch(r"(\w+)\.(open|close)(?:([+-])(\d{1,3})m)?", value.strip())
+    if not m or m.group(1) not in era["segments"]:
         raise SystemExit(f"unknown schedule anchor {value!r} (session_schedule.yaml era {era['id']})")
-    return era["segments"][segment]["continuous"][1]
+    segment, field, sign, mins = m.groups()
+    base = _minutes(era["segments"][segment]["continuous"][0 if field == "open" else 1])
+    return _hhmm(base + (int(mins or 0) * (-1 if sign == "-" else 1)))
 
 
 def _minutes(hhmm: str) -> int:

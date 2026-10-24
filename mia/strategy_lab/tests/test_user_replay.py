@@ -107,13 +107,22 @@ def test_night_pass_records_one_run_and_one_trial_per_strategy(tmp_path):
     assert len(ledger.read_text(encoding="utf-8").splitlines()) == 2
 
 
-@pytest.mark.parametrize("hm", [(8, 15), (12, 0), (15, 44)])
-def test_never_runs_between_0815_and_1545_ist(tmp_path, hm):
+@pytest.mark.parametrize("when", [datetime(2026, 10, 23, 8, 45), datetime(2026, 10, 23, 12, 0),
+                                  datetime(2026, 10, 23, 15, 44),          # a trading Friday: the market-day hold
+                                  datetime(2026, 11, 8, 14, 30),           # Muhurat Sunday (old rule: by clock only)
+                                  datetime(2027, 1, 4, 10, 0)])            # UNKNOWN weekday: fail closed
+def test_never_runs_in_the_market_day_hold(tmp_path, when):
+    """G8 item 7: the one blackout rule (market_schedule's tri-state day answer), not an own 08:15-15:45 clock."""
     store, _ = _store(tmp_path)
-    clock = lambda: datetime(2026, 10, 24, *hm, tzinfo=IST)              # noqa: E731  (a Saturday too)
-    out = ur.run_night("2026-10-23", store, clock=clock, loader=lambda *_: pytest.fail("must not load"),
-                       ledger=tmp_path / "t.jsonl")
-    assert out["status"] == "DEFERRED" and not store.runs()
+    out = ur.run_night("2026-10-23", store, clock=lambda: when.replace(tzinfo=IST),
+                       loader=lambda *_: pytest.fail("must not load"), ledger=tmp_path / "t.jsonl")
+    assert out["status"] == "DEFERRED" and not store.runs() and "market hours" in out["reason"]
+
+
+def test_a_weekend_or_holiday_day_is_not_held(tmp_path):
+    """Old: DEFERRED at 12:00 on any day (Saturday, holiday) although no session can use Kite or the CPU then."""
+    for when in (datetime(2026, 10, 24, 12, 0), datetime(2026, 11, 10, 12, 0)):   # Saturday; NSE holiday
+        assert ur.hold_reason(when.replace(tzinfo=IST)) is None
 
 
 def test_inactive_strategies_and_bad_data_never_stop_the_pass(tmp_path):

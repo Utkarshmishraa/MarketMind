@@ -35,15 +35,17 @@ settings:
   state_retention_days: 120
   # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
   # on-boot / Persistent catch-up during the session cannot compete with warm-up for Kite REST limits.
-  # T-360 (RV R-28): the window ends at the F&O close of the day's schedule era (15:40 since 3 Aug 2026, 15:30 before).
-  live_window_start_ist: "09:15"
+  # G8 #9: the window is market_schedule.quiet_since (the one session owner): from the day's earliest pre-open (09:00;
+  # Muhurat 14:05) to its F&O close, and all day on a day the calendar cannot verify (UNKNOWN fails closed).
+  # T-360 (RV R-28): the F&O close of the day's schedule era (15:40 since 3 Aug 2026, 15:30 before), used in the reason.
   live_window_end_ist: "FO.close"
   # T-978 (owner 17 Oct: heavy jobs at night, the laptop is used for office work 17:00-21:00; no wake task). NIGHT jobs
   # (schedule {at_ist, for: previous_session}) never START inside the night hold and are stopped at its start
-  # (DEFERRED, not final). Hold = the Kite history blackout below (default: config/backtest.yaml fetch.blackout_ist on
-  # fetch.blackout_weekdays, the window the fetch itself obeys: 08:45-15:45 Mon-Fri) plus these minutes before the
-  # live window opens on a trading day. A laptop that slept through the night catches up on waking only inside the
-  # same night window (before the hold); otherwise the job waits for the next night window.
+  # (DEFERRED, not final). Hold = the Kite history blackout below (default: config/backtest.yaml fetch.blackout_ist,
+  # the window the fetch itself obeys: CM_CAS.open-30m to FO.close+5m = 08:45-15:45) plus these minutes before the
+  # continuous open (CM_CAS.open), on every day that is or may be a session (G8 #9: a trading day, a special session,
+  # or an UNKNOWN day). A laptop that slept through the night catches up on waking only inside the same night window
+  # (before the hold); otherwise the job waits for the next night window.
   night_blackout_ist: "config/backtest.yaml"
   night_hold_before_open_minutes: 30
 
@@ -51,21 +53,27 @@ settings:
 # retired systemd timers (mia-batches, mia-ban-list, mia-recorder); invalid values refuse the container's startup.
 # The night passes are not listed: they are the night jobs' own at_ist times (schedule {at_ist, for: previous_session}).
 loop:
-  # Mon-Fri batch passes (the runner decides what is due). T-978: 16:45 (after paper_ledger is due) so the small
-  # labelling jobs finish before 17:00.
-  batch_slots_ist: ["16:00", "16:20", "16:45", "20:00"]
-  # T-978: weekday hold of the loop from here until the first batch slot: no on-start catch-up and no missed night
-  # pass in market hours (08:45 = the Kite blackout start = 30 min before the 09:15 open).
-  day_hold_start_ist: "08:45"
-  # T-930: no back-off retry pass from the change-freeze start until the first batch slot on a weekday.
-  retry_hold_start_ist: "08:15"
+  # G8 #20 / item 3: times bound to the session are schedule anchors resolved in each day's era (Muhurat moves them);
+  # "HH:MM" stays a fixed policy time. "Session day" = market_schedule.may_be_session (trading day, served special
+  # session, or UNKNOWN weekday); a verified holiday has no slots and no hold.
+  # Session-day batch passes (the runner decides what is due): close+30m 16:00, +50m 16:20, +75m 16:45 (T-978: after
+  # paper_ledger is due, so the small labelling jobs finish before 17:00) and the 20:00 after-office pass (owner policy).
+  batch_slots_ist: ["CM_NONCAS.close+30m", "CM_NONCAS.close+50m", "CM_NONCAS.close+75m", "20:00"]
+  # T-978: session-day hold of the loop from here until the first batch slot: no on-start catch-up and no missed night
+  # pass in market hours (08:45 = the Kite blackout start = 30 min before the 09:15 open; Muhurat 13:50).
+  day_hold_start_ist: "CM_CAS.open-30m"
+  # T-930: no back-off retry pass from an hour before the open (08:15, the change-freeze start on a regular day) until
+  # the first batch slot on a session day.
+  retry_hold_start_ist: "CM_CAS.open-60m"
   # the recovery run starts this many minutes after the loop starts (was OnBootSec=5min)
   start_delay_minutes: 5
-  # Mon-Fri F&O ban-list download (market_events.cli download --source nse_fo_ban --scheduled-retry); a slot missed
-  # while the container was down runs once on start
+  # Session-day F&O ban-list download at NSE's publication times (market_events.cli download --source nse_fo_ban
+  # --scheduled-retry); a slot missed while the container was down runs once on start
   ban_list_slots_ist: ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
-  # Mon-Fri live-session recorder: started in this window, restarted after a crash at most max_starts times a day
-  recorder: {start_ist: "08:50", stop_ist: "15:35", max_starts: 5}
+  # Live-session recorder, verified trading days only (G8 #20: no fake session log on a holiday or UNKNOWN day):
+  # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
+  # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day
+  recorder: {start_ist: "CM_CAS.open-25m", stop_ist: "FO.close", max_starts: 5}
 
 # Job fields:
 #   name               unique id (state key)
@@ -129,6 +137,29 @@ jobs:
     kite_heavy: false
 
 
+  - name: backtest_tail
+    # T-1740 (owner 24 Oct: "after market at 5 max"): the backtest's own Kite cache takes the newest session the same
+    # evening, while the day's Kite login is known to be good (the 01:30 night fetch can meet an expired token or a
+    # restarted stack, 23/24 Oct). Day, 5-minute, 1-minute and the option ladder, forward from each series' coverage
+    # only (no backfill). The job itself starts only once the session's day bars are final (market_schedule.bars_final_at:
+    # CM post-close end + the settle, ~16:05 IST; earlier = DEFERRED) and stops at --finish-by on the session's date;
+    # after it, it does nothing (the night fetch brings the session). The session is recorded as provisional, so the
+    # 01:30 backtest_fetch re-reads it (late corrections such as the VIX close) and fetches the rest.
+    # G8 (audit item 4): listed BEFORE minute_history (90 min) and session_options (60 min). Listed after them it ran
+    # behind up to 2.5 h of fetches in the 16:20 pass and reached its 17:00 finish time having fetched nothing; it
+    # stops itself at --finish-by, so they wait at most until 17:00.
+    module: replay_lab.backtest.cli
+    depends_on: [market-data]
+    args: ["fetch", "--tail", "--session", "{session}", "--finish-by", "17:00"]
+    schedule: {after_close_minutes: 35}      # 16:05 IST = the day-bar finality of the CAS era; first pass 16:20
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600   # the finish time stops it first; the hard kill is a backstop
+    max_retries: 0          # a dead login is LOGIN_NEEDED (T-1746): the next pass before the finish time tries again
+    kite_heavy: true
+    config_error_exit_codes: [2]   # no data root / a tail without --session or --finish-by
+    require_output: true
+
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
     module: replay_lab.tools.fetch_minute_history
@@ -183,27 +214,6 @@ jobs:
     timeout_seconds: 3600
     max_retries: 1
     kite_heavy: true
-    require_output: true
-
-  - name: backtest_tail
-    # T-1740 (owner 24 Oct: "after market at 5 max"): the backtest's own Kite cache takes the newest session the same
-    # evening, while the day's Kite login is known to be good (the 01:30 night fetch can meet an expired token or a
-    # restarted stack, 23/24 Oct). Day, 5-minute, 1-minute and the option ladder, forward from each series' coverage
-    # only (no backfill). The job itself starts only once the session's day bars are final (market_schedule.bars_final_at:
-    # CM post-close end + the settle, ~16:05 IST; earlier = DEFERRED) and stops at --finish-by on the session's date;
-    # after it, it does nothing (the night fetch brings the session). The session is recorded as provisional, so the
-    # 01:30 backtest_fetch re-reads it (late corrections such as the VIX close) and fetches the rest.
-    # Listed after the labelling inputs (minute_history, session_options): in the 16:20 pass it runs after them.
-    module: replay_lab.backtest.cli
-    depends_on: [market-data]
-    args: ["fetch", "--tail", "--session", "{session}", "--finish-by", "17:00"]
-    schedule: {after_close_minutes: 35}      # 16:05 IST = the day-bar finality of the CAS era; first pass 16:20
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600   # the finish time stops it first; the hard kill is a backstop
-    max_retries: 0          # a dead login is LOGIN_NEEDED (T-1746): the next pass before the finish time tries again
-    kite_heavy: true
-    config_error_exit_codes: [2]   # no data root / a tail without --session or --finish-by
     require_output: true
 
   - name: traded_contracts

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 import market_schedule
+from batch_scheduler import blackout
 from config_cache import load_yaml
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -72,19 +73,46 @@ class Job:
 
 
 @dataclass(frozen=True)
+class LoopDay:
+    """The loop's times resolved for one day (G8: each from its schedule anchor in that day's era, e.g. Muhurat)."""
+    batch_slots: tuple[time, ...]          # a slot whose anchor has no era that day is dropped (no pass on a guess)
+    day_hold_start: time                   # no era: 00:00, so the whole day is held (fail closed)
+    retry_hold_start: time
+    recorder: tuple[time, time] | None     # None: no era that day, no recorder
+
+
+@dataclass(frozen=True)
 class LoopSchedule:
     """T-1162 (owner 21 Oct: one scheduler, one schedule): when the Docker jobs container (batch_scheduler.loop) wakes.
     Read from the `loop:` section of config/batches.yaml, the only schedule; the loop has no clock literals. The night
-    passes are the night jobs' own at_ist times (jobs with {at_ist, for: previous_session}), so they cannot drift apart."""
-    batch_slots: tuple[time, ...]          # Mon-Fri: one batch pass each (the runner decides what is due)
+    passes are the night jobs' own at_ist times (jobs with {at_ist, for: previous_session}), so they cannot drift apart.
+    G8 (time-awareness audit #20, item 3): the session-bound times are schedule anchors ("CM_NONCAS.close+30m",
+    "CM_CAS.open-30m", "FO.close") resolved per day (``on``), so a special session (Muhurat) moves them with it."""
+    batch_slots: tuple[str, ...]           # session days: one batch pass each (the runner decides what is due)
     night_slots: tuple[time, ...]          # every day: the night jobs' at_ist times (T-978)
-    day_hold_start: time                   # weekday hold of the loop, until the first batch slot (T-978)
-    retry_hold_start: time                 # T-930: no retry pass from here until the first batch slot on a weekday
+    day_hold_start: str                    # session-day hold of the loop, until the first batch slot (T-978)
+    retry_hold_start: str                  # T-930: no retry pass from here until the first batch slot on a session day
     start_delay_minutes: int               # the on-start catch-up runs this long after the loop starts
-    ban_slots: tuple[time, ...]            # Mon-Fri: the F&O ban-list download
-    recorder_start: time                   # Mon-Fri: the live-session recorder runs from here ...
-    recorder_stop: time                    # ... until here (also its --stop)
+    ban_slots: tuple[time, ...]            # session days: the F&O ban-list download (NSE publication times)
+    recorder_start: str                    # trading days: the live-session recorder runs from here ...
+    recorder_stop: str                     # ... until here (also its --stop)
     recorder_max_starts: int               # a crashing recorder is not restarted all day
+
+    def on(self, day: date) -> LoopDay:
+        at = lambda spec: market_schedule.resolve_time(spec, day)   # noqa: E731
+        slots = tuple(sorted(t for t in (at(s) for s in self.batch_slots) if t is not None))
+        start, stop = at(self.recorder_start), at(self.recorder_stop)
+        return LoopDay(batch_slots=slots, day_hold_start=at(self.day_hold_start) or time.min,
+                       retry_hold_start=at(self.retry_hold_start) or time.min,
+                       recorder=(start, stop) if start is not None and stop is not None else None)
+
+
+def _spec(value, what: str) -> str:
+    """A loop time: 'HH:MM' (a policy time, e.g. the 20:00 office-hours pass) or a schedule anchor."""
+    if market_schedule.is_anchor(value):
+        return str(value).strip()
+    _hhmm(value, what)
+    return str(value).strip()
 
 
 def _slots(value, what: str) -> tuple[time, ...]:
@@ -94,6 +122,12 @@ def _slots(value, what: str) -> tuple[time, ...]:
     if list(slots) != sorted(set(slots)):
         raise ConfigError(f"loop.{what}: times must be ascending and unique")
     return slots
+
+
+def _spec_slots(value, what: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"loop.{what}: a non-empty list of HH:MM or schedule anchors")
+    return tuple(_spec(v, f"loop.{what}") for v in value)
 
 
 def _bounded(value, what: str, low: int, high: int) -> int:
@@ -122,28 +156,38 @@ def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
     recorder = raw.get("recorder")
     if not isinstance(recorder, dict) or set(recorder) != {"start_ist", "stop_ist", "max_starts"}:
         raise ConfigError("loop.recorder: {start_ist, stop_ist, max_starts}")
-    batch = _slots(raw["batch_slots_ist"], "batch_slots_ist")
     night = tuple(sorted({j.at_ist for j in jobs if j.previous_session and j.at_ist is not None}))
-    day_hold = _hhmm(raw["day_hold_start_ist"], "loop.day_hold_start_ist")
-    retry_hold = _hhmm(raw["retry_hold_start_ist"], "loop.retry_hold_start_ist")
-    start, stop = _hhmm(recorder["start_ist"], "loop.recorder.start_ist"), _hhmm(recorder["stop_ist"], "loop.recorder.stop_ist")
-    if not retry_hold <= day_hold < batch[0]:
+    schedule = LoopSchedule(batch_slots=_spec_slots(raw["batch_slots_ist"], "batch_slots_ist"), night_slots=night,
+                            day_hold_start=_spec(raw["day_hold_start_ist"], "loop.day_hold_start_ist"),
+                            retry_hold_start=_spec(raw["retry_hold_start_ist"], "loop.retry_hold_start_ist"),
+                            start_delay_minutes=_bounded(raw["start_delay_minutes"], "start_delay_minutes", 0, 120),
+                            ban_slots=_slots(raw["ban_list_slots_ist"], "ban_list_slots_ist"),
+                            recorder_start=_spec(recorder["start_ist"], "loop.recorder.start_ist"),
+                            recorder_stop=_spec(recorder["stop_ist"], "loop.recorder.stop_ist"),
+                            recorder_max_starts=_bounded(recorder["max_starts"], "recorder.max_starts", 1, 50))
+    # The order rules hold on every day the schedule covers; checked on today's era (as the anchors resolve today).
+    day = datetime.now(IST).date()
+    resolved = [market_schedule.resolve_time(s, day) for s in schedule.batch_slots]
+    if any(t is None for t in resolved) or resolved != sorted(set(resolved)):
+        raise ConfigError("loop.batch_slots_ist: times must be ascending and unique (and resolve today)")
+    today = schedule.on(day)
+    batch = today.batch_slots
+    if not today.retry_hold_start <= today.day_hold_start < batch[0]:
         raise ConfigError("loop: retry_hold_start_ist <= day_hold_start_ist < the first batch slot")
-    if not start < stop:
+    if today.recorder is None or not today.recorder[0] < today.recorder[1]:
         raise ConfigError("loop.recorder: start_ist before stop_ist")
-    if any(day_hold <= slot < batch[0] for slot in night):
-        raise ConfigError("loop: a night job's at_ist falls inside the weekday day hold")
-    return LoopSchedule(batch_slots=batch, night_slots=night, day_hold_start=day_hold, retry_hold_start=retry_hold,
-                        start_delay_minutes=_bounded(raw["start_delay_minutes"], "start_delay_minutes", 0, 120),
-                        ban_slots=_slots(raw["ban_list_slots_ist"], "ban_list_slots_ist"),
-                        recorder_start=start, recorder_stop=stop,
-                        recorder_max_starts=_bounded(recorder["max_starts"], "recorder.max_starts", 1, 50))
+    if any(today.day_hold_start <= slot < batch[0] for slot in night):
+        raise ConfigError("loop: a night job's at_ist falls inside the session-day hold")
+    return schedule
 
 
 # T-360: defaults are schedule anchors (config/session_schedule.yaml), never clock literals: the cash-market close
 # (15:30 in both eras so far) and the F&O close (15:40 since 3 Aug 2026, 15:30 before).
 DEFAULT_CLOSE_SPEC = "CM_NONCAS.close"
 DEFAULT_LIVE_END_SPEC = "FO.close"
+# G8 (#9): the open the pre-open guard counts back from: the continuous-session open of the day's era (09:15 in every
+# regular era, 14:20 on Muhurat 8 Nov 2026), never a fixed 09:15.
+OPEN_SPEC = "CM_CAS.open"
 
 
 @dataclass(frozen=True)
@@ -154,7 +198,9 @@ class Settings:
     recovery_sessions: int = 20
     retry_delay_seconds: float = 60
     state_retention_days: int = 120
-    live_window_start: time = time(9, 15)   # R-095: Kite-heavy jobs are deferred inside [start, end) on trading days
+    # R-095 / G8 #9: Kite-heavy jobs are deferred while prices can move (market_schedule.quiet_since: the earliest
+    # pre-open to the F&O close of a trading day; an UNKNOWN day fails closed). live_end_on only words the reason and
+    # bounds a DEPENDENCY_DOWN retry window.
     live_window_end: time | None = None     # fixed HH:MM override; None = schedule anchor DEFAULT_LIVE_END_SPEC (T-360)
     jobs: tuple[Job, ...] = field(default_factory=tuple)
     # T-360: a schedule anchor such as "FO.close" (config/session_schedule.yaml) resolved PER SESSION DATE, so an
@@ -166,12 +212,11 @@ class Settings:
     retry_backoff_minutes: tuple[float, ...] = (15.0, 60.0)
     # T-978: the night hold. Night jobs (Job.previous_session) never START inside it, and a catch-up waits for the next
     # night window once a hold began after the job's night window opened. Hold = the Kite history blackout
-    # (config/backtest.yaml fetch.blackout_ist on fetch.blackout_weekdays: the one source the fetch itself obeys) plus
-    # the `night_hold_before_open_minutes` before the live window opens on a trading day (no heavy backtest start just
-    # before the open).
-    night_blackout_start: time = time(8, 45)
-    night_blackout_end: time = time(15, 45)
-    night_blackout_weekdays: tuple[int, ...] = (0, 1, 2, 3, 4)
+    # (config/backtest.yaml fetch.blackout_ist: the one source the fetch itself obeys, batch_scheduler.blackout) plus the
+    # `night_hold_before_open_minutes` before the continuous open (OPEN_SPEC). G8 #9: both apply on any day that is or
+    # may be a session (market_schedule trading-day answer True or UNKNOWN): an unverified day keeps the holds on.
+    night_blackout_start: str = "CM_CAS.open-30m"   # anchors or HH:MM, resolved per day (blackout_on)
+    night_blackout_end: str = "FO.close+5m"
     night_hold_before_open_minutes: int = 30
     loop: LoopSchedule | None = None        # T-1162: the jobs container's wake-up schedule (the `loop:` section)
     # T-1659: a DEPENDENCY_DOWN failure: wait up to this long inside the pass for the service to come back (checked every
@@ -190,36 +235,49 @@ class Settings:
             return self.live_window_end
         return _resolve_on(self.live_window_end_spec or DEFAULT_LIVE_END_SPEC, day, time(23, 59))
 
+    def blackout_on(self, day: date) -> tuple[time, time] | None:
+        """The Kite blackout window of ``day``'s era; None when no era covers it (the whole day is then held)."""
+        return blackout.window(day, self.night_blackout_start, self.night_blackout_end)
+
+    def opens_on(self, day: date) -> datetime | None:
+        opens = market_schedule.resolve_time(OPEN_SPEC, day)
+        return datetime.combine(day, opens, IST) if opens is not None else None
+
 
 def night_hold_reason(settings: Settings, now: datetime, is_trading_day) -> str | None:
-    """T-978: why a night job may not start at ``now``, or None. Pure (``is_trading_day(date) -> bool``)."""
+    """T-978: why a night job may not start at ``now``, or None. Pure (``is_trading_day(date) -> bool | None``, the
+    tri-state market_schedule answer: None = UNKNOWN keeps both holds on, G8 #9)."""
     local = now.astimezone(IST)
-    clock, day = local.time().replace(tzinfo=None), local.date()
-    # The blackout applies on any day the market may be open (market_schedule: a trading day, or UNKNOWN = fail safe);
-    # one trading-day rule (T-956), no weekday arithmetic here.
-    if (is_trading_day(day) is not False
-            and settings.night_blackout_start <= clock < settings.night_blackout_end):
-        return (f"inside the {settings.night_blackout_start:%H:%M}-{settings.night_blackout_end:%H:%M} IST "
-                "market-hours Kite blackout")
-    opens = datetime.combine(day, settings.live_window_start, IST)
-    guard = opens - timedelta(minutes=settings.night_hold_before_open_minutes)
-    if guard <= local < opens and is_trading_day(day):
-        return f"within {settings.night_hold_before_open_minutes} min before the {settings.live_window_start:%H:%M} IST open"
+    day = local.date()
+    answer = is_trading_day(day)
+    if answer is False:
+        return None
+    unverified = " (trading day not verified: held)" if answer is None else ""
+    if blackout.active(local, settings.night_blackout_start, settings.night_blackout_end, lambda _d: answer):
+        window = settings.blackout_on(day)
+        span = f"{window[0]:%H:%M}-{window[1]:%H:%M} IST" if window else "all-day (no session schedule row)"
+        return f"inside the {span} market-hours Kite blackout{unverified}"
+    opens = settings.opens_on(day)
+    if opens is None:
+        return f"no session schedule row for {day.isoformat()}: market-day hold{unverified}"
+    if opens - timedelta(minutes=settings.night_hold_before_open_minutes) <= local < opens:
+        return (f"within {settings.night_hold_before_open_minutes} min before the {opens:%H:%M} IST open"
+                f"{unverified}")
     return None
 
 
 def night_hold_starts(settings: Settings, start: datetime, end: datetime, is_trading_day) -> list[datetime]:
-    """T-978: the moments in (start, end] at which a night hold begins (blackout start or pre-open guard start)."""
+    """T-978: the moments in (start, end] at which a night hold begins (blackout start or pre-open guard start), on
+    every day that is or may be a session (G8 #9: an UNKNOWN day too)."""
     day, last = start.astimezone(IST).date(), end.astimezone(IST).date()
     found = []
     while day <= last:
         moments = []
-        open_day = is_trading_day(day)
-        if open_day is not False:
-            moments.append(datetime.combine(day, settings.night_blackout_start, IST))
-        if open_day:
-            moments.append(datetime.combine(day, settings.live_window_start, IST)
-                           - timedelta(minutes=settings.night_hold_before_open_minutes))
+        if is_trading_day(day) is not False:
+            window, opens = settings.blackout_on(day), settings.opens_on(day)
+            moments.append(datetime.combine(day, window[0], IST) if window else datetime.combine(day, time.min, IST))
+            if opens is not None:
+                moments.append(opens - timedelta(minutes=settings.night_hold_before_open_minutes))
         found += [m for m in moments if start < m <= end]
         day += timedelta(days=1)
     return sorted(found)
@@ -315,7 +373,6 @@ def parse_config(raw: dict) -> Settings:
                     recovery_sessions=max(1, int(settings.get("recovery_sessions", 20))),
                     retry_delay_seconds=float(settings.get("retry_delay_seconds", 60)),
                     state_retention_days=int(settings.get("state_retention_days", 120)),
-                    live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),
                     retry_backoff_minutes=_backoff(settings.get("retry_backoff_minutes", [15, 60])),
                     night_hold_before_open_minutes=_minutes(settings.get("night_hold_before_open_minutes", 30)),
                     dependency_wait_minutes=_bounded_minutes(settings.get("dependency_wait_minutes", 10),
@@ -338,9 +395,10 @@ def _minutes(value) -> int:
 
 
 def _night_blackout(value) -> dict:
-    """T-978: the night hold's blackout. A file path (default "config/backtest.yaml") = that file's fetch.blackout_ist
-    and fetch.blackout_weekdays, the window the history fetch already obeys (one source); a mapping {start, end,
-    weekdays} = explicit (tests). An unreadable source is a config error, never a guessed window."""
+    """T-978: the night hold's blackout. A file path (default "config/backtest.yaml") = that file's fetch.blackout_ist,
+    the window the history fetch already obeys (one source, one rule: batch_scheduler.blackout); a mapping {start, end} =
+    explicit (tests). Bounds are 'HH:MM' or schedule anchors. An unreadable source is a config error, never a guessed
+    window."""
     value = value if value is not None else "config/backtest.yaml"
     if isinstance(value, str):
         try:
@@ -349,21 +407,17 @@ def _night_blackout(value) -> dict:
         except (OSError, yaml.YAMLError) as exc:
             raise ConfigError(f"night_blackout_ist: {value} unreadable ({type(exc).__name__})") from exc
         window = dict(fetch.get("blackout_ist") or {})
-        window["weekdays"] = fetch.get("blackout_weekdays", [0, 1, 2, 3, 4])
     elif isinstance(value, dict):
         window = value
     else:
-        raise ConfigError("night_blackout_ist must be a file path or {start, end, weekdays}")
-    if "start" not in window or "end" not in window:
-        raise ConfigError("night_blackout_ist needs start and end")
-    try:
-        weekdays = tuple(int(d) for d in window.get("weekdays", [0, 1, 2, 3, 4]))
-    except (TypeError, ValueError) as exc:
-        raise ConfigError("night_blackout_ist weekdays must be integers 0-6") from exc
-    start, end = _hhmm(window["start"], "night_blackout_ist.start"), _hhmm(window["end"], "night_blackout_ist.end")
-    if not start < end or any(not 0 <= d <= 6 for d in weekdays):
-        raise ConfigError("night_blackout_ist: start before end, weekdays 0-6")
-    return {"night_blackout_start": start, "night_blackout_end": end, "night_blackout_weekdays": weekdays}
+        raise ConfigError("night_blackout_ist must be a file path or {start, end}")
+    if set(window) != {"start", "end"}:
+        raise ConfigError("night_blackout_ist needs exactly start and end (the trading-day answer replaces weekdays)")
+    start, end = _spec(window["start"], "night_blackout_ist.start"), _spec(window["end"], "night_blackout_ist.end")
+    today = blackout.window(datetime.now(IST).date(), start, end)
+    if today is None or not today[0] < today[1]:
+        raise ConfigError("night_blackout_ist: start before end")
+    return {"night_blackout_start": start, "night_blackout_end": end}
 
 
 def _names(value, job: str) -> tuple[str, ...]:

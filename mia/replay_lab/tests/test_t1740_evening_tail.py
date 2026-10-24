@@ -187,7 +187,8 @@ def test_the_evening_tail_job_is_due_at_day_bar_finality_and_stops_at_17():
     # due when the schedule says the day bars are final (CAS era 16:05), not at a guessed clock time
     assert tail.due_at(FRI, settings.close_on(FRI)) == market_schedule.bars_final_at(ist(FRI, 16, 30), day_bars=True)
     names = list(jobs)
-    assert names.index("minute_history") < names.index("session_options") < names.index("backtest_tail") \
+    # G8 item 4: first of the evening Kite fetches (listed after them it reached 17:00 having fetched nothing)
+    assert names.index("backtest_tail") < names.index("minute_history") < names.index("session_options") \
         < names.index("backtest_fetch")
     import yaml
     from pathlib import Path

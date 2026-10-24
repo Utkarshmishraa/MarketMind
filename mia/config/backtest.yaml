@@ -44,9 +44,11 @@ data:
 
 fetch:
   # Kite historical API (read only). The live SHADOW scanner shares the same key: no request may run inside the
-  # blackout window on the listed weekdays (0 = Monday). A run stops cleanly at the blackout and resumes next time.
-  blackout_ist: {start: "08:45", end: "15:45"}
-  blackout_weekdays: [0, 1, 2, 3, 4]
+  # blackout window on a day that is or may be a session (G8 #5: market_schedule's trading-day answer, so a weekday
+  # holiday has none, Muhurat Sunday has one, an UNKNOWN day keeps it: fail closed; one rule,
+  # batch_scheduler.jobs.kite_blackout). Bounds are schedule anchors in the day's era: 30 min before the continuous
+  # open (08:45; Muhurat 13:50) to 5 min after the F&O close (15:45). A run stops cleanly at the blackout and resumes.
+  blackout_ist: {start: "CM_CAS.open-30m", end: "FO.close+5m"}
   rate_limit_per_second: 2.0             # Kite allows 3 historical requests/second; stay below it
   retries: 3
   retry_backoff_seconds: 2.0

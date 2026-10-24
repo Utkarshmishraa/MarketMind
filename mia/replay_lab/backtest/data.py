@@ -6,7 +6,7 @@ listed in ``config/backtest.yaml`` ``data.existing``; nothing existing is ever d
 ``meta.json`` coverage record, written after every request chunk so a 10-year load resumes mid-symbol; a legacy
 ``<SYMBOL>.json`` file is still read and counts as coverage. ``plan()`` estimates a fetch without any request.
 
-Fetching respects a configurable blackout (no request between 08:45 and 15:45 IST on weekdays) and local pacing.
+Fetching respects a configurable blackout (no request 08:45-15:45 IST on a day that is or may be a session) and pacing.
 Market requests go through the Insight service's shared Kite client and limiter. Each file is written atomically
 after its symbol completes, so a stopped run resumes where it left off.
 """
@@ -20,7 +20,7 @@ import math
 import sqlite3
 import time as clock
 from bisect import bisect_left
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any, Callable
@@ -506,15 +506,13 @@ def priority_symbols(root: Path, config: dict, today: date | None = None) -> lis
 # ── blackout and pacing ───────────────────────────────────────────────────────────────────────────────────────
 
 def in_blackout(now: datetime, config: dict) -> bool:
-    fetch = config.get("fetch") or {}
-    window = fetch.get("blackout_ist") or {}
+    """backtest.yaml fetch.blackout_ist through the one blackout rule (batch_scheduler.blackout, G8 #5): on any day
+    that is or may be a session (UNKNOWN fails closed), bounds resolved in that day's schedule era."""
+    from batch_scheduler import blackout
+    window = (config.get("fetch") or {}).get("blackout_ist") or {}
     if not window:
         return False
-    local = now.astimezone(IST)
-    if local.weekday() not in set(fetch.get("blackout_weekdays", [0, 1, 2, 3, 4])):
-        return False
-    start, end = time.fromisoformat(window["start"]), time.fromisoformat(window["end"])
-    return start <= local.time() < end
+    return blackout.active(now, window["start"], window["end"])
 
 
 class Pacer:
@@ -1034,7 +1032,7 @@ def format_plan(result: dict) -> str:
         return f"{s // 3600:.0f} h {s % 3600 // 60:02.0f} min" if s is not None else "-"
     rate = result["rate_limit_per_second"]
     lines = [f"Fetch plan (no request made) - data root {result['data_root']}, storage {result['storage']}, "
-             f"{rate:g} requests/s, blackout {result['blackout_ist']} weekdays",
+             f"{rate:g} requests/s, blackout {result['blackout_ist']} on session days",
              f"  {'interval':<10} {'symbols':>8} {'complete':>9} {'days back':>10} {'requests':>9} {'Kite time':>14} "
              f"{'bars (max)':>14} {'disk (max)':>12}"]
     for r in result["rows"]:

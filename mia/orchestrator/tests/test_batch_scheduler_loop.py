@@ -49,16 +49,19 @@ def hhmm(slots):
 
 def test_batches_yaml_is_the_only_schedule_and_keeps_the_timer_times():
     raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    assert hhmm(loop.BATCH_SLOTS) == raw["loop"]["batch_slots_ist"] == ["16:00", "16:20", "16:45", "20:00"]
+    day = loop.SCHEDULE.on(THU.date())      # G8: anchors resolved in the day's era keep the regular-day times
+    assert list(loop.SCHEDULE.batch_slots) == raw["loop"]["batch_slots_ist"]
+    assert hhmm(day.batch_slots) == ["16:00", "16:20", "16:45", "20:00"]
     assert hhmm(BAN_SLOTS) == raw["loop"]["ban_list_slots_ist"] == [
         "07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
     # T-978: the night passes are the night jobs' own at_ist times, not a second list
     night_jobs = {j["schedule"]["at_ist"] for j in raw["jobs"] if j["schedule"].get("for") == "previous_session"}
     assert hhmm(loop.NIGHT_SLOTS) == sorted(night_jobs) == ["01:30", "02:00"]
-    assert (loop.DAY_HOLD_START, loop.RETRY_HOLD_START) == (time(8, 45), time(8, 15))
-    assert (loop.RECORDER_START, loop.RECORDER_STOP, loop.RECORDER_MAX_STARTS) == (time(8, 50), time(15, 35), 5)
+    assert (day.day_hold_start, day.retry_hold_start) == (time(8, 45), time(8, 15))
+    assert (day.recorder, loop.RECORDER_MAX_STARTS) == ((time(8, 50), time(15, 40)), 5)   # G8 #20: to the F&O close
     assert loop.BATCH_START_DELAY_MINUTES == 5
-    assert loop.RECORDER[1][4] == "15:35"
+    command = loop.recorder_command(THU.date())
+    assert command[command.index("--stop") + 1] == "15:40" and command[command.index("--date") + 1] == "2026-10-15"
 
 
 def test_the_loop_has_no_clock_literals_of_its_own():
@@ -80,7 +83,8 @@ def _raw():
     lambda r: r["loop"].update(day_hold_start_ist="16:30"),                  # hold must end at the first batch slot
     lambda r: r["loop"].update(retry_hold_start_ist="09:00"),                # retry hold starts before the day hold
     lambda r: r["loop"].update(start_delay_minutes=-1),
-    lambda r: r["loop"]["recorder"].update(start_ist="15:40"),               # start after stop
+    lambda r: r["loop"]["recorder"].update(start_ist="15:45"),               # start after stop
+    lambda r: r["loop"].update(day_hold_start_ist="CM_CAS.opening"),         # not an anchor, not HH:MM
     lambda r: r["loop"]["recorder"].update(max_starts=0),
     lambda r: r["loop"].update(extra_slots=["10:00"]),                       # unknown key
     lambda r: r["loop"].pop("ban_list_slots_ist"),                           # missing key
@@ -143,9 +147,11 @@ def test_recorder_runs_inside_its_window_and_restarts_only_a_few_times():
         due_actions(at(THU, 9, minute), state)
     assert state.recorder_starts[THU.date()] == loop.RECORDER_MAX_STARTS
     after = LoopState()
-    assert "recorder" not in due_actions(at(THU, 15, 35), after)          # never started after its stop time
+    assert "recorder" in due_actions(at(THU, 15, 39), after)              # G8 #20: F&O trades to 15:40 (old 15:35)
+    late = LoopState()
+    assert "recorder" not in due_actions(at(THU, 15, 40), late)           # never started after its stop time
 
 
 def test_recorder_targets_the_orchestrator_service_not_localhost():
-    assert loop.RECORDER[1][-2:] == ["--url", loop.ORCHESTRATOR_URL]
+    assert loop.recorder_command(THU.date())[-2:] == ["--url", loop.ORCHESTRATOR_URL]
     assert loop.ORCHESTRATOR_URL == "http://decisions:8001"
