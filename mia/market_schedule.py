@@ -700,6 +700,37 @@ def may_be_session(day: date, closed=None, schedule: Schedule | None = None) -> 
     return day.isoformat() in (schedule or _current()).special
 
 
+def is_holiday(day: date, closed=None, schedule: Schedule | None = None) -> bool:
+    """T-1641: an exchange holiday: a weekday that is not a session (``may_be_session``). A weekend day is not a holiday
+    and a served special session (Muhurat Sun 8 Nov 2026) is a session, so neither is one."""
+    return day.weekday() < 5 and not may_be_session(day, closed, schedule)
+
+
+_SESSION_SEARCH_DAYS = 15   # longer than any NSE closure run (weekend + consecutive holidays)
+
+
+def previous_session(day: date, closed=None, schedule: Schedule | None = None, *, inclusive: bool = False) -> date:
+    """T-1641: the one previous-session walk (``may_be_session``: weekends and closed days skipped, a served special
+    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session (the T-377
+    expiry rule: an expiry on a holiday moves to the previous trading day). ``closed`` as in ``may_be_session``."""
+    cursor = day if inclusive else day - timedelta(days=1)
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def next_session(day: date, closed=None, schedule: Schedule | None = None) -> date:
+    """T-1641: the first session after ``day`` (same counting rule as ``previous_session``)."""
+    cursor = day + timedelta(days=1)
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor += timedelta(days=1)
+    return cursor
+
+
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
     try:
         cal = json.loads(path.read_text(encoding="utf-8"))
