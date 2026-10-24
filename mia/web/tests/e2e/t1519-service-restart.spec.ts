@@ -142,3 +142,9 @@ test('no recent watchdog report: the button is off, the reason and the command s
   await expect(card.getByRole('button', {name: 'Restart decisions…'})).toBeDisabled();
   await expect(card.getByTestId('restart-command')).toHaveText('docker restart marketmind-prod-decisions');
 });
+
+test('a closed day with no published freeze says there is no freeze today', async ({page}) => {
+  await setup(page, () => ({...STATE, rules: {...STATE.rules, freeze_ist: '', in_session_now: false}}));
+  const card = await openRestart(page, 'decisions');
+  await expect(card.getByTestId('restart-freeze')).toHaveText('No freeze today.');
+});
