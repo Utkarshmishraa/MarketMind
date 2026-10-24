@@ -60,3 +60,6 @@ tests/ops/test_t1575_routes_and_environments.py
 tests/ops/test_t1599_no_cors_middleware.py
 tests/ops/test_t1607_strict_exports.py
 tests/ops/test_user_strategies_no_live_path.py
+
+# listed by hand (they scan a folder of every agent's files; the walk detector counts only recursive / computed walks)
+tests/ops/test_t1628_git_env_isolation.py   # every tests/ops git writer uses the git_sandbox fixture
