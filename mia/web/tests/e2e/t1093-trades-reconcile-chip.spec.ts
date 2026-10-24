@@ -39,6 +39,6 @@ for (const state of ['unavailable', 'match'] as const) {
     const title = await reconcile.getAttribute('title');
     expect(title).toBeTruthy();
     expect(title).not.toMatch(/[\r\n]/);
-    await expect(reconcile).toContainText(state === 'match' ? 'match' : 'UNAVAILABLE');
+    await expect(reconcile).toContainText(state === 'match' ? 'match' : 'not available');
   });
 }

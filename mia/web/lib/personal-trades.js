@@ -266,10 +266,10 @@ export function sizingOf(p = {}) {
 // Rendered from the Tracker's risk_now unchanged; the client computes nothing.
 export function riskNowLine(p = {}) {
   const r = p.risk_now;
-  if (!r || !isNum(r.stop)) return { text: r?.text || 'UNKNOWN: no stop set', unknown: true };
+  if (!r || !isNum(r.stop)) return { text: r?.text || 'Not known: no stop set', unknown: true };
   const src = r.stop_source === 'USER' ? 'your stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
   if (!isNum(r.risk_at_stop)) {
-    return { text: `Risk at stop ${fmtPrice(r.stop)}: UNKNOWN${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
+    return { text: `Risk at stop ${fmtPrice(r.stop)}: not known${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
   }
   return { text: `Risk at stop ${fmtPrice(r.stop)}: ${fmtRupees(r.risk_at_stop, { signed: false })} (incl. charges and slippage)`,
     unknown: false, source: src,

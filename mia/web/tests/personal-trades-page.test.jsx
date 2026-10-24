@@ -110,7 +110,7 @@ describe('trade R is the only R; there is no account R unit (T-885)', () => {
   it('formats trade R with its label; a bare R never appears', () => {
     expect(fmtTradeR(1.9)).toBe('+1.90 trade R');
     expect(fmtTradeR(-1.36)).toBe('−1.36 trade R');
-    expect(fmtTradeR(null)).toBe('trade R UNKNOWN');
+    expect(fmtTradeR(null)).toBe('trade R not known');
   });
   it('T-913: a closed trade labels the events the Tracker marks retired (alerts.yaml retired.events), no client list', () => {
     // the old client list had LIMIT_STOP_ADVISED / LIMIT_LOSS_EXIT only, so a stored DAILY_LIMIT_REACHED read as live
@@ -172,7 +172,7 @@ describe('partial exits', () => {
   it('unknown partial-exit charges never give a net', () => {
     const pe = partialExit({ ...E1, risk_inputs: { partial_exit_charges: null } });
     expect(pe.realisedNet).toBeNull();
-    expect(pe.text).toMatch(/realised \+₹420\.00 gross \(exit charges UNKNOWN\)/);
+    expect(pe.text).toMatch(/realised \+₹420\.00 gross \(exit charges not known\)/);
   });
   it('the strip realised figure reads Tracker net_today, including partial exits', () => {
     const s = stripFigures({ day: DAY, positions: [C1, C2], riskDay: RISK_DAY_OK, phone: false, now: NOW });
@@ -199,7 +199,7 @@ describe('the loss if every stop fills (risk-day, T-400; no daily budget since T
     const r = stopRisk({ riskDay: RISK_DAY_NO_STOP });
     expect(r.state).toBe('unavailable');
     expect(r.value).toBeNull();
-    expect(r.text).toBe('UNAVAILABLE: no stop set on NIFTY 13th w OCT 25100 PE');
+    expect(r.text).toBe('Not available: no stop set on NIFTY 13th w OCT 25100 PE');
     expect(r.floorText).toBe('at least ₹1,695.00 from entry on the legs with a stop');
     expect(r.noAlert).toMatch(/no stop alert can fire/);
   });
@@ -208,7 +208,7 @@ describe('the loss if every stop fills (risk-day, T-400; no daily budget since T
     expect(stopRisk({ riskDay: { ...RISK_DAY_OK, one_r: 6000 } }).text).toBe('₹1,794.00');   // an older body: still no account R
   });
   it('risk-day unreadable is UNAVAILABLE, never 0', () => {
-    expect(stopRisk({ riskDay: null, riskDayError: 'HTTP 502' }).text).toBe('UNAVAILABLE: risk-day HTTP 502');
+    expect(stopRisk({ riskDay: null, riskDayError: 'HTTP 502' }).text).toBe('Not available: risk-day HTTP 502');
     expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: expect.any(Number) });
   });
 });
@@ -380,7 +380,7 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(t).not.toMatch(/Daily budget|1R|R \(acct\)|Loss if every stop fills/);
     expect(kpis.find(k => k.id === 'open')).toMatchObject({value: '2', change: '+₹1,050'});
     expect(t).not.toMatch(/advisory limit/);
-    expect(t).toMatch(/Reconcile: UNAVAILABLE/);
+    expect(t).toMatch(/Reconcile: not available/);
     expect(t).toMatch(/Sync now/);
     expect(t).toMatch(/NO STOP/);   // the row chip; Set my stop is on the At the stop card (TradeFile tests)
     expect(t).toMatch(/MIS/);
@@ -494,21 +494,21 @@ describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE
     expect(text(html)).toMatch(/10:40:05 SELL 65 98\.30 exit T101 O2/);
     expect(text(html)).not.toMatch(/the Tracker sends the leg totals, not each fill/);
     const old = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: C1 }} ctx={ctxFor()} />));
-    expect(old).toMatch(/Kite fills table: UNAVAILABLE: the Tracker sends the leg totals, not each fill \(backend ticket T-391\.BE1\)/);
+    expect(old).toMatch(/Kite fills table: Not available: the Tracker sends the leg totals, not each fill/);
     const openHtml = text(renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: { ...T2, fills: [FILLS[0]], fill_count: 1 } }} ctx={ctxFor()} />));
     expect(openHtml).toMatch(/1 Kite fill \(/);
     // a payload that says why there are no fills shows that reason
-    expect(fillsTable({ fills: null, fills_reason: 'fills not stored for this leg' }).text).toMatch(/UNAVAILABLE: fills not stored for this leg/);
+    expect(fillsTable({ fills: null, fills_reason: 'fills not stored for this leg' }).text).toMatch(/Not available: fills not stored for this leg/);
   });
   it('exit source: broker square-off is stated with its charge; your order drops the "possibly"; UNKNOWN keeps it with the reason', () => {
     const broker = { ...late, exit_source: 'BROKER_MIS_SQUARE_OFF', square_off_charge: { total: 59, orders: 1, rupees_per_order: 50, gst_pct: 18 } };
     expect(squareOffFact(broker, config)).toBe('Exit by broker MIS square-off (Kite order placed by someone other than your account) · square-off charge ₹59.00 (1 order × ₹50 + 18% GST, broker_rules.yaml) is in the net');
     expect(squareOffFact({ ...late, exit_source: 'YOUR_ORDER' }, config)).toBeNull();
     const unknown = squareOffFact({ ...late, exit_source: 'UNKNOWN', exit_source_reason: 'Kite fills carry no placed_by' }, config);
-    expect(unknown).toMatch(/possibly an exit by broker square-off \(Exit source UNKNOWN: Kite fills carry no placed_by\)/);
+    expect(unknown).toMatch(/possibly an exit by broker square-off \(Exit source not known: Kite fills carry no placed_by\)/);
     expect(unknown).not.toMatch(/T-391\.BE3/);
     // older payload (no exit_source): the placeholder stays
-    expect(squareOffFact(late, config)).toMatch(/UNAVAILABLE: exit source not recorded \(backend ticket T-391\.BE3\)/);
+    expect(squareOffFact(late, config)).toMatch(/Not available: exit source not recorded\)/);
     expect(exitSourceOf(C1)).toBeNull();
     const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: { ...C1, exit_source: 'YOUR_ORDER' } }} ctx={ctxFor()} />));
     expect(html).toMatch(/Exit source Exit by your order \(Kite order placed by your account\)/);
@@ -533,8 +533,8 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
   });
   it('without charges or a stop: UNKNOWN with its reason, never zero', () => {
     const bare = { ...C1, charges_since_entry: null, charges_since_entry_reason: 'not sent', net_since_entry: null, net_since_entry_reason: 'charges unavailable', r_net: null, r_gross: null, costs: null, stop: null };
-    expect(closedSentence(bare)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25050 PE at ₹80.75 and sold at ₹98.30 — profit ₹1,140.75 before charges · FIFO fills (charges UNAVAILABLE: not sent; trade R UNKNOWN: no stop recorded at entry).');
-    expect(keyCards(bare, { open: false }).find((c) => c.key === 'stop')).toMatchObject({ value: 'UNKNOWN', unknown: true });
+    expect(closedSentence(bare)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25050 PE at ₹80.75 and sold at ₹98.30 — profit ₹1,140.75 before charges · FIFO fills (charges not available: not sent; trade R not known: no stop recorded at entry).');
+    expect(keyCards(bare, { open: false }).find((c) => c.key === 'stop')).toMatchObject({ value: 'Not known', unknown: true });
   });
   it('open trade: price now, open P&L before charges, and the loss at the stop in plain words', () => {
     expect(openSentence(T2)).toBe('You currently hold 1 lot (65 qty) of NIFTY 13th w OCT 25200 CE at ₹118.20 (average). It is now ₹131.60 — open profit ₹871.00 before charges (+1.31 trade R).');
@@ -564,8 +564,8 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(html).not.toMatch(/<details[^>]* open/);   // closed by default
     const details = html.match(/<details[\s\S]*?<\/details>/g) || [];
     expect(details.length).toBeGreaterThanOrEqual(2);
-    expect(html).toMatch(/Alert · none, you took it yourself \(UNAVAILABLE: [^)]*backend ticket T-391\.3/);   // the reason is kept
-    expect(details.join(' ')).toMatch(/Kite fills table: UNAVAILABLE/);
+    expect(html).toMatch(/Alert · none, you took it yourself \(Not available: the Tracker sends no alert or idea link for personal legs\)/);   // the reason is kept, the ticket id is not (T-1506)
+    expect(details.join(' ')).toMatch(/Kite fills table: Not available/);
     const t3 = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
     const outside = t3.replace(/<details[\s\S]*?<\/details>/g, '');
     expect(outside).toMatch(/data-testid="set-stop"/);
@@ -579,7 +579,7 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     const words = [closedSentence(C2), openSentence(T2), riskSentence(T2).text, ...all.map(([, v]) => v)].join(' ');
     expect(words).not.toMatch(/\b(approve|you should|recommend|place an order)\b/i);
     expect(ruleTally([{ status: 'KEPT', label: 'A' }, { status: 'BROKEN', label: 'Exit at or before the stop' }, { status: 'UNAVAILABLE', label: 'C' }]))
-      .toBe('You kept 1 rule and broke 1 (exit at or before the stop); 1 could not be checked (UNAVAILABLE).');
+      .toBe('You kept 1 rule and broke 1 (exit at or before the stop); 1 could not be checked.');
   });
 });
 
@@ -594,7 +594,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the MIA rule levels carry no invalidation' });
     // levels UNAVAILABLE: every empty slot names the Tracker's reason
     const t2 = priceLadder(T2, { open: true });
-    expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('MIA rule levels UNAVAILABLE: Orchestrator levels unreachable (ConnectError)'));
+    expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('MIA rule levels not available: Orchestrator levels unreachable (ConnectError)'));
   });
   it('ladder: T3 and the underlying invalidation shown when the levels have them; invalidation is spot, never in ₹ of the position', () => {
     const full = { ...E1, levels: { ...E1.levels, targets: [238, 252, 266.5], underlying_invalidation: 56900 } };
@@ -614,14 +614,14 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(t).toMatch(/Premium now ₹/);
     expect(t).toMatch(/Level · premium ₹ Price Position Per lot/);   // T-1472: one header line, rupees per lot added
     expect(t).toMatch(/LTP \(premium\)/);
-    expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot UNAVAILABLE · Tracker did not return an underlying quote for this leg', listText: 'Spot UNAVAILABLE · quote missing', title: 'BANKNIFTY spot UNAVAILABLE: Tracker did not return an underlying quote for this leg' });
+    expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot not available · Tracker did not return an underlying quote for this leg', listText: 'Spot not available · quote missing', title: 'BANKNIFTY spot not available: Tracker did not return an underlying quote for this leg' });
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     expect(underlyingLine(spotE1, NOW)).toMatchObject({
       text: 'BANKNIFTY spot ₹56,712.40 · 55 s ago',
       listText: 'Spot ₹56,712.40 · 55 s',
       title: expect.stringContaining('SIGNAL_ENGINE'),
     });
-    expect(underlyingLine({...spotE1, underlying_as_of: null, underlying_reason: 'timestamp unavailable'}, NOW).text).toBe('BANKNIFTY spot ₹56,712.40 · age UNAVAILABLE');
+    expect(underlyingLine({...spotE1, underlying_as_of: null, underlying_reason: 'timestamp unavailable'}, NOW).text).toBe('BANKNIFTY spot ₹56,712.40 · age not known');
     const withSpotHtml = renderToStaticMarkup(<TradeFile row={{ id: 'E1', kind: 'open', p: spotE1 }} ctx={ctxFor()} />);
     expect(withSpotHtml).toMatch(/data-testid="underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
     expect(text(withSpotHtml)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
@@ -632,7 +632,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
   it('list: open rows carry Avg / Stop / T1 / R in a levels column; closed rows do not', () => {
     expect(openRowLevels(E1).map((l) => [l.label, l.value])).toEqual([['Avg', '210.00'], ['Stop', '196.00'], ['T1', '238.00'], ['R', '−0.36']]);
     expect(openRowLevels(T3).find((l) => l.key === 'stop')).toMatchObject({ value: 'none', tone: 'act' });
-    expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels UNAVAILABLE' });
+    expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels not available' });
     const streamedT2 = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     const lanes = buildLanes({ positions: { items: [streamedT2, spotE1] }, trades: { items: [C1, C2] }, now: NOW });
@@ -680,7 +680,7 @@ describe('T-541 closed trades fold into one group', () => {
   });
   it('a trade without a net is counted and named, never added as zero', () => {
     const rows = [{ p: C1 }, { p: { ...C2, net_since_entry: null, net_since_entry_reason: 'charges unknown' } }];
-    expect(closedSummary(rows)).toMatchObject({ count: 2, net: 1078.91, unknown: 1, text: 'net +₹1,078.91 · 1 net UNKNOWN' });
+    expect(closedSummary(rows)).toMatchObject({ count: 2, net: 1078.91, unknown: 1, text: 'net +₹1,078.91 · 1 net not known' });
     expect(closedSummary([]).text).toBe('none');
   });
   it('the choice is remembered per browser; blocked storage never throws', () => {
@@ -717,7 +717,7 @@ describe('T-607 collapsible summary band', () => {
     const strip = stripFigures({ day: DAY, positions: [T2, T3, C1], riskDay: RISK_DAY_NO_STOP, sync: { last_sync_at: at('11:40:00') }, phone: false, now: NOW, staleSeconds: 30 });
     const line = bandLine(strip);
     expect(line.parts.map(p => p.label)).toEqual(['Realised today', 'Open P&L', 'Loss if every stop fills', 'Trades today']);
-    expect(line.parts.find(p => p.key === 'risk').value).toBe('UNAVAILABLE');
+    expect(line.parts.find(p => p.key === 'risk').value).toBe('Not available');
     expect(line.parts.find(p => p.key === 'open').value).toMatch(/fills STALE$/);
     expect(line.warn).toBe(true);
     expect(line.title).toMatch(/^Realised today \+₹1,078\.91 · Open P&L /);
@@ -789,8 +789,8 @@ describe('T-837 Kite cash on Trades', () => {
     expect(line.text).toMatch(/day start ₹1,50,000/);
   });
   it('is UNAVAILABLE with the reason, never zero', () => {
-    expect(cashLine({ account: { live_cash: null, unavailable: 'Kite margins unavailable' } }, null, now).text).toBe('Kite cash UNAVAILABLE: Kite margins unavailable');
-    expect(cashLine(null, 'HTTP 503', now).text).toBe('Kite cash UNAVAILABLE: risk-day HTTP 503');
+    expect(cashLine({ account: { live_cash: null, unavailable: 'Kite margins unavailable' } }, null, now).text).toBe('Kite cash not available: Kite margins unavailable');
+    expect(cashLine(null, 'HTTP 503', now).text).toBe('Kite cash not available: risk-day HTTP 503');
     expect(cashLine({}, null, now).value).toBe(null);
   });
 });
