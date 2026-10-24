@@ -4,9 +4,10 @@ The rule levels, the levels at entry, the trailed stop, the trail state and the 
 what MIA suggests, never what was filled or what the leg made. They live in ``personal_trade_advice``, one row per
 version (a new version only when the advice changes), written next to every ``personal_positions`` save; every load
 path merges the newest version back over the payload (``hydrate``: the table wins, a payload without a table row is
-read as it is). Slice 1 keeps writing the same keys into the payload too, because other readers still read it
-directly (orchestrator ideas router, server broker controller / broker_positions, carry_repair, console_compare);
-slice 2 moves them to the API, slice 3 stops the payload copy. Decision support only: nothing here places an order."""
+read as it is). T-1828: no reader outside the Tracker reads advice from the raw payload (the ideas router reads the
+Tracker API; the server's broker reads are Kite; carry_repair and console_compare read fill facts only; the replay
+archive and day snapshot copy this table next to the rows). The payload copy stops when PERSONAL_ADVICE_TABLE_ONLY is
+on (``payload_of``; default off until proven live). Decision support only: nothing here places an order."""
 from __future__ import annotations
 
 import json
@@ -23,6 +24,12 @@ MIGRATED, TRACKER = "MIGRATED_FROM_PAYLOAD", "TRACKER"
 def advice_of(pos: dict) -> dict[str, Any]:
     """The advisory part of a position payload (every key present, None when unset)."""
     return {k: pos.get(k) for k in ADVICE_KEYS}
+
+
+def payload_of(pos: dict, table_only: bool) -> dict:
+    """What ``personal_positions.payload`` stores: the whole position, or (``table_only``) its fill facts without the
+    advice keys, which then live only in ``personal_trade_advice``."""
+    return {k: v for k, v in pos.items() if k not in ADVICE_KEYS} if table_only else pos
 
 
 def _dump(value: Any) -> str:

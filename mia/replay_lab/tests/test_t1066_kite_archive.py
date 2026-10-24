@@ -94,3 +94,18 @@ def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
         "files": [], "core_ok": False, "expiring_contracts": none})
     assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 1
     assert json.loads(out.read_text())["produced"] == 0
+
+
+def test_the_advice_rows_are_archived_and_an_older_store_without_the_table_reads_none(tmp_path):
+    """T-1828: a position's advisory levels live in personal_trade_advice; the archive reads them, and a store from
+    before that table (migration 3) gives None instead of failing the night's archive."""
+    import sqlite3
+    db = tmp_path / "tracker.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE personal_positions (id TEXT, opened_at TEXT, closed_at TEXT)")
+    q = "SELECT position_id FROM personal_trade_advice"
+    assert kite_archive._sql(db, q, (), needs="personal_trade_advice") is None
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE personal_trade_advice (position_id TEXT, version INTEGER)")
+        conn.execute("INSERT INTO personal_trade_advice VALUES ('P1', 1)")
+    assert kite_archive._sql(db, q, (), needs="personal_trade_advice")["position_id"].tolist() == ["P1"]

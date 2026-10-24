@@ -2276,6 +2276,23 @@ settings:
   enforcement_evidence: Raises alerts only (trade_tracker/personal_trades.py _time_check); never blocks or places anything.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: data.advice_table_only
+  group: data
+  source:
+    kind: env
+    name: PERSONAL_ADVICE_TABLE_ONLY
+    service: tracker
+  default: 'false'
+  label: Trade levels stored apart from fills only
+  meaning: 'T-1828 (T-1185 slice 3): on = a position''s advisory levels (rule levels, levels at entry, trailed stop, trail state, your plan) are stored only in personal_trade_advice, not also inside the position record next to its fills. Every Tracker read already merges the table back, so screens and P&L read the same either way.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine; switch on only after a live check that positions, levels and P&L read the same; a restart outside market hours.'
+  note: 'T-1828 (25 Oct 2026): default off (owner: data-path changes ship switched off until proven live). A storage choice, not a market value. Before switching back off after it was on, the payload no longer holds the levels: older code reading the payload would not see them.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
