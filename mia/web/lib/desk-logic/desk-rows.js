@@ -6,6 +6,7 @@
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
 (function () {
   const F = require('./desk-format.js');
+  const {trackerPriceWord} = require('../position-price-word.js');
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -275,13 +276,8 @@
     const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
     return {stop, targets, yours: gtt, yoursText, unavailable: !mia};
   }
-  // T-1720 (T-1523): the price word of a position is the Tracker's one price-state word (live_ticks.position_price
-  // `state`; the 1 s feed's price_state, which wins as the newer answer): live / last trade / delayed / market closed.
-  // Trades and the quick view show the same word; nothing is worded here from the source.
-  function positionPriceWord(r) {
-    const block = r && r.price && typeof r.price === 'object' ? r.price : {};
-    return String(r?.price_state || block.state || '');
-  }
+  // T-1762: the Desk uses the same answer-age check as Personal Trades; a stale `live` word becomes `last trade`.
+  function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
   const staleWord = F.staleAge;
   function positionRow(r, cfg, now, phase, linkedIdea) {
