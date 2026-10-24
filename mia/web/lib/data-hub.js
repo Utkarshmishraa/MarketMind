@@ -3,7 +3,7 @@
 // a heartbeat (the oldest VISIBLE tab; with every tab hidden, the oldest tab). The leader alone fetches (through the one
 // conditional GET of desk-poll.js createReader: ETag 304s and list deltas) and broadcasts each answer; the other tabs
 // keep the broadcast answers and read from them. The leader also holds the browser's ONE Orchestrator event stream
-// (/api/orchestrator/events) and relays its frames to every tab and to the framed Desk (serveFrames).
+// (the orchestrator proxy's /api/orchestrator/events, T-1651) and relays its frames to every tab and to the framed Desk (serveFrames).
 //
 //   hub.read(url, {maxAgeMs, timeoutMs, signal}) -> Promise<body>
 //       A poll (maxAgeMs > 0): an answer at most maxAgeMs old (fetched by any tab) is reused; otherwise the leader fetches
@@ -20,6 +20,7 @@
 // Read-only GETs only. Nothing secret is stored: answers live in memory, never in storage.
 import deskPoll from '../../orchestrator/dashboard/desk-poll.js';
 import {backendFetch, BACKEND_WRITE_EVENT} from './api-client';
+import {orchestratorBaseUrl} from './backend-transport';
 import {MIA_REFRESH_EVENT} from './mia-refresh';
 
 export const HUB_CHANNEL = 'mm-data-hub-v1';
@@ -45,6 +46,9 @@ export function canonicalKey(url, origin = '') {
   if (origin && u.startsWith(origin)) u = u.slice(origin.length);
   return u.replace(PROXY_API, '$1');
 }
+
+/** T-1651: the browser's ONE Orchestrator event stream URL: the orchestrator proxy + desk-poll.js EVENTS_PATH. */
+export const eventsUrl = () => `${orchestratorBaseUrl()}${deskPoll.EVENTS_PATH}`;
 
 function errorFrom(e) {
   const err = new Error(e && e.message ? e.message : 'unavailable');
@@ -111,7 +115,9 @@ export function createDataHub(env) {
   }
   function becomeLeader() {
     if (!joined || stream || typeof env.EventSource !== 'function' || closed) return;
+    // T-1651: through the app's orchestrator proxy (the prefix every page reads through), not the framed old Desk's path
     stream = deskPoll.createEvents({setTimeout: T, clearTimeout: C, EventSource: env.EventSource, window: env.window || null,
+      url: eventsUrl(),
       onHealth: open => { setStream(open); post({t: 'stream', open, src: id}); }});
     for (const type of ['change', 'resync', 'decision']) stream.on(type, ev => onFrame(type, ev));
   }

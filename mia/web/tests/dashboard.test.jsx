@@ -3,14 +3,14 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseYamlSubset, phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
+import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
 import {
   freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView, ageText,
 } from '../components/dashboard/model.js';
-import { sectionValue } from '../components/dashboard/server-config.js';
+import { sectionValue } from '../lib/server/mia-config.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
@@ -20,13 +20,14 @@ import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawe
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
 import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
+import { realSchedule } from './support/real-schedule.js';
 
 // T-395 Dashboard. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = path.resolve(here, '../../config');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
-const schedule = parseYamlSubset(readFileSync(path.join(CONFIG, 'session_schedule.yaml'), 'utf8'));
+const schedule = realSchedule(CONFIG);
 const calendar = JSON.parse(readFileSync(path.join(CONFIG, 'market_calendar.json'), 'utf8'));
 const riskText = readFileSync(path.join(CONFIG, 'risk.yaml'), 'utf8');
 const config = {
@@ -132,7 +133,9 @@ describe('phase states', () => {
     const none = phaseAt({ ...config, schedule: null }, ist(D, '10:00:00'));
     expect(none.id).toBe('UNVERIFIED');
     expect(phaseLabel(none)).toContain('session schedule unreadable');
-    expect(dayStatus(schedule, calendar, '2026-11-08').state).toBe('WEEKEND');   // a Sunday, pending Muhurat timings
+    // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
+    expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
+    expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { openingMinutes: null, lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
     expect(phaseLabel(noRule)).toContain('entry cut-off UNAVAILABLE');

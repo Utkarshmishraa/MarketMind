@@ -1,7 +1,7 @@
-"""Timer-mode decisions for the F&O ban-list retry (T-216, `mia-ban-list.timer`).
+"""Timer-mode decisions for the F&O ban-list retry (T-216; the jobs scheduler's batches.yaml loop.ban_list_slots_ist).
 
-NSE's static ban file answers this machine only intermittently, so a systemd timer retries it a few times a day
-(08:05, 08:40, 17:30 IST) on top of the nightly batch. Each run first asks:
+NSE's static ban file answers this machine only intermittently, so the jobs scheduler retries it a few times a day
+(07:30-08:55 morning, 17:30, 19:00, 21:30 IST) on top of the nightly batch. Each run first asks:
 - is the target date a trading day? (exchange calendar, the same helper the batch scheduler uses; no guessed dates)
 - is a list already stored for that date? (Orchestrator ban-list API; an empty "no bans" list counts as loaded)
 and skips quietly when the answer says there is nothing to do. The list published in the evening is for the NEXT

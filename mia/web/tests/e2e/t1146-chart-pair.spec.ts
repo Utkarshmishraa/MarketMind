@@ -42,7 +42,7 @@ async function mockChart(page: Page, requests: Array<{symbol: string; interval: 
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({mode: 'LIVE', items: [optionIdea]})));
-  await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await mockDeskList(page, {ideas: [optionIdea]});   // T-1510: the Charts list is the Desk list
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;

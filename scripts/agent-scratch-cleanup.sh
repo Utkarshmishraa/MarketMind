@@ -4,7 +4,9 @@
 # gate copies behind. This removes, older than MAX_AGE_MIN (default 120 min, so a running agent keeps its files):
 #   - files and folders under every Claude scratchpad (C:\Users\<user>\AppData\Local\Temp\claude\*\*\scratchpad)
 #   - WSL test copies and leftovers in /var/tmp and /dev/shm (never a running gate's folder, never /opt)
-# Never touches the repo, local-data, Docker, worktrees or anything outside those folders.
+# Never touches the repo, local-data, Docker, worktrees or anything outside those folders. Finished agent worktrees
+# need git, which must never run in WSL (COMMANDS.md Known problem 19): Daily-Cleanup.ps1 step 6 removes them with
+# Windows git (deploy/docker/AgentWorktrees.ps1).
 #   bash scripts/agent-scratch-cleanup.sh [--dry-run]       (WSL, root; mm.ps1 cleanup runs it too)
 set -u
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1

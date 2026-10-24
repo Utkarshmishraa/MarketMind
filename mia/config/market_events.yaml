@@ -69,7 +69,7 @@ sources:
     retry_min_gap_seconds: 60
     # T-216: NSE answers this machine only intermittently. Static file: no cookie handshake, one request per
     # attempt with its own timeout, attempts spread `retry_gap_seconds` apart (never back-to-back). The
-    # mia-ban-list.timer (07:30-08:55 morning slots, 17:30, 19:00, 21:30 IST; skips once loaded) retries on top of the nightly batch.
+    # ban-list slots in batches.yaml loop.ban_list_slots_ist (07:30-08:55 morning, 17:30, 19:00, 21:30 IST; skip once loaded) retries on top of the nightly batch.
     timeout_seconds: 12
     attempts: 3
     retry_gap_seconds: 25

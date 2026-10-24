@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import re
 import time
@@ -73,13 +72,6 @@ def _instrument_config() -> tuple[dict[str, dict], list[str]]:
     return symbols, (official.quoted_symbols if official.rows else list(data.get("nifty50_constituents") or []))
 
 
-def _holidays() -> set[str]:
-    try:
-        return set(json.loads((CONFIG_DIR / "market_calendar.json").read_text(encoding="utf-8")).get("holidays", []))
-    except (OSError, ValueError):
-        return set()
-
-
 def market_session(now: datetime | None = None) -> dict:
     """Session of the option chain (F&O segment) from config/session_schedule.yaml (T-360): OPEN = F&O continuous
     trading (09:15-15:40 since 3 Aug 2026, 09:15-15:30 before). ``index_frozen`` is true while the published index is
@@ -92,9 +84,10 @@ def market_session(now: datetime | None = None) -> dict:
     fo = sched.window(day, "FO")
     pre = sched.window(day, "CM_CAS", "preopen")
     frozen = sched.window(day, "INDEX", "frozen")
-    if now.weekday() >= 5:
+    day_state = sched.day_state(day)       # T-1641: the one trading-day answer (Muhurat Sun 8 Nov 2026 is OPEN)
+    if day_state == market_schedule.WEEKEND:
         state = "WEEKEND CLOSED"
-    elif day.isoformat() in _holidays():
+    elif day_state == market_schedule.HOLIDAY:
         state = "HOLIDAY CLOSED"
     elif status.state == market_schedule.UNVERIFIED or fo is None:
         state = "UNVERIFIED"

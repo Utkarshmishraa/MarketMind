@@ -284,9 +284,12 @@
   // a 404 or a proxy that does not stream) this retries after 3 s, 6 s, ... up to 60 s. pagehide closes the connection,
   // pageshow reopens it when someone still listens. Polling never depends on it. env.onHealth(open) is told when the
   // connection opens (true) and when it errors or closes (false): the poller's push-first cadence follows it.
+  // env.url (T-1651): the stream's URL; the old Desk keeps its own path (the default), the web app's data hub passes its
+  // orchestrator proxy URL.
   const EVENTS_PATH = '/api/orchestrator/events';
   function createEvents(env) {
     const T = env.setTimeout, C = env.clearTimeout, ES = env.EventSource, win = env.window || null;
+    const url = env.url ? String(env.url) : EVENTS_PATH;
     const handlers = new Map(), attached = new WeakMap();
     const st = {connects: 0, frames: 0, errors: 0};
     let es = null, retryT = null, retries = 0, hidden = false;
@@ -304,7 +307,7 @@
       if (es || hidden || !ES || !listening()) return;
       if (retryT !== null) { C(retryT); retryT = null; }
       let s;
-      try { s = new ES(EVENTS_PATH); } catch (e) { st.errors += 1; retry(); return; }
+      try { s = new ES(url); } catch (e) { st.errors += 1; retry(); return; }
       es = s; st.connects += 1; attached.set(s, new Set());
       s.onopen = ev => { if (es === s) { retries = 0; health(true); dispatch('open', ev); } };
       s.onerror = ev => {
@@ -341,7 +344,7 @@
       const offs = new Map(), props = {};
       let closed = false;
       const f = {
-        url: EVENTS_PATH, withCredentials: false, CONNECTING: 0, OPEN: 1, CLOSED: 2,
+        url, withCredentials: false, CONNECTING: 0, OPEN: 1, CLOSED: 2,
         get readyState() { return closed ? 2 : es ? es.readyState : 0; },
         addEventListener(type, fn) {
           if (closed || typeof fn !== 'function') return;
