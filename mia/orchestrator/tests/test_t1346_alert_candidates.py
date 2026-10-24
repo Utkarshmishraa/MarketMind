@@ -146,3 +146,71 @@ def test_no_tuning_path_writes_mia_config(tmp_path):
         text = path.read_text(encoding="utf-8")
         for banned in ("write_text(", "safe_dump(", "yaml.dump(", "open(CONFIG", '"w")', "'w')"):
             assert banned not in text, f"{name} must never write config ({banned})"
+
+
+# ── owner decisions (append-only, APPROVE refused below the evidence bar) ──────────────────────────────────────
+
+def _open_candidate(tmp_path, forward=None):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    ledger = PaperLedger(tmp_path / "o-paper-ledger.sqlite3")
+    out = ac.search(SESSIONS, fake_ledger(by_stop), BASE, [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.30)],
+                    VALIDATION, SETTINGS, lambda *_: set())
+    rows = out["evaluations"]
+    if forward:
+        rows = [dict(r, result_json=json.dumps({**json.loads(r["result_json"]), "forward": forward})) for r in rows]
+    ac.CandidateStore(ledger).append(rows)
+    return ledger, rows[0]["evaluation_id"]
+
+
+def test_decisions_are_append_only_and_approve_needs_the_forward_track(tmp_path):
+    from orchestrator import tuning_decisions as td
+    db = tmp_path / "o.sqlite3"
+    ledger, eid = _open_candidate(tmp_path)
+    view = td.candidates_view(db, ledger, VALIDATION)
+    assert not td.path_of(db).exists()                                  # a GET never creates the decisions file
+    (card,) = view["candidates"]
+    assert card["approve_allowed"] is False and card["approve_blocked_reason"].startswith("FORWARD_TRACK_MISSING")
+    with pytest.raises(td.DecisionError) as refused:
+        td.decide(db, ledger, {"evaluation_id": eid, "decision": "APPROVE", "reason": "looks good"}, VALIDATION)
+    assert refused.value.status == 409 and "FORWARD_TRACK_MISSING" in refused.value.problem
+    for bad, status in (({"evaluation_id": eid, "decision": "REJECT", "reason": " "}, 422),
+                        ({"evaluation_id": "nope", "decision": "REJECT", "reason": "x"}, 404)):
+        with pytest.raises(td.DecisionError) as err:
+            td.decide(db, ledger, bad, VALIDATION)
+        assert err.value.status == status
+    saved = td.decide(db, ledger, {"evaluation_id": eid, "decision": "reject", "reason": "too few days"}, VALIDATION)
+    assert saved["decision"] == "REJECT" and td.decided_ids(db) == {eid}
+    with pytest.raises(td.DecisionError) as again:
+        td.decide(db, ledger, {"evaluation_id": eid, "decision": "REJECT", "reason": "x"}, VALIDATION)
+    assert again.value.status == 409
+    assert td.candidates_view(db, ledger, VALIDATION)["candidates"] == []
+    with sqlite3.connect(td.path_of(db)) as conn:
+        for sql in ("UPDATE tuning_decisions SET reason = 'x'", "DELETE FROM tuning_decisions"):
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute(sql)
+
+
+def test_approve_is_recorded_only_with_enough_forward_evidence(tmp_path):
+    from orchestrator import tuning_decisions as td
+    minimum = VALIDATION["minimum_sample"]
+    thin, eid = _open_candidate(tmp_path, forward={"sessions": 3, "trades": 12})
+    assert td.approve_block(ac.CandidateStore(thin).open_rows()[0], VALIDATION).startswith(
+        "BELOW_MINIMUM_SAMPLE")
+    ledger, eid = _open_candidate(tmp_path / "b", forward={"sessions": int(minimum["sessions"]),
+                                                           "trades": int(minimum["holdout_trades"])})
+    saved = td.decide(tmp_path / "o.sqlite3", ledger, {"evaluation_id": eid, "decision": "APPROVE",
+                                                       "reason": "beats current rules on forward paper"}, VALIDATION)
+    assert saved["decision"] == "APPROVE"
+
+
+def test_decision_route_is_behind_the_service_token(tmp_path):
+    from market_observability.service_token import HEADER
+    from orchestrator.api import create_app
+    from orchestrator.tests.test_runtime import make_settings
+    from starlette.testclient import TestClient
+    client = TestClient(create_app(make_settings(tmp_path / "o.sqlite3")), raise_server_exceptions=False)
+    assert client.get("/api/orchestrator/alert-review/candidates").json()["candidates"] == []
+    body = {"evaluation_id": "nope", "decision": "REJECT", "reason": "x"}
+    assert client.post("/api/orchestrator/alert-review/decisions", json=body).status_code == 404   # through the guard
+    client.headers.pop(HEADER, None)
+    assert client.post("/api/orchestrator/alert-review/decisions", json=body).status_code == 401

@@ -22,7 +22,8 @@ for one-click approval." Nothing here switches a live rule: a candidate is a par
 Storage: ``alert_candidate_evaluations`` in the paper-ledger side file (the alert_review precedent; written by the jobs,
 read read-only by the Desk), append-only (UPDATE and DELETE refused by triggers).
 
-Phase 3 (not here): the forward PAPER track of OPEN candidates on live sessions.
+Phase 3 (not here): the forward PAPER track of OPEN candidates on live sessions. Owner decisions (append-only, APPROVE
+refused below the evidence bar): orchestrator/tuning_decisions.py; a decided candidate leaves the open list.
 
 Batch job (config/batches.yaml ``alert_candidates``, 02:00 IST):  python -m orchestrator.alert_candidates
 Exit 2 = configuration / missing input: not retried (T-930).
@@ -63,6 +64,12 @@ CREATE TRIGGER IF NOT EXISTS alert_candidate_evaluations_no_delete BEFORE DELETE
 
 
 # -- configuration -----------------------------------------------------------------------------------------------------
+
+def validation_rules() -> dict:
+    """config/validation.yaml through its one loader (replay_lab.splits), for this module and tuning_decisions."""
+    from replay_lab.splits import load_validation
+    return load_validation()
+
 
 def load_settings(path: Path = CONFIG_FILE) -> dict:
     """config/alert_review.yaml ``candidates``; KeyError / ValueError when unusable (the job exits as a config error)."""
@@ -261,12 +268,12 @@ def main(argv=None) -> int:
     from orchestrator.config import trading_db_path
     from orchestrator.ideas.params import load_params
     from orchestrator.paper_ledger import report_job
+    from orchestrator.tuning_decisions import decided_ids
     from replay_lab import staged_replay, trial_ledger
-    from replay_lab.splits import load_validation
     from replay_lab.tools.promote import staged_ledger
     from replay_lab.tools.scoreboard import load_configs
     try:
-        settings, validation = load_settings(), load_validation()
+        settings, validation = load_settings(), validation_rules()
     except (KeyError, TypeError, ValueError, OSError) as exc:
         print(f"CONFIG: config/alert_review.yaml candidates unreadable ({exc})", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR
@@ -282,7 +289,8 @@ def main(argv=None) -> int:
     def ledger_of(params: dict) -> list[dict]:
         return staged_ledger(sessions, params, data_dir, label_cfg, "notified")
 
-    result = run(ledger, sessions, ledger_of, load_params(), settings, validation, trial_ledger.ledger_path())
+    result = run(ledger, sessions, ledger_of, load_params(), settings, validation, trial_ledger.ledger_path(),
+                 decided_ids(db))
     counts: dict[str, int] = defaultdict(int)
     for cell in result["cells"]:
         counts[cell["status"]] += 1
