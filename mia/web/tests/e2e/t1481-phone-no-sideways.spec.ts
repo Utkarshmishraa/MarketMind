@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {settle} from './support/visible-text';
 import {PAGES} from './support/sweep-pages';
+import {expectInside, viewport} from './support/layout-relations';
 import LAYOUT from '../../lib/ui-layout.js';
 
 // T-1481 (design review 23 Oct, A8 / ticket 7): at phone width the Dashboard, Trades and News screens scrolled sideways
@@ -64,9 +65,7 @@ for (const size of [LAYOUT.viewports.phone, LAYOUT.viewports.laptop]) {
       // the KPI strip stays inside the screen; on the phone it is the one sideways scroller, and it says so by its box
       const strip = page.locator('.ui-kpis').first();
       if (await strip.count()) {
-        const box = (await strip.boundingBox())!;
-        expect(box.x, `${p.name}: the KPI strip starts on screen`).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width, `${p.name}: the KPI strip ends on screen`).toBeLessThanOrEqual(m.vw + 1);
+        await expectInside(strip, viewport(page), `${p.name}: the KPI strip starts and ends on screen`, 'x');
       }
       // labels stay readable: no visible KPI label cut to nothing
       for (const label of await page.locator('.ui-kpi:not([data-kpi-hidden]) .ui-kpi-label').all()) {

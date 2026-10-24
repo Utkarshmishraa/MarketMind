@@ -115,9 +115,11 @@ def _fresh_cache():
     so.clear_tape_cache()
 
 
-def test_t1194_build_on_a_400k_line_tape_stays_under_20_mib_with_the_full_parse_stop_quotes(tmp_path):
+def test_t1194_build_on_a_120k_line_tape_stays_under_20_mib_with_the_full_parse_stop_quotes(tmp_path):
+    # T-1732: 2 x 60,000 lines over the same 09:15-15:30 span (was 2 x 200,000, 11 s under tracemalloc). The old
+    # full parse kept every line: 157 MiB peak on this tape (524 MiB on the old one; measured 24 Oct), 7x the bound.
     folder = tmp_path / "tapes" / DAY.isoformat()
-    write_tape(folder, 200_000)
+    write_tape(folder, 60_000, step_us=375_000)
     s = store(tmp_path)
     s.save_ideas(stop_ideas())
     costs = load_costs()

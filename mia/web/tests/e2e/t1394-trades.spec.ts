@@ -148,6 +148,20 @@ test('T-1402 every Trades feature of the old page is reachable (inventory TRD-xx
   await expect(tabs.getByRole('link', {name: 'Today'})).toHaveAttribute('aria-current', 'page');
 });
 
+test('T-1525 a closed trade shows the Tracker\'s own rule review: its broken check, chip, tally and the KPI count', async ({page}) => {
+  // The fixture's C1 review says the exit went past the stop (its fills carry no exit_slip): the page shows the Tracker's
+  // check as sent. The old page re-judged the rules from the fills and config and called C1 kept.
+  await mockTrades(page);
+  await openTrades(page);
+  await expect(page.locator('.ui-kpis [data-kpi="broken"] .ui-kpi-value')).toHaveText('1trades');
+  const row = page.getByTestId('lane-closed-today').getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 201 CE'});
+  await expect(row).toContainText('RULE BROKEN');
+  await row.click();
+  await expect(page.locator('[data-card="now"]').getByTestId('rule-tally')).toHaveText('You kept 3 rules and broke 1 (exit at or before the stop); 1 could not be checked.');
+  const other = page.getByTestId('lane-closed-today').getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 200 CE'});
+  await expect(other).toContainText('KEPT RULES');
+});
+
 test('T-1402 deep link ?trade= opens that trade (TRD-38)', async ({page}) => {
   await mockTrades(page);
   await openTrades(page, '/personal-trades?trade=O1');

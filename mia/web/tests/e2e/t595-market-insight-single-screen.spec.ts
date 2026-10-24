@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {INSIGHT_ROOT, emptyAreaRatio} from './support/empty-area';
+import {boxOf, expectSameSize} from './support/layout-relations';
 import * as F from '../market-insight-fixtures.js';
 
 // T-595: mocked market payloads only; every unmocked backend request fails closed.
@@ -88,14 +89,11 @@ test('T-584 Market insight uses fixed-size value, basis and age skeletons while 
   const row = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
   await expect(row).toBeVisible({timeout: 30_000});
   await expect(row.locator('td').first()).toHaveText('—');
-  const placeholder = await row.boundingBox();
-  expect(placeholder && placeholder.height > 0 && placeholder.width > 0, `placeholder row: ${JSON.stringify(placeholder)}`).toBe(true);
+  const placeholder = await boxOf(row, 'the placeholder row');
   await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('25000strike', {timeout: 30_000});   // not held by the index read
   releaseIndices();
   await expect(row.locator('td').first()).toHaveText('25,010.50');
-  const loaded = await row.boundingBox();
-  expect(placeholder && loaded && Math.abs(placeholder.height - loaded.height) <= 1 && Math.abs(placeholder.width - loaded.width) <= 1,
-    `row ${JSON.stringify(placeholder)} -> ${JSON.stringify(loaded)}`).toBe(true);
+  expectSameSize(placeholder, await boxOf(row, 'the loaded row'), 'the placeholder row reserves the loaded row');
 });
 
 // T-1394 port: closed market. The Options KPIs say "Closed · HH:MM" (T-1445; never a live age), the OI ladder names the payload's own stamp

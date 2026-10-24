@@ -8,7 +8,9 @@ entry-pending underlyings, 7-11 ACTIVE-only; entries were late too, median 425 s
 turn. The fix is work order only: one batch live quote of the ACTIVE staged contracts per pass; an idea whose fresh
 quote is at / through its stop puts its underlying first (its own chunk). The exit rule, stop levels and fills are
 unchanged; a stale or missing quote moves nothing and is reported (STALE / UNAVAILABLE), never a silent miss.
-Fixed clock (frozen pass times), fake Kite bars and fake option quotes; no network.
+Fixed clock (frozen pass times), fake Kite bars and fake option quotes; no network. T-1732: the passes run on the
+T-267 virtual loop, so the 0.2 s pass budget and the fake round trips are virtual seconds (was ~4 s of real wall time
+per test).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.service import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
+from orchestrator.tests.test_ideas_latency_t267 import VirtualPasses
 
 UTC = timezone.utc
 NOW = at_ist(SESSION, "11:17").astimezone(UTC)
@@ -28,11 +31,11 @@ def _quote(ltp: float, at: datetime, source: str = "KITE_LIVE", symbol: str = "X
             "leg": {"tradingsymbol": symbol, "lastPrice": ltp, "bidprice": ltp - 0.05, "askPrice": ltp + 0.05}}
 
 
-def _pass(service, hhmm: str) -> None:
-    asyncio.run(service.fast_pass(at_ist(SESSION, hhmm).astimezone(UTC)))
+def _pass(virtual, service, hhmm: str) -> None:
+    virtual.run(service.fast_pass(at_ist(SESSION, hhmm).astimezone(UTC)))
 
 
-def _armed_session(tmp_path, monkeypatch):
+def _armed_session(virtual, tmp_path, monkeypatch):
     """40 staged ideas ACTIVE by 11:15 on full-budget passes; returns (service, kite, target idea): the ACTIVE idea
     checked LAST on the latest pass, so the old least-recently-checked order reaches it last on a short pass."""
     service, kite, names = build_service(tmp_path, symbols=60, watch=5, scale=100.0, monkeypatch=monkeypatch)
@@ -40,7 +43,7 @@ def _armed_session(tmp_path, monkeypatch):
     kite.prices = {names[t - 1]: 101.5 for t in kite.breakout}
     service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0, concurrency=2)
     for hhmm in ("11:00", "11:05", "11:10", "11:15"):
-        _pass(service, hhmm)
+        _pass(virtual, service, hhmm)
     stored = service.store.ideas(None, 5000, SESSION.isoformat(), False, 0, "none")
     active = [i for i in stored if i["status"] == "ACTIVE" and i["family"] in service_module.STAGED_FAMILIES]
     assert len(active) >= 30, [i["status"] for i in stored]
@@ -65,45 +68,48 @@ def test_stop_alert_latency_fresh_quote_through_the_stop_is_saved_within_one_pas
     """Old code: the stopped underlying is the most recently checked ACTIVE one, a short pass never reaches it and
     the STOP_HIT waits for the rotation (16 Oct: a median 861 s). Now the fresh quote puts it first: the 11:16 stop
     bar (closed 11:17) is saved by the 11:17 pass, and the exit is still the bar rule's (at the bar close)."""
-    service, kite, target = _armed_session(tmp_path, monkeypatch)
-    ts = target["contract"]["tradingsymbol"]
-    kite.option_book[ts] = _quote(round(target["stop"] * 0.6, 2), NOW - timedelta(seconds=2), symbol=ts)
-    _pass(service, "11:17")
-    assert service.state["timeliness"]["fast_skipped"] > 0                     # the budget really binds
-    idea = _after(service, target["idea_id"])
-    closing = [e for e in idea["events"] if e["type"] in ("STOP_HIT", "TRAILING_STOP_HIT")]
-    assert idea["status"] == "CLOSED" and closing, [e["type"] for e in idea["events"]]
-    stop_event = closing[-1]
-    # the 1-minute stop bar's close = this pass's (frozen) clock: saved by the first pass after the bar closed
-    # (detected_at is the store's wall clock, so the frozen test reads the latency from the pass time instead)
-    assert stop_event["at"] == at_ist(SESSION, "11:17").isoformat()
-    assert kite.option_quote_requests >= 1
-    view = service.state["timeliness"]["stop_watch"]
-    row = next(r for r in view["ideas"] if r["idea_id"] == target["idea_id"])
-    assert row["state"] == service_module.STOP_CROSSED and view["counts"][service_module.STOP_CROSSED] >= 1
+    with VirtualPasses(monkeypatch) as virtual:
+        service, kite, target = _armed_session(virtual, tmp_path, monkeypatch)
+        ts = target["contract"]["tradingsymbol"]
+        kite.option_book[ts] = _quote(round(target["stop"] * 0.6, 2), NOW - timedelta(seconds=2), symbol=ts)
+        _pass(virtual, service, "11:17")
+        assert service.state["timeliness"]["fast_skipped"] > 0                     # the budget really binds
+        idea = _after(service, target["idea_id"])
+        closing = [e for e in idea["events"] if e["type"] in ("STOP_HIT", "TRAILING_STOP_HIT")]
+        assert idea["status"] == "CLOSED" and closing, [e["type"] for e in idea["events"]]
+        stop_event = closing[-1]
+        # the 1-minute stop bar's close = this pass's (frozen) clock: saved by the first pass after the bar closed
+        # (detected_at is the store's wall clock, so the frozen test reads the latency from the pass time instead)
+        assert stop_event["at"] == at_ist(SESSION, "11:17").isoformat()
+        assert kite.option_quote_requests >= 1
+        view = service.state["timeliness"]["stop_watch"]
+        row = next(r for r in view["ideas"] if r["idea_id"] == target["idea_id"])
+        assert row["state"] == service_module.STOP_CROSSED and view["counts"][service_module.STOP_CROSSED] >= 1
 
 
 def test_stop_alert_latency_a_stale_quote_through_the_stop_moves_nothing(tmp_path, monkeypatch):
     """Fail closed: a quote older than IDEAS_QUOTE_MAX_AGE_SECONDS (60 s) never reorders, so the short pass still
     does not reach the underlying, and the verdict says STALE with its age."""
-    service, kite, target = _armed_session(tmp_path, monkeypatch)
-    ts = target["contract"]["tradingsymbol"]
-    kite.option_book[ts] = _quote(round(target["stop"] * 0.6, 2), NOW - timedelta(seconds=120), symbol=ts)
-    _pass(service, "11:17")
-    assert _after(service, target["idea_id"])["status"] == "ACTIVE"
-    row = next(r for r in service.state["timeliness"]["stop_watch"]["ideas"] if r["idea_id"] == target["idea_id"])
-    assert row["state"] == service_module.STOP_STALE and "120s old" in row["reason"]
+    with VirtualPasses(monkeypatch) as virtual:
+        service, kite, target = _armed_session(virtual, tmp_path, monkeypatch)
+        ts = target["contract"]["tradingsymbol"]
+        kite.option_book[ts] = _quote(round(target["stop"] * 0.6, 2), NOW - timedelta(seconds=120), symbol=ts)
+        _pass(virtual, service, "11:17")
+        assert _after(service, target["idea_id"])["status"] == "ACTIVE"
+        row = next(r for r in service.state["timeliness"]["stop_watch"]["ideas"] if r["idea_id"] == target["idea_id"])
+        assert row["state"] == service_module.STOP_STALE and "120s old" in row["reason"]
 
 
 def test_stop_alert_latency_a_missing_quote_is_reported_unavailable(tmp_path, monkeypatch):
-    service, kite, target = _armed_session(tmp_path, monkeypatch)
-    _pass(service, "11:17")                                                    # option_book empty: no answer
-    view = service.state["timeliness"]["stop_watch"]
-    row = next(r for r in view["ideas"] if r["idea_id"] == target["idea_id"])
-    assert row["state"] == service_module.STOP_UNAVAILABLE and row["reason"]
-    counts = view["counts"]
-    assert counts[service_module.STOP_UNAVAILABLE] == view["active"] and counts[service_module.STOP_CROSSED] == 0
-    assert _after(service, target["idea_id"])["status"] == "ACTIVE"
+    with VirtualPasses(monkeypatch) as virtual:
+        service, kite, target = _armed_session(virtual, tmp_path, monkeypatch)
+        _pass(virtual, service, "11:17")                                                # option_book empty: no answer
+        view = service.state["timeliness"]["stop_watch"]
+        row = next(r for r in view["ideas"] if r["idea_id"] == target["idea_id"])
+        assert row["state"] == service_module.STOP_UNAVAILABLE and row["reason"]
+        counts = view["counts"]
+        assert counts[service_module.STOP_UNAVAILABLE] == view["active"] and counts[service_module.STOP_CROSSED] == 0
+        assert _after(service, target["idea_id"])["status"] == "ACTIVE"
 
 
 def test_stop_alert_latency_quote_verdicts():

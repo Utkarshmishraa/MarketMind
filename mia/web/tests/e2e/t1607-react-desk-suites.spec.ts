@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {FORBIDDEN_SOURCE} from '../../lib/ui-core/plain-words.js';
+import {expectInside, viewport} from './support/layout-relations';
 import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (10): more of the old Desk's browser suites (tests/e2e/desk-*-ui.cjs) ported check by check to the React Desk
@@ -42,8 +43,7 @@ test('desk-chase-warning: an entry card shows the chase in rupees per lot, the s
   expect(await note(page).textContent()).not.toMatch(/points?\b/i);   // rupees, not points
   // a label only: the decision is still offered (never a gate, D-006)
   await expect(page.locator('[data-testid="case-decision"] button', {hasText: /^(Track this trade|Approve)$/})).toHaveCount(1);
-  const r = await note(page).boundingBox();
-  expect(r && r.y >= 0 && r.y + r.height <= 768, `note on screen: ${JSON.stringify(r)}`).toBe(true);
+  await expectInside(note(page), viewport(page), 'the note is on screen', 'y');
 });
 
 test('desk-chase-warning: a stale quote says "Price 1 min old", never a fresh-looking chase figure; not amber', async ({page}) => {

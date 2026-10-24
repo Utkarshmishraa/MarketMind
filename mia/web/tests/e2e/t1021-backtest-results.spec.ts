@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {expectAtMostFraction, expectInside, viewport} from './support/layout-relations';
 
 // T-1021 (owner 18 Oct): "we are doing so much back testing and yet the back testing page looks dead empty". The page
 // now leads with the nightly run per idea family (fixture figures, replay-labelled; unknown never shown as 0).
@@ -69,9 +70,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(staged).toContainText('56%');
     await expect(staged).toContainText('Lost money in testing');   // spec 6.7: never "Unproven" next to a loss
     await expect(results.locator('[data-card="fam-INTRADAY_BREAKDOWN-PE"]')).toContainText('Not tested');   // never 0
-    const box = await staged.boundingBox();
-    expect(box!.y + box!.height, 'the family cards are visible without scrolling').toBeLessThanOrEqual(height);
-    expect(box!.width / width, 'a family card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
+    await expectInside(staged, viewport(page), 'the family cards are visible without scrolling', 'y');
+    await expectAtMostFraction(staged, viewport(page), 0.67, 'a family card is not a full-width band (R-108)');
   });
 }
 

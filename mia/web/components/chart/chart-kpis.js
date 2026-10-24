@@ -8,6 +8,10 @@ const finite = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const rupees = v => `${v < 0 ? '-' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
 const AGE_STATE = {LIVE: 'ok', DELAYED: 'act', STALE: 'act', FROZEN: 'act', CLOSED: 'info', UNAVAILABLE: 'crit'};
 
+/** T-1478: the basis of the Price now change, said on the tile (the market strip's change is vs the previous close). */
+export const CHANGE_BASIS = 'from open';
+export const CHANGE_BASIS_HELP = "from the shown session's first candle open to the price now (not the previous close the market strip uses).";
+
 /** The shown session from closed candles: open, high, low, close, volume (IST calendar day of the last candle). */
 export function sessionOf(closed) {
   const bars = (closed || []).filter(c => c && Number.isFinite(c.time));
@@ -48,8 +52,11 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   const fromOpen = s && s.open ? ((last ?? s.close) - s.open) / s.open * 100 : null;
   return [
     {id: 'price', label: option ? 'Premium now' : 'Price now', value: last === null ? null : fmtPrice(last), reason: last === null ? 'no candle yet' : undefined,
-      change: fromOpen === null ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
-      state: AGE_STATE[age.tone] || 'info', help: `${help} ${age.text || ''}`.trim(), source: 'candles last · price stream', ...base},
+      // T-1478: the change names its basis. The chart has no previous close (the market strip's % is vs the previous
+      // close, from the quote), so this one is from the session open and says so; never two unlabelled answers.
+      change: fromOpen === null ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} % ${CHANGE_BASIS}`, changeValue: fromOpen ?? undefined, changeKind: 'price',
+      state: AGE_STATE[age.tone] || 'info', help: `${help} ${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
+      source: 'candles last · price stream · change from the session open', ...base},
     noTrade || stop === null || last === null
       ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: 'How far the price is above your stop, and the rupees it costs if it fills there', source: 'Tracker positions levels.current_stop × quantity'}
       : {id: 'stop', label: 'To your stop', value: fmtPrice(Math.abs(last - stop)), unit: (last - stop) * sign >= 0 ? 'away' : 'past',

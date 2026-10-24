@@ -349,8 +349,15 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
 
     risk, early, guard = read("risk.yaml"), read("early_exit.yaml"), read("guardrails.yaml")
     per_day = guard.get("trades_per_day")
+    opening = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
+    chase = (risk.get("entry") or {}).get("max_premium_chase_percent")
+    # T-1525: the closed-trade rule review reads the same files: the session open the opening window counts from
+    # (risk.yaml idea_gate.market_open_ist), the opening minutes (null = no opening window, T-874) and the chase limit
     return {"last_entry": hhmm((risk.get("entry") or {}).get("last_new_entry_time_ist")),
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
+            "market_open": hhmm((risk.get("idea_gate") or {}).get("market_open_ist")),
+            "opening_minutes": opening if isinstance(opening, int) and not isinstance(opening, bool) else None,
+            "chase_pct": float(chase) if isinstance(chase, (int, float)) and not isinstance(chase, bool) else None,
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
             "guardrails_enabled": guard.get("enabled") is True}
 
@@ -394,6 +401,162 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
                     "text": "NRML position held past the session close: overnight gap risk; MIA rules are intraday",
                     "source": "MIA rules are intraday only by default"})   # D-001
     return out
+
+
+# ── T-1525: the closed-trade rule review (KEPT / BROKEN), built once here; the Desk and Trades render review.checks ──
+REVIEW_BASIS = ("your fills, the stop recorded at entry and the risk / exit-time settings (risk.yaml, early_exit.yaml); "
+                "advisory, never a gate (D-006)")
+
+
+def entry_stop_of(pos: dict) -> tuple[float | None, str | None, str | None]:
+    """The stop trade R is measured from: the MIA rule stop recorded at entry, else the user's own stop as FIRST
+    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at)."""
+    at_entry = pos.get("levels_at_entry") or {}
+    if _num(at_entry.get("stop")) is not None:
+        return _num(at_entry.get("stop")), "MIA_RULE", pos.get("opened_at")
+    plan = pos.get("user_plan") or {}
+    first = _num(plan.get("initial_stop"))
+    if first is None:
+        first = _num(plan.get("stop"))
+    return (first, "USER_AT_ENTRY", plan.get("initial_set_at") or plan.get("set_at")) if first is not None \
+        else (None, None, None)
+
+
+def no_stop_reason_of(pos: dict) -> str:
+    """Why a leg has no stop (6 Oct: the old NO_LEVELS hid WHY): it opened and closed between two reads, or its MIA rule
+    levels request failed. Nothing is invented after the fact."""
+    if not pos.get("levels_requested_at"):
+        return "opened and closed between two Tracker reads: no levels were requested"
+    return "; ".join(str(r) for r in ((pos.get("levels") or {}).get("reasons") or [])[:2]) or "MIA rule levels were unavailable"
+
+
+def closed_trade_risk(pos: dict) -> tuple[float | None, float | None]:
+    """(entry anchor, trade risk in rupees) of a closed leg. T-512 (re-review D-01): the leg's own average entry (FIFO
+    entry average), never the first lot's price, so the sign of R always matches the rupee result; risk =
+    |anchor - stop recorded at entry| x closed quantity."""
+    entry = _num(pos.get("entry_price")) if pos.get("entry_price") is not None else _num(pos.get("avg_price"))
+    anchor = entry if entry is not None else _num(pos.get("anchor_entry"))
+    stop = entry_stop_of(pos)[0]
+    quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
+    risk = abs(anchor - stop) * quantity if None not in (anchor, stop, quantity) and anchor != stop else None
+    return anchor, risk
+
+
+def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
+    """How far a closed leg's exit went past the stop in force (only after a stop event): points, rupees and the share
+    of the trade's OWN risk (T-887: no R against a personal 1R). None when the exit was not past the stop."""
+    sign = 1 if pos.get("side") == "BUY" else -1
+    exit_ = _num(pos.get("exit_price"))
+    plan = pos.get("user_plan") or {}
+    last_stop = _num(pos.get("current_stop")) if pos.get("current_stop") is not None else _num(plan.get("stop"))
+    if None in (last_stop, exit_, quantity) or sign * (exit_ - last_stop) >= 0 or not STOP_HIT_KINDS & set(event_types):
+        return None
+    slip_rs = round(abs(last_stop - exit_) * quantity, 2)
+    return {"points": round(abs(last_stop - exit_), 2), "rupees": slip_rs, "stop": last_stop,
+            "of_trade_risk": round(slip_rs / trade_risk, 3) if trade_risk else None,
+            "text": f"Exit {exit_:g} was {abs(last_stop - exit_):.2f} beyond the stop {last_stop:g}: "
+                    f"{_fmt_rupees(slip_rs, signed=False)} slip"
+                    + (f" ({slip_rs / trade_risk:.2f} of the trade's risk)" if trade_risk else "")}
+
+
+def _ist(value) -> datetime | None:
+    """An ISO time in IST; None when absent or not a time (an unreadable stamp leaves its check UNAVAILABLE)."""
+    try:
+        parsed = _parse(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return parsed.astimezone(IST) if parsed else None
+
+
+def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dict, slip: dict | None) -> dict:
+    """The rule checks of ONE closed leg, from its fills, the stop recorded at entry and the settings only. Each check
+    {id, label, status KEPT | BROKEN | N/A | UNAVAILABLE, detail}; `broken` names the broken ids, `verdict` is
+    RULES_BROKEN / PARTLY_CHECKED / RULES_KEPT and `learn` names only the broken rules and their cost. Advisory only."""
+    checks: list[dict] = []
+    stop, source, stop_at = entry_stop_of(pos)
+    opened, closed = _ist(pos.get("opened_at")), _ist(pos.get("closed_at"))
+    entry_hm = opened.strftime("%H:%M") if opened else None
+    exit_hm = closed.strftime("%H:%M") if closed else None
+    # 1 stop recorded at entry
+    if stop is None:
+        checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "BROKEN",
+                       "detail": f"no stop recorded: {no_stop_reason_of(pos)}; trade R is unknown"})
+    else:
+        when = _ist(stop_at)
+        late = source == "USER_AT_ENTRY" and when and opened and when > opened
+        checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "KEPT",
+                       "detail": (f"your stop {_fmt_price(stop)}, first recorded {when.strftime('%H:%M')} "
+                                  f"({round((when - opened).total_seconds() / 60)} min after the entry {entry_hm})") if late
+                       else f"{'MIA rule stop' if source == 'MIA_RULE' else 'your stop'} {_fmt_price(stop)}"})
+    # 2 entry inside the window [open + opening minutes, last entry) (T-874: an entry AT the last entry is outside)
+    day = opened.date() if opened else None
+    market_open, last_entry = resolve_limit(limits.get("market_open"), day), resolve_limit(limits.get("last_entry"), day)
+    if pos.get("carried") or pos.get("carried_into") or pos.get("opened_at_basis") == "CARRIED_FROM_EARLIER_SESSION":
+        checks.append({"id": "window", "label": "Entry inside the entry window", "status": "N/A",
+                       "detail": "carried from an earlier session"})
+    elif not market_open or not last_entry:
+        checks.append({"id": "window", "label": "Entry inside the entry window", "status": "UNAVAILABLE",
+                       "detail": "the entry window (market open and last new entry time in risk.yaml) is not readable"})
+    elif entry_hm is None:
+        checks.append({"id": "window", "label": "Entry inside the entry window", "status": "UNAVAILABLE",
+                       "detail": "entry time unknown"})
+    else:
+        h, m = (int(x) for x in market_open.split(":"))
+        start_min = h * 60 + m + (limits.get("opening_minutes") or 0)
+        start = f"{start_min // 60:02d}:{start_min % 60:02d}"
+        ok = start <= entry_hm < last_entry
+        checks.append({"id": "window", "label": f"Entry inside {start}–{last_entry}", "status": "KEPT" if ok else "BROKEN",
+                       "detail": f"entry {entry_hm} (risk.yaml last_new_entry_time_ist: the spot freezes at {last_entry})"})
+    # 3 chase limit: needs the alert's entry, which the Orchestrator holds (never stored with the leg)
+    chase = limits.get("chase_pct")
+    label = f"Fill within the chase limit {chase:g}%" if chase is not None else "Fill within the chase limit"
+    checks.append({"id": "chase", "label": label, "status": "UNAVAILABLE" if idea_linked else "N/A",
+                   "detail": "the linked idea's entry is not stored with the leg (the Orchestrator's chase check on the "
+                             "open row is the measured one)" if idea_linked else "personal trade, no MIA alert linked"})
+    # 4 exit at or before the stop
+    if stop is None:
+        checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "N/A", "detail": "no stop recorded"})
+    elif slip:
+        tr = f" = {slip['of_trade_risk']:.2f} trade R" if slip.get("of_trade_risk") is not None else ""
+        checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "BROKEN", "slip": slip,
+                       "detail": f"exit {_fmt_price(_num(pos.get('exit_price')))} was {slip['points']:.2f} pts past the stop "
+                                 f"{_fmt_price(slip['stop'])}: {_fmt_rupees(slip['rupees'], signed=False)}{tr}"})
+    else:
+        checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "KEPT",
+                       "detail": "stop reached; exit not past it" if STOP_HIT_KINDS & set(event_types) else "stop not reached"})
+    # 5 exit before the plan time; an overnight hold is shown, not judged
+    plan = resolve_limit(limits.get("plan_exit"), closed.date() if closed else None)
+    if not plan:
+        checks.append({"id": "plan", "label": "Exit before the plan time", "status": "UNAVAILABLE",
+                       "detail": "the plan exit time (early_exit.yaml time_stop.last_exit_ist) is not readable"})
+    elif opened and closed and opened.date() != closed.date():
+        checks.append({"id": "plan", "label": f"Exit before the plan time {plan}", "status": "N/A",
+                       "detail": f"held overnight ({pos.get('product') or 'product unknown'}: shown, not judged)"})
+    elif exit_hm is None:
+        checks.append({"id": "plan", "label": f"Exit before the plan time {plan}", "status": "UNAVAILABLE",
+                       "detail": "exit time unknown"})
+    else:
+        checks.append({"id": "plan", "label": f"Exit before the plan time {plan}",
+                       "status": "KEPT" if exit_hm <= plan else "BROKEN", "detail": f"exit {exit_hm} (early_exit.yaml)"})
+    # 6 size
+    checks.append({"id": "size", "label": "Size within the lots the cash allowed", "status": "UNAVAILABLE",
+                   "detail": "sizing at entry is not stored with a closed leg"})
+    broken = [c for c in checks if c["status"] == "BROKEN"]
+    unchecked = [c for c in checks if c["status"] == "UNAVAILABLE"]
+
+    def lesson(c: dict) -> str:
+        if c["id"] == "exitStop":
+            s = c["slip"]
+            tr = f" ({s['of_trade_risk']:.2f} trade R)" if s.get("of_trade_risk") is not None else ""
+            return (f"Exit past the stop cost {_fmt_rupees(s['rupees'], signed=False)}{tr}: exit with a limit order when "
+                    "the stop is reached.")
+        return {"stop": "No stop was recorded, so neither risk nor trade R could be measured: record a stop when you enter.",
+                "window": f"Entry outside the entry window ({c['detail']}).",
+                "plan": f"Exit after the plan time ({c['detail']})."}.get(c["id"], c["label"])
+    return {"checks": checks, "broken": [c["id"] for c in broken],
+            "verdict": "RULES_BROKEN" if broken else "PARTLY_CHECKED" if unchecked else "RULES_KEPT",
+            "learn": " ".join(lesson(c) for c in broken) if broken else "Nothing broken.",
+            "basis": REVIEW_BASIS}
 
 
 GIVE_BACK_BASIS = ("today's CLOSED legs only, in exit order (FIFO from fills), net of charges (costs.yaml, per executed "
@@ -2302,7 +2465,19 @@ class PersonalTracker(LivePriceMixin):
             src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
             view.update(exit_source=src["source"], exit_source_reason=src["reason"],
                         exit_source_basis=src.get("basis"))
+            # T-1525: the rule review rides on every closed record (the Desk's monitor and Review read this view)
+            types = [e["type"] for e in view["events"]]
+            view["review"] = self.rule_review(pos, types, exit_slip(
+                pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, closed_trade_risk(pos)[1]),
+                view["idea_link"])
         return view
+
+    def rule_review(self, pos: dict, event_types, slip: dict | None, idea_link: dict | None) -> dict:
+        """T-1525: the closed leg's rule review (closed_rule_review), the one builder every reader renders."""
+        if PersonalTracker._adv_limits is None:
+            PersonalTracker._adv_limits = advisory_limits()
+        return closed_rule_review(pos, event_types=event_types, idea_linked=idea_link is not None,
+                                  limits=PersonalTracker._adv_limits, slip=slip)
 
     @classmethod
     def _contract(cls, pos: dict, costs_cfg, carried: bool) -> dict:
@@ -2488,33 +2663,15 @@ class PersonalTracker(LivePriceMixin):
         src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
         rms = contract["square_off_charge"]
         at_entry = pos.get("levels_at_entry") or {}
-        stop, stop_source = at_entry.get("stop"), "MIA_RULE" if at_entry.get("stop") is not None else None
+        stop, stop_source, _ = entry_stop_of(pos)   # T-1525: the one entry-stop rule (also the review's)
         user_plan = pos.get("user_plan") or {}
-        initial_user = _num(user_plan.get("initial_stop"))
-        if initial_user is None:
-            initial_user = _num(user_plan.get("stop"))
-        if stop is None and initial_user is not None:   # the user's own stop as FIRST recorded (trader review, T-400)
-            stop, stop_source = initial_user, "USER_AT_ENTRY"
-        # T-512 (re-review D-01): the leg's own average entry (FIFO entry average of the leg), never the first lot's
-        # price, so the sign of R always matches the rupee result.
-        anchor = _num(entry) if _num(entry) is not None else _num(pos.get("anchor_entry"))
+        anchor, trade_risk = closed_trade_risk(pos)
         r_multiple = (round(sign * (exit_ - anchor) / abs(anchor - stop), 2)
                       if None not in (anchor, exit_, stop) and anchor != stop else None)
-        trade_risk = (abs(anchor - stop) * quantity) if None not in (anchor, stop, quantity) and anchor != stop else None
         r_net = round(net / trade_risk, 2) if net is not None and trade_risk else None
-        last_stop = _num(pos.get("current_stop")) if pos.get("current_stop") is not None else _num(user_plan.get("stop"))
-        slip = None
-        if None not in (last_stop, exit_, quantity) and sign * (exit_ - last_stop) < 0 and STOP_HIT_KINDS & \
-                {e["event_type"] for e in self.events_for(pos["id"])}:
-            slip_rs = round(abs(last_stop - exit_) * quantity, 2)
-            # T-887: points, rupees and the share of the trade's OWN risk (trade R); no R against a personal 1R
-            slip = {"points": round(abs(last_stop - exit_), 2), "rupees": slip_rs, "stop": last_stop,
-                    "of_trade_risk": round(slip_rs / trade_risk, 3) if trade_risk else None,
-                    "text": f"Exit {exit_:g} was {abs(last_stop - exit_):.2f} beyond the stop {last_stop:g}: "
-                            f"{_fmt_rupees(slip_rs, signed=False)} slip"
-                            + (f" ({slip_rs / trade_risk:.2f} of the trade's risk)" if trade_risk else "")}
-        opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         types = [e["event_type"] for e in self.events_for(pos["id"])]
+        slip = exit_slip(pos, types, quantity, trade_risk)
+        opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
         # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the MIA rule
         # levels were AVAILABLE while it was open; a leg that opened and closed between two reads (backfilled from
@@ -2522,10 +2679,7 @@ class PersonalTracker(LivePriceMixin):
         has_stop = _num(stop) is not None
         outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first in STOP_HIT_KINDS
                    else "NEITHER" if has_stop else "NO_STOP_RECORDED")
-        levels = pos.get("levels") or {}
-        no_stop_reason = None if has_stop else (
-            "opened and closed between two Tracker reads: no levels were requested" if not pos.get("levels_requested_at")
-            else "; ".join(str(r) for r in (levels.get("reasons") or [])[:2]) or "MIA rule levels were unavailable")
+        no_stop_reason = None if has_stop else no_stop_reason_of(pos)
         return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"],
                 "name": pos.get("display_name") or pos["tradingsymbol"], "kind": pos.get("kind"),
                 # T-1454: the contract's Kite token, so the after-close archive can fetch the bars of what was traded
@@ -2538,7 +2692,8 @@ class PersonalTracker(LivePriceMixin):
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
                 "r_multiple": r_multiple, "r_gross": r_multiple, "r_net": r_net,
                 "r_basis": "R-multiple of the trade's own risk |average entry - stop recorded at entry|",
-                "exit_slip": slip, "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
+                "exit_slip": slip, "review": self.rule_review(pos, types, slip, self.idea_link_for(pos["id"])),
+                "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
                 "user_plan": user_plan or None,
