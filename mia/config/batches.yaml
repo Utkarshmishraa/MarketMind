@@ -328,7 +328,10 @@ jobs:
     depends_on: [market-data]
     # T-978: at night for the previous session (01:30-~02:50 IST at the 75-minute budget). The night's Kite token is
     # valid until about 06:00 IST; an expired token (a morning catch-up) exits 77, one clear reason, retried later.
-    args: ["fetch", "--budget-minutes", "75"]   # T-252: a per-night budget below the job timeout; resumable over several nights
+    # T-1739: the first Kite-login answer stops the run (exit 77) and market-data not reachable / not serving history
+    # stops it too (exit 1, DEPENDENCY_DOWN via depends_on); never "complete" with every symbol failed. --session
+    # records the session as missed (<data root>/backtest/fetch_progress.json); the next run fetches from the coverage.
+    args: ["fetch", "--budget-minutes", "75", "--session", "{session}"]   # T-252: per-night budget below the timeout
     schedule: {at_ist: "01:30", for: previous_session}   # T-978: was 16:50 IST (close + 80 min)
     trading_days_only: true
     catch_up: latest

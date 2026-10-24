@@ -27,9 +27,11 @@ from typing import Any, Callable
 
 from insight_data.gateway_client import base_url, instruments as gateway_instruments
 import market_schedule
+from market_contracts.kite_session import LoginBackoff
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
+from replay_lab.kite_session import MESSAGE as KITE_SESSION_MESSAGE, KiteSessionInvalid, raise_if_session_invalid
 
 log = logging.getLogger("replay_lab.backtest")
 
@@ -39,7 +41,44 @@ class BlackoutReached(RuntimeError):
 
 
 class SessionExpired(RuntimeError):
-    """Kite answered 401/403 (session/token invalid, e.g. logged in on the other machine); the run stops."""
+    """The Kite login is not valid (Kite 401/403, market-data's TOKEN_EXPIRED or "not logged in" answer); the run stops
+    at the first such answer (T-1739: it used to count every symbol as failed and end COMPLETE)."""
+
+
+class SourceDown(RuntimeError):
+    """T-1739: market-data cannot serve history at all (the connection fails, or it still answers 502/503/504 after the
+    retries); the run stops instead of counting every remaining symbol as failed. ``error`` is the one line the batch
+    runner classifies (a connection error naming market-data = DEPENDENCY_DOWN, retried in the night window)."""
+
+    def __init__(self, error: str):
+        super().__init__(error)
+        self.error = error
+
+
+def check_answer(response) -> None:
+    """The universe fetch's login check (replay_lab.kite_session) plus market-data's "Kite is not logged in" answer
+    (UNCONFIGURED, the same kite-login tag as TOKEN_EXPIRED): raise SessionExpired; any other answer passes. Reads
+    only the answer already received, never another request."""
+    try:
+        raise_if_session_invalid(response)
+    except KiteSessionInvalid as exc:
+        raise SessionExpired(str(exc)) from exc
+    if LoginBackoff().note(response):
+        raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code}: Kite is not logged in)")
+
+
+def unreachable(exc: BaseException) -> SourceDown:
+    """A connection to market-data failed: the error line names the address (so the runner can tell which service)."""
+    return SourceDown(f"httpx.{type(exc).__name__}: market-data not reachable at {base_url()} ({exc})")
+
+
+async def _get(client, url: str, **kwargs):
+    """One request to market-data; a failed connection is SourceDown (no symbol can be fetched without it)."""
+    import httpx
+    try:
+        return await client.get(url, **kwargs)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise unreachable(exc) from exc
 
 
 # ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -373,13 +412,18 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
         response = None
         for attempt in range(int(fetch.get("retries", 3)) + 1):
             await pacer.wait()
-            response = await client.get(f"{base_url()}/api/market/historical/{token}/{interval}",
-                                        params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                                "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")},
-                                        headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
+            response = await _get(client, f"{base_url()}/api/market/historical/{token}/{interval}",
+                                  params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
+                                          "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")},
+                                  headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
+            if response.status_code != 200:
+                check_answer(response)   # T-1739: a dead login stops the run at once, never retried per symbol
             if response.status_code not in (429, 500, 502, 503, 504):
                 break
             await asyncio.sleep(float(fetch.get("retry_backoff_seconds", 2.0)) * (attempt + 1))
+        if response.status_code in (502, 503, 504):   # the gateway (or its Kite link) is down for every symbol
+            raise SourceDown(f"MarketDataUnavailableError: market-data answered HTTP {response.status_code} "
+                             f"{_status_word(response)}after {int(fetch.get('retries', 3)) + 1} tries")
         response.raise_for_status()
         payload = response.json()
         if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
@@ -387,6 +431,45 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
         rows.extend(payload["candles"])
         cursor = chunk_end + timedelta(seconds=1)
     return merge_candles(rows)
+
+
+def _status_word(response) -> str:
+    try:
+        body = response.json()
+    except Exception:  # noqa: BLE001 - a non-JSON answer: the status code is enough
+        return ""
+    word = body.get("status") if isinstance(body, dict) else None
+    return f"({word}) " if isinstance(word, str) and word.isupper() else ""
+
+
+async def _catalogue(client) -> list[dict]:
+    """The NSE instrument list through market-data; a failed connection or a down/logged-out answer stops the run."""
+    import httpx
+    try:
+        return await gateway_instruments(client, "NSE")
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise unreachable(exc) from exc
+    except httpx.HTTPStatusError as exc:
+        check_answer(exc.response)
+        if exc.response.status_code in (502, 503, 504):   # the gateway (or its Kite link) is down for every symbol
+            raise SourceDown(f"MarketDataUnavailableError: market-data answered HTTP {exc.response.status_code} "
+                             f"{_status_word(exc.response)}for the instrument list") from exc
+        raise
+
+
+def missed_record(progress: dict, summary: dict, session: str | None) -> dict:
+    """T-1739: the sessions a fetch could not bring (the scheduler retries the job; the Backtest page and the System
+    page read the reason here). A stop for a dead login or a down market-data adds ``session``; a COMPLETE run clears
+    every missed session up to its own."""
+    missed = dict(progress.get("missed") or {})
+    status = summary.get("status")
+    if status in ("SESSION_EXPIRED", "SOURCE_DOWN") and session:
+        first = (missed.get(session) or {}).get("first_failed_at") or summary.get("finished_at")
+        missed[session] = {"status": status, "detail": summary.get("detail"), "first_failed_at": first,
+                           "last_failed_at": summary.get("finished_at"), "requests": summary.get("requests")}
+    elif status == "COMPLETE" and session:
+        missed = {day: row for day, row in missed.items() if day > session}
+    return missed
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -768,8 +851,11 @@ def format_plan(result: dict) -> str:
 
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
-                client_factory: Callable[[], Any] | None = None, settings: Any = None) -> dict:
-    """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap."""
+                client_factory: Callable[[], Any] | None = None, settings: Any = None,
+                session: str | None = None) -> dict:
+    """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap, and at
+    once (T-1739) with SESSION_EXPIRED for a dead Kite login or SOURCE_DOWN when market-data cannot serve history.
+    ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason."""
     import httpx
 
     config = config or load_config()
@@ -801,7 +887,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     try:
         async with factory() as client:
             await pacer.wait()
-            catalogue_rows = await gateway_instruments(client, "NSE")
+            catalogue_rows = await _catalogue(client)
             tokens: dict[str, int] = {}
             for r in catalogue_rows:
                 if r.get("segment") in {"NSE", "INDICES"}:
@@ -911,8 +997,13 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
         summary["status"], summary["detail"] = "STOPPED", str(exc)
     except SessionExpired as exc:
         summary["status"], summary["detail"] = "SESSION_EXPIRED", str(exc)
+    except SourceDown as exc:
+        summary["status"], summary["detail"] = "SOURCE_DOWN", exc.error
     summary["requests"] = pacer.requests
     summary["finished_at"] = datetime.now(timezone.utc).isoformat()
     summary["elapsed_seconds"] = round((datetime.now(timezone.utc) - started).total_seconds(), 1)
-    _progress(progress_path, {"last_run": summary})
+    summary["session"] = session
+    previous = _read_json_or_empty(progress_path)
+    summary["missed"] = missed_record(previous, summary, session)
+    _progress(progress_path, {"last_run": summary, "missed": summary["missed"]})
     return summary
