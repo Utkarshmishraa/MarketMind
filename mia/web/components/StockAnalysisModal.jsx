@@ -588,7 +588,7 @@ export default function StockAnalysisModal({
                   style={{
                     flex: 1, padding: '7px 10px', borderRadius: 6, fontSize: 12, fontFamily: "'IBM Plex Mono',monospace",
                     background: 'var(--surface-soft)', border: '1px solid color-mix(in srgb, var(--sell-text) 40%, transparent)',
-                    color: 'var(--text)', outline: 'none', letterSpacing: '0.04em',
+                    color: 'var(--text)', letterSpacing: '0.04em',
                   }}
                 />
                 <button

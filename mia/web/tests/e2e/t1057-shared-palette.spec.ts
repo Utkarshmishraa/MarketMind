@@ -72,4 +72,15 @@ test('T-1057 stock analysis close button has a descriptive accessible name', asy
   await expect(close).toBeVisible();
   await close.click();
   await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toHaveCount(0);
+test('T-1057 stock analysis keeps a visible focus ring on its symbol retry field', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await fixtures(page);
+  await page.route('**/RELIANCE/analysis*', route => route.fulfill({status: 200, contentType: 'application/json',
+    body: JSON.stringify({error: 'No candle data available'})}));
+  await page.goto('/portfolio');
+  await page.getByRole('button', {name: 'Analyze RELIANCE', exact: true}).first().click();
+  const retry = page.getByPlaceholder('NSE symbol, e.g. COCHINSHIP');
+  await expect(retry).toBeVisible();
+  await retry.focus();
+  expect(await retry.evaluate(input => getComputedStyle(input).outlineStyle)).not.toBe('none');
 });
