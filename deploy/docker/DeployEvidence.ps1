@@ -138,15 +138,17 @@ function Remove-MmGoodSha {
 function Get-MmWatchVerdict {
     # T-1493 (engineering review P7; lead 24 Oct: roll back on errors only, never on slowness): the rule over the
     # post-deploy watch's samples of decisions, oldest first. A sample: @{ Http = status of GET /api/orchestrator/ideas/status
-    # (0 = no answer); Health = the container's health ('healthy', 'starting', 'unhealthy', '' = missing or stopped);
-    # FastFailures = ideas state fast_pass_failures (failed fast passes in a row); Error = state.error; LastPass }.
-    # Rollback when, in a row, $ErrorReads status reads answered 5xx or nothing, or the container was unhealthy or gone
-    # $ErrorReads times, or one read shows $FastFailures (or more) failed fast passes in a row. No completed pass, a slow
-    # answer or 'starting' is only a note. Returns @{ Rollback; Reason; Notes }.
+    # (0 = no answer); TimedOut = the read got no answer within its timeout (slow, not refused); Health = the container's
+    # health ('healthy', 'starting', 'unhealthy', '' = missing or stopped); FastFailures = ideas state fast_pass_failures
+    # (failed fast passes in a row); Error = state.error; LastPass }.
+    # Rollback when, in a row, $ErrorReads status reads answered 5xx or nothing (refused), or the container was unhealthy
+    # or gone $ErrorReads times, or one read shows $FastFailures (or more) failed fast passes in a row. A timed-out read
+    # (review 24 Oct: three reads slower than 15 s used to roll back) neither counts toward nor breaks the error run: it is
+    # only a note, as are no completed pass and 'starting'. Returns @{ Rollback; Reason; Notes }.
     param([object[]]$Samples = @(), [int]$ErrorReads = 3, [int]$FastFailures = 2)
     $httpRun = 0; $healthRun = 0
     foreach ($s in $Samples) {
-        $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 500) { $httpRun + 1 } else { 0 }
+        if (-not $s.TimedOut) { $httpRun = if ([int]$s.Http -eq 0 -or [int]$s.Http -ge 500) { $httpRun + 1 } else { 0 } }
         $healthRun = if ("$($s.Health)" -in @('unhealthy', '')) { $healthRun + 1 } else { 0 }
         if ($httpRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "decisions' ideas status answered $(if ([int]$s.Http) { $s.Http } else { 'nothing' }) in $httpRun reads in a row"; Notes = @() } }
         if ($healthRun -ge $ErrorReads) { return @{ Rollback = $true; Reason = "the decisions container was $(if ($s.Health) { $s.Health } else { 'not running' }) in $healthRun checks in a row"; Notes = @() } }
@@ -157,17 +159,22 @@ function Get-MmWatchVerdict {
     $notes = @()
     $passes = @($Samples | Where-Object { $_.LastPass } | ForEach-Object { "$($_.LastPass)" } | Select-Object -Unique)
     if ($Samples.Count -gt 1 -and $passes.Count -lt 2) { $notes += 'no new fast pass completed during the watch (off-session or slow: a note, not a rollback)' }
+    $slow = @($Samples | Where-Object { $_.TimedOut }).Count
+    if ($slow) { $notes += "$slow status read(s) timed out (slow, not refused: a note, not a rollback)" }
     return @{ Rollback = $false; Reason = ''; Notes = $notes }
 }
 
 function Read-MmDecisionsSample {
     # T-1493: one read-only sample for Get-MmWatchVerdict: GET <base>/api/orchestrator/ideas/status through the web front
-    # door and the container's health (docker inspect). Nothing is written.
-    param([Parameter(Mandatory)] [string]$BaseUrl, [Parameter(Mandatory)] [string]$Container)
-    $s = @{ Http = 0; Health = ''; FastFailures = 0; Error = ''; LastPass = '' }
-    $s.Health = "$(& docker inspect -f '{{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}{{end}}' $Container 2>$null)".Trim()
+    # door and the container's health (docker inspect). Nothing is written. A read that times out is TimedOut (slowness),
+    # not Http 0 (refused). -Get / -Inspect are for the stubbed test (no HTTP, no Docker).
+    param([Parameter(Mandatory)] [string]$BaseUrl, [Parameter(Mandatory)] [string]$Container,
+        [scriptblock]$Get = { param($uri) Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri $uri },
+        [scriptblock]$Inspect = { param($name) & docker inspect -f '{{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}{{end}}' $name 2>$null })
+    $s = @{ Http = 0; TimedOut = $false; Health = ''; FastFailures = 0; Error = ''; LastPass = '' }
+    $s.Health = "$(& $Inspect $Container)".Trim()
     try {
-        $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri "$BaseUrl/api/orchestrator/ideas/status"
+        $r = & $Get "$BaseUrl/api/orchestrator/ideas/status"
         $s.Http = [int]$r.StatusCode
         $state = $r.Content | ConvertFrom-Json
         $s.FastFailures = [int]$state.fast_pass_failures
@@ -175,9 +182,19 @@ function Read-MmDecisionsSample {
         $s.LastPass = "$($state.last_intraday_pass)"
     } catch {
         $resp = $_.Exception.Response
-        if ($resp) { $s.Http = [int]$resp.StatusCode }
+        if ($resp) { $s.Http = [int]$resp.StatusCode } else { $s.TimedOut = Test-MmTimeoutError $_.Exception }
     }
     return $s
+}
+
+function Test-MmTimeoutError([System.Exception]$Exception) {
+    # True when a web read failed by running out of time (Windows PowerShell: WebException Status Timeout; PowerShell 7:
+    # TaskCanceled / Timeout exceptions), anywhere in the inner-exception chain. A refused or reset connection is false.
+    for ($e = $Exception; $e; $e = $e.InnerException) {
+        if ($e -is [System.TimeoutException] -or $e -is [System.OperationCanceledException]) { return $true }
+        if ($e -is [System.Net.WebException] -and $e.Status -eq [System.Net.WebExceptionStatus]::Timeout) { return $true }
+    }
+    return $false
 }
 
 function Invoke-MmDecisionsWatch {
