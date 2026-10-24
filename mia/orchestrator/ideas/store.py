@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
-from market_contracts.event_kinds import STOP_HIT_KINDS
+from market_contracts.event_kinds import STOP_HIT_KINDS, TERMINAL_EVENT_KINDS
 from orchestrator import rule_version
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
@@ -22,7 +22,6 @@ from orchestrator.ideas.series import IST, Bar
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 from orchestrator import clock as clk
 
-TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 # T-229 (RC5): an IDEA_EXPIRED followed by a later ACTIVATED / NEW_IDEA of the same idea was stamped at a cut-off that
 # had not arrived. Such events stay in the database (append-only evidence) with this void_reason; read models skip them.
 PREMATURE_EXPIRY = "premature expiry (RC5)"
@@ -168,7 +167,7 @@ def second_lifecycle_start(events: list[tuple[str, str, bool]]) -> int | None:
             return index
         if kind in ("ACTIVATED", "NEW_IDEA"):
             entered = True
-        if kind in TERMINAL or kind in ("IDEA_EXPIRED", "IDEA_CANCELLED", WITHDRAWAL_EVENT) or (
+        if kind in TERMINAL_EVENT_KINDS or kind in ("IDEA_EXPIRED", "IDEA_CANCELLED", WITHDRAWAL_EVENT) or (
                 kind.startswith("TARGET_") and final):
             ended = True
     return None
