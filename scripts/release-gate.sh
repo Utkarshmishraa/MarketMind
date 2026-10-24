@@ -354,6 +354,8 @@ pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q
 # plus the next server on a 4-slot (6-CPU) gate was oversubscribed; 8-9 slots keep the old 3 slots / 6 workers.
 if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4
 else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W" -gt 4 ] && E2E_W=4; export PW_WORKERS=$(( E2E_W * 2 )); fi
+# T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
+PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e
 pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0

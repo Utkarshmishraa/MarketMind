@@ -115,6 +115,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
       <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
         Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+      {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
     </div>;
   }
   // Kite API use per family (quotes, candle history, other calls) is the drawer of its KPI
