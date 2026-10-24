@@ -181,6 +181,8 @@ test('Options explains missing liquidity in plain words', async ({page}) => {
   const liquidity = page.locator('.ui-drawer[data-open="true"] [data-question="q3"]');
   await expect(liquidity).toContainText('Liquidity details are not available: this contract is missing from the loaded option chain.');
   await expect(liquidity).not.toContainText('UNAVAILABLE');
+});
+
 test('Options explains index-day gaps without internal codes', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
@@ -192,6 +194,8 @@ test('Options explains index-day gaps without internal codes', async ({page}) =>
   await expect(info).toContainText('Previous session high and low are not available');
   await expect(info).toContainText('An index has no traded volume, so VWAP does not apply');
   await expect(info).not.toContainText(/UNAVAILABLE|D-002|event_calendar\.yaml/);
+});
+
 test('Options labels a liquidity check with missing volume in plain words', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
@@ -204,6 +208,8 @@ test('Options labels a liquidity check with missing volume in plain words', asyn
   await expect(volume).toContainText('Not available');
   await expect(volume).toContainText('volume missing from this snapshot');
   await expect(volume).not.toContainText('UNAVAILABLE');
+});
+
 test('Options describes a missing bid, ask and last price in plain words', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
