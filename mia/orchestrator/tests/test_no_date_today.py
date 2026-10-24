@@ -19,11 +19,7 @@ ROOTS = (MIA, MIA.parent / "aiad" / "src")
 SKIP_PARTS = {"tests", "node_modules", ".venv", "venv", "__pycache__", "web", ".next"}
 
 # file (relative to the repo root) -> calls still allowed (owner group, why)
-KNOWN = {
-    "mia/server/src/services/data_fetcher.py": 16,         # G2 (time-awareness #13): IST date instead of date.today()
-    "mia/server/src/services/candle_sync.py": 2,           # G2 (#13)
-    "mia/server/src/controllers/broker_controller.py": 1,  # G2 (item 8): broker_controller.py:247 IST date
-}
+KNOWN: dict[str, int] = {}
 
 _UTC_NAMES = {"utc", "UTC", "_UTC"}
 
