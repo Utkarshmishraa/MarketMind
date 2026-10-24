@@ -306,7 +306,7 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
         else:
             errors.append("orchestrator_returned_no_fresh_quotes")
     else:
-        final = market_state_service.bars_final_at(_now(), day_bars=True)
+        final = kite_auth_service.settled_since(_now(), day_bars=True)
         if data_mode["mode"] == "historical" and final is not None:
             quotes, close_errors = _day_close_quotes(instruments, final)
             errors.extend(close_errors)

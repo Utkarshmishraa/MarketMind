@@ -104,6 +104,16 @@ class FailureMemory:
 _VERIFY_FAILURES = FailureMemory()
 
 
+def settled_since(now: datetime, *, day_bars: bool = False) -> datetime | None:
+    """The Kite account readers' one "nothing can change now" answer (G1): market_schedule.bars_final_at (through
+    market_state_service, the server's calendar) once it has PASSED, i.e. the quiet spell's close plus the settle
+    (day bars: the CM post-close end plus the settle). None while prices can move, during the settle, or when the
+    calendar cannot say (fail closed). Its value identifies the quiet spell (one per close)."""
+    from src.services import market_state_service
+    final = market_state_service.bars_final_at(now, day_bars=day_bars)
+    return final if final is not None and final <= now else None
+
+
 def current_fingerprint() -> str:
     """Fingerprint (sha256) of the stored API key + access token, '' when either is missing. Never the values."""
     api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()

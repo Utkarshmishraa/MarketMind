@@ -304,7 +304,7 @@ def plan(now, final_done):
     state = sched.day_state(day)
     if state not in ('OPEN', 'WEEKEND', 'HOLIDAY'):
         return True, UNVERIFIED_CAPTURE_SECONDS
-    final = ms.bars_final_at(now)
+    final = kite_auth_service.settled_since(now)
     if final is None:
         era = sched.era_for(day)
         starts = sched.at(day, mod.session_span(era.segments)[0]) if state == 'OPEN' and era else None
@@ -323,8 +323,7 @@ def plan(now, final_done):
 
 def _final_snapshot(taken_at, now):
     """A snapshot read after this quiet spell's bars became final still holds every fill Kite has (G1)."""
-    from src.services import market_state_service as ms
-    final = ms.bars_final_at(now)
+    final = kite_auth_service.settled_since(now)
     return final is not None and taken_at is not None and taken_at >= final
 
 
@@ -338,8 +337,7 @@ def run_once(final_done):
         result = capture()
         if wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
-                from src.services import market_state_service as ms
-                final_done = ms.bars_final_at(now)
+                final_done = kite_auth_service.settled_since(now)
                 wait = plan(now, final_done)[1]
             else:
                 wait = UNVERIFIED_CAPTURE_SECONDS
