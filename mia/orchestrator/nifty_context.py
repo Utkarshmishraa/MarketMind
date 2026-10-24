@@ -20,10 +20,10 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Iterable
 
 import market_schedule
+from orchestrator.ideas.lifecycle import STAGED_FAMILIES
 
 IST = timezone(timedelta(hours=5, minutes=30))
 KIND = "NIFTY_MARKET_CONTEXT"
-STAGED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
 OPEN_EXCLUDED = frozenset({"CLOSED", "EXPIRED", "WITHDRAWN"})
 AGREES, DISAGREES, UNAVAILABLE = "AGREES", "DISAGREES", "UNAVAILABLE"
 INSIGHT_LABEL = "Insight (computed from Kite data: not an independent source)"

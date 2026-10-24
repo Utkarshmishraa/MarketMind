@@ -44,6 +44,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # strategies.py); certify calls only strategy_lab/stats.py
 )
 IMPLEMENTATION_FILES = (
+    "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/strikes.py", "market_rates.py",
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",

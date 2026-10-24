@@ -10,6 +10,7 @@ time it is replayed at. The guard ``tests/ops/architecture/test_engine_clock_sea
     from orchestrator import clock as clk
     clk.now()             aware UTC datetime (clk.now(IST) = the same instant in another zone)
     clk.today()           the IST calendar date of now()
+    clk.ist_hhmm(at)      'HH:MM' of an instant in IST (the one formatter, T-1530)
     clk.epoch()           now() as seconds since the epoch (time.time())
     clk.monotonic()       seconds for ages, TTLs and pass deadlines (time.monotonic())
     await clk.sleep(s)    a wait (asyncio.sleep); a simulated clock only yields
@@ -128,6 +129,11 @@ def now(tz: tzinfo = timezone.utc) -> datetime:
 
 def today() -> date:
     return now(IST).date()
+
+
+def ist_hhmm(at: datetime | None) -> str | None:
+    """T-1530: the one 'HH:MM' text of an instant in IST (None for None). Formatting only: it reads no clock."""
+    return at.astimezone(IST).strftime("%H:%M") if at is not None else None
 
 
 def epoch() -> float:

@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import math
 import os
 import sqlite3
 import time
@@ -29,6 +28,7 @@ import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
 from market_observability.ops_minutes import minute_stats
+from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
 
 _log = logging.getLogger("orchestrator.ops_board")
@@ -121,10 +121,6 @@ def _stamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _percentile(values: list[float], p: float) -> float | None:
-    return sorted(values)[max(0, math.ceil(len(values) * p) - 1)] if values else None
-
-
 def _worst(*states: str | None) -> str:
     present = [s for s in states if s in _RANK]
     return max(present, key=_RANK.__getitem__) if present else UNAVAILABLE
@@ -160,7 +156,7 @@ def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any
     for service, row in pooled.items():
         n = len(row["statuses"])
         errors = sum(s >= 500 for s in row["statuses"])
-        out[service] = {"sample_size": n, "p95_ms": _percentile(row["durations"], 0.95),
+        out[service] = {"sample_size": n, "p95_ms": nearest_rank(row["durations"], 0.95),
                         "rate_5xx": round(errors / n, 4) if n else None}
     return out
 
@@ -276,7 +272,8 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
     with a message saying what it is doing - idle by design inside the scheduler's weekday day hold (``hold`` =
     (loop.day_hold_start_ist, first batch slot), config/batches.yaml), or how many jobs are done. ``rows``: batch_health
     job rows (job, session, status): the latest round of each job, as the Nightly jobs count reads them."""
-    from orchestrator.batch_health import FAILED_STATES, IST
+    from orchestrator.batch_health import FAILED_STATES
+    from orchestrator.clock import IST
     total = len(rows)
     done = [r for r in rows if r.get("status") == "SUCCESS"]
     failed = [r for r in rows if r.get("status") in FAILED_STATES]

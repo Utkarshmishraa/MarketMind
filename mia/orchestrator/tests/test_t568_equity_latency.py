@@ -25,7 +25,7 @@ from datetime import timedelta, timezone
 from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.equity import EquitySetup
-from orchestrator.ideas.service import PassTuning, equity_shortfall, equity_triggered
+from orchestrator.ideas.service import PassTuning, equity_shortfall
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 from orchestrator.tests.test_ideas_latency_t267 import VirtualLoop
 
@@ -39,9 +39,8 @@ def test_a_setup_already_opened_today_no_longer_counts_as_triggered():
               "C": [("BUY", 100.0, 2.0)]}
     prices = {"A": 101.0, "B": 101.0, "C": 101.0}
     opened = {"A": {("BUY", "BREAKOUT")}, "B": {("BUY", "BREAKOUT")}, "C": {("BUY", "BREAKOUT")}}
-    assert equity_triggered(levels, prices, 0.25) == {"A", "B", "C"}
+    assert equity_shortfall(levels, prices) == {"A": -0.5, "B": -0.5, "C": -0.5}
     # A: its only setup is opened; B: the SELL trigger is 5.5 ATR away; C: no family known, never skipped
-    assert equity_triggered(levels, prices, 0.25, opened) == {"C"}
     assert equity_shortfall(levels, prices, opened) == {"B": 5.5, "C": -0.5}
 
 

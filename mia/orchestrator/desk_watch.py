@@ -44,6 +44,7 @@ from typing import Any, Callable, Iterable
 import yaml
 
 from config_cache import load_yaml
+from orchestrator.clock import ist_hhmm
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
@@ -83,10 +84,6 @@ def _parse(value: Any) -> datetime | None:
 
 def money(v: float | None) -> str:
     return "—" if not _real(v) else f"₹{v:,.2f}"
-
-
-def hhmm(dt: datetime | None) -> str | None:
-    return dt.astimezone(IST).strftime("%H:%M") if dt else None
 
 
 # ── config ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -247,7 +244,7 @@ def bias_block(readings: list[Reading], cfg: dict, now: datetime, fresh_seconds:
     st = stable_bias(readings, cfg["confirm_bars"], cfg["band_atr"])
     last: Reading = st["last"]
     age = (now - last.as_of).total_seconds()
-    since = hhmm(st["since"])
+    since = ist_hhmm(st["since"])
     out = {**base, "side": st["side"], "since": st["since"].isoformat() if st["since"] else None, "since_ist": since,
            "anchor": st["anchor"], "pending": st["pending"], "changes_today": st["changes"],
            "age_seconds": round(age, 1), "readings_today": st["readings"]}

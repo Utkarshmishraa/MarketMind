@@ -6,10 +6,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
-from orchestrator.ideas.lifecycle import Idea
-
-
-STAGED_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
+from orchestrator.ideas.lifecycle import STAGED_FAMILIES, Idea
 
 
 def fno_count_limits(params: dict) -> bool:

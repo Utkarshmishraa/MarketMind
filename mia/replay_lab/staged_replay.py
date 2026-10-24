@@ -281,7 +281,8 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
     """Staged replay across NIFTY + every F&O stock with minute data; budgeted events go to the TEST inbox."""
     from orchestrator.ideas.messages import render_index_levels
     from orchestrator.ideas.params import load_params
-    from orchestrator.ideas.policy import STAGED_FAMILIES, apply_staged_budget
+    from orchestrator.ideas.lifecycle import STAGED_FAMILIES
+    from orchestrator.ideas.policy import apply_staged_budget
     gate = test_mode_status()
     if persist and not gate["active"]:
         raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
