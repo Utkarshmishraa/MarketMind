@@ -103,8 +103,6 @@
 .frame :global(.chart-focused) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
 .readout { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--tx); min-height: 18px; }
-.keys { margin: 0; font-size: 12px; color: var(--dim); }
-
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .cardHead { margin: 0 0 8px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cardHead .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
