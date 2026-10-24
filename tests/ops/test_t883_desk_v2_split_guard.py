@@ -41,7 +41,8 @@ PRE_SPLIT_ASSERTS = 358
 # T-966 the Desk time-to-filled with live-like latencies, T-934 the Desk wording facts, T-833 the review link to the ledger,
 # and T-590 immediate feedback for safe actions.
 # T-1401 retired T-1026 (the stand-alone strip's NIFTY / BANKNIFTY quotes; the web shell's Market panel shows the indices).
-ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1059", "T-1060", "T-1061"]
+# T-1648: the 1366 Desk's load CLS (framed and stand-alone) with a late /monitor.
+ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-1648", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1059", "T-1060", "T-1061"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 
