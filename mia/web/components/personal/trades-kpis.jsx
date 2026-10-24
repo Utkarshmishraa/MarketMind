@@ -20,7 +20,8 @@ export function lossStreak(riskDay) {
 
 /** The rows on the page that broke a rule / have no stop (the two red chips). */
 export function ruleCounts(lanes, ctx) {
-  const rows = [...allRows(lanes), ...(lanes.closedToday || []), ...(lanes.earlier || [])];
+  // T-1525: allRows already holds the closed rows (closed today + earlier); adding them again counted each closed trade twice
+  const rows = allRows({open: [], carried: [], closedToday: [], earlier: [], ...lanes});
   return {broken: rows.filter(r => matchesFilter(r, 'broken', ctx)).length, noStop: rows.filter(r => matchesFilter(r, 'nostop', ctx)).length};
 }
 

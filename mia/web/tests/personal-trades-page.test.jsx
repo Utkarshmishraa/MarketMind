@@ -23,7 +23,7 @@ import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, rule
 import Performance from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
-import { tradesKpis } from '../components/personal/trades-kpis.jsx';
+import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import DESK_FMT from '../../orchestrator/dashboard/desk-format.js';
 import { readDataset } from '../hooks/query-core';
@@ -285,6 +285,10 @@ describe('stops, time and the closed-trade review', () => {
     const none = { ...C1, review: undefined };
     expect(closedReview(none)).toMatchObject({ checks: [], broken: [], available: false });
     expect(rowChip({ kind: 'closed', p: none }, ctxFor())).toMatchObject({ word: 'NOT REVIEWED', why: 'notReviewed' });
+  });
+  it('T-1525: the Rule broken KPI counts each closed trade once (it counted closed rows twice)', () => {
+    const lanes = buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW });
+    expect(ruleCounts(lanes, ctxFor())).toEqual({ broken: 1, noStop: 0 });
   });
   it('T-1525: one closed trade (an overnight hold) shows the same checks on Trades and on the Desk', () => {
     const overnight = { ...C2, product: 'NRML', review: { ...C2.review, checks: C2.review.checks.map(c => (c.id === 'plan'
