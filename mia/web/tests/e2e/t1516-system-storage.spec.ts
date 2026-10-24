@@ -69,7 +69,7 @@ test('T-1516 System › Storage: a store opens its details in the drawer; the co
   await expect(detail).toContainText('Holdsspool rows');
   await expect(detail).toContainText('Days held7 days (17 Oct – 23 Oct), 6 with data');
   await expect(detail).toContainText('Keptdays older than 3 days are removed once their bars are verified');
-  await expect(detail).toContainText('Set bysignal engine settings: spool keep days');
+  await expect(detail).toContainText('Set bylive signal recorder settings: spool keep days');
   await expect(detail).toContainText('Whyholds 7 days but its rule keeps 3: the clean-up may not be running');
   await expect(detail).toContainText('Wherereplay and candle data (replay-data)');
   // T-1551: the store's last clean-up time (old app: no such line, the stale run was invisible)

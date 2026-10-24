@@ -39,8 +39,9 @@ def test_removal_is_never_forced_and_is_followed_by_one_prune():
 
 @pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe") or not shutil.which("git"),
                     reason="Windows PowerShell + git test")
-def test_fixture_repo_behaviour():
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # T-1628
+@pytest.mark.usefixtures("git_sandbox")
+def test_fixture_repo_behaviour(git_sandbox):
+    env = git_sandbox   # T-1628: scripts/git_env.py sandbox (no GIT_* redirects, temp HOME + global config)
     out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                           str(DOCKER / "tests" / "Test-AgentWorktrees.ps1")],
                          capture_output=True, text=True, timeout=180, env=env)

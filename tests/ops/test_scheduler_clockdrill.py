@@ -226,7 +226,7 @@ def test_picks_service_forms_a_board_on_a_trading_day_and_not_on_a_weekend(tmp_p
     assert [p["symbol"] for p in board["picks"]] == ["AAA"]
     (tmp_path / "w").mkdir()
     off = asyncio.run(make_picks_service(tmp_path / "w", at(WEEKEND, 10, 0)).evaluate(force=True))
-    assert off["picks"] == [] and any("Weekend" in n for n in off["notes"])
+    assert off["picks"] == [] and "No session today (weekend or exchange holiday): no board is formed." in off["notes"]
 
 
 def test_picks_service_forms_no_board_on_an_nse_holiday(tmp_path):

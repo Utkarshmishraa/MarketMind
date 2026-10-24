@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 # T-1571: finished agent worktrees are removed with Windows git, on a throwaway fixture repo under %TEMP% (never the
-# real repo: every GIT_* variable is cleared first, T-1628).
+# real repo: every GIT_* variable is cleared first, T-1628, except the sandbox's own GIT_CONFIG_GLOBAL /
+# GIT_CONFIG_NOSYSTEM that tests/ops/test_t1571_agent_worktrees.py passes in from scripts/git_env.py sandbox_git_env).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-AgentWorktrees.ps1
 $ErrorActionPreference = 'Continue'
 $dockerDir = Split-Path $PSScriptRoot -Parent
 . (Join-Path $dockerDir 'AgentWorktrees.ps1')
-Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
+Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' -and $_.Name -notin @('GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM') } | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
 $bad = 0
 function Check([string]$name, [bool]$ok) { if (-not $ok) { $script:bad++ }; Write-Output ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name) }
 function G { & git -c user.name=t -c user.email=t@example.invalid -c core.autocrlf=false @args 2>&1 | Out-Null }
