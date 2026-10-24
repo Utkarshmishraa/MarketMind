@@ -97,6 +97,38 @@ def moved_closes(existing: list, fresh: list, tol: float = READJUST_TOLERANCE) -
     return out
 
 
+# T-1741 (24 Oct audit, docs/designs/backtest-data-freshness.md 1.3): Kite serves index minutes 09:15-15:29 and the
+# backtest's own Kite cache keeps them all (375 a session), but this archive refused the 15:15-15:29 minutes as "outside
+# the session": data_quality's INDEX window ends at 15:15 in the CAS era (the CAS-stock part of an index freezes then,
+# NSE/CMTR/73362 sec. 6.5.2; its non-CAS members trade to the CM_NONCAS close). So 23 Oct NIFTY had 360 minutes here
+# and the backtest replayed the index sessions without their last 15 minutes. Index minutes are kept to this anchor.
+INDEX_MINUTE_END = "CM_NONCAS.close"
+
+
+def keep_index_tail(refused: list[dict], kind: str) -> tuple[list, list[dict]]:
+    """(rows to keep, rows still refused): an INDEX minute refused ONLY for lying after the INDEX close but before
+    ``INDEX_MINUTE_END`` of its day is kept (every other check passed); anything else stays refused."""
+    if kind != "INDEX":
+        return [], refused
+    import market_schedule
+    from data_quality.validate import parse_kite_ts
+    kept, still = [], []
+    for item in refused:
+        reasons, row = item.get("reasons") or [], item.get("row") or []
+        try:
+            ts = parse_kite_ts(row[0]).astimezone(IST)
+            end = market_schedule.resolve_time(INDEX_MINUTE_END, ts.date())
+        except (ValueError, TypeError, IndexError):
+            still.append(item)
+            continue
+        if (len(reasons) == 1 and reasons[0].startswith("outside the session") and end is not None
+                and ts.time().replace(tzinfo=None) < end):
+            kept.append(row)
+        else:
+            still.append(item)
+    return kept, still
+
+
 def merge_candles(existing: list, fresh: list) -> list:
     """Union by candle timestamp; a re-fetched candle replaces the stored one. Sorted by time."""
     merged = {row[0]: row for row in existing}
@@ -163,6 +195,9 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             # how many were refused and why is kept in the file header, not dropped silently.
             from data_quality import split_valid
             minute, refused = split_valid(minute, kind=kind)
+            tail, refused = keep_index_tail(refused, kind)   # T-1741: index minutes to 15:29, as the backtest cache
+            if tail:
+                minute = merge_candles(minute, tail)
             path.parent.mkdir(parents=True, exist_ok=True)
             # Merge with what is already archived: fetching one new day must never shrink a longer history. After a
             # re-adjustment (T-820) the refetched span REPLACES the file: old unadjusted candles must not survive.

@@ -33,6 +33,12 @@ os.environ["ENABLE_NEWS_INGESTION_SCHEDULER"] = "0"
 # T-914: a test login must never nudge a Tracker that happens to run on this machine (tests that check it opt in).
 os.environ["ENABLE_TRACKER_LOGIN_SYNC"] = "0"
 
+
+def pytest_configure(config):
+    # T-1733: this suite runs from mia/server (its own rootdir), so mia/conftest.py's registration of the T-1709 marker
+    # never loads here and the marked files warned 'unknown mark' (tests/ops/test_t1709_timing_marker.py)
+    config.addinivalue_line("markers", "timing: asserts wall-clock time; the release gate runs the file in its serial phase")
+
 AI_APP_ROOT = Path(__file__).resolve().parents[1]
 MIA_ROOT = Path(__file__).resolve().parents[2]
 for candidate in (MIA_ROOT, AI_APP_ROOT):

@@ -22,12 +22,11 @@ import statistics
 from dataclasses import replace
 from datetime import timedelta, timezone
 
-from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.equity import EquitySetup
 from orchestrator.ideas.service import PassTuning, equity_shortfall
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
-from orchestrator.tests.test_ideas_latency_t267 import VirtualLoop
+from orchestrator.tests.test_ideas_latency_t267 import VirtualPasses, short_daily_history
 
 UTC = timezone.utc
 
@@ -79,9 +78,9 @@ def test_an_undecidable_setup_list_is_unknown_not_empty(tmp_path, monkeypatch):
 
 def test_a_slow_pass_that_overran_a_bar_close_starts_again_at_once(tmp_path, monkeypatch):
     service, _, _ = build_service(tmp_path, symbols=4, watch=4, scale=1.0, monkeypatch=monkeypatch)
-    loop = VirtualLoop()
+    virtual = VirtualPasses(monkeypatch)
     t0 = at_ist(SESSION, "10:14").astimezone(UTC)
-    service.clock = lambda: t0 + timedelta(seconds=loop.time())
+    service.clock = lambda: t0 + timedelta(seconds=virtual.time())
     service.tuning = PassTuning()
     starts = []
 
@@ -89,21 +88,8 @@ def test_a_slow_pass_that_overran_a_bar_close_starts_again_at_once(tmp_path, mon
         starts.append(service.clock())
         await asyncio.sleep(80.0 if len(starts) == 1 else 30.0)   # the first pass runs past the 10:15 close
     monkeypatch.setattr(service, "slow_pass", slow_pass)
-
-    async def main():
-        task = asyncio.ensure_future(service._slow_loop())
-        await asyncio.sleep(400)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-    asyncio.set_event_loop(loop)
-    try:
-        loop.run_until_complete(main())
-    finally:
-        asyncio.set_event_loop(None)
-        loop.close()
+    with virtual:
+        virtual.run_for(service._slow_loop, 400)
     ist = [s.astimezone(at_ist(SESSION, "10:00").tzinfo).strftime("%H:%M:%S") for s in starts]
     # old: 10:14:00, then 10:20:05 (the 10:15 bar's pass skipped for five minutes)
     assert ist[:3] == ["10:14:00", "10:15:20", "10:20:05"], ist
@@ -121,23 +107,19 @@ def _bar_close_value(index: int) -> float:
 def run_session(tmp_path, monkeypatch, start: str, minutes: float):
     service, kite, names = build_service(tmp_path, symbols=WATCH, watch=WATCH, scale=1.0, latency_s=0.7,
                                          monkeypatch=monkeypatch)
+    short_daily_history(service, monkeypatch)
     fno = set(names[:FNO])
     service.watch_market.rows = [r for r in service.watch_market.rows
                                  if r["exchange"] == "NSE" or r["underlying"] in fno]
-    loop = VirtualLoop()
+    virtual = VirtualPasses(monkeypatch)   # T-1388: the engine reads time only through the clock seam
     t0 = at_ist(SESSION, start).astimezone(UTC)
-    clock = lambda: t0 + timedelta(seconds=loop.time())  # noqa: E731
+    clock = lambda: t0 + timedelta(seconds=virtual.time())  # noqa: E731
     service.clock = clock
     service.limiter = service_module.RateLimiter(2.0)           # IDEAS_KITE_HISTORY_RPS default, unscaled
     service.quote_limiter = service_module.RateLimiter(1.0)
     service.tuning = PassTuning()                               # production defaults
     service.last_completed_session = lambda now=None: SESSION - timedelta(days=1)
-    monkeypatch.setattr(clk, "monotonic", loop.time)   # T-1388: the engine reads time only through the clock seam
-
-    async def inline(func, /, *args, **kwargs):
-        return func(*args, **kwargs)
-    monkeypatch.setattr(asyncio, "to_thread", inline)
-    kite.clock, kite.publish_delay_s, kite.stamp_clock = clock, 3.0, loop.time
+    kite.clock, kite.publish_delay_s, kite.stamp_clock = clock, 3.0, virtual.time
 
     # equity setups: TRIGGERS non-F&O symbols cross their trigger on bars 1..6 (five per bar, closes 09:45-11:00); 60 sit 0.2 ATR under
     # a trigger all session (always "triggered", never enter); every other watchlist symbol is 1.5 ATR away
@@ -169,20 +151,8 @@ def run_session(tmp_path, monkeypatch, start: str, minutes: float):
         return rows
     monkeypatch.setattr(service_module, "fetch_zerodha_batch_quotes", quotes)
 
-    async def main():
-        task = asyncio.ensure_future(service.worker())
-        await asyncio.sleep(minutes * 60)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-    asyncio.set_event_loop(loop)
-    try:
-        loop.run_until_complete(main())
-    finally:
-        asyncio.set_event_loop(None)
-        loop.close()
+    with virtual:
+        virtual.run_for(service.worker, minutes * 60)
     equity = [x for x in service._latencies if x.get("kind") == "EQUITY" and x["type"] == "NEW_IDEA"]
     return service, kite, crossers, equity
 
