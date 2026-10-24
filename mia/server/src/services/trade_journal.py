@@ -25,6 +25,16 @@ _stop = threading.Event()
 _worker = None
 _snapshots = {}
 _changed_until = 0.0   # monotonic: while now < this, the snapshot cache is short (a position just changed)
+# G1 (time-awareness audit, 24 Oct 2026): background capture timing (OPERATIONS values; the times themselves come
+# from market_schedule, see plan()).
+SESSION_CAPTURE_SECONDS = 60.0     # while fills can appear
+UNVERIFIED_CAPTURE_SECONDS = 300.0  # a day the calendar cannot verify, or a failed final read
+RECHECK_SECONDS = 1800.0           # longest sleep before the calendar is re-read (no Kite call)
+_FAILURES = kite_auth_service.FailureMemory()
+
+
+def _now():
+    return datetime.now(timezone.utc)
 
 
 def _seconds(name, default):
@@ -184,10 +194,19 @@ def capture(client=None, session_date=None):
     key=(kite_auth_service._read_env('ZERODHA_API_KEY') or kite_auth_service._read_env('KITE_API_KEY')).strip()
     token=(kite_auth_service._read_env('ZERODHA_ACCESS_TOKEN') or kite_auth_service._read_env('KITE_ACCESS_TOKEN')).strip()
     if not key or not token: return {'status':'UNCONFIGURED','items':[],'pairs':[]}
-    cache_key=hashlib.sha256(f'{key}:{token}:{session_date or datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()}'.encode()).hexdigest()
+    wall=_now()
+    cache_key=hashlib.sha256(f'{key}:{token}:{session_date or wall.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()}'.encode()).hexdigest()
     cached=_snapshots.get(cache_key) if client is None else None
-    if cached and time.monotonic()-cached[0]<cache_seconds(): return dict(cached[1])
-    owned = client is None; client=client or _client()
+    if cached and (time.monotonic()-cached[0]<cache_seconds() or _final_snapshot(cached[2], wall)):
+        return dict(cached[1])
+    owned = client is None
+    memory_key = kite_auth_service.current_fingerprint() + '|fills'
+    if owned:
+        wait = _FAILURES.retry_in(memory_key)
+        if wait > 0:   # G1: a failed read is not repeated at once (logged out: not until the next login)
+            return {'status':'UNAVAILABLE','error_class':_FAILURES.detail(memory_key) or 'KiteUnavailable',
+                    'retry_in_seconds':None if wait == math.inf else round(wait),'items':[],'pairs':[]}
+    client=client or _client()
     headers={'Authorization':f'token {key}:{token}','X-Kite-Version':'3'}
     try:
         _kite_wait('other')
@@ -198,7 +217,7 @@ def capture(client=None, session_date=None):
         _kite_wait('other')
         response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
         if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
-        now=datetime.now(timezone.utc); today=now.astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
+        now=wall; today=now.astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
         selected=session_date or today
         if selected>today: raise ValueError('Future session unavailable')
         fills=[project_fill(raw) for raw in response.json()['data']]
@@ -246,10 +265,14 @@ def capture(client=None, session_date=None):
                 'System/Liquid comparison requires explicit review notes; no causal failure diagnosis is inferred.'],
             '_account':account}
         if owned:
+            _FAILURES.succeeded(memory_key)
             _snapshots.clear()
-            _snapshots[cache_key]=(time.monotonic(),dict(result))
+            _snapshots[cache_key]=(time.monotonic(),dict(result),now)
         return result
     except Exception as error:
+        if owned:
+            rejected = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 403
+            (_FAILURES.rejected if rejected else _FAILURES.failed)(memory_key, type(error).__name__)
         return {'status':'UNAVAILABLE','error_class':type(error).__name__,'items':[],'pairs':[]}
     finally:
         if owned: client.close()
@@ -266,14 +289,72 @@ def save_note(trade_id, note, session_date=None):
     finally: conn.close()
 
 
+def plan(now, final_done):
+    """G1 (time-awareness audit #3): when the background fill capture runs. Returns (run_now, wait_seconds).
+
+    Fills can only appear while prices can move, so the capture runs every SESSION_CAPTURE_SECONDS from the pre-open
+    until the session's bars are final (market_schedule.bars_final_at: the F&O close plus the settle), then ONE final
+    run per quiet spell (``final_done`` = the bars_final_at value already captured, so a weekend or a restart reads
+    Kite once), then sleeps until the next session open (market_schedule.session_open_at of today or next_session),
+    waking at most every RECHECK_SECONDS only to re-read the calendar (no Kite call). A day the calendar cannot verify
+    (UNKNOWN / SPECIAL_PENDING, or a quiet spell it cannot place) runs every UNVERIFIED_CAPTURE_SECONDS."""
+    from src.services import market_state_service as ms
+    mod, sched = ms._schedule_module(), ms._schedule()
+    day = now.astimezone(mod.IST).date()
+    state = sched.day_state(day)
+    if state not in ('OPEN', 'WEEKEND', 'HOLIDAY'):
+        return True, UNVERIFIED_CAPTURE_SECONDS
+    final = ms.bars_final_at(now)
+    if final is None:
+        era = sched.era_for(day)
+        starts = sched.at(day, mod.session_span(era.segments)[0]) if state == 'OPEN' and era else None
+        if starts is not None and now >= starts:
+            return True, SESSION_CAPTURE_SECONDS   # pre-open, session or the settle after the F&O close
+        return True, UNVERIFIED_CAPTURE_SECONDS    # the calendar cannot place this quiet spell (fail closed: slow)
+    if final_done != final:
+        return True, 0.0
+    opens = mod.session_open_at(day, schedule=sched) if state == 'OPEN' else None
+    if opens is None or opens <= now:
+        opens = mod.session_open_at(mod.next_session(day, schedule=sched), schedule=sched)
+    if opens is None:
+        return False, UNVERIFIED_CAPTURE_SECONDS
+    return False, max(1.0, min(RECHECK_SECONDS, (opens - now).total_seconds()))
+
+
+def _final_snapshot(taken_at, now):
+    """A snapshot read after this quiet spell's bars became final still holds every fill Kite has (G1)."""
+    from src.services import market_state_service as ms
+    final = ms.bars_final_at(now)
+    return final is not None and taken_at is not None and taken_at >= final
+
+
+def run_once(final_done):
+    """One loop step: capture when ``plan`` says so; returns (wait_seconds, final_done). The final run of a quiet
+    spell counts as done only when Kite answered (a failed or not-logged-in one is retried every
+    UNVERIFIED_CAPTURE_SECONDS; the failure memory keeps that from calling Kite until a new login)."""
+    now = _now()
+    run, wait = plan(now, final_done)
+    if run:
+        result = capture()
+        if wait == 0.0:
+            if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
+                from src.services import market_state_service as ms
+                final_done = ms.bars_final_at(now)
+                wait = plan(now, final_done)[1]
+            else:
+                wait = UNVERIFIED_CAPTURE_SECONDS
+    return wait, final_done
+
+
 def start():
     global _worker
     if _worker and _worker.is_alive(): return
     _stop.clear()
     def loop():
+        final_done = None
         while not _stop.is_set():
-            capture()
-            _stop.wait(60)
+            wait, final_done = run_once(final_done)
+            _stop.wait(wait)
     _worker=threading.Thread(target=loop,daemon=True,name='broker-fill-capture'); _worker.start()
 
 

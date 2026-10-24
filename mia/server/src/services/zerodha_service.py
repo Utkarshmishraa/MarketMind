@@ -359,7 +359,9 @@ def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], st
     sync_result = sync_holdings()
     reauth_required = sync_result.get("errorCode") == "kite_token_expired"
     if sync_result.get("error"):
-        _log.warning("Live holdings sync failed (%s); falling back to snapshot.", sync_result["error"])
+        # G1: a remembered failure (no new broker call, the portfolio socket asks every tick) is not a new warning
+        (_log.debug if sync_result.get("cached") else _log.warning)(
+            "Live holdings sync failed (%s); falling back to snapshot.", sync_result["error"])
         holdings = _load_snapshot_holdings()
         if not holdings:
             if reauth_required:

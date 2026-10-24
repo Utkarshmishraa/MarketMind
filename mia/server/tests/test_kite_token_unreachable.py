@@ -11,6 +11,7 @@ def _setup(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "_ENV_LOCAL", saved)
     monkeypatch.setattr(auth, "_TOKEN_VALIDITY_CACHE", {"valid": None, "at": 0, "fingerprint": ""})
     monkeypatch.setattr(auth, "_VERIFY_STATE", {"unreachable": False})
+    monkeypatch.setattr(auth, "_VERIFY_FAILURES", auth.FailureMemory())   # G1: each case starts without back-off
 
 
 def test_network_failure_is_unverified_not_expired(monkeypatch, tmp_path):
