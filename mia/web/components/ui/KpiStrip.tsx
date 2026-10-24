@@ -5,7 +5,8 @@
 // count follows the screen with no layout shift. A KPI the screen hides is inert and stays one click away in the
 // drawer of the last visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
 // Presentation only: values arrive formatted (lib/ui-core/money for rupees), the page config owns the colour rules.
-import {useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
+import {memo, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
+import {sameData} from '@/lib/ui-core/same-data.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {ageOf as ageOfJs} from '@/lib/ui-core/age.js';
 import {changeTone, kpiState as kpiStateJs} from '@/lib/ui-core/kpi-state.js';
@@ -98,13 +99,23 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
   );
 }
 
-export function KpiCard({kpi, now, hidden = false, extra = []}: {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]}) {
+const NO_EXTRA: Kpi[] = [];
+type KpiCardProps = {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]; latest?: RefObject<Map<string, Kpi>>};
+const sameKpis = (a: Kpi[], b: Kpi[]) => a.length === b.length && a.every((k, i) => sameData(k, b[i], ['detail']));
+
+function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest}: KpiCardProps) {
   const drawer = useDrawer();
+  // T-1405 c: the card is memoised on its data, not on `detail` (an element rebuilt on every render); the drawer opens
+  // with the strip's latest KPIs, so a skipped render never shows an older detail
+  const fresh = (k: Kpi) => latest?.current?.get(k.id) || k;
   const v = kpiView(kpi, now);
   const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : '',
     extra.length ? `${extra.length} more: ${extra.map((k) => k.label).join(', ')}` : ''].filter(Boolean).join(' · ');
-  const open = () => drawer.open({id: `kpi:${kpi.id}`, title: kpi.label, state: v.ageText ? <span className="ui-age" data-state={v.ageState}>{v.ageText}</span> : null,
-    body: <>{basis(kpi, v)}{extra.map((k) => <section key={k.id} data-kpi-extra={k.id}><h3>{k.label}</h3>{basis(k, kpiView(k, now))}</section>)}</>});
+  const open = () => {
+    const k0 = fresh(kpi);
+    drawer.open({id: `kpi:${kpi.id}`, title: kpi.label, state: v.ageText ? <span className="ui-age" data-state={v.ageState}>{v.ageText}</span> : null,
+      body: <>{basis(k0, v)}{extra.map(fresh).map((k) => <section key={k.id} data-kpi-extra={k.id}><h3>{k.label}</h3>{basis(k, kpiView(k, now))}</section>)}</>});
+  };
   return (
     <button type="button" className="ui-kpi" data-kpi={kpi.id} data-state={v.state} data-age={v.ageState} data-age-tone={v.age.tone}
       data-kpi-hidden={hidden ? 'true' : undefined} tabIndex={hidden ? -1 : undefined} aria-hidden={hidden || undefined}
@@ -123,6 +134,10 @@ export function KpiCard({kpi, now, hidden = false, extra = []}: {kpi: Kpi; now: 
   );
 }
 
+/** T-1405 c: one KPI card; re-renders only when its own data, the minute clock, its hidden state or its folded KPIs change. */
+export const KpiCard = memo(KpiCardView, (a, b) => a.now === b.now && a.hidden === b.hidden && a.latest === b.latest
+  && sameData(a.kpi, b.kpi, ['detail']) && sameKpis(a.extra || NO_EXTRA, b.extra || NO_EXTRA));
+
 /**
  * The strip. `data-kpi-ready` is set once every visible KPI has a value or a reason (the perf budget measures it).
  * Which KPIs the screen hides is read from the layout (the strip's own column count), after mount, for a11y only.
@@ -131,6 +146,8 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   const now = useAgeNow();
   const ref = useRef<HTMLDivElement>(null);
   const list = (kpis || []).slice(0, LAYOUT.kpiMax);
+  const latest = useRef(new Map<string, Kpi>());
+  latest.current = new Map(list.map((k) => [k.id, k]));   // read by a card's drawer at click time (fresh `detail`)
   const ready = now !== null && list.every((k) => !k.loading && ((k.value !== null && k.value !== undefined && k.value !== '') || Boolean(k.reason)));
   // visible count = the strip's grid columns at this width (var(--kpis)); the rest are clipped and made inert
   const visible = useVisibleCount(ref, list.length);
@@ -138,7 +155,7 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   return (
     <div ref={ref} className="ui-kpis" role="group" aria-label={label} data-kpi-count={list.length} data-kpi-visible={visible}
       data-kpi-ready={ready ? 'true' : undefined}>
-      {list.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} now={now} hidden={i >= visible} extra={i === last ? list.slice(visible) : []} />)}
+      {list.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} now={now} hidden={i >= visible} extra={i === last ? list.slice(visible) : NO_EXTRA} latest={latest} />)}
     </div>
   );
 }

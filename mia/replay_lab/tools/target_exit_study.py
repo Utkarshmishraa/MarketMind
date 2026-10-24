@@ -127,6 +127,10 @@ class Candidate:
     # T-596 (D-19): the IDEA's underlying invalidation and the underlying 1-minute path over the same window
     u_invalidation: float | None = None
     underlying: list[Bar] = field(default_factory=list)
+    # T-1228: the broken underlying level (WATCHLIST event; None when the idea's cycle had none) and the session's
+    # hourly underlying closes [(hour end, close)], hours anchored at the F&O open (09:15-10:15, ...)
+    level: float | None = None
+    hours: list[tuple[datetime, float]] = field(default_factory=list)
 
     def to_json(self) -> dict:
         c = self.contract
@@ -137,7 +141,8 @@ class Candidate:
                 "stop": self.stop, "targets": self.targets, "spot_activation": self.spot_activation, "atr": self.atr,
                 "premium": [[b.ts.isoformat(), b.open, b.high, b.low, b.close] for b in self.premium],
                 "u_invalidation": self.u_invalidation,
-                "underlying": [[b.ts.isoformat(), b.open, b.high, b.low, b.close] for b in self.underlying]}
+                "underlying": [[b.ts.isoformat(), b.open, b.high, b.low, b.close] for b in self.underlying],
+                "level": self.level, "hours": [[ts.isoformat(), close] for ts, close in self.hours]}
 
     @classmethod
     def from_json(cls, row: dict) -> "Candidate":
@@ -149,7 +154,8 @@ class Candidate:
                    Contract(t, token, und, date.fromisoformat(exp), float(strike), side, int(lot)), row["entry"],
                    datetime.fromisoformat(row["idea_at"]), datetime.fromisoformat(row["activated_at"]), row["stop"],
                    list(row["targets"]), row["spot_activation"], row["atr"], bars("premium"),
-                   row.get("u_invalidation"), bars("underlying"))
+                   row.get("u_invalidation"), bars("underlying"), row.get("level"),
+                   [(datetime.fromisoformat(ts), close) for ts, close in row.get("hours") or []])
 
 
 def exit_window(premium: list[Bar], activated_at: datetime, session: date) -> list[Bar]:
@@ -164,6 +170,22 @@ def _spot_at(bars: list[Bar], at: datetime) -> float | None:
     return known[-1].close if known else None
 
 
+def hour_closes(bars: list[Bar], session: date) -> list[tuple[datetime, float]]:
+    """(hour end, close of its last 1-minute bar) of each hourly candle of the session, anchored at the F&O open;
+    an hour is closed once a bar ending at or after its end is known (the last, shorter candle ends at the close)."""
+    open_t, close_t, _ = fo_session(session)
+    start, end = datetime.combine(session, open_t, IST), datetime.combine(session, close_t, IST)
+    out, edge, last = [], start + timedelta(hours=1), None
+    for b in sorted((b for b in bars if b.session == session), key=lambda b: b.ts):
+        while b.ts >= edge and last is not None:
+            out.append((min(edge, end), last.close))
+            edge += timedelta(hours=1)
+        last = b
+    if last is not None and last.ts + timedelta(minutes=1) >= end:
+        out.append((end, last.close))
+    return out
+
+
 def candidates_from_ideas(layer: str, symbol: str, session: date, ideas, contracts: list[Contract],
                           bars: list[Bar], atr: float, premium_for) -> list[Candidate]:
     out = []
@@ -176,10 +198,12 @@ def candidates_from_ideas(layer: str, symbol: str, session: date, ideas, contrac
         spot = _spot_at(bars, act.at)
         if spot is None:
             continue
+        watch = next((e for e in idea.events if e.type == "WATCHLIST"), None)
         out.append(Candidate(layer, symbol, session, contract, plan.price, plan.at, act.at, plan.detail["stop"],
                              list(plan.detail["targets"]), spot, atr,
                              exit_window(premium_for(contract), act.at, session),
-                             plan.detail.get("underlying_invalidation"), exit_window(bars, act.at, session)))
+                             plan.detail.get("underlying_invalidation"), exit_window(bars, act.at, session),
+                             (watch.detail or {}).get("level") if watch else None, hour_closes(bars, session)))
     return out
 
 
@@ -779,6 +803,15 @@ def d19_rows(per_layer: dict, group: str, part: str, names: list[str]) -> str:
     return "\n".join(lines)
 
 
+def study_config() -> tuple[dict, dict, str]:
+    """(staged params, costs config, ideas config_version) as committed: the one loader of the staged-option studies
+    (this tool, partial_booking_study, confirmed_break_study)."""
+    from orchestrator.ideas.params import load_params
+    from replay_lab.outcomes import load_costs
+    loaded = load_params()
+    return loaded["staged"], load_costs(), loaded["config_version"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -822,10 +855,8 @@ def main() -> None:
         print(f"{layer}: {info['n']} activated ideas, {len(info['sessions'])} sessions, "
               f"{len(info['symbols'])} underlyings -> {args.out}")
         return
-    from orchestrator.ideas.params import load_params
-    from replay_lab.outcomes import load_costs
-    params, costs_cfg = load_params()["staged"], load_costs()
-    report: dict = {"config_version": load_params()["config_version"], "costs_version": costs_cfg["config_version"],
+    params, costs_cfg, config_version = study_config()
+    report: dict = {"config_version": config_version, "costs_version": costs_cfg["config_version"],
                     "variants": {k: {kk: list(vv) if isinstance(vv, tuple) else vv for kk, vv in v.items()}
                                  for k, v in VARIANTS.items()}, "layers": {}}
     md, per_layer = [], {}

@@ -154,6 +154,7 @@ def test_stop_alert_latency_a_crossing_stays_first_until_the_idea_closes():
     from orchestrator.ideas.service import IdeasService
     service = IdeasService.__new__(IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
+    service._stop_watch_incidents = service_module.stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
     now = datetime(2026, 10, 16, 5, 0, tzinfo=UTC)
     idea = {"idea_id": "I1", "symbol": "AAA", "status": "ACTIVE", "family": "STAGED_BREAKOUT", "stop": 10.0,
             "contract": {"tradingsymbol": "AAA26OCT100CE"}}

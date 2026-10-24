@@ -158,7 +158,7 @@ families:
   BREAKOUT:
     class: S3_CHANNEL_BREAKOUT       # 20-session high/low break
     mapping: variant
-    status: PUBLISHED_PRIOR
+    status: UNPROVEN                 # T-1836 (T-943): rules fitted to 3 external alerts; the S3 variant claim is unproven
     selection_filter: S2_XS_MOMENTUM
     direction_filter: S1_TSMOM
     ineligible_alignment: [AGAINST]
