@@ -203,11 +203,11 @@ def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict]) -> list[dict[st
     runs = intake_runs
     return [
         {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
-         "interval_seconds": 120, "status": runs[0]["status"] if runs else "NO_RUNS",
+         "interval_seconds": None, "status": runs[0]["status"] if runs else "NO_RUNS",
          "last_run_at": runs[0]["at"] if runs else None,
          "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
                       "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
-         "coverage": runs[0]["coverage"] if runs else "Not run yet."},
+         "coverage": runs[0]["coverage"] if runs else "No fixed interval is published by AIAD."},
         {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
          "owner": "AIAD / Reference", "interval_seconds": 86400,
          "status": refs[0][2] if refs else "NO_RUNS", "last_run_at": refs[0][1] if refs else None,
