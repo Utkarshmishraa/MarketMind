@@ -1,13 +1,15 @@
-import {test, expect, type Page, type Route} from './support/test';
-import {BASE_URL} from './support/env';
+import {test, expect, type Page} from './support/test';
+// T-1645: the old Desk's words for the same fixture, clock and answers, captured from the old Desk page before it was
+// deleted (24 Oct 2026): the Market context card per row, the NIFTY bias popover and every Review section's facts
+import OLD from '../fixtures/t1645-old-desk-context-review.json';
 import {type DeskFixture, T0, caseCard, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
-// T-1601 part A: the React Desk (/orchestrator?desk=new) gets the old Desk's (1) Market context (Insight) case card,
+// T-1601 part A: the React Desk (/orchestrator; ?desk=new until T-1645) gets the old Desk's (1) Market context (Insight) case card,
 // (2) NIFTY side drawer (the bias with the rule's contract and checks, today's NIFTY plan and the last sessions) and
 // (3) the Review sections the React Review lacked (Today's summary, Results by day, Why no alert, Alert flaws & tuning,
 // Alert history, Watching, Paper ideas, Scanner, Diagnostics' signal engine, Where things moved). Both Desks run on the
 // SAME SIMULATED fixture (tests/e2e/desk-fixture.cjs) with the same fixed clock (11:30 IST) and the same answers for
-// the reads below; the words and figures are read from both pages and compared, then the React Desk's own behaviour.
+// the reads below; the words and figures are compared with the old Desk's (captured, T-1645), then the React Desk's own behaviour.
 // Fails on the old app: the React Desk had no Market context card, its NIFTY drawer had no bias or plan, and its Review
 // listed these sections as "Not in the new Desk yet".
 
@@ -50,62 +52,34 @@ const answerOf = (u: URL, extra?: Record<string, unknown>) => {
 };
 const readsOf: string[] = [];
 
-/** The old Desk, stand-alone from the fixture server, with the answers above (and its frozen /monitor). */
-async function openOldDesk(page: Page, extra?: Record<string, unknown>) {
-  await page.route(`${fx.base}/**`, (r: Route) => {
-    const u = new URL(r.request().url());
-    const own = answerOf(u, extra);
-    if (own === null) return r.fulfill({status: 404, contentType: 'application/json', body: '{"detail":"Not Found"}'});
-    if (own !== undefined) return r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(own)});
-    if (u.pathname.endsWith('/api/orchestrator/monitor') && u.searchParams.get('view') === 'desk') return r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(fx.snapshot)});
-    return r.continue();
-  });
-  await page.clock.setFixedTime(new Date(T0));
-  await page.goto(`${fx.base}/`);
-  await page.waitForSelector('.dv-row', {timeout: 30_000});
-  await page.waitForSelector('.ui-kpis[data-kpi-ready="true"]', {timeout: 15_000});
-}
 async function openNewDesk(page: Page, extra?: Record<string, unknown>) {
   await openNew(page, fx, {override: u => { readsOf.push(`${u.pathname}${u.search}`); const a = answerOf(u, extra); return a === null ? undefined : a; }});
   await readyNew(page);
 }
-async function twoDesks(browser: import('@playwright/test').Browser, extra?: Record<string, unknown>) {
-  const oldCtx = await browser.newContext({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
-  const newCtx = await browser.newContext({baseURL: BASE_URL, viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'});
-  const oldPage = await oldCtx.newPage(), newPage = await newCtx.newPage();
-  await openOldDesk(oldPage, extra);
-  await openNewDesk(newPage, extra);
-  return {oldPage, newPage, close: async () => { await oldCtx.close(); await newCtx.close(); }};
-}
+type OldFacts = {context: Record<string, {chips: string[]; hint: string[]; meta: string}>; bias: {want: string[]; checks: string[]}; review: Record<string, Facts>};
+const old = OLD as unknown as OldFacts;
 
-test('T-1601 Market context (Insight) card: the same chips, hint and source line as the old Desk for the same row', async ({browser}) => {
+test('T-1601 Market context (Insight) card: the same chips, hint and source line as the old Desk for the same row', async ({page: newPage}) => {
   test.setTimeout(120_000);
-  const {oldPage, newPage, close} = await twoDesks(browser);
-  try {
+  await openNewDesk(newPage);
+  {
     for (const key of ['q:25100', 'watch:W1']) {
-      await oldPage.evaluate(k => (window as unknown as {MIA_DESK_V2: {select: (k: string) => void}}).MIA_DESK_V2.select(k), key);
-      const oldCard = oldPage.locator('.dv-contextcard');
-      await expect(oldCard.locator('.ctx-block')).toBeVisible({timeout: 10_000});
-      const old = {
-        chips: await oldCard.locator('.ctx-chip:not([hidden])').allTextContents(),
-        hint: [await oldCard.locator('.ctx-hint b').textContent(), await oldCard.locator('.ctx-hint .ctx-hint-text').textContent()],
-        meta: await oldCard.locator('.ctx-meta-text').textContent(),
-      };
+      const want = old.context[key];
       await selectNew(newPage, key);
       const card = await caseCard(newPage, 'context');
       await expect(card.getByTestId('market-context')).toBeVisible({timeout: 10_000});
-      expect(old.chips.length, `${key}: the old Desk drew chips`).toBeGreaterThan(3);
-      expect(await card.locator('[data-testid="market-context"] li').allTextContents(), `${key}: chips`).toEqual(old.chips);
+      expect(want.chips.length, `${key}: the old Desk drew chips`).toBeGreaterThan(3);
+      expect(await card.locator('[data-testid="market-context"] li').allTextContents(), `${key}: chips`).toEqual(want.chips);
       const hint = card.getByTestId('ctx-hint');
-      expect([await hint.locator('[data-field="hint-status"]').textContent(), await hint.locator('[data-field="hint-text"]').textContent()], `${key}: hint`).toEqual(old.hint);
-      expect(await card.getByTestId('ctx-meta').textContent(), `${key}: source and age`).toBe(old.meta);
+      expect([await hint.locator('[data-field="hint-status"]').textContent(), await hint.locator('[data-field="hint-text"]').textContent()], `${key}: hint`).toEqual(want.hint);
+      expect(await card.getByTestId('ctx-meta').textContent(), `${key}: source and age`).toBe(want.meta);
       await expect(card.locator('a', {hasText: 'Open Market insights'})).toHaveAttribute('href', '/market-insight');
       if (await newPage.locator('.ui-drawer[data-open="true"]').count()) await newPage.keyboard.press('Escape');
     }
     // what was asked for: the idea's underlying with its side and strike, the index watch row's NIFTY
     expect(readsOf.some(r => /market-context\?symbol=NIFTY&side=CE&action=BUY&strike=\d+/.test(r)), 'the idea asks for its contract').toBe(true);
     expect(readsOf.some(r => /market-context\?symbol=NIFTY$/.test(r)), 'the watch row asks for NIFTY').toBe(true);
-  } finally { await close(); }
+  }
 });
 
 test('T-1601 Market context card says "Context: not available" (the reason as its tooltip) when Insight has no answer', async ({page}) => {
@@ -118,27 +92,18 @@ test('T-1601 Market context card says "Context: not available" (the reason as it
   await expect(msg).toHaveAttribute('title', 'Market context unavailable: Insight returned no context for NIFTY: no options (SIMULATED). Nothing is inferred.');
 });
 
-test('T-1601 NIFTY side drawer: the bias with the rule\'s contract and checks, as the old Desk shows it', async ({browser}) => {
+test('T-1601 NIFTY side drawer: the bias with the rule\'s contract and checks, as the old Desk shows it', async ({page: newPage}) => {
   test.setTimeout(120_000);
-  const {oldPage, newPage, close} = await twoDesks(browser);
-  try {
-    await oldPage.locator('.ui-kpi[data-kpi="nifty"]').click();
-    await oldPage.locator('.ui-drawer[data-open="true"] .dw-chip').click();
-    const pop = oldPage.locator('.ui-drawer[data-open="true"] .dw-pop');
-    await expect(pop).toBeVisible();
-    const want = [await pop.locator('h4').first().textContent(), await pop.locator('.dw-sub').textContent(), await pop.locator('.dw-cline').textContent(),
-      await pop.locator('.dw-risk').textContent(), await pop.locator('.dw-whytext').textContent(), ...(await pop.locator('h5').allTextContents())];
-    const oldChecks = await pop.locator('dl.dw-kv dt').allTextContents();
-    await newPage.locator('[data-testid="react-desk"] [data-kpi="nifty"]').click();
-    const bias = newPage.locator('.ui-drawer[data-open="true"] [data-testid="nifty-bias"]');
-    await expect(bias).toBeVisible();
-    await expect(bias).toHaveAttribute('data-state', 'OK');
-    const text = (await bias.textContent()) || '';
-    for (const w of want) expect(text, 'same words as the old popover').toContain(String(w).trim());
-    expect(await bias.locator('dt').allTextContents()).toEqual(oldChecks);
-    expect(oldChecks).toEqual(['CONTRACT_LISTED PASS', 'QUOTE_FRESH PASS', 'PCR DISAGREES']);
-    await expect(bias).toContainText('1 lot (75) risks ₹2,100.00 at the rule\'s stop ₹90.00 = 0.35 R');
-  } finally { await close(); }
+  await openNewDesk(newPage);
+  await newPage.locator('[data-testid="react-desk"] [data-kpi="nifty"]').click();
+  const bias = newPage.locator('.ui-drawer[data-open="true"] [data-testid="nifty-bias"]');
+  await expect(bias).toBeVisible();
+  await expect(bias).toHaveAttribute('data-state', 'OK');
+  const text = (await bias.textContent()) || '';
+  for (const w of old.bias.want) expect(text, 'same words as the old popover').toContain(String(w).trim());
+  expect(await bias.locator('dt').allTextContents()).toEqual(old.bias.checks);
+  expect(old.bias.checks).toEqual(['CONTRACT_LISTED PASS', 'QUOTE_FRESH PASS', 'PCR DISAGREES']);
+  await expect(bias).toContainText('1 lot (75) risks ₹2,100.00 at the rule\'s stop ₹90.00 = 0.35 R');
 });
 
 // desk-nifty-plan-ui.cjs, ported: the plan set 09:30, its window, levels, contract and history; after the window it stays
@@ -199,29 +164,16 @@ const filled = (f: Facts) => f.kv.length + f.rows.length + f.sums.length + f.hea
 
 // T-1607: TEST runs and Operations too (one view each with the old Desk); Day replay and Markets: t1607-react-desk-review.spec.ts
 const SECTIONS = ['summary', 'outcomes', 'quiet', 'flaws', 'alerts', 'watching', 'paper', 'scanner', 'diagnostics', 'test', 'operations', 'map'];
-test('T-1601 Review: every ported section shows the old Desk\'s headings, facts, table rows and status (same fixture, same clock)', async ({browser}) => {
+test('T-1601 Review: every ported section shows the old Desk\'s headings, facts, table rows and status (same fixture, same clock)', async ({page: newPage}) => {
   test.setTimeout(300_000);
-  const {oldPage, newPage, close} = await twoDesks(browser);
-  try {
-    await oldPage.locator('.dv-viewseg button', {hasText: 'Review'}).click();
-    await newPage.getByTestId('desk-review-open').click();
-    for (const id of SECTIONS) {
-      await oldPage.locator(`.dv-rnavbtn[data-section="${id}"]`).click();
-      const oldSel = factsIn(`.dv-rsec[data-section="${id}"]`, id === 'diagnostics' ? '.dv-rcopy' : undefined);
-      // the old section has drawn its answer (not "Loading…") and two reads in a row agree
-      let last = '';
-      await expect.poll(async () => {
-        const f = await sectionFacts(oldPage, oldSel), s = JSON.stringify(f);
-        const done = filled(f) && !/Loading|Reading/.test(s) && s === last;
-        last = s;
-        return done;
-      }, {timeout: 15_000, message: `old ${id} drew`}).toBe(true);
-      const old = JSON.parse(last) as Facts;
-      await newPage.locator(`[data-testid="desk-review"] nav button[data-section="${id}"]`).click();
-      const newSel = factsIn(`[data-testid="desk-review"] section[data-review="${id}"]`);
-      await expect.poll(async () => sectionFacts(newPage, newSel), {timeout: 15_000, message: `Review › ${id}`}).toEqual(old);
-    }
-  } finally { await close(); }
+  await openNewDesk(newPage);
+  await newPage.getByTestId('desk-review-open').click();
+  for (const id of SECTIONS) {
+    expect(filled(old.review[id]), `the old Desk drew ${id}`).toBe(true);
+    await newPage.locator(`[data-testid="desk-review"] nav button[data-section="${id}"]`).click();
+    const newSel = factsIn(`[data-testid="desk-review"] section[data-review="${id}"]`);
+    await expect.poll(async () => sectionFacts(newPage, newSel), {timeout: 15_000, message: `Review › ${id}`}).toEqual(old.review[id]);
+  }
 });
 
 test('T-1601 Review behaviour: one section at a time and remembered; Watching opens the row; the flaw span re-reads; nothing is "not in the new Desk" for a ported section', async ({page}) => {

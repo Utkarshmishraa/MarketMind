@@ -2,7 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1601 (part B): the old Desk's chart overlay, TEST replay mode, alert cap / flood line, phone layout and sound, ported to
-// the React Desk (/orchestrator?desk=new), checked on the old Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with
+// the React Desk (/orchestrator; ?desk=new until T-1645), checked on the old Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with
 // its fixed clock (11:30 IST). The checks follow the old Desk's own suite (tests/e2e/desk-v2-cases.cjs: chart overlay, TEST
 // data, R-101 cap line, flood mode, the phone) and global-alert-sound.spec.ts (one sounding tab). Fails on the old app: the
 // React Desk had no key F / chart from a card, no Live | TEST switch, no cap line, no flood line, no phone case (a tapped

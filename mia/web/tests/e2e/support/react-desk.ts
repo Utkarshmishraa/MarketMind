@@ -1,9 +1,7 @@
-// T-1574: the React Desk's spec helpers on the old Desk's SIMULATED backend (tests/e2e/desk-fixture.cjs, the fixture the
-// old Desk's 21 browser suites use). The fixture server is the Desk's backend for BOTH Desks: the old one is opened
-// stand-alone from it, the React one inside the app shell with every read and write through the app's orchestrator
-// proxy (/mia-backend/orchestrator/api/...) sent to it (T-1645). Its
-// /monitor moves prices on every read (a tick per request), so both Desks get ONE frozen /monitor answer (`snapshot`,
-// which a spec may edit). Fixed clock: the fixture's T0 (11:30 IST).
+// T-1574: the React Desk's spec helpers on the Desk's SIMULATED backend (tests/e2e/desk-fixture.cjs). The React Desk runs
+// inside the app shell with every read and write through the app's orchestrator proxy (/mia-backend/orchestrator/api/...)
+// sent to the fixture (T-1645). Its /monitor moves prices on every read (a tick per request), so the Desk gets ONE frozen
+// /monitor answer (`snapshot`, which a spec may edit). Fixed clock: the fixture's T0 (11:30 IST).
 import path from 'node:path';
 import type {Page} from '@playwright/test';
 import {mockShell} from './shell-fixtures';
@@ -34,16 +32,8 @@ const frozen = (fx: DeskFixture) => ({status: 200, contentType: 'application/jso
 export const PROXY = '/mia-backend/orchestrator';
 type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>;   // T-1607: a Promise answers later (a slow source)
 
-/** The old Desk, stand-alone from the fixture server (the page the shell frames). */
-export async function openOld(page: Page, fx: DeskFixture) {
-  await page.route(`${fx.base}/**`, r => (isDeskMonitor(new URL(r.request().url())) ? r.fulfill(frozen(fx)) : r.continue()));
-  await page.clock.setFixedTime(new Date(T0));
-  await page.goto(`${fx.base}/`);
-  await page.waitForSelector('.dv-row', {timeout: 30_000});
-  await page.waitForSelector('.ui-kpis[data-kpi-ready="true"]', {timeout: 15_000});
-}
-/** The React Desk inside the app shell. `override(url)` may answer a read itself (a JSON body), else the fixture does. */
-export async function openNew(page: Page, fx: DeskFixture, {query = '?desk=new', override}: {query?: string; override?: Override} = {}) {
+/** The React Desk inside the app shell (T-1645: the default /orchestrator). `override(url)` may answer a read itself (a JSON body), else the fixture does. */
+export async function openNew(page: Page, fx: DeskFixture, {query = '', override}: {query?: string; override?: Override} = {}) {
   await mockShell(page);
   // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/mia-backend/orchestrator/api/...);
   // the framed old Desk's same-origin paths (/api/orchestrator/...) answer 404 and are recorded in fx.stray. No exception:
@@ -51,6 +41,8 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '?desk=new',
   const toFixture = async (route: import('@playwright/test').Route) => {
     const u = new URL(route.request().url());
     const own = override ? await override(u) : undefined;
+    // T-1645: {__fulfill: {...}} answers with that exact response (headers such as ETag / X-Delta-Cursor), else a JSON body
+    if (own && typeof own === 'object' && '__fulfill' in own) return route.fulfill((own as {__fulfill: Parameters<typeof route.fulfill>[0]}).__fulfill);
     if (own !== undefined) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(own)});
     if (isDeskMonitor(u)) return route.fulfill(frozen(fx));
     return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(PROXY.length)}${u.search}`})});
@@ -72,10 +64,6 @@ export function noFramedDeskPaths(fx: DeskFixture) {
 export async function readyNew(page: Page) {
   await page.waitForSelector('[data-testid="react-desk"] [data-testid="desk-row"]', {timeout: 30_000});
   await page.waitForSelector('[data-testid="react-desk"] .ui-kpis[data-kpi-ready="true"]', {timeout: 15_000});
-}
-export async function selectOld(page: Page, key: string) {
-  await page.evaluate(k => (window as unknown as {MIA_DESK_V2: {select: (k: string) => void}}).MIA_DESK_V2.select(k), key);
-  await page.waitForSelector(`.dv-case[data-case="${key}"][data-pending=""]`, {timeout: 10_000});
 }
 /** Open every folded footer section of the React Desk's list. */
 export async function unfoldAll(page: Page) {

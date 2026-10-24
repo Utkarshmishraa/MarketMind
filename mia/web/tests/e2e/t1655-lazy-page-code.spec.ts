@@ -19,19 +19,17 @@ function scriptsOf(page: Page) {
   return {has: async (marker: string) => (await Promise.all(bodies)).some(text => text.includes(marker))};
 }
 
-test('T-1655 /orchestrator: the framed Desk visit does not download the React Desk; ?desk=new does', async ({page}) => {
+// T-1645: the Desk is the React Desk (the framed Desk is deleted). Fails on the old app: /orchestrator drew the frame.
+test('T-1655 / T-1645 /orchestrator: the Desk visit downloads the React Desk and draws no frame', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   const scripts = scriptsOf(page);
   await page.goto('/orchestrator');
-  await expect(page.getByTestId('orchestrator-frame-page')).toBeVisible();
-  await page.waitForLoadState('load');
-  expect(await scripts.has('react-desk'), 'the React Desk code came with the framed Desk').toBe(false);
-
-  await page.goto('/orchestrator?desk=new');
   await expect(page.locator('[data-desk="new"]')).toBeVisible();
   await expect.poll(() => scripts.has('react-desk'), {timeout: 20_000}).toBe(true);
   await expect(page.getByTestId('react-desk')).toBeAttached({timeout: 20_000});
+  await expect(page.locator('iframe')).toHaveCount(0);
+
 });
 
 test('T-1655 the Contract quick view downloads its drawer code when it opens, not with the page', async ({page}) => {

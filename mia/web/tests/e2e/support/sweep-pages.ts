@@ -99,9 +99,11 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
   }})),
   ...['/system', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?view=storage', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
-  {name: 'Desk (framed)', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
+  // T-1645: the Desk is the React Desk (the framed one only at ?desk=old until the 26 Oct live check): an empty SIMULATED
+  // monitor (no rows), every other Desk read left to the safety net (unavailable), as a quiet start of day
+  {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
-    await page.route('**/orchestrator-ui**', r => r.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><body><main>SIMULATED Desk</main></body></html>'}));
+    await page.route(u => u.pathname.endsWith('/api/orchestrator/monitor'), r => r.fulfill(json({alerts: [], active: [], queue: {items: []}, view: 'desk'})));
   }},
 ];
 

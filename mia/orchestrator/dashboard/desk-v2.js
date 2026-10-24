@@ -554,17 +554,14 @@
     const sf = M.stripFacts(srcBundle(), Date.now(), deskModel.phase);
     // user 8 Oct 2026 (second risk opinion): entries vs the advisory limit, a plain fact from the Tracker day block (D-006:
     // nothing blocked); shown only when the advisory entry count is reached
-    const disc = sf.discipline;
-    setText(pDisc, disc.entries.text);
-    pDisc.title = disc.entries.title;
-    pDisc.dataset.tone = disc.entries.reached ? 'warn' : '';
-    pDisc.hidden = !disc.entries.reached;
+    // T-1645: the entries and alert-load wording is desk-view.js entriesLine / alertLoadLine (one with the React Desk)
+    const ent = V.entriesLine(sf);
+    pDisc.hidden = !ent;
+    if (ent) { setText(pDisc, ent.text); pDisc.title = ent.title; pDisc.dataset.tone = 'warn'; }
     // the alert load of the last window (alert_stats); green says nothing, amber / red name the load
-    const s = data.monitor?.alert_stats;
-    pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
-    setText(pLoad, s ? `Alerts ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Alerts —');
-    pLoad.title = s ? `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} minutes (${s.level}); flood mode groups ACTION alerts by type above ${s.flood_threshold ?? '?'}` : 'Alert load not known yet';
-    pLoad.hidden = !s || s.level === 'green';
+    const load = V.alertLoadLine(data.monitor);
+    pLoad.hidden = !load;
+    if (load) { setText(pLoad, load.text); pLoad.title = load.title; pLoad.dataset.tone = load.tone; }
     hide(pRO, !readOnly());
     const insDot = document.getElementById('dot-insight'), insSt = document.getElementById('pstatus-insight');
     const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
@@ -574,13 +571,11 @@
     pInsight.title = ins.title || document.getElementById('provider-insight')?.title || 'Insight market-data status from the last decision cycle';
     hide(pInsight, !insDot || ins.tone === 'ok' || ins.tone === '' || /NO DATA YET/i.test(ins.text));
     // T-978: the night backtest run did not finish (laptop asleep / failed): old results are never shown as current
-    const bt = data.dayPolicy?.backtest_results;
-    const btOld = Boolean(bt && bt.stale);
-    pBt.hidden = !btOld;
-    if (btOld) {
-      const from = /^\d{4}-\d{2}-\d{2}$/.test(bt.covered_through || '') ? new Date(`${bt.covered_through}T00:00:00Z`).toLocaleDateString('en-IN', {timeZone: 'UTC', day: 'numeric', month: 'short'}) : null;
-      setText(pBt, from ? `⚠ Backtest results from ${from} · not current` : '⚠ Backtest results unavailable');
-      pBt.title = bt.message || pBt.textContent;
+    const btLine = V.backtestLine(data.dayPolicy);   // T-1645: one wording with the React Desk's state line
+    pBt.hidden = !btLine;
+    if (btLine) {
+      setText(pBt, btLine.text);
+      pBt.title = btLine.title;
       setAttr(pBt, 'aria-label', pBt.title);
       pBt.dataset.tone = 'warn';
     }

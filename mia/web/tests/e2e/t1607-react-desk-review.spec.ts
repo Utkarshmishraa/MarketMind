@@ -1,7 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {type DeskFixture, T0, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
-// T-1607 (9): the last Review sections of the old Desk in the React Desk (/orchestrator?desk=new), on the shared
+// T-1607 (9): the last Review sections of the old Desk in the React Desk (/orchestrator; ?desk=new until T-1645), on the shared
 // desk-review.js views: TEST runs (run the replay, its report, Show TEST data on the desk), Day replay (a session from
 // Kite candles on the app's chart, the replay time, the detail lines), Markets › the option-alert workspace (today's
 // entry alerts, each opens the Contract quick view), Operations (release readiness, service health, after-close batches,
@@ -69,6 +69,25 @@ test('Day replay: nothing loads by itself; Load draws the session, the replay ti
   await sec.getByLabel('Replay time').fill('1');
   await expect(sec.getByTestId('replay-detail')).toContainText('NIFTY 25104');
   await expect(sec.getByTestId('replay-detail')).toContainText('Missing evidence: SIMULATED option history');
+});
+
+// T-1645: the old replay chart's indicator overlays (dashboard.js MIA_OVERLAYS toggles) on the React Desk's replay chart,
+// from the app's one indicator catalogue. Fails on the old React Desk: the replay chart drew no overlay and had no toggles.
+test('Day replay: the chart overlays (EMAs, VWAP, Bollinger) switch on and off on the replayed bars', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  const sec = await section(page, 'replay');
+  await sec.getByLabel('Session date').fill('2026-10-23');
+  await sec.getByTestId('replay-load').click();
+  await expect(sec.getByTestId('replay-chart')).toBeVisible();
+  const toggles = sec.getByTestId('replay-overlays').locator('input[type="checkbox"]');
+  expect(await toggles.evaluateAll(ns => ns.map(n => n.getAttribute('data-overlay')))).toEqual(['ema9', 'ema20', 'ema50', 'ema200', 'vwap', 'bb']);
+  const drawn = sec.getByTestId('replay-chart').locator('[data-overlays]').first();
+  await expect(drawn).not.toHaveAttribute('data-overlays', '0');   // the catalogue's defaults are on
+  for (const box of await toggles.all()) await box.uncheck();
+  await expect(drawn).toHaveAttribute('data-overlays', '0');
+  await sec.getByTestId('replay-overlays').locator('input[data-overlay="ema20"]').check();
+  await expect(drawn).toHaveAttribute('data-overlays', '1');
 });
 
 test('Markets: today\'s entry alerts with their contract and levels; Quick view opens the app\'s chart', async ({page}) => {

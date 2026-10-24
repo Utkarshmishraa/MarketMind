@@ -127,7 +127,9 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   const [entryAll, setEntryAll] = useState(false);
   const below = useBelowCounts(host, desk.lanes.map(l => `${l.id}:${l.rows.length}`).join('|') + `|${JSON.stringify(folds)}|${entryAll}`);
   return (
-    <div ref={host} className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
+    // T-1645 (axe aria-required-children, found once /orchestrator was the React Desk): one listbox per section holding only
+    // its row options; the section heads, fold buttons and notes sit outside it
+    <div ref={host} className={styles.lists} data-testid="desk-list">
       {desk.lanes.filter(l => !l.hideLane).map(lane => {
         const folded = Boolean(lane.footer && folds[lane.id]);
         let rows = lane.rows;
@@ -145,7 +147,8 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
               {lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
               {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
               {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
-              {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}
+              {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={lane.title}>
+                {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
               {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
               {below[lane.id] ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - below[lane.id], rows.length, below[lane.id])}</p> : null}
               {laneFoot ? laneFoot(lane) : null}

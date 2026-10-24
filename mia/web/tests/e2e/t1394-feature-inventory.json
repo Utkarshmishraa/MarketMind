@@ -271,11 +271,16 @@
    "items": [
     {
      "id": "DESKW-01",
-     "sel": "data-testid=orchestrator-frame-page"
+     "sel": "data-testid=orchestrator-desk-page"
     },
     {
      "id": "DESKW-03",
-     "sel": "iframe[title=\"Market Orchestrator dashboard\"]"
+     "sel": "[data-testid=\"react-desk\"]"
+    },
+    {
+     "id": "DESKW-03b",
+     "sel": "iframe[title=\"Market Orchestrator dashboard\"]",
+     "absent": true
     },
     {
      "id": "DESKW-02",

@@ -3,6 +3,7 @@
 .switchbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); font-size: var(--f12); color: var(--muted); }
 .lists { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; padding-right: 2px; }
 .lane { display: flex; flex-direction: column; gap: 4px; }
+.lanerows { display: flex; flex-direction: column; gap: 4px; }   /* T-1645: a section's row listbox, the same gap */
 .lanehead { display: flex; align-items: baseline; gap: var(--space); width: 100%; background: none; border: 0; padding: 2px 0; color: var(--text);
   font: inherit; font-size: var(--f12); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; cursor: default; }
 button.lanehead { cursor: pointer; }
@@ -122,3 +123,5 @@ button.lanehead { cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stateline[data-tone="bad"] { border-color: var(--crit); color: var(--crit); }
 .stateline[data-tone="warn"] { border-color: var(--act); color: var(--act); }
+/* T-1645: a case step's Learn line (the header's Learn mode), as the old Desk's .dv-learn */
+.learn { margin: 6px 0 0; max-width: 72ch; color: var(--text); background: color-mix(in srgb, var(--ok) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 6px; padding: 5px 9px; }

@@ -87,10 +87,15 @@ export function useDeskKeys(ctx) {
 }
 
 /** The help sheet (the old Desk's ? popover): keys, sound, the tour, the glossary and Review. */
-export function DeskHelp({onTour, onReview}) {
+export function DeskHelp({onTour, onReview, learn = false, onLearn = null}) {
   const drawer = useDrawer();
+  const [on, setOn] = useState(Boolean(learn));   // the sheet is drawn once; it shows its own switch's state
   return (
     <div className={styles.help} data-testid="desk-help">
+      {onLearn ? <><h3>Learn mode</h3>
+        {/* T-1645: the old Desk's Learn mode (one explanation line per case step), the app's one Learn preference */}
+        <button type="button" className="ui-btn" data-testid="desk-learn" aria-pressed={on} title="Adds one plain-words explanation line to each case card"
+          onClick={() => { setOn(v => !v); onLearn(); }}>{on ? 'Learn mode: ON (switch off)' : 'Learn mode: OFF (switch on)'}</button></> : null}
       <h3>Keys (no key approves or rejects)</h3>
       <dl className={styles.keys}>{V.KEY_HELP.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
       <h3>Sound, alerts/day</h3>

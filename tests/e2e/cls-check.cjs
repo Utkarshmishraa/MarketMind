@@ -98,10 +98,9 @@ async function audit(page, base, route, viewport) {
   const metrics = await measure(page);
   let desk = null;
   if (route === '/orchestrator') {
-    const handle = await page.waitForSelector('iframe[title="Market Orchestrator dashboard"]');
-    const frame = await handle.contentFrame();
-    await frame.waitForSelector('#desk-v2');
-    desk = await measure(frame);
+    // T-1645: the Desk is the React Desk drawn in the page (no frame); measured again once it is there
+    await page.waitForSelector('[data-testid="react-desk"]', {state: 'attached'});
+    desk = await measure(page);
   }
   return {route, ...viewport, metrics, desk, browserErrors, writes};
 }
