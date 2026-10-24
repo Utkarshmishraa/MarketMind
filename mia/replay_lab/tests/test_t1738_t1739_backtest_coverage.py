@@ -355,3 +355,28 @@ def test_the_night_job_passes_its_session_so_a_miss_is_recorded():
     argv = job.argv(date(2026, 10, 23))
     assert argv[argv.index("--session") + 1] == FRI
     assert job.depends_on == ("market-data",)
+
+
+# ── T-1751: sessions filled from Kite data already on disk count as held ─────────────────────────────────────────────
+
+def test_a_session_filled_from_the_1_minute_archive_or_the_evening_cache_counts(tmp_path):
+    """Old code: the backtest read Fri 23 Oct from the full 1-minute archive (data.intraday_bars, T-1741) and the
+    evening 15-minute cache, but coverage said index 5-minute and BBB stopped at Thu 22 Oct."""
+    fixture_23_oct(tmp_path)
+    _plain(tmp_path, "minute_history/minute/NIFTY_50.json", _bars(THU, 375, 1) + _bars(FRI, 375, 1))   # full now
+    _plain(tmp_path, "universe/5minute/AAA.json", _bars(THU, 72, 5))             # AAA: 23 Oct only in the evening cache
+    _plain(tmp_path, "minute_history/minute/AAA.json", _bars(THU, 360, 1))
+    _plain(tmp_path, "universe/15minute/AAA.json", _bars(THU, 24, 15) + _bars(FRI, 24, 15))
+    layers = coverage.build(tmp_path, _config())["layers"]
+    index = layers["index_5minute"]
+    assert index["as_of_session"] == FRI
+    assert index["sources"][coverage.FILLED_1M]["source"] == bt_data.KITE_RESAMPLED_1M
+    assert index["partial"]["count"] == 0
+    equity = layers["stock_15minute"]
+    assert equity["as_of_session"] == FRI and layers["stock_5minute"]["as_of_session"] == THU   # 5-minute: no fill
+    assert equity["sources"][coverage.FILLED_EVENING]["source"] == bt_data.KITE_EVENING_CACHE
+
+
+def test_a_short_session_on_disk_is_not_counted(tmp_path):
+    fixture_23_oct(tmp_path)        # NIFTY 50 1-minute of 23 Oct: 360 of 375 bars (data.intraday_bars refuses it too)
+    assert coverage.build(tmp_path, _config())["layers"]["index_5minute"]["as_of_session"] == THU

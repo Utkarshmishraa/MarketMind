@@ -110,7 +110,8 @@ def _jobs(settings, state: dict) -> list[dict]:
                      # T-930: capped retry round (batch_scheduler.retry_policy)
                      "failure_class": record.get("failure_class"), "next_attempt_at": record.get("next_attempt_at"),
                      "retry_stopped": bool(record.get("stopped")), "retry_status": record.get("retry_status"),
-                     "plain_reason": record.get("plain_reason")})   # T-1659: DEPENDENCY_DOWN in plain words
+                     "plain_reason": record.get("plain_reason"),   # T-1659: DEPENDENCY_DOWN in plain words
+                     "retry_until": record.get("retry_until")})    # T-1746: LOGIN_NEEDED: run again until then
     return rows
 
 
@@ -138,8 +139,25 @@ def missing_file_text(reason: str | None, roots: tuple[Path, ...] = _ROOTS, buil
     return text + "; still missing in the running version"
 
 
-def plain_failure(row: dict) -> str | None:
+def login_waiting(row: dict, now: datetime) -> bool:
+    """T-1751: a job stopped on a dead Kite login (LOGIN_NEEDED, T-1746) that later passes still run inside its window."""
+    if row.get("failure_class") != "LOGIN_NEEDED" or row.get("retry_stopped") or not row.get("retry_until"):
+        return False
+    try:
+        return now < datetime.fromisoformat(str(row["retry_until"]))
+    except (TypeError, ValueError):
+        return False   # an unreadable end: not waiting (the alert stays an INCIDENT)
+
+
+def plain_failure(row: dict, now: datetime | None = None) -> str | None:
     """The plain-words cause of a failed job row, when one is known (System / Operations incident line)."""
+    if row.get("failure_class") == "LOGIN_NEEDED":
+        # T-1751: was the raw runner text ("Kite session expired ... exit 77") with no word on what happens next
+        if now is not None and login_waiting(row, now):
+            until = datetime.fromisoformat(str(row["retry_until"])).astimezone(IST)
+            return (f"waiting for today's Kite login: it runs again by itself after you log in (until "
+                    f"{until:%a %d %b %H:%M} IST)")
+        return "it needed a Kite login that did not happen before its window ended; it runs again for the next session"
     if row.get("failure_class") == "DEPENDENCY_DOWN" and row.get("plain_reason"):
         if row.get("retry_stopped"):
             return f"{row['plain_reason']}, and it was still down when the job's window ended"
@@ -209,13 +227,13 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
         advisory = row["job"] in advisory_jobs()
         # T-1659: a service that was not running is a WARNING while the job can still run in its window (the scheduler
         # retries it); once the window is missed the round is stopped and it is an INCIDENT.
-        waiting = row["failure_class"] == "DEPENDENCY_DOWN" and not row["retry_stopped"]
+        waiting = (row["failure_class"] == "DEPENDENCY_DOWN" and not row["retry_stopped"]) or login_waiting(row, observed_at)
         # T-930: the runner's reason already says "stopped after N attempt(s): ...; will try again at <time> / next
         # session"; a record from before T-930 keeps the old wording.
         capped = row["retry_status"] is not None
         retry = "" if capped else " It is retried on the next run."
         alert = {"severity": WARNING if advisory or waiting else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory,
-                 "job": row["job"], "session": row["session"], "plain_reason": plain_failure(row),
+                 "job": row["job"], "session": row["session"], "plain_reason": plain_failure(row, observed_at),
                  "at": row["finished_at"], "attempts": row["attempts"], "reason": row["reason"],
                  "failure_class": row["failure_class"], "next_attempt_at": row["next_attempt_at"],
                  "retry_stopped": row["retry_stopped"],
