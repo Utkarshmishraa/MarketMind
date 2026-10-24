@@ -1423,13 +1423,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         try:
             # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
             def annotation_config():
-                from orchestrator.ideas.backtest_gate import live_gate_version   # T-1515: re-hashed only on a file change
+                from replay_lab.backtest import gate_store   # T-1719: the one memoised gate version (re-hashed on a file change)
                 loaded = risk_gate.load_config()
                 policy = loaded[0].get("backtest_gate") or {}
                 live_version = None
                 if policy.get("mode") not in {"off", "shadow"}:
                     try:
-                        live_version = live_gate_version()
+                        live_version = gate_store.current_version()
                     except Exception as exc:
                         logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
                 return loaded, risk_gate.approval_quote_config(), live_version, per_call_inputs()
