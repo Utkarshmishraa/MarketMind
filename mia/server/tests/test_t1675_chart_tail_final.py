@@ -49,12 +49,55 @@ def _read(base, gateway, now):
     return asyncio.run(svc.chart_history("NIFTY", "5minute", "1D", now=now, client_factory=lambda: gateway, cache_base=base))
 
 
-def test_last_close_is_known_only_while_the_market_is_closed():
-    friday_close = datetime(2026, 10, 23, 10, 10, tzinfo=timezone.utc)   # 15:40 IST, the F&O close of the schedule
-    assert ms.last_close_while_closed(SATURDAY) == friday_close
-    assert ms.last_close_while_closed(FRIDAY_SESSION) is None
-    monday_pre_open = datetime(2026, 10, 26, 3, 0, tzinfo=timezone.utc)   # Mon 08:30 IST
-    assert ms.last_close_while_closed(monday_pre_open) == friday_close
+IST = timezone(timedelta(hours=5, minutes=30))
+FRI_CLOSE = datetime(2026, 10, 23, 15, 40, tzinfo=IST)    # the F&O close of the schedule (CAS era)
+SETTLE = timedelta(seconds=300)                            # market_schedule.BAR_SETTLE_SECONDS (insight_data's TTL)
+# Review 24 Oct: the same fixed clocks as mia/insight_data/tests/test_t1690_quiet_market_serve.py QUIET_CLOCKS; both
+# callers use the one rule market_schedule.quiet_since (old server copy: the spell ended at 09:15, not the 09:00 pre-open).
+QUIET_CLOCKS = [
+    (datetime(2026, 10, 26, 9, 5, tzinfo=IST), None),               # Mon CM pre-open: quotes move from 09:00
+    (datetime(2026, 10, 26, 8, 59, tzinfo=IST), FRI_CLOSE),         # Mon before the pre-open
+    (datetime(2026, 10, 23, 15, 0, tzinfo=IST), None),              # Fri session
+    (datetime(2026, 10, 23, 15, 55, tzinfo=IST), FRI_CLOSE),        # Fri CM post-close session (F&O closed 15:40)
+    (datetime(2026, 10, 24, 12, 0, tzinfo=IST), FRI_CLOSE),         # weekend
+    (datetime(2026, 10, 20, 12, 0, tzinfo=IST), datetime(2026, 10, 19, 15, 40, tzinfo=IST)),  # Tue 20 Oct holiday
+    (datetime(2027, 1, 4, 12, 0, tzinfo=IST), None),                # unknown day (no verified 2027 calendar)
+    (datetime(2027, 1, 2, 12, 0, tzinfo=IST), None),                # weekend after an unknown weekday: fail closed
+]
+
+
+@pytest.mark.parametrize("now, quiet", QUIET_CLOCKS)
+def test_bars_final_at_uses_the_one_quiet_rule_on_the_shared_clocks(now, quiet):
+    assert ms.bars_final_at(now) == (quiet + SETTLE if quiet else None)
+    assert not hasattr(ms, "last_close_while_closed")     # the server's own copy is gone
+
+
+def test_an_intraday_tail_settles_only_after_the_settle_window():
+    """Old code: a read at 15:40:03 was final at once, freezing the 15:39 1m / 15:35 5m bar until Monday."""
+    for fetched in (FRI_CLOSE + timedelta(seconds=3), FRI_CLOSE + timedelta(seconds=299)):
+        assert not svc.tail_is_final(fetched, SATURDAY, "5minute")
+    assert svc.tail_is_final(FRI_CLOSE + timedelta(seconds=301), SATURDAY, "minute")
+
+
+def test_a_day_bar_settles_only_after_the_cm_post_close_session():
+    """The CM post-close session (15:50-16:00 in the schedule) changes the day volume: a day candle read before its end
+    (+ the settle) is not final; old code: final from 15:40."""
+    post_close_end = datetime(2026, 10, 23, 16, 0, tzinfo=IST)
+    assert ms.bars_final_at(SATURDAY, day_bars=True) == post_close_end + SETTLE
+    assert not svc.tail_is_final(FRI_CLOSE + timedelta(seconds=301), SATURDAY, "day")
+    assert not svc.tail_is_final(post_close_end - timedelta(seconds=1), SATURDAY, "day")
+    assert svc.tail_is_final(post_close_end + SETTLE, SATURDAY, "day")
+
+
+def test_a_tail_read_just_after_the_close_is_read_again_later(tmp_path):
+    """A chart read at 15:40:03 (inside the settle window) must not freeze the tail: Saturday's read asks again."""
+    gateway = Gateway(_seed(tmp_path))
+    _seed_day(tmp_path)
+    _read(tmp_path, gateway, FRI_CLOSE + timedelta(seconds=3))
+    asked = gateway.calls
+    assert asked >= 1
+    _read(tmp_path, gateway, SATURDAY)
+    assert gateway.calls > asked
 
 
 def test_a_closed_market_tail_read_after_the_close_is_not_asked_again(tmp_path):

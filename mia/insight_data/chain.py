@@ -107,31 +107,10 @@ def market_session(now: datetime | None = None) -> dict:
             "timestamp_iso": now.isoformat(), "weekday": now.strftime("%A"), "provider": "KITE"}
 
 
-def quiet_since(now: datetime | None = None) -> datetime | None:
-    """T-1690 / T-1701: the F&O close that began the current quiet spell (no pre-open or session between it and
-    ``now``), or None while prices can move (pre-open through the close of a trading day) or the day is not verified
-    (fail closed). A build made after this instant holds the values the exchange will show until the next pre-open."""
-    now = (now or datetime.now(IST)).astimezone(IST)
-    sched = market_schedule.load()
-    today, t = now.date(), now.time().replace(tzinfo=None)
-    state = sched.day_state(today)
-    if state not in (market_schedule.WEEKEND, market_schedule.HOLIDAY):
-        fo, pre = sched.window(today, "FO"), sched.window(today, "CM_CAS", "preopen")
-        if state != market_schedule.OPEN or fo is None:
-            return None
-        if t >= fo[1]:
-            return datetime.combine(today, fo[1], tzinfo=IST)
-        if t >= (pre or fo)[0]:
-            return None
-    last = market_schedule.previous_session(today, schedule=sched)
-    fo = sched.window(last, "FO")
-    return datetime.combine(last, fo[1], tzinfo=IST) if fo else None
-
-
 def serve_window(built: datetime | None, in_session: float, since: datetime | None) -> float:
     """How old (seconds) a cached Kite answer made at wall time ``built`` may be and still answer a reader at once;
-    ``since`` is quiet_since() of the read (one schedule read per request). T-1690 / T-1701: an answer made after the
-    close that began the current quiet spell holds the values the exchange shows until the next pre-open, so it is
+    ``since`` is market_schedule.quiet_since() of the read (one schedule read per request; the one quiet-market rule
+    of insight_data and the server). T-1690 / T-1701: an answer made after the close that began the current quiet spell holds the values the exchange shows until the next pre-open, so it is
     served whatever its age (math.inf). In session, pre-open, on an unverified day, or for an answer made before that
     close: ``in_session``. The one rule of the chain, the index list and /quotes (T-1716)."""
     return math.inf if built is not None and since is not None and built >= since else in_session
@@ -427,7 +406,7 @@ class InsightData:
         build made after the close that began the current quiet spell is served whatever its age; its labels and ages
         are still judged on every read from its own Kite timestamps, and the background rebuild is the same one read
         as before (no extra Kite call). In session, pre-open, or on an unverified day: ``in_session`` seconds."""
-        return serve_window(self._built_wall.get(key), in_session, quiet_since())
+        return serve_window(self._built_wall.get(key), in_session, market_schedule.quiet_since(datetime.now(IST)))
 
     def config(self, symbol: str) -> dict:
         cfg = self.symbols.get(symbol.upper())
@@ -967,7 +946,7 @@ class InsightData:
         fetched after the close that began the current quiet spell is held whatever its age (serve_window, the T-1690
         rule), so off-market no reader waits for Kite. ``cache_age_seconds`` on each body says how old the read is; the
         body keeps Kite's own timestamp, so readers still judge it as old. The background refresh is unchanged."""
-        loop, now, since = asyncio.get_running_loop(), time.monotonic(), quiet_since()
+        loop, now, since = asyncio.get_running_loop(), time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
 
         def held_body(n: str, at: float):
             hit = self._rest_bodies.get(n)
@@ -1005,7 +984,7 @@ class InsightData:
                 self._rest_bodies[n] = (stored, raw[n])
                 self._rest_wall[n] = wall
         if len(self._rest_bodies) > 2_000:   # bounded: callers asking for a changing set of instruments
-            since = quiet_since()
+            since = market_schedule.quiet_since(datetime.now(IST))
             self._rest_bodies = {n: hit for n, hit in self._rest_bodies.items()
                                  if stored - hit[0] < serve_window(self._rest_wall.get(n), OPTION_QUOTE_SERVE_STALE,
                                                                    since)}

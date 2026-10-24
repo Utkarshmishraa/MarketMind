@@ -79,15 +79,18 @@ _TAIL_FETCHED: dict[tuple, tuple[float, datetime]] = {}
 LEVELS_DAY_TAIL_SECONDS = 300.0
 
 
-def tail_is_final(fetched_at: datetime, now: datetime) -> bool:
+def tail_is_final(fetched_at: datetime, now: datetime, interval: str) -> bool:
     """T-1675 (24 Oct, closed market: every Dashboard chart read still asked insight_data for the tail, 0.3-0.8 s of the
-    0.35-1.5 s read): while no session is open, a tail read after the last session's close (mia/config
-    session_schedule.yaml through market_state_service, F&O close) already holds that session's final candles, so the
-    next read serves the cache and asks nothing. While a session is open, or when the calendar cannot say, the tail is
-    read as before. Held in memory only: the first read after a restart reads the tail once."""
+    0.35-1.5 s read): while prices cannot move (market_schedule.quiet_since, the one rule shared with insight_data), a
+    tail read made once the candles settled already holds the session's final candles, so the next read serves the
+    cache and asks nothing. Settled = market_schedule.bars_final_at: the F&O close + BAR_SETTLE_SECONDS (the value
+    insight_data re-reads a just-ended bar after); day candles from the end of the CM post-close session + the same
+    settle (it changes day volume). Review 24 Oct: a read at 15:40:03 used to freeze the 15:39 bar and the day candle
+    until the next session. In session, pre-open, or when the calendar cannot say, the tail is read as before. Held in
+    memory only: the first read after a restart reads the tail once."""
     from src.services import market_state_service as ms
-    close = ms.last_close_while_closed(now)
-    return close is not None and fetched_at >= close
+    final_at = ms.bars_final_at(now, day_bars=interval == "day")
+    return final_at is not None and fetched_at >= final_at
 _file_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -533,7 +536,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     fetched_before = _TAIL_FETCHED.get(tail_key)
     if cached and fetched_before and (
             (tail_fresh_seconds > 0 and time.monotonic() - fetched_before[0] < tail_fresh_seconds)
-            or (now is not None and tail_is_final(fetched_before[1], now))):
+            or (now is not None and tail_is_final(fetched_before[1], now, interval))):
         last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
         windows = [w for w in windows if w[0] != last]   # the tail was refetched moments ago / is final; a head gap is not
     fetched = 0

@@ -47,15 +47,17 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import market_schedule
+
 IST = timezone(timedelta(hours=5, minutes=30))
 ONE_S = timedelta(seconds=1)
 SESSION_OPEN = (9, 15)          # intraday bars open on the 09:15 IST grid (Kite stamps a bar with its open)
 
 # A bar counts as completed only this long after its end (UNCALIBRATED margin for late ticks into a just-closed bar).
 COMPLETE_GRACE_SECONDS = 10.0
-# A bar fetched less than this long after its end is served for this long, then re-read from Kite (UNCALIBRATED: no
-# Kite document says when a completed intraday bar is final; the T-1173 bound, kept).
-TODAY_TTL_SECONDS = 300.0
+# A bar fetched less than this long after its end is served for this long, then re-read from Kite: the one settle value
+# market_schedule.BAR_SETTLE_SECONDS (UNCALIBRATED, the T-1173 bound), shared with the server chart's closed-market tail.
+TODAY_TTL_SECONDS = market_schedule.BAR_SETTLE_SECONDS
 MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
 MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
 MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
@@ -141,11 +143,6 @@ class Piece:
         merged = sorted(kept + list(candles), key=lambda c: bar_open(c[0]))
         newest = fetched_at if hi >= self.hi else self.fetched_at
         return Piece(min(lo, self.lo), max(hi, self.hi), max(settled, self.settled), newest, merged)
-
-
-def _quiet_since(now: datetime) -> datetime | None:
-    from insight_data.chain import quiet_since    # the one quiet-market rule (T-1690); lazy: chain imports kite first
-    return quiet_since(now)
 
 
 def last_possible_bar_end(interval: str, quiet: datetime | None) -> datetime | None:
@@ -245,7 +242,7 @@ class HistoryDays:
         self.disk = DiskStore(path, max_disk_bytes) if path is not None else None
         self.max_memory_candles = max_memory_candles
         self._wall, self._now = wall, now
-        self._quiet = quiet or _quiet_since       # now -> the close that began the quiet spell, or None (T-1716)
+        self._quiet = quiet or market_schedule.quiet_since   # now -> the close that began the quiet spell, or None (T-1716)
         self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
         self._candles = 0
         self._known: set[tuple] = set()                             # (token, interval, oi) seen with bars
