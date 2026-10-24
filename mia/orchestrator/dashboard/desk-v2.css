@@ -712,6 +712,11 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 /* T-886 step 12 (spec 5): loading skeleton (five fixed 64 px rows), Orchestrator down (rows greyed), detail read failed */
 .dv-skeleton[hidden] { display: none; }
 .dv-skeleton-row { height: var(--dv-row); border-top: 1px solid var(--dv-line); background: linear-gradient(90deg, var(--dv-s1) 0, var(--dv-s2) 40%, var(--dv-s1) 80%); }
+/* T-1648 (smoke of 387f5b60: Desk CLS 0.14 at 1366): wide screens do not hold the boot (T-937), and the in-flow skeleton
+   pushed the empty lanes ~450 px down; when /monitor answered the skeleton went and the lanes jumped up. The skeleton now
+   lies OVER the list (out of flow) and the list is laid out hidden under it, so the rows appear in place: nothing moves. */
+#desk-v2.dv-3col .dv-skeleton:not([hidden]) { position: absolute; top: 0; left: 0; right: 0; z-index: 1; pointer-events: none; }
+#desk-v2.dv-3col .dv-skeleton:not([hidden]) ~ .dv-list, #desk-v2.dv-3col .dv-skeleton:not([hidden]) ~ .dv-listfooter { visibility: hidden; }
 /* T-937: the phone boot hold (desk-v2.js): until every load-time source answered once, the desk is laid out hidden under
    this out-of-flow mask, then shown in one frame at its settled geometry (no shift while the first answers land) */
 .dv-bootmask { display: none; }
@@ -887,6 +892,10 @@ body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; h
 #desk-v2 .dv-casetop { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px 0; min-width: 0; }
 #desk-v2 .dv-casetop > .dv-banners { flex: 1 1 auto; min-width: 0; margin: 0; }
 .dv-tools { flex: none; display: flex; align-items: center; gap: 6px; height: 26px; white-space: nowrap; margin-left: auto; }
+/* T-1648: the tools line is right-aligned and its parts land late (TEST data once /session/mode answers, Updated with
+   /monitor, the Tour chip after the session phase), so each one pushed Desk | Review and Live left on load (live: 0.0011).
+   A reserved width (the usual full line) keeps the left group at its place (the dv-grow spacer absorbs the late parts). */
+#desk-v2 .dv-casetop > .dv-tools { min-width: min(var(--dv-tools-min, 460px), 100%); }
 .dv-tools > .dv-pill { min-height: 22px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .dv-tools > [hidden] { display: none; }
 .dv-tools .dv-seg button { min-height: 24px; padding: 2px 8px; }

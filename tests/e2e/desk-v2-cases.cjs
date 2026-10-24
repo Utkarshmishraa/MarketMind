@@ -70,9 +70,12 @@ C('framed', async () => {
       const parent = BASE.replace('127.0.0.1', 'localhost');
       await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE)}`, {waitUntil: 'domcontentloaded'});   // 9 Oct: no query, as the web page frames it
       const frame = await (await page.waitForSelector('#f')).contentFrame();
-      await frame.waitForSelector('#desk-v2 .dv-lane');
+      // T-1648: before the first answer the lanes are laid out hidden under the skeleton (attached, not visible)
+      await frame.waitForSelector('#desk-v2 .dv-lane', {state: 'attached'});
       const early = await frame.locator('.dv-lane[data-lane="active"] .dv-lane-empty').textContent();
       assert.match(early, /Loading/, `before the first poll: ${early}`);
+      assert.deepEqual(await frame.evaluate(() => [!document.querySelector('#desk-v2 .dv-skeleton').hidden, getComputedStyle(document.getElementById('dv-list')).visibility]),
+        [true, 'hidden'], 'before the first poll: the skeleton over the hidden list');
       await frame.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]', {timeout: 15000});
       const box = await frame.evaluate(() => { const r = document.getElementById('desk-v2').getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), sw: document.documentElement.scrollWidth, ih: innerHeight, rows: document.querySelectorAll('.dv-row').length, framed: window.top !== window}; });
       measures['framed desk'] = box;
@@ -659,6 +662,44 @@ C('T-937', async () => {
     await ctx.close();
   }
   console.log('[ok] T-937 the phone desk (framed and stand-alone, 390 px) is shown at its settled geometry: boot CLS 0');
+});
+C('T-1648', async () => {
+  // T-1648 (post-deploy smoke of 387f5b60, 24 Oct: the Desk shifted 0.14 on load at 1366, budget 0.001): wider screens never
+  // hold (T-937), so the list drew its five skeleton rows AND the empty lanes under them; when /monitor answered the skeleton
+  // went and the lanes jumped up ~450 px (live: #dv-list y527 -> y77). With a live-like /monitor (800 ms), framed as the web
+  // app frames it at 1366 (1046 x 712) and stand-alone at 1366 x 768, nothing drawn moves from the first paint until the
+  // rows, the NIFTY line and the watch chip are in. Fails on the old desk-v2.css / desk-v2.js (CLS ~0.14 framed).
+  await fetchFixture(`/__fixture/latency?ms=${encodeURIComponent(JSON.stringify({'/api/orchestrator/monitor': 800}))}`);
+  const parent = BASE.replace('127.0.0.1', 'localhost');
+  try {
+    for (const [tag, framed] of [['T-1648 framed 1046x712 in 1366x768', true], ['T-1648 stand-alone 1366x768', false]]) {
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      await ctx.addInitScript(() => {
+        window.__cls1648 = 0; window.__cls1648e = [];
+        const d = n => (n ? `${n.nodeName}#${n.id || ''}.${String(n.className || '').split(' ')[0]}` : '?');
+        try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls1648 += e.value; window.__cls1648e.push([+e.value.toFixed(4), Math.round(e.startTime), e.sources.map(s => `${d(s.node)} y${Math.round(s.previousRect.y)}->${Math.round(s.currentRect.y)} x${Math.round(s.previousRect.x)}->${Math.round(s.currentRect.x)}`)]); } }).observe({type: 'layout-shift', buffered: true}); } catch { /* no API */ }
+      });
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+      let fr = page;
+      if (framed) {
+        await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE)}&w=1046&h=712`, {waitUntil: 'domcontentloaded'});
+        fr = await (await page.waitForSelector('#f')).contentFrame();
+      } else await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      // the skeleton is what the trader sees first (the desk itself is shown, not held)
+      await fr.waitForFunction(() => document.querySelector('#desk-v2 .dv-skeleton') && !document.querySelector('#desk-v2 .dv-skeleton').hidden, null, {timeout: 20000});
+      await fr.waitForFunction(() => document.querySelector('#desk-v2 .dv-skeleton')?.hidden && document.querySelector('#desk-v2 .dv-row')
+        && !/loading/i.test(document.querySelector('.dw-chiptext')?.textContent || 'loading'), null, {timeout: 20000});
+      await fr.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const v = await fr.evaluate(() => ({cls: window.__cls1648, shifts: window.__cls1648e, boot: document.getElementById('desk-v2').dataset.boot,
+        list: getComputedStyle(document.querySelector('#desk-v2 .dv-list')).visibility}));
+      measures[`${tag} load CLS`] = v.cls;
+      assert.ok(v.cls < 0.001, `${tag}: load CLS ${v.cls} ${JSON.stringify(v.shifts)}`);
+      assert.deepEqual([v.boot, v.list], ['off', 'visible'], `${tag}: no boot hold at 1366, the list shown once the rows are in`);
+      await ctx.close();
+    }
+  } finally { await fetchFixture('/__fixture/latency?ms=%7B%7D'); }
+  console.log('[ok] T-1648 the 1366 desk (framed and stand-alone) does not move while its first answers land: load CLS 0');
 });
 C('T-966', async () => {
   // T-966 (owner 17 Oct: "Desk page is still too slow to load and load with data"). With live-like answer times (17 Oct

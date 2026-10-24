@@ -351,14 +351,18 @@ export function LiveChartView(p) {
   const shownLines = p.shownLines || d.lines;   // T-521: the lists name only the lines the "Show:" toggles leave on the chart
   const panes = PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length;
   // T-1403 P8 (T-1394 3.2, 6.5): the one template's KPI strip over the chart workspace; the KPIs open the one drawer
-  const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading });
+  const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);   // T-1648
+  const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading' });
   return (
     <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
     <DrawerProvider>
     {/* the page name sits outside the chart's scroll box (t617: a hidden heading must not escape its scroller) */}
     <h1 className="ui-sr">Charts</h1>
     <KpiStrip kpis={kpis} label="Charts: key figures" />
-    <div className={styles.root} data-testid="chart">
+    {/* T-1648 (smoke of 387f5b60: Charts CLS 0.141): until this chart's first history answers, its pane, the notes under it
+        and the context cards are laid out hidden under the loading line; the notes that come with the candles (Kite
+        expired, weekend, the closing auction) then never shrink a drawn chart or move the readout row */}
+    <div className={styles.root} data-testid="chart" data-first-load={firstLoad ? (p.pair ? p.pair.main : 'single') : undefined}>
       {/* T-1141: session, Kite and read-only state live once in the app shell; T-1142: one compact toolbar row */}
       <Toolbar view={view} d={d} liveStatus={p.liveStatus} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
         onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}

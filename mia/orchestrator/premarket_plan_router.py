@@ -39,8 +39,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from orchestrator.loopback_url import require_loopback
     engine_base = lambda: require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")  # noqa: E731
 
-    async def contexts():
-        got = await asyncio.gather(*(mctx.get(s) for s in pp.INDICES))
+    async def contexts():   # T-1648: never waits on Insight (the newest answer, or NOT_READ_YET and one background refresh)
+        got = await asyncio.gather(*(mctx.get(s, wait=False) for s in pp.INDICES))
         return dict(zip(pp.INDICES, got))
 
     from orchestrator.loopback_url import service_client, within
