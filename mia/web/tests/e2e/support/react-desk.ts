@@ -32,6 +32,7 @@ const isDeskMonitor = (u: URL) => u.pathname.endsWith('/api/orchestrator/monitor
 const frozen = (fx: DeskFixture) => ({status: 200, contentType: 'application/json', body: JSON.stringify(fx.snapshot)});
 /** the app's orchestrator proxy prefix (lib/front-door-routes.json proxies) */
 export const PROXY = '/mia-backend/orchestrator';
+const HUB_STREAM = '/api/orchestrator/events';
 type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>;   // T-1607: a Promise answers later (a slow source)
 
 /** The old Desk, stand-alone from the fixture server (the page the shell frames). */
@@ -46,7 +47,9 @@ export async function openOld(page: Page, fx: DeskFixture) {
 export async function openNew(page: Page, fx: DeskFixture, {query = '?desk=new', override}: {query?: string; override?: Override} = {}) {
   await mockShell(page);
   // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/mia-backend/orchestrator/api/...);
-  // the framed old Desk's same-origin paths (/api/orchestrator/...) answer 404 and are recorded in fx.stray
+  // the framed old Desk's same-origin paths (/api/orchestrator/...) answer 404 and are recorded in fx.stray. Not the
+  // Desk's: the app-wide data hub's one event stream (lib/data-hub.js -> desk-poll.js EVENTS_PATH), which every page opens
+  // and which moves to the proxy in its own change (it then leaves this exception)
   const toFixture = async (route: import('@playwright/test').Route) => {
     const u = new URL(route.request().url());
     const own = override ? await override(u) : undefined;
@@ -55,7 +58,7 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '?desk=new',
     return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(PROXY.length)}${u.search}`})});
   };
   const fixtureOrigin = new URL(fx.base).origin;
-  await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith('/api/orchestrator/'), route => {
+  await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith('/api/orchestrator/') && u.pathname !== HUB_STREAM, route => {
     fx.stray.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill({status: 404, contentType: 'application/json', body: '{"detail":"framed Desk path"}'});
   });
