@@ -3001,6 +3001,8 @@ settings:
     - 60
     night_blackout_ist: config/backtest.yaml
     night_hold_before_open_minutes: 30
+    dependency_wait_minutes: 10
+    dependency_retry_minutes: 15
   label: Heavy Kite batch jobs wait for the close
   meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 weekday Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
   unit: IST time window
@@ -3138,6 +3140,54 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.perf_capture_enabled
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_CAPTURE_ENABLED
+  default: '1'
+  label: Automatic slowness capture
+  meaning: When on, the watchdog regularly opens every page in one headless browser (read-only) and records slow pages and slow reads, one board ticket per slow item. Development tooling only (T-1661); retirement steps in docs/OPERATIONS.md "Retire the dev perf probe".
+  unit: on/off
+  range: 0 | 1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.perf_probe_every_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_PROBE_EVERY_MINUTES
+  default: '30'
+  label: Minutes between slowness checks
+  meaning: How often the watchdog starts the read-only page-speed probe while slowness capture is on. Development tooling only (T-1661).
+  unit: minutes
+  range: 10-240
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog reads it on its next pass.
+- id: ops.perf_probe_keep
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: PERF_PROBE_KEEP
+  default: '48'
+  label: Slowness probe files kept
+  meaning: How many probe result files are kept in local-data/perf-probe besides latest.json (48 = one day at one probe every 30 minutes); older ones are deleted. Development tooling only (T-1661).
+  unit: files
+  range: 1-500
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next probe reads it.
 - id: ops.memory_guard_free_pct
   group: ops
   source:
@@ -3226,6 +3276,8 @@ settings:
     path: jobs
   default:
   - name: replay_catalogue
+    depends_on:
+    - market-data
     kite_heavy: true
     module: replay_lab.tools.catalogue
     args: []
@@ -3236,6 +3288,8 @@ settings:
     timeout_seconds: 600
     max_retries: 2
   - name: market_events
+    depends_on:
+    - decisions
     kite_heavy: true
     module: market_events.cli
     args:
@@ -3259,6 +3313,8 @@ settings:
     max_retries: 1
     kite_heavy: false
   - name: minute_history
+    depends_on:
+    - market-data
     module: replay_lab.tools.fetch_minute_history
     args:
     - --from
@@ -3286,6 +3342,8 @@ settings:
     max_retries: 1
     kite_heavy: false
   - name: vix_history
+    depends_on:
+    - market-data
     module: replay_lab.tools.vix_history
     args:
     - --from
@@ -3327,6 +3385,8 @@ settings:
     kite_heavy: true
     require_output: true
   - name: replay_universe
+    depends_on:
+    - market-data
     module: replay_lab.tools.fetch_universe
     args:
     - --end-date
@@ -3444,6 +3504,8 @@ settings:
     max_retries: 1
     require_output: true
   - name: backtest_fetch
+    depends_on:
+    - market-data
     config_error_exit_codes:
     - 2
     module: replay_lab.backtest.cli
@@ -6562,6 +6624,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/replay_lab/backtest/incremental.py, class: PROTOCOL, names: ["STORE_SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/backtest/stale_check.py, class: OPERATIONS, names: ["PROGRESS_STALE_MINUTES"],
+     reason: "a rebuild progress file not updated for this many minutes is considered stale (the rebuild was killed): plumbing with no trading value"}
   - {file: mia/replay_lab/backtest/stats.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/replay_lab/kite_session.py, class: PROTOCOL, names: ["EXIT_KITE_SESSION"],
