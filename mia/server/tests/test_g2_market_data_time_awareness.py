@@ -108,6 +108,8 @@ def test_integrity_counts_sessions_from_the_schedule(clock):
     assert report["sessionsBehind"] == 0 and report["gapDays"] == 0 and report["findings"] == ["OK"]
     clock["now"] = ist(2026, 10, 27, 17)
     assert data_fetcher.check_candle_integrity(week)["sessionsBehind"] == 2
+    gappy = [bar("2025-06-02"), bar("2025-06-20")]           # 2025 has no verified holiday list here
+    assert "no verified NSE holiday list for 2025" in data_fetcher.check_candle_integrity(gappy)["findings"][0]
 
 
 def test_candle_sync_skips_while_up_to_date_and_never_writes_todays_forming_bar(clock, monkeypatch, tmp_path):

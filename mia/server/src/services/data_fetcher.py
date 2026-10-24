@@ -339,14 +339,8 @@ def _count_expected_bars(start: date, end: date) -> int:
 
 def _unverified_years(start: date, end: date) -> list[int]:
     """Years of the span the schedule has no verified holiday list for (a weekday there is UNKNOWN)."""
-    out = []
-    for year in range(start.year, end.year + 1):
-        day = date(year, 1, 5)
-        while day.weekday() >= 5:
-            day += timedelta(days=1)
-        if _ms.is_trading_day(day) is None:
-            out.append(year)
-    return out
+    # an unverified year is UNKNOWN on every day (weekends included), a verified one never is
+    return [year for year in range(start.year, end.year + 1) if _ms.is_trading_day(date(year, 1, 1)) is None]
 
 
 def check_candle_integrity(candles: list[dict]) -> dict:
