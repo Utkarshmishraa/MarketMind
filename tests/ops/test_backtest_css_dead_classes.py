@@ -11,7 +11,7 @@ MODULE = FOLDER / "Backtest.module.css"
 
 def test_every_backtest_module_class_is_used():
     classes = set(re.findall(r"(?m)^\s*\.([A-Za-z][\w-]*)", MODULE.read_text(encoding="utf-8")))
-    sources = [p.read_text(encoding="utf-8") for p in (WEB / "components").rglob("*.jsx")]
+    sources = [p.read_text(encoding="utf-8") for p in FOLDER.glob("*.jsx")]   # its importers live in this folder
     sources = [s for s in sources if "Backtest.module.css" in s]
     assert sources, "no component imports Backtest.module.css"
     static = {m for s in sources for m in re.findall(r"styles\.(\w+)", s)}
