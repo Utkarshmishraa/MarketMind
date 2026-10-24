@@ -14,7 +14,9 @@
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
                      2 day folders are kept (data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
-                     snapshot).
+                     snapshot). T-1449: encrypted at rest (AES-256-GCM) with the environment's backup key
+                     (data-volumes.json backup_key, mounted read-only); verify decrypts and checks each file. No key
+                     yet = unencrypted, recorded as encrypted:false plus a warn incident on every run.
 
   Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the decisions container; the safety tool is
   that commit's deploy/docker/volume_copy.py, git show). One JSON line per run in local-data\volume-backup\copies.jsonl;
@@ -28,7 +30,8 @@ param(
     [string]$Now = '',
     [string]$Prefix = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$CalendarFile = '',
-    [string]$BackupRoot = ''
+    [string]$BackupRoot = '',
+    [string]$DataRoot = ''   # T-1449: where the backup key lives; default = the environment of -Prefix (environments.json data_dir)
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -117,14 +120,24 @@ try {
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's unfinished copy
     New-Item -ItemType Directory -Path $partial -Force | Out-Null
     $outMount = ConvertTo-MmDockerPath $partial
+    # T-1449: encrypted at rest with the environment's backup key (outside the backup; mounted read-only, never read here)
+    if (-not $DataRoot) {
+        $envRow = @(@('prod', 'dev') | ForEach-Object { Get-MmEnvironment $_ } | Where-Object { $_.name -eq $Prefix })[0]
+        if ($envRow) { $DataRoot = Join-Path $repoRoot ([string]$envRow.data_dir).Replace('/', '\') }
+    }
+    $key = if ($DataRoot) { Get-MmBackupKey -DataRoot $DataRoot } else { $null }
+    $keyMount = @(); $keyArgs = @()
+    if ($key) { $keyMount = $key.DockerArgs; $keyArgs = $key.ToolArgs }
+    $entry.encrypted = [bool]$key
+    if (-not $key) { Write-Incident "after-close copy is NOT encrypted: no backup key under $DataRoot (create it once: data_backup.snapshot keygen; T-1449)" }
     $summary = [ordered]@{}
     foreach ($v in $volumes) {
         # read-write mount as the nightly snapshot: the tool opens every database read-only (mode=ro) itself
-        $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out", $image,
+        $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out") + $keyMount + @($image,
                    'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
-        $snap = & docker @args1 snapshot --source /src --dest "/out/$($v.Key)"
+        $snap = & docker @args1 snapshot --source /src --dest "/out/$($v.Key)" @keyArgs
         if ($LASTEXITCODE -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $(@($snap) -join ' '); the unfinished copy is kept at $partial" }
-        $check = & docker @args1 verify --backup "/out/$($v.Key)"
+        $check = & docker @args1 verify --backup "/out/$($v.Key)" @keyArgs
         if ($LASTEXITCODE -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(@($check) -join ' '); kept at $partial" }
         $summary[$v.Key] = (@($snap) | Select-Object -Last 1 | ConvertFrom-Json)
     }

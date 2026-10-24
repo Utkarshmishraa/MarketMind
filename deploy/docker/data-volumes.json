@@ -37,5 +37,7 @@
     {"host_dir": "restart-requests", "why": "T-1519: decisions writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
-  "after_close": {"folder": "local-data\\volume-backup", "keep_days": 2, "times_ist": ["16:10"]}
+  "after_close": {"folder": "local-data\\volume-backup", "keep_days": 2, "times_ist": ["16:10"]},
+  "backup_key": {"file": "secrets/backup-key", "mount": "/run/marketmind-backup/backup-key",
+                 "why": "T-1449: the AES-256 key of the encrypted backups (data_backup.snapshot keygen, created once by the owner, never printed). file: below the environment's data folder (a kept bind, outside every backup: the snapshot's secret list skips it); mount: where the throwaway snapshot container reads it (read-only). No key file yet = the copies stay unencrypted and every run records encrypted:false plus a warn incident"}
 }
