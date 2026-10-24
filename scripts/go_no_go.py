@@ -32,7 +32,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -191,6 +191,36 @@ def _check_containers(env: Env, add) -> None:
         add("Local AI service (advisory)", WARN, f"AI is on but {ai.get('health') or 'has no health result'} - never required", "")
 
 
+BACKTEST_ITEM = "Backtest data (advisory)"
+
+
+def _day(iso: str | None) -> str:
+    try:
+        return date.fromisoformat(str(iso)[:10]).strftime("%a %d %b")
+    except ValueError:
+        return "unknown"
+
+
+def backtest_data_item(bt) -> tuple[str, str, str, str]:
+    """T-1742 (docs/designs/backtest-data-freshness.md P5; 24 Oct: the morning would have said GO with the night Kite
+    fetch failed): the session the backtest's data runs through and where it came from, from batch-health's
+    backtest_results (orchestrator/backtest_freshness.py). Never a NO-GO: the shadow gate blocks nothing, the owner
+    decides. PASS only when the results are current."""
+    if not isinstance(bt, dict):
+        return BACKTEST_ITEM, WARN, "freshness not reported by batch-health", "see MIA -> System -> Batch jobs"
+    coverage = bt.get("data_coverage") or {}
+    newest = coverage.get("newest_session")
+    stores = sorted({name for layer in (coverage.get("layers") or {}).values()
+                     for name, day in (layer.get("sources") or {}).items() if newest and day == newest})
+    source = ", ".join("Kite night fetch" if s == "backtest" else f"Kite cache ({s})" for s in stores) \
+        or "not recorded (no data coverage record)"
+    through = f"data through {_day(bt.get('covered_through')) if bt.get('covered_through') else 'unknown'}; source {source}"
+    if bt.get("state") == "CURRENT" and not bt.get("stale"):
+        return BACKTEST_ITEM, PASS, through, ""
+    return (BACKTEST_ITEM, WARN, f"{through} - {bt.get('message') or bt.get('state') or 'state unknown'}",
+            "advisory only (nothing is blocked); the night backtest run catches up, see MIA -> System -> Batch jobs")
+
+
 def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> list[Result]:
     out: list[Result] = []
     add = lambda *a, **k: out.append(Result(*a, **k))  # noqa: E731
@@ -321,6 +351,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Last night's batch chain", WARN, f"not yet done for {prev}: " + ", ".join(missing), "check MIA -> System -> Batch jobs")
         else:
             add("Last night's batch chain", PASS, f"all {len(bh.get('jobs') or [])} jobs succeeded for {prev}")
+        add(*backtest_data_item(bh.get("backtest_results")))
 
     # 8. disk: the drive that holds the Docker data (same limits as the watchdog)
     free = env.disk_free_gb(DATA_ROOT)

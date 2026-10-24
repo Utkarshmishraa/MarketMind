@@ -65,6 +65,7 @@ export default function AiNote({core, row}) {
         {own.why.length ? <p className={styles.state}>Why it is listed: {own.why.join('; ')}.</p> : null}
         <p className={styles.state}>{own.note}</p>
       </div> : !subject ? <p className={styles.state} title="This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.">AI: no idea to explain · Ask ▸</p>
+        : down && core.aiOff() && (!res || res.status === 'queued') ? <p className={styles.note} data-testid="ai-off">{down}</p>
         : down && (!res || res.status === 'queued') ? <Block res={{status: 'unavailable', reason: `${down} (asked again automatically in about 2 minutes)`}} />
           : <Block res={res} />}
       {extras.map((x, i) => <Block key={i} res={x.res} label={x.q} />)}

@@ -45,7 +45,7 @@ from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import session_close_at, simulate_equity, simulate_options
 from orchestrator.ideas.equity import set_instrument_ticks
 from orchestrator.watch_market import OPTION_EXCHANGES
-from orchestrator.ideas.rvol import profile_for
+from orchestrator.ideas.rvol import PriorProfiles
 from orchestrator.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore
 from orchestrator import clock as clk
 
@@ -451,6 +451,7 @@ class IdeasService:
         self._screen_prices: dict[str, float] = {}   # T-1312: last prices of this slow pass's equity quote screen
         self._staged_seen: dict[str, float] = {}
         self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
+        self._profiles = PriorProfiles()   # T-1753: one volume profile per underlying while its earlier bars hold
         self._profile_fetched: set[int] = set()   # T-1339: underlyings whose 7-day 5m series the staged lane fetched today
         self._started_at = clk.monotonic()
         self.clock = clk.now   # per-instance override for tests; default = the process clock (T-1388)
@@ -543,7 +544,8 @@ class IdeasService:
         (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass.
         T-900: the window starts at that day's CM_CAS open from config/session_schedule.yaml (T-492), not a literal;
         the cache filters ts >= start, so these are the bars the slow pass stored from its own 7-day start."""
-        return profile_for(self.cache.bars(token, "5m", self._five_start(today)), today, params.get("staged") or params)
+        return self._profiles.profile(token, self.cache.bars(token, "5m", self._five_start(today)), today,
+                                      params.get("staged") or params)   # T-1753: reused while those bars are unchanged
 
     @staticmethod
     def _five_start(today: date) -> datetime:

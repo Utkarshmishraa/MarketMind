@@ -63,6 +63,45 @@ test('one request at a time: a second subject waits for the first', async () => 
   assert.equal(h.calls.length, 2);
 });
 
+test('T-1790: a pending explanation is asked again after the server\'s retry time; other rows go meanwhile', async () => {
+  const answers = {'i-1': [{available: false, pending: true, retry_after_s: 5}, ok], 'i-2': [ok]};
+  const h = harness(url => answers[url.match(/idea_id=(i-\d)/)[1]].shift());
+  h.core.opened(ideaRow('1'));
+  h.core.opened(ideaRow('2'));
+  await h.flush(); await h.flush();
+  assert.equal(h.calls.length, 2, 'the second row is asked while the first is pending');
+  assert.equal(h.core.result('idea:live:i-1').status, 'loading');
+  assert.equal(h.core.result('idea:live:i-2').status, 'ok');
+  assert.equal(h.timers.at(-1).ms, 5000);
+  h.timers.at(-1).fn(); await h.flush();
+  assert.equal(h.calls.length, 2, 'not before its retry time');
+  h.advance(5000); h.timers.at(-1).fn(); await h.flush();
+  assert.equal(h.calls.length, 3);
+  assert.equal(h.core.result('idea:live:i-1').status, 'ok');
+  assert.equal(h.core.unavailable(), null, 'pending is not "AI unavailable"');
+});
+
+test('T-1790: a subject pending for too long says the AI is still writing (no endless polling)', async () => {
+  const h = harness({available: false, pending: true, retry_after_s: 5});
+  h.core.opened(ideaRow('1'));
+  await h.flush();
+  for (let i = 0; i < 40; i += 1) { h.advance(5000); if (h.timers.length) h.timers.at(-1).fn(); await h.flush(); }
+  assert.equal(h.calls.length, 36);
+  assert.match(h.core.result('idea:live:i-1').reason, /still writing/);
+});
+
+test('T-1195: a stopped AI is the plain off state, not an error', async () => {
+  const h = harness({available: false, reason: 'AI is off: start it on System', ai_off: true});
+  h.core.opened(ideaRow('1'));
+  await h.flush();
+  assert.equal(h.core.aiOff(), true);
+  assert.equal(h.core.unavailable(), 'AI is off: start it on System');
+  const failing = harness({available: false, reason: 'AIAD HTTP 401'});
+  failing.core.opened(ideaRow('1'));
+  await failing.flush();
+  assert.equal(failing.core.aiOff(), false, 'a real failure stays "unavailable"');
+});
+
 test('held during a CRITICAL moment, then asked', async () => {
   const h = harness(ok);
   h.setCritical(true);

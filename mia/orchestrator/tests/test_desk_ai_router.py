@@ -156,26 +156,84 @@ def test_no_order_or_decision_write_paths():
                       ("GET", "/api/orchestrator/desk/ai/debrief")}
 
 
-def test_busy_explain_says_so_instead_of_queueing_on_the_server():
-    gate = asyncio.Event()
+# --- T-1790: Explain answers at once (cached or pending); the model runs in the background; new ideas pre-generated
+def _endpoint(router, suffix):
+    return next(r.endpoint for r in router.routes if r.path.endswith(suffix))
+
+
+def test_an_explain_not_cached_answers_pending_at_once_and_the_answer_follows():
+    """Old code: the request waited for the model (live p95 17 s) or said 'busy' to a second subject."""
+    gate, calls = asyncio.Event(), []
 
     async def slow(question, evidence, purpose):
+        calls.append(evidence["idea"]["idea_id"])
         await gate.wait()
-        return {"answer": "Why it fired: SIMULATED.", "provider": {"label": "x"}}
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "x"}}
 
     async def run():
-        router = desk_ai_router.build_router(Repo(), Store(), answer_fn=slow)
-        explain = next(r.endpoint for r in router.routes if r.path.endswith("/explain"))
-        first = asyncio.create_task(explain(idea_id="i-1", decision_id=None, mode="live"))
-        await asyncio.sleep(0.01)
-        busy = await explain(idea_id="i-1", decision_id=None, mode="live")
+        explain = _endpoint(desk_ai_router.build_router(Repo(), Store(), answer_fn=slow), "/explain")
+        first = await explain(idea_id="i-1", decision_id=None, mode="live")   # the model is still blocked
+        again = await explain(idea_id="i-1", decision_id=None, mode="live")
         gate.set()
-        return busy, await first
+        done = await explain(idea_id="i-1", decision_id=None, mode="live")
+        cached = await explain(idea_id="i-1", decision_id=None, mode="live")
+        return first, again, done, cached
 
-    busy, first = asyncio.run(run())
-    assert busy["available"] is False and busy["reason"].startswith("busy")
-    assert first["available"] is True
+    first, again, done, cached = asyncio.run(run())
+    assert first["pending"] is True and first["available"] is False and first["retry_after_s"] > 0
+    assert again["pending"] is True and calls == ["i-1"]    # one generation per subject, never a duplicate
+    assert done["available"] is True and cached["cached"] is True and calls == ["i-1"]
 
+
+class BusStore(Store):
+    def __init__(self):
+        super().__init__()
+        self.listeners = []
+        self.change_bus = self
+
+    def add_listener(self, fn):
+        self.listeners.append(fn)
+
+    def idea(self, idea_id, events="full"):
+        return {**IDEA, "idea_id": idea_id} if idea_id in ("i-1", "i-2") else None
+
+
+def _pregen_case(monkeypatch, *, ai_fails=False, session=True):
+    from orchestrator import market_context
+    monkeypatch.setattr(market_context, "in_session", lambda *a, **k: session)
+    store, calls, done = BusStore(), [], {}
+
+    async def answer_fn(question, evidence, purpose):
+        idea_id = evidence["idea"]["idea_id"]
+        calls.append(idea_id)
+        if ai_fails:
+            raise AiadUnavailable("AIAD unreachable: ConnectError")
+        done.setdefault(idea_id, asyncio.Event()).set()
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "x"}}
+
+    async def run():
+        explain = _endpoint(desk_ai_router.build_router(Repo(), store, answer_fn=answer_fn), "/explain")
+        await explain(idea_id="i-1", decision_id=None, mode="live")    # the desk's own ask: the AI is up (or not)
+        store.listeners[0]({"type": "new_idea", "ids": ["i-2"]})       # the idea store's change hint
+        if ai_fails or not session:
+            for _ in range(5):
+                await asyncio.sleep(0)
+            return None
+        await asyncio.wait_for(done.setdefault("i-2", asyncio.Event()).wait(), 2)
+        return await explain(idea_id="i-2", decision_id=None, mode="live")
+
+    return asyncio.run(run()), calls
+
+
+def test_a_new_idea_is_explained_before_anyone_opens_it(monkeypatch):
+    body, calls = _pregen_case(monkeypatch)
+    assert body["available"] is True and body["cached"] is True     # opened later: answered from the cache at once
+    assert calls == ["i-1", "i-2"]
+
+
+def test_no_pre_generation_while_the_ai_is_down_or_out_of_session(monkeypatch):
+    assert _pregen_case(monkeypatch, ai_fails=True)[1] == ["i-1"]   # a stopped AI is never asked by the hint
+    assert _pregen_case(monkeypatch, session=False)[1] == ["i-1"]
 
 def test_ask_and_explain_carry_the_users_own_trades_from_the_tracker_summary():
     """Rehearsal 9 Oct: the ask answer said "no user trades" while one was open: the evidence had only MIA's

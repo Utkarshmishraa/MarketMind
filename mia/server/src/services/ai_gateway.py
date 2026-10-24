@@ -21,6 +21,7 @@ from uuid import uuid4
 
 import httpx
 
+import ai_state
 from src.core.swr import SWRCache
 
 log = logging.getLogger(__name__)
@@ -74,7 +75,8 @@ def _read_status(_key=None) -> dict:
             else:
                 data["error"] = f"AIAD HTTP {r.status_code}"
         except httpx.HTTPError as exc:
-            data["error"] = f"AIAD unreachable: {type(exc).__name__}"
+            data["error"] = ai_state.unreachable_reason(exc)   # T-1195: "AI is off: start it on System" when stopped
+            data["off"] = ai_state.is_off(exc)
     return data
 
 

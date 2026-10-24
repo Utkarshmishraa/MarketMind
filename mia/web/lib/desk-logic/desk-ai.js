@@ -19,6 +19,10 @@
   const RETRY_UNAVAILABLE_MS = 120000;   // after AIAD said unavailable, wait this long before the next automatic ask
   const CRITICAL_RETRY_MS = 15000;       // a CRITICAL moment holds the queue; look again after this
   const QUEUE_MAX = 6;
+  // T-1790: the server answers 'pending' while the model writes in the background; the desk asks again after the server's
+  // retry_after_s (bounded), at most PENDING_POLLS_MAX times per subject, then says the AI is still writing.
+  const PENDING_RETRY_MS = [1000, 30000];
+  const PENDING_POLLS_MAX = 36;
   const PRIME_MS = 30000;               // rows that arrive in the first 30 s after load are not 'new'
   const TIMEOUT_MS = 180000;             // exceeds the server's 150 s AIAD wait + 15 s transport timeout
   // Same second guard as the server (desk_ai_router.py): approve / sizing / execution wording is never shown.
@@ -81,21 +85,24 @@
     const queue = [];            // subjects, highest priority first
     const seenRows = new Set();
     let primedAt = null, busy = false, timer = null;
-    const state = {unavailableUntil: 0, unavailableReason: null, requests: 0};
+    const state = {unavailableUntil: 0, unavailableReason: null, aiOff: false, requests: 0};
     const changed = () => { try { env.onChange && env.onChange(); } catch { /* render only */ } };
     const schedule = ms => { if (timer) return; timer = env.setTimer(() => { timer = null; pump(); }, ms); };
 
     function normalise(body) {
       if (!body || typeof body !== 'object') return {status: 'unavailable', reason: 'empty response'};
+      if (body.pending) {
+        const ms = Math.round(Number(body.retry_after_s) * 1000);
+        return {status: 'pending', retryMs: Math.min(PENDING_RETRY_MS[1], Math.max(PENDING_RETRY_MS[0], Number.isFinite(ms) ? ms : 0))};
+      }
       if (!body.available && answerFailedCheck(body)) return {status: 'withheld', validation: true, reason: WITHHELD_VALIDATION};
       if (body.available && typeof body.text === 'string' && body.text.trim()) {
         if (guardHit(body.text)) return {status: 'withheld', reason: 'AI text withheld: it mentioned approving, sizing or placing a trade. You decide; the AI only explains.'};
         return {status: 'ok', text: body.text.trim(), provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
       }
       if (body.withheld) return {status: 'withheld', reason: body.reason || 'AI text withheld by the wording guard'};
-      return {status: 'unavailable', reason: body.reason || body.detail || 'no answer'};
+      return {status: 'unavailable', reason: body.reason || body.detail || 'no answer', off: body.ai_off === true};   // T-1195: AI stopped
     }
-    const busyReason = r => /^busy/i.test(String(r || ''));
 
     function request(subject, opts = {}) {
       if (!subject || !subject.key) return false;
@@ -106,7 +113,7 @@
         return false;
       }
       if (opts.front) queue.unshift(subject); else queue.push(subject);
-      while (queue.length > QUEUE_MAX) { const dropped = queue.pop(); if (results.get(dropped.key)?.status === 'queued') results.delete(dropped.key); }
+      while (queue.length > QUEUE_MAX) { const dropped = queue.pop(); const r = results.get(dropped.key); if (r?.status === 'queued' || r?.pending) results.delete(dropped.key); }
       results.set(subject.key, {status: 'queued'});
       changed();
       pump();
@@ -117,7 +124,9 @@
       if (busy || !queue.length) return;
       if (now() < state.unavailableUntil) { schedule(state.unavailableUntil - now()); return; }
       if (env.isCritical && env.isCritical()) { schedule(CRITICAL_RETRY_MS); return; }
-      const subject = queue.shift();
+      const at = queue.findIndex(s => !(s.notBefore > now()));   // a pending subject waits for its own retry time
+      if (at < 0) { schedule(Math.min(...queue.map(s => s.notBefore)) - now()); return; }
+      const subject = queue.splice(at, 1)[0];
       busy = true;
       results.set(subject.key, {status: 'loading'});
       changed();
@@ -130,14 +139,27 @@
         out = {status: 'unavailable', reason: (e && e.message) || 'request failed'};
       }
       busy = false;
+      if (out.status === 'pending') {
+        subject.polls = (subject.polls || 0) + 1;
+        if (subject.polls >= PENDING_POLLS_MAX) {
+          results.set(subject.key, {status: 'unavailable', reason: 'the AI is still writing this explanation; open the row again later'});
+        } else {
+          subject.notBefore = now() + out.retryMs;
+          queue.push(subject);                      // the other rows are asked meanwhile
+          results.set(subject.key, {status: 'loading', pending: true});
+          schedule(out.retryMs);
+        }
+        changed();
+        if (queue.some(s => !(s.notBefore > now()))) pump();
+        return;
+      }
       if (out.status === 'unavailable') {
-        if (busyReason(out.reason)) { queue.unshift(subject); results.set(subject.key, {status: 'queued'}); schedule(5000); changed(); return; }
         // not cached: the subject waits at the front and is asked again after RETRY_UNAVAILABLE_MS (one probe, not a loop)
-        state.unavailableUntil = now() + RETRY_UNAVAILABLE_MS; state.unavailableReason = out.reason;
+        state.unavailableUntil = now() + RETRY_UNAVAILABLE_MS; state.unavailableReason = out.reason; state.aiOff = Boolean(out.off);
         queue.unshift(subject); results.set(subject.key, {status: 'queued'}); schedule(RETRY_UNAVAILABLE_MS);
         changed(); return;
       } else {
-        if (out.status === 'ok') { state.unavailableUntil = 0; state.unavailableReason = null; }
+        if (out.status === 'ok') { state.unavailableUntil = 0; state.unavailableReason = null; state.aiOff = false; }
         results.set(subject.key, out);
       }
       changed();
@@ -174,7 +196,8 @@
       catch (e) { return {status: 'unavailable', reason: (e && e.message) || 'request failed'}; }
     }
     const unavailable = () => (now() < state.unavailableUntil ? state.unavailableReason : null);
-    return {request, opened, observeRows, ask, debrief, result: key => results.get(key) || null, unavailable, state, queue, pump};
+    const aiOff = () => Boolean(unavailable()) && state.aiOff;   // T-1195: the plain 'AI is off' state, not an error
+    return {request, opened, observeRows, ask, debrief, result: key => results.get(key) || null, unavailable, aiOff, state, queue, pump};
   }
 
   // The AI routes' reader (both Desks): a non-2xx answer is {available: false, reason}; a hung request ends after TIMEOUT_MS

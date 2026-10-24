@@ -13,6 +13,8 @@ from uuid import uuid4
 
 import httpx
 
+import ai_state
+
 
 class AiadUnavailable(RuntimeError):
     pass
@@ -49,7 +51,7 @@ async def _analyze(body: dict[str, Any], wait: int = 90) -> dict[str, Any]:
     try:
         r = await within(call(), wait + 15)
     except (httpx.HTTPError, asyncio.TimeoutError) as exc:
-        raise AiadUnavailable(f"AIAD unreachable: {type(exc).__name__}") from exc
+        raise AiadUnavailable(ai_state.unreachable_reason(exc)) from exc   # T-1195: a stopped AI is "off", not an error
     if r.status_code == 202:
         raise AiadUnavailable("AIAD still working (timeout); try again shortly")
     if r.status_code != 200:

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, time as dtime, timedelta
+from functools import lru_cache
 
 from market_contracts.indicators import ema, macd, rsi
 from orchestrator.ideas.series import IST, Bar, atr
@@ -131,6 +132,17 @@ def daily_contexts(symbol: str, bars: list[Bar], lookback: int | None = None,
     the instrument tick (default: the loaded Kite catalogue's value for ``symbol``, else None = fallback)."""
     lookback = int(lookback if lookback is not None else _configured_lookback())
     tick_size = tick_size if tick_size is not None else instrument_tick(symbol)
+    return list(_contexts(symbol, tuple(bars), lookback, tick_size))
+
+
+# T-1753: live passes rebuilt every symbol's contexts several times a pass for daily bars that had not changed (~11k
+# builds, 8 s of the T-568 run). The bars are frozen values, so the same bars give the same contexts: one build is
+# kept per (symbol, exact bars, lookback, tick), bounded; a new or corrected bar is a new key.
+CONTEXTS_CACHE_SIZE = 512
+
+
+@lru_cache(maxsize=CONTEXTS_CACHE_SIZE)
+def _contexts(symbol: str, bars: tuple[Bar, ...], lookback: int, tick_size: float | None) -> tuple[DailyContext, ...]:
     closes = [b.close for b in bars]
     highs, lows = [b.high for b in bars], [b.low for b in bars]
     e9, e20, e50, e200 = (ema(closes, n) for n in (9, 20, 50, 200))
@@ -158,7 +170,7 @@ def daily_contexts(symbol: str, bars: list[Bar], lookback: int | None = None,
         if i >= 20:
             volume_sum -= bars[i - 20].volume
             turnover_sum -= bars[i - 20].close * bars[i - 20].volume
-    return out
+    return tuple(out)
 
 
 @dataclass(frozen=True)

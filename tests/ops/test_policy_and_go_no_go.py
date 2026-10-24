@@ -45,7 +45,10 @@ GOOD_HEALTH = {"orchestrator": "healthy", "server": "healthy", "tracker": "healt
                "ready_detail": {"failed_workers": [], "database_writable": True},
                "zerodha": "connected", "zerodha_detail": "token valid", "insight": "healthy"}
 GOOD_BATCH = {"ban_list": {"trading_day": True, "loaded": True, "session": "2026-10-06"},
-              "jobs": [{"job": "scoreboard", "status": "SUCCESS", "last_success_session": "2026-10-05"}]}
+              "jobs": [{"job": "scoreboard", "status": "SUCCESS", "last_success_session": "2026-10-05"}],
+              "backtest_results": {"state": "CURRENT", "stale": False, "covered_through": "2026-10-05",
+                                   "data_coverage": {"newest_session": "2026-10-05",
+                                                     "layers": {"index_5m": {"sources": {"backtest": "2026-10-05"}}}}}}
 
 
 def row(service, status="running", health="healthy"):
@@ -301,3 +304,30 @@ def test_an_inconsistent_ai_host_setting_is_no_go(capsys):
     bad = {"mode": "on-demand", "news_writer": "aiad", "error": "ai-mode on-demand with news-writer aiad: news stops"}
     code, out = verdict(FakeEnv(ai_host=bad), capsys)
     assert code == 1 and "AI mode and news writer" in out
+
+
+# ---- T-1742: the backtest data line (never a NO-GO) ---------------------------------------------------------------
+PARTIAL = {"state": "PARTIAL", "stale": True, "covered_through": "2026-10-05",
+           "message": "Backtest results are partial: Mon 05 Oct for stock 5-minute; index 5-minute only to Fri 02 Oct. "
+                      "Night jobs: backtest_fetch FAILED (market-data not reachable at 02:46).",
+           "data_coverage": {"newest_session": "2026-10-05",
+                             "layers": {"stock_5m": {"sources": {"backtest": "2026-10-02", "minute_history": "2026-10-05"}},
+                                        "index_5m": {"sources": {"backtest": "2026-10-02"}}}}}
+
+
+def test_backtest_data_partial_is_a_warn_line_with_date_and_source_never_no_go(capsys):
+    """Old code: no backtest line at all, so 24 Oct would have read GO with the night Kite fetch failed."""
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, {**GOOD_BATCH, "backtest_results": PARTIAL})}), capsys)
+    assert code == 0 and " GO " in out
+    line = next(l for l in out.splitlines() if "Backtest data" in l)
+    assert "[WARN]" in line and "data through Mon 05 Oct" in line and "source Kite cache (minute_history)" in line
+    assert "backtest_fetch FAILED" in line
+
+
+def test_backtest_data_current_passes_and_missing_freshness_warns(capsys):
+    code, out = verdict(FakeEnv(), capsys)
+    line = next(l for l in out.splitlines() if "Backtest data" in l)
+    assert "[PASS]" in line and "data through Mon 05 Oct; source Kite night fetch" in line
+    bare = {k: v for k, v in GOOD_BATCH.items() if k != "backtest_results"}
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, bare)}), capsys)
+    assert code == 0 and "[WARN]" in next(l for l in out.splitlines() if "Backtest data" in l)

@@ -19,13 +19,19 @@ x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
-  build:
+  build: &python-build
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
     # T-1418 (owner 22 Oct: faster builds with cached downloads): the locked requirements are installed BEFORE the source
     # is copied, so a code-only change reuses the package layer; pip's downloads live in a BuildKit cache mount (never in
     # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
+    # T-1749: the source comes from the `source` stage, which drops what no Python service runs (the web app, every
+    # tests folder, the board). The image is then byte-identical for a commit that changed only those, so the deploy
+    # keeps the running container; BOARD.md goes only into the server (`server` target, its one reader).
     dockerfile_inline: |
-      FROM python:3.11-slim
+      FROM python:3.11-slim AS source
+      COPY . /src
+      RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
+      FROM python:3.11-slim AS api
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
@@ -37,11 +43,14 @@ x-python-defaults: &python-defaults
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
              /opt/mia/server/data/zerodha \
           && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-      COPY . /opt/mia
+      COPY --from=source /src /opt/mia
       RUN chown -R 10001:10001 /opt/mia/server/data
       USER 10001:10001
       ENV PYTHONPATH=/opt/mia:/opt/mia/server
       CMD ["python", "-c", "import time; time.sleep(3600)"]
+      FROM api AS server
+      COPY docs/BOARD.md /opt/mia/docs/BOARD.md
+    target: api
   user: "10001:10001"
   read_only: true
   tmpfs:
@@ -176,6 +185,9 @@ services:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server   # T-972: says what it does
     <<: *python-defaults
     image: marketmind/server:${MARKETMIND_IMAGE_TAG:-prod}
+    build:
+      <<: *python-build
+      target: server   # T-1749: the API image plus the board (docs/BOARD.md; the Development page's source)
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
       <<: *python-environment
@@ -539,6 +551,10 @@ services:
     build: &live-signals-build
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
+        FROM python:3.11-slim AS source
+        COPY . /src
+        # T-1749: the same source stage as x-python-defaults (no web app, tests folders or board)
+        RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
         FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/mia
@@ -554,7 +570,7 @@ services:
             && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
                /opt/mia/server/data/zerodha \
             && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-        COPY . /opt/mia
+        COPY --from=source /src /opt/mia
         RUN chown -R 10001:10001 /opt/mia/server/data
         USER 10001:10001
         ENV PYTHONPATH=/opt/mia:/opt/mia/server

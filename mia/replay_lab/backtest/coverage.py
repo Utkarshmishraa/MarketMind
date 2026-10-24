@@ -27,11 +27,12 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from replay_lab.backtest import file_name
-from replay_lab.backtest.data import Cache, _read_candles, kind_symbols, nse_symbol
+from replay_lab.backtest.data import (INTERVAL_MINUTES, KITE_EVENING_CACHE, KITE_RESAMPLED_1M, Cache, _read_candles,
+                                      full_session_bars, kind_symbols, nse_symbol)
 
 KITE_HISTORICAL, KITE_REPLAY_CACHE = "KITE_HISTORICAL", "KITE_REPLAY_CACHE"
 _SESSION = re.compile(rb'\[\s*"(\d{4}-\d{2}-\d{2})T')
@@ -137,11 +138,39 @@ def _summary(per_store: dict[str, list[tuple[str, int]]]) -> dict | None:
             "stores": sorted(s for s, sessions in per_store.items() if sessions and sessions[0][0] == newest)}
 
 
-def _equity_summary(five: dict | None, one: dict | None) -> dict | None:
-    """The EQUITY layer's 15-minute bars come from 5-minute bars plus resampled 1-minute bars for the sessions the
-    5-minute source lacks (engine.equity_bars): its newest session is the newer of the two."""
-    picks = [s for s in (five, one) if s]
-    return max(picks, key=lambda s: s["newest"]) if picks else None
+# T-1751: the sessions data.intraday_bars fills for a 5-minute series from other Kite data on disk (T-1741): the
+# 1-minute archive resampled, and for the EQUITY layer the evening 15-minute cache, each only with a full session's bars
+# (data.full_session_bars). Before, a session the backtest had from those was counted as missing ("behind").
+FILLED_1M, FILLED_EVENING = "1-minute archive (resampled)", "evening 15-minute cache"
+FILLED_SOURCES = {FILLED_1M: KITE_RESAMPLED_1M, FILLED_EVENING: KITE_EVENING_CACHE}
+
+
+def _full_sessions(sessions: list[tuple[str, int]], step: int, index: bool) -> list[tuple[str, int]]:
+    """(session, full 5-minute bar count) of the sessions whose ``step``-minute bars cover the whole session."""
+    out = []
+    for day, n in sessions:
+        full = full_session_bars(date.fromisoformat(day), "5minute", index)
+        if full is not None and n * step >= full * INTERVAL_MINUTES["5minute"]:
+            out.append((day, full))
+    return out
+
+
+def filled_stores(cache: Cache, symbol: str, minute_stores: dict[str, list[tuple[str, int]]], index: bool,
+                  evening: bool = False) -> dict[str, list[tuple[str, int]]]:
+    """The filled-session stores of one 5-minute series: newest first, at most two sessions each."""
+    merged: dict[str, int] = {}
+    for sessions in minute_stores.values():
+        for day, n in sessions:
+            merged[day] = max(n, merged.get(day, 0))
+    out = {}
+    if one := _full_sessions(sorted(merged.items(), reverse=True), 1, index)[:2]:
+        out[FILLED_1M] = one
+    pattern = cache.fill.get("stock_15minute") if evening else None
+    if pattern:
+        tail = cache.root / str(pattern).format(symbol=symbol, file=file_name(symbol))
+        if tail.is_file() and (ev := _full_sessions(tail_sessions(tail), 15, False)):
+            out[FILLED_EVENING] = ev
+    return out
 
 
 def _layer(label: str, interval: str, rule: str, summaries: dict[str, dict | None],
@@ -176,7 +205,7 @@ def _store_totals(per_series: dict[str, dict]) -> dict[str, dict]:
         for store, sessions in per_store.items():
             if not sessions:
                 continue
-            row = totals.setdefault(store, {"source": KITE_HISTORICAL if store == "backtest" else KITE_REPLAY_CACHE,
+            row = totals.setdefault(store, {"source": FILLED_SOURCES.get(store) or (KITE_HISTORICAL if store == "backtest" else KITE_REPLAY_CACHE),
                                             "newest_session": None, "series": 0, "at_newest": 0})
             row["series"] += 1
             day = sessions[0][0]
@@ -243,17 +272,17 @@ def build(root: Path, config: dict, now: datetime | None = None) -> dict:
         if interval == "options_minute":
             layers[name] = _options_layer(cache)
             continue
-        if interval == "15minute":
-            series = {s: v for s, v in per_kind["5minute"].items() if group(s) == "stock"}
-            summaries = {s: _equity_summary(_summary(v), _summary(stock_minutes.get(s) or {}))
-                         for s, v in series.items()}
-            stores = _store_totals({s: {**v, **{f"{k} (1-minute)": x for k, x in
-                                                          (stock_minutes.get(s) or {}).items()}}
-                                               for s, v in series.items()})
+        if interval == "15minute":   # the EQUITY layer: 5-minute bars plus the filled sessions (data.intraday_bars)
+            series = {s: {**v, **filled_stores(cache, s, stock_minutes.get(s) or {}, False, evening=True)}
+                      for s, v in per_kind["5minute"].items() if group(s) == "stock"}
+        elif interval == "5minute":
+            minutes = stock_minutes if kind_group == "stock" else per_kind["minute"]
+            series = {s: {**v, **filled_stores(cache, s, minutes.get(s) or {}, kind_group == "index")}
+                      for s, v in per_kind["5minute"].items() if group(s) == kind_group}
         else:
             series = {s: v for s, v in per_kind[interval].items() if group(s) == kind_group}
-            summaries = {s: _summary(v) for s, v in series.items()}
-            stores = _store_totals(series)
+        summaries = {s: _summary(v) for s, v in series.items()}
+        stores = _store_totals(series)
         layers[name] = _layer(label, interval, rule, summaries, stores)
     sessions = [v["newest_session"] for v in layers.values() if v["newest_session"]]
     held = [v["as_of_session"] for v in layers.values() if v["as_of_session"]]
