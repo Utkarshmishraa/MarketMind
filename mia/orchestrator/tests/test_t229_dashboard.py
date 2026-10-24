@@ -27,4 +27,5 @@ def test_only_the_shared_modules_are_in_the_desk_logic_folder():
     assert not (Path(__file__).resolve().parents[1] / "dashboard").exists()
     names = {p.name for p in DASHBOARD.iterdir()}
     assert names == {"alerts-fx.js", "context-panel.js", "desk-ai.js", "desk-format.js", "desk-model.js", "desk-poll.js",
-                     "desk-quick-view.js", "desk-review.js", "desk-rows.js", "desk-tour.js", "desk-view.js", "desk-watch.js"}
+                     "desk-quick-view.js", "desk-review.js", "desk-rows.js", "desk-tour.js", "desk-view.js", "desk-watch.js",
+                     "fmt-core.js"}   # T-1724: the small formatter split the alert rules and the test-mode hook read
