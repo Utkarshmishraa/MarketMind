@@ -22,8 +22,7 @@ from orchestrator.ideas.policy import apply_notification_budget
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
-from orchestrator.ideas.store import IdeaStore
-from orchestrator.test_mode import status as test_mode_status
+from orchestrator.test_mode import open_store as open_test_store, status as test_mode_status
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
 from insight_data.gateway_client import historical
@@ -299,8 +298,7 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
             "sell": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["sell"]],
             "candidates": ranked["all_candidates"]}
     if persist:
-        store = IdeaStore(Path(database) if database is not None else Path(gate["database"]), "REPLAY")
-        store.initialize()
+        store = open_test_store(database if database is not None else gate["database"])   # T-488
         store.clear_replay({"BREAKOUT", "PULLBACK", "POSITIONAL_FOLLOWUP", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
         created = store.save_ideas(ideas, label=gate["label"])
         report["inbox_items_created"] = len(created)

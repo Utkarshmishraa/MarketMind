@@ -107,8 +107,8 @@ operator-group scripts) are retired (T-1204).
 ## 7. Training-data archive (T-183)
 
 The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.
-After each session the timer `mia-insight-archive.timer` (weekdays 15:50 and 20:00 IST; a run missed while the PC
-was off happens at the next start) exports every completed, not yet archived session to
+After each session the `insight_archive` job (jobs container, `mia/config/batches.yaml`: 30 min after the close on
+trading days; a run missed while the stack was down catches up on the next start) exports every completed, not yet archived session to
 `/var/lib/mia/insight-data/archive/YYYY-MM-DD/`:
 
 - `chain_snapshots`, `chain_rows`, `index_snapshots` `.jsonl.gz` — that day's minute option-chain snapshots;
@@ -121,18 +121,18 @@ its snapshots; kept days are reported in the Operations log (`insight_snapshot_p
 
 | Task | Command (PowerShell) |
 |---|---|
-| Archive now | `wsl -u root -- systemctl start mia-insight-archive` then `wsl -u root -- journalctl -u mia-insight-archive -n 20` |
-| Did it run? | `wsl -- systemctl list-timers mia-insight-archive.timer` |
-| What is archived, sizes, estimate to 4 Nov | `wsl -u root -- runuser -u mia -- env INSIGHT_DATA_CACHE=/var/lib/mia/insight-data PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m insight_data.archive --list` |
+| Archive now (never in market hours) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job insight_archive --force-session <YYYY-MM-DD>"` (the pattern in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50 marketmind-prod-jobs` |
+| Did it run? | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli status"` (last successful session per job) |
+| What is archived, sizes, estimate to 4 Nov | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m insight_data.archive --list"` |
 | Check every checksum | same command with `--verify` (exit code 1 and `FAILED` lines when a file is damaged) |
 | Restore a day into a separate database | same command with `--restore 2026-10-05 --db /var/lib/mia/insight-data/restored.db` (without `--db` it loads into the live `snapshots.db`; minutes already there are kept) |
 
-Settings (in `/etc/mia/orchestrator.env`; defaults in brackets): `MIA_ARCHIVE_DIR`
+Settings (the jobs container's environment in `deploy/docker/compose.yaml`; defaults in brackets): `MIA_ARCHIVE_DIR`
 [`/var/lib/mia/insight-data/archive`], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
 `MIA_MINUTE_HISTORY_DIR` [`/opt/mia/replay_lab/data/minute_history`], `MIA_ARCHIVE_UNTIL` [2026-11-04, for the
 estimate], `MIA_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 symbols x 375 minutes x 82 strike
 rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy the archive folder off the machine
-(e.g. to `D:\`) from time to time: `wsl -u root -- cp -r /var/lib/mia/insight-data/archive /mnt/d/MarketMind-archive`.
+from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/insight-data/archive D:\MarketMind-archive`.
 
 Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and owners: [`BOARD.md`](BOARD.md).
 
@@ -140,11 +140,11 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 
 | Piece | Check | If it is wrong |
 |---|---|---|
-| Release gate (every push) | `wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate.sh HEAD` ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
+| Release gate (every release) | `scripts/mm.ps1 gate` ([`COMMANDS.md`](COMMANDS.md)) ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
 | Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `mia/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `mia/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
 | Kite contract facts (T-189) | `curl -s localhost:8001/api/orchestrator/contract-facts` — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY decisions on purpose: check Insight data :8004 is up |
-| After-close batches (T-024) | `wsl -- systemctl list-timers mia-batches.timer`; `wsl -u root -- journalctl -u mia-batches -n 50` | It retries missed days on the next run; exit 75 (busy) is normal |
+| After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/BACKTEST.md` | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
 | AIAD model admission (T-117) | AIAD → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
@@ -213,31 +213,16 @@ thread (small chunks: copy, re-read and compare, then delete exactly those rows;
 is idempotent and safe to stop at any time; the next start continues. Log line `side_store_migration` (complete,
 rows moved per table, seconds); a row that does not match is kept and reported as a WARNING. Pruning waits until it is
 done. At the 9 Oct size (~340 MB evidence, ~290 MB telemetry) expect a few minutes of extra disk I/O: deploy outside
-market hours. Manual / install run (same code, idempotent; `U` = `MIA_USER` from `/etc/mia/mia.conf`):
-`cd /opt/mia && sudo -u "$U" env PYTHONPATH=/opt/mia .venv/bin/python -m orchestrator.side_stores migrate --db orchestrator/data/orchestrator.sqlite3`
+market hours. The decisions container runs it on start; there is no manual step.
 
-*Shrinking `orchestrator.sqlite3` (offline only, never while services run).* After the move the file keeps its size
-(free pages are reused by new trading rows). To give the space back, once, outside market hours:
-
-```bash
-U=$(. /etc/mia/mia.conf; echo "$MIA_USER")
-sudo systemctl stop mia.target                   # nothing may hold the database open (check: no mia-* unit active)
-cd /opt/mia/orchestrator/data && df -h .         # VACUUM needs free space about the size of the file
-sudo -u "$U" cp -p orchestrator.sqlite3 orchestrator.sqlite3.pre-vacuum   # backup; delete after a good restart
-sudo -u "$U" /opt/mia/.venv/bin/python - <<'EOF'
-import sqlite3
-c = sqlite3.connect("orchestrator.sqlite3", isolation_level=None)
-left = c.execute("SELECT name FROM sqlite_master WHERE name IN ('operational_events','operational_reports','decision_evidence')").fetchall()
-assert not left, f"migration not finished: {left} (start the Orchestrator once, wait for side_store_migration complete)"
-c.execute("PRAGMA wal_checkpoint(TRUNCATE)"); c.execute("VACUUM")
-print(c.execute("PRAGMA integrity_check").fetchone()[0])   # expect: ok
-EOF
-sudo systemctl start mia.target                  # or Start MarketMind
-```
+*Shrinking `orchestrator.sqlite3`.* After the move the file keeps its size (free pages are reused by new trading
+rows). The old WSL procedure (stop the systemd units, VACUUM by hand) is retired with that runtime (T-1204/T-1205).
+Under Docker the database is a named volume that decisions, jobs and trades hold open, so a VACUUM is a one-off,
+ticketed, owner-approved job outside market hours, never a routine command; the volumes are never removed.
 
 ## Signal engine (R-084, T-240..T-247): the 44/200 EMA pullback collector
 
-`mia-collector` (:8005, loopback) streams ticks from Kite over ONE WebSocket, builds 1m/5m/15m/60m bars, runs the
+The `live-signals` container (:8005 on the backend network only) streams ticks from Kite over ONE WebSocket, builds 1m/5m/15m/60m bars, runs the
 44/200 EMA pullback rules and hands each TRIGGERED signal to the Orchestrator. It is **optional**: a missing engine never
 makes the platform unhealthy, fails `marketmind verify` or rolls back an Update. Its numbers are **UNPROVEN and
 UNCALIBRATED** (no backtest or live record on this system yet); it never places orders and never notifies.
@@ -246,15 +231,17 @@ UNCALIBRATED** (no backtest or live record on this system yet); it never places 
 `observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; `submit` lets the
 Orchestrator create an approvable idea (family `INTRADAY_44EMA_PULLBACK`, UNPROVEN) in the approval inbox, where the
 usual risk gate applies (with the committed `targets_r[0]=1.0` most signals will be BLOCKED by the 1.5 reward:risk gate: that is the
-fail-closed behaviour, do not widen targets). Flip the file, then `sudo systemctl restart mia-collector`.
+fail-closed behaviour, do not widen targets). The config is baked into the image: commit the flipped file and deploy
+that commit for the one service, `scripts/mm.ps1 deploy <sha> live-signals` ([`COMMANDS.md`](COMMANDS.md)).
 
-**CPU only.** The unit sets `CUDA_VISIBLE_DEVICES=""`, 2 threads and `DevicePolicy=closed` (no `/dev/dxg`, no NVIDIA node);
-`signal_engine/guard.py` also refuses to import torch/cupy/cudf. Proof: `curl -s localhost:8005/health | jq .cpu_guard` and
-`systemctl show mia-collector -p DevicePolicy`.
+**CPU only.** The container gets no GPU (`deploy/docker/compose.yaml` gives it no `gpus` / `devices`) and `cpus: 2`;
+`signal_engine/guard.py` also refuses to import torch/cupy/cudf. Proof: the `cpu_guard` block of the engine's `/health`
+(System > Health, or `docker exec marketmind-prod-live-signals python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8005/health').read().decode())"`).
 
-**Packages.** pyarrow, polars, duckdb and numba are installed best-effort by `mia update` (`requirements/signal-engine.optional.txt`,
-constrained by the lock; a failure only warns). Without them `/health` says `DISABLED` / `MISSING_PACKAGE: numba, ...`; fix with
-`sudo -u mia /opt/marketmind/mia/.venv/bin/pip install -c /opt/marketmind/mia/requirements/runtime.lock.txt -r /opt/marketmind/mia/requirements/signal-engine.optional.txt && sudo systemctl restart mia-collector`.
+**Packages.** pyarrow, polars, duckdb and numba are installed into the live-signals image at build time
+(`requirements/signal-engine.optional.txt`, constrained by the lock). Without them `/health` says `DISABLED` /
+`MISSING_PACKAGE: numba, ...`: the image is wrong, so fix the recipe in `deploy/docker/compose.yaml` and redeploy
+live-signals; never `pip install` into a running container.
 
 **After an Update (live machine).**
 1. `marketmind verify`: the engine line may be WARN, never FAIL.
@@ -330,11 +317,11 @@ session, then remove; rollback = point units back. Prerequisite: a restore test 
 
 ## F&O ban list (T-216)
 
-NSE publishes the ban list as a static file; Kite has no ban-list API. Sources: `mia-ban-list.timer` (Mon-Fri 08:05, 08:40,
-17:30 IST; one gentle request per attempt, attempts 90 s apart, trade date from the file header, skips a loaded list and closed
+NSE publishes the ban list as a static file; Kite has no ban-list API. Sources: the jobs container's ban-list slots (Mon-Fri,
+`ban_list_slots_ist` in `mia/config/batches.yaml`; one gentle request per attempt, attempts 90 s apart, trade date from the file header, skips a loaded list and closed
 days, exits 0 when NSE is unreachable), the nightly `market_events` batch, and the **Load F&O ban list** panel on the Batch page
 (paste NSE's text, symbols per line or comma-separated; tick "No stocks in ban" for an empty list). Check:
-`systemctl list-timers mia-ban-list.timer`, `journalctl -u mia-ban-list -n 30`. The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
+`docker logs --tail 200 marketmind-prod-jobs` (the `ban_list` runs). The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
 as a list (even an empty one) is stored for the day.
 
 ## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
