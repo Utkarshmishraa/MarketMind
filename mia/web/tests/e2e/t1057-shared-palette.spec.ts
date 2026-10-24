@@ -61,3 +61,18 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
   });
   // T-1198: the legacy Settings fixture capture is gone with the component; its Accounts part is System › Accounts.
 }
+
+test('T-1057 stock analysis gives the symbol retry field an accessible name', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await fixtures(page);
+  let analysisMocked = false;
+  await page.route('**/RELIANCE/analysis*', route => {
+    analysisMocked = true;
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({error: 'No candle data available'})});
+  });
+  await page.goto('/portfolio');
+  await page.getByRole('button', {name: 'Analyze RELIANCE', exact: true}).first().click();
+  await expect(page.getByText('No candle data available', {exact: true})).toBeVisible();
+  expect(analysisMocked).toBe(true);
+  await expect(page.getByRole('textbox', {name: 'NSE symbol to retry candle lookup'})).toBeVisible();
+});
