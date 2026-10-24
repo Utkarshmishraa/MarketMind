@@ -102,8 +102,10 @@ def test_the_snapshot_cli_takes_the_volume(tmp_path):
 
 def test_volume_copy_passes_the_volume_to_every_after_close_snapshot():
     ps = (ROOT / "deploy" / "docker" / "Volume-Copy.ps1").read_text(encoding="utf-8-sig")
-    calls = [line for line in ps.splitlines() if "@args1 snapshot " in line]
-    assert calls and all("--source /src --volume $v.Key " in line for line in calls), calls
+    # batch 2 review #9: the one snapshot call is Invoke-MmVolumeSnapshot, which names the volume first and drops it only
+    # for an older image's tool that rejects it (tests/ops/test_volume_copy_rollback_fallback.py runs it)
+    assert "$r = & $run @('--volume', $Key)" in ps
+    assert "Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key " in ps
 
 
 def test_the_hourly_safety_copy_leaves_the_cache_out(tmp_path):

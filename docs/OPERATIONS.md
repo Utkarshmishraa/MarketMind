@@ -57,6 +57,13 @@ A deploy through `scripts/mm.ps1` runs the post-deploy smoke and redeploys the l
 (`local-data/deploy-smoke/last-good.txt`). If the new version deploys but behaves badly, redeploy the last good SHA
 after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market hours unless something is already broken.
 
+After a rollback the scheduled data copies run with the rolled-back image's own tools. The host script
+`deploy/docker/Volume-Copy.ps1` asks that image's snapshot tool to copy one volume (`--volume`). An image built before
+24 Oct 2026 (T-1558) does not know that option. The after-close copy then retries without it and copies the whole volume,
+refetchable caches included, so the copy is a little bigger but still verified. `copies.jsonl` and the day's `report.json`
+name those volumes under `volume_arg_unsupported`. Nothing else needs doing; the next deploy of a current image takes
+the one-volume copy again.
+
 ## 5. Safety rules (never change these yourself)
 
 - Mode stays **SHADOW** (`/api/orchestrator/status`).
