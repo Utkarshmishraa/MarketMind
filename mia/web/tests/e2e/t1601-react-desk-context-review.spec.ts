@@ -113,8 +113,9 @@ test('T-1601 Market context card says "Context: not available" (the reason as it
   await selectNew(page, 'q:25100');
   const card = await caseCard(page, 'context');
   const msg = card.getByTestId('ctx-msg');
-  await expect(msg).toHaveText('Context: not available', {timeout: 10_000});
-  await expect(msg).toHaveAttribute('title', /Insight returned no context for NIFTY/);
+  // T-1559: the answer ends the wait (well inside CONTEXT_WAIT_MS 6 s) and its own reason is the tooltip, as on the old Desk
+  await expect(msg).toHaveText('Context: not available', {timeout: 2_500});
+  await expect(msg).toHaveAttribute('title', 'Market context unavailable: Insight returned no context for NIFTY: no options (SIMULATED). Nothing is inferred.');
 });
 
 test('T-1601 NIFTY side drawer: the bias with the rule\'s contract and checks, as the old Desk shows it', async ({browser}) => {

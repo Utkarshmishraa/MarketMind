@@ -6,7 +6,7 @@ import {ageOf, durationText, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
-import {countdown, kiteView, modeView, phaseShort, readinessModeView, shellPhase, dataSourcePill} from './model';
+import {countdown, kiteView, phaseShort, readinessModeView, shellPhase, dataSourcePill} from './model';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
@@ -38,8 +38,7 @@ export const KITE_SHORT_MAX = 10;
 /** "SHADOW · Kite OK · Data 2 s" with the full words of each part (the "?" details) */
 export function statusView(status, now, phase) {
   const ctx = status?.context || null;
-  const mode = status?.overviewNotRequested ? readinessModeView(status?.today)
-    : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview);
+  const mode = readinessModeView(status?.today);   // T-1283: one source of the mode on every page
   const kite = kiteView({kite: status?.kite, machine: status?.machine?.role ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
   const ws = wsView(status?.stream);
   const data = dataSourcePill(status?.selection);

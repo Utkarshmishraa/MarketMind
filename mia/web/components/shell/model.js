@@ -7,7 +7,6 @@ import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/l
 //   - the browser clock -- for the countdown and the IST clock only.
 // The review's must-fix 1 phase model: EARLY · PRE-OPEN · OPENING (quiet) · IN SESSION · [LAST HOUR] · AUCTION ·
 // AFTER AUCTION · CLOSED · HOLIDAY · UNVERIFIED. A failure reads UNVERIFIED, never "open".
-import {buildControls} from '@/lib/session-controls';
 import {providerLabel} from '@/lib/data-sources';
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 import {KITE_TOKEN} from '@/lib/kite-token';
@@ -195,16 +194,7 @@ export function dataSourcePill(selection) {
   return {text: `Data: ${label}`, label, short: 'Data: not Kite', detail, tone: 'action'};
 }
 
-/** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */
-export function modeView(overview) {
-  if (!overview) return {text: 'Mode not reported · no orders', short: 'Mode not reported', phone: 'Mode not reported', tone: 'action', mode: null};
-  const rows = buildControls({overview});
-  const tm = rows.find((r) => r.id === 'trading-mode');
-  const mode = tm && tm.value && tm.value !== 'not reported' ? String(tm.value).toUpperCase() : null;
-  return modePill(mode);
-}
-
-/** One mode pill for a reported trading mode (null = not reported). */
+/** One mode pill for a reported trading mode. "no orders" is a fixed fact of the system. */
 function modePill(mode) {
   // T-607: the one-row header shows the short form. T-1183: nothing is forwarded, so the pill names no forwarding.
   const modeText = mode || 'Mode not reported';
@@ -223,7 +213,7 @@ export function readinessMode(today) {
   return mode && mode !== 'UNKNOWN' ? mode : null;
 }
 
-/** T-1291: the mode pill on pages without the settings overview (T-1266), from the readiness read. */
+/** T-1291 / T-1283: the mode pill of every page, from the readiness read (the one source of the mode in the shell). */
 export function readinessModeView(today) {
   if (today === undefined) return {text: 'mode …', tone: 'info'};
   const mode = readinessMode(today);

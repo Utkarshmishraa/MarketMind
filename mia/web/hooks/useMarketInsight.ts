@@ -64,9 +64,11 @@ export const INSIGHT_QUERIES = {
   // cadence as the shell's index poll in session (was 5 s: three reads of each in the first 10 s, 692 KB measured 22 Oct).
   oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {intervalMs: OPTIONS_POLL_MS, keep: keepList('strike_comparison')}),
   atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {intervalMs: OPTIONS_POLL_MS, keep: keepList('data')}),
-  smartMoney: (s: string, enabled = true) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s), {enabled}),
-  chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, keep: keepList('strikes')}),
-  decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled}),
+  // T-1283 (live 24 Oct: the 42 KB chain, smart money and the rule decision read twice in the first 10 s at the 5 s
+  // default): the cards' reads follow the OI read's cadence, as T-1402 set it for OI and ATM ±2
+  smartMoney: (s: string, enabled = true) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s), {enabled, intervalMs: OPTIONS_POLL_MS}),
+  chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, intervalMs: OPTIONS_POLL_MS, keep: keepList('strikes')}),
+  decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled, intervalMs: OPTIONS_POLL_MS}),
   smartOiTrend: (s: string, interval: number, date: string | null, range: string, intervalMs: number) =>
     insightQuery('smart-oi/trend', {symbol: sym(s), interval, date, range}, () => insightApi.smartOiTrend(s, interval, date, range), {intervalMs}),
   smartOiDates: (s: string) => insightQuery('smart-oi/dates', {symbol: sym(s)}, () => insightApi.smartOiDates(s), {intervalMs: 0}),

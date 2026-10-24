@@ -504,11 +504,20 @@
     const first = list[0].n, last = list[list.length - 1].n;
     return `${num(first) ? `Step${first === last ? '' : 's'} ${first === last ? first : `${first}–${last}`} · ` : ''}${joined.charAt(0).toUpperCase()}${joined.slice(1)} ${w.length === 1 ? "doesn't" : "don't"} apply to ${KIND_WORDS[kind] || 'this row'}.`;
   }
-  /** The side card's market-context line: never an empty header. state = loading | none | nopanel | nosymbol. */
-  function contextText(state, symbol) {
+  // T-1559: why /market-context had no context (orchestrator/market_context.py reasons; context-panel.js waitState adds
+  // NO_ANSWER / NETWORK / HTTP_<status>), in words; an unknown code is shown in words as it came
+  const CONTEXT_REASON_WORDS = Object.freeze({NO_OPTION_DATA: 'it has no option data for this symbol',
+    KITE_SESSION_EXPIRED: 'the Kite session has expired; log in to Kite again', INSIGHT_UNREACHABLE: 'the Insight data service is not answering',
+    INVALID_SYMBOL: 'the symbol is not valid', NOT_READ_YET: 'the first read is still running; the card reads again every 30 s',
+    NO_ANSWER: 'no answer within 6 s; the card reads again every 30 s', NETWORK: 'the request did not reach the Orchestrator'});
+  const contextReason = code => CONTEXT_REASON_WORDS[code] || (/^HTTP_\d+$/.test(code) ? `the request failed (${code.replace('_', ' ')})` : words(code));
+  /** The side card's market-context line: never an empty header. state = loading | none | nopanel | nosymbol; reason = the
+   * answer's code when there was one (T-1559). */
+  function contextText(state, symbol, reason) {
     if (state === 'nosymbol' || !symbol) return 'Market context unavailable: this row has no underlying symbol to look up.';
     if (state === 'nopanel') return 'Market context unavailable: the Insight context reader is not loaded on this page.';
     if (state === 'loading') return `Reading the market context for ${symbol} from Insight…`;
+    if (reason) return `Market context unavailable: Insight returned no context for ${symbol}: ${contextReason(String(reason))}. Nothing is inferred.`;
     return `Market context unavailable: Insight returned no context for ${symbol} (the Insight service is not answering, or it has no data for this symbol yet). Nothing is inferred.`;
   }
 
