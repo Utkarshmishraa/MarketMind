@@ -1104,7 +1104,7 @@ class IdeaStore:
         unit = "per lot" if lot else "per share"
         amount = money(abs(rupees if rupees is not None else points))
         result = f"{amount} {'loss' if points < 0 else 'gain'} {unit} on the first"
-        hhmm = stop_at.astimezone(IST).strftime("%H:%M")
+        hhmm = clk.ist_hhmm(stop_at)
         return {"idea_id": first_id, "family": payload.get("family"),
                 "label_first": (payload.get("contract") or {}).get("label") or payload.get("symbol"),
                 "stop_event": stop["type"], "stop_at": stop["at"], "stop_hhmm": hhmm, "entry": entry["price"],
@@ -1140,7 +1140,7 @@ class IdeaStore:
         found = None
         if row is not None:
             at = datetime.fromisoformat(row["checked_at"])
-            found = {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": at.astimezone(IST).strftime("%H:%M")}
+            found = {"reason": row["reason"], "at": row["checked_at"], "at_hhmm": clk.ist_hhmm(at)}
         if len(memo) > 5000:
             memo.clear()
         memo[key] = (mark, found)
@@ -1248,8 +1248,8 @@ class IdeaStore:
             return None
         top = rows[0]
         status = top.get("live_status") or top.get("other_status")
-        since = datetime.fromisoformat(top["other_since"]).astimezone(IST).strftime("%H:%M") if top["other_since"] else None
-        posted = datetime.fromisoformat(top["idea_at"]).astimezone(IST).strftime("%H:%M") if top["idea_at"] else None
+        since = clk.ist_hhmm(datetime.fromisoformat(top["other_since"])) if top["other_since"] else None
+        posted = clk.ist_hhmm(datetime.fromisoformat(top["idea_at"])) if top["idea_at"] else None
         holds_newer = top["action"] == da.HELD_NEWER and status in da.LIVE_STATUSES
         shown = top["action"] if top["action"] != da.HELD_NEWER or holds_newer else da.LABEL_ONLY
         return {"other_idea_id": top["other_idea_id"], "other_label": top["other_label"],

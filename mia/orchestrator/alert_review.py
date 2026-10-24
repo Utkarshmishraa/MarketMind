@@ -142,11 +142,6 @@ def _at(value) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
-def _hhmm(moment: datetime | None) -> str | None:
-    from orchestrator.ideas.series import IST
-    return moment.astimezone(IST).strftime("%H:%M") if moment else None
-
-
 def _row(tag: str, status: str, value=None, reason: str | None = None) -> dict:
     return {"tag": tag, "status": status, "value": value, "reason": reason}
 
@@ -238,7 +233,7 @@ def _bar_context(ev: dict, bars5: list | None, why: str | None):
     bucket = entry_bucket(ev["row"].get("family"), at)
     index = next((i for i, b in enumerate(bars5) if b.open_time == bucket), None)
     if index is None:
-        return None, f"no archived 5-minute bar of the underlying at {_hhmm(bucket)}"
+        return None, f"no archived 5-minute bar of the underlying at {clk.ist_hhmm(bucket)}"
     return (bars5, index), None
 
 
@@ -257,14 +252,14 @@ def tag_wick(ev, ctx, cuts) -> dict:
     prior, bar = bars[k - n:k], bars[k]
     level = min(b.low for b in prior) if down else max(b.high for b in prior)
     extreme = bar.low if down else bar.high
-    value = {"range_level": level, "range_bars": n, "bar_at": _hhmm(bar.open_time), "bar_extreme": extreme,
+    value = {"range_level": level, "range_bars": n, "bar_at": clk.ist_hhmm(bar.open_time), "bar_extreme": extreme,
              "bar_close": bar.close}
     if not (extreme < level if down else extreme > level):
         return _row(tag, CLEAR, {**value, "broke_range": False})
     for j, later in enumerate(bars[k:k + 1 + after]):
         if (later.close > level) if down else (later.close < level):
             return _row(tag, TAGGED, {**value, "broke_range": True, "underlying_reclaim": True,
-                                      "reclaim_at": _hhmm(later.open_time), "reclaim_close": later.close,
+                                      "reclaim_at": clk.ist_hhmm(later.open_time), "reclaim_close": later.close,
                                       "bars_after_entry": j})
     return _row(tag, CLEAR, {**value, "broke_range": True, "underlying_reclaim": False})
 
@@ -289,7 +284,7 @@ def tag_premium_only(ev, ctx, cuts) -> dict:
         return _missing(tag, "the entry bar is the session's first bar (no earlier session extreme)")
     before = min(b.low for b in bars[:k]) if down else max(b.high for b in bars[:k])
     extreme = bars[k].low if down else bars[k].high
-    value = {"entry_rule": li.get("entry_rule") or "premium high", "bar_at": _hhmm(bars[k].open_time),
+    value = {"entry_rule": li.get("entry_rule") or "premium high", "bar_at": clk.ist_hhmm(bars[k].open_time),
              "bar_extreme": extreme, "session_extreme_before": before}
     confirmed = extreme < before if down else extreme > before
     return _row(tag, CLEAR if confirmed else TAGGED, {**value, "underlying_new_extreme": confirmed})
@@ -453,8 +448,8 @@ def tag_exit_late(ev, ctx, cuts) -> dict:
     seconds = seen_after_s(out)
     if seconds is None:
         return _missing(tag, "the exit event has no bar time / detection time")
-    value = {"exit": out["type"], "bar_at": _hhmm(_at(out.get("bar_time") or out.get("at"))),
-             "seen_at": _hhmm(_at(out.get("detected_at"))), "minutes_after_bar": round(seconds / 60, 1)}
+    value = {"exit": out["type"], "bar_at": clk.ist_hhmm(_at(out.get("bar_time") or out.get("at"))),
+             "seen_at": clk.ist_hhmm(_at(out.get("detected_at"))), "minutes_after_bar": round(seconds / 60, 1)}
     return _row(tag, TAGGED if seconds > float(cuts["exit_late_minutes"]) * 60 else CLEAR, value)
 
 
@@ -556,7 +551,7 @@ def reentries(found: dict) -> dict[str, dict | None]:
             out[idea_id] = {}
             continue
         at, other, stop, entry = max(earlier, key=lambda s: (s[0], s[1]))
-        out[idea_id] = {"earlier_stopped": other, "stop_event": stop["type"], "stop_at": _hhmm(at),
+        out[idea_id] = {"earlier_stopped": other, "stop_event": stop["type"], "stop_at": clk.ist_hhmm(at),
                         "earlier_entry": _num((entry or {}).get("price")), "earlier_exit": _num(stop.get("price"))}
     return out
 

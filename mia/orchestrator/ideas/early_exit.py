@@ -147,10 +147,6 @@ def _fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:,.2f}"
 
 
-def _hhmm(at: datetime) -> str:
-    return at.astimezone(IST).strftime("%H:%M")
-
-
 def closed_session_bars(bars: list[Bar] | None, day: date, now: datetime, minutes: int) -> list[Bar]:
     """Closed bars (open time + size <= now) of one IST session, oldest first, de-duplicated by open time."""
     step, unique = timedelta(minutes=minutes), {}
@@ -230,7 +226,7 @@ def _cause_invalidation(trade, bars, ctx):
     name = trade["underlying"] or "Underlying"
     word = "below" if usign > 0 else "above"
     return {"reason": f"{name} closed {_fmt(last.close)} {word} the invalidation level {_fmt(level)} "
-                      f"(5m bar {_hhmm(last.ts)}): the level your idea depended on has failed on a closed bar.",
+                      f"(5m bar {clk.ist_hhmm(last.ts)}): the level your idea depended on has failed on a closed bar.",
             "evidence": {"underlying_close": last.close, "invalidation": level, "bar_time": last.ts.isoformat()}}
 
 
@@ -260,7 +256,7 @@ def _cause_vwap_ema(trade, bars, ctx):
         return None
     names = " and ".join(f"{h['level']} {_fmt(h['value'])}" for h in hit)
     word = "below" if sign > 0 else "above"
-    return {"reason": f"A closed 5m bar ({_hhmm(sess[last].ts)}) closed at {_fmt(sess[last].close)}, back {word} {names} "
+    return {"reason": f"A closed 5m bar ({clk.ist_hhmm(sess[last].ts)}) closed at {_fmt(sess[last].close)}, back {word} {names} "
                       f"after your entry.",
             "evidence": {"close": sess[last].close, "bar_time": sess[last].ts.isoformat(), "levels": hit}}
 
@@ -288,7 +284,7 @@ def _cause_momentum(trade, bars, ctx):
         return None
     if not all(b.volume > cfg["volume_ratio_min"] * average for b in tail):
         return None
-    return {"reason": f"{n} consecutive adverse 5m closes ending {_hhmm(tail[-1].ts)}, each with a wider range than the "
+    return {"reason": f"{n} consecutive adverse 5m closes ending {clk.ist_hhmm(tail[-1].ts)}, each with a wider range than the "
                       f"bar before and volume above the {len(pool)}-bar average ({average:,.0f}).",
             "evidence": {"bars": [{"time": b.ts.isoformat(), "open": b.open, "close": b.close,
                                    "range": round(b.high - b.low, 4), "volume": b.volume} for b in tail],
@@ -412,7 +408,7 @@ def evaluate_detailed(trade_or_subject: dict, bars: list[Bar] | None, context: d
             continue
         series = series_of.get(cause)
         if series and now - (series[-1].ts + ctx["step"]) > max_age:   # T-366 (X1b): the feed behind this cause is frozen
-            skipped[cause] = (f"not evaluated: stale data (newest closed bar {_hhmm(series[-1].ts)} is more than "
+            skipped[cause] = (f"not evaluated: stale data (newest closed bar {clk.ist_hhmm(series[-1].ts)} is more than "
                               f"{cfg.get('max_bar_age_bars', 3)} bars old)")
             continue
         try:

@@ -249,7 +249,8 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
     with a message saying what it is doing - idle by design inside the scheduler's weekday day hold (``hold`` =
     (loop.day_hold_start_ist, first batch slot), config/batches.yaml), or how many jobs are done. ``rows``: batch_health
     job rows (job, session, status): the latest round of each job, as the Nightly jobs count reads them."""
-    from orchestrator.batch_health import FAILED_STATES, IST
+    from orchestrator.batch_health import FAILED_STATES
+    from orchestrator.clock import IST
     total = len(rows)
     done = [r for r in rows if r.get("status") == "SUCCESS"]
     failed = [r for r in rows if r.get("status") in FAILED_STATES]

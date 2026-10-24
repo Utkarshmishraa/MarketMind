@@ -115,3 +115,73 @@ def test_percentile_named_functions_are_the_known_others():
     assert named == set(PERCENTILE_OTHERS), (
         f"new: {sorted(named - set(PERCENTILE_OTHERS))} (call market_observability.percentile.nearest_rank); "
         f"gone: {sorted(set(PERCENTILE_OTHERS) - named)} (delete their PERCENTILE_OTHERS entry)")
+
+
+# ── IST in the decisions engine: one 'HH:MM' formatter (orchestrator.clock.ist_hhmm) and no new IST constant ──────────
+DECISIONS = "mia/orchestrator/"
+IST_HOME = "mia/orchestrator/clock.py"
+# x.astimezone(IST).strftime("%H:%M") written out by hand; each moves to clock.ist_hhmm when its file is free.
+HHMM_KNOWN = {
+    "mia/orchestrator/ideas/service.py": "T-1530: file is being edited by T-1641 (special sessions)",
+    "mia/orchestrator/ideas/monitor.py": "T-1530: file is being edited by T-1641 (special sessions)",
+    "mia/orchestrator/premarket_plan.py": "T-1530: file is being edited by T-1641; its _ist_hhmm also parses text",
+}
+# Decisions modules that still define their own IST constant (list only shrinks: import orchestrator.clock.IST). The
+# fixed-offset ones (timezone(+05:30)) differ from clock's ZoneInfo("Asia/Kolkata") in tzname(), so each is moved
+# with a check of its own output, not in bulk.
+IST_CONSTANT_KNOWN = {
+    "mia/orchestrator/alert_budget.py", "mia/orchestrator/alerts/model.py", "mia/orchestrator/ban_list.py",
+    "mia/orchestrator/budget_report.py", "mia/orchestrator/candles.py", "mia/orchestrator/capital_snapshot.py",
+    "mia/orchestrator/config_snapshot.py", "mia/orchestrator/data_integrity.py", "mia/orchestrator/desk_ai_router.py",
+    "mia/orchestrator/desk_watch.py", "mia/orchestrator/forecast.py", "mia/orchestrator/guardrails.py",
+    "mia/orchestrator/http_perf.py", "mia/orchestrator/ideas/series.py", "mia/orchestrator/instruments.py",
+    "mia/orchestrator/market_context.py", "mia/orchestrator/nifty_context.py", "mia/orchestrator/observed_signals.py",
+    "mia/orchestrator/option_guide.py", "mia/orchestrator/personal_closed_router.py",
+    "mia/orchestrator/personal_day_review.py", "mia/orchestrator/providers.py", "mia/orchestrator/replay.py",
+    "mia/orchestrator/replay_check.py", "mia/orchestrator/risk.py", "mia/orchestrator/session.py",
+    "mia/orchestrator/settings_overview.py", "mia/orchestrator/storage_view.py", "mia/orchestrator/system_status.py",
+}
+
+
+def _ist_name(node: ast.AST) -> bool:
+    return isinstance(node, ast.Name) and node.id.lstrip("_") == "IST" or \
+        isinstance(node, ast.Attribute) and node.attr.lstrip("_") == "IST"
+
+
+def _hand_hhmm(tree: ast.AST) -> list[int]:
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "strftime" \
+                and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "%H:%M":
+            inner = node.func.value
+            if isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) \
+                    and inner.func.attr == "astimezone" and inner.args and _ist_name(inner.args[0]):
+                out.append(node.lineno)
+    return out
+
+
+def _defines_ist(tree: ast.Module) -> bool:
+    """A module-level ``IST = <a timezone>`` / ``_IST = ...`` that builds its own zone (an import does not count)."""
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.lstrip("_") == "IST"
+                                                for t in node.targets) and isinstance(node.value, ast.Call):
+            return True
+    return False
+
+
+def test_one_ist_hhmm_formatter():
+    found = {rel: lines for rel, tree in _trees().items() if rel.startswith(DECISIONS) and (lines := _hand_hhmm(tree))}
+    assert IST_HOME in found, "orchestrator.clock.ist_hhmm no longer formats HH:MM"
+    new = {rel: lines for rel, lines in found.items() if rel != IST_HOME and rel not in HHMM_KNOWN}
+    assert not new, f"HH:MM IST written by hand; call orchestrator.clock.ist_hhmm: {new}"
+    gone = sorted(set(HHMM_KNOWN) - set(found))
+    assert not gone, f"these now use clock.ist_hhmm; delete them from HHMM_KNOWN: {gone}"
+
+
+def test_no_new_ist_constant_in_decisions():
+    found = {rel for rel, tree in _trees().items() if rel.startswith(DECISIONS) and _defines_ist(tree)}
+    assert IST_HOME in found
+    new = sorted(found - IST_CONSTANT_KNOWN - {IST_HOME})
+    assert not new, f"a new IST constant in decisions; import orchestrator.clock.IST instead: {new}"
+    gone = sorted(IST_CONSTANT_KNOWN - found)
+    assert not gone, f"these import the one IST now; delete them from IST_CONSTANT_KNOWN: {gone}"
