@@ -35,6 +35,7 @@ from orchestrator.ideas import personal_match
 from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome,
                                          entry_event, exit_reason)
 from orchestrator.ideas.level_check import levels_issue
+from orchestrator.ideas.lifecycle import STAGED_FAMILIES
 from orchestrator.ideas.series import IST
 from orchestrator import clock as clk
 
@@ -62,9 +63,8 @@ STOP_TAPE_WINDOW_S = 60
 STOP_SLIPPAGE_LABEL = ("RESEARCH: R and rupees (1 lot) the stop exit filled beyond the planned stop. TAPE = the recorded "
                        "bid (ask for a short) nearest the stop bar within 60 s; CANDLE = the candle model's fill. Report "
                        "only: no stop rule is changed by it")
-# T-860: staged ideas (WATCHLIST -> IDEA -> ACTIVATED); the level cross is the hold start the staged engine writes in
-# its reason ("above previous-day high 846.05 since 13:25 IST", orchestrator/ideas/staged.find_watch)
-STAGED_FAMILIES = ("STAGED_BREAKOUT", "STAGED_BREAKDOWN")
+# T-860: staged ideas (lifecycle.STAGED_FAMILIES); the level cross is the hold start the staged engine writes in its
+# reason ("above previous-day high 846.05 since 13:25 IST", orchestrator/ideas/staged.find_watch)
 _SINCE = re.compile(r"(?:above|below) [^\d]*([\d,]+(?:\.\d+)?) since (\d{1,2}):(\d{2}) IST")
 
 

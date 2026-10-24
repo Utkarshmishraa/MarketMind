@@ -195,8 +195,8 @@ def entry_bucket(family: str | None, at: datetime) -> datetime:
     """Open (UTC) of the 5-minute underlying bar the entry belongs to. A staged idea's event time is the trigger
     minute (the bar holding it); every other family's entry event is stamped at its 5-minute bar's CLOSE."""
     from orchestrator.bar_source import bucket_open
-    from orchestrator.ideas.store import STAGED_IDEA_FAMILIES
-    return bucket_open(at if family in STAGED_IDEA_FAMILIES else at - timedelta(minutes=1), 5)
+    from orchestrator.ideas.lifecycle import STAGED_FAMILIES
+    return bucket_open(at if family in STAGED_FAMILIES else at - timedelta(minutes=1), 5)
 
 
 # -- evidence of one idea --------------------------------------------------------------------------------------------
