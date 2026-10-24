@@ -515,6 +515,26 @@ def create_app(
         log_call(client, "knowledge/purge", {"source_type": body.source_type}, {"status": "ok", **out}, started)
         return out
 
+    # T-1206: the knowledge intake (pull recent Orchestrator evidence into the store), run by MIA's jobs loop on the
+    # batches.yaml schedule; the jobs image has no AIAD package and must not write AIAD's store, so it asks here.
+    # One run at a time: a second request while one runs is 409 (the next slot tries again).
+    intake_lock = threading.Lock()
+
+    @app.post("/v1/knowledge/intake")
+    def knowledge_intake(client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "knowledge/intake")
+        if not intake_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="a knowledge intake run is already running")
+        started = time.monotonic()
+        try:
+            from aiad.knowledge.intake import run_once
+            out = run_once(mia())
+        finally:
+            intake_lock.release()
+        log_call(client, "knowledge/intake", {}, {"status": out.get("status")}, started,
+                 status="ok" if out.get("status") == "OK" else "error")
+        return out
+
     # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
 
     @app.get("/v1/news")
@@ -750,7 +770,7 @@ def create_app(
         finally:
             conn.close()
         capabilities = [f"{d}/{t}" for d, t in sorted(SUPPORTED)] + [
-            "knowledge/publish", "knowledge/search", "knowledge/purge"]
+            "knowledge/publish", "knowledge/search", "knowledge/purge", "knowledge/intake"]
         for r in rows:
             r["requests_7d"] = use.get(r["name"], [])
         return {"clients": rows, "capabilities": capabilities,

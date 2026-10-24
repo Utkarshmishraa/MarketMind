@@ -20,11 +20,12 @@ class AiadUnavailable(RuntimeError):
     pass
 
 
-def _token() -> str:
-    """The AIAD client token: AIAD_CLIENT_TOKEN, else the file named by AIAD_CLIENT_TOKEN_FILE (T-795: Docker mounts a
-    machine-only file read-only, so the token is never in the image, the compose file or `docker inspect`)."""
+def _token(file_env: str = "AIAD_CLIENT_TOKEN_FILE") -> str:
+    """The AIAD client token: AIAD_CLIENT_TOKEN, else the file named by ``file_env`` (T-795: Docker mounts a
+    machine-only file read-only, so the token is never in the image, the compose file or `docker inspect`). T-1206: the
+    jobs loop names its file SCHEDULER_AIAD_TOKEN_FILE, so the idea validation in jobs stays off (T-1540)."""
     token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
-    path = os.getenv("AIAD_CLIENT_TOKEN_FILE", "").strip()
+    path = os.getenv(file_env, "").strip()
     if token or not path:
         return token
     try:

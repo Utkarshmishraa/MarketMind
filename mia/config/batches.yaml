@@ -74,6 +74,11 @@ loop:
   # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
   # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day
   recorder: {start_ist: "CM_CAS.open-25m", stop_ist: "FO.close", max_starts: 5}
+  # T-1206: AIAD's knowledge intake (POST http://ai:8766/v1/knowledge/intake with the AIAD client token), the deleted
+  # aiad-intake timers' cadence: every 2 min from 08:45 (30 min before the open; Muhurat 13:45) to 15:45 (5 min after
+  # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
+  aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
+                other_every_minutes: 30}
 
 # Job fields:
 #   name               unique id (state key)

@@ -673,14 +673,24 @@ services:
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
       TRADE_TRACKER_URL: http://trades:8002
-      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. No AIAD token is mounted
-      # here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
+      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. AIAD_CLIENT_TOKEN_FILE is
+      # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AIAD_URL: http://ai:8766
+      # T-1206: the loop's knowledge-intake request (batch_scheduler.aiad_intake) alone reads the client token, by its own
+      # variable (so the validation above stays off)
+      SCHEDULER_AIAD_TOKEN_FILE: /run/aiad/client-token
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
+      # T-1206: the AIAD client token (read-only), for the knowledge-intake request only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
+        target: /run/aiad
         read_only: true
         bind:
           create_host_path: true
