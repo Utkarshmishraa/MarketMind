@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -16,7 +17,7 @@ async function mockInsight(page: Page) {
   // the shell's reads (Market & status panel, Alert box) and the index prices of "<index> today" come from the shell
   // fixtures, so the page and its baselines show fixture data, not "not readable yet"; anything unmocked answers 503
   await mockShell(page, {indices: F.INDICES});
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
   await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));

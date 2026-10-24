@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {mockTrades} from './support/trades-fixtures';
@@ -62,7 +63,7 @@ async function check(page: Page, w: number, h: number, label: string) {
 
 async function mockOptions(page: Page) {
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));

@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
@@ -18,7 +19,7 @@ async function mockInsight(page: Page, overrides: {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-595 fixture: endpoint not mocked'}, 503));
   });
-  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', async route => route.fulfill(json(await fixture(overrides.session, F.OPEN))));
   // T-1402: the index prices are the shell's ONE /api/market/indices read (Market & status panel), not this page's own
   await page.route('**/mia-backend/orchestrator/api/market/indices*', async route => route.fulfill(json(await fixture(overrides.indices, F.INDICES))));

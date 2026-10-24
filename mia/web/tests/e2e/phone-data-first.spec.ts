@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 import {VISUAL, linuxOnly, shellSettled} from './support/visual';
 
 const NOW = '2026-10-08T11:41:58+05:30';
@@ -11,7 +12,8 @@ async function mockPhone(page: Page) {
     const url = new URL(route.request().url());
     const p = url.pathname;
     if (!p.startsWith('/api/') && !p.startsWith('/mia-backend/')) return route.continue();
-    if (p === '/api/shell/context') return route.continue();
+    if (p === SHELL_MACHINE_PATH) return route.continue();
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fallback();
     if (p.endsWith('/settings-overview')) return route.fulfill({json: {settings: [
       {id: 'rules.trading_mode', display: 'SHADOW'},
     ]}});

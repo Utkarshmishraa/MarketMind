@@ -10,6 +10,7 @@ import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
 import {REGISTER} from './strategy-register-fixture';
 import * as F from '../../market-insight-fixtures.js';
+import {mockInsightContext} from './config-context';
 import STORAGE from '../../fixtures/t1516-storage-view.json';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
@@ -62,7 +63,7 @@ export async function mockSystem(page: Page) {
 
 export async function mockOptions(page: Page) {
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));

@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 import type {Locator} from '@playwright/test';
 import {VISUAL, expectScreen, linuxOnly} from './support/visual';
 
@@ -14,7 +15,8 @@ async function mockTools(page: Page, active = true) {
       server: 'healthy', orchestrator: 'healthy', tracker: 'healthy', insight: 'healthy', zerodha: 'connected',
     }});
     if (!p.startsWith('/api/') && !p.startsWith('/mia-backend/')) return route.continue();
-    if (p === '/api/shell/context') return route.continue();
+    if (p === SHELL_MACHINE_PATH) return route.continue();
+    if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fallback();
     if (p.endsWith('/system/links')) return route.fulfill({json: {observed_at: NOW, items: [
       {name: 'Research service', group: 'Market data', status: 'UP', ms: 18},
       {name: 'Nightly scheduler', group: 'Operations', status: 'UP', ms: 21},

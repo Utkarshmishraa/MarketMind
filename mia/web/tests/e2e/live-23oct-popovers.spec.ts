@@ -1,4 +1,5 @@
 import {test, expect, type Locator, type Page} from './support/test';
+import {mockInsightContext} from './support/config-context';
 import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {NOW, mockTrades} from './support/trades-fixtures';
 import {mockShell} from './support/shell-fixtures';
@@ -64,7 +65,7 @@ test('Trades "Why am I seeing this?": Esc and a click outside close it, focus re
 test('Options ⓘ and the page "?" use the same popover: Esc closes and returns focus, a click outside closes', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
-  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));

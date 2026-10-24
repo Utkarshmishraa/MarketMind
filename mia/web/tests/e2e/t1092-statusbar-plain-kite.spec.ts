@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
+import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 
@@ -18,7 +19,9 @@ async function mockShell(page: Page, state: 'connected' | 'expired') {
     if (url.pathname.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [
       {id: 'rules.trading_mode', value: 'SHADOW'},
     ]}));
-    if (url.pathname.endsWith('/api/shell/context')) return route.fulfill(json({readOnly: true, machine: {role: 'live'}, staleSeconds: 120}));
+    // T-1208: the stale limit is the Orchestrator's config/context read; the machine role is this web server's route
+    if (url.pathname.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json({staleSeconds: 120}));
+    if (url.pathname === SHELL_MACHINE_PATH) return route.fulfill(json({role: 'live', readOnly: true}));
     return route.fulfill(json({mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN'}));
   });
 }

@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockConfigContext} from './support/config-context';
 import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 import {AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, idx, mockBackends, option} from './support/dashboard-fixtures';
@@ -493,7 +494,7 @@ for (const state of [
     await page.setViewportSize({width, height: width === 1366 ? 768 : 908});
     await page.clock.setFixedTime(new Date(state.at));
     await mockBackends(page);
-    await page.route('**/api/shell/context', route => route.continue());
+    await mockConfigContext(page);   // T-1208: the real config (was the client's own /api/shell/context route)
     await page.goto('/dashboard');
     const main = page.locator('main[data-phase]');
     await expect(main.locator('[data-card="heat"]')).toBeVisible({timeout: 30_000});
