@@ -2,13 +2,14 @@
 <#
 .SYNOPSIS
   T-1279 (owner 22 Oct: "on machine startup only my usage is crossing 70%"; 11:27 Docker screenshot): drop the WSL VM's
-  clean page cache when it holds more than 3 GB - 10 minutes after logon, then every 30 minutes. -Remove unregisters it.
+  caches when they hold memory WSL cannot hand back - 10 minutes after logon, then every 30 minutes. -Remove unregisters it.
 .NOTES
   .wslconfig autoMemoryReclaim=dropCache returns cache only while the VM is idle; the trading stack never idles, so the
   cache stayed (07:32: vmmemWSL 8.0 GB with 4 GB cache; 11:30: 11.0 GB with 7.2 GB cache from test and data reads, host
   83%). All WSL2 distros share one kernel, so dropping in Ubuntu-22.04 frees the Docker distro's cache too.
-  deploy/docker/wsl-cache-drop.sh drops clean page cache only (no data loss; later reads come from disk once) and does
-  nothing below 3 GB, so it costs nothing on a quiet machine.
+  deploy/docker/wsl-cache-drop.sh (the one reclaim step, T-1671) drops clean page cache and reclaimable slab, then
+  compacts so WSL can hand the free memory back (no data loss); it does nothing while the cache and the stranded
+  free memory are small, so it costs nothing on a quiet machine.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param([switch]$Remove)
