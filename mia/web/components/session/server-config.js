@@ -1,14 +1,10 @@
-// T-396 (server only; imported by app/system/page.jsx and the shell context route): what the Session and checks page
-// needs from MIA's own files, read at request time through the one web config reader (lib/server/mia-config, T-1208).
-// It derives the Dashboard values (session schedule, holiday calendar, risk.yaml rules) and adds the few facts the
-// checks label: min_days_to_expiry, the ban-exempt indices, the plan-exit time, the broker's F&O MIS square-off, the
-// ban-list download slots (batches.yaml loop.ban_list_slots_ist, the jobs scheduler's one schedule, T-1203) and which
-// machine this is. Nothing is hard-coded: a file or key that cannot be read comes back null and the page shows UNAVAILABLE.
+// T-396 (server only; imported by app/system/page.jsx and app/api/shell/machine): which machine this is. It comes from
+// the web server's environment (MARKETMIND_ROLE, /etc/mia/mia.conf MIA_ROLE, deploy/live-machines.txt), not from
+// mia/config, so it stays here; every mia/config value comes from the Orchestrator's config/context read (T-1208,
+// lib/config-context.js). Nothing secret is read: mia.conf is scanned for MIA_ROLE only.
+import {readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {DASHBOARD_FILES, dashboardConfig} from '../dashboard/server-config';
-import {eraFor, hmText, istNow, resolveTime} from '../dashboard/schedule';
-import {configDir, nestedValue, readConfigFiles, readText, sectionValue} from '@/lib/server/mia-config';
 
 export const MIA_CONF = '/etc/mia/mia.conf';
 
@@ -27,30 +23,10 @@ export function machineRole({env = process.env, miaConf = null, liveMachines = n
   return {role: null, source: 'not set (MARKETMIND_ROLE, /etc/mia/mia.conf MIA_ROLE, deploy/live-machines.txt)'};
 }
 
-export async function loadSessionConfig(dir = configDir()) {
-  const root = path.resolve(dir, '../..');
-  const [files, miaConf, liveMachines] = await Promise.all([
-    readConfigFiles(dir, {keys: [...DASHBOARD_FILES, 'earlyExit', 'broker', 'batches', 'marketEvents']}),
-    readText(MIA_CONF), readText(path.join(root, 'deploy', 'live-machines.txt')),
-  ]);
-  const base = dashboardConfig(files);
-  const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const exempt = sectionValue(files.risk, 'idea_gate', 'ban_exempt_underlyings');
-  const banSlots = sectionValue(files.batches, 'loop', 'ban_list_slots_ist');
-  const lastExit = sectionValue(files.earlyExit, 'time_stop', 'last_exit_ist');
-  // T-873: the plan exit is a session-schedule anchor ('INDEX.close'), resolved in today's era for the page
-  const era = base.schedule ? eraFor(base.schedule, istNow(Date.now())?.date) : null;
-  const planMinutes = typeof lastExit === 'string' ? resolveTime(era, lastExit) : null;
-  return {
-    ...base,
-    facts: {
-      minDaysToExpiry: num(sectionValue(files.risk, 'option_quality', 'min_days_to_expiry')),
-      banExempt: Array.isArray(exempt) ? exempt.map(String) : null,
-      planExit: Number.isFinite(planMinutes) ? hmText(planMinutes) : null,
-      misFo: nestedValue(files.broker, 'zerodha', 'mis_square_off_ist', 'fo'),
-      banSlots: Array.isArray(banSlots) ? banSlots.map(String).sort() : null,
-      banEveningCutoff: nestedValue(files.marketEvents, 'sources', 'nse_fo_ban', 'evening_cutoff_ist'),
-    },
-    machine: machineRole({miaConf, liveMachines, hostname: os.hostname()}),
-  };
+const readText = file => readFile(file, 'utf8').catch(() => null);
+
+/** This machine's role ({role, source}), read per request. */
+export async function loadMachine(root = path.resolve(process.cwd(), '../..')) {
+  const [miaConf, liveMachines] = await Promise.all([readText(MIA_CONF), readText(path.join(root, 'deploy', 'live-machines.txt'))]);
+  return machineRole({miaConf, liveMachines, hostname: os.hostname()});
 }

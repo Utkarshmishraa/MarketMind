@@ -175,8 +175,9 @@ export const CANDLES = { success: true, data: { symbol: 'NIFTY', strike: 25000, 
   indicators: {}, signals: [], current_state: {}, source: 'KITE_LIVE', provider: 'KITE' } };
 
 
-// T-392: the read-only config route's answer (app/api/market-insight/context), in its shape. The real values are read
-// from mia/config by tests/market-insight-screen.test.jsx; these are SIMULATED test values.
+// T-392 / T-1208: the Insight context (the `insight` block of GET /api/orchestrator/config-context), in its shape
+// (tests/t925-shared-schedule.test.js compares it with the generated tests/fixtures/config-context.json). These are
+// SIMULATED test values; e2e specs serve them with mockConfigContext (tests/e2e/support/config-context.ts).
 export const CONTEXT_CONFIG = {
   stale_after_seconds: 180, stale_source: 'mia/config/market_context.yaml stale_after_seconds (shared with the Orchestrator market-context card)',
   live_sources: ['KITE_LIVE'], near_wall_pct: 0.3, atm_strikes_each_side: 2,

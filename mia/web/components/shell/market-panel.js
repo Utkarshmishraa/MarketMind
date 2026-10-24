@@ -38,7 +38,7 @@ export function statusView(status, now, phase) {
   const ctx = status?.context || null;
   const mode = status?.overviewNotRequested ? readinessModeView(status?.today)
     : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview);
-  const kite = kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
+  const kite = kiteView({kite: status?.kite, machine: status?.machine?.role ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
   const ws = wsView(status?.stream);
   const data = dataSourcePill(status?.selection);
   const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'

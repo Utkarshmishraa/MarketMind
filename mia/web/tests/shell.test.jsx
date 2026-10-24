@@ -14,20 +14,19 @@ import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuIte
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
-import { realSchedule } from './support/real-schedule.js';
+import { configContext } from './support/config-context.js';
 
 function renderShell(props = {}, children = 'content') {
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
   return renderToStaticMarkup(<QueryClientProvider client={client}><Shell {...props}>{children}</Shell></QueryClientProvider>);
 }
 
-const CONFIG_DIR = path.resolve(__dirname, '../../config');
+const REAL = configContext();   // the Orchestrator's config/context answer over MIA's real files (T-1208)
 const config = {
-  schedule: realSchedule(CONFIG_DIR),
-  calendar: JSON.parse(readFileSync(path.join(CONFIG_DIR, 'market_calendar.json'), 'utf8')),
+  schedule: REAL.schedule,
+  calendar: REAL.calendar,
   rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
   staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
-  machine: 'live',
   facts: { misFo: '15:26' },
 };
 const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
@@ -57,7 +56,8 @@ describe('T-1266 / T-1399 shared shell reads', () => {
     expect(shellIndicesPollMs(server('CLOSED', 'POST_MARKET'))).toBe(INDICES_CLOSED_MS);
     expect(shellIndicesPollMs({mode: 'HOLIDAY', trading_day: false})).toBe(INDICES_CLOSED_MS);
     expect(INDICES_CLOSED_MS).toBe(60_000);
-    expect(QUERY_KEYS.shellContext).toEqual(['next', '/api/shell/context']);
+    expect(QUERY_KEYS.configContext).toEqual(['orchestrator', '/api/orchestrator/config-context']);   // T-1208
+    expect(QUERY_KEYS.shellMachine).toEqual(['next', '/api/shell/machine']);
     expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);
     expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/orchestrator/settings-overview']);
   });
@@ -171,10 +171,9 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
 });
 
 describe('shell phase (review must-fix 1)', () => {
-  it('reads the config files it relies on', () => {
-    const risk = readFileSync(path.join(CONFIG_DIR, 'risk.yaml'), 'utf8');
-    expect(risk).toMatch(/opening_session_no_trade_minutes: null\b/);        // T-874: removed
-    expect(risk).toMatch(/last_new_entry_time_ist: "INDEX.close"/);           // T-874: the sourced boundary
+  it('reads the config values it relies on (the config/context answer)', () => {
+    // T-874: the opening window is removed; the last entry is the sourced boundary
+    expect(REAL.rules).toEqual({ openingMinutes: null, lastEntry: 'INDEX.close' });
   });
 
   it('08:00 on a trading day is EARLY with the Kite 06:00 expiry', () => {
@@ -342,7 +341,7 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(statusView({kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]}, now, phase).kite).toMatchObject({text: 'Kite OK', tone: 'ok'});
     expect(statusView({kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config}, now, phase).kite)
       .toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
-    expect(statusView({kite: undefined, context: {machine: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
+    expect(statusView({kite: undefined, machine: {role: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
     expect(statusView({at: now - 2000, stream: {connected: true, subscribed: 42, lastTickAgeS: 1}}, now, phase).data.text).toBe('Data 2 s');
     // T-1624: the rail's data slot (about 60 px) shows a word that fits whole; the full words are its tooltip
     expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'No feed', tone: 'act'});

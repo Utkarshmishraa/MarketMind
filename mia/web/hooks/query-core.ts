@@ -10,13 +10,18 @@ import {useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-q
 import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {canonicalKey, getDataHub, pollPeriod} from '@/lib/data-hub';
 import {getJson} from '@/lib/get-json';
+import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
 import {personalPollMs} from '@/lib/personal-trades';
 import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
 import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/model';
 
+export const SHELL_MACHINE_PATH = '/api/shell/machine';
+
 export const QUERY_KEYS = {
   // T-1266: shell and page readers share the same endpoint cache; these tuples also match the System page keys.
-  shellContext: ['next', '/api/shell/context'] as const,
+  // T-1208: the Orchestrator's one config/context read (schedule, calendar, rules, stale limit, facts, Insight context)
+  configContext: ['orchestrator', CONFIG_CONTEXT_PATH] as const,
+  shellMachine: ['next', SHELL_MACHINE_PATH] as const,   // this web server's machine role and read-only flag
   settingsOverview: ['orchestrator', '/api/orchestrator/settings-overview'] as const,
   marketIndices: ['orchestrator', '/api/market/indices'] as const,
   dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,

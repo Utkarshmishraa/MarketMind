@@ -299,7 +299,6 @@ domains:
           - {path: mia/web/components/market-insight/model.js, reason: *T904, ticket: T-904}
           - {path: mia/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: mia/web/components/session/model.js, reason: *T904, ticket: T-904}
-          - {path: mia/web/components/session/server-config.js, reason: *T904, ticket: T-904}
           - {path: mia/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
           - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/dashboard/desk-model.js, reason: *T904, ticket: T-904}

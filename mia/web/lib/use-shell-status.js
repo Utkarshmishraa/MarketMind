@@ -8,7 +8,8 @@
 //   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - the mode (SHADOW, forwarding) on System / Settings       GET /api/orchestrator/settings-overview
-//   - this server's read-only flag and mia/config              GET /api/shell/context (on start and on visibility)
+//   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/orchestrator/config-context (T-1208; on start and on visibility)
+//   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
 import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
@@ -16,7 +17,8 @@ import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
 import {quoteStaleLimit} from './ui-core/age.js';
 import {useQuery} from '@tanstack/react-query';
-import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
+import {QUERY_KEYS, SHELL_MACHINE_PATH, useDataset} from '@/hooks/query-core';
+import {fetchConfigContext} from './config-context';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {publishShellSession} from './shell-session';
@@ -52,17 +54,10 @@ export async function fetchOverview() {
   try { return await loadSettingsOverview(); } catch { return null; }
 }
 
-/**
- * T-1431: /api/shell/context carries the quote stale limit the Kite chip needs. It THROWS when it cannot be read (slow past
- * the timeout under load, a 5xx, a malformed body) instead of returning null: a null "success" replaced the last good
- * context, and nothing re-read it, so a single slow read on a heavy page (Options, Charts) left the chip on "limit
- * unavailable" -> "Kite STALE" for the whole visit. A throw keeps the last good context and lets the query retry.
- */
-export async function fetchShellContext() {
-  // a kept answer at most 0.8 of the 10 s re-read period old (the SHARE_OF_PERIOD rule): the re-read of a failed read
-  // is a request, never the failure kept 10 s ago
-  const body = await getJson('/api/shell/context', {timeoutMs: 15000, maxAgeMs: 8_000});
-  if (!body || typeof body !== 'object') throw new Error('shell context unreadable');
+/** T-1208: this web server's own facts (machine role from its environment, read-only flag); THROWS when unreadable. */
+export async function fetchShellMachine() {
+  const body = await getJson(SHELL_MACHINE_PATH, {timeoutMs: 15000, maxAgeMs: 8_000});
+  if (!body || typeof body !== 'object') throw new Error('machine role unreadable');
   return body;
 }
 
@@ -78,8 +73,11 @@ const known = (q, select) => (q.isError ? null : q.data === undefined ? undefine
 /** The strip's one status source. */
 export function useShellStatus(path = '') {
   const includeOverview = needsSettingsOverview(path);
-  const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext, queryFn: fetchShellContext,
+  // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
+  const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: fetchConfigContext,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
+  const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
+    staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview, queryFn: fetchOverview,
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const operationsQuery = useOpsBoard();
@@ -95,10 +93,10 @@ export function useShellStatus(path = '') {
   useEffect(() => { if (session !== undefined) publishShellSession(session); }, [session]);   // T-1510: the Charts Desk list
   // the context is re-read when the tab comes back (it may have missed a deploy)
   useEffect(() => {
-    const onVisible = () => { if (!document.hidden) contextQuery.refetch(); };
+    const onVisible = () => { if (!document.hidden) { contextQuery.refetch(); machineQuery.refetch(); } };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [contextQuery.refetch]);
+  }, [contextQuery.refetch, machineQuery.refetch]);
   // Re-read right after the server's next boundary (opens_in / closes_in), so the phase does not lag a poll.
   useEffect(() => {
     const secs = [session?.opens_in_seconds, session?.closes_in_seconds].filter((v) => Number.isFinite(v) && v >= 0);
@@ -126,7 +124,7 @@ export function useShellStatus(path = '') {
     stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
-    context: contextQuery.data, overview: overviewQuery.data,
+    context: contextQuery.data, machine: machineQuery.data, overview: overviewQuery.data,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     overviewNotRequested: !includeOverview, busy, reload};
 }
