@@ -779,6 +779,15 @@ def d19_rows(per_layer: dict, group: str, part: str, names: list[str]) -> str:
     return "\n".join(lines)
 
 
+def study_config() -> tuple[dict, dict, str]:
+    """(staged params, costs config, ideas config_version) as committed: the one loader of the staged-option studies
+    (this tool, partial_booking_study, confirmed_break_study)."""
+    from orchestrator.ideas.params import load_params
+    from replay_lab.outcomes import load_costs
+    loaded = load_params()
+    return loaded["staged"], load_costs(), loaded["config_version"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -822,10 +831,8 @@ def main() -> None:
         print(f"{layer}: {info['n']} activated ideas, {len(info['sessions'])} sessions, "
               f"{len(info['symbols'])} underlyings -> {args.out}")
         return
-    from orchestrator.ideas.params import load_params
-    from replay_lab.outcomes import load_costs
-    params, costs_cfg = load_params()["staged"], load_costs()
-    report: dict = {"config_version": load_params()["config_version"], "costs_version": costs_cfg["config_version"],
+    params, costs_cfg, config_version = study_config()
+    report: dict = {"config_version": config_version, "costs_version": costs_cfg["config_version"],
                     "variants": {k: {kk: list(vv) if isinstance(vv, tuple) else vv for kk, vv in v.items()}
                                  for k, v in VARIANTS.items()}, "layers": {}}
     md, per_layer = [], {}
