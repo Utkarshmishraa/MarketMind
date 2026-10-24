@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from git_env import sandbox_git_env  # noqa: E402
 
+import pytest  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
+
 _spec = importlib.util.spec_from_file_location("regen", ROOT / "scripts" / "regen.py")
 regen = importlib.util.module_from_spec(_spec)
 sys.modules["regen"] = regen   # its dataclass looks the module up by name

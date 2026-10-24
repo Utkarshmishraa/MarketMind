@@ -269,6 +269,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolu
 # (once a day at 16:10, newest 2 days; owner 24 Oct). Run it again after a change of data-volumes.json times_ist: it
 # replaces the task's triggers (24 Oct: drops the old 20:30 run)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
+# T-1257 one-time copy of the server's stored headlines into AIAD (after the server+ai images of this release are deployed;
+# outside market hours; from PowerShell through cmd /c - a PowerShell 5.1 pipe re-encodes the stream). Idempotent; never deletes the source.
+#   cmd /c "docker exec marketmind-prod-server python -m src.services.news_history_export | docker exec -i marketmind-prod-ai ai-router news archive-import -"
+#   cmd /c "docker exec marketmind-prod-server python -m src.services.news_history_export | docker exec -i marketmind-prod-ai ai-router news archive-import --verify-only -"
+# Keep the verify JSON (per-date counts, both hashes, parity) as the owner's evidence before the server collector and news.db are retired.
 # T-1449 backup encryption: create the key ONCE (owner; prints only a key id, never the key; never overwrites), then keep
 # a second copy of local-data\docker\secrets\backup-key OFF this PC (without it no backup can be read if the PC dies).
 # Until it exists, snapshots and after-close copies stay unencrypted and say so (warning / incident).

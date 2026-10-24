@@ -2,7 +2,8 @@
 
 File: AIAD_NEWS_DB, else <AIAD data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
 Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 30) are pruned after each run. MIA's server keeps
-its own old store (news.db) untouched as evidence until the owner verifies the move.
+its own old store (news.db) untouched as evidence until the owner verifies the move; its copy (T-1257,
+`aiad.news.archive`) lives in news_archive / news_archive_captures, which the prune never touches.
 """
 from __future__ import annotations
 
@@ -51,6 +52,14 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             errors_json TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS news_writer_lease (id INTEGER PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL,
             expires_at TEXT NOT NULL);
+        -- T-1257: the copy of MIA's stored headlines (aiad.news.archive); outside the retention prune
+        CREATE TABLE IF NOT EXISTS news_archive (dedup_key TEXT PRIMARY KEY, published_at TEXT,
+            first_captured_at TEXT NOT NULL, last_captured_at TEXT NOT NULL, rep_captured_at TEXT NOT NULL,
+            rep_item_id TEXT NOT NULL, payload_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS news_archive_captures (item_id TEXT NOT NULL, capture_date TEXT NOT NULL,
+            captured_at TEXT NOT NULL, dedup_key TEXT NOT NULL, row_sha256 TEXT NOT NULL,
+            PRIMARY KEY (item_id, capture_date));
+        CREATE INDEX IF NOT EXISTS idx_news_archive_captures_date ON news_archive_captures(capture_date);
     """)
     return conn
 
@@ -75,7 +84,7 @@ def release_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> None:
                      (_iso(now - timedelta(seconds=1)), holder))
 
 
-def _merge(old: dict, new: dict) -> dict:
+def merge_stories(old: dict, new: dict) -> dict:
     """The same story seen again: the newest text, the union of its sources, its first ingestion time kept."""
     po, pn = old.get("provenance") or {}, new.get("provenance") or {}
     union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
@@ -100,7 +109,7 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
             row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
             fresh = NewsEvidence.model_validate({**story, "dedup_key": key, "ingested_at": stamp, "last_seen_at": stamp}).model_dump(mode="json")
             if row:
-                evidence = _merge(json.loads(row[0]), fresh)
+                evidence = merge_stories(json.loads(row[0]), fresh)
             else:
                 evidence = fresh
                 new_keys.append(key)
@@ -120,7 +129,8 @@ def prune(conn: sqlite3.Connection, now: datetime) -> int:
     cutoff = _iso(now - timedelta(days=retention_days()))
     with conn:
         removed = conn.execute("DELETE FROM news_items WHERE last_seen_at < ?", (cutoff,)).rowcount
-        conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items)")
+        conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
+                     "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
     return removed
 
@@ -143,7 +153,9 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
 
 
 def get(conn: sqlite3.Connection, key: str) -> dict | None:
-    row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+    """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
+    row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+           or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
     return json.loads(row[0]) if row else None
 
 
