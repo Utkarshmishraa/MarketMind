@@ -118,9 +118,9 @@ if has '^mia/server/'; then
 if has '^mia/web/' && [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WORK/mia/web/node_modules"
   run "mia-client vitest" "$WORK/mia/web" timeout 600 ./node_modules/.bin/vitest run; ran=1; fi
-if has '^mia/(orchestrator/dashboard/|tests/)'; then
+if has '^mia/(web/lib/desk-logic/|tests/)'; then
   bad=0; shopt -s nullglob
-  for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; bad=1; }; done
+  for f in "$WORK"/mia/web/lib/desk-logic/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; bad=1; }; done
   [ "$bad" = 0 ] || failed+=("dashboard-js")
   run "dashboard node tests" "$WORK/mia" node --test tests/; ran=1; fi
 if has '^aiad/'; then

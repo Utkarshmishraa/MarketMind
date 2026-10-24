@@ -10,7 +10,7 @@ import {createShellSound} from '../components/alerts-global/coordinator.js';
 import {deskInPage, markDeskInPage, onDeskInPage} from '../components/alerts-global/desk-presence.js';
 
 const require = createRequire(import.meta.url);
-const V = require('../../orchestrator/dashboard/desk-view.js');
+const V = require('../lib/desk-logic/desk-view.js');
 
 const memStore = () => {
   const m = new Map();

@@ -24,7 +24,7 @@ from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (
 MONITOR = "/api/orchestrator/monitor"
 INBOX = "/api/orchestrator/inbox"
 ENTRY_ROWS, WATCH_ROWS = 61, 39
-DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
+DASHBOARD = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 REACT_DESK = Path(__file__).resolve().parents[2] / "web" / "components" / "desk"
 # the scripts that read view=desk queue rows: the shared Desk modules and the React Desk (T-1645: desk-v2.js and
 # desk-live-prices.js went with the old Desk)

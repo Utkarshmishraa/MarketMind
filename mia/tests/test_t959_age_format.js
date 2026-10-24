@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const F = require('../orchestrator/dashboard/desk-format.js');
+const F = require('../web/lib/desk-logic/desk-format.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FORMATTERS = [
-  'mia/orchestrator/dashboard/desk-model.js',
-  'mia/orchestrator/dashboard/desk-view.js',
-  'mia/orchestrator/dashboard/desk-watch.js',
-  'mia/orchestrator/dashboard/context-panel.js',
+  'mia/web/lib/desk-logic/desk-model.js',
+  'mia/web/lib/desk-logic/desk-view.js',
+  'mia/web/lib/desk-logic/desk-watch.js',
+  'mia/web/lib/desk-logic/context-panel.js',
 ];
 
 test('T-959 Desk age thresholds live in desk-format.js', () => {

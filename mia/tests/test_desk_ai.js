@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const AI = require(path.join(dashboard, 'desk-ai.js'));
 
 function harness(reply) {

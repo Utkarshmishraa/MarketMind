@@ -40,7 +40,7 @@ mia/server/tests/test_t965_index_data_owner.py
 
 # repo-walking guards in tests/ops
 tests/ops/test_app_mvc_migration_inventory.py
-tests/ops/test_client_image_copies_desk_modules.py
+tests/ops/test_t1745_web_imports_stay_in_image.py
 tests/ops/test_compose_env_contract.py
 tests/ops/test_docker_compose_contract.py
 tests/ops/test_release_suite_collection.py

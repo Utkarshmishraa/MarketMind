@@ -3,7 +3,7 @@
 // current layout (ideas-view.js) and the new desk (desk-model.js / desk-v2.js, T-389) use the same words and numbers.
 // Pure functions only (one exception: copyPlainText, with an injectable window/document): no fetch, no storage. Loaded before ideas-view.js (window.MIA_FMT); node tests require()
 // it directly. Decision support only: nothing here sizes, approves or orders anything.
-(function (root) {
+(function () {
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
@@ -555,6 +555,5 @@
   const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
-  if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
-  if (root) root.MIA_FMT = MIA_FMT;
-})(typeof window !== 'undefined' ? window : null);
+  module.exports = MIA_FMT;
+})();

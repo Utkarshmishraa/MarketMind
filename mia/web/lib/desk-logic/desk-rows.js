@@ -4,8 +4,8 @@
 // buildDesk (the lanes and their rows), decidedEntriesToday and FOLDED_BY_DEFAULT, with everything they use.
 // desk-model.js reads these bindings from here (never a copy) and re-exports them, so its API is unchanged; the framed
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
-(function (root) {
-  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
+(function () {
+  const F = require('./desk-format.js');
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -1273,6 +1273,5 @@
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
     productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) root.MIA_DESK_ROWS = api;
-})(typeof window !== 'undefined' ? window : null);
+  module.exports = api;
+})();

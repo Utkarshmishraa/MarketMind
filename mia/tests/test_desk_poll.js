@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const {create} = require(path.join(dashboard, 'desk-poll.js'));
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };

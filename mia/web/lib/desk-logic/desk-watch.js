@@ -8,8 +8,8 @@
 // Context, not a signal: the staged ideas engine is the alert source. Nothing here approves, sizes, orders or sounds (the
 // APPROACHING flash + chime belongs to alerts-fx.js). Unverified data is shown greyed with "not verified: reason" and
 // never as live. Server text is written with textContent only.
-(function (root) {
-  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
+(function () {
+  const F = require('./desk-format.js');
   const str = v => (v === null || v === undefined ? '' : String(v));
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const money = v => (fin(v) ? `₹${v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—');
@@ -109,81 +109,5 @@
     ? {...payload, bias: {...(payload.bias || {}), state: 'STALE', text: 'NIFTY bias: last answer (refresh failed)', reason: error || 'unavailable'}} : null);
   const WATCH_NOTE = 'Read-only: the NIFTY bias from the Desk watch. Nothing here places an order, raises an alert or changes an idea.';
   const api = {view, errorView, afterFailure, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, sessionPlanView, WATCH_NOTE};
-  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
-  if (root) root.MIA_DESK_WATCH = api;
-  if (typeof document === 'undefined') return;
-
-  // ── browser layer ──────────────────────────────────────────────────────────────────────────────────────────────────
-  const URL_WATCH = '/api/orchestrator/desk/watch', POLL_MS = 15000;
-  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/desk-watch.css'; document.head.appendChild(css);
-  // T-883: the desk stays hidden until this sheet has loaded too (cards laid out unstyled moved the desk when it landed)
-  if (root.MIA_DESK_V2 && root.MIA_DESK_V2.holdForCss) root.MIA_DESK_V2.holdForCss(css);
-  let slot = null, payload = null, error = null, sig = '', openPop = false;
-  const chip = el('button', 'dw-chip'); chip.type = 'button'; chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-haspopup', 'dialog');
-  const chipText = el('span', 'dw-chiptext', 'NIFTY bias: loading…'), chipChecks = el('span', 'dw-chipchecks');
-  chip.append(chipText, chipChecks);
-  const whyBtn = el('button', 'dw-why', 'why?'); whyBtn.type = 'button'; whyBtn.title = 'What this is and is not';
-  const pop = el('div', 'dw-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'NIFTY bias details');
-  chip.addEventListener('click', () => { openPop = !openPop; sig = ''; paint(); });
-  whyBtn.addEventListener('click', () => { openPop = true; sig = ''; paint(); const w = pop.querySelector('.dw-whytext'); if (w) w.scrollIntoView({block: 'nearest'}); });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && openPop) { openPop = false; paint(); } });
-
-  function mount() {
-    slot = document.getElementById('dv-watchslot');
-    if (!slot || slot.dataset.dw) return Boolean(slot);
-    slot.dataset.dw = '1';
-    slot.append(chip, whyBtn, pop);
-    return true;
-  }
-  function kv(list, rows) {
-    for (const [k, v, tone] of rows) { const dd = el('dd', null, v); if (tone) dd.dataset.tone = tone; list.append(el('dt', null, k), dd); }
-  }
-  function paintPop(v) {
-    pop.replaceChildren();
-    const b = v.bias;
-    pop.append(el('h4', null, b.text));
-    if (b.sub) pop.append(el('p', 'dw-sub', b.sub));
-    if (v.indexNone) { const n = el('p', 'dw-indexnone', v.indexNone.text); n.title = v.indexNone.title; pop.append(n); }
-    const c = v.contract;
-    if (c) {
-      const box = el('div', `dw-contract${c.verified ? '' : ' is-unverified'}`);
-      box.append(el('p', 'dw-cline', c.line), el('p', 'dw-risk', c.risk), el('p', 'dw-label', c.label));
-      if (c.checks.length) { const dl = el('dl', 'dw-kv'); kv(dl, c.checks.map(x => [`${x.name} ${x.status}`, x.detail, x.tone])); box.append(el('h5', null, 'Truth checks (fail closed)'), dl); }
-      if (c.insight) {
-        box.append(el('h5', null, c.insight.head));
-        const dl = el('dl', 'dw-kv'); kv(dl, c.insight.items.map(x => [`${x.name} ${x.status}`, x.text, x.tone])); box.append(dl, el('p', 'dw-label', c.insight.label));
-      }
-      pop.append(box);
-    }
-    pop.append(el('p', 'dw-whytext', b.why), el('p', 'dw-label', WATCH_NOTE));
-  }
-  function paint() {
-    if (!mount()) return;
-    const v = error && !payload ? errorView(error) : view(payload);
-    const s = JSON.stringify([v, openPop]);
-    if (s === sig) return;
-    sig = s;
-    chipText.textContent = v.bias.text;
-    chipChecks.textContent = v.checks ? `· ${chipChecksText(v.checks)}` : '';
-    chip.dataset.tone = v.bias.tone;
-    chip.title = `${v.bias.text}${v.contract ? ` · ${v.contract.line}` : ''}${v.checks ? ` · ${v.checks}` : ''}${v.indexNone ? ` · ${v.indexNone.text}` : ''} · click for the rule's contract and checks (context, not a signal)`;
-    chip.setAttribute('aria-expanded', String(openPop));
-    pop.hidden = !openPop;
-    if (openPop) paintPop(v);
-  }
-  const onData = d => { payload = d && typeof d === 'object' ? d : null; error = null; paint(); };
-  const onErr = e => { error = (e && e.message) || 'unavailable'; if (payload) payload = afterFailure(payload, error); paint(); };
-  function start() {
-    if (!mount()) return false;
-    const POLL = root.MIA_DESK_POLL;
-    if (POLL && POLL.subscribe) POLL.subscribe(URL_WATCH, POLL_MS, onData, onErr);
-    else {
-      const get = async () => { try { const r = await fetch(URL_WATCH, {cache: 'no-store', headers: {Accept: 'application/json'}}); if (!r.ok) throw new Error(`HTTP ${r.status}`); onData(await r.json()); } catch (e) { onErr(e); } };
-      get(); setInterval(get, POLL_MS);
-    }
-    paint();
-    return true;
-  }
-  if (!start()) { let tries = 0; const t = setInterval(() => { if (start() || ++tries > 40) clearInterval(t); }, 250); }
-})(typeof window !== 'undefined' ? window : globalThis);
+  module.exports = api;
+})();

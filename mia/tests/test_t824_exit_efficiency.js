@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 test('per idea: percent of the best move kept, after costs, labelled RESEARCH', () => {
   const lines = R.outcomeExitLines({exit_reason: 'stop hit', r_multiple: -1, exit_efficiency: {value: 0.7, net_r: 1.4, best_r: 2}});

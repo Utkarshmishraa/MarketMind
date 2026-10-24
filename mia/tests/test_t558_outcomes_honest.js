@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js'));
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 test('T1 then trailed at cost: actual 0 R with the reason, T1 booking shown as counterfactual', () => {
   const lines = R.outcomeExitLines({outcome: 'T1_BEFORE_STOP', exit_reason: 'trailed at cost after T1', r_multiple: 0,

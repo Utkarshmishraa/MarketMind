@@ -168,7 +168,7 @@ def test_a_cached_build_runs_again_when_its_e2e_has_to_run(tmp_path):
 
 # ---------------------------------------------------------------- inputs of the browser jobs cover what they read
 FRONT = re.search(r"^FRONT_INPUTS=\((.*?)\)", CACHE_SH.read_text(encoding="utf-8"), re.S | re.M).group(1).split()
-JS_DIRS = ("mia/web", "tests/e2e", "mia/orchestrator/dashboard")   # the FRONT jobs' code (node --test mia/tests: whole tree)
+JS_DIRS = ("mia/web", "tests/e2e")   # the FRONT jobs' code (node --test mia/tests: whole tree)
 SKIP = {"node_modules", ".next", "public", "vendor"}
 LITERAL = re.compile(r"""(['"`])((?:\.\.?/|mia/|deploy/|scripts/|docs/|tests/)[^'"`$\s]*)\1""")
 JOINED = re.compile(r"""path\.(?:join|resolve)\(([^()]*)\)""")

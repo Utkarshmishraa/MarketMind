@@ -33,9 +33,10 @@ def test_a_change_in_another_service_than_named_is_refused():
     assert any("not trades" in x for x in hp.refusals("trades", ["mia/server/src/app.py"]))
 
 
-def test_a_file_copied_into_two_images_counts_as_two_services():
-    r = hp.refusals("decisions", ["mia/orchestrator/dashboard/alerts-fx.js"])
-    assert any("touches 2 services" in x and "web" in x for x in r)
+def test_the_desk_logic_is_a_web_file():
+    # T-1745: the Desk's shared modules moved from the decisions folder into mia/web; a change there is a web hotfix
+    assert hp.services_of("mia/web/lib/desk-logic/alerts-fx.js") == {"web"}
+    assert any("not decisions" in x for x in hp.refusals("decisions", ["mia/web/lib/desk-logic/alerts-fx.js"]))
 
 
 def test_compose_deploy_and_dependency_files_are_refused():

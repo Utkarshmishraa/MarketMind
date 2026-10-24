@@ -5,12 +5,12 @@
 // /premarket-plan, /ideas, /risk-budget, /session/mode) into one row per subject in five fixed lanes, and builds the seven
 // case-file steps of a row. Decision support only: nothing here approves, sizes for execution, or orders anything; the
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
-(function (root) {
-  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
+(function () {
+  const F = require('./desk-format.js');
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
-  const R = (typeof module !== 'undefined' && module.exports) ? require('./desk-rows.js') : root.MIA_DESK_ROWS;
+  const R = require('./desk-rows.js');
   const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, QUOTE_BUDGET_S, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
@@ -1583,6 +1583,5 @@
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,
     focusTarget, srcBundle, caseEvents, rowView, entryLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) root.MIA_DESK_MODEL = api;
-})(typeof window !== 'undefined' ? window : null);
+  module.exports = api;
+})();

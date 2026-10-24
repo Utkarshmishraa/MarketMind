@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dash = path.join(__dirname, '../orchestrator/dashboard');
+const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
 
 const NOW = Date.parse('2026-10-13T11:00:00Z');   // Tue 13 Oct 2026 16:30 IST, after the close (SIMULATED clock)

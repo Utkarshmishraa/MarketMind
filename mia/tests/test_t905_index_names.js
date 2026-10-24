@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'));
+const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
 const PY = fs.readFileSync(path.join(__dirname, '../market_contracts/kite_names.py'), 'utf8');
 
 // a Python dict literal of string keys / values: NAME = {"A": "B", ...} (may span lines)

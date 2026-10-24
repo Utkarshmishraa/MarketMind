@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const dashboard = path.join(__dirname, '../orchestrator/dashboard');
+const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
 const NOW = Date.parse('2026-10-06T10:30:00+05:30');
 const iso = secAgo => new Date(NOW - secAgo * 1000).toISOString();

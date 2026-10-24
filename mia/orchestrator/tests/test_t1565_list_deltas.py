@@ -22,7 +22,7 @@ from orchestrator import http_perf
 from orchestrator.tests.test_t566_inbox_diet import client, seed  # noqa: F401  (fixture)
 
 INBOX = "/api/orchestrator/inbox"
-DESK_POLL = Path(__file__).resolve().parents[1] / "dashboard" / "desk-poll.js"
+DESK_POLL = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic" / "desk-poll.js"
 NODE = shutil.which("node") or ("/opt/node/bin/node" if Path("/opt/node/bin/node").exists() else None)
 
 

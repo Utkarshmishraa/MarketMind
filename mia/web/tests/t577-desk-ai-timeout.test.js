@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';   // vitest collects this folder (node:test found no suite here)
 
 const here = dirname(fileURLToPath(import.meta.url));
-const client = readFileSync(resolve(here, '../../orchestrator/dashboard/desk-ai.js'), 'utf8');
+const client = readFileSync(resolve(here, '../lib/desk-logic/desk-ai.js'), 'utf8');
 const server = readFileSync(resolve(here, '../../orchestrator/aiad_text.py'), 'utf8');
 
 test('T-577: browser waits longer than the server AIAD request budget', () => {

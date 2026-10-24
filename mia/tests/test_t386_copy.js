@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const F = require(path.join(__dirname, '../orchestrator/dashboard/desk-format.js'));
+const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
 
 // A minimal document: records what the off-screen textarea held when execCommand('copy') ran.
 function fakeDocument({execResult = true, throws = false} = {}) {

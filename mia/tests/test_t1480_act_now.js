@@ -5,7 +5,7 @@
 // SIMULATED data. Run: node --test mia/tests/test_t1480_act_now.js
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const V = require('../orchestrator/dashboard/desk-view.js');
+const V = require('../web/lib/desk-logic/desk-view.js');
 const NOW = Date.parse('2026-10-16T11:30:00+05:30');
 const src = {monitor: {config: {quote_stale_seconds: 120}}, session: {mode: 'LIVE'}};
 const contract = {tradingsymbol: 'SIMULATED_CE', option_type: 'CE', lot_size: 65, expiry: '2026-10-27'};

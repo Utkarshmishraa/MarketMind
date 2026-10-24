@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const V=require('../orchestrator/dashboard/desk-view.js');
+const V=require('../web/lib/desk-logic/desk-view.js');
 const NOW=Date.parse('2026-10-16T11:30:00+05:30');
 const item={event_at:new Date(NOW-300000).toISOString(),payload:{symbol:'NIFTY',price:100,contract:{tradingsymbol:'SIMULATED_CE',option_type:'CE',lot_size:65,expiry:'2026-10-27'},detail:{stop:80,targets:[130,150],reasons:['SIMULATED rule basis']}},liquidity:{ask:101.5,as_of:new Date(NOW-17000).toISOString()}};
 const src={monitor:{config:{quote_stale_seconds:120}},session:{mode:'LIVE'}};
@@ -100,13 +100,13 @@ test('long model lines become short label + value lines with the full text as th
  assert.ok(rows.filter(r=>r.value!==r.tip).every(r=>r.more),'a shortened value is flagged so the view marks it (tooltip)');
 });
 test('the tour names the ticket and the fact cards, never boxes or a day budget (T-891 e)',()=>{
- const T=require('../orchestrator/dashboard/desk-tour.js');const text=T.STEPS.map(s=>s.text).join(' ');
+ const T=require('../web/lib/desk-logic/desk-tour.js');const text=T.STEPS.map(s=>s.text).join(' ');
  assert.doesNotMatch(text,/\bbox(es)?\b|day budget|daily budget/i);assert.match(text,/ticket/);assert.match(text,/fact cards/);
 });
 const fs=require('node:fs'),vm=require('node:vm');
 test('browser dual export uses the existing MIA_FMT global',()=>{
- const window={MIA_DESK_MODEL:require('../orchestrator/dashboard/desk-model.js'),MIA_FMT:require('../orchestrator/dashboard/desk-format.js')};
- vm.runInNewContext(fs.readFileSync(require.resolve('../orchestrator/dashboard/desk-view.js'),'utf8'),{window});
+ const window={MIA_DESK_MODEL:require('../web/lib/desk-logic/desk-model.js'),MIA_FMT:require('../web/lib/desk-logic/desk-format.js')};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../web/lib/desk-logic/desk-view.js'),'utf8'),{window});
  assert.equal(window.MIA_DESK_VIEW.ticketOf(row,[],src,NOW).entry.value,'100.00');
 });
 // T-1288: an APPROACHING option ticket shows the display quote as NOW with its age, the underlying trigger instead of

@@ -25,7 +25,7 @@ def test_services_list_rows_are_well_formed():
     for s in SERVICES:
         assert {"name", "tier", "capture", "dev", "restart", "owns"} <= set(s), s
         # T-1532: the hotfix lane's per-service facts and the probe port live in the row, nothing else
-        assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "also_copies", "py_suite", "smoke_pages",
+        assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "py_suite", "smoke_pages",
                           "port"}, s
         assert s["tier"] in (1, 3) and isinstance(s["capture"], bool) and isinstance(s["dev"], bool)
         # T-1519: what a restart does and costs, shown on System > Health before the owner restarts the service

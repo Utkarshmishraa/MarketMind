@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import PageHeader from '@/components/ui/PageHeader';
 
 // T-1645 switch-over (owner 24 Oct 2026: "dont wait for monday retire and delete old screen now"): the Desk is the React
-// Desk; the old framed Desk (mia/orchestrator/dashboard in an iframe) is deleted.
+// Desk; the old framed Desk (the Orchestrator's own page in an iframe) is deleted.
 // T-1655: the Desk's code (about 148 KB gzip) is its own chunk, loaded in the browser after the page's first paint (the
 // server render, and the first client render, is its loading line).
 const DeskApp = dynamic(() => import('@/components/desk/DeskApp'), {ssr: false,

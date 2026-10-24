@@ -9,7 +9,7 @@
 //     that any tab of this browser fetched (a poll passes its own period, so N tabs make one request per period).
 //   Errors: one contract for every page. The server's `detail` text when it sent one, else "HTTP <status>";
 //   "timed out" past the limit, "aborted" when the caller cancelled, "unreachable" when no answer came, "no JSON body".
-import deskPoll from '../../orchestrator/dashboard/desk-poll.js';
+import deskPoll from './desk-logic/desk-poll.js';
 import {getDataHub} from './data-hub';
 
 let serverReader = null;

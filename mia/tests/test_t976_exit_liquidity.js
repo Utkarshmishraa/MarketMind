@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const DASH = path.join(__dirname, '../orchestrator/dashboard');
+const DASH = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(DASH, 'desk-model.js'));
 const FX = require(path.join(DASH, 'alerts-fx.js'));
 

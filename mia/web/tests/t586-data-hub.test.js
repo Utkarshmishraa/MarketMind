@@ -4,7 +4,7 @@
 // tab and is relayed to the framed Desk. Old code: every tab fetched each poll itself (3 tabs = 3 requests per period)
 // and held its own event stream. Fake timers, a fake channel and fake fetch; SIMULATED payloads only.
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import deskPoll from '../../orchestrator/dashboard/desk-poll.js';
+import deskPoll from '../lib/desk-logic/desk-poll.js';
 import {createDataHub, canonicalKey, BEAT_MS, JOIN_MS, PEER_TTL_MS} from '../lib/data-hub';
 
 function bus() {
@@ -146,27 +146,6 @@ describe('one reader per browser', () => {
     a.hub.close(); b.hub.close();
   });
 
-  it('serves the framed Desk: its reads and the relayed stream', async () => {
-    vi.useFakeTimers({now: 5_000_000});
-    const {ES, made} = fakeES();
-    const win = {location: {origin: 'http://app.test'}, l: null, addEventListener(n, f) { if (n === 'message') this.l = f; }, removeEventListener() {}};
-    const hub = createDataHub({fetch: okFetch, EventSource: ES, document: null, setTimeout, clearTimeout, setInterval, clearInterval});
-    const stop = hub.serveFrames(win);
-    expect(win.__MM_DATA_HUB__).toEqual({v: 1});
-    const posted = [];
-    const frame = {closed: false, postMessage: (m) => posted.push(m)};
-    win.l({origin: 'http://app.test', source: frame, data: {mm: 'hub-read', v: 1, rid: 7, url: '/api/orchestrator/picks', maxAgeMs: 8000}});
-    win.l({origin: 'http://evil.test', source: frame, data: {mm: 'hub-read', v: 1, rid: 8, url: '/api/orchestrator/picks'}});   // ignored
-    await flush();
-    expect(posted).toEqual([{mm: 'hub-answer', rid: 7, ok: true, data: {url: '/api/orchestrator/picks', n: 1}}]);
-    made[0].open(); await flush();
-    made[0].emit('decision', '{"decision_id":"D1"}');
-    expect(posted.slice(1)).toEqual([{mm: 'hub-stream', open: true}, {mm: 'hub-event', type: 'decision', data: '{"decision_id":"D1"}', lastEventId: 'e-1'}]);
-    stop(); hub.close();
-  });
-
-  // T-1651: the stream goes through the app's orchestrator proxy, not the framed old Desk's path (which retires with it);
-  // the old code opened /api/orchestrator/events. desk-poll.js keeps that path as the old Desk's default.
   it("the leader's stream opens through the orchestrator proxy", async () => {
     vi.useFakeTimers({now: 6_000_000});
     globalThis.window = {};

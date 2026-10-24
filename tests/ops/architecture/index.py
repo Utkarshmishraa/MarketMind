@@ -1,6 +1,6 @@
 """The one code index the architecture guards read (owner 22 Oct 2026: "one engine one rule", "architecture must be
 followed"). ONE pass per test run, cached: an AST walk over the Python of mia/ (not mia/web), aiad/src and scripts,
-and a regex pass over the browser code (mia/web and the Desk's mia/orchestrator/dashboard). Every guard in this folder
+and a regex pass over the browser code (mia/web, the Desk's shared logic included: mia/web/lib/desk-logic). Every guard in this folder
 (and the thin T-1176 / T-1180 / T-1182 wrappers in tests/ops) asks this index instead of walking the tree itself, so a
 new kind of fact is collected in one place and a guard can never quietly scan a smaller tree than the others.
 
@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[3]
 OWNERS = Path("docs/architecture/owners.yaml")
 PY_ROOTS = ("mia", "aiad/src", "scripts")
 PY_EXCLUDED = ("mia/web",)
-JS_ROOTS = ("mia/web", "mia/orchestrator/dashboard")
+JS_ROOTS = ("mia/web",)
 JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", "tests", "test", "e2e", "build", "dist",
              "local-data", "out", "coverage", ".docker-context", "site-packages", "public"}

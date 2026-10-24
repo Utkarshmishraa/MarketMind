@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
-const FX = require(path.join(__dirname, '../orchestrator/dashboard/alerts-fx.js'));
+const FX = require(path.join(__dirname, '../web/lib/desk-logic/alerts-fx.js'));
 
 test('shell-audio from the same-origin parent is believed; anything else is ignored', () => {
   const parent = {};

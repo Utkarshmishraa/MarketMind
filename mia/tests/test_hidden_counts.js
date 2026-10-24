@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 
-const dash = path.join(__dirname, '..', 'orchestrator', 'dashboard');
+const dash = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
 const FX = require(path.join(dash, 'alerts-fx.js'));

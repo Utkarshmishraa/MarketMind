@@ -94,11 +94,11 @@ def _sources():
     for path in MIA.rglob("*.py"):
         if not _SKIP_DIRS & set(path.relative_to(MIA).parts[:-1]):
             yield path
-    yield from (MIA / "orchestrator" / "dashboard").glob("*.js")
+    yield from (MIA / "web" / "lib" / "desk-logic").glob("*.js")
 
 
 def _offences(rel: str, text: str) -> list[str]:
-    if rel == "orchestrator/dashboard/desk-rows.js":   # T-1655: moved from desk-model.js with the list row model
+    if rel == "web/lib/desk-logic/desk-rows.js":   # T-1655: moved from desk-model.js with the list row model
         text = re.sub(r"const INDEX_SPOT_NAMES = Object\.freeze\(\{[^}]*\}\);", "", text)
     allowed = _ALLOWED.get(rel, "")
     if allowed is None:

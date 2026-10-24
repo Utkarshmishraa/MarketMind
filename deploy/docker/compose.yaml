@@ -82,10 +82,8 @@ services:
         COPY web/ ./
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
-        # T-1608 (24 Oct): the web app imports the Desk's shared modules (alerts-fx, desk-model, desk-view, desk-poll, ...).
-        # Copying them one by one broke the image four times (T-960, T-1510, T-1574, T-586: a new import, no COPY line), so
-        # the whole folder is copied (1.6 MB of static JS/CSS). tests/ops/test_client_image_copies_desk_modules.py checks it.
-        COPY orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/
+        # T-1745: the Desk's shared logic lives in web/lib/desk-logic (no second folder to copy);
+        # tests/ops/test_t1745_web_imports_stay_in_image.py fails when the web app imports from outside web/ and config/.
         ARG MARKETMIND_BUILD_SHA
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
@@ -108,7 +106,6 @@ services:
         COPY --from=build --chown=node:node /opt/mia/web /opt/mia/web
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]

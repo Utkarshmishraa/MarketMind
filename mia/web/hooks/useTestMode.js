@@ -4,7 +4,7 @@
 import {useLiveQuery} from '@/lib/use-live-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {TEST_MODE_PATH} from '@/lib/test-mode';
-import deskFormat from '../../orchestrator/dashboard/desk-format.js';
+import deskFormat from '../lib/desk-logic/desk-format.js';
 
 export function useTestMode(ms = 60_000) {
   const read = useLiveQuery({key: ['orchestrator', TEST_MODE_PATH], url: `${orchestratorBaseUrl()}${TEST_MODE_PATH}`, intervalMs: ms});

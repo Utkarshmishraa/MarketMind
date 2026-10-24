@@ -36,13 +36,12 @@ HOTFIXABLE = tuple(s["name"] for s in _SERVICES if s["tier"] == 1 and not s["cap
 CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])
 # T-1532: the per-service hotfix facts live in the services.json rows too (never a second per-service table here):
 #   owns         repository path prefixes whose files enter only that service's image
-#   also_copies  files another service owns by path that this image COPYs too (deploy/docker/compose.yaml, the web build)
 #   py_suite     a Python service's (directory pytest runs in, its tests directory relative to that directory)
 #   smoke_pages  the smoke's pages for the service (scripts/post-deploy-smoke.cjs --pages); web's [] = every page
 OWNED = {s["name"]: tuple(s["owns"]) for s in _SERVICES}
-ALSO_IN = {path: s["name"] for s in _SERVICES for path in s.get("also_copies", ())}
 PY_SUITE = {s["name"]: tuple(s["py_suite"]) for s in _SERVICES if "py_suite" in s}
 PAGES = {s["name"]: tuple(s["smoke_pages"]) for s in _SERVICES if "smoke_pages" in s}
+DESK_LOGIC = "mia/web/lib/desk-logic/"   # T-1745: the Desk's shared logic modules (web image; node tests in mia/tests)
 E2E_MAX = 15   # more specs than this = a shared layout / shell change: not a hotfix
 REFUSE_PREFIX = {
     "deploy/": "deploy / compose / Docker files",
@@ -79,7 +78,7 @@ def services_of(path: str) -> set[str]:
     """The deployable services whose image a changed path enters; {'*shared'} = every Python image; set() = none."""
     if _neutral(path):
         return set()
-    hit = {"web"} if path in ALSO_IN else set()
+    hit: set[str] = set()
     for svc, prefixes in OWNED.items():
         if path.startswith(prefixes):
             hit.add(svc)
@@ -176,13 +175,13 @@ def select_python(service: str, changed: list[str], tests: dict[str, str]) -> tu
 
 
 def select_node(changed: list[str], node_tests: dict[str, str]) -> tuple[list[str], list[str]]:
-    """Desk / dashboard JS (mia/orchestrator/dashboard, mia/tests): the node --test files naming a changed file."""
+    """The Desk's shared logic (mia/web/lib/desk-logic, T-1745) and mia/tests: the node --test files naming a changed file."""
     chosen: set[str] = set()
     uncovered: list[str] = []
     for f in changed:
         if f.startswith("mia/tests/") and f.endswith(".js"):
             chosen.add(f)
-        elif f.startswith("mia/orchestrator/dashboard/") and f.endswith((".js", ".html", ".css")):
+        elif f.startswith(DESK_LOGIC) and f.endswith(".js"):
             stem = PurePosixPath(f).stem
             hits = {t for t, txt in node_tests.items() if re.search(rf"\b{re.escape(stem)}(\.js)?\b", txt)}
             chosen |= hits
@@ -326,12 +325,13 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dic
         out["run_dir"] = run_dir
         out["pytest"] = [t for t in chosen if t not in timing]
         out["pytest_timing"] = [t for t in chosen if t in timing]
-    if service == "decisions":
+    if service in ("decisions", "web"):
+        # mia/tests (decisions) holds the node tests of the Desk's shared logic, which the web image runs (T-1745)
         node_tests = {f: read(f) for f in listdir("mia/tests/", (".js",))}
         chosen, unc = select_node(changed, node_tests)
         out["node"] = chosen
-        out["jscheck"] = [f for f in changed if f.startswith("mia/orchestrator/dashboard/") and f.endswith(".js")]
-        uncovered = [u for u in uncovered if not u.startswith("mia/orchestrator/dashboard/")] + unc
+        out["jscheck"] = [f for f in changed if f.startswith(DESK_LOGIC) and f.endswith(".js")]
+        uncovered += unc
     if service == "web":
         files = listdir("mia/web/", SRC_EXT)
         sources = {f[len("mia/web/"):]: read(f) for f in files

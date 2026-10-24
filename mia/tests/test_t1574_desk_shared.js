@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test, before, after} = require('node:test');
-const dash = path.join(__dirname, '../orchestrator/dashboard');
+const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
 const V = require(path.join(dash, 'desk-view.js'));
 const {createServer, T0} = require(path.join(__dirname, '../../tests/e2e/desk-fixture.cjs'));

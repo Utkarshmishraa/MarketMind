@@ -1,15 +1,11 @@
 'use strict';
 // T-886: presentation only. Prices, risk and side remain the existing model/format helpers' figures.
 // T-1512: every fact row goes through the ONE card-detail formatter (mia/web/lib/ui-core/fact-format.js, shared with the
-// web): the browser reads it from MIA_FACTS (a module script in index.html loads /ui-core/fact-format.js), node tests
-// require it. Without it (an old page) a row keeps the model's compact text.
-(function(root,factory){
-  const node=typeof module!=='undefined'&&module.exports;
-  const fx=node?(()=>{const m=require('../../web/lib/ui-core/fact-format.js');return ()=>m;})():()=>(root&&root.MIA_FACTS)||null;
-  const api=factory(node?require('./desk-model.js'):root.MIA_DESK_MODEL,node?require('./desk-format.js'):root.MIA_FMT,fx);
-  if(node)module.exports=api;
-  if(root)root.MIA_DESK_VIEW=api;
-})(typeof window!=='undefined'?window:null,function(M,F,FX){
+// web).
+(function(factory){
+  const facts=require('../ui-core/fact-format.js');
+  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts);
+})(function(M,F,FX){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
