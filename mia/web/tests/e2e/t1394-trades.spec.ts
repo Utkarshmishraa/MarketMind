@@ -40,6 +40,9 @@ for (const [w, h, bp] of SIZES) {
     }
     expect(kpis.find(k => k.id === 'net')!.value).toBe('−₹6,939');
     expect(kpis.find(k => k.id === 'wonlost')!.value).toBe('1 / 1trades');
+    const wonChange = page.locator('[data-kpi="wonlost"] .ui-kpi-change');
+    await expect(wonChange).toHaveText('50 % won');
+    expect(await wonChange.evaluate(el => el.getBoundingClientRect().width), 'Won / lost change text must have visible width').toBeGreaterThan(0);
     expect(kpis.find(k => k.id === 'open')!.value).toBe('2trades');
     expect(kpis.find(k => k.id === 'broken')!.value).toMatch(/^\dtrades$/);
     expect(kpis.find(k => k.id === 'giveback')!.value).toBe('₹9,870');
