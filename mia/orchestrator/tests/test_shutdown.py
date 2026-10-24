@@ -21,6 +21,8 @@ from orchestrator.operations import Operations
 from orchestrator.shutdown import stop_tasks
 from orchestrator.tests.test_runtime import make_settings
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 MIA_ROOT = Path(__file__).resolve().parents[2]
 
 

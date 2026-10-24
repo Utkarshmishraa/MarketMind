@@ -10,6 +10,8 @@
 
   Commands
     gate                      the one lean release gate on HEAD (WSL, ~5 min; once per release; not 08:15-15:45 IST on trading days)
+    guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
+                              /dev/shm (T-1704); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
@@ -245,6 +247,27 @@ switch ($Command) {
         # owner 24 Oct 2026: the gate builds no Docker images any more (scripts/docker_context_check.py instead), so the
         # T-1569 post-gate image / build-cache cleanup has nothing to clean; the deploy's own cleanup still runs
         exit (InWsl 'scripts/run-gate.sh')
+    }
+    'guards' {
+        # T-1704: the guard manifest (tests/guards.txt, every repo-wide check, ~1 min) on one commit: a worktree folder
+        # (its committed HEAD) or a sha/branch of this repo; default this checkout's HEAD. Windows git makes the LF
+        # archive (Known problems 19, 20: never git from WSL inside a worktree); WSL unpacks it into /dev/shm and runs
+        # scripts/guards.sh. Prints "GUARDS PASSED <sha8>" for the hand-back. Any time (no gate, no Docker).
+        $target = $Rest | Select-Object -First 1
+        $gitDir = $repo; $rev = 'HEAD'
+        if ($target -and (Test-Path -LiteralPath $target -PathType Container)) { $gitDir = (Resolve-Path -LiteralPath $target).Path }
+        elseif ($target) { $rev = $target }
+        $sha = & git -C $gitDir rev-parse --verify --quiet "$rev^{commit}"
+        if ($LASTEXITCODE -ne 0 -or -not $sha) { Say "guards: unknown commit or folder '$target'"; exit 2 }
+        $sha8 = "$sha".Substring(0, 8)
+        if (& git -C $gitDir status --porcelain --untracked-files=no) { Say "guards: $gitDir has uncommitted changes; checking the committed $sha8 only" }
+        $tar = Join-Path $env:TEMP "mm-guards-$sha8.tar"
+        & git -C $gitDir -c core.eol=lf archive --format=tar -o $tar $sha
+        if ($LASTEXITCODE -ne 0) { Say "guards: git archive of $sha8 failed"; exit 2 }
+        $wslTar = '/mnt/' + $tar.Substring(0, 1).ToLower() + ($tar.Substring(2) -replace '\\', '/')
+        $rc = InWsl 'scripts/guards.sh' @('--tar', $wslTar, $sha8)
+        Remove-Item -LiteralPath $tar -Force -ErrorAction SilentlyContinue
+        exit $rc
     }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }

@@ -11,6 +11,9 @@ from orchestrator.ideas import monitor
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_runtime import make_settings
 from orchestrator.tests.test_t229_inbox import DAY, accept, ist
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 
 def test_contract_memory_writes_during_a_sweep_never_wait_on_the_sweep_itself(tmp_path, monkeypatch):

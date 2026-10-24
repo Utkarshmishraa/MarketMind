@@ -5,6 +5,7 @@ derived from market_schedule.py itself. A FAKE schedule (changed close times) mu
 """
 from __future__ import annotations
 
+import importlib.util
 import re
 import shutil
 from datetime import date, datetime, time
@@ -21,6 +22,10 @@ IST = ZoneInfo("Asia/Kolkata")
 MIA = Path(__file__).resolve().parents[2]
 REAL = MIA / "config" / "session_schedule.yaml"
 CALENDAR = MIA / "config" / "market_calendar.json"
+# T-1706: the one source-scanning helper of the text guards (comments dropped, ticket ids blanked)
+_SCAN_SPEC = importlib.util.spec_from_file_location("source_scan_t360", MIA.parent / "tests/ops/architecture/source_scan.py")
+source_scan = importlib.util.module_from_spec(_SCAN_SPEC)
+_SCAN_SPEC.loader.exec_module(source_scan)
 PRE, CAS = date(2026, 7, 30), date(2026, 10, 6)          # Thu before 3 Aug 2026 / Tue in the closing-auction era
 
 
@@ -231,9 +236,11 @@ def test_no_new_hard_coded_session_close_in_python():
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        for n, line in enumerate(text.splitlines(), 1):
-            if _LITERAL.search(line) and "T-360" not in line:
-                offenders.append(f"{rel}:{n}: {line.strip()[:100]}")
+        raw = text.splitlines()
+        # T-1706: code only (comments dropped, ticket ids blanked); a line marked T-360 is a listed, decided site
+        for n, code in source_scan.code_lines(path, text=text):
+            if _LITERAL.search(code) and "T-360" not in raw[n - 1]:
+                offenders.append(f"{rel}:{n}: {raw[n - 1].strip()[:100]}")
     assert offenders == [], "hard-coded session close (use market_schedule):\n" + "\n".join(offenders)
 
 
@@ -250,9 +257,10 @@ def test_no_hard_coded_session_close_in_ops_scripts():
                     "deploy/docker/*.ps1"):
         for path in sorted(root.glob(pattern)):
             rel = path.relative_to(root).as_posix()
-            for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if _OPS_LITERAL.search(line):
-                    offenders.append(f"{rel}:{n}: {line.strip()[:100]}")
+            # T-1706: code only, so "T-1530" or a prose "15:30" in a comment is not a literal (24 Oct false failure)
+            for n, code in source_scan.code_lines(path):
+                if _OPS_LITERAL.search(code):
+                    offenders.append(f"{rel}:{n}: {code.strip()[:100]}")
     assert offenders == [], "hard-coded session close in ops scripts (use mm_policy.fo_window):\n" + "\n".join(offenders)
 
 

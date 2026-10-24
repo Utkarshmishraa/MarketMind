@@ -22,6 +22,8 @@ from orchestrator.providers import ProviderManager
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 

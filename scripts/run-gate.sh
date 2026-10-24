@@ -71,6 +71,8 @@ fi
 GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&-
 rc=$?
 echo "EXIT=$rc" >>"$log"
+# deploy evidence is matched by git tree too (a merge or rebase of the same content keeps its gate evidence)
+echo "TREE=$(git -c safe.directory='*' rev-parse "$ref^{tree}")" >>"$log"
 grep -E '^\[(FAIL|RETRY)|^FAILED|RELEASE GATE|Jobs reported|Total wall time|EXIT=' "$log" | tail -30
 out="$REPO/local-data/gate-logs/$sha"
 work="$(cat "$rootfile" 2>/dev/null)"; rm -f "$rootfile"

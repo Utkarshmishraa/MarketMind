@@ -23,6 +23,8 @@ from orchestrator.events import DecisionEvents
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.series import IST
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 DAY = date(2026, 10, 5)
 
 

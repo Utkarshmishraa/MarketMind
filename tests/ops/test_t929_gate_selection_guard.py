@@ -1,6 +1,6 @@
 """T-929: the release gate got faster (sharded orchestrator suite, longest jobs first, more slots outside market hours).
 These tests pin that speed never came from skipping: the gate registers the same suites with the same names, the same
-test paths and the same pytest arguments as before T-929, the TIMING list is unchanged, and a sharded suite fails when
+test paths and the same pytest arguments as before T-929, every old TIMING file is still timing-marked, and a sharded suite fails when
 its shards do not run exactly the tests its one collection selected."""
 from __future__ import annotations
 
@@ -95,9 +95,15 @@ def test_the_retired_aiad_web_jobs_stay_out_of_the_gate():
     assert not (ROOT / "scripts" / "release-gate-parallel.sh").exists()
 
 
-def test_timing_list_and_failed_suite_order_are_unchanged():
-    timing = re.search(r"^TIMING=\(\n(.*?)^\)", GATE, re.S | re.M)
-    assert timing and timing.group(1).split() == TIMING
+def test_timing_files_and_failed_suite_order_are_unchanged():
+    # T-1709: the serial phase is every file marked pytest.mark.timing (tests/ops/architecture/source_scan.py); the
+    # old hand-kept list is gone and every file it held still carries the marker (the set only grows)
+    _ss = importlib.util.spec_from_file_location("source_scan_t929", ROOT / "tests/ops/architecture/source_scan.py")
+    ss = importlib.util.module_from_spec(_ss)
+    _ss.loader.exec_module(ss)
+    assert "TIMING=(" not in GATE and 'source_scan.py" timing "$WORK"' in GATE
+    marked = ss.timing_files(ROOT)
+    assert [f for f in TIMING if f not in marked] == []
     order = re.search(r"^FAIL_ORDER=\((.*?)\)", GATE, re.S | re.M)
     assert order and order.group(1).split() == FAIL_ORDER
 

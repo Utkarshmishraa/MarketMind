@@ -12,6 +12,8 @@ from insight_data.kite import KiteError
 from insight_data.options import IST
 from insight_data.snapshots import SnapshotStore
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 NOW = datetime(2026, 10, 5, 11, 0, tzinfo=IST)   # Monday, in session
 
 

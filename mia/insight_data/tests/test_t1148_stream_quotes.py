@@ -16,6 +16,9 @@ from insight_data.api import create_app
 from insight_data.chain import FEED_REST, FEED_WS, InsightData
 from insight_data.options import IST
 from insight_data.snapshots import SnapshotStore
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 try:
     from .test_option_quote import NOW as OPT_NOW, StockKite

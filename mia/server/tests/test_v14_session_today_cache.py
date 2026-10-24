@@ -4,6 +4,9 @@ import sys
 import threading
 import time
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 AI_APP_ROOT = Path(__file__).resolve().parents[1]
 for candidate in (AI_APP_ROOT,):

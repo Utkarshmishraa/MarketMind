@@ -10,10 +10,15 @@ import re
 import time
 
 from .index import ROOT, build
+import pytest
+
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 GITHUB = ROOT / ".github"
 DEV_GATE = (ROOT / "scripts" / "dev-gate.sh").read_text(encoding="utf-8")
-BUDGET_S = 20
+# T-1704: the lane is the whole guard manifest now (~20 s on 6 processes, 24 Oct); the lead allowed 60 s, enforced.
+BUDGET_S = 60
+INDEX_BUDGET_S = 10   # one code-index build (unchanged: it was BUDGET_S / 2 of the old 20 s lane)
 
 
 def test_codeowners_makes_the_owner_the_reviewer_of_everything():
@@ -41,12 +46,15 @@ def test_claude_and_agents_carry_the_enforcement_rule():
 
 
 def test_dev_gate_runs_the_architecture_lane_on_every_push_within_budget():
-    lane = DEV_GATE.index('run "architecture lane"')
+    # T-1704: the lane runs the whole guard manifest (tests/guards.txt) through scripts/guards.sh
+    lane = DEV_GATE.index('bash "$WORK/scripts/guards.sh" "$WORK"')
     assert lane < DEV_GATE.index('if [ "${DEV_GATE_TESTS:-0}" != 1 ]'), "the lane must run before the syntax-only exit"
-    for part in ("../tests/ops/architecture", "orchestrator/tests/test_settings_registry.py",
-                 "orchestrator/tests/test_settings_enforcement.py", "orchestrator/tests/test_t400_no_test_limits.py",
-                 "../tests/ops/test_t1530_one_set_per_concept.py"):   # T-1687: repo-wide guards agents' merges missed
-        assert part in DEV_GATE[lane:lane + 400], part
+    assert 'failed+=("architecture lane")' in DEV_GATE[lane:lane + 400]
+    manifest = (ROOT / "tests" / "guards.txt").read_text(encoding="utf-8").split()
+    for part in ("tests/ops/architecture", "mia/orchestrator/tests/test_settings_registry.py",
+                 "mia/orchestrator/tests/test_settings_enforcement.py", "mia/orchestrator/tests/test_t400_no_test_limits.py",
+                 "tests/ops/test_t1530_one_set_per_concept.py"):   # T-1687: repo-wide guards agents' merges missed
+        assert part in manifest, part
     budget = int(re.search(r'ARCH_LANE_BUDGET_S="\$\{ARCH_LANE_BUDGET_S:-(\d+)\}"', DEV_GATE).group(1))
     assert budget <= BUDGET_S
     assert '-gt "$ARCH_LANE_BUDGET_S"' in DEV_GATE and 'failed+=("architecture lane budget")' in DEV_GATE
@@ -57,4 +65,4 @@ def test_one_index_build_fits_well_inside_the_lane_budget():
     idx = build(ROOT)
     seconds = time.monotonic() - started
     assert len(idx.py) > 400 and len(idx.js) > 100
-    assert seconds < BUDGET_S / 2, f"the code index took {seconds:.1f} s; the whole lane has {BUDGET_S} s"
+    assert seconds < INDEX_BUDGET_S, f"the code index took {seconds:.1f} s (budget {INDEX_BUDGET_S} s)"

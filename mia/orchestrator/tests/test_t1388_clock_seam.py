@@ -19,6 +19,8 @@ from orchestrator.ideas import liquidity, monitor
 from orchestrator.ideas.service import IdeasService, RateLimiter
 from orchestrator.session import MarketSession, MarketSessionEngine
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 IST = clk.IST
 AT = datetime(2026, 10, 22, 10, 0, tzinfo=IST)   # a Thursday session, 10:00 IST
 
