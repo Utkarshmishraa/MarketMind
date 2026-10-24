@@ -3,8 +3,9 @@ import httpx
 from src.services.market_data import dashboard_market as market
 
 
-def test_indices_and_members_do_not_use_orchestrator(monkeypatch):
-    market._cache.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
+def test_indices_and_members_do_not_use_orchestrator(monkeypatch,tmp_path):
+    market._cache.clear();market._member_failures.clear();monkeypatch.setattr(market,'_members_dir',lambda:tmp_path)
+    monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
     def source(request):
         if request.url.host=='127.0.0.1':
             assert request.url.path=='/api/market/instruments/NSE'
