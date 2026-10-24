@@ -57,6 +57,11 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **Gates.** Alert-quality gates fail CLOSED. Personal limits are advisory, never gates (D-006).
 - **No Kite on the dev machine.** A dev machine never logs in to Kite: Kite allows one session per API key, so a login
   there would log the live machine out.
+- **Every process is time-aware (owner, 24 Oct 2026).** Any decision that depends on the time of day reads the one
+  session owner `mia/market_schedule.py` (session state, pre-open, close and bar finality, holidays, special sessions;
+  IST via `orchestrator.clock`), never its own clock rule or a hard-coded time. Off-market a service serves its last
+  good data labelled and never blocks a read on a source that cannot change; in session freshness rules apply; an
+  unverified day fails closed.
 - **Change freeze.** No changes 08:15–15:45 IST on trading days (one window: `deploy/ops.conf` FREEZE_START/END);
   releases any other time, night included. The hotfix lane (`scripts/mm.ps1 hotfix`) is for urgent fixes inside it.
 - **DONE needs live evidence.** A ticket moves to DONE only after a recorded live check on the live app (evidence in
