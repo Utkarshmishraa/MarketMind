@@ -258,9 +258,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   if (view.desk?.top?.length) cards.push({id: 'approve', title: 'To approve on the Desk', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <ToApproveBody desk={view.desk} />, footer: <a href="/orchestrator">Open the desk</a>});
   if (where.slot === null) return [...cards, heat];
-  // T-1765: beside the centred heatmap the side cards follow CENTRED_ORDER, one column wide
+  // T-1765: beside the centred heatmap the side cards follow CENTRED_ORDER, one column wide, at their sideRows height
   const rank = id => { const i = CENTRED_ORDER.indexOf(id); return i < 0 ? CENTRED_ORDER.length : i; };
-  const side = cards.map(c => (c.w > 1 ? {...c, w: 1} : c)).sort((a, b) => rank(a.id) - rank(b.id));
+  const rows = LAYOUT.dashboardHeat.sideRows;
+  const side = cards.map(c => ({...c, w: 1, ...(rows[c.id] ? {h: rows[c.id]} : {})})).sort((a, b) => rank(a.id) - rank(b.id));
   return [...side.slice(0, where.slot), heat, ...side.slice(where.slot)];
 }
 

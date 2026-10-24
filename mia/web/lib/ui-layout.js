@@ -101,7 +101,7 @@ export const LAYOUT = deepFreeze({
     "kpiChangeMax": 12
   },
   "dashboardHeat": {
-    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w/h = columns and rows it takes. While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap) and the side cards follow Dashboard.jsx CENTRED_ORDER (act-now first). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), narrow enough that the map gets three columns in the 3-row card at 1366x768 and 1536x730; at four columns the card is 2 wide, so it takes all 4 rows to show the two-column map whole.",
+    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w/h = columns and rows it takes. While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap) and the side cards follow Dashboard.jsx CENTRED_ORDER (act-now first). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), narrow enough that the map gets three columns in the 3-row card at 1366x768 and 1536x730; at four columns the card is 2 of 4 wide, so the map has two columns (260: also at 1920, whose wider map would otherwise leave half the 4-row card empty) and takes all 4 rows. sideRows = rows a side card takes while the heatmap is centred: Sectors (13 rows) and Biggest moves (12 rows) need two rows, which the measured-need growth cannot give them beside a centred heatmap without sending another card to More (t1394-card-scroll at 1920x1080).",
     "byCols": {
       "1": {
         "slot": 1,
@@ -119,13 +119,17 @@ export const LAYOUT = deepFreeze({
         "slot": 1,
         "w": 2,
         "h": 4,
-        "colMin": 220
+        "colMin": 260
       }
     },
     "default": {
       "w": 2,
       "h": 2,
       "colMin": 220
+    },
+    "sideRows": {
+      "sectors": 2,
+      "moves": 2
     }
   },
   "listCards": {
