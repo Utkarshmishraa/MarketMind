@@ -36,10 +36,15 @@ def test_legacy_names_carry_the_one_palette():
             "--buy-text": "#79b8ff", "--sell-text": "#f0883e", "--watch-text": "#f2b544", "--danger": "#ff8a80"}
     assert {k: var(g, k) for k in want} == want
     assert re.search(r"body \{[^}]*font-family: var\(--font-sans\)", g)
+    # T-1637: the Desk's older names are aliases of the generated UI tokens (dashboard/ui-tokens.css), which carry these
+    # values; --bg / --text / --muted are the token names themselves and are not redefined
     d = (DESK / "dashboard.css").read_text(encoding="utf-8")
-    assert {k: var(d, k) for k in ("--bg", "--text", "--muted", "--green", "--red", "--orange")} == {
-        "--bg": "#0e1116", "--text": "#cdd5df", "--muted": "#a9b2bf", "--green": "#79b8ff", "--red": "#ff8a80",
-        "--orange": "#f0883e"}
+    assert {k: var(d, k) for k in ("--green", "--red", "--orange")} == {
+        "--green": "var(--up)", "--red": "var(--crit)", "--orange": "var(--down)"}
+    t = (DESK / "ui-tokens.css").read_text(encoding="utf-8")
+    assert {k: var(t, k) for k in ("--bg", "--text", "--muted", "--up", "--crit", "--down")} == {
+        "--bg": "#0e1116", "--text": "#cdd5df", "--muted": "#a9b2bf", "--up": "#79b8ff", "--crit": "#ff8a80",
+        "--down": "#f0883e"}
     assert TOKENS, "the design-system token file is the source of these values"
 
 

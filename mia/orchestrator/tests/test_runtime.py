@@ -597,7 +597,7 @@ class ApiTests(unittest.TestCase):
             self.assertIn("Decision audit trail", review_js.text)
             self.assertEqual(dashboard_route.status_code, 200)
             self.assertEqual(dashboard_css.status_code, 200)
-            self.assertIn("--bg:", dashboard_css.text)
+            self.assertIn("--surface:", dashboard_css.text)   # T-1637: --bg is the token itself (ui-tokens.css)
             self.assertEqual(dashboard_js.status_code, 200)
             # T-1607 (9): the old poll loop (REFRESH_INTERVAL) is retired; dashboard.js keeps the shared desk helpers
             self.assertIn("window.MIA_IST = {", dashboard_js.text)
