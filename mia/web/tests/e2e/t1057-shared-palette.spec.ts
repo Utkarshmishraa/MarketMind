@@ -83,4 +83,17 @@ test('T-1057 stock analysis keeps a visible focus ring on its symbol retry field
   await expect(retry).toBeVisible();
   await retry.focus();
   expect(await retry.evaluate(input => getComputedStyle(input).outlineStyle)).not.toBe('none');
+test('T-1057 stock analysis gives the symbol retry field an accessible name', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await fixtures(page);
+  let analysisMocked = false;
+  await page.route('**/RELIANCE/analysis*', route => {
+    analysisMocked = true;
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({error: 'No candle data available'})});
+  });
+  await page.goto('/portfolio');
+  await page.getByRole('button', {name: 'Analyze RELIANCE', exact: true}).first().click();
+  await expect(page.getByText('No candle data available', {exact: true})).toBeVisible();
+  expect(analysisMocked).toBe(true);
+  await expect(page.getByRole('textbox', {name: 'NSE symbol to retry candle lookup'})).toBeVisible();
 });

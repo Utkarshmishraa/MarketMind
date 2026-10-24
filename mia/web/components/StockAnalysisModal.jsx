@@ -581,6 +581,7 @@ export default function StockAnalysisModal({
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input
+                  aria-label="NSE symbol to retry candle lookup"
                   value={overrideInput}
                   onChange={e => setOverrideInput(e.target.value.toUpperCase())}
                   onKeyDown={e => e.key === 'Enter' && handleRetryWithOverride()}
