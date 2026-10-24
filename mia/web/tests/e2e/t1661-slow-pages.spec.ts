@@ -19,11 +19,16 @@ const SLOW = {schema: 'mm.operations_slow.v1', enabled: true, computed_at: BOARD
     item('read', '/api/news', 'News read takes 900 ms (budget 500 ms) · last 24 h, 12 reads', false, 1.8),
   ]};
 
-async function mockSystem(page: Page, slow: unknown) {
+async function mockSystem(page: Page, slow: unknown, perfCapture = true) {
   const app = new URL(BASE_URL).origin;
   const events: {at: number; body: any[]}[] = [];
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
+    // the switch (deploy/ops.conf PERF_CAPTURE_ENABLED) as this web server reports it
+    if (url.pathname === '/api/shell/context') {
+      const real = await route.fetch();
+      return route.fulfill({response: real, json: {...(await real.json()), perfCapture}});
+    }
     if (url.origin === app && !url.pathname.startsWith('/mia-backend/') && (!url.pathname.startsWith('/api/') || url.pathname === '/api/shell/context')) return route.continue();
     if (url.pathname.endsWith('/api/operations/events') && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '[]');
@@ -82,6 +87,16 @@ test('T-1661 the beacon sends read paths without query values', async ({page}) =
   expect(sent).not.toContain('SIMULATED-SECRET');
   expect(sent).not.toContain('symbol=NIFTY');
   for (const read of view.data.reads) expect(read.path).not.toMatch(/[?#]/);
+});
+
+test('T-1661 the switch off loads no beacon and sends no page timing', async ({page}) => {
+  await page.clock.install({time: new Date(BOARD_AT)});
+  const events = await mockSystem(page, null, false);
+  await page.goto('/system');
+  await page.clock.runFor(500);
+  await page.evaluate(() => fetch('/mia-backend/orchestrator/api/orchestrator/picks'));
+  await page.clock.runFor(16_000);
+  expect(timings(events)).toEqual([]);
 });
 
 test('T-1661 a hidden tab sends nothing and its view is dropped', async ({page}) => {

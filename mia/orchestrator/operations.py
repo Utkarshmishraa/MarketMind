@@ -400,7 +400,8 @@ class Operations:
                 day = (time.monotonic(), page_timing.api_rows_since(conn, now - timedelta(hours=hours)))
                 self._slow_api_day = day
             api_rows = [r for r in day[1] if r[0] < stamp] + page_timing.api_rows_since(conn, short_from)
-        model = page_timing.slow_model(rows, capture, now, api_rows)
+        self._slow_over_since = getattr(self, '_slow_over_since', None) or {}
+        model = page_timing.slow_model(rows, capture, now, api_rows, self._slow_over_since)
         log = getattr(self, '_slow_incidents', None) or IncidentLog(_log, 'slow_page_or_read')
         self._slow_incidents = log
         open_now = {f"{i['kind']}:{i['id']}": i for i in model['items'] if i['incident']}

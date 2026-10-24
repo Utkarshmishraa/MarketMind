@@ -397,7 +397,7 @@
     {
      "id": "operations-log",
      "name": "Operations log",
-     "holds": "request timings, service events and health samples behind the System pages; while the dev perf capture is on (ui/perf-budget.json capture.enabled, T-1661) also the browser's page and data-read timings (page_timing events, the same retention; their p50/p95 are computed in memory over at most 7 days, never stored)",
+     "holds": "request timings, service events and health samples behind the System pages; while the dev perf capture is on (deploy/ops.conf PERF_CAPTURE_ENABLED, T-1661) also the browser's page and data-read timings (page_timing events, the same retention; their p50/p95 are computed in memory over at most 7 days, never stored)",
      "keep": "14 days (logging.yaml)",
      "shared": false
     },

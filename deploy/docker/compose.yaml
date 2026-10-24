@@ -146,6 +146,7 @@ services:
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
+      PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (the page beacon)
       SERVER_INTERNAL_URL: http://server:8000
       ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
       TRACKER_INTERNAL_URL: http://trades:8002
@@ -327,6 +328,7 @@ services:
       MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file decisions writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
+      PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/operations/slow)
     networks: [backend, kite-egress]
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only

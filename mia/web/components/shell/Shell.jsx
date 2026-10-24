@@ -94,15 +94,18 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   }, []);
   useEffect(() => { setBaseTitle(tabTitle(documentName)); }, [documentName]);   // T-1607: the one title writer (alerts-global/tab-title.js)
   useEffect(() => { setPageMenuOpen(false); setHelp(false); setTour(false); }, [pathname]);
-  // T-1661 dev perf capture: the page-timing beacon, loaded after the first paint (its own small chunk); one switch,
-  // perf-budget.json capture.enabled (retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture")
+  // T-1661 dev perf capture: the page-timing beacon, loaded after the first paint (its own small chunk) only while the
+  // switch is on (deploy/ops.conf PERF_CAPTURE_ENABLED -> /api/shell/context perfCapture; retire: docs/SYSTEM_STATUS.md
+  // "Retire the dev perf capture")
+  const perfCapture = status?.context?.perfCapture === true;
   useEffect(() => {
+    if (!perfCapture) return undefined;
     let live = true;
     const frame = requestAnimationFrame(() => setTimeout(() => {
       import('@/lib/page-timing').then(m => { if (live) m.pageView(pathname); }).catch(() => {});
     }, 0));
     return () => { live = false; cancelAnimationFrame(frame); };
-  }, [pathname]);
+  }, [pathname, perfCapture]);
 
   // Esc closes the phone page menu / help / tour (focus returns to the trigger).
   useEffect(() => {

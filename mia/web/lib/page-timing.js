@@ -1,5 +1,6 @@
 // T-1661 dev perf capture (owner 24 Oct: "capture this automatically"): the real-user page timing beacon. Loaded by the
-// shell after the first paint (dynamic import), one switch: mia/config/ui/perf-budget.json capture.enabled.
+// shell after the first paint (dynamic import) only while the one switch is on: deploy/ops.conf PERF_CAPTURE_ENABLED,
+// which the web server reports as /api/shell/context perfCapture. Rule numbers: mia/config/ui/perf-budget.json capture.
 // Per page view (the first load and every in-app route change) it measures
 //   settled_ms  from the view's start until its data reads settled: the last read of the first busy period finished and
 //               no read started for capture.settleQuietMs (polls after that quiet gap are not part of loading)
@@ -14,7 +15,7 @@
 import budget from '../../config/ui/perf-budget.json';
 import {flush, recordEvent} from './telemetry';
 
-export const CAPTURE = Object.freeze({enabled: false, settleQuietMs: 1000, minObserveMs: 10000, maxObserveMs: 60000,
+export const CAPTURE = Object.freeze({settleQuietMs: 1000, minObserveMs: 10000, maxObserveMs: 60000,
   maxReadsPerView: 20, ...(budget.capture || {})});
 const READ = /^\/(?:api|mia-backend)\//;
 const TICK_MS = 250;
@@ -117,7 +118,7 @@ function tick() {
 /** A page view starts (the shell calls this on load and on every route change). The first view is the page load and is
  *  measured from navigation start; a route change from now. An unfinished earlier view is recorded as it stands. */
 export function pageView(pathname) {
-  if (!CAPTURE.enabled || typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (!installed) install();
   if (view) finish(true);
   const page = readPathless(pathname);

@@ -1,8 +1,8 @@
 // T-1661 dev perf capture: System › Health "Slow pages and APIs" card. It draws the operations board's `slow` section,
 // the same answer as GET /api/operations/slow (decisions market_observability/page_timing.py: one over-budget rule for
 // this card, the API and the board's INCIDENT), so it adds no read. Worst first, in plain words ("Options takes 6.5 s to
-// finish (budget 2.0 s); slowest read: ATM signals 1.5 s"). No card when the capture is off (perf-budget.json
-// capture.enabled) or the board does not carry it. Retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture".
+// finish (budget 2.0 s); slowest read: ATM signals 1.5 s"). No card when the capture is off (its switch
+// is deploy/ops.conf PERF_CAPTURE_ENABLED) or the board does not carry it. Retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture".
 import {Chip} from '@/components/ui';
 import {PAGE_NAMES} from '@/lib/page-names';
 import styles from './SystemScreens.module.css';

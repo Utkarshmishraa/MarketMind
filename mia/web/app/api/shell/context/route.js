@@ -18,6 +18,9 @@ export async function GET() {
     rules: session?.rules ?? null,
     staleSeconds: session?.staleSeconds ?? null,
     facts: { misFo: session?.facts?.misFo ?? null, planExit: session?.facts?.planExit ?? null },
+    // T-1661: the dev perf capture's switch (deploy/ops.conf PERF_CAPTURE_ENABLED, passed by compose); the shell loads
+    // the page-timing beacon only while it is on
+    perfCapture: process.env.PERF_CAPTURE_ENABLED === '1',
     loadedAt: new Date().toISOString(),
   };
   return NextResponse.json(body, { status: 200, headers: { 'Cache-Control': 'no-store' } });

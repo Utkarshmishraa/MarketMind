@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from market_observability import page_timing
 from market_observability.client import RequestTelemetry
 from orchestrator import ops_board
 from orchestrator.operations import Operations
@@ -37,7 +36,8 @@ def _request(i: int, ms: float, **extra) -> dict:
                      "duration_ms": ms, "streaming": False, "caller": "service", **extra}}
 
 
-def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path):
+def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("PERF_CAPTURE_ENABLED", "1")
     ops, client = _ops(tmp_path)
     events = [_view(i, 6500) for i in range(5)] + [_request(i, 1200) for i in range(25)]
     # a stream and a Kite-logged-out answer are never timed against a budget (existing rules)
@@ -52,8 +52,13 @@ def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path):
     kinds = {(i["kind"], i["id"]) for i in body["items"]}
     assert kinds == {("page", "/market-insight"), ("read", "/api/market-insight/atm-signals"),
                      ("api", "INSIGHT_DATA /api/market/quotes")}
-    assert body["incidents"] == 3 and body["items"][0]["kind"] == "page"
-    assert body["items"][0]["text"].startswith("Options takes 6.5 s to finish (budget 2.0 s); slowest read: ATM signals 1.5 s")
+    # worst first by p95 / budget: the read 3.0x, the route 2.4x, the page 2.17x (6.5 s against 3 s)
+    assert body["incidents"] == 3 and [i["kind"] for i in body["items"]] == ["read", "api", "page"]
+    assert body["items"][2]["text"].startswith("Options takes 6.5 s to finish (budget 3.0 s); slowest read: ATM signals 1.5 s")
+    # the fields the live probe's auto-tickets read (deploy/docker/perf_capture.py slow_rows)
+    assert [(i["kind"], i["name"], i["over_s"] >= 900) for i in body["items"]] == [
+        ("read", "atm-signals", True), ("api", "market-data /api/market/quotes", True), ("page", "/market-insight", True)]
+    assert all(i["budget_ms"] and i["p95_ms"] == i["ms"] for i in body["items"])
     api = next(i for i in body["items"] if i["kind"] == "api")
     assert api["recent"]["requests"] == 25 and api["callers"]["service"]["p95_ms"] == 1200
     assert body["samples"]["page_views_day"] == 5
@@ -61,7 +66,7 @@ def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path):
 
 def test_switch_off_keeps_no_rows_and_answers_disabled(tmp_path, monkeypatch):
     ops, client = _ops(tmp_path)
-    monkeypatch.setattr(page_timing, "capture_settings", lambda *a, **k: {"enabled": False})
+    monkeypatch.delenv("PERF_CAPTURE_ENABLED", raising=False)      # deploy/ops.conf without the key = off
     client.post("/api/operations/events", json=[_view(i, 6500) for i in range(5)])
     ops.writer.flush()
     assert ops.events(["page_timing"]) == []

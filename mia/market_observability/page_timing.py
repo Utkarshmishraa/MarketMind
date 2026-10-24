@@ -15,19 +15,21 @@ Three kinds of item, one answer (GET /api/operations/slow, contract docs/SYSTEM_
 
 Per item and window (the last ``windowMinutes`` and ``windowHours``, at most 7 days) the sample count, the weighted
 request count, p50 and p95 (market_observability.percentile.nearest_rank, the one percentile) are compared with the
-budgets in mia/config/ui/perf-budget.json: pages ``capture.settledMs``, browser reads ``capture.readMs``, service routes
-``apiP95Ms`` (one default per service, the release gate's number) overridden by ``capture.apiRouteMs`` (longest route
-prefix). The minute aggregates (ops_minutes) hold no percentile, page or route, so the raw rows of the operations log
+budgets in mia/config/ui/perf-budget.json, the names the live probe (deploy/docker/perf_capture.py, part B) reads too:
+pages ``pages[name].settledMs`` / ``defaults.settledMs`` (null = not budgeted), browser reads ``reads[name]`` /
+``reads.default`` / ``defaults.readMs``, service routes their ``apiReads`` ``budgetMs`` / ``apiP95Ms[service]``. The minute aggregates (ops_minutes) hold no percentile, page or route, so the raw rows of the operations log
 (its existing retention) are read; nothing is stored, the answer is computed on request and cached by the caller.
 
 One rule (``judge``), shared by the API, the operations board's INCIDENT and the System card: over budget = p95 above
 the budget with at least minSamples (pages, reads) / apiMinSamples (routes) requests; INCIDENT = over budget over the
-last windowMinutes with at least incidentMinSamples / apiIncidentMinSamples. Switch: capture.enabled. Retire with the
+last windowMinutes with at least incidentMinSamples / apiIncidentMinSamples. Switch: deploy/ops.conf
+PERF_CAPTURE_ENABLED (the containers' environment variable of that name; missing = off). Retire with the
 rest of the capture (docs/SYSTEM_STATUS.md, 'Retire the dev perf capture').
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -52,15 +54,26 @@ _SKIP = {"api", "mia-backend", "orchestrator", "server", "tracker", "insight", "
 _STAMP = "%Y-%m-%dT%H:%M:%S"
 
 
-def load_capture(path: Path = BUDGET_FILE) -> dict[str, Any]:
-    """The ``capture`` section of perf-budget.json with the service defaults (``apiP95Ms``) beside it;
-    {'enabled': False} when it is missing (retired) or unreadable."""
+def switch_on(env=None) -> bool:
+    """The one switch: deploy/ops.conf PERF_CAPTURE_ENABLED (missing = off), passed to the decisions and web containers
+    as the environment variable of that name by deploy/docker/Run-Docker.ps1 and run-docker.sh."""
+    value = (os.environ if env is None else env).get("PERF_CAPTURE_ENABLED", "0")
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def load_capture(path: Path = BUDGET_FILE, env=None) -> dict[str, Any]:
+    """The rule numbers (perf-budget.json ``capture``) and the shared budget names beside them (defaults, pages,
+    reads, apiReads, apiP95Ms), with ``enabled`` from the switch. Off when the file or its section is missing."""
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"enabled": False}
-    capture = dict(body.get("capture") or {"enabled": False})
-    capture.setdefault("apiP95Ms", dict(body.get("apiP95Ms") or {}))
+        return {"enabled": False, "missing": True}
+    if not isinstance(body.get("capture"), dict):
+        return {"enabled": False, "missing": True}
+    capture = dict(body["capture"])
+    for key in ("defaults", "pages", "reads", "apiReads", "apiP95Ms"):
+        capture[key] = body.get(key) or ({} if key != "apiReads" else [])
+    capture["enabled"] = switch_on(env)
     return capture
 
 
@@ -68,13 +81,13 @@ _CACHE: dict[str, Any] = {}
 
 
 def capture_settings(ttl: float = 60.0, path: Path = BUDGET_FILE) -> dict[str, Any]:
-    """load_capture, re-read at most every ``ttl`` seconds (the collector asks on every accepted event)."""
+    """load_capture, the file re-read at most every ``ttl`` seconds (the collector asks on every accepted event); the
+    switch is read every time."""
     hit = _CACHE.get(str(path))
-    if hit and time.monotonic() - hit[0] < ttl:
-        return hit[1]
-    value = load_capture(path)
-    _CACHE[str(path)] = (time.monotonic(), value)
-    return value
+    if not hit or time.monotonic() - hit[0] >= ttl:
+        hit = (time.monotonic(), load_capture(path))
+        _CACHE[str(path)] = hit
+    return {**hit[1], "enabled": switch_on() and not hit[1].get("missing")}
 
 
 def normalise_path(path: Any) -> str | None:
@@ -106,26 +119,47 @@ def page_label(page: str, capture: dict) -> str:
     return name.capitalize() if name else page
 
 
-def _prefix_budget(key: str, table: dict, default: float) -> float:
-    keys = [k for k in table if k != "default" and key.startswith(k)]
-    return float(table[max(keys, key=len)]) if keys else float(default)
+def read_name(path: str) -> str:
+    """A browser read's stable name, the probe's rule (scripts/post-deploy-smoke.cjs readName): the last path segment
+    without the /mia-backend/<service>/ or /api/ prefix and without id-like segments."""
+    segs = [p for p in path.split("/") if p]
+    if segs[:1] == ["mia-backend"]:
+        segs = segs[2:]
+    elif segs[:1] == ["api"]:
+        segs = segs[1:]
+    named = [p for p in segs if p != ":id" and not re.fullmatch(r"\d+", p) and not re.fullmatch(r"[0-9a-f-]{12,}", p, re.I)]
+    return named[-1] if named else path
 
 
-def settled_budget(page: str, capture: dict) -> float:
-    table = capture.get("settledMs") or {}
-    return float(table.get(page_name(page, capture) or "", table.get("default", 2000)))
+def _number(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def settled_budget(page: str, capture: dict) -> float | None:
+    """pages[name].settledMs (null = not budgeted: None), else defaults.settledMs, else 3000 (the probe's fallback)."""
+    own = (capture.get("pages") or {}).get(page_name(page, capture) or "") or {}
+    if "settledMs" in own:
+        return _number(own["settledMs"])
+    return _number((capture.get("defaults") or {}).get("settledMs")) or 3000.0
 
 
 def read_budget(path: str, capture: dict) -> float:
-    table = capture.get("readMs") or {}
-    return _prefix_budget(path, table, table.get("default", 500))
+    """reads[name], reads.default, defaults.readMs, else 500 (the probe's chain)."""
+    reads = capture.get("reads") or {}
+    for value in (reads.get(read_name(path)), reads.get("default"), (capture.get("defaults") or {}).get("readMs")):
+        if _number(value) is not None:
+            return _number(value)
+    return 500.0
 
 
 def api_budget(service: str, route: str, capture: dict) -> float:
-    default = (capture.get("apiP95Ms") or {}).get(BUDGET_SERVICES.get(service, ""))
-    if default is None:
-        default = (capture.get("readMs") or {}).get("default", 500)
-    return _prefix_budget(route, capture.get("apiRouteMs") or {}, default)
+    """The apiReads entry of this service and route (its budgetMs), else apiP95Ms[service], else defaults.readMs."""
+    name = BUDGET_SERVICES.get(service, service.lower())
+    for entry in capture.get("apiReads") or []:
+        if isinstance(entry, dict) and entry.get("service") == name and entry.get("route") == route                 and _number(entry.get("budgetMs")) is not None:
+            return _number(entry["budgetMs"])
+    own = _number((capture.get("apiP95Ms") or {}).get(name))
+    return own if own is not None else read_budget(route, {"defaults": capture.get("defaults")})
 
 
 def _stats(samples: list[tuple]) -> dict[str, Any]:
@@ -224,9 +258,12 @@ def _samples(rows: list[dict], api_rows: list[tuple]):
 
 
 def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
-               api_rows: list[tuple] | None = None) -> dict[str, Any]:
+               api_rows: list[tuple] | None = None, over_since: dict[str, str] | None = None) -> dict[str, Any]:
     """GET /api/operations/slow: every page, browser read and service route over budget in either window, INCIDENTs
-    first, then by p95 / budget (contract: docs/SYSTEM_STATUS.md)."""
+    first, then by p95 / budget (contract: docs/SYSTEM_STATUS.md). ``over_since`` (kept by the caller between calls,
+    updated here): when each INCIDENT began, the start of the short window in which it was first seen, so ``over_s`` grows
+    while it lasts; an item that is no longer an INCIDENT is dropped from it."""
+    memory = over_since if over_since is not None else {}
     minutes = max(1, int(capture.get("windowMinutes", 15)))
     hours = max(1, min(int(capture.get("windowHours", 24)), MAX_DAYS * 24))
     need = {"page": float(capture.get("minSamples", 3)), "read": float(capture.get("minSamples", 3)),
@@ -234,6 +271,7 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
     incident_need = {"page": float(capture.get("incidentMinSamples", 5)), "read": float(capture.get("incidentMinSamples", 5)),
                      "api": float(capture.get("apiIncidentMinSamples", 20))}
     short_from = (now - timedelta(minutes=minutes)).astimezone(timezone.utc).strftime(_STAMP)
+    short_from_iso = (now - timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat()
     long_from = (now - timedelta(hours=hours)).astimezone(timezone.utc).strftime(_STAMP)
     words = (f"last {minutes} min", f"last {hours} h")
     groups, page_reads = _samples(rows, api_rows or [])
@@ -246,15 +284,23 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
             budget = api_budget(service, route, capture)
         else:
             budget = settled_budget(key, capture) if kind == "page" else read_budget(key, capture)
+        if budget is None:          # pages[name].settledMs null: not budgeted
+            continue
         short, long = _stats(recent), _stats(day)
         over_short, over_long = judge(short, budget, need[kind]), judge(long, budget, need[kind])
         if not (over_short or over_long):
             continue
         chosen = recent if over_short else day
         worst = short if over_short else long
-        item = {"kind": kind, "id": key, "budget_ms": budget, "recent": short, "day": long,
-                "over_recent": over_short, "over_day": over_long,
-                "incident": over_short and short["requests"] >= incident_need[kind],
+        name = key if kind == "page" else read_name(key) if kind == "read" else             f"{BUDGET_SERVICES.get(service, service.lower())} {route}"
+        incident = over_short and short["requests"] >= incident_need[kind]
+        if incident:
+            memory.setdefault(f"{kind}:{name}", short_from_iso)
+        since = memory.get(f"{kind}:{name}") if incident else None
+        item = {"kind": kind, "id": key, "name": name, "ms": worst["p95_ms"], "p95_ms": worst["p95_ms"],
+                "budget_ms": budget, "recent": short, "day": long, "over_recent": over_short, "over_day": over_long,
+                "incident": incident, "over_since": since,
+                "over_s": round((now - datetime.fromisoformat(since)).total_seconds()) if since else 0,
                 "ratio": round(worst["p95_ms"] / budget, 2) if budget else None}
         if kind == "page":
             item["label"] = page_label(key, capture)
@@ -278,6 +324,8 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
         item["text"] = describe(item, words)
         items.append(item)
     items.sort(key=lambda i: (not i["incident"], -(i["ratio"] or 0)))
+    for gone in [k for k in memory if k not in {f"{i['kind']}:{i['name']}" for i in items if i["incident"]}]:
+        memory.pop(gone)
     day_views = [s for s in groups_of(groups, "page") if s[0] >= long_from]
     return {"schema": SCHEMA, "enabled": True, "computed_at": now.astimezone(timezone.utc).isoformat(),
             "windows": {"short_minutes": minutes, "long_hours": hours},
@@ -315,4 +363,4 @@ def describe(item: dict[str, Any], words: tuple[str, str] = ("last 15 min", "las
 
 def disabled_model(now: datetime) -> dict[str, Any]:
     return {"schema": SCHEMA, "enabled": False, "computed_at": now.astimezone(timezone.utc).isoformat(),
-            "incidents": 0, "items": [], "reason": "the dev perf capture is off (perf-budget.json capture.enabled)"}
+            "incidents": 0, "items": [], "reason": "the dev perf capture is off (deploy/ops.conf PERF_CAPTURE_ENABLED)"}
