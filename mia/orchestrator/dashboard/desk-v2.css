@@ -5,15 +5,22 @@
    Personal trades v2 / Market insight v2 (PersonalTradesV2.module.css): surfaces, lines, text, tones (up/down blue and
    orange with a sign, decide violet, ok green), radius 4/6/8, IBM Plex Sans/Mono with system fallbacks. Light theme:
    html[data-theme="light"], the same switch the v2 pages use. Colours and fonts only: no size or layout change. */
+/* T-1637: the --dv-* colours are aliases of the generated UI tokens (ui-tokens.css from mia/config/ui/tokens.json, light
+   under html[data-theme="light"]), never values of their own; s3, plot, primary, learn, the test stripes and the card
+   edge have no token and are mixed from tokens (tokens.json is frozen; s3 / plot / edge are the same mixes as
+   dashboard.css --grey / --edge and the web pages' --s3 / --plot). */
 body.desk-v2-on {
-  --dv-bg: #0e1116; --dv-s1: #151a21; --dv-s2: #1b212a; --dv-s3: #232a35; --dv-plot: #12161c; --dv-line: #2b3340; --dv-line2: #6e7887;
-  --dv-tx: #cdd5df; --dv-mu: #a9b2bf; --dv-dim: #8f99a8; --dv-focus: #f6f0a0; --dv-sel: #cdd5df; --dv-pri: #1f4f7a; --dv-pri-l: #2f6da3; --dv-on-pri: #ffffff;
-  --dv-up: #79b8ff; --dv-down: #f0883e;
-  --dv-crit: #ff8a80; --dv-crit-bg: #3b1c1e; --dv-crit-l: #7a3236; --dv-act: #f2b544; --dv-act-bg: #33290f; --dv-act-l: #5f4a1e;
-  --dv-dec: #c9b3ff; --dv-dec-bg: #241a3a; --dv-dec-l: #8a74c9; --dv-info: #9aa9bd; --dv-info-bg: #1e2530; --dv-ok: #7fd8b4; --dv-ok-bg: #13302a;
-  --dv-learn: #bfe9d8; --dv-learn-bg: #132620; --dv-learn-l: #23463b; --dv-demo: #f2d16b; --dv-test-bg: #2d2611; --dv-test-bg2: #241f0e;
+  --dv-bg: var(--bg); --dv-s1: var(--panel); --dv-s2: var(--panel2); --dv-s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%);
+  --dv-plot: color-mix(in srgb, var(--bg), var(--panel)); --dv-line: var(--line); --dv-line2: var(--lineStrong);
+  --dv-tx: var(--text); --dv-mu: var(--muted); --dv-dim: var(--faint); --dv-focus: var(--focus); --dv-sel: var(--text);
+  --dv-pri: color-mix(in srgb, var(--up) 30%, var(--bg)); --dv-pri-l: color-mix(in srgb, var(--up) 50%, var(--bg)); --dv-on-pri: var(--text);
+  --dv-up: var(--up); --dv-down: var(--down);
+  --dv-crit: var(--crit); --dv-crit-bg: var(--critBg); --dv-crit-l: var(--critL); --dv-act: var(--act); --dv-act-bg: var(--actBg); --dv-act-l: var(--actL);
+  --dv-dec: var(--dec); --dv-dec-bg: var(--decBg); --dv-dec-l: var(--decL); --dv-info: var(--info); --dv-info-bg: var(--infoBg); --dv-ok: var(--ok); --dv-ok-bg: var(--okBg);
+  --dv-learn: color-mix(in srgb, var(--ok) 60%, var(--text)); --dv-learn-bg: var(--okBg); --dv-learn-l: var(--okL); --dv-demo: var(--act);
+  --dv-test-bg: var(--actBg); --dv-test-bg2: color-mix(in srgb, var(--actBg), var(--actL) 25%);
   --dv-font: 'IBM Plex Sans', system-ui, "Segoe UI", Roboto, sans-serif; --dv-mono: 'IBM Plex Mono', Consolas, "Cascadia Mono", ui-monospace, monospace;
-  --dv-line-strong: #4a5462;   /* T-886: card edges, 3.0:1 on --dv-s1 */
+  --dv-line-strong: color-mix(in srgb, var(--lineStrong) 60%, var(--line));   /* T-886: card edges */
   background: var(--dv-bg); color: var(--dv-tx); margin: 0; overflow-x: hidden;
 }
 /* T-1348 (owner rule 22 Oct ~16:00, docs/DECISIONS.md: "our ui will keep changing as per our need let's not hardcode it's
@@ -33,13 +40,7 @@ body.desk-v2-on {
   --dv-card-gap: 8px;                      /* between case-file cards */
 }
 html[data-theme="light"] body.desk-v2-on {
-  --dv-bg: #f6f7f9; --dv-s1: #ffffff; --dv-s2: #f0f2f5; --dv-s3: #e6e9ee; --dv-plot: #ffffff; --dv-line: #d5dae1; --dv-line2: #7d8795;
-  --dv-tx: #161b22; --dv-mu: #4a5462; --dv-dim: #5f6977; --dv-focus: #161b22; --dv-sel: #161b22; --dv-pri: #1f5f99; --dv-pri-l: #174a78;
-  --dv-up: #1f5f99; --dv-down: #944308;
-  --dv-crit: #b3261e; --dv-crit-bg: #fde8e6; --dv-crit-l: #e6a29c; --dv-act: #8a5a00; --dv-act-bg: #fdf1d8; --dv-act-l: #e3c27a;
-  --dv-dec: #5b34a3; --dv-dec-bg: #ece6fa; --dv-dec-l: #8a74c9; --dv-info: #4c5b70; --dv-info-bg: #eef1f5; --dv-ok: #1d6b4f; --dv-ok-bg: #e0f3ea;
-  --dv-learn: #17543f; --dv-learn-bg: #e4f4ec; --dv-learn-l: #a8d8c2; --dv-test-bg: #fdf1d8; --dv-test-bg2: #f8e7bf;
-  --dv-line-strong: #9aa4b1;
+  --dv-pri: var(--up); --dv-pri-l: color-mix(in srgb, var(--up) 75%, var(--text)); --dv-on-pri: var(--panel);
 }
 body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is-floating { display: none !important; }
 #desk-v2 { font: 14px/1.42 var(--dv-font); padding: 8px 12px 10px; box-sizing: border-box; height: 100vh;
@@ -126,7 +127,7 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-row:hover { background: var(--dv-s2); }
 .dv-row[aria-selected="true"] { background: var(--dv-s2); box-shadow: inset 0 0 0 2px var(--dv-sel); }
 .dv-row.is-dim, .dv-row.is-gone { opacity: .6; }
-.dv-row.is-test { background: repeating-linear-gradient(135deg, rgba(109,90,29,.18) 0 8px, transparent 8px 16px); }
+.dv-row.is-test { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--actL) 18%, transparent) 0 8px, transparent 8px 16px); }
 .dv-row.is-new { box-shadow: inset 3px 0 0 var(--dv-dec); }
 .dv-rmetric[data-tone="up"] { color: var(--dv-up); } .dv-rmetric[data-tone="down"] { color: var(--dv-down); } .dv-rmetric[data-tone="stale"] { color: var(--dv-dim); text-decoration: line-through dotted; }
 .dv-tag { font-size: 12px; letter-spacing: .04em; font-weight: 700; border-radius: 4px; padding: 0 6px; white-space: nowrap; line-height: 17px; }
@@ -594,7 +595,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
   
   
   
-  #desk-v2.dv-3col .dv-ctxpanel, #desk-v2.dv-3col .dv-ctxwhytext { position: fixed; z-index: 60; margin: 0; overflow: auto; box-shadow: 0 8px 24px #0008; }
+  #desk-v2.dv-3col .dv-ctxpanel, #desk-v2.dv-3col .dv-ctxwhytext { position: fixed; z-index: 60; margin: 0; overflow: auto; box-shadow: 0 8px 24px rgba(0, 0, 0, .53); }
 }
 
 /* T-886 step 6: one status row on the owner's laptop sizes, text retained in titles. */
@@ -820,7 +821,7 @@ body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); fon
 body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
 
 /* T-1359 (owner 22 Oct 2026): ONE colour language: green fine, amber careful, red against you, grey unknown */
-#desk-v2 { --dv-good: #3fb950; --dv-care: #f2b544; --dv-bad: #f85149; --dv-unk: #8b949e; }
+#desk-v2 { --dv-good: var(--ok); --dv-care: var(--act); --dv-bad: var(--crit); --dv-unk: var(--faint); }   /* T-1637: the tokens */
 .dv-pdots { flex: none; display: inline-flex; gap: 3px; align-items: center; }
 .dv-pdots[hidden] { display: none; }
 .dv-pdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dv-unk); flex: none; }

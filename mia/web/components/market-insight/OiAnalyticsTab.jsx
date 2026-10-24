@@ -175,7 +175,7 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
             return (
               <g key={r.strike} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
                 <title>{`Call OI ${fmtStrike(r.strike)}: ${lakhs(r.ce_oi)} (${lakhs(r.ce_oi_chg, { sign: true })}) · Put OI: ${lakhs(r.pe_oi)} (${lakhs(r.pe_oi_chg, { sign: true })})`}</title>
-                <rect x={x} y={top} width={colW - 4} height={base - top} fill={isAtm ? 'rgba(198,242,119,0.06)' : 'transparent'} />
+                <rect x={x} y={top} width={colW - 4} height={base - top} style={{ fill: isAtm ? 'color-mix(in srgb, var(--focus) 6%, transparent)' : 'transparent' }} />
                 {segs(r.ce_oi, r.ce_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yc -= hh; return <rect key={`c${j}`} x={x + 2} y={yc} width={13} height={Math.max(0, hh)} {...fill('CE', sg.k)} />; })}
                 {segs(r.pe_oi, r.pe_oi_chg).map((sg, j) => { const hh = (sg.v / max) * hgt; yp -= hh; return <rect key={`p${j}`} x={x + 16} y={yp} width={13} height={Math.max(0, hh)} {...fill('PE', sg.k)} />; })}
                 <text x={x + 15} y={base + 14} fontSize="9" textAnchor="middle" fill={isAtm ? 'var(--accent)' : 'var(--muted)'}>{fmtStrike(r.strike)}</text>

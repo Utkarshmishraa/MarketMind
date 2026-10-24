@@ -1,18 +1,6 @@
 {
- "mia/web/app/globals.css": 146,
- "mia/web/components/MarketDeskLayout.module.css": 7,
+ "mia/web/app/globals.css": 108,
  "mia/web/components/ResearchWorkspace.module.css": 1,
  "mia/web/components/WorkspaceOperations.module.css": 1,
- "mia/web/components/alerts-global/CriticalBanner.module.css": 2,
- "mia/web/components/dashboard/Dashboard.module.css": 1,
- "mia/web/components/market-insight/MarketInsight.module.css": 1,
- "mia/web/components/paper-ledger/PaperLedger.module.css": 33,
- "mia/web/components/personal/PersonalTrades.module.css": 2,
- "mia/web/components/shell/Shell.module.css": 1,
- "mia/web/components/system/SystemWorkspace.module.css": 5,
- "mia/orchestrator/dashboard/alerts-fx.css": 3,
- "mia/orchestrator/dashboard/coach.css": 24,
- "mia/orchestrator/dashboard/dashboard.css": 547,
- "mia/orchestrator/dashboard/desk-v2.css": 3,
- "mia/orchestrator/dashboard/desk-watch.css": 79
+ "mia/web/components/system/SystemWorkspace.module.css": 3
 }
