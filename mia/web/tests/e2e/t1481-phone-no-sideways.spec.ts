@@ -76,3 +76,33 @@ for (const size of [LAYOUT.viewports.phone, LAYOUT.viewports.laptop]) {
     });
   }
 }
+
+// T-1727: the fix is in the shell once (globals.css: the content box scrolls down only; ui.css: a template page clips
+// sideways at phone width), so EVERY page, Desk, Options, Charts, System and Backtest included, holds still when the
+// trader swipes sideways at 390 px. Old code: the content box was overflow:auto both ways, and only four pages had a
+// clip rule of their own. Boxes allowed to pan: the KPI strip and a data table's own scroll box (T-1081).
+for (const p of PAGES) {
+  test(`T-1727 ${p.name} at ${LAYOUT.viewports.phone.w} px: a sideways swipe never pans the page`, async ({page}) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({width: LAYOUT.viewports.phone.w, height: LAYOUT.viewports.phone.h});
+    await page.clock.setFixedTime(new Date(p.when));
+    await p.mock(page);
+    await page.goto(p.path);
+    await settle(page);
+    const area = page.locator('[data-shell="app"] .app-content').first();
+    const box = (await area.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 300));
+    await page.mouse.wheel(800, 0);
+    await page.mouse.wheel(800, 0);
+    const panned = await page.evaluate(() => {
+      const allowed = (el: Element) => !!el.closest('.ui-kpis') || (!!el.querySelector('table') && !el.matches('main, .ui-page, .content-wrap > div'));
+      const out: string[] = [];
+      if (scrollX !== 0) out.push(`the document is panned ${scrollX} px`);
+      for (const el of document.querySelectorAll('[data-shell="app"] *')) {
+        if (el.scrollLeft > 0 && !allowed(el)) out.push(`${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} panned ${el.scrollLeft} px`);
+      }
+      return out;
+    });
+    expect(panned, `${p.name}: nothing pans sideways`).toEqual([]);
+  });
+}
