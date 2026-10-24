@@ -18,6 +18,7 @@ import {
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
+import {LAST_SESSION_SOURCE, lastSessionLabel} from '@/lib/last-session';
 import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
 import {
@@ -64,12 +65,14 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => {
     const previous = r.last_session;
-    const usePrevious = ['EARLY', 'PREOPEN'].includes(phase.id) && previous
+    // T-1086: pre-open, and off-market rows the market-data service built from the last session (KITE_LAST_SESSION,
+    // no live Kite read), show that session's close and move, labelled with its day; never as live
+    const usePrevious = (['EARLY', 'PREOPEN'].includes(phase.id) || r.source === LAST_SESSION_SOURCE) && previous
       && Number.isFinite(Number(previous.close)) && Number.isFinite(Number(previous.change))
       && Number.isFinite(Number(previous.change_pct)) && Number.isFinite(Number(previous.previous_close));
     return {...r, ...(usePrevious ? {last: previous.close, change: previous.change,
       percent_change: previous.change_pct, previous_close: previous.previous_close,
-      move_label: `last session · ${previous.date}`} : {}),
+      move_label: lastSessionLabel(previous.date)} : {}),
     provider: PROVIDER[r.symbol] || null};
   });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;

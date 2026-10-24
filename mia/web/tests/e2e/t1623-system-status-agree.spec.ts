@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
+import LIVE_BOARD from '../fixtures/t1623-board-live-24-oct.json';
 
 // T-1623 (live 23 Oct, dataviz + design reviews): System › Health said three different things about one item.
 // The Nightly jobs tile was red while the board's Jobs card said WARN; "Incidents today 9 · none need you" was amber
@@ -63,4 +64,28 @@ test('T-1623 an incident that needs you is red on the tile', async ({page}) => {
   const incidents = page.locator('[data-kpi="incidents"]');
   await expect(incidents).toContainText('1 needs you');
   await expect(incidents).toHaveAttribute('data-state', 'crit');
+});
+
+// Live 24 Oct (Saturday, production 387f5b60): the board's overall was FAULT because the Kite login had expired, every
+// service card was OK, and the tile read "Fault · Market data" (a slowing card) while the Market data card said OK.
+// The board below is the live answer (tests/fixtures/t1623-board-live-24-oct.json) with the server's new
+// header.causes. Fails on the old page: the tile's change line named a slowing card and the drawer said "Slow: ...".
+test('T-1623 live 24 Oct: a FAULT from the Kite login names the Kite login, not an OK card', async ({page}) => {
+  await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
+  await page.clock.setFixedTime(new Date('2026-10-24T01:03:20Z'));
+  await mockShell(page);
+  const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/api/operations/board', route => route.fulfill(json(LIVE_BOARD)));
+  await page.route('**/api/orchestrator/batch-health', route => route.fulfill(json({...BATCH, observed_at: '2026-10-24T01:03:00Z'})));
+  await page.goto('/system');
+  await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
+  const overall = page.locator('[data-kpi="overall"]');
+  await expect(overall).toContainText('Fault');
+  await expect(overall.locator('.ui-kpi-change')).toHaveText('Kite login');
+  // the card the old tile blamed says OK
+  await expect(page.locator('[data-card="svc-market-data"] .ui-chip').last()).toHaveText('OK');
+  await overall.click();
+  const drawer = page.locator('.ui-drawer[data-open="true"]');
+  await expect(drawer.getByTestId('board-overall')).toContainText('Fault: Kite login');
+  await expect(drawer.getByTestId('board-overall-reason')).toHaveText('Kite login: Kite rejected the access token: log in again');
 });

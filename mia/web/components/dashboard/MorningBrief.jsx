@@ -3,6 +3,7 @@ import styles from './MorningBrief.module.css';
 import {morningBriefView} from './morningBriefModel';
 import {InfoNote} from './parts';
 import {machineText} from '@/lib/ui-core/fact-format.js';
+import {plain} from '@/lib/plain-words';
 
 /** T-1536: a service time stamp reads as IST HH:MM ("22 Oct 15:14 IST" on another day) through the shared fact
  * formatter (lib/ui-core/fact-format machineText); the full stamp stays in the tooltip. Words ("09:30 IST") stay. */
@@ -16,7 +17,10 @@ export function FactSource({source, asOf, stale}) {
 
 /** The bias block (T-1448: the Dashboard's NIFTY plan card shows the same block all session). */
 export function Bias({bias, testid = 'brief-bias', children = null}) {
-  return <div className={styles.bias}><span>Bias</span><strong data-testid={testid}>{bias?.value || 'UNAVAILABLE'}</strong>
+  // T-1473 (live 24 Oct: 'Bias TREND_DOWN'): the regime code in words ('Trend down'), the raw code in the tooltip
+  const word = plain(bias?.value || 'UNAVAILABLE');
+  const text = word.title ? word.text.charAt(0).toUpperCase() + word.text.slice(1) : word.text;
+  return <div className={styles.bias}><span>Bias</span><strong data-testid={testid} title={word.title}>{text}</strong>
     {bias?.reason && <small>{bias.reason}</small>}
     {children}
     <FactSource source={bias?.source} asOf={bias?.as_of} stale={bias?.stale} />

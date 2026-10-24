@@ -6,6 +6,8 @@ import json as _json
 from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from src.controllers.sse import sse_response
+
 from src.dto.ticker_dto import (
     TickerAlertsResponseDTO,
     TickerScanStatusDTO,
@@ -141,15 +143,7 @@ async def tickers_alerts_stream(since_id: int = Query(default=0)) -> StreamingRe
                 yield f"data: {_json.dumps(alert)}\n\n"
             await asyncio.sleep(2)
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
+    return sse_response(event_generator())
 
 
 @router.get("/tickers/{symbol}/analysis")

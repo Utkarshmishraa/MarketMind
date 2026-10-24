@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
+
+from src.controllers.sse import sse_response
 import httpx
 
 router = APIRouter()
@@ -55,7 +57,7 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
     if not parsed or len(parsed) > 50:
         async def invalid_request():
             yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'invalid_symbols'})}\n\n"
-        return StreamingResponse(invalid_request(), media_type="text/event-stream", status_code=400)
+        return sse_response(invalid_request(), status_code=400)
 
     async def event_generator():
         # Resolve the existing cached Kite catalogue once, then lease only the requested tokens
@@ -118,12 +120,4 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
         except (httpx.HTTPError, OSError, ValueError, TypeError):
             yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'ticker_stream_unavailable'})}\n\n"
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
+    return sse_response(event_generator())

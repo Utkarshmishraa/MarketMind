@@ -40,7 +40,7 @@ describe('T-1086 Insight last-session index move', () => {
     // T-1402 (T-1394 2.1): the index level and its last-session move are the Market panel's (one place); the Options page
     // shows the option facts only, so the prior session's close never appears here as a price
     const html = page('q1', {data});
-    expect(html).not.toContain('last session · 2026-10-06');
+    expect(html).not.toContain('last session · Tue 6 Oct');
     expect(text(html)).not.toMatch(/22,811\.35 ▼|-77\.60 -0\.34%/);
   });
 });

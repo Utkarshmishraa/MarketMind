@@ -56,6 +56,8 @@ ATM_BAND_STEPS = 2   # T-1175: the chain rows that matter for LIVE are ATM +-2 s
 # serves and config/insight_signals.yaml atm_signals.steps (2) / config/market_context.yaml atm_strikes_each_side (2) use
 SOURCE_LIVE, SOURCE_CLOSED, SOURCE_STALE = "KITE_LIVE", "KITE_CLOSED", "KITE_STALE"
 LAST_SESSION_SOURCE = "KITE_DAILY_CANDLES"   # T-1086: the previous session's move comes from Kite daily candle closes
+LAST_SESSION_HELD_SOURCE = "KITE_DAILY_CANDLES_HELD"   # the same closes read from this service's candle cache (no Kite)
+SOURCE_LAST_SESSION = "KITE_LAST_SESSION"   # T-1086: an off-market answer built from the last completed session, not live
 LAST_SESSION_LOOKBACK_DAYS = 14   # calendar days of daily candles read: covers the longest NSE holiday run
 LAST_SESSION_WAIT = 2.0   # longest an index request waits for the once-a-day load (technical bound, no trading value)
 LAST_SESSION_RETRY = 300.0   # a failed symbol is retried after this many seconds, never on every request
@@ -475,6 +477,33 @@ class InsightData:
                                "last_session_reason": "previous session is being loaded from Kite daily candles"}
         return out
 
+    async def last_session_indices(self, live_error: str, now: datetime | None = None) -> dict | None:
+        """T-1086: the index list when the live Kite read fails OUT OF SESSION: each row is the last completed
+        session's close and move (``last_session``), stamped at that session's close and labelled KITE_LAST_SESSION,
+        never live. None in session (the live failure stands) or when no index has a last session."""
+        now = (now or datetime.now(IST)).astimezone(IST)
+        if market_session(now)["is_market_open"]:
+            return None
+        moves = await self.last_sessions(now)
+        sched = market_schedule.load()
+        rows = []
+        for symbol, cfg in self.symbols.items():
+            move = (moves.get(symbol) or {}).get("last_session")
+            if not move:
+                continue
+            day = date.fromisoformat(move["date"])
+            close = sched.close_time(day, "CM_CAS") or dtime(0, 0)
+            rows.append({"symbol": symbol, "name": cfg.get("display_name", symbol), "last": move["close"],
+                         "change": move["change"], "percent_change": move["change_pct"],
+                         "previous_close": move["previous_close"], "open": None, "high": None, "low": None,
+                         "timestamp": datetime.combine(day, close, tzinfo=IST).isoformat(), "source": SOURCE_LAST_SESSION,
+                         "last_session": move, "last_session_reason": None})
+        if not rows:
+            return None
+        return {"source": SOURCE_LAST_SESSION, "provider": "KITE", "indices": rows,
+                "as_of": max(r["timestamp"] for r in rows), "judged_at": now.isoformat(), "live_error": live_error[:200],
+                "basis": "last completed session's close from Kite daily candles (market closed, no live Kite read)"}
+
     async def _load_last_sessions(self, day: str, today: date, symbols: list[str]) -> None:
         start = datetime.combine(today - timedelta(days=LAST_SESSION_LOOKBACK_DAYS), dtime(0, 0))
         end = datetime.combine(today - timedelta(days=1), dtime(23, 59, 59))   # completed days only: a stable cache key
@@ -487,6 +516,16 @@ class InsightData:
                 move, reason = last_session_move(candles, today)
             except Exception as exc:  # noqa: BLE001 — reported as the row's reason, never raised into a reader
                 move, reason = None, f"Kite daily candles unavailable: {exc}"[:200]
+                # T-1086 (live Sat 24 Oct: Kite login expired, the cards said 'Not available' while /chart showed
+                # Friday from cached candles): the completed daily candles this service already holds still answer
+                cache = getattr(self.kite, "candle_cache", None)
+                if token and cache is not None:
+                    try:
+                        held_move, _ = last_session_move(await cache.held(token, "day", start, end, False), today)
+                    except Exception:  # noqa: BLE001 — the cache is a fallback; its failure keeps the Kite reason
+                        held_move = None
+                    if held_move:
+                        move = {**held_move, "source": LAST_SESSION_HELD_SOURCE}
             if self._last_session_day != day:
                 return                                    # the IST day rolled while loading; the next read reloads
             if move:

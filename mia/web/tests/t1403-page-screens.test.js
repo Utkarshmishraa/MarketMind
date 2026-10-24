@@ -1,9 +1,10 @@
 import {describe, expect, it} from 'vitest';
-import {healthKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidentsState, overallChange} from '../components/system/system-screens';
+import {healthKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidentsState, overallChange, overallParts} from '../components/system/system-screens';
 import {familyKpis, familyCards, paperKpi, resultWord, shortDay} from '../components/backtesting/backtest-screens';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
+import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
 
 // T-1403 P5-P8 (T-1394 sections 6.5-6.8): the pure KPI / card mappers of System › Health, Backtest, News and Charts.
 // SIMULATED bodies shaped like the real payloads; each KPI names its source field; unknown stays unknown (never 0).
@@ -47,6 +48,9 @@ describe('System › Health', () => {
     expect(overallChange(head({degrading: []}))).toBe('Market data +2');   // the WARN / FAULT cards: market data, jobs, web
     expect(overallChange({header: {overall: 'OK', degrading: []}, cards: []})).toBe('all parts OK');
     for (const b of [head({degrading: ['market-data']}), head({degrading: ['live-signals', 'web']})]) expect(overallChange(b).length).toBeLessThanOrEqual(15);
+    // live 24 Oct: FAULT from the expired Kite login (header.causes), cards OK but slowing -> the Kite login, not a card
+    expect(overallChange(LIVE_BOARD)).toBe('Kite login');
+    expect(overallParts(LIVE_BOARD)).toMatchObject({heading: 'Fault', reasons: ['Kite login: Kite rejected the access token: log in again']});
   });
   it('a logged-out Kite is red; the development PC never reads it; reads not answered yet are loading, failed ones say why', () => {
     expect(byId(healthKpis({board: BOARD_AI_ON, batch, kite: {connected: false}, now: NOW})).kite).toMatchObject({value: 'Logged out', state: 'crit'});
