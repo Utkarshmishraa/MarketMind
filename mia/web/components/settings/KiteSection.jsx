@@ -119,7 +119,7 @@ export function KiteConnection({state, status, redirect, cashLine, learn, onChan
       <dl className={styles.kv}>
         <div><dt>Session</dt><dd>{state.line}</dd></div>
         <div><dt>API key</dt><dd>{keyHintText(status?.apiKeyHint)}</dd></div>
-        <div><dt>User</dt><dd>not reported by the MarketMind server&apos;s status (masked user ID UNAVAILABLE)</dd></div>
+        <div><dt>User</dt><dd>not reported by the MarketMind server&apos;s status (masked user ID not available)</dd></div>
         <div><dt>Today&apos;s start-of-day cash</dt><dd>{cashLine}</dd></div>
       </dl>
 

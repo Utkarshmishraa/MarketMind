@@ -17,8 +17,10 @@ import {PAGES} from './support/sweep-pages';
 // T-1728: the screen list (lib/ui-core/plain-words.js SCREEN_FORBIDDEN_SOURCE: the codes, ticket / decision ids, API
 // paths and raw status words such as UNVERIFIED, UNAVAILABLE, UNKNOWN) is swept on EVERY page in the shell (Market panel
 // phase chip, mode, Kite, data, Alert box) and on the whole of System › Checks (old: "UNVERIFIED", "SESSION SCHEDULE
-// UNAVAILABLE", a check tag "UNAVAILABLE"). The page bodies of Options, System › Overview / Settings and the Desk still
-// carry raw words in their own texts (ticketed for their owners); they move onto the screen list when those are fixed.
+// UNAVAILABLE", a check tag "UNAVAILABLE"). T-1801: System › Overview and Settings too (old: "Watchdog: OK", "UNAVAILABLE
+// (registry row ... missing)", "masked user ID UNAVAILABLE"). The page bodies of Options and the Desk still carry raw
+// words in their own texts (ticketed for their owners); they move onto the screen list when those are fixed.
+const SCREEN_PAGES = ['/system', '/system?view=checks', '/system?view=settings'];
 const FORBIDDEN = P.FORBIDDEN_SOURCE as string;
 const SCREEN = P.SCREEN_FORBIDDEN_SOURCE as string;
 const sweep = (page: Page, label: string) => sweepWith(page, FORBIDDEN, label);
@@ -37,7 +39,7 @@ for (const p of PAGES) {
     await settle(page);
     expect(report(await sweep(page, p.name)), `${p.name}: internal codes on screen`).toEqual([]);
     expect(report(await scan(page, SCREEN, `${p.name} › shell`, '[data-testid="shell-rail"]')), `${p.name}: ids, paths or raw status words in the shell`).toEqual([]);
-    if (p.path === '/system?view=checks') expect(report(await sweepWith(page, SCREEN, p.name)), `${p.name}: ids, paths or raw status words`).toEqual([]);
+    if (SCREEN_PAGES.includes(p.path)) expect(report(await sweepWith(page, SCREEN, p.name)), `${p.name}: ids, paths or raw status words`).toEqual([]);
   });
 }
 

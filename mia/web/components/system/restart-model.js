@@ -11,7 +11,7 @@ const HOUR_MS = 3600_000;
 const HEALTH_WORDS = {
   FAULT: 'is not answering its health probe (FAULT)',
   WARN: 'answers, but reports a problem (WARN)',
-  UNAVAILABLE: 'sends no health data to the board (UNAVAILABLE)',
+  UNAVAILABLE: 'sends no health data to the board',
 };
 const OUTCOME = {
   done: ['ok', 'Restarted'],
