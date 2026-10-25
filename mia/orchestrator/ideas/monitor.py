@@ -691,6 +691,11 @@ def close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: dic
         return _close_links(store, positions_by_id, now, cfg)
 
 
+# T-1035 slice 1 (owner 18 Oct: "Liquide sent a suggestion and I took the trade - how should we track it?"): a Kite
+# position that matches no MarketMind idea or alert is the owner's own trade, still watched; it has no plan yet.
+OWN_TRADE_LABEL = "Your own trade (no MarketMind alert)"
+NO_PLAN_WORDS = "no plan set"
+
 # T-1038 (approve-to-track AT-4): the idea events that end the plan, and the close kind each one gives
 _PLAN_END_KIND = {"STOP_HIT": "PLAN_STOP", "TIME_EXIT": "PLAN_TIME", "EXPIRY_EXIT": "PLAN_TIME",
                   "TARGET_HIT": "PLAN_TARGET"}
@@ -1579,7 +1584,9 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                     for event in link.get("history") or []) else
                     "MIA idea · linked automatically (alerted, not approved)" if link["link_basis"] == "AUTO_ALERT" else
                     f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}")
-                if link else "Personal",
+                if link else "Personal" if hint else OWN_TRADE_LABEL,
+                # T-1035 slice 1: a position with no idea link has no plan behind it (adding one is the follow-up)
+                "plan_state": "IDEA_PLAN" if link else "NO_PLAN", "plan_words": None if link else NO_PLAN_WORDS,
                 "name": position.get("display_name") or position.get("tradingsymbol"),
                 "tradingsymbol": position.get("tradingsymbol"), "exchange": position.get("exchange"),
                 "instrument_token": quote_contract.get("instrument_token") or position.get("instrument_token"),
