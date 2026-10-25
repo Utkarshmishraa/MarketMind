@@ -55,7 +55,13 @@
 /* T-1510: a Desk row's long price / phase line wraps inside the rail (the rail never scrolls sideways) */
 .railItem { min-width: 0; max-width: 100%; }
 .railItem > small { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.railList li:has(.watchRemove) { display: flex; align-items: center; min-width: 0; gap: 2px; }
+.railList li:has(.watchRemove) .railItem { flex: 1; }
+.watchRemove { flex: none; min-height: 28px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
+.watchRemove:hover { color: var(--tx); background: var(--s2); }
 .stockForm { display: flex; flex-direction: column; gap: 4px; }
+.watchTools { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.watchTools > span { font-size: 12px; overflow-wrap: anywhere; }
 
 .main { min-width: 0; display: flex; flex-direction: column; gap: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; position: relative; z-index: 20; }   /* T-1142: its menus open over the chart, never under it */

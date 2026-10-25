@@ -29,6 +29,7 @@ import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, pain
 import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, supertrendColor } from './catalogue';
 import { indicatorColor } from '@/lib/chart-history';
 import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
+import { addManualWatchItem, manualWatchKey, readManualWatch, removeManualWatchItem, writeManualWatch } from './manual-watch';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
 const VWAP_LINE_STYLE = 2; // lightweight-charts LineStyle.Dashed (shape cue; keep the existing colour)
@@ -83,6 +84,12 @@ export default function LiveChart({ config }) {
   const visibleTimer = useRef(null);
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState(null);
+  const [manualWatch, setManualWatch] = useState([]);
+  const [manualWatchMessage, setManualWatchMessage] = useState('');
+
+  useEffect(() => {
+    setManualWatch(readManualWatch(window.localStorage));
+  }, []);
 
   const [focusedLevel, setFocusedLevel] = useState(null);
   const timeSync = useMemo(() => createTimeSync(), []);   // T-1146: the chart pair shares one time window
@@ -555,8 +562,13 @@ export default function LiveChart({ config }) {
   }, []);
 
   const nowMinute = Math.floor(nowSec / 60);
-  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data ?? undefined, session: deskSession },
-    { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) }), [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute]);
+  const sections = useMemo(() => {
+    const all = railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data ?? undefined, session: deskSession },
+      { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) });
+    all.splice(1, 0, { id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet. Add an index, stock or listed contract to watch it here.',
+      items: manualWatch.map(item => ({ ...item, kind: 'watch', selection: item, key: manualWatchKey(item) })) });
+    return all;
+  }, [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute, manualWatch]);
   // T-1510: the other pane's idea and trade lines from the same rule as the main chart's (pairing.paneLevels). On an
   // idea's contract your open leg on it (if any) adds its MIA levels vs YOUR GTT.
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
@@ -568,6 +580,7 @@ export default function LiveChart({ config }) {
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
     if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id, key: it.key });
+    else if (it.kind === 'watch') setSelection({ ...it.selection, key: it.key });
     else if (it.kind === 'desk') {
       // a Desk row opens its own contract (an option idea: the option with its underlying on top) or stock
       if (!it.symbol) return;
@@ -576,6 +589,25 @@ export default function LiveChart({ config }) {
     }
     else setSelection({ kind: 'index', symbol: it.symbol, key: it.key });
   };
+  const currentWatchItem = !view.trade && selection?.symbol ? {
+    kind: selection.kind === 'index' ? 'index' : 'stock', symbol: view.chartSymbol, label: view.title,
+    ...(view.exchange ? { exchange: view.exchange } : {}),
+  } : null;
+  const addCurrentToWatch = () => {
+    if (!currentWatchItem) return;
+    setManualWatch(items => {
+      const next = addManualWatchItem(items, currentWatchItem);
+      try { writeManualWatch(window.localStorage, next); setManualWatchMessage('Saved on this browser. Watching is never approval.'); }
+      catch { setManualWatchMessage('This browser could not save the watch list.'); }
+      return next;
+    });
+  };
+  const removeFromWatch = key => setManualWatch(items => {
+    const next = removeManualWatchItem(items, key);
+    try { writeManualWatch(window.localStorage, next); setManualWatchMessage('Removed from this browser’s watch list.'); }
+    catch { setManualWatchMessage('This browser could not save the watch list.'); }
+    return next;
+  });
   const focusLevel = useCallback(level => {
     const price = Number(level?.price);
     if (!Number.isFinite(price) || price <= 0) return;
@@ -597,7 +629,8 @@ export default function LiveChart({ config }) {
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}
-      stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
+      stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)} currentWatchItem={currentWatchItem}
+      manualWatchMessage={manualWatchMessage} onAddCurrentToWatch={addCurrentToWatch} onRemoveFromWatch={removeFromWatch}
       onStockSubmit={e => {
         e.preventDefault();
         const sym = stock.trim().toUpperCase();

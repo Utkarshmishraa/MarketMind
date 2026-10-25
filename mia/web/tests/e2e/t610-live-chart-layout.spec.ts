@@ -60,7 +60,7 @@ test('T-1510 the Charts list equals the Desk list (same lanes, same rows, same o
   await expect(page.locator('nav[aria-label="Symbols"]')).not.toContainText('OLDWATCH');   // yesterday's watch is not listed
   // the lane order is the Desk's, after the indices
   expect(await page.locator('nav[aria-label="Symbols"] details').evaluateAll(els => els.map(el => el.getAttribute('data-rail'))))
-    .toEqual(['indices', ...M.LANES.map((l: any) => `desk-${l.id}`)]);
+    .toEqual(['indices', 'manual-watch', ...M.LANES.map((l: any) => `desk-${l.id}`)]);
 });
 
 test('the Charts list says so when the ideas feed cannot refresh', async ({page}) => {
