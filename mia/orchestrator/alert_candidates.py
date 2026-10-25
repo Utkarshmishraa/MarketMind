@@ -40,14 +40,13 @@ from pathlib import Path
 from typing import Callable
 
 from orchestrator.alert_review import CONFIG_FILE, TAGS
-from orchestrator.paper_ledger import PaperLedger, ledger_path
+from orchestrator.paper_ledger import EXIT_CONFIG_ERROR, PaperLedger, ledger_path   # the jobs' one config exit code
 
 _log = logging.getLogger(__name__)
 LABEL = "REPLAY / SIMULATED"
 SCOPE = "ALERT_REVIEW"
 PASS, FAIL, PENDING, REFUSED_SPENT, DROPPED_CAP = "PASS", "FAIL", "PENDING_SAMPLE", "REFUSED_SPENT_HOLDOUT", "DROPPED_CAP"
 DEV_FAIL = "DEVELOPMENT_FAIL"
-EXIT_CONFIG_ERROR = 2
 
 TABLE = """
 CREATE TABLE IF NOT EXISTS alert_candidate_evaluations (

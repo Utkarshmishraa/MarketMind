@@ -32,7 +32,6 @@ from pathlib import Path
 
 RESEARCH, PAPER, ELIGIBLE, DEMOTED = "RESEARCH", "PAPER", "ELIGIBLE", "DEMOTED"
 REASON = "FORWARD_DECAY_CUSUM"
-EXIT_CONFIG_ERROR = 2
 _log = logging.getLogger("orchestrator.family_ladder")
 
 
@@ -151,7 +150,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     from orchestrator.config import trading_db_path
     from orchestrator.ideas.risk_gate import load_config as risk_config
-    from orchestrator.paper_ledger import PaperLedger, ledger_path, report_job
+    from orchestrator.paper_ledger import EXIT_CONFIG_ERROR, PaperLedger, ledger_path, report_job
     from replay_lab.backtest import data_root, gate_store, load_config
     db = Path(args.db) if args.db else trading_db_path()
     bt = load_config()
