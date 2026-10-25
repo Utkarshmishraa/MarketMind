@@ -80,21 +80,21 @@
     const lv = n => PLAN.planLevel(fin(n) ? Number(n) : null);
     const b = sp && sp.bias || null;
     const staleText = PLAN.biasStale(b, now);
-    const rows = [['Bias', b ? `${b.value || 'UNAVAILABLE'}${b.as_of ? ` · as of ${F.hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'UNAVAILABLE', b && b.stale ? 'warn' : '']];
+    const rows = [['Bias', b ? `${b.value === 'UNAVAILABLE' ? 'Not available' : b.value || 'Not available'}${b.as_of ? ` · as of ${F.hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'Not available', b && b.stale ? 'warn' : '']];
     const history = ((sp && sp.history) || []).map(h => {
       const l = h.levels || {};
-      return `${h.session} · set ${h.set_at_ist || '?'} · above ${lv(l.bullish_above) || 'UNAVAILABLE'} · below ${lv(l.bearish_below) || 'UNAVAILABLE'}`
+      return `${h.session} · set ${h.set_at_ist || '?'} · above ${lv(l.bullish_above) || 'Not available'} · below ${lv(l.bearish_below) || 'Not available'}`
         + ` · ${PLAN.historyStatus(h)}`;
     });
     const out = {history, empty: 'No earlier NIFTY plans recorded.', note: PLAN_NOTE};
     const t = sp && sp.today;
-    if (!t) return {...out, rows: [...rows, ['Plan', `UNAVAILABLE (${(sp && sp.reason) || 'the premarket plan has no session plan'})`, 'mute']], status: 'UNAVAILABLE'};
+    if (!t) return {...out, rows: [...rows, ['Plan', `Not available: ${(sp && sp.reason) || 'the premarket plan has no session plan'}`, 'mute']], status: 'UNAVAILABLE'};
     const status = PLAN.planStatus(t);
     const l = t.levels || {};
-    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)', ''],
+    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'Not available (set time not recorded)', ''],
       ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],
-      ['Bullish above', `${lv(l.bullish_above) || 'UNAVAILABLE'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
-      ['Bearish below', `${lv(l.bearish_below) || 'UNAVAILABLE'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
+      ['Bullish above', `${lv(l.bullish_above) || 'Not available'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
+      ['Bearish below', `${lv(l.bearish_below) || 'Not available'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
     for (const side of ['CE', 'PE']) {
       const c = t.contracts && t.contracts[side], why = t.contract_reasons && t.contract_reasons[side];
       if (c || why) rows.push([`${side} to watch`, c ? `${c.label}${c.lot_size ? ` (lot ${c.lot_size})` : ''}` : why, c ? '' : 'mute']);
