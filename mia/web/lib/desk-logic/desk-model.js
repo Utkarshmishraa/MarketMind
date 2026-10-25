@@ -1075,10 +1075,23 @@
   // T-1357); line 4 the side, the weak-entry chip (T-1322), the four plain answers as dots (T-1359) and at most two chips,
   // the row's own status chip always among them (audit 9 Oct).
   const STATUS_TONE = Object.freeze({ELIGIBLE: 'ok', PAPER: 'info', SKIP: 'mute'});
+  const TRADE_EVIDENCE_WORD = Object.freeze({SUPPORTED: 'Supported', CONTRADICTED: 'Does not line up', NO_ALERT: 'No matching alert',
+    INSUFFICIENT: 'Not enough evidence', STALE: 'Old evidence', INVALIDATED: 'Invalidated'});
+  function tradeEvidence(row) {
+    if (!row || row.kind !== 'position') return null;
+    const evidence = row.src?.evidence;
+    if (!evidence || typeof evidence !== 'object') return null;
+    const state = String(evidence.state || evidence.status || '').toUpperCase();
+    const word = TRADE_EVIDENCE_WORD[state];
+    if (!word) return null;
+    const reason = typeof evidence.reason === 'string' && evidence.reason.trim() ? evidence.reason.trim() : 'Reason not provided';
+    return {word, reason, title: `${word}: ${reason}`};
+  }
   const CHIP_TONE = f => (f === PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
   function rowView(row, glossary, selected) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? weakEntryOf(row.src) : null;
     const plain = row.kind === 'idea' ? plainOf(row.src, glossary || null) : null;
+    const evidence = tradeEvidence(row);
     const chips = [...(row.flags || []).map(f => [f, CHIP_TONE(f)]), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
       ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
     if (row.chip && !chips.some(([t]) => t === row.chip.text)) chips[chips.length - 1] = [row.chip.text, row.chip.tone];
@@ -1101,8 +1114,9 @@
       dotsLabel: answers.map(a => `${a.question} ${a.colour.toLowerCase()}: ${a.text}`).join('. '),
       chips: chips.map(([text, tone]) => ({text, tone})),
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
-      ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
+      evidence,
+      ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-1401: the Waiting-for-entry section: how many rows show (all on a phone or when opened; none at the 1366
