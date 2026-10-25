@@ -1,0 +1,12 @@
+{
+  "note": "SIMULATED headlines. One text -> tags rule for both news writers (AIAD collector._infer_tickers and the server's market_feed._infer_tickers, T-1889), each run against its own static keyword map.",
+  "cases": [
+    {"text": "Tech Mahindra wins a large deal", "tags": ["TECHM"]},
+    {"text": "Bank Nifty slips as lenders fall", "tags": ["NIFTYBANK"]},
+    {"text": "Reliance Industries and Infosys lead; Mahindra flat", "tags": ["RELIANCE", "INFY", "M&M"]},
+    {"text": "Coforge Q2 results lift Tech Mahindra", "tags": ["TECHM"]},
+    {"text": "Newly built warehouses lift capacity", "tags": []},
+    {"text": "A golden anniversary issue reviews market history", "tags": []},
+    {"text": "JPMorgan raises ICICI Bank target for ICICI Bank stock", "tags": ["ICICIBANK"]}
+  ]
+}

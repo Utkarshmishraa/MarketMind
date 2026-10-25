@@ -9,6 +9,7 @@ run). After the shards ran, `summarize` adds their pytest summaries into one lin
 that ran do not add up to the number the collection selected, so speed can never come from a dropped test.
 
   gate_shards.py plan --collect-log LOG --shards N --out-prefix P [--weights FILE ...]   -> P.1 .. P.N, P.expected
+  gate_shards.py plan --files LIST --shards N --out-prefix P [--weights FILE ...]        -> P.1 .. P.N (hotfix lane)
   gate_shards.py summarize --expected FILE --out LOG --codes C1,C2,.. SHARD_LOG ...       -> exit code of the suite
   gate_shards.py durations --cache FILE --files-prefix P --shards N XML ...               -> merges per-file seconds
 
@@ -158,7 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan")
-    p.add_argument("--collect-log", required=True)
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--collect-log")
+    src.add_argument("--files", help="a file list, one per line (T-1253 hotfix lane: no collection, no .expected)")
     p.add_argument("--shards", type=int, required=True)
     p.add_argument("--out-prefix", required=True)
     p.add_argument("--weights", action="append", default=[])
@@ -175,12 +178,17 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "plan":
-        with open(a.collect_log, encoding="utf-8", errors="replace") as fh:
-            files, selected = collected_files(fh.read())
+        if a.files:
+            with open(a.files, encoding="utf-8") as fh:
+                files, selected = list(dict.fromkeys(x.strip() for x in fh if x.strip())), None
+        else:
+            with open(a.collect_log, encoding="utf-8", errors="replace") as fh:
+                files, selected = collected_files(fh.read())
         groups = plan(files, a.shards, load_weights(a.weights))
         for i, g in enumerate(groups, 1):
             _write_atomic(f"{a.out_prefix}.{i}", "".join(f + "\n" for f in g))
-        _write_atomic(f"{a.out_prefix}.expected", f"{selected}\n")
+        if selected is not None:
+            _write_atomic(f"{a.out_prefix}.expected", f"{selected}\n")
         return 0
     if a.cmd == "summarize":
         with open(a.expected, encoding="utf-8") as fh:

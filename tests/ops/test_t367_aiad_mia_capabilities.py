@@ -1,0 +1,81 @@
+"""T-367 (security scope docs/reviews/2026-10/t490-t367-security-scope.md, "AIAD least privilege"): MIA's AIAD client was
+created with no capability list, which AIAD reads as EVERY capability (aiad.security.clients.capability_allowed), future
+ones included. `Run-Docker.ps1 aiad-token` now gives it an explicit list. This test lists every MIA -> AIAD call
+(server, decisions, the web's knowledge/ask and Start AI relays through the server, the jobs intake) and proves each
+capability it needs is in that list, and that the list holds nothing MIA does not call."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RUN_DOCKER = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
+AIAD_APP = (ROOT / "aiad" / "src" / "aiad" / "api" / "app.py").read_text(encoding="utf-8")
+SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
+SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
+PATH_RE = re.compile(r"/v1/[a-z][a-z_/{}]*")
+
+# AIAD path -> the capability its route checks (None: client token only, no capability check)
+ROUTES = {
+    "/v1/knowledge/documents": "knowledge/publish",    # MIA POSTs documents; the GET listing has no capability check
+    "/v1/knowledge/search": "knowledge/search",
+    "/v1/knowledge/purge": "knowledge/purge",
+    "/v1/knowledge/intake": "knowledge/intake",
+    "/v1/news": "news/read",
+    "/v1/news/items/{item_id}": "news/read",
+    "/v1/model/warm": "model/warm",
+    "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
+    "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
+    "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)
+}
+# every intelligence request MIA sends: (file, the request text that names it, capability)
+INTELLIGENCE = [
+    ("mia/server/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("mia/orchestrator/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("mia/orchestrator/aiad_text.py", '"task": "answer_question"', "market/answer_question"),
+    ("mia/orchestrator/aiad_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
+]
+
+
+def granted() -> list[str]:
+    m = re.search(r"\$aiadMiaCapabilities = @\((.*?)\)", RUN_DOCKER, re.S)
+    assert m, "Run-Docker.ps1 must define $aiadMiaCapabilities"
+    return re.findall(r"'([^']+)'", m.group(1))
+
+
+def mia_calls() -> set[str]:
+    found = set()
+    for pattern in SOURCES:
+        for f in (ROOT / "mia").rglob(pattern):
+            rel = f.relative_to(ROOT).as_posix()
+            if not SKIP.search(rel):
+                found.update(PATH_RE.findall(f.read_text(encoding="utf-8", errors="replace")))
+    return found
+
+
+def test_every_mia_call_to_aiad_is_listed():
+    unknown = mia_calls() - set(ROUTES)
+    assert not unknown, f"a new MIA -> AIAD call: map it to its capability in ROUTES (and the grant list): {unknown}"
+
+
+def test_the_route_table_matches_aiad():
+    for path, cap in ROUTES.items():
+        if cap in (None, "BODY"):
+            continue
+        assert f'require_capability(client, "{cap}")' in AIAD_APP, (path, cap)
+    assert 'require_capability(client, f"{req.domain}/{req.task}")' in AIAD_APP
+
+
+def test_every_needed_capability_is_granted_and_nothing_more():
+    for file, needle, _ in INTELLIGENCE:
+        assert needle in (ROOT / file).read_text(encoding="utf-8"), (file, needle)
+    needed = {c for p, c in ROUTES.items() if c not in (None, "BODY") and p in mia_calls()}
+    needed |= {cap for _, _, cap in INTELLIGENCE}
+    grant = granted()
+    assert len(grant) == len(set(grant)) and not any(c.endswith("/*") for c in grant), "explicit capabilities only"
+    assert set(grant) == needed, f"missing {needed - set(grant)}, not called {set(grant) - needed}"
+
+
+def test_the_client_is_created_and_kept_with_the_list():
+    assert "client add mia --description 'MIA in Docker (T-795)' @capabilityArgs" in RUN_DOCKER
+    assert "ai-router client set mia @capabilityArgs" in RUN_DOCKER   # an existing token keeps working, list applied

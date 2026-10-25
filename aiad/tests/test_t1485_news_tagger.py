@@ -60,6 +60,14 @@ def test_t1882_same_wording_about_different_companies_stays_two_stories():
     assert collector.title_match(icici, untagged)
 
 
+def test_t1889_shared_cases_hold_for_the_aiad_tagger():
+    """T-1889: the server's rollback writer tags with the same rule; both packages run this one case file."""
+    import json
+    cases = json.loads((FIXTURE.parent / "tagger_cases_v1.json").read_text(encoding="utf-8"))["cases"]
+    for case in cases:
+        assert _tags(case["text"], sources.STATIC_KEYWORD_MAP) == case["tags"], case["text"]
+
+
 def test_the_universe_file_tags_a_feed_story(universe):
     raw = collector.parse_feed({"id": "bl-markets", "name": "Business Line Markets", "url": "https://example.test/rss",
                                 "region": "IN"},
