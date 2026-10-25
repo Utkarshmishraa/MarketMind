@@ -389,7 +389,8 @@ describe('context band and questions', () => {
     expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>OI-change premium flow \(not yet tested on past data\)/);   // T-895: the flow moved here
     expect(html).not.toMatch(/<details[^>]* open/);
     const t = text(html);
-    expect(t).toContain('Its strategy cards are removed (T-898)');
+    expect(t).toContain('No strategy suggestion is shown here.');
+    expect(t).not.toMatch(/T-895|T-898/);
     expect(t).not.toMatch(/[Ii]ron condor|Model POP|\b(Sell|Buy) \d/);
     expect(t).toContain("MarketMind's ideas are long options only");
     expect(t).not.toMatch(/Smart trade bot|paper trading/i);   // T-895: the paper-bot fold is removed (R-107)
