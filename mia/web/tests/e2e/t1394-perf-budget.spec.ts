@@ -63,6 +63,10 @@ async function mockAll(page: Page) {
 for (const [route, name] of pages) {
   test(`T-1400 ${route}: configured load, JS, layout, interaction and read budgets @timing`, async ({page}, info) => {
     const budget = pageBudget(name);
+    const transferSizes: Promise<{url: string; bytes: number}>[] = [];
+    page.on('requestfinished', request => transferSizes.push(request.sizes()
+      .then(sizes => ({url: request.url(), bytes: sizes.responseBodySize + sizes.responseHeadersSize}))
+      .catch(() => ({url: request.url(), bytes: 0}))));
     await page.clock.install({time: new Date(AT)});
     await mockAll(page);
     await page.goto(route, {waitUntil: 'commit'});
@@ -83,6 +87,10 @@ for (const [route, name] of pages) {
     await page.evaluate(() => { (window as any).__reads = []; });
     await page.clock.runFor(BUDGET.app.firstWindowS * 1000);
     const cls = await page.evaluate(() => (window as any).__cls as number);
+    const completedTransfers = await Promise.all(transferSizes);
+    const transferKB = Math.ceil(completedTransfers.reduce((sum, row) => sum + row.bytes, 0) / 1024);
+    const largestTransfers = [...completedTransfers].sort((a, b) => b.bytes - a.bytes).slice(0, 15)
+      .map(row => `${Math.ceil(row.bytes / 1024)} KB ${new URL(row.url).pathname}`);
     const reads = await page.evaluate(() => (window as any).__reads as {key: string; at: number}[]);
     const perPoll = new Map<string, number>();
     for (const read of reads) {
@@ -93,8 +101,12 @@ for (const [route, name] of pages) {
       const url = poll.slice(0, poll.lastIndexOf(' @ '));
       return count > budget.maxReadsPerUrl ? [[url, count]] : [];
     });
-    info.annotations.push({type: 'T-1400 measured', description: `${route}: content ${Math.round(firstContent)} ms; JS ${jsKB} KB; CLS ${cls}; reads ${JSON.stringify(reads)}`});
+    info.annotations.push({type: 'T-1400 measured', description: `${route}: content ${Math.round(firstContent)} ms; transfer ${transferKB} KB; JS ${jsKB} KB; CLS ${cls}; reads ${JSON.stringify(reads)}`});
     expect(firstContent, `${route}: first content`).toBeLessThanOrEqual(budget.kpiReadyMsDevPc);
+    if (route === '/system') {
+      expect(transferKB, `${route}: first ${BUDGET.app.firstWindowS} s transfer; largest resources: ${largestTransfers.join(', ')}`)
+        .toBeLessThanOrEqual(budget.transferKB);
+    }
     if (budget.jsKB !== null) expect(jsKB, `${route}: JavaScript transfer`).toBeLessThanOrEqual(budget.jsKB);
     expect(cls, `${route}: cumulative layout shift across first poll window`).toBeLessThanOrEqual(budget.cls);
     expect(excessiveReads, `${route}: duplicate URL reads in the first poll window`).toEqual([]);
