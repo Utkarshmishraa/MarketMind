@@ -330,11 +330,14 @@ def kite_diagnostics() -> dict:
 # ── Personal trades (source PERSONAL): the user's own positions and fills, read-only ────────────────────────────
 
 def _personal_error(error: Exception) -> HTTPException:
+    """T-1883: a Kite-login answer (session not valid, Kite not configured) is an expected state, tagged so the
+    Operations 5xx figures count it as unavailable, not as a server fault; any other failure stays a plain 503."""
+    from market_contracts.kite_session import kite_login_headers
     from src.services import broker_positions as bp
     if isinstance(error, bp.KiteSessionInvalid):
-        return HTTPException(503, bp.SESSION_INVALID)
+        return HTTPException(503, bp.SESSION_INVALID, headers=kite_login_headers())
     if isinstance(error, bp.KiteUnconfigured):
-        return HTTPException(503, "Kite is not configured on this machine")
+        return HTTPException(503, "Kite is not configured on this machine", headers=kite_login_headers())
     return HTTPException(503, f"Broker positions unavailable ({error})")
 
 
@@ -386,12 +389,15 @@ def kite_margins():
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).
     The application is reached through loopback or the authenticated private Tailscale Serve endpoint."""
     from fastapi.responses import JSONResponse
+    from market_contracts.kite_session import kite_login_headers
     from src.services import margins_service as ms
     no_store = {'Cache-Control': 'no-store'}
     try:
         return JSONResponse(ms.margins(), headers=no_store)
     except ms.MarginsError as error:
-        return JSONResponse({'detail': error.code}, status_code=503, headers=no_store)
+        # T-1883: a Kite-login answer is tagged unavailable (live 25 Oct: 63 of 485 server answers counted as 5xx)
+        login = kite_login_headers() if error.code in (ms.SESSION_INVALID, ms.UNCONFIGURED) else {}
+        return JSONResponse({'detail': error.code}, status_code=503, headers={**no_store, **login})
 
 
 @router.get('/broker/kite/trades/history')
