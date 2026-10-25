@@ -13,13 +13,17 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useDrawer} from '@/components/ui/Drawer';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
-import PairedChart from '@/components/chart/PairedChart';
+import dynamic from 'next/dynamic';
 import {getJson} from '@/lib/get-json';
 import {M, V, F, contractOf, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './DeskTools.module.css';
 
 export const DESK_CHART_DRAWER = 'desk-chart';
+// T-1405 (d): the chart library loads when a chart drawer first opens, not with the Desk; the placeholder keeps the
+// pane's 300 px so nothing moves when it arrives (CLS 0).
+const PairedChart = dynamic(() => import('@/components/chart/PairedChart'), {ssr: false,
+  loading: () => <div data-testid="desk-chart-loading" className={styles.chartloading} role="status">Loading chart…</div>});
 const PAIRED_TF = {'1m': 'minute', '5m': '5minute', '15m': '15minute', '1h': '60minute', '1D': 'day'};
 const TONE_COLOR = {info: '#38bdf8', crit: '#ef4444', dec: '#22c55e'};
 const LINE_STYLE = {info: 2, crit: 0, dec: 2};

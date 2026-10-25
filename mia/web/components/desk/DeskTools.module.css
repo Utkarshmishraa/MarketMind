@@ -23,6 +23,7 @@
 .groups { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .muted { color: var(--muted); }
 .chart { display: flex; flex-direction: column; gap: 6px; }
+.chartloading { height: 300px; }   /* T-1405 (d): the pane height while the chart code loads (CLS 0) */
 .chartlevels { display: flex; flex-wrap: wrap; gap: 4px; }
 .chartstatus { margin: 0; color: var(--muted); font-size: var(--f12); }
 .tabs { display: flex; gap: 6px; padding: 0 0 8px; }

@@ -8,7 +8,7 @@
 // settings read no longer runs on load). Session, SHADOW, Kite OK and open risk live in the Market & status panel.
 // Read-only except the Kite login, the ban-list load and (T-1519) asking the host watchdog to restart a failing service.
 // Places, modifies or cancels no order.
-import {useMemo, useState} from 'react';
+import {useDeferredValue, useMemo, useState} from 'react';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {mapBoard} from '@/components/ai/model';
@@ -48,14 +48,16 @@ export function SettingsSearch() {
   const settings = useSettingsOverview();
   const [query, setQuery] = useState('');
   const rows = Array.isArray(settings.data?.settings) ? settings.data.settings : [];
-  const groups = useMemo(() => settingsGroups(rows, query), [rows, query]);
+  // T-1405 (e): typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
+  const shown = useDeferredValue(query);
+  const groups = useMemo(() => settingsGroups(rows, shown), [rows, shown]);
   return <div data-testid="system-settings">
     <label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
     <input id="system-settings-search" className={styles.search} type="search" aria-label="Search settings" placeholder="Name, group, or value"
       onChange={e => setQuery(e.target.value)} />
     {settings.isError ? <p role="alert" className="ui-state">Settings overview is unavailable.</p> : null}
     {settings.isPending ? <p role="status" className="ui-state">Loading settings…</p>
-      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(query.trim())}>
+      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key}><dt title={row.meaning}>{row.label}</dt>
           <dd title={row.hover}>{row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}</dd></div>)}</dl>
