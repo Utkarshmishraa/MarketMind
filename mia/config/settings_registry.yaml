@@ -3802,6 +3802,24 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: sandbox_candidates
+    module: replay_lab.sandbox.candidates
+    args:
+    - --sessions
+    - '{session}'
+    - --budget-minutes
+    - '120'
+    schedule:
+      at_ist: '02:00'
+      for: previous_session
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 9000
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: backtest_certify
     config_error_exit_codes:
     - 2
@@ -6965,7 +6983,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/sandbox/run_day.py, class: OPERATIONS, names: ["DEFAULT_BUDGET_MB"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/replay_lab/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN"],
+  - {file: mia/replay_lab/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN", "CONFIG_ERROR"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/sandbox/day_runs.py, class: OPERATIONS, names: ["MEMORY_CAP_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

@@ -18,7 +18,7 @@ runs during live trading, and nothing here sends anything outside the app.
 
 | Concern | How it is kept apart |
 |---|---|
-| Storage | Replay ideas, events and inbox items go to `data/replay.sqlite3`, never the live Orchestrator database |
+| Storage | Replay ideas, events and inbox items go to each Test-a-day run's own sandbox database (T-1851), never the live Orchestrator database |
 | Labelling | Every replay message starts with `🧪 TEST / HISTORICAL REPLAY — not a live recommendation` |
 | Delivery | Approving a TEST item records `TEST_NEVER_FORWARDED`; the forwarding worker only reads the live inbox |
 | Lookahead | Each decision uses the previous close's daily context plus bars up to the deciding bar's close |
@@ -72,7 +72,7 @@ warm-up sessions first so ideas already open at the window start are carried in,
 | `tools/inspect_history.py` | Indicator tables over cached history (research) |
 | `tools/locate_alerts.py` | Finds the exact minute each external alert's price traded (1-minute history) |
 | `staged_replay.py` | Staged alerts (watchlist → idea → activation) replay, comparison and `--calibrate` |
-| `data/` | Cached candles, catalogue and `replay.sqlite3` — git-ignored, rebuildable |
+| `data/` | Cached candles, catalogue — git-ignored, rebuildable |
 | `reports/` | Generated replay reports — git-ignored |
 
 Credentials are read by `orchestrator.config.load_settings()` from the environment / Server env

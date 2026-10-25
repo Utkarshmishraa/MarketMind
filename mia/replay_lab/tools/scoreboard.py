@@ -498,14 +498,15 @@ def main() -> None:
     parser.add_argument("--mode", choices=["replay", "live"], default="replay")
     parser.add_argument("--data-dir", default=str(LAB / "data"), help="replay_lab data (bar caches, catalogue)")
     parser.add_argument("--ideas-db", default=None,
-                        help="default: <data-dir>/replay.sqlite3 (replay) or orchestrator/data/orchestrator.sqlite3 (live)")
+                        help="replay: required (a Test-a-day run's sandbox database); live: orchestrator/data/orchestrator.sqlite3")
     parser.add_argument("--reference", default=str(LAB / "reference_alerts.json"))
     parser.add_argument("--out", default=str(reports_dir()), help="default: replay_lab.paths.reports_dir()")
     args = parser.parse_args()
     sessions = sorted(date.fromisoformat(s).isoformat() for s in args.sessions)
     data = Path(args.data_dir)
-    db = Path(args.ideas_db) if args.ideas_db else (
-        data / "replay.sqlite3" if args.mode == "replay" else MIA / "orchestrator" / "data" / "orchestrator.sqlite3")
+    if args.mode == "replay" and not args.ideas_db:
+        parser.error("--mode replay needs --ideas-db (the shared replay.sqlite3 is retired, T-1851/T-1857)")
+    db = Path(args.ideas_db) if args.ideas_db else MIA / "orchestrator" / "data" / "orchestrator.sqlite3"
     cfg = load_configs()
     catalogue_path = data / "catalogue" / "nfo_options.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))["rows"] if catalogue_path.exists() else []

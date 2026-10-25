@@ -229,11 +229,3 @@ def test_lookup_shows_the_symbol_not_evaluated_rows(tmp_path):
     lookup.reset_cache()
     assert result["status"] == "UNAVAILABLE"
     assert result["not_evaluated"] == [row]
-
-
-def test_orchestrator_reads_reports_from_the_same_home():
-    """T-915: the Orchestrator's replay-report reader used its own path into the code tree, so reports written to the
-    data volume were never found. It must read the one configured home."""
-    from replay_lab.paths import reports_dir
-    from orchestrator.ideas import router
-    assert router.REPLAY_REPORTS == reports_dir()

@@ -46,7 +46,8 @@ def summary(report: dict) -> dict:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["build", "train", "report"])
-    parser.add_argument("--sessions", nargs="*", help="YYYY-MM-DD sessions (default: all in the replay database)")
+    parser.add_argument("--sessions", nargs="*", help="YYYY-MM-DD sessions (default: all in the idea database)")
+    parser.add_argument("--ideas-db", type=Path, help="build: IdeaStore to read (a Test-a-day run's sandbox database)")
     parser.add_argument("--out", help="output directory (default: data.output_dir in config/selection.yaml)")
     parser.add_argument("--config", help="alternative selection.yaml")
     parser.add_argument("--min-train", type=int, help="DIAGNOSTIC override of walk_forward_min_train")
@@ -58,7 +59,7 @@ def main(argv: list[str] | None = None) -> None:
     out = _out(config, args.out)
     if args.command == "build":
         sessions = [date.fromisoformat(s) for s in args.sessions] if args.sessions else None
-        rows, meta = build_dataset(config, sessions)
+        rows, meta = build_dataset(config, sessions, ideas_db=args.ideas_db)
         paths = save_dataset(rows, meta, out, DATASET)
         print(json.dumps({**{k: meta[k] for k in ("rows", "labelled_rows", "sessions", "labelled_sessions",
                                                   "label_source", "label_status_counts", "vix_available", "news")},
