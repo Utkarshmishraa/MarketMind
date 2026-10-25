@@ -709,7 +709,12 @@ class IdeaStore:
                 gate_config[0] = {}
         from orchestrator import provenance, rule_version
         prov = provenance.stamp(self.data_source)
-        rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
+        try:
+            rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
+        except Exception as exc:  # noqa: BLE001 - T-1890: every event is stamped UNVERSIONED:<family>, with the reason
+            rule_versions = {}
+            self.last_save["rule_versions_unavailable"] = f"{type(exc).__name__}: {exc}"
+            _log.warning("t1890_rule_versions_unavailable reason=%s", self.last_save["rule_versions_unavailable"])
         from orchestrator.ideas import cash_short
         try:
             sell_ok = cash_short.sell_offered()   # T-871: read once, files only, before the transaction

@@ -79,7 +79,10 @@ def load_monitoring(params: dict | None = None) -> dict:
     """The validated `monitoring:` block plus the staged idea cut-off it refers to. Raises MonitoringConfigError."""
     if params is None:
         from orchestrator.ideas.params import load_params
-        params = load_params()
+        try:
+            params = load_params()
+        except Exception as exc:  # noqa: BLE001 - T-1890: unreadable config fails closed with its reason
+            raise MonitoringConfigError(f"config/ideas.yaml unreadable: {type(exc).__name__}: {exc}") from exc
     block = params.get("monitoring")
     if not isinstance(block, dict):
         raise MonitoringConfigError("config/ideas.yaml has no monitoring: block")
