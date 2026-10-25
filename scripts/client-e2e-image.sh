@@ -22,7 +22,8 @@ start_image_server() {
   SERVER_LOG="$logdir/web-image.log"
   mb="$(heavy__conf GATE_IMAGE_WEB_MB 768)"
   case "$mb" in ''|*[!0-9]*) echo "[FAIL] client e2e — GATE_IMAGE_WEB_MB '$mb' is not a number of MB"; return 1 ;; esac
-  cpus=$(( (${PW_WORKERS:-4} + 1) / 2 )); [ "$cpus" -lt 1 ] && cpus=1
+  # one CPU per Playwright worker (at least 2): `next start` in the gate had the scope's CPUs, the @timing specs need them
+  cpus="${PW_WORKERS:-4}"; [ "$cpus" -lt 2 ] && cpus=2
   img_docker image inspect "$image" >/dev/null 2>&1 || { echo "[FAIL] client e2e — the built web image $image is missing"; return 1; }
   IMG_NAME="mm-gate-web-$(date +%s)-$$"
   local hosts=() h

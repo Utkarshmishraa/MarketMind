@@ -119,7 +119,7 @@ def test_the_built_web_image_is_served_capped_with_dead_backends_and_the_stub_th
     calls = log.read_text(encoding="utf-8").splitlines()
     run = next(c for c in calls if c.startswith("run "))
     web_mb = int(_conf("GATE_IMAGE_WEB_MB"))
-    for word in ("--publish 127.0.0.1::3000", f"--memory {web_mb - 64}m", f"--memory-swap {web_mb - 64}m", "--cpus 2",
+    for word in ("--publish 127.0.0.1::3000", f"--memory {web_mb - 64}m", f"--memory-swap {web_mb - 64}m", "--cpus 4",
                  "--read-only", "--cap-drop ALL", "no-new-privileges:true", "--add-host decisions:127.0.0.1",
                  "--add-host server:127.0.0.1", "MARKETMIND_ROLE=live", "ORCHESTRATOR_INTERNAL_URL=http://127.0.0.1:8001",
                  "SERVER_INTERNAL_URL=http://127.0.0.1:9", f"marketmind/web:{TAG}"):
