@@ -89,19 +89,19 @@ test('T-1926 Dashboard at 360x780: KPI labels stay whole and the scrollable stri
   const strip = page.locator('.ui-kpis');
   const state = await strip.evaluate(el => {
     const labels = [...el.querySelectorAll<HTMLElement>('.ui-kpi-label')];
-    const style = getComputedStyle(el);
     return {
       count: labels.length,
       cut: labels.filter(label => label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1)
         .map(label => label.textContent),
       scrollable: el.scrollWidth > el.clientWidth + 1,
-      visibleFadeCue: style.maskImage.includes('transparent'),
+      swipeHint: document.querySelector('[data-testid="dashboard-kpi-swipe-hint"]')?.textContent?.trim() || '',
     };
   });
   expect(state.count).toBe(6);
   expect(state.cut, 'every KPI label is shown in full').toEqual([]);
   expect(state.scrollable, 'the phone KPI strip can reach every tile').toBe(true);
-  expect(state.visibleFadeCue, 'the strip edge signals that more tiles are available').toBe(true);
+  await expect(page.getByTestId('dashboard-kpi-swipe-hint')).toBeVisible();
+  expect(state.swipeHint).toBe('Swipe for more →');
 });
 
 test('T-1402 Dashboard: no layout shift on load and across three polls (CLS 0; was 0.32)', async ({page}) => {

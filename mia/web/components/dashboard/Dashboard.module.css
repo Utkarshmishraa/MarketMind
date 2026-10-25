@@ -280,12 +280,14 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
    then tabs Indices / Movers / Desk. The heatmap, sectors and research stay on the PC. */
 @media (max-width: 779px) {
   /* T-1926: Dashboard KPIs keep the horizontal phone strip, but labels get a full line above their age instead of
-     competing with it inside a 150 px tile. A soft edge fade makes the remaining tiles discoverable by swipe. */
+     competing with it inside a 150 px tile. The visible swipe hint explains the horizontal strip. */
   .scope :global(.ui-kpis) { height: auto; grid-template-rows: auto; grid-auto-rows: auto; overflow-x: auto; overflow-y: hidden;
-    scrollbar-width: thin; mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); }
+    scrollbar-width: thin; }
   .scope :global(.ui-kpi) { height: auto; min-height: 76px; grid-template-rows: 32px 26px; }
   .scope :global(.ui-kpi-l1) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; white-space: normal; }
   .scope :global(.ui-kpi-label) { width: 100%; white-space: normal; overflow: visible; text-overflow: clip; }
+  .scope .phoneKpiHint { display: block; position: absolute; z-index: 2; top: 12px; right: 18px; padding: 2px 5px; border: 1px solid var(--line);
+    border-radius: 4px; color: var(--mu); background: var(--s1); font-size: 11px; line-height: 16px; pointer-events: none; }
 
   .root { padding: 8px 16px 16px; }
   .marketLine { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -306,6 +308,8 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
   .tile, .linkBtn { pointer-events: none; text-decoration: none; }
   .movers { grid-template-rows: auto auto; }
 }
+
+.phoneKpiHint { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .root * { transition: none !important; animation: none !important; } }
 
