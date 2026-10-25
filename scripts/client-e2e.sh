@@ -20,9 +20,17 @@ LOGDIR="${CLIENT_E2E_LOGDIR:-$(mktemp -d /tmp/client-e2e.XXXXXX)}"   # not test-
 mkdir -p "$LOGDIR"
 
 skip() { echo "[SKIP] client e2e — $1"; exit 3; }
-[ -x "$C/node_modules/.bin/next" ] || skip "no next in $C/node_modules"
+# T-1921 (build once, test the artifact): CLIENT_E2E_IMAGE=marketmind/web:<tag> serves the specs from that built web
+# image (the one the deploy then ships) in a capped container instead of `next start` on a local build; GATE_DOCKER is
+# the docker client (the Windows docker.exe through WSL interop: scripts/mm.ps1 gate passes it). Unset = as before.
+IMAGE="${CLIENT_E2E_IMAGE:-}"
+if [ -z "$IMAGE" ]; then
+  [ -x "$C/node_modules/.bin/next" ] || skip "no next in $C/node_modules"
+fi
 [ -x "$C/node_modules/.bin/playwright" ] && [ -d "$C/node_modules/@playwright/test" ] || skip "no @playwright/test in $C/node_modules"
-[ -f "$C/.next/BUILD_ID" ] || skip "no production build in $C/.next (the build step failed or did not run)"
+if [ -z "$IMAGE" ]; then
+  [ -f "$C/.next/BUILD_ID" ] || skip "no production build in $C/.next (the build step failed or did not run)"
+fi
 # Same Chromium detection as the gate's -ui.cjs suites, plus the dev user's cache when run as root (precheck).
 if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
   for d in "$HOME/.cache/ms-playwright" /home/utkarsh/.cache/ms-playwright; do
@@ -37,6 +45,12 @@ source "$(dirname "$0")/heavy-run.sh"
 heavy_run_acquire 1 "client e2e ($C)"
 export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
 
+if [ -n "$IMAGE" ]; then
+  . "$(dirname "$0")/client-e2e-image.sh"
+  start_image_server "$C" "$IMAGE" "$LOGDIR" || exit 1   # sets PLAYWRIGHT_BASE_URL, prints its own [FAIL] line
+  trap stop_image_server EXIT
+  stop_server() { stop_image_server; }
+else
 PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" || skip "no free port"
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
 SERVER_LOG="$LOGDIR/next-start.log"
@@ -64,6 +78,7 @@ for _ in $(seq 1 120); do
 done
 if [ "$ready" != 1 ]; then
   echo "[FAIL] client e2e — next start did not serve $PLAYWRIGHT_BASE_URL"; tail -15 "$SERVER_LOG"; exit 1
+fi
 fi
 NOTESTS=(); [ "${#EXTRA[@]}" -gt 0 ] && NOTESTS=(--pass-with-no-tests)
 rc=0

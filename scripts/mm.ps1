@@ -125,7 +125,7 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-1921|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
     $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
@@ -247,9 +247,34 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
 
+. (Join-Path $repo 'deploy\docker\GateImages.ps1')   # T-1921: build once, test the artifact
+function GateBuildOnce {
+    # T-1921: the build, the WSL gate and the docker client handed to the one flow in GateImages.ps1 (Invoke-MmGateBuildOnce)
+    $runDocker = Join-Path $repo 'deploy\docker\Run-Docker.ps1'
+    $build = {
+        param($full, $tag)
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $runDocker, '-Action', 'build', '-Ref', $full, '-ImageTag', $tag)
+        & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Error|error:|refus|Could not|FAIL|Exception|T-1921' } | ForEach-Object { Write-Host "  $_" }
+        return $LASTEXITCODE
+    }
+    $gate = {
+        param($tag)
+        $env:GATE_IMAGE_TAG = $tag
+        $env:GATE_DOCKER = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
+        $before = $env:WSLENV
+        $env:WSLENV = (@(@("$env:WSLENV" -split ':' | Where-Object { $_ }) + @('GATE_IMAGE_TAG', 'GATE_DOCKER/p')) -join ':')
+        try { return (InWsl 'scripts/run-gate.sh') }
+        finally { $env:WSLENV = $before; Remove-Item Env:GATE_IMAGE_TAG, Env:GATE_DOCKER -ErrorAction SilentlyContinue }
+    }
+    return (Invoke-MmGateBuildOnce -Repo $repo -LocalData $localData -Services $KnownServices -Build $build -RunGate $gate -Say ${function:Say})
+}
+
 switch ($Command) {
     'gate' {
         if (MarketHours) { Say "refused: no gate $($Freeze.Start)-$($Freeze.End) IST on trading days (use hotfix)"; exit 2 }
+        # T-1921: deploy\ops.conf GATE_BUILD_ONCE=1 builds the release images first and tests the built web image (GateBuildOnce)
+        . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')   # Read-MmOpsConf
+        if (Test-MmGateBuildOnce -Conf (Read-MmOpsConf -Path (Join-Path $repo 'deploy\ops.conf'))) { exit (GateBuildOnce) }
         # owner 24 Oct 2026: the gate builds no Docker images any more (scripts/docker_context_check.py instead), so the
         # T-1569 post-gate image / build-cache cleanup has nothing to clean; the deploy's own cleanup still runs
         exit (InWsl 'scripts/run-gate.sh')

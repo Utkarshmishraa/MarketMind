@@ -163,6 +163,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # same ("Cache: on/off" line; stamps in ~/.cache/marketmind-gate/stamps). Off (everything runs) with GATE_NO_CACHE=1,
 # when no full uncached gate passed in 7 days, or after a compose / Dockerfile / dependency-manifest change. Run
 # GATE_NO_CACHE=1 weekly and before a compose or dependency change: GATE_NO_CACHE=1 bash scripts/run-gate.sh
+# T-1921 build once (deploy/ops.conf GATE_BUILD_ONCE=1, default 0; only through `scripts\mm.ps1 gate`, the direct WSL
+# call below never builds): the release images are built first as marketmind/<service>:gate-<tree12> (:prod untouched),
+# the client e2e runs against the built web image (no next build in WSL), job "imagecode" checks the Python images hold
+# exactly the commit's Python files, and after a pass the images are tagged :<sha8> with their ids in
+# local-data/gate-logs/<sha8>/images.txt; `mm deploy <sha>` reuses them while the ids match (a mismatch rebuilds).
+# Off = the gate and deploy exactly as before.
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/run-gate.sh
 # T-375 mutation floor (informational, out of the gate since 24 Oct 2026): run by hand when the test suite's strength is
 # in question (~2 min, 2 workers; prints "mutation floor: <score>")
