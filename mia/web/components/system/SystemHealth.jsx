@@ -9,12 +9,12 @@
 // Read-only except the Kite login, the ban-list load and (T-1519) asking the host watchdog to restart a failing service.
 // Places, modifies or cancels no order.
 import {useDeferredValue, useMemo, useState} from 'react';
+import dynamic from 'next/dynamic';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {mapBoard} from '@/components/ai/model';
 import {useBatchHealth, useKiteStatus, useSettingsOverview} from '@/hooks/useSystem';
 import {banListHint} from '@/lib/batch-health';
-import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
@@ -33,6 +33,11 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections, urgencyOf} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
 import styles from './SystemScreens.module.css';
+
+// The scans live inside a user-opened drawer; keep their polling, table and status code out of System's first load.
+const ResearchOperations = dynamic(() => import('@/components/session/ResearchOperations'), {
+  loading: () => <p role="status" className="ui-state">Loading research scans…</p>,
+});
 
 /** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
  * state tag ("Zerodha Kite login CONNECTED") stay as the first line, and `data-open` says whether it needs attention. */
