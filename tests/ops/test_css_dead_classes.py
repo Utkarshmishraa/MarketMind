@@ -35,6 +35,7 @@ RETIRED = {
         "viewFull", "viewSeg", "viewShort", "views",
     ),
     "desk/DeskTools.module.css": ("back",),
+    "desk/Desk.module.css": ("more",),
 }
 
 
