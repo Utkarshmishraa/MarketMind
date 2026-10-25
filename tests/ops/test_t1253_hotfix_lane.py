@@ -184,7 +184,9 @@ def test_web_plan_refuses_a_shell_wide_change():
 # ---------------------------------------------------------------- the lane's runner and the command
 def test_runner_is_low_priority_records_evidence_and_reminds_of_the_full_gate():
     assert "LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)" in CHECK
-    assert 'JOBS="${HOTFIX_JOBS:-2}"' in CHECK
+    assert 'JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"' in CHECK
+    # T-1253: the parts are balanced by the gate's per-file seconds, and every selected file still runs
+    assert 'gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS"' in CHECK
     assert "local-data/deploy-smoke/hotfix/" in CHECK and "log.tsv" in CHECK
     assert "After the freeze end ($(freeze_end)) run the FULL gate" in CHECK   # G9: computed, never a typed 15:45
     assert "market_hours_guard.py\" --json" in CHECK and "15:45" not in CHECK
@@ -205,3 +207,18 @@ def test_gate_speedups_change_only_order_and_slots():
 
 # (the gate's content-keyed Docker build reuse is gone with the build itself, owner 24 Oct 2026:
 #  tests/ops/test_t979_gate_docker_images.py covers the COPY-source check that replaced it)
+
+
+def test_t1253_hotfix_parts_are_balanced_and_keep_every_file(tmp_path):
+    """Old: every 2nd file per part (73bb0a41: parts of 140 s and 184 s). New: longest first on the lightest part."""
+    import json
+    import subprocess
+    import sys
+    files = [f"orchestrator/tests/t{i}.py" for i in range(8)]
+    (tmp_path / "list.txt").write_text("\n".join(files) + "\n", encoding="utf-8")
+    (tmp_path / "w.json").write_text(json.dumps({"files": {files[0]: 50, files[2]: 40, files[4]: 30}}), encoding="utf-8")
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "gate_shards.py"), "plan", "--files", str(tmp_path / "list.txt"),
+                    "--shards", "2", "--out-prefix", str(tmp_path / "p"), "--weights", str(tmp_path / "w.json")], check=True)
+    parts = [(tmp_path / f"p.{k}").read_text(encoding="utf-8").split() for k in (1, 2)]
+    assert sorted(parts[0] + parts[1]) == sorted(files) and not (tmp_path / "p.expected").exists()
+    assert files[0] in parts[0] and files[2] in parts[1] and files[4] in parts[1]   # 50 | 40 + 30, not 50+40+30 | ~1
