@@ -47,6 +47,7 @@ test('T-1431 a context read slower than the old 6 s limit still lands (Options u
   }});
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await endsOnKiteOk(page);
 });
 

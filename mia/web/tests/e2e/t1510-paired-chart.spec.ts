@@ -49,6 +49,7 @@ async function paneState(p: Locator) {
 }
 async function openOptionIdea(page: Page) {
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // the idea's row in the Desk list (Decide now)
   await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair');
@@ -115,6 +116,7 @@ test('T-1510 Charts: an option trade shows its underlying on top with the trade 
   await mockBackends(page);
   await candleRoute(page, {today: '2026-10-08', nowHm: '11:41'});
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const under = pane(page, 'underlying'), contract = pane(page, 'contract');
@@ -191,6 +193,7 @@ test('T-1510 the chart toolbar: one timeframe, six switches, one More popover th
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockBackends(page);
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
   const bar = page.getByTestId('live-chart-toolbar');
   await expect(bar.getByTestId('live-chart-quick').getByRole('button')).toHaveText(['VWAP', 'EMA 20', 'Volume', 'Prev day H/L', 'MIA levels', 'Your levels']);

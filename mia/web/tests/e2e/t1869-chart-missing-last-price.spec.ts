@@ -10,6 +10,7 @@ test('T-1869 Charts explains a missing last price without its status code', asyn
     body: JSON.stringify({symbol: 'NIFTY26O1325200CE', source: 'fixture', is_index: false, candles: [], levels: {}}),
   }));
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
 
   const lastPrice = page.getByTestId('live-chart-last-price');
   await expect(lastPrice).toBeVisible({timeout: 60_000});

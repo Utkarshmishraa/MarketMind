@@ -65,6 +65,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.clock.setFixedTime(new Date(SUNDAY));
     await mock(page);
     await page.goto('/chart');
+    await page.getByTestId('live-chart-load').click();
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
     const last = page.getByTestId('live-chart-last-price');
     await expect(last).toContainText('23,146.15');
@@ -116,6 +117,7 @@ test('T-1118 a trend line ends where price closes through it', async ({page}) =>
       levels: {swings: [{kind: 'swing_low', time: sec('10:00:00'), price: 22980}, {kind: 'swing_low', time: sec('12:00:00'), price: 23000}]}})});
   });
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('live-chart-frame')).toHaveAttribute('data-trend', /trend_support:broken/);   // the zig-zag also forms a resistance line
 });

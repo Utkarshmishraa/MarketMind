@@ -24,6 +24,7 @@ test('T-1101 index VWAP and Volume chips give one-line reason without repeated p
   await page.clock.setFixedTime(NOW);
   await mockIndexChart(page);
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
 
   // T-1510: VWAP and Volume are toolbar switches (the rest of the indicators sit in More)
   const indicators = page.getByTestId('live-chart-quick');

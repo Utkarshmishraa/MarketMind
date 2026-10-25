@@ -72,7 +72,7 @@ for (const [route, name] of pages) {
     await page.goto(route, {waitUntil: 'commit'});
     await page.waitForFunction(
       isChart => isChart
-        ? Boolean(document.querySelector('[data-testid="chart"] canvas'))
+        ? Boolean(document.querySelector('[data-testid="live-chart-load"]'))
         : Boolean(document.querySelector('.ui-kpis[data-kpi-ready="true"]')),
       route === '/chart', {timeout: 30_000, polling: 25},
     );
