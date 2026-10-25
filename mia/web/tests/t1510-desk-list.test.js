@@ -11,6 +11,7 @@ import {railModel} from '../components/chart/model.js';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
+const R = require('../lib/desk-logic/desk-rows.js');
 
 export const NOW = Date.parse('2026-10-08T11:41:58+05:30');
 const at = hm => new Date(Date.parse(`2026-10-08T${hm}:00+05:30`)).toISOString();
@@ -33,6 +34,12 @@ export const DESK_FIXTURE = {
 };
 
 describe('T-1510 the Charts list is the Desk list', () => {
+  it('T-1897 uses plain entry-detected wording and its detection time for linked trades', () => {
+    const text = R.ideaTimeLabel({status: 'ACTIVE', events: [{type: 'ENTRY_DETECTED', at: at('11:38')}]}, 'ACTIVE');
+    expect(text).toMatch(/^entry detected .+ IST$/);
+    expect(text).not.toMatch(/ENTRY_DETECTED|trigger time/);
+  });
+
   it('same lanes, same rows, same order as the Desk model on the same reads', () => {
     const desk = M.buildDesk({monitor: DESK_FIXTURE.monitor, ideas: DESK_FIXTURE.ideas.items, history: M.decidedEntriesToday(DESK_FIXTURE.history.items, NOW),
       session: null, limits: {}}, {now: NOW});
