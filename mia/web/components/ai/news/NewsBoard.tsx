@@ -149,9 +149,10 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
+    if (aiOff) feedKpi.change = 'AI is off: start it on System';
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
       <p className={own.text}>{feed.status}</p>
-      {aiOff ? <p className={own.text}>{aiState.text}. These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {aiOff ? <p className={own.text}>AI is off: start it on System. These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
       {aiBusy ? <p className={own.text}>{aiBusy}: AI is running and busy answering, so its status read was slow. Stories keep coming in; trading never waits on it.</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
         <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}

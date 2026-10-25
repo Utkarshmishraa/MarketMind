@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './support/ops-board-fixture';
@@ -109,8 +110,46 @@ test('T-1403 while AI is off the stored headlines show and the Feed KPI says so;
   await expect(page.locator('[data-testid="news-story"]').first()).toBeVisible();
   await page.locator('[data-kpi="feed"]').click();
   await expect(page.locator('.ui-drawer').getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'off');
-  await expect(page.locator('.ui-drawer')).toContainText('AI is off (on demand; trading never waits on it)');
+  await expect(page.locator('.ui-drawer')).toContainText('AI is off: start it on System');
   await page.goto('/ai/news');
   await expect(page).toHaveURL(/\/news$/);
   await expect(page).toHaveTitle('News · MarketMind');
+});
+
+async function openHoldingAnalysis(page: Page, board: unknown) {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.install({time: SHELL_NOW});
+  await mockShell(page);
+  const base = new URL(BASE_URL);
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (route.request().method() !== 'GET') return route.abort();
+    if (url.pathname.endsWith('/api/operations/board')) return route.fulfill({json: board});
+    if (url.pathname.endsWith('/broker/kite/status')) return route.fulfill({json: {connected: true}});
+    if (url.pathname.endsWith('/zerodha/holdings/manual')) return route.fulfill({json: {rows: [
+      {id: 'holding-1', instrument: 'RELIANCE', qty: 3, avgCost: 100, ltp: 125, invested: 300, curVal: 375, pnl: 75, netChg: 25, dayChg: 1.25},
+    ], count: 1, rupees: true}});
+    if (url.pathname.endsWith('/zerodha/holdings')) return route.fulfill({json: []});
+    if (url.pathname.endsWith('/zerodha/live-prices')) return route.fulfill({json: {items: []}});
+    if (url.pathname.endsWith('/zerodha/holdings/RELIANCE/analysis')) return route.fulfill({status: 503, json: {detail: 'analysis store did not answer'}});
+    return route.fulfill({status: 503, json: {detail: 'T-1873 fixture: endpoint not used'}});
+  });
+  const boardResponse = page.waitForResponse(response => response.url().includes('/api/operations/board'));
+  await page.goto('/portfolio');
+  await boardResponse;
+  await page.getByRole('button', {name: /Show details of Imported list/}).click();
+  await page.locator('.ui-drawer').getByRole('button', {name: 'Analyze RELIANCE', exact: true}).click();
+}
+
+test('T-1873 Holdings explains when AI is off', async ({page}) => {
+  await openHoldingAnalysis(page, BOARD_AI_OFF);
+  await expect(page.getByText('AI is off: start it on System', {exact: true})).toBeVisible();
+  await expect(page.getByText(/Make sure the AI server is running/)).toHaveCount(0);
+});
+
+test('T-1873 Holdings keeps a real analysis-read failure reason when AI is on', async ({page}) => {
+  await openHoldingAnalysis(page, BOARD_AI_ON);
+  await expect(page.getByText('Could not load analysis: analysis store did not answer', {exact: true})).toBeVisible();
+  await expect(page.getByText('AI is off: start it on System', {exact: true})).toHaveCount(0);
 });

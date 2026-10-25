@@ -12,6 +12,8 @@ import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useHoldings } from '@/hooks/useHoldings';
+import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {useAiStatus} from '@/components/ai/useAiStatus';
 import QuoteAge from './QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
 import {PageGrid, PageLayout, Card, StatTile, StatusChip, DataTable, ErrorState, Loading, KeyValueRows, Sparkline, useGridCols} from '@/components/ui';
@@ -32,6 +34,7 @@ function holdingDecisionTone(recommendation) {
 function fmt(v, d = 2) { return n(v).toFixed(d); }
 function fmtCur(v) { return fmtRupees(v, {signed: false}); }
 const HIDDEN = '—';
+const selectAi = board => board.ai;
 /** The currency formatter for this browser: fmtCur on this PC, a dash elsewhere (and before mount). */
 export function rupeeFormatter(showRupees) {
   return showRupees ? fmtCur : () => HIDDEN;
@@ -596,6 +599,8 @@ export default function PortfolioPage() {
   const [liveSyncMsg, setLiveSyncMsg] = useState('');
   const [liveSyncMsgType, setLiveSyncMsgType] = useState('info'); // 'success' | 'info' | 'warn'
   const portfolio = usePortfolio();
+  const aiQuery = useOpsBoard(selectAi);
+  const aiStatus = useAiStatus(aiQuery.data);
   // null until mounted, then true only on this PC: rupee values stay hidden until the browser is known to be local.
   const showRupees = useTrustedAppAccess();
   const cur = rupeeFormatter(showRupees);
@@ -1305,6 +1310,7 @@ export default function PortfolioPage() {
   const modal = analysisTarget ? (
         <StockAnalysisModal
           symbol={analysisTarget.symbol}
+          aiOff={aiStatus.kind === 'off'}
           exchange={analysisTarget.row.exchange || ''}
           companyName={analysisTarget.row.companyName || analysisTarget.symbol}
           holdingRow={showRupees ? analysisTarget.row : null}
