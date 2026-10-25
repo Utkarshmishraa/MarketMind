@@ -26,7 +26,7 @@ const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but report
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
-import {healthKpis, healthTone, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
+import {healthKpis, healthTone, healthWord, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
 import {slowCard} from './SlowPages';
 import {layoutPhase} from '@/lib/poll-cadence';
@@ -98,8 +98,7 @@ function ServiceBody({svc}) {
 
 // T-1519: a failing service's header carries Restart… beside its state chip: the drawer has why, the cost, the command
 // and the confirmed Restart (ServiceRestart.jsx); the card's own body and size are unchanged
-const HEALTH_LABEL = {OK: 'OK', WARN: 'Warning', FAULT: 'Error', UNAVAILABLE: 'Unavailable'};
-const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{HEALTH_LABEL[svc.health] || 'Unknown'}</Chip></>;
+const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{healthWord(svc.health)}</Chip></>;
 
 const serviceFull = svc => <>
   <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>
@@ -155,7 +154,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
     </>},
     ...(slow && slow.urgent ? [slow] : []),
     // T-1623: the same answer as the Nightly jobs tile and the Jobs service card (system-screens jobsHealth)
-    {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{jobs.health}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
+    {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{healthWord(jobs.health)}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
       body: <>
         {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}

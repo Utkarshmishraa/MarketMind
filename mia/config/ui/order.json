@@ -62,6 +62,7 @@
     "session": [
       "approve",
       "niftyplan",
+      "recap",
       "n50",
       "sectors",
       "moves",
@@ -70,7 +71,6 @@
       "plan",
       "news",
       "heat",
-      "recap",
       "brief",
       "pre"
     ],

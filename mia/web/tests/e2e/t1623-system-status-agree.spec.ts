@@ -36,16 +36,17 @@ async function open(page: Page, needsHuman: number) {
 
 test('T-1623 System › Health: the jobs tile and both job cards agree, handled incidents are not amber, Overall names the part', async ({page}) => {
   await open(page, 0);
-  // jobs: one failed latest round -> the board's Jobs card says WARN; the tile and the Nightly jobs card say the same
+  // jobs: one failed latest round -> the board's Jobs card says Warning (WARN); the tile and the Nightly jobs card say the same
   const tile = page.locator('[data-kpi="jobs"]');
   await expect(tile).toContainText('2 / 3');
   await expect(tile).toContainText('1 failed');
   await expect(tile).toHaveAttribute('data-state', 'act');
+  // T-1809 / T-1895: both chips say the same plain word ("Warning"), never the raw WARN code
   const nightly = page.locator('[data-card="jobs"] .ui-chip');
-  await expect(nightly).toHaveText('WARN');
+  await expect(nightly).toHaveText('Warning');
   await expect(nightly).toHaveAttribute('data-tone', 'act');
   const service = page.locator('[data-card="svc-jobs"] .ui-chip').last();
-  await expect(service).toHaveText('WARN');
+  await expect(service).toHaveText('Warning');
   await expect(service).toHaveAttribute('data-tone', 'act');
   // incidents the watchdog handled: information, not a warning
   const incidents = page.locator('[data-kpi="incidents"]');

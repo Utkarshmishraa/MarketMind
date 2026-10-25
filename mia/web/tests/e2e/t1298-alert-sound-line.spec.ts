@@ -35,3 +35,26 @@ test('T-1298 a coins sound names its source, stays in today’s list, and opens 
   await history.getByRole('link', {name: 'Open on Desk'}).click();
   await expect(page).toHaveURL(/\/orchestrator\?focus=k-t1/);
 });
+
+// T-1895 (root cause of the lost Seen / contract clicks in t1394-shell and t1475): the line was drawn ABOVE the alert list,
+// so the gesture that unlocks audio played the waiting sound and inserted the line between mousedown and mouseup: the
+// list moved down and the click landed on nothing. The line now sits under the list; a sound never moves an alert.
+test('T-1298 the last-sound line appears without moving the alert list', async ({page}) => {
+  await page.addInitScript(AUDIO_STUB);
+  await page.clock.install({time: new Date(SHELL_NOW)});
+  const alerts = {...ALERTS_VIEW, alerts: [
+    {...ALERTS_VIEW.alerts[1], event_at: new Date(SHELL_NOW.getTime() - 15_000).toISOString()},
+  ]};
+  await mockShell(page, {alerts});
+  await page.goto('/backtesting');
+  await page.clock.runFor(1600);                               // the first poll draws the list; no gesture yet: no sound
+  const row = page.getByTestId('alert-list').locator('[data-alert="k-t1"]');
+  await expect(row).toBeVisible();
+  await expect(page.getByTestId('last-sound')).toHaveCount(0);
+  const before = (await row.boundingBox())!;
+  await page.locator('body').click({position: {x: 4, y: 4}});  // the user gesture unlocks WebAudio: the waiting sound plays
+  await page.clock.runFor(1600);
+  await expect(page.getByTestId('last-sound')).toBeVisible();
+  const after = (await row.boundingBox())!;
+  expect(after.y, 'the alert row did not move when the sound line appeared').toBe(before.y);
+});
