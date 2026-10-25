@@ -9,11 +9,10 @@ New session? Read in this order: this file → `docs/COMMANDS.md` (the one verif
 problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your tickets). Deeper: `docs/ARCHITECTURE.md`,
 `docs/DECISIONS.md`, `docs/OPERATIONS.md`, `docs/PROCESS.md`. Moving to a new machine: `docs/MIGRATION_CHECKLIST.md`.
 
-## Who does what (owner, 24 Oct 2026)
+## Who does what
 - **Claude Code is the lead** and does the heavy lifting: services, data correctness, security, performance,
   architecture, the release gate, releases and deploys, and every large or cross-cutting change. Claude reviews and
-  merges all work, and moves tickets to DONE after a live check (owner 18 Oct: "u r pm so close them when u r
-  satisfied with the result").
+  merges finished work, and moves tickets to DONE only after a live check.
 - **Codex does minor fixes only**, so nothing major breaks: small tickets with named files, a clear acceptance line and
   a test command (copy, labels, small UI or test fixes, one-file bugs). Codex never changes the gate, deploy scripts,
   shared config generators, `docs/architecture/owners.yaml`, `mia/config/settings_registry.yaml` or more than a few
@@ -66,6 +65,15 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   releases any other time, night included. The hotfix lane (`scripts/mm.ps1 hotfix`) is for urgent fixes inside it.
 - **DONE needs live evidence.** A ticket moves to DONE only after a recorded live check on the live app (evidence in
   the board row or the day's check list). Code review or passing tests alone means IN REVIEW.
+
+## Local read-only command allowlist (owner review draft)
+
+For repository inspection, Codex may run read-only commands such as `git status`, `git diff`, `git log`, `rg`, and
+`python scripts/tasks.py list|show`. Targeted test and guard commands may be run as documented in
+`docs/COMMANDS.md`. Writes remain limited to the ticket's branch and named files; board changes go through
+`python scripts/tasks.py` in `D:\MarketMind`. Never allow commands that read secrets, log in to Kite, call broker
+mutation APIs, push or merge branches, deploy, or modify protected files. This text documents a proposed local
+permission allowlist; it does not change Codex application permissions.
 
 ## Workflow
 1. **Ticket first** (owner, 9 Oct 2026): every development request becomes a ticket (what, files, acceptance, test

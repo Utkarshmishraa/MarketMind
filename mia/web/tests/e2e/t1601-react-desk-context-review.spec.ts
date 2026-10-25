@@ -118,6 +118,20 @@ test('T-1601 NIFTY side drawer: the bias with the rule\'s contract and checks, a
   await expect(bias).toContainText('1 lot (75) risks ₹2,100.00 at the rule\'s stop ₹90.00 = 0.35 R');
 });
 
+test('T-1874 NIFTY side stays a closed-market context label when watch has no side', async ({page}) => {
+  const lastSession = {...CONTEXT, as_of: new Date(T0 - 2 * 86400000).toISOString(), age_seconds: 3600,
+    summary: {bias: 'BULLISH', text: 'Bullish'}};
+  await fetch(`${fx.base}/__fixture/session?mode=CLOSED`);
+  await openNewDesk(page, {
+    '/desk/watch': {as_of: iso(30), bias: {state: 'UNAVAILABLE', reason: 'no current bias'}},
+    '/nifty-context': lastSession,
+  });
+  const nifty = page.locator('[data-testid="react-desk"] [data-kpi="nifty"]');
+  await expect(nifty.locator('.ui-kpi-value')).toHaveText('Closed');
+  await expect(nifty).toContainText('closed · last');
+  await expect(nifty).not.toContainText('Not available');
+});
+
 // desk-nifty-plan-ui.cjs, ported: the plan set 09:30, its window, levels, contract and history; after the window it stays
 // with "window closed 15:40" and a stale bias says its age; no plan yet says UNAVAILABLE with the service reason
 test('T-1601 NIFTY side drawer: today\'s NIFTY plan and the last sessions (desk-nifty-plan-ui)', async ({page}) => {
