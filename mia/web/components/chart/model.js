@@ -403,9 +403,9 @@ export function dataAsOf(payload, receivedSec, timeframe) {
 
 /** LIVE / STALE (amber at quote_stale_seconds) / FROZEN (in the auction, never STALE) / CLOSED. */
 export function ageState(asOfSec, nowSec, staleSeconds, { frozen = false, closed = false } = {}) {
-  if (asOfSec === null || asOfSec === undefined) return { tone: 'UNAVAILABLE', text: 'last price UNAVAILABLE' };
+  if (asOfSec === null || asOfSec === undefined) return { tone: 'UNAVAILABLE', text: 'Last price is not available' };
   const reading = ageReading(nowSec - asOfSec);
-  if (reading.seconds === null) return { tone: 'UNAVAILABLE', text: 'last price UNAVAILABLE' };
+  if (reading.seconds === null) return { tone: 'UNAVAILABLE', text: 'Last price is not available' };
   const secs = Math.floor(reading.seconds);
   const skew = reading.title ? {title: reading.title} : {};
   const age = ageLabel(secs, nowSec * 1000);
