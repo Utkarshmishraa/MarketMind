@@ -1,15 +1,20 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
+import {isConfigContext} from './support/config-context';
 import {emptyAreaRatio} from './support/empty-area';
 
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
-async function mockPortfolio(page: Page) {
+async function mockPortfolio(page: Page, holdings = [
+  {symbol: 'RELIANCE', quantity: 3, settledQuantity: 2, t1Quantity: 1, pledgedQuantity: 1, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
+  {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
+]) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   const calls = {status: 0, holdings: 0};
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     const base = new URL(BASE_URL);
+    if (isConfigContext(url)) return route.fallback();
     if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-595 fixture: endpoint not mocked'}, 503));
@@ -19,10 +24,7 @@ async function mockPortfolio(page: Page) {
   await page.route('**/zerodha/holdings/manual', route => route.fulfill(json({rows: [], count: 0, source: 'manual-store', updatedAt: null, migratedAt: null, rupees: true})));
   await page.route('**/zerodha/holdings?*', route => {
     calls.holdings++;
-    return route.fulfill(json([
-      {symbol: 'RELIANCE', quantity: 3, settledQuantity: 2, t1Quantity: 1, pledgedQuantity: 1, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
-      {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
-    ]));
+    return route.fulfill(json(holdings));
   });
   return calls;
 }
@@ -77,3 +79,14 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByText(/stored in this browser/)).toHaveCount(0);
   });
 }
+
+test('Portfolio carries a closed-session holding loss as information, not a critical alert', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T20:40:00+05:30'));
+  await mockPortfolio(page, [{symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5}]);
+  await page.goto('/portfolio');
+  await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
+  const infy = page.locator('[data-card^="h-INFY"]');
+  await expect(infy.locator('[data-tone]')).toHaveAttribute('data-tone', 'info');
+  await expect(page.locator('[data-kpi="pnl"] [data-tone]')).toHaveAttribute('data-tone', 'info');
+});
