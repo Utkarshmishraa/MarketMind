@@ -44,7 +44,6 @@ test('T-1510 the Charts list equals the Desk list (same lanes, same rows, same o
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const M = require('../../lib/desk-logic/desk-model.js');
@@ -69,7 +68,6 @@ test('the Charts list says so when the ideas feed cannot refresh', async ({page}
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route =>
     route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'unavailable'})}));
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('live-chart-list-error')).toHaveText('Idea refresh failed; listed rows may be stale.');
 });
@@ -85,7 +83,6 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
     };
   });
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('live-chart-last-price')).toContainText('Kite WebSocket');
   await expect(page.getByTestId('live-chart-last-price')).toContainText('123.45');
@@ -102,7 +99,6 @@ test('indices stay above the Desk list; an option idea shows both charts inline'
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page, requestedHistory);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
 
   const indices = page.locator('[data-rail="indices"]');
@@ -153,7 +149,6 @@ test('T-1146 the second chart of a pair follows the toolbar timeframe', async ({
   const requestedHistory: Array<{symbol: string | null; exchange: string | null; interval?: string | null}> = [];
   await mockBackends(page, requestedHistory);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
 
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
   await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
@@ -170,7 +165,6 @@ test('T-1146 switching symbol drops a focused level and gives the price scale ba
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   const indices = page.locator('[data-rail="indices"]');
   await expect(indices).toBeVisible({timeout: 60_000});
   await indices.getByRole('button', {name: 'NIFTY 50', exact: true}).click();
@@ -205,7 +199,6 @@ test('T-1147 the More menu has a Sessions switch that is remembered', async ({pa
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   // T-1403: a click on the server-drawn menu before React hydrates does nothing (root cause of this test failing on the
   // one-layout shell, whose header renders first): wait until the app shell has hydrated
   await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
@@ -226,7 +219,6 @@ test('clicking a level focuses the chart price scale on that level', async ({pag
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   const indices = page.locator('[data-rail="indices"]');
   await expect(indices).toBeVisible({timeout: 60_000});
   await indices.getByRole('button', {name: 'NIFTY 50', exact: true}).click();
@@ -282,7 +274,6 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart');
-    await page.getByTestId('live-chart-load').click();
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
     await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
@@ -347,7 +338,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart');
-    await page.getByTestId('live-chart-load').click();
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
     await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');
     const pair = page.getByTestId('paired-chart');
@@ -368,7 +358,6 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart');
-    await page.getByTestId('live-chart-load').click();
     // T-1142: the indicator and level-group notes moved from the side panel into the toolbar menus; every place that
     // holds a why? note is checked: the side panel and both menus (a note never pushes its box sideways)
     await expect(page.locator('aside[data-side="context"]')).toBeVisible();
@@ -422,7 +411,6 @@ test('T-840 a slow option candle read still draws the suggested-option chart', a
       is_index: !option && symbol.includes('NIFTY'), candles: option ? candles(112, 1.2) : candles(25080, 9), levels: {}})});
   });
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
   const optionPane = page.getByTestId('paired-chart-contract');   // T-1510: the option is the main chart now
@@ -447,7 +435,6 @@ test('T-843/T-844 an option trade opens premium + underlying; a slow history rea
       is_index: !option && symbol.includes('NIFTY'), candles: option ? candles(112, 1.2) : candles(25080, 9), levels: {}})});
   });
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const empty = page.getByTestId('live-chart-empty');
@@ -467,7 +454,6 @@ test('T-853 the underlying chart of a trade shows indicators and levels', async 
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const under = page.getByTestId('paired-chart-underlying');
@@ -487,7 +473,6 @@ test('T-1107 the underlying chart of a trade follows live ticks', async ({page})
       prices: [{symbol: 'NIFTY', exchange: 'NSE', ltp: 25123.45, priceAt: at, ageSeconds: 0}]}};
   }, new Date(AT).toISOString());
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const under = page.getByTestId('paired-chart-underlying');

@@ -102,7 +102,6 @@ test('FT-34 chart displays a rejected parameter response without crashing', asyn
   await setup(page);
   await page.route('**/zerodha/candles/history*', route => route.fulfill({status: 422, json: {detail: 'Unsupported interval (SIMULATED validation fixture)'}}));
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toContainText('Unsupported interval (SIMULATED validation fixture)');
 });
 
@@ -133,7 +132,6 @@ test('FT-53 current chart displays the schedule-based entry close', async ({page
   await setup(page);
   await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}}));
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   // T-1399: the session (with its entry cut-off in its full words) is shown once, in the Market & status panel
   await expect(page.getByTestId('market-panel').locator('[data-chip="phase"]')).toHaveAttribute('title', /entries to 15:15/);
 });

@@ -75,7 +75,6 @@ test('T-1121 Charts option and underlying stay within the post-GC heap bound dur
   await page.clock.install({time: new Date(FIXED_NOW)});
   await mockChart(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('paired-chart-underlying')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('paired-chart-underlying')).toHaveAttribute('data-live-candle', /.+/);

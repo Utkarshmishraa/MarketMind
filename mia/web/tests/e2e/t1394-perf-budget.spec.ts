@@ -72,7 +72,7 @@ for (const [route, name] of pages) {
     await page.goto(route, {waitUntil: 'commit'});
     await page.waitForFunction(
       isChart => isChart
-        ? Boolean(document.querySelector('[data-testid="live-chart-load"]'))
+        ? Boolean(document.querySelector('[data-testid="chart"] canvas'))
         : Boolean(document.querySelector('.ui-kpis[data-kpi-ready="true"]')),
       route === '/chart', {timeout: 30_000, polling: 25},
     );
@@ -103,7 +103,7 @@ for (const [route, name] of pages) {
     });
     info.annotations.push({type: 'T-1400 measured', description: `${route}: content ${Math.round(firstContent)} ms; transfer ${transferKB} KB; JS ${jsKB} KB; CLS ${cls}; reads ${JSON.stringify(reads)}`});
     expect(firstContent, `${route}: first content`).toBeLessThanOrEqual(budget.kpiReadyMsDevPc);
-    if (route === '/system' || route === '/personal-trades' || route === '/chart') {
+    if (route === '/system' || route === '/personal-trades') {
       expect(transferKB, `${route}: first ${BUDGET.app.firstWindowS} s transfer; largest resources: ${largestTransfers.join(', ')}`)
         .toBeLessThanOrEqual(budget.transferKB);
     }

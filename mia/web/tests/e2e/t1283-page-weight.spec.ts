@@ -142,7 +142,6 @@ test('T-1698 Charts reads the Desk history only when the Finished lane is opened
     payload: {idea_id: 'I-DONE', event_type: 'ACTIVATED', symbol: 'TCS', contract: {tradingsymbol: 'TCS26OCT4000CE', exchange: 'NFO'}}};
   await page.route('**/api/orchestrator/inbox*', route => { inboxReads.push(route.request().url()); return route.fulfill({json: {items: [decided]}}); });
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   const rail = page.locator('nav[aria-label="Symbols"]');
   const finished = rail.locator('details[data-rail="desk-done"]');
   await expect(rail.locator('details[data-rail="desk-decide"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first()).toBeAttached({timeout: 30_000});

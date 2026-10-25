@@ -59,7 +59,6 @@ test('T-1655 /chart builds the Desk list from the list row model only, without t
   await mockBackends(page);
   const scripts = scriptsOf(page);
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   // FUNCTIONAL: the Desk's lanes are on the rail, with the Desk's rows (the open trade under My trades)
   const active = page.locator('nav[aria-label="Symbols"] details[data-rail="desk-active"]');
   await expect(active).toBeAttached({timeout: 60_000});

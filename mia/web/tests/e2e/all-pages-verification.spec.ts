@@ -167,7 +167,6 @@ test('isolated fixture: chart renders candles and survives a plain-text server f
       {time:1790932200,open:23035,high:23050,low:23025,close:23045,volume:30}],indicators:{ema20:[],ema50:[]}})});
   });
   await page.goto('/chart');
-  await page.getByTestId('live-chart-load').click();
   await expect(page.getByText(/3 candles/)).toBeVisible();
   await expect(page.locator('canvas').first()).toBeVisible();
   expect(requests).toBe(1);

@@ -30,7 +30,6 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
     });
     await mockDeskList(page, {ideas: [idea]});   // T-1510: the Charts list is the Desk list
     await page.goto('/chart');
-    await page.getByTestId('live-chart-load').click();
     await openDeskRow(page, 'LICHSGFIN NOV 500 PE');
     const pair = page.getByTestId('paired-chart');
     // T-1510: the option (the Desk row's contract) is the main chart below; its underlying reads its own candles on top
