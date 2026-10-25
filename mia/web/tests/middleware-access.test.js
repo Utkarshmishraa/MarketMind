@@ -43,7 +43,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
   it('lets the phone read and ask the AI (not a trading write)', async () => {
     const host = 'utkarsh-1.tailfa041a.ts.net';
     expect((await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox', {host}))).status).toBe(200);
-    for (const path of ['/api/orchestrator/desk/ai/ask', '/mia-backend/server/knowledge/ask']) {
+    for (const path of ['/api/orchestrator/desk/ai/ask', '/mia-backend/server/knowledge/ask', '/mia-backend/server/broker/kite/complete']) {
       expect((await middleware(request(path, {method: 'POST', host, origin: `https://${host}`}))).status).toBe(200);
     }
   });
