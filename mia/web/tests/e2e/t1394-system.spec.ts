@@ -113,3 +113,12 @@ test('T-1403 System › Accounts stays reachable from the Kite tab', async ({pag
   await expect(page).toHaveURL(/view=accounts/);
   await expect(page.locator('main[data-system-view="accounts"]')).toBeVisible();
 });
+
+test('Settings › safe system defaults are explained without internal mode jargon', async ({page}) => {
+  await open(page, '/system?view=settings');
+  await page.getByRole('navigation', {name: 'Settings sections'}).getByRole('button', {name: 'Status and broker accounts'}).click();
+  await page.getByRole('button', {name: 'Learn OFF'}).click();
+  const explanation = page.locator('section[aria-labelledby="sys-h"] p').first();
+  await expect(explanation).toContainText('Signals are recorded for review only');
+  await expect(explanation).not.toContainText(/SHADOW|watch-only engine/);
+});
