@@ -577,6 +577,12 @@
         st.lines.forEach(l => lines.push({...kv(l.k, l.v, l.k === 'Status' && st.status !== 'ELIGIBLE' ? 'act' : ''), whole: true}));   // never cut
         hl.push(kv('Status', st.word, st.status === 'ELIGIBLE' ? '' : 'act'));
       }
+      // T-1591: a positional stock idea's dated red-flag facts (results, F&O ban; what is unknown or not collected), never a score
+      const rf = item.red_flags && Array.isArray(item.red_flags.lines) ? item.red_flags : null;
+      if (rf) {
+        rf.lines.forEach(l => lines.push({...kv(l.k, l.v, l.label === 'Red flag' ? 'act' : ''), label: l.label || l.k, whole: true}));
+        if (rf.flags && rf.flags.length) hl.push(kv('Red flag', rf.flags[0].text, 'act'));
+      }
       if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ` · HELD: ${heldTag}` : ''}`, row.queueKind === 'held' ? 'act' : ''));
       else if (row.queueKind === 'held') {
         const hold = item.payload?.backtest_hold || {};

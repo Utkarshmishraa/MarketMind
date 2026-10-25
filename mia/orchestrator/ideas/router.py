@@ -23,6 +23,7 @@ from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas import idea_status as idea_status_mod
+from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService
 from orchestrator.ideas.ranking import idea_segment, top_view
@@ -1726,6 +1727,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
+                        # T-1591: a positional stock idea's dated red-flag facts (results, F&O ban), never a score
+                        flags = positional_flags.facts(symbol=(idea or {}).get("symbol") or payload.get("symbol"),
+                                                       kind=subject.get("kind"), horizon=(idea or {}).get("horizon"),
+                                                       event_check=item.get("event_check"), ban=context.get("ban"))
+                        if flags is not None:
+                            item["red_flags"] = flags
                         guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
                             t = time.monotonic()
