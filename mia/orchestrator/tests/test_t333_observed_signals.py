@@ -335,3 +335,12 @@ def test_parity_with_engine_outcomes_rules(name):
     t0 = OPEN_AT.replace(hour=10, minute=0)
     assert evaluate(side, entry, stop, t0, ours, EXIT_AT) == outcomes.evaluate(side, entry, stop, t0, theirs, EXIT_AT)
     assert outcomes.TARGETS_R == ob.TARGETS_R
+
+
+def test_t1908_one_ist_and_the_same_output():
+    """T-1908: observed_signals uses orchestrator.clock.IST (it had its own fixed-offset copy); the stamps it writes
+    are unchanged: +05:30, the same wall time."""
+    from datetime import timezone
+    from orchestrator import clock
+    assert ob.IST is clock.IST
+    assert ob.to_ist(datetime(2026, 10, 6, 4, 0, tzinfo=timezone.utc)).isoformat() == "2026-10-06T09:30:00+05:30"

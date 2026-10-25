@@ -712,6 +712,22 @@ def _plan_end(idea: dict) -> tuple[str, datetime] | None:
     return None
 
 
+def _own_plan_end(position: dict, now: datetime) -> tuple[str, datetime] | None:
+    """T-1906: (close kind, at) when the owner's own plan on an own trade ended: the first of his stop or last target
+    hit (the Tracker's events after he recorded the plan) and his plan exit time once it has passed. None without a
+    plan or before it ends."""
+    plan = position.get("user_plan") or {}
+    since = _parse(plan.get("initial_set_at") or plan.get("set_at"))
+    if plan.get("stop") is None or since is None:
+        return None
+    events = [e for e in position.get("events") or [] if (_parse(e.get("at")) or since) >= since]
+    ends = [end for end in (_plan_end({"events": events, "targets": plan.get("targets")}),) if end is not None]
+    exit_at = _parse(plan.get("exit_at"))
+    if exit_at is not None and exit_at <= now:
+        ends.append(("PLAN_TIME", exit_at))
+    return min(ends, key=lambda end: end[1]) if ends else None
+
+
 def close_kind(link: dict, idea: dict | None, position: dict | None, grace: timedelta) -> str:
     """How the tracked trade ended, from the idea's events against the position's closed_at: PLAN_STOP / PLAN_TARGET /
     PLAN_TIME (closed within ``grace`` after that plan event), AFTER_PLAN_END (closed later than that), EARLY_EXIT
@@ -753,24 +769,37 @@ def _close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: di
 def report_overdue(store, positions_by_id: dict[str, dict], now: datetime) -> int:
     """T-1040 (AT-6, worker pass only): each ENTERED link whose position is still OPEN and whose plan ended (``_plan_end``:
     stop, plan exit time / expiry, last target) after its entry is reported to the one alert service, which re-fires
-    PLAN_EXIT_OVERDUE once when the configured minutes have passed. Unlinked positions are never looked at. Returns the
-    alerts fired."""
+    PLAN_EXIT_OVERDUE once when the configured minutes have passed. T-1906: an unlinked OPEN position counts only when
+    the owner recorded his own plan on it (``_own_plan_end``); any other unlinked position is never looked at. Returns
+    the alerts fired."""
     from orchestrator.alerts import service as alert_service
-    held = [link for link in store.links(states=("ENTERED",))
+    entered_links = store.links(states=("ENTERED",))
+    held = [link for link in entered_links
             if (positions_by_id.get(link["position_id"]) or {}).get("status") == "OPEN"]
-    if not held:
+    linked = {link["position_id"] for link in entered_links}
+    # T-1906 (T-1035 slice 2): an own trade (no link) with the owner's plan gets the same one re-fire
+    own = [(pid, pos) for pid, pos in positions_by_id.items()
+           if pid not in linked and pos.get("status") == "OPEN" and _own_plan_end(pos, now) is not None]
+    if not held and not own:
         return 0
-    ideas = store.ideas_by_id(link["idea_id"] for link in held)
+    ideas = store.ideas_by_id(link["idea_id"] for link in held) if held else {}
     fired = 0
     try:
         with store.connect() as conn:
             if not alert_service.has_tables(conn):
                 return 0
+            ended = []
             for link in held:
                 end, entered = _plan_end(ideas.get(link["idea_id"]) or {}), _parse(link.get("entered_at"))
                 if end is None or entered is None or end[1] < entered:   # no plan end yet, or it ended before the buy
                     continue
-                out = alert_service.report_plan_exit_overdue_in(conn, link, end[0], end[1], now,
+                ended.append((link, end))
+            for pid, pos in own:
+                ended.append(({"position_id": pid, "tradingsymbol": pos.get("tradingsymbol"),
+                               "underlying": pos.get("underlying"), "category": "PERSONAL_TRADE"},
+                              _own_plan_end(pos, now)))
+            for subject, end in ended:
+                out = alert_service.report_plan_exit_overdue_in(conn, subject, end[0], end[1], now,
                                                                 getattr(store, "change_bus", None))
                 fired += bool(out and out["decision"] in alert_service.NOTIFYING)
     except Exception:  # noqa: BLE001 - bookkeeping on the worker pass: retried on the next pass, never into the build

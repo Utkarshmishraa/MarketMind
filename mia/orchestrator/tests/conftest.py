@@ -43,6 +43,11 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
         return {"verdict": "OK", "reasons": [], "source": "TEST", "spread_pct": 1.0, "volume_lots": 1000, "oi_lots": 5000}
     monkeypatch.setattr(liquidity, "option_quote", liquid)
 
+    async def stock_price(symbol, client_factory=None):   # T-501: the stock card's quote, stubbed like the option one
+        return {"ltp": None, "as_of": None, "source": "TEST"}, None
+    if not request.module.__name__.endswith("test_t501_equity_live_price"):   # it runs (and stubs) the real read
+        monkeypatch.setattr(liquidity, "equity_quote", stock_price)
+
     async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
