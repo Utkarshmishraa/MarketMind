@@ -14,6 +14,9 @@
 # before a deploy). While developing run targeted tests of the changed area; a develop push runs scripts/dev-gate.sh.
 # No screenshots or visual baselines (the owner checks the UI live in Chrome) and no Docker build (the deploy builds the
 # images; the gate checks the Dockerfiles' COPY sources against the deploy context instead, scripts/docker_context_check.py).
+# T-1921: with GATE_IMAGE_TAG (mm gate, deploy/ops.conf GATE_BUILD_ONCE=1) the release images are built once BEFORE the
+# gate; the client e2e then runs against the built web image (no next build here) and the job "imagecode" checks the
+# Python images carry exactly this commit's Python files. Without it (the default) nothing below changes.
 #
 # env: GATE_JOBS (worker capacity; default 3/4 of the CPUs, half inside the change freeze, capped by free memory:
 #      scripts/heavy-run.sh heavy_gate_jobs, deploy/ops.conf GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB; a next build and
@@ -287,7 +290,7 @@ area_of() {
   case "$1" in
     clientbuild|cliente2e|vitest|djs|nodetest|e2enode) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad) echo python ;;
-    ops|dockerctx|winps) echo ops ;;
+    ops|dockerctx|winps|imagecode) echo ops ;;
     *) echo none ;;
   esac
 }
@@ -439,6 +442,12 @@ docker_context() {
   return 0
 }
 job dockerctx 1 "" "docker context (COPY sources in the deploy context)" docker_context
+# T-1921 (build once): the Python service images mm gate built carry exactly this commit's Python files
+image_code() {   # tag: scripts/gate-image-code.sh prints its own [PASS] / [FAIL] line
+  bash "$WORK/scripts/gate-image-code.sh" "$WORK" "$1" || fail "image-code"
+  return 0
+}
+if [ -n "${GATE_IMAGE_TAG:-}" ]; then job imagecode 1 "" "built images ship this commit's code" image_code "$GATE_IMAGE_TAG"; fi
 # --- T-979 docker context: end
 
 # --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go

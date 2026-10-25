@@ -54,10 +54,11 @@ def test_off_the_gate_job_table_is_exactly_the_old_one(tmp_path):
 def test_on_the_client_e2e_tests_the_built_web_image_and_nothing_else_changes(tmp_path):
     off = job_table(tmp_path / "off")
     on = job_table(tmp_path / "on", env_extra={"GATE_IMAGE_TAG": TAG})
-    assert "clientbuild" not in on.jobs   # the image build in mm gate is the build under test
+    assert "clientbuild" not in on.jobs and "imagecode" not in off.jobs   # mm gate's image build is the build under test
     assert on.jobs["cliente2e"].command == ("client_e2e", f"marketmind/web:{TAG}") and on.jobs["cliente2e"].deps == ()
+    assert on.jobs["imagecode"].command == ("image_code", TAG)
     rest = set(off.jobs) - {"clientbuild", "cliente2e"}
-    assert rest == set(on.jobs) - {"cliente2e"}
+    assert rest == set(on.jobs) - {"cliente2e", "imagecode"}
     assert all(off.jobs[j] == on.jobs[j] for j in rest)   # every Python, node and ops suite exactly as before
     assert on.env == off.env                                # the same Playwright workers
 
@@ -77,10 +78,11 @@ def _docker_stub(tmp_path: Path, port: int, *, missing: bool = False) -> tuple[P
     docker.exe through WSL interop (CRLF line ends)."""
     log, tar = tmp_path / "docker.log", tmp_path / "cp.tar"
     stub = tmp_path / "docker"
+    image = "exit 1" if missing else "printf 'sha256:abc\\r\\n'"
     stub.write_text(f"""#!/bin/bash
 echo "$*" >>{log}
 case "$1" in
-  image) {'exit 1' if missing else "printf 'sha256:abc\\r\\n'"} ;;
+  image) {image} ;;
   port) printf '127.0.0.1:{port}\\r\\n' ;;
   inspect) printf 'true\\r\\n' ;;
   cp) cat >{tar} ;;
@@ -154,6 +156,56 @@ def test_the_orchestrator_stub_takes_a_fixed_port(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+# ------------------------------------------------------------------ the Python images carry the commit's files
+def _image_code(tmp_path: Path, change=None) -> subprocess.CompletedProcess:
+    """scripts/gate-image-code.sh against fake images: each service's /opt/<app> is a folder copied from the fake
+    commit (tests left out, as the Dockerfiles do); ``change(images)`` then edits one image."""
+    work = fake_repo(tmp_path, real=("scripts/gate-image-code.sh", "deploy/docker/services.json"), stubs={
+        "mia/orchestrator/engine.py": "X = 1\n", "mia/server/app.py": "Y = 2\n", "mia/orchestrator/tests/test_x.py": "",
+        "aiad/src/ai/core.py": "Z = 3\n"})
+    images = tmp_path / "images"
+    for svc in __import__("json").loads((work / "deploy/docker/services.json").read_text(encoding="utf-8"))["services"]:
+        if svc["name"] == "web":
+            continue
+        app = "aiad" if any(o.startswith("aiad/") for o in svc.get("owns", [])) else "mia"
+        shutil.copytree(work / app, images / svc["name"] / "opt" / app, ignore=shutil.ignore_patterns("tests"))
+    if change:
+        change(images)
+    stub = tmp_path / "docker"
+    stub.write_text(f"""#!/bin/bash
+img=""; while [ $# -gt 0 ]; do case "$1" in --entrypoint) shift 2; img="$1"; shift; break ;; *) shift ;; esac; done
+svc="${{img#marketmind/}}"; svc="${{svc%%:*}}"
+[ -d "{images}/$svc" ] || {{ echo "Unable to find image '$img'" >&2; exit 125; }}
+shift; exec sh -c "${{1//\\/opt\\//{images}/$svc/opt/}}"
+""", encoding="utf-8")
+    stub.chmod(0o755)
+    return subprocess.run([BASH, str(work / "scripts" / "gate-image-code.sh"), str(work), TAG], capture_output=True,
+                          text=True, timeout=60, env={**os.environ, "GATE_DOCKER": str(stub)})
+
+
+@linux
+def test_images_with_the_commits_python_files_pass(tmp_path):
+    out = _image_code(tmp_path)
+    assert out.returncode == 0 and "[PASS] built images ship this commit's code" in out.stdout, out.stdout + out.stderr
+
+
+@linux
+def test_an_image_whose_python_differs_from_the_commit_fails(tmp_path):
+    out = _image_code(tmp_path, lambda images: (images / "trades" / "opt" / "mia" / "server" / "app.py").write_text("Y = 9\n"))
+    assert out.returncode == 1 and "[FAIL] built images ship this commit's code — 1 image(s)" in out.stdout
+    assert "trades: marketmind/trades:gate-0123456789ab differs" in out.stdout and "app.py: FAILED" in out.stdout
+
+
+@linux
+def test_an_image_file_the_commit_does_not_have_fails_and_so_does_a_missing_image(tmp_path):
+    def change(images):
+        (images / "decisions" / "opt" / "mia" / "stale.py").write_text("old = True\n")
+        shutil.rmtree(images / "jobs")
+    out = _image_code(tmp_path, change)
+    assert out.returncode == 1 and "2 image(s) differ" in out.stdout, out.stdout
+    assert "decisions: marketmind/decisions:gate-0123456789ab differs" in out.stdout and "jobs: cannot list" in out.stdout
 
 
 # ------------------------------------------------------------------ run-gate.sh: the scope gives up the container's cap
