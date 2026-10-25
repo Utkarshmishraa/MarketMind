@@ -29,13 +29,14 @@ const FEED = {
   ingestion: {sourceCount: 4, activeSources: 7, sourcesCompleted: 7, refreshing: false}, fetchedAt: iso(60_000),
 };
 
-async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, board = BOARD_AI_ON as unknown} = {}) {
+async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, board = BOARD_AI_ON as unknown, feed = FEED,
+  onNewsRead, setClock = true}: {size?: {w: number; h: number}; board?: unknown; feed?: unknown; onNewsRead?: () => void; setClock?: boolean} = {}) {
   await page.setViewportSize({width: size.w, height: size.h});
-  await page.clock.setFixedTime(SHELL_NOW);
+  if (setClock) await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json(board)));
-  await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), route => route.fulfill(json(FEED)));
+  await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), route => { onNewsRead?.(); return route.fulfill(json(feed)); });
   await page.addInitScript(() => {
     (window as any).__cls = 0;
     new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
@@ -44,6 +45,20 @@ async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, b
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
 }
 const titles = (page: Page) => page.locator('[data-testid="news-story"] a').allTextContents();
+
+test('T-1792 newest-story age advances while the feed is idle', async ({page}) => {
+  await page.clock.install({time: SHELL_NOW});
+  const feed = {...FEED, items: FEED.items.map((item, i) => i === 0 ? {...item, publishedAt: iso(19 * 60_000 + 29_000)} : item)};
+  let reads = 0;
+  await open(page, '/news', {feed, onNewsRead: () => { reads += 1; }, setClock: false});
+  await expect(page.locator('[data-kpi="newest"] .ui-kpi-value')).toHaveText('19min ago');
+  const readsBeforeAgeUpdate = reads;
+
+  await page.clock.runFor(31_000);
+
+  await expect(page.locator('[data-kpi="newest"] .ui-kpi-value')).toHaveText('20min ago');
+  expect(reads).toBe(readsBeforeAgeUpdate);
+});
 
 for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.desktop, '1920']] as const) {
   test(`T-1403 News › India at ${size.w}x${size.h}: KPIs from the stories, one story per card, one screen, no shift`, async ({page}) => {

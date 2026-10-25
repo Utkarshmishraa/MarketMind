@@ -5,7 +5,7 @@
 // -> PageLayout. One story per card, newest first, the two newest India-effect stories pinned first; the window, search,
 // NSE-linked filter, refresh and Load more sit in the first card ("Find stories"). While AI is off the stored headlines
 // still show and the Feed KPI says so. Feed errors are in the Feed KPI's drawer; knowledge counts are on Knowledge.
-import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
 import {Chip, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
@@ -115,12 +115,18 @@ function storyCards(pinned: StoryView[], rest: StoryView[]): GridCard[] {
 
 export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const client = useQueryClient();
+  const [now, setNow] = useState(() => Date.now());
   const [windowHours, setWindowHours] = useState<number>(72);
   const [offsets, setOffsets] = useState<number[]>([0]);
   const [linkedOnly, setLinkedOnly] = useState(tab === 'india');   // the old default: India stories matched to an NSE symbol
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: NEWS_PAGE_SIZE}))});
   const ai = useOpsBoard(selectAi);
@@ -146,7 +152,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     }
   };
 
-  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError});
+  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError, now});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
     if (aiOff) feedKpi.change = 'AI is off: start it on System';
