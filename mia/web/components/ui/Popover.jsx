@@ -8,6 +8,7 @@
 import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 
 const GAP = 6, EDGE = 8;
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /** Esc (focus back to `returnTo`) and a press outside every element of `inside` close an open popover or menu. */
 export function useDismiss(open, onClose, inside, returnTo) {
@@ -63,7 +64,7 @@ export default function Popover({label, trigger, title, triggerClassName, panelC
     const r = panel.current.getBoundingClientRect();
     setPos(placePanel(button.current.getBoundingClientRect(), {width: r.width, height: r.height}, {width: window.innerWidth, height: window.innerHeight}, align));
   }, [align]);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     if (!open) { setPos(null); return undefined; }
     place();
     window.addEventListener('resize', place);
