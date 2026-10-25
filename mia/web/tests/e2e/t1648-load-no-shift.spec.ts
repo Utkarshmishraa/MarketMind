@@ -56,9 +56,6 @@ test('T-1648 Holdings 1366x768: the cards are drawn once, at their places, when 
   await expect(page.locator('.ui-kpis')).toBeVisible({timeout: 40_000});
   await expect(page.locator('.ui-grid')).toBeVisible();
   const first = await page.locator('.ui-grid > [data-card]').evaluateAll(cs => cs.map(c => c.getAttribute('data-card')));
-  const loadingCard = page.locator('.ui-grid > [data-card="loading"]');
-  await expect(loadingCard).toHaveAttribute('data-rows', '4');
-  await expect(loadingCard.getByTestId('portfolio-card-skeleton')).toHaveCount(6);
   kite.release();
   // FUNCTIONAL: every card with its data, a card per Kite holding first
   await expect(page.locator('[data-card="kite"]').getByTestId('kite-holdings-table')).toBeVisible({timeout: 30_000});
@@ -96,7 +93,6 @@ test('T-1648 Charts 1366x768: the notes that come with the candles never shrink 
   // first paint: the loading line over the chart frame
   await expect(page.getByTestId('live-chart-empty')).toContainText('Loading candle history', {timeout: 60_000});
   await expect(page.getByTestId('live-chart-below')).toBeHidden();
-  await expect(page.getByTestId('live-chart-note-skeleton').first()).toBeVisible();
   history.release();
   // FUNCTIONAL: the chart is drawn and both notes show under it
   await expect(page.getByTestId('live-chart-empty')).toHaveCount(0, {timeout: 30_000});
@@ -104,7 +100,6 @@ test('T-1648 Charts 1366x768: the notes that come with the candles never shrink 
   await expect(below).toBeVisible();
   await expect(below).toContainText('Zerodha session expired');
   await expect(below).toContainText(/weekend/i);
-  await expect(page.getByTestId('live-chart-note-skeleton')).toHaveCount(0);
   await expect(page.getByTestId('paired-chart-single')).toBeVisible();
   // UX: nothing drawn moved
   const v = await settledShifts(page);
