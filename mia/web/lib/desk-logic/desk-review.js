@@ -36,6 +36,15 @@
     {id: 'operations', title: 'Operations', blurb: 'Release readiness, service health, after-close batches and service performance.'},
     {id: 'map', title: 'Where things moved', blurb: 'Every part of the old layout and its place in desk v2.'},
   ]);
+  // T-1281 (owner 22 Oct, approved 25 Oct): one home per Review view. KEEP = stays on the Desk (Today = summary + outcomes);
+  // a route = the view's facts live on that web page and the Desk copy is deleted only after its destination test passes
+  // (tests/t1281-desk-review-homes.test.js); DELETE = transition aid, removed; OPEN = no home named yet (lead decides).
+  const HOMES = Object.freeze({
+    summary: 'KEEP', outcomes: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
+    closed: '/personal-trades', replay: '/backtesting', test: '/backtesting', paper: '/paper-ledger',
+    scanner: '/insight', markets: '/chart', diagnostics: '/system', operations: '/system', map: 'DELETE',
+    dayreview: 'OPEN', flaws: 'OPEN', candidates: 'OPEN', watching: 'OPEN',
+  });
   // Old layout -> the Desk. `where` is a Review section id or 'desk' (list, case file, KPI strip, state lines, ? menu) or
   // 'shell' (the web app's header, Market & status panel and Alert box, T-1401: the Desk lives only inside the web shell).
   const MAP = Object.freeze([
@@ -763,5 +772,5 @@
     watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
     testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
-  module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
+  module.exports = {SECTIONS, HOMES, MAP,momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
 })();
