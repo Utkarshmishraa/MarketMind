@@ -19,6 +19,8 @@ import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
 import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 export interface GridCard {
   id: string;
   title: string;
@@ -64,7 +66,7 @@ export function useGridCols(hasList: boolean): number | null {
  */
 function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null): number | null {
   const [fit, setFit] = useState<{w: number; min: number; gap: number} | null>(null);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid) return undefined;
     const read = () => {
@@ -217,7 +219,7 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     // so a card never visibly jumps from its small slot to its final one (CLS)
     if (flush) flushSync(apply); else apply();
   };
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); setTight({}); clippedRef.current = ''; setClipped(''); }
     measure();
   });
