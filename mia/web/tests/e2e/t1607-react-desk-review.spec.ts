@@ -118,3 +118,18 @@ test('Diagnostics: the decision audit trail (newest first, CONTEXT in words)', a
   await expect(rows.nth(0)).toContainText('SIMULATED EMA stack bullish · SIMULATED above VWAP');
   await expect(rows.nth(1)).toContainText('YES');
 });
+
+test('Diagnostics: engine family readiness shows recorded counts, backtest state and the reason tracking is off', async ({page}) => {
+  await openNew(page, fx, {override: u => u.pathname.endsWith('/observed-signals') ? {
+    session: '2026-10-23', observed_hit_rate: {basis: 'UNPROVEN · watch only', all_sessions: {n: 0}, session: {n: 0}}, signals: [],
+    readiness: {families: {STAGED_BREAKOUT: {results: 19, hit_rate: 0.421, verdict: null, owner_switch: false, trackable: false,
+      missing: ['needs 20 recorded results (has 19)', 'no measured backtest verdict (family_basis.yaml status: UNPROVEN)', 'owner switch off (ideas.yaml monitoring.link.engine_families_trackable)']}}},
+  } : undefined});
+  await readyNew(page);
+  const sec = await section(page, 'diagnostics');
+  await expect(sec).toContainText('Signal family readiness');
+  await expect(sec).toContainText('Staged Breakout readiness');
+  await expect(sec).toContainText('19 recorded results · hit rate 42% · backtest not yet tested on past data · owner switch off · not ready to track: needs 20 recorded results (has 19); no measured backtest verdict; owner switch is off');
+  await expect(sec).not.toContainText('family_basis.yaml');
+  await expect(sec).not.toContainText('engine_families_trackable');
+});
