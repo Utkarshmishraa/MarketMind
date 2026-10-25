@@ -147,6 +147,9 @@ services:
     restart: unless-stopped
     networks: [backend, host-ingress]
     environment:
+      # T-1917: the owner's Tailscale logins, a machine-only value from the deploying shell's environment (never in git;
+      # unset = every signed-in login is the owner). docs/OPERATIONS.md "Private access from another device"
+      MIA_OWNER_TAILSCALE_LOGINS: ${MIA_OWNER_TAILSCALE_LOGINS:-}
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"

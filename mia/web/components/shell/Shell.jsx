@@ -25,7 +25,7 @@ import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick
 import {DrawerProvider} from '../ui/Drawer';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
-import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs} from './nav';
+import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs, pagesFor, testerPageAllowed} from './nav';
 import {TOUR, readLearn, writeLearn} from './teaching';
 
 const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); nothing sensitive. The Desk reads the same key.
@@ -68,10 +68,14 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [refreshedAt, setRefreshedAt] = useState(null);
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
-  const pages = PAGES.map((p) => ({href: p.href, label: p.label, active: page?.id === p.id}));
+  // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages
+  const tester = status?.machine?.access === 'tester';
+  const pages = pagesFor(tester ? 'tester' : 'owner').map((p) => ({href: p.href, label: p.label,
+    active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
-  const tabs = pageTabs(pathname, search, local !== false);
-  const menuItems = pageMenuItems(local === true);
+  const allTabs = pageTabs(pathname, search, local !== false && !tester);
+  const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : allTabs;
+  const menuItems = pageMenuItems(local === true && !tester).filter((item) => !tester || testerPageAllowed(item.href));
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);
   useEffect(() => {

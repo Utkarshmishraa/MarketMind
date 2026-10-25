@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { loadMachine } from '@/components/session/server-config';
+import { accessRole } from '@/lib/host-guard.mjs';
 import versionSource from '@/lib/version-source.cjs';
 
 // T-1208: what the status strip needs from THIS web server itself: which machine this is (live / dev / not set, from its
@@ -12,12 +13,15 @@ export const dynamic = 'force-dynamic';
 let build = null;
 const buildVersion = () => (build ??= versionSource.marketMindVersion());
 
-export async function GET() {
+export async function GET(request) {
   let machine = null;
   try { machine = await loadMachine(); } catch { machine = null; }
+  // T-1917: who is asking (owner / tester / viewer), decided here from the request headers, never from a browser value;
+  // the shell shows a tester only its seven pages. Only the role is returned, never the login or the owner list.
+  const access = accessRole(request.headers);
   // T-1661: the dev perf capture's switch (deploy/ops.conf PERF_CAPTURE_ENABLED, passed by compose to this server's
   // environment); the shell loads the page-timing beacon only while it is on
-  return NextResponse.json({ role: machine?.role ?? null, source: machine?.source ?? null, readOnly: false,
+  return NextResponse.json({ role: machine?.role ?? null, source: machine?.source ?? null, access, readOnly: access !== 'owner',
     perfCapture: process.env.PERF_CAPTURE_ENABLED === '1', build: buildVersion() },
     { status: 200, headers: { 'Cache-Control': 'no-store' } });
 }

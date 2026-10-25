@@ -12,6 +12,9 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
+import {useQuery} from '@tanstack/react-query';
+import {QUERY_KEYS} from '@/hooks/query-core';
+import {fetchShellMachine} from '@/lib/use-shell-status';
 import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
@@ -115,11 +118,15 @@ export default function DeskApp() {
   const phoneTab = usePhoneTab();
   useDeskInPage();
   // the page renders only in the browser (app/orchestrator/page.jsx picks the Desk in an effect), so the first render knows the screen
-  const readEnv = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}; };
-  const [env, setEnv] = useState(readEnv);
+  // T-1917: the shell's machine read (shared cache) says whether this request may act (a tester never may)
+  const machine = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine, staleTime: 15_000,
+    refetchOnWindowFocus: false, retry: false}).data;
+  const readScreen = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {bp, phone: bp === 'phone'}; };
+  const [screen, setScreen] = useState(readScreen);
+  const env = {...screen, readOnly: deskReadOnly(window, machine)};
   const rootRef = useRef(null);
   useEffect(() => {
-    const read = () => setEnv(readEnv());
+    const read = () => setScreen(readScreen());
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
