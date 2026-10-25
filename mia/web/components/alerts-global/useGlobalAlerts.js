@@ -50,13 +50,14 @@ const perfNow = () => (typeof performance !== 'undefined' && performance.now ? p
 
 export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
   const [items, setItems] = useState([]);
+  const [sounds, setSounds] = useState([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
   if (r.current === null) {
     r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
-      items: []};
+      items: [], soundSequence: 0};
   }
   const s = r.current;
   const soundReady = () => Boolean(s.audio && s.audio.state === 'running');
@@ -69,14 +70,24 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     if (fresh) setAnnounce(`Critical: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
   }, [s]);
 
+  const recordSound = useCallback((sound, source) => {
+    const at = Date.now(), id = `sound-${++s.soundSequence}`;
+    const day = fx.istDayOf(at);
+    const row = {id, focus: String(source.focus || source.id || ''), sound, label: String(source.label || 'Alert'),
+      contract: String(source.contract || source.tradingsymbol || source.symbol || 'Your trade'), severity: source.severity || 'info', at};
+    setSounds(current => [row, ...current.filter(item => fx.istDayOf(item.at) === day)].slice(0, 100));
+  }, [s]);
+
   // T-909: what the top-bar button shows (on / off, and whether the browser still blocks audio)
   const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
   const playEffect = useCallback((e, repeat) => {
     if (readPrefs(storage()).muted || !soundReady()) return false;
     if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
     if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
-    return fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
-  }, [s]);
+    const played = fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
+    if (played) recordSound(e.sound, {id: e.id, focus: e.id, label: e.label || e.event, contract: e.tradingsymbol || e.symbol, severity: e.severity});
+    return played;
+  }, [s, recordSound]);
 
   // One payload: banner items for every tab; sounds (and the shared "already handled" ids) only in the tab that plays.
   const ingest = useCallback((monitor) => {
@@ -99,14 +110,19 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
         const byId = new Map(ideas.map((i) => [String(i && i.event_id), i]));
         const loud = freshIdeas.filter((id) => fx.newIdeaSound(byId.get(id), s.policy, now).sound);
         if (loud.length && fx.chimeAllowed(ctx) && soundReady() && !prefs.muted
-          && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())) fx.synth(s.audio, 'chime', 1);
+          && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())
+          && fx.synth(s.audio, 'chime', 1)) {
+          const item = byId.get(loud[0]), payload = item?.payload || {}, contract = payload.contract || item?.contract || {};
+          recordSound('chime', {id: loud[0], focus: loud[0], label: 'New idea',
+            contract: contract.display_name || contract.tradingsymbol || item?.title || item?.symbol, severity: 'warn'});
+        }
       }
       const handled = [...effects.filter((e) => e.isNew && e.visual !== 'none').map((e) => e.id), ...freshIdeas.map((id) => `idea:${id}`)];
       if (handled.length) { handled.forEach((id) => fired.add(id)); writeDaySet(store, FIRED_KEY, day, fired); }
     }
     setSoundBlocked(plays && s.pending.size > 0 && !soundReady());
     show(bannerItems(effects, monitor, now));
-  }, [s, playEffect, show]);
+  }, [s, playEffect, recordSound, show]);
 
   const poll = useCallback(async () => {
     if (s.polling) return;
@@ -270,5 +286,5 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 
-  return {items, readOnly, soundBlocked, announce, ack};
+  return {items, readOnly, soundBlocked, announce, ack, sounds};
 }
