@@ -55,6 +55,10 @@ def test_no_live_doc_gives_a_systemd_command():
     assert offenders(RUNTIME_GONE, LIVE_DOCS) == []
 
 
+def test_system_health_docs_name_the_watchdog_restart_results_file():
+    assert r"`local-data\docker\watchdog\restarts.json`" in read("docs/OPERATIONS.md")
+
+
 def test_the_batch_job_table_is_generated_from_batches_yaml():
     spec = importlib.util.spec_from_file_location("batches_table", ROOT / "scripts" / "batches_table.py")
     table = importlib.util.module_from_spec(spec)
