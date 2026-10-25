@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 
 from orchestrator import alert_budget, pnl_contract, stage_timing
 from orchestrator.ideas import early_exit
-from orchestrator.ideas.trade_attribution import execution_comparison
+from orchestrator.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
@@ -1604,6 +1604,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                               event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
                               for event in link.get("history") or [])} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
+                # T-1186 (spec 8.4): the deterministic evidence state of this trade against its linked idea
+                "evidence": evidence_state(position, link_association(link), idea),
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
                 "idea_stop": inherited_idea_stop(position, link, links, ideas),
                 "chase": position_chase(position, idea if link else _matched_idea(hint, ideas), chase_lim)})

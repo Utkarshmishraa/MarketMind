@@ -69,6 +69,10 @@ def test_a_buy_on_the_exact_contract_after_the_alert_links_automatically(env):
     assert row["source_label"] == "MIA idea · linked automatically (alerted, not approved)"
     assert row["link"]["basis"] == "AUTO_ALERT" and row["idea"]["idea_id"] == "750ba83d" and row["hint"] is None
     assert row["execution_comparison"] is not None   # the Desk compares the fill with the idea's plan
+    # T-1186: the trade's deterministic evidence state against the linked idea (not classified by the user: INFERRED)
+    assert (row["evidence"]["version"], row["evidence"]["association"], row["evidence"]["idea_id"]) == \
+        ("trade-evidence/1", "INFERRED", "750ba83d")
+    assert row["evidence"]["state"] != "NO_ALERT"
     build(store, "13:37")
     assert len(store.links()) == 1   # written once
 
