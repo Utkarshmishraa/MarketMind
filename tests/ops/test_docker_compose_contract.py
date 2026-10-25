@@ -482,6 +482,9 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     assert env["AIAD_SERVICE_HOST"] == "ai" and env["AIAD_BIND_HOST"] == "0.0.0.0"
     assert env["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AIAD_OLLAMA_DOCKER_HOST"] == "1"
     assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
+    # T-1881: the evidence intake and market explain reach MIA's decisions service over backend (the default
+    # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "MIA is not reachable")
+    assert env["AIAD_MIA_URL"] == "http://decisions:8001" and "backend" in services["decisions"]["networks"]
     assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
     assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"] == "aiad-state"   # T-946: a volume
     gpu = aiad["deploy"]["resources"]["reservations"]["devices"]

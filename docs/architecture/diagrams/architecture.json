@@ -336,7 +336,9 @@
    ],
    "kite_egress": false,
    "ollama_egress": true,
-   "calls": [],
+   "calls": [
+    "decisions"
+   ],
    "volumes": [
     {
      "volume": "aiad-state",

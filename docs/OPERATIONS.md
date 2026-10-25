@@ -337,9 +337,8 @@ the `--probe` / `--keep` branch of `scripts/post-deploy-smoke.cjs` (`reportProbe
 remove `local-data\perf-probe` and `local-data\docker\watchdog\perf-capture.json`. Keep the smoke's settled time, the
 per-read / API-read budgets and the 3x-budget deploy failure (they are the release check, not the dev probe).
 
-**Release gate.** `scripts/release-gate.sh` also runs the Desk modules' behaviour tests (`node --test mia/tests`) and the
-ops tests. T-1645 (24 Oct 2026): the old Desk's browser smoke and browser panels (`tests/e2e/run-smoke.sh`, `*-ui.cjs`)
-are deleted with the old Desk; the React Desk's browser checks are client e2e specs (Playwright on mocks).
+**Release gate.** `scripts/release-gate.sh` also runs the Desk modules' behaviour tests (`node --test mia/tests`),
+the React Desk's client e2e specs (Playwright on mocks), and the ops tests.
 
 **One gate, one job table (T-642, T-1531).** `scripts/release-gate.sh` runs every suite on bounded workers
 (`GATE_JOBS`); test files that assert on wall-clock time (its `TIMING` list) run afterwards one pytest process per file.
@@ -359,7 +358,6 @@ and arguments (pinned by `tests/ops/test_t929_gate_selection_guard.py`); only th
 - CPU priority: the parallel-phase pytest runs and the informational mutation floor run at nice 10.
 - The TIMING files still run last, one process per file, with nothing else running.
 - Measured 17 Oct (Saturday, live Docker running): 9 min 5 s before, 7 min 11 s and 7 min 25 s after (both passed, same counts).
-  (T-1645: the old desk-v2-ui suite that set that floor is deleted.)
 - The end of the log has a table (duration, start, end per job, longest first) and the critical path.
 
 **Runtime state inside the checkout (ADR-5): design only, nothing moved.** Databases, tokens and data still live under

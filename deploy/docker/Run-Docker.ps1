@@ -481,7 +481,12 @@ try {
     }
     $composeExit = 0
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
-    if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
+    if ($Action -eq 'up' -and $maintenance) {
+        # T-1883: the watchdog's mark of this finished deploy (watchdog.py DEPLOY_MARK): a container started inside it is
+        # this deploy's planned recreation, not an incident, also when no watchdog run saw the maintenance flag
+        Set-Content -LiteralPath (Join-Path (Split-Path $maintenance) 'last-deploy') -Value "deploy $sha" -Encoding utf8
+        Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue
+    }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
         if ($Stack -eq 'dev') { Write-Host "Docker dev stack URL: $($StackEnv.url) ($(if ($Mirror) { 'live market data mirrored read-only from production' } else { 'replay data' }); Kite login refused; production untouched)" -ForegroundColor Green }

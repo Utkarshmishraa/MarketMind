@@ -22,7 +22,6 @@
     CHART_OVERLAY: Object.freeze({width: 1100, height: 560}),   // user 7 Oct: charts are an overlay only, opened on demand
     CRITICAL_FROM_SERVER_ONLY: true,   // Q3: the CRITICAL set stays exactly as alerts.yaml stamps it (no new trading rule)
     DECIDE_SOUND: false,               // Q4: new ideas to approve are silent (highlight only)
-    PHONE_MAX_WIDTH: 700,              // read-only phone layout at or below this width
   });
   // T-612 (user 9 Oct ~20:05, Q1-Q4, Q7, Q8; expert review docs/reviews/2026-10/postsession-2026-10-09/T-612-desk-ia.md): the
   // desk shows ideas and alerts at every stage, no P&L bookkeeping. Active = your OPEN positions (idea-linked ones are that
@@ -588,7 +587,7 @@
   const ENTRY_EVENT = /^(IDEA|ACTIVATED|NEW_IDEA)$/;
   const EXIT_LABEL = [[/^TARGET_(\d)_HIT$/, m => `T${m[1]} ✓`], [/^TARGET_HIT$/, () => 'TARGET ✓'], [/^TRAILING_STOP_HIT$/, () => 'TRAIL STOP'], [/^STOP_HIT$/, () => 'STOPPED'],
     [/^TIME_EXIT$/, () => 'TIME EXIT'], [/^EXPIRY_EXIT$/, () => 'EXPIRY EXIT'], [/^PLAN_EXIT$/, () => 'PLAN EXIT'], [/^CONVERTED$/, () => 'CONVERTED'], [/^IDEA_EXPIRED$/, () => 'EXPIRED'],
-    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED']];
+    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED'], [/^TRACKING_ENDED$/, () => 'NO LONGER TRACKED']];   // T-1886
   const exitOf = events => {
     for (const e of (Array.isArray(events) ? events : []).slice().reverse()) {
       const t = String(e && e.type || '').toUpperCase();

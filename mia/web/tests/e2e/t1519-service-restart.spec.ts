@@ -50,10 +50,12 @@ async function setup(page: Page, state: () => Record<string, unknown>, onPost?: 
 test('a failing card says why, what a restart costs and the command; a healthy card shows no restart', async ({page, context}) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await setup(page, () => STATE);
-  await expect(page.locator('[data-card="svc-decisions"] .ui-card-head')).toContainText('FAULT');
+  await expect(page.locator('[data-card="svc-decisions"] .ui-card-head')).toContainText('Error');
+  await expect(page.locator('[data-card="svc-decisions"] .ui-card-head')).not.toContainText('FAULT');
   await expect(page.getByTestId('restart-open-decisions')).toHaveText('Restart…');
   const card = await openRestart(page, 'decisions');
-  await expect(card.getByTestId('restart-cause')).toContainText('Decisions is not answering its health probe (FAULT).');
+  await expect(card.getByTestId('restart-cause')).toContainText('Decisions is not answering its health check.');
+  await expect(card.getByTestId('restart-cause')).not.toContainText('FAULT');
   await expect(card.getByTestId('restart-cause')).toContainText('probe /health/live did not answer (fixture)');
   await expect(card.getByTestId('restart-cause')).toContainText('Watchdog: unhealthy 2/3.');
   await expect(card.getByTestId('restart-cost')).toHaveText('Decisions loses its warm caches (fixture cost text).');
@@ -104,7 +106,7 @@ test('outside a guarded service the dialog asks without a tick; Cancel sends not
   await web.getByRole('button', {name: 'Restart web…'}).click();
   await page.getByTestId('restart-dialog').getByRole('button', {name: 'Restart web'}).click();
   await expect(page.getByTestId('restart-dialog')).toBeHidden();
-  expect(posts).toEqual([{service: 'web', reason: 'Web is not answering its health probe (FAULT).', confirm_in_session: false}]);
+  expect(posts).toEqual([{service: 'web', reason: 'Web is not answering its health check.', confirm_in_session: false}]);
 });
 
 for (const [outcome, reason, tone, words] of [

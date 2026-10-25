@@ -37,12 +37,21 @@ def response_session_expired(response: Any) -> bool:
     return kite_session_expired(code, body)
 
 
-KITE_LOGIN_TAG = "kite-login"   # market-data's X-MarketMind-Unavailable value (insight_data.api), also for UNCONFIGURED
+KITE_LOGIN_TAG = "kite-login"   # the X-MarketMind-Unavailable value of a Kite-login answer, also for UNCONFIGURED
+# The response header a service sets on an EXPECTED unavailable answer; the request telemetry records it as
+# data.unavailable (market_observability.client), so the Operations 5xx figures count it apart from faults.
+UNAVAILABLE_HEADER = "X-MarketMind-Unavailable"
+
+
+def kite_login_headers() -> dict[str, str]:
+    """T-1883: the one set of headers on a "Kite login needed" answer (market-data's TOKEN_EXPIRED / UNCONFIGURED, the
+    server's SESSION_INVALID / not configured): Retry-After (callers back off, LoginBackoff) and the unavailable tag."""
+    return {"Retry-After": str(int(LOGIN_BACKOFF_DEFAULT_S)), UNAVAILABLE_HEADER: KITE_LOGIN_TAG}
 
 
 def _login_tagged(response: Any) -> bool:
     headers = getattr(response, "headers", None) or {}
-    return str(headers.get("x-marketmind-unavailable") or "").strip().lower() == KITE_LOGIN_TAG
+    return str(headers.get(UNAVAILABLE_HEADER.lower()) or "").strip().lower() == KITE_LOGIN_TAG
 
 
 def retry_after_seconds(response: Any, default: float = LOGIN_BACKOFF_DEFAULT_S, cap: float = LOGIN_BACKOFF_MAX_S) -> float:

@@ -833,6 +833,7 @@ services:
       AIAD_DATA_DIR: /var/lib/aiad
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: ai
+      AIAD_MIA_URL: http://decisions:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host

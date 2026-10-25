@@ -38,6 +38,9 @@ def stable_id(*parts: object) -> str:
 # re-derived from the session's bars on every live pass and a re-derivation may gain or lose a stage (APPROACHING, live
 # 23 Oct: "event_id already exists"); a positional id then renamed every later event.
 STAGED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
+# T-1886: an entered idea that no live pass can advance any more ends with this event, price None (no exit is known;
+# ideas/service.py ended_untracked_ideas). Not an exit kind: the result stays unknown.
+TRACKING_ENDED = "TRACKING_ENDED"
 
 
 def instant_key(at: datetime) -> str:

@@ -34,6 +34,13 @@ describe('app access through localhost and private Tailscale Serve', () => {
     expect(await response.json()).toEqual({detail: 'View only from this device'});
   });
 
+  it('lets the owner write through the Tailscale link (Serve adds the signed-in login; owner 25 Oct)', async () => {
+    const host = 'utkarsh-1.tailfa041a.ts.net';
+    const req = request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {method: 'POST', host, origin: `https://${host}`});
+    req.headers.set('tailscale-user-login', 'owner@example.com');
+    expect((await middleware(req)).status).not.toBe(403);
+  });
+
   it('refuses a loopback Host that came through Tailscale Serve', async () => {
     const req = request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {method: 'POST', host: '127.0.0.1:4000', origin: 'http://127.0.0.1:4000'});
     req.headers.set('tailscale-user-login', 'owner@example.com');
@@ -43,7 +50,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
   it('lets the phone read and ask the AI (not a trading write)', async () => {
     const host = 'utkarsh-1.tailfa041a.ts.net';
     expect((await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox', {host}))).status).toBe(200);
-    for (const path of ['/api/orchestrator/desk/ai/ask', '/mia-backend/server/knowledge/ask']) {
+    for (const path of ['/api/orchestrator/desk/ai/ask', '/mia-backend/server/knowledge/ask', '/mia-backend/server/broker/kite/complete']) {
       expect((await middleware(request(path, {method: 'POST', host, origin: `https://${host}`}))).status).toBe(200);
     }
   });

@@ -23,7 +23,7 @@ from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, call
 from insight_data.options import IST
 from insight_data.providers import KITE, KiteSource
 from insight_data.snapshots import Recorder, SnapshotStore
-from market_contracts.kite_session import KITE_LOGIN_TAG, LOGIN_BACKOFF_DEFAULT_S
+from market_contracts.kite_session import kite_login_headers
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
                 "UNSUPPORTED": 409, "PENDING": 503}
@@ -32,15 +32,11 @@ _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 # state: 503 + the reason, Retry-After (the callers back off for it) and UNAVAILABLE_HEADER, which the request telemetry
 # records so the Operations 5xx rate counts it as "waiting for a Kite login", not as a market-data fault.
 KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
-KITE_LOGIN_RETRY_AFTER_S = int(LOGIN_BACKOFF_DEFAULT_S)
-UNAVAILABLE_HEADER = "X-MarketMind-Unavailable"
 log = logging.getLogger(__name__)
 
 
 def _error_headers(status: str) -> dict[str, str] | None:
-    if status in KITE_LOGIN_STATES:
-        return {"Retry-After": str(KITE_LOGIN_RETRY_AFTER_S), UNAVAILABLE_HEADER: KITE_LOGIN_TAG}
-    return None
+    return kite_login_headers() if status in KITE_LOGIN_STATES else None
 
 
 class _CallerTag:

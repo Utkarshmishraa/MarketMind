@@ -94,7 +94,7 @@ test('flood mode: one line "Flood mode · n alerts grouped · show"; its list (d
 
 test.describe('phone', () => {
   test.use({viewport: {width: 390, height: 844}});
-  test('Trades | Ideas tabs, no row chosen by itself; a tap opens the case full width, read-only; ‹ Back returns; nothing is posted', async ({page}) => {
+  test('Trades | Ideas tabs, no row chosen by itself; a tap opens the case full width with its actions (owner 25 Oct: approves from the phone); ‹ Back returns; nothing is posted without a tap', async ({page}) => {
     const before = fx.posts.length;
     await openNew(page, fx);
     await readyNew(page);
@@ -106,18 +106,17 @@ test.describe('phone', () => {
     await expect(page.getByTestId('desk-case')).toBeVisible();
     await expect(page.getByTestId('desk-list')).toHaveCount(0);   // the case replaces the list
     await expect(page.locator('[data-testid="desk-case"] [data-field="instrument"]')).toBeVisible();
-    await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Approve|Monitor this idea|Reject|Acknowledge|Snooze)/})).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'no sideways scroll').toBeLessThanOrEqual(1);
     await page.getByTestId('desk-phone-back').click();
     await expect(page.getByTestId('desk-list')).toBeVisible();
     await tabs.getByRole('button', {name: /^Ideas \d+$/}).click();
     await page.locator('[data-testid="desk-row"][data-key="q:25100"]').click();
     await expect(page.getByTestId('desk-case')).toHaveAttribute('data-case', 'q:25100');
-    await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Approve|Monitor this idea|Reject)/})).toHaveCount(0);
+    await expect(page.locator('[data-testid="desk-case"] button', {hasText: /^(Approve|Monitor this idea|Reject)/}).first(), 'the phone can act (owner 25 Oct)').toBeVisible();
     await page.keyboard.press('Escape');   // Esc goes back to the list too
     await expect(page.getByTestId('desk-list')).toBeVisible();
     await expect(tabs.getByRole('button', {name: /^Ideas \d+$/})).toHaveAttribute('aria-pressed', 'true');
-    expect(fx.posts.length, 'the phone never posts').toBe(before);
+    expect(fx.posts.length, 'opening and closing cases posts nothing').toBe(before);
   });
 });
 

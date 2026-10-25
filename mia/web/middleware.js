@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { allowedOrigins, crossSiteRefusal } from './lib/cross-site';
-import { fromThisPc, hostRefusal, LOOPBACK_WRITE_HEADER } from './lib/host-guard';
+import { trustedWriter, hostRefusal, LOOPBACK_WRITE_HEADER } from './lib/host-guard';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
@@ -26,7 +26,7 @@ export async function middleware(request) {
   // replaced by the loopback one and the backend's own Origin check could no longer see it.
   if ((pathname.startsWith('/api/') || isProxiedPath(pathname)) && crossSite) return refuse(403, `Refused: ${crossSite}`);
   // T-1768: only the PC itself writes; the phone / tailnet host is view only (the Desk's read-only rule, server-side)
-  if (viewOnlyRefused(request.method, pathname) && !fromThisPc(request.headers)) {
+  if (viewOnlyRefused(request.method, pathname) && !trustedWriter(request.headers)) {
     return refuse(403, 'View only from this device');
   }
 

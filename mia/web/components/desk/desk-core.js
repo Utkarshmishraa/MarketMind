@@ -14,7 +14,7 @@ import deskReview from '../../lib/desk-logic/desk-review.js';
 import deskWatch from '../../lib/desk-logic/desk-watch.js';
 import contextPanel from '../../lib/desk-logic/context-panel.js';
 import deskTour from '../../lib/desk-logic/desk-tour.js';
-import {isLoopbackHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
 
 export const M = deskModel;
 export const V = deskView;
@@ -49,9 +49,11 @@ export function ackState(body, now) {
   };
 }
 
-/** The Desk's read-only rule (desk-v2.js readOnly): a phone or a screen that is not on this PC acts on nothing. */
+/** The Desk's read-only rule: a screen that is neither this PC nor the owner's Tailscale link acts on nothing. Owner
+ *  25 Oct: approves through https://utkarsh-1.tailfa041a.ts.net, also from the phone when away. The server decides for
+ *  real (lib/host-guard.mjs trustedWriter: this PC, or Tailscale Serve's signed-in login); this only hides buttons that
+ *  would be refused. */
 export function deskReadOnly(win) {
   if (!win) return true;
-  const phone = typeof win.matchMedia === 'function' && win.matchMedia(`(max-width: ${M.SETTINGS.PHONE_MAX_WIDTH}px)`).matches;
-  return phone || !isLoopbackHostname(win.location?.hostname);
+  return !isTrustedAppHostname(win.location?.hostname);
 }

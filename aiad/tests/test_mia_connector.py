@@ -26,12 +26,13 @@ def ok(body, status=200):
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1:8001", "http://localhost:8001", "http://[::1]:8001",
                                  "http://10.0.0.5:8001", "http://172.20.0.2:8001", "http://192.168.1.10:8001",
-                                 "https://127.0.0.1:8001"])
+                                 "https://127.0.0.1:8001", "http://decisions:8001"])
 def test_loopback_and_private_urls_are_accepted(url):
     assert validate_base_url(url) == url
 
 
 @pytest.mark.parametrize("url", ["http://8.8.8.8:8001", "http://example.com", "http://mia.internal:8001",
+                                 "http://decisions.example.com:8001", "http://Decisions_1:8001",
                                  "ftp://127.0.0.1", "file:///etc/passwd", "http://user:pw@127.0.0.1:8001",
                                  "http://127.0.0.1:8001/admin", "http://127.0.0.1:8001?x=1", "http://", "127.0.0.1"])
 def test_public_hosts_dns_names_credentials_paths_and_other_schemes_are_refused(url):

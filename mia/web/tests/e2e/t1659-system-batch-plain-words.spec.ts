@@ -48,7 +48,7 @@ test('T-1659 System job lines say the plain cause, not an exit code or "no furth
 
   const lines = page.getByRole('region', {name: 'Batch incidents and warnings'}).locator('p');
   const fetch = lines.filter({hasText: 'Backtest Fetch'});
-  await expect(fetch).toContainText('WARNING · Backtest Fetch: market-data was not running (stopped or restarting)');
+  await expect(fetch).toContainText('Warning · Backtest Fetch: market-data was not running (stopped or restarting)');
   await expect(fetch).toContainText('next try 03:11');
   await expect(fetch).not.toContainText(/exit code|INCIDENT|Name or service/);
 
@@ -57,6 +57,8 @@ test('T-1659 System job lines say the plain cause, not an exit code or "no furth
   await expect(version).not.toContainText('no further reason recorded');
 
   const replay = page.getByRole('alert').filter({hasText: 'Paper Replay'});   // the one INCIDENT
+  await expect(replay).toContainText('Urgent');
+  await expect(replay).not.toContainText('INCIDENT');
   await expect(replay).toContainText('a study file it needs');
   await expect(replay).toContainText('fixed since: the running version (build 3431cf51) has it');
   await expect(replay).not.toContainText('exit code 2');

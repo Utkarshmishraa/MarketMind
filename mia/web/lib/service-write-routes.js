@@ -7,7 +7,9 @@ import { proxyTarget } from './front-door.cjs';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // T-1768: asking the AI is not a trading write, so a viewer (the phone over Tailscale) may still ask a question.
-const VIEW_ONLY_ALLOWED = /\/(?:api\/orchestrator\/desk\/ai|knowledge)\/ask$/;
+// T-1768 fix 25 Oct: the Kite login completion is allowed too - Kite returns to the registered (Tailscale) address and the step
+// only works with Kite's one-time request token, so it cannot change a trade or a decision.
+const VIEW_ONLY_ALLOWED = /\/(?:api\/orchestrator\/desk\/ai\/ask|knowledge\/ask|broker\/kite\/complete)$/;
 const SERVICE_WRITE_ROUTE = /^\/api\/service-write(?:\/|$)/;
 
 /** T-1768: a write a viewer may not send (any service write, also straight to /api/service-write, except asking the AI). */

@@ -2,6 +2,7 @@
 writes one row with a count for an ongoing condition instead of one row per run. Fake `docker inspect`, no Docker."""
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -110,10 +111,30 @@ def test_watchdog_during_a_deploy_a_stopped_container_is_the_deploy_not_a_crash(
     report = wd.run(data_root=tmp_path)
     assert [(a["service"], a["action"]) for a in report["actions"]] == [("web", "deploying")]
     assert incidents(tmp_path) == []
+    # T-1883: Run-Docker.ps1 removes the flag right after compose up and leaves the finished deploy's mark; the next
+    # run sees the recreation unflagged (live 25 Oct: written as an incident) and now records it as that deploy
+    (tmp_path / "watchdog" / wd.DEPLOY_MARK).write_text("deploy abc1234\n", encoding="utf-8")
+    started = wd._docker_epoch("2026-10-23T10:00:00Z")
+    os.utime(tmp_path / "watchdog" / wd.DEPLOY_MARK, (started + 30, started + 30))
     flag.unlink()
-    wd.run(data_root=tmp_path)
-    (row,) = incidents(tmp_path)
-    assert [(a["service"], a["action"]) for a in row["actions"]] == [("web", "recreated")]
+    report = wd.run(data_root=tmp_path)
+    assert [(a["service"], a["action"]) for a in report["actions"]] == [("web", "deployed")]
+    assert "by a deploy (deploy abc1234)" in report["actions"][0]["reason"]
+    assert incidents(tmp_path) == []
+
+
+def test_t1883_only_a_container_started_inside_the_last_deploy_is_planned():
+    prev = wd.container_ids([inspect_row("server")])
+    now = wd.container_ids([inspect_row("server", cid="fresh0000000")])   # started 2026-10-23T10:00:00Z
+    started = wd._docker_epoch("2026-10-23T10:00:00Z")
+    (inside,) = wd.lifecycle_actions(now, prev, mark=("deploy abc1234", started + 60))
+    assert inside["action"] == "deployed" and inside["action"] not in wd.INCIDENT_ACTIONS
+    (by_hand,) = wd.lifecycle_actions(now, prev, mark=("deploy abc1234", started - wd.DEPLOY_MARK_SLACK_S - 1))
+    assert by_hand["action"] == "recreated" and "by a deploy or compose up" in by_hand["reason"]   # after the deploy
+    (stale,) = wd.lifecycle_actions(now, prev, mark=("deploy abc1234", started + wd.MAINTENANCE_MAX_S + 1))
+    assert stale["action"] == "recreated"
+    (flagged,) = wd.lifecycle_actions(now, prev, deploy_note="deploy abc1234")
+    assert flagged["action"] == "deployed"
 
 
 def test_watchdog_a_crash_between_two_runs_is_reported_as_one():

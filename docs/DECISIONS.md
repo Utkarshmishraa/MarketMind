@@ -158,3 +158,10 @@ repeated displays removed; AI screens (System > AI, News + Knowledge) inside the
 performance-budget config is the one source in `mia/config/ui/` (the T-1395 freeze lock was removed 24 Oct, owner:
 "everything old should be removed"). Every page is previewed on local :3000 with real data before live :4000. Supersedes the earlier Desk list-vs-board and alert-box
 layout details where they differ. Builds: T-1395..T-1404.
+
+## 25 Oct 2026: retired Desk and Codex workflow history
+
+The old framed Desk and its page scripts (`desk-v2.js`, `coach.js`) were removed under T-1645; the React Desk is the
+current Desk. The T-1595 development replay view that exposed `replay.sqlite3` in the Desk was retired; replay reports
+remain available in their run folders. The earlier SQLite Codex coordinator, per-ticket branch flow, release PR lane
+and UI ownership lane were replaced by `docs/CODEX_PROMPT.md` and the task board.

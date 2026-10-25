@@ -31,7 +31,7 @@ from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.index_targets import index_targets
-from orchestrator.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
+from orchestrator.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
 from orchestrator.ideas.params import load_params
@@ -74,6 +74,14 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
                            # are saved as soon as simulated
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
+OPTION_LANE_SESSIONS = 5       # sessions of the 5-minute series the slow option lane re-simulates (simulate_options)
+FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the slow lane and the volume profile share (_five_start)
+UNTRACKED_SWEEP_S = 900.0      # T-1886: the worker ends untracked ideas at most this often (also off-market, no Kite)
+UNTRACKED_END_EVENTS = frozenset({"IDEA_EXPIRED", TRACKING_ENDED})
+STAGED_TRACKING_ENDED_REASON = ("tracking ended at its session close: the live staged pass follows a staged idea only in "
+                                "the session that opened it, so no later stop, target or exit is known")
+OPTION_TRACKING_ENDED_REASON = ("tracking ended at the {last} close: later live passes no longer re-derive this idea from "
+                                "its opening session's 5-minute bars, so no later stop, target or exit is known")
 # T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
 # pass reports its own history calls (the engine reader's counters are process-wide)
 _PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
@@ -119,33 +127,98 @@ def idea_from_stored(data: dict) -> Idea:
                 silent_events=set(data.get("silent_events") or []))
 
 
-def expired_staged_ideas(store: IdeaStore, now: datetime) -> list[Idea]:
-    """Make old untriggered staged ideas terminal at the close of the session that created them.
+def option_lane_tracks(opened: date, session: date, min_sessions: int,
+                       schedule: market_schedule.Schedule) -> bool | None:
+    """T-1886: whether a live slow pass on ``session`` still re-derives (and so advances: stop, target, trail, expiry
+    exit) an intraday option idea opened on ``opened``. The option lane re-simulates the last OPTION_LANE_SESSIONS
+    sessions of a FIVE_MINUTE_WINDOW_DAYS-day 5-minute series, and an idea is re-derived only from its opening
+    session's signal, which needs ``min_sessions`` earlier sessions of that series (relative_volume, rvol.py). None
+    when a day of the window is UNKNOWN to the schedule (fail closed: nothing is ended on a guess)."""
+    start = session - timedelta(days=FIVE_MINUTE_WINDOW_DAYS)
+    days = [start + timedelta(days=k) for k in range((session - start).days + 1)]
+    states = [schedule.is_trading_day(d) for d in days]
+    if None in states:
+        return None
+    window = [d for d, open_ in zip(days, states) if open_]
+    return opened in window[-OPTION_LANE_SESSIONS:] and sum(1 for d in window if d < opened) >= min_sessions
 
-    The live staged pass intentionally reads today's candidates only, so an entry that remains pending at the close
-    would otherwise never be simulated again and could stay actionable in the store indefinitely.
-    """
+
+def _pass_session(now: datetime, schedule: market_schedule.Schedule) -> date | None:
+    """The session the next live pass observes: today on a trading day, else the next session; None = unknown."""
+    today = now.astimezone(IST).date()
+    trading = schedule.is_trading_day(today)
+    if trading is None:
+        return None
+    return today if trading else market_schedule.next_session(today, schedule=schedule)
+
+
+def _last_tracked_session(opened: date, session: date, min_sessions: int,
+                          schedule: market_schedule.Schedule) -> date | None:
+    """The last session before ``session`` whose live pass still advanced the idea (``opened`` itself at least)."""
+    last, day = opened, market_schedule.next_session(opened, schedule=schedule)
+    while day < session:
+        tracked = option_lane_tracks(opened, day, min_sessions, schedule)
+        if tracked is None:
+            return None
+        if not tracked:
+            break
+        last, day = day, market_schedule.next_session(day, schedule=schedule)
+    return last
+
+
+def ended_untracked_ideas(store: IdeaStore, now: datetime, min_sessions: int | None,
+                          schedule: market_schedule.Schedule | None = None) -> list[Idea]:
+    """The stored ideas no live pass will ever simulate again, made terminal with an honest reason (T-1113, T-1886).
+
+    * A staged idea still waiting for its entry expires (IDEA_EXPIRED) at the close of the session that created it.
+    * A staged idea that ENTERED (ACTIVE) ends (CLOSED, TRACKING_ENDED, no price) at that close once a later session
+      starts: the live staged pass reads today's ideas only (staged_pass ``ideas_today``), so it never saw a later stop,
+      target or exit (live 25 Oct: 58 staged ideas of 15-23 Oct still ACTIVE).
+    * An intraday option idea that ENTERED ends (CLOSED, TRACKING_ENDED, no price) at the close of the last session
+      whose slow pass still re-derived it (``option_lane_tracks``; D-001 lets it be carried, but after that session no
+      exit could be seen: live 25 Oct, TITAN of 19 Oct had no event after 19 Oct 13:20).
+    Nothing is ended when the schedule cannot answer for a day (fail closed). No exit price is invented: the result
+    stays unknown, and the trader's own position is never touched."""
+    schedule = schedule or market_schedule.load()
     local = now.astimezone(IST)
-    expired: list[Idea] = []
-    for status in sorted(ENTRY_PENDING_STATUSES):
+    session = _pass_session(now, schedule)
+    ended: list[Idea] = []
+
+    def end(row: dict, status: str, kind: str, at: datetime, reason: str) -> None:
+        try:
+            idea = idea_from_stored(row)
+        except (KeyError, TypeError, ValueError):
+            return
+        if idea.events and at < idea.events[-1].at:
+            return   # never end an idea before its own last event
+        idea.status = status
+        idea.emit(kind, at, None, reason=reason)
+        ended.append(idea)
+
+    for status in sorted(ENTRY_PENDING_STATUSES | {"ACTIVE"}):
         for row in store.ideas(status=status, limit=5000, events="full"):
-            if row.get("family") not in STAGED_FAMILIES:
+            family = row.get("family")
+            if family not in STAGED_FAMILIES and (status != "ACTIVE" or family not in INTRADAY_OPTION_FAMILIES):
                 continue
             try:
                 opened = date.fromisoformat(row["opened_session"])
                 close = session_close_at(opened)
             except (KeyError, TypeError, ValueError):
-                continue  # an unknown session schedule cannot safely invent an expiry time
-            if local < close or any(e.get("type") == "IDEA_EXPIRED" for e in row.get("events") or []):
+                continue  # an unknown session schedule cannot safely invent an end time
+            if local < close or any(e.get("type") in UNTRACKED_END_EVENTS for e in row.get("events") or []):
                 continue
-            try:
-                idea = idea_from_stored(row)
-            except (KeyError, TypeError, ValueError):
+            if status != "ACTIVE":
+                end(row, "EXPIRED", "IDEA_EXPIRED", close, "session ended before the staged setup triggered")
+            elif session is None or opened >= session:
                 continue
-            idea.status = "EXPIRED"
-            idea.emit("IDEA_EXPIRED", close, None, reason="session ended before the staged setup triggered")
-            expired.append(idea)
-    return expired
+            elif family in STAGED_FAMILIES:
+                end(row, "CLOSED", TRACKING_ENDED, close, STAGED_TRACKING_ENDED_REASON)
+            elif min_sessions is not None and option_lane_tracks(opened, session, min_sessions, schedule) is False:
+                last = _last_tracked_session(opened, session, min_sessions, schedule)
+                if last is not None:
+                    end(row, "CLOSED", TRACKING_ENDED, session_close_at(last),
+                        OPTION_TRACKING_ENDED_REASON.format(last=last.isoformat()))
+    return ended
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
@@ -226,6 +299,7 @@ class IdeasService:
         self._fast_failures = 0
         self._last_fast_done: datetime | None = None
         self._watch_since: datetime | None = None
+        self._sweep_due = 0.0   # T-1886: monotonic time of the next untracked-ideas sweep (worker loop)
 
     def params(self) -> dict:
         """config/ideas.yaml (load_params). T-1568/T-1719: called on the event loop by every pass and signal; load_params
@@ -308,7 +382,7 @@ class IdeasService:
     def _five_start(today: date) -> datetime:
         """Start of the 7-day 5-minute series the slow option lane and the volume profile share (one cached series):
         that day's CM_CAS open from the session schedule (market_schedule.fetch_start, T-492)."""
-        return market_schedule.fetch_start(today - timedelta(days=7))
+        return market_schedule.fetch_start(today - timedelta(days=FIVE_MINUTE_WINDOW_DAYS))
 
     async def _prefetch_profiles(self, batch: list[tuple[str, int, str]], ready: list[bool], today: date,
                                  session_start: datetime, now: datetime, urgent: bool, deadline: float | None,
@@ -1058,7 +1132,7 @@ class IdeasService:
         if topped:
             await self._prefetch([(token, "5m", five_start) for token in topped], now, False, deadline)
         five = self.cache.bars(tokens[symbol], "5m", five_start)
-        sessions = sorted({b.session for b in five})[-5:]
+        sessions = sorted({b.session for b in five})[-OPTION_LANE_SESSIONS:]
         today = now.astimezone(IST).date()
         ideas: list[Idea] = []
         topped_up: set[int] = set()
@@ -1428,15 +1502,20 @@ class IdeasService:
         lane_screen.sort(key=lambda item: item[0])
         return [t for _, t in lane_armed], [t for _, t in lane_screen]
 
-    async def _expire_old_staged(self, now: datetime) -> int:
-        """Persist expiries under the same writer lock as idea commits; terminal rows never re-enter today's pass."""
+    async def _end_untracked(self, now: datetime) -> int:
+        """Persist ``ended_untracked_ideas`` under the same writer lock as idea commits; terminal rows never re-enter
+        a pass."""
+        rvol = self.params().get("relative_volume") or {}
+        min_sessions = int(rvol["min_sessions"]) if "min_sessions" in rvol else None
+        schedule = getattr(self.sessions, "schedule", None)
         async with self.save_lock:
-            expired = await asyncio.to_thread(expired_staged_ideas, self.store, now)
-            if not expired:
+            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, min_sessions, schedule)
+            if not ended:
                 return 0
             today = now.astimezone(IST).date()
-            await asyncio.to_thread(lambda: self.store.save_ideas(expired, detected_at=now, live_session=today))
-            return len(expired)
+            await asyncio.to_thread(lambda: self.store.save_ideas(ended, detected_at=now, live_session=today))
+            _log.info("idea_untracked_ended count=%d", len(ended))
+            return len(ended)
 
     async def staged_pass(self, now: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
                           scan: dict, commit=None, clock=None) -> list:
@@ -1454,7 +1533,7 @@ class IdeasService:
         if skip:
             return []
         open_ids = _EXITS_ONLY.get()       # G7 #21: exits-only (closing auction): open staged ideas' underlyings only
-        await self._expire_old_staged(now)
+        await self._end_untracked(now)
         session_start = market_schedule.fetch_start(today)   # the day's CM_CAS open (schedule), the 1m cache key
         members = scan.get("members") or {}
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
@@ -1728,6 +1807,7 @@ class IdeasService:
         try:
             while True:
                 beat()
+                await self._sweep_untracked()
                 if not self._credentials_ready():
                     await wait(CREDENTIAL_RETRY_S)
                     continue
@@ -1750,6 +1830,18 @@ class IdeasService:
                 await wait((due - self.clock()).total_seconds())
         finally:
             slow.cancel()
+
+    async def _sweep_untracked(self) -> None:
+        """T-1886: end untracked ideas at most every UNTRACKED_SWEEP_S, before the credentials check: the sweep needs
+        no Kite, and off-market (weekend, holiday, no login) no pass runs that would otherwise end them."""
+        if clk.monotonic() < self._sweep_due:
+            return
+        self._sweep_due = clk.monotonic() + UNTRACKED_SWEEP_S
+        try:
+            await self._end_untracked(self.clock())
+        except Exception as exc:  # noqa: BLE001 - shown in state and logged; the worker loop keeps running
+            _log.warning("idea_untracked_sweep_failed %s: %s", type(exc).__name__, exc)
+            self.state.update(error=f"untracked sweep: {type(exc).__name__}: {exc}"[:300])
 
     async def _run_fast(self) -> int:
         """One fast pass with its P4 health bookkeeping: an exception counts one failure in a row (and is re-raised to

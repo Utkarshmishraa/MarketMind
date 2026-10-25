@@ -90,22 +90,35 @@ function Finish([bool]$Ok, [string]$Detail, $Extra = $null) {
 # (argparse: exit 2, "unrecognized arguments: --volume ..."), which failed every after-close copy until the next deploy.
 # Then the copy is taken without --volume (the old tool's whole-volume copy: refetchable caches included) and the
 # result says so (VolumeArg = $false). Any other failure is returned as it is.
-function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest, [string[]]$KeyArgs) {
+# T-1879: the after-close copy of Sat 24 Oct 16:10 failed with an empty reason ("failed: ;"): the tool's argparse
+# refusal went to stderr and only stdout was kept. Every docker call of the copy goes through Invoke-MmDockerCapture
+# (stdout and stderr kept apart) and every failure is worded by Format-MmToolFailure, which never returns an empty reason.
+function Invoke-MmDockerCapture([string[]]$DockerArgs) {
     $ErrorActionPreference = 'Continue'   # stderr is read below; PowerShell 5.1 would throw on the first native stderr line
-    $run = {
-        param([string[]]$Extra)
-        $all = @(& docker @RunArgs snapshot --source /src @Extra --dest $Dest @KeyArgs 2>&1)
-        [pscustomobject]@{ Code = $LASTEXITCODE
-            Out = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
-            Err = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) }
-    }
-    $r = & $run @('--volume', $Key)
+    $all = @(& docker @DockerArgs 2>&1)
+    [pscustomobject]@{ Code = $LASTEXITCODE
+        Out = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+        Err = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) }
+}
+
+function Format-MmToolFailure($Result) {
+    $text = ((@($Result.Out) + @($Result.Err)) | Where-Object { "$_".Trim() }) -join ' '
+    if ($text) { return $text }
+    return "exit code $($Result.Code) with no output from the tool"
+}
+
+function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest, [string[]]$KeyArgs) {
+    $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest) + @($KeyArgs))
     $volumeArg = $true
     if ($r.Code -eq 2 -and (($r.Err -join ' ') -match 'unrecognized arguments:.*--volume')) {
-        $r = & $run @()
+        $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--dest', $Dest) + @($KeyArgs))
         $volumeArg = $false
     }
     [pscustomobject]@{ Code = $r.Code; Out = $r.Out; Err = $r.Err; VolumeArg = $volumeArg }
+}
+
+function Invoke-MmVolumeVerify([string[]]$RunArgs, [string]$Backup, [string[]]$KeyArgs) {
+    Invoke-MmDockerCapture (@($RunArgs) + @('verify', '--backup', $Backup) + @($KeyArgs))
 }
 # END Invoke-MmVolumeSnapshot
 
@@ -173,10 +186,10 @@ try {
         # snapshot; an older image's tool without it (after a rollback) copies the whole volume (Invoke-MmVolumeSnapshot)
         $res = Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)" -KeyArgs $keyArgs
         $snap = $res.Out
-        if ($res.Code -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $((@($snap) + @($res.Err)) -join ' '); the unfinished copy is kept at $partial" }
+        if ($res.Code -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $(Format-MmToolFailure $res); the unfinished copy is kept at $partial" }
         if (-not $res.VolumeArg) { $noVolumeArg += $v.Key }
-        $check = & docker @args1 verify --backup "/out/$($v.Key)" @keyArgs
-        if ($LASTEXITCODE -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(@($check) -join ' '); kept at $partial" }
+        $check = Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)" -KeyArgs $keyArgs
+        if ($check.Code -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(Format-MmToolFailure $check); kept at $partial" }
         $summary[$v.Key] = (@($snap) | Select-Object -Last 1 | ConvertFrom-Json)
     }
     # batch 2 review #9: the running image's tool took no --volume (an image older than T-1558): recorded, never silent

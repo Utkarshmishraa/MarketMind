@@ -59,13 +59,21 @@ function ItemView({item, now, readOnly, onSeen}) {
   );
 }
 
+function SoundLink({sound, children}) {
+  const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: sound.focus || sound.id}})); } catch { /* the link still opens the Desk */ } };
+  return <Link href={alertsHref(sound.focus || sound.id)} prefetch={false} onClick={focus} className={styles.btn}>{children}</Link>;
+}
+
+const soundSeverity = severity => severity === 'critical' ? 'Urgent' : severity === 'warn' ? 'Needs a look'
+  : severity === 'good' ? 'On plan' : 'Information';
+
 // T-1405 c: one alert row; a poll that rebuilds the list re-renders only rows whose data or shown age changed (the
 // clock ticks every second, the row's age text far less often)
 const ageText = (item, now) => (item.at ? `${ago(item.at, now)} ${timestampAge(item.at, now).title || ''}` : '');
 export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.onSeen === b.onSeen && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
-export default function AlertBox({readOnly, onAck, soundBlocked = false, announce = '', risk = null, help = null}) {
+export default function AlertBox({readOnly, onAck, soundBlocked = false, announce = '', sounds = [], risk = null, help = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
@@ -84,6 +92,8 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
   const session = useShellSession();
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
   const n = box?.needYou ?? 0;
+  const todaysSounds = sounds.filter(sound => fx.istDayOf(sound.at) === fx.istDayOf(now));
+  const lastSound = todaysSounds[0] && now - todaysSounds[0].at < 60_000 ? todaysSounds[0] : null;
   // T-1474: the phone bar is quiet (info) at 0 alerts, watch while alerts need you, act only with a critical one
   const barUrgency = box?.critical ? 'act' : n ? 'watch' : 'info';
   return (
@@ -101,6 +111,10 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
         <span className={styles.need}>{n ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
         <SoundButton />
       </div>
+      {lastSound ? <div className={styles.item} data-testid="last-sound" role="status">
+        <div className={styles.itemHead}><b>Last sound</b><span>{hm(lastSound.at)} IST</span></div>
+        <SoundLink sound={lastSound}><Icon name="sound" size={13} /> {lastSound.label} · {lastSound.contract}</SoundLink>
+      </div> : null}
       {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
       <ol className={styles.list} data-testid="alert-list">
         {(box?.items || []).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen} />)}
@@ -113,6 +127,15 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
         <button type="button" className="ui-plain" aria-expanded={fold.info} onClick={() => setFold((f) => ({...f, info: !f.info}))} data-fold="info">
           {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
         {fold.info ? <ol className={styles.list}>{box.info.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
+        <details data-testid="sound-history">
+          <summary>Sounds today ({todaysSounds.length})</summary>
+          {todaysSounds.length ? <ol className={styles.list}>{todaysSounds.map(sound => <li key={sound.id} className={styles.item} data-sound-entry={sound.sound}>
+            <div className={styles.itemHead}><b>{soundSeverity(sound.severity)}</b><span>{hm(sound.at)} IST</span></div>
+            <div className={styles.contract}>{sound.contract}</div>
+            <div className={styles.line}>{sound.label}</div>
+            <div className={styles.actions}><SoundLink sound={sound}>Open on Desk</SoundLink></div>
+          </li>)}</ol> : <p className={styles.empty}>No sound today.</p>}
+        </details>
       </div>
       {/* the rail's foot: the poll time, and the page's "About this page" explanation (help(className): the shell's PageHelp) */}
       <div className={styles.foot}>

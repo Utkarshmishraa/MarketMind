@@ -35,10 +35,11 @@ for (const phase of ['preopen', 'session', 'closed']) {
   });
 }
 
-test('T-1474 20:40: an open trade at its stop gives exactly one act row, first, and its section moves ahead of Closed today', async ({page}) => {
+for (const phase of ['preopen', 'session', 'closed']) {
+test(`T-1474 ${CLOCK[phase]}: an open trade at its stop gives exactly one act row, first, and its section moves ahead of Closed today`, async ({page}) => {
   const atStop = {...OPEN_A, ltp: 4.0, pnl: -3900, unrealised: -3900, gross_since_entry: -3900};   // stop 4.05: reached
-  const sections = await openToday(page, 'closed', {positions: {...POSITIONS, items: [atStop, OPEN_B, ...POSITIONS.items.slice(2)]}});
-  expect(pageOrder('trades', 'closed')[0]).toBe('closedToday');                               // the config would put it first
+  const sections = await openToday(page, phase, {positions: {...POSITIONS, items: [atStop, OPEN_B, ...POSITIONS.items.slice(2)]}});
+  expect(pageOrder('trades', phase)[0]).toBe(phase === 'closed' ? 'closedToday' : 'open');
   await expect(firstSection(sections)).toHaveAttribute('data-testid', 'lane-open');
   const act = page.getByTestId('trade-row').and(page.locator('[data-urgency="act"]'));
   await expect(act).toHaveCount(1);
@@ -48,3 +49,4 @@ test('T-1474 20:40: an open trade at its stop gives exactly one act row, first, 
   await expect(openRows.nth(1)).toHaveAttribute('data-urgency', 'watch');                       // NO STOP: watch, after act
   await expect(page.getByTestId('alert-bar')).toHaveAttribute('data-urgency', 'act');          // the fixture's stop alert is critical
 });
+}

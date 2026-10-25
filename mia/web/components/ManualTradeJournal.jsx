@@ -133,7 +133,7 @@ function validTime(hhmm, window) {
 
 export function timeProblem(label, window) {
   return window ? `${label} time must be within ${window.openText}-${window.closeText} IST`
-    : `${label} time must be HH:MM IST (market hours UNAVAILABLE here: the session schedule did not load; the Trade Tracker checks them)`;
+    : `${label} time must be HH:MM IST (session schedule is unavailable; the Trade Tracker checks market hours)`;
 }
 
 // T-385: `kite={false}` when mounted on Personal trades, which already lists the Kite positions and closed trades: the

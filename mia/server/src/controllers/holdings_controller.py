@@ -20,12 +20,14 @@ def _facade():
 
 @router.get("/zerodha/holdings", response_model=list[HoldingDTO])
 def zerodha_holdings(response: Response, portfolio: str = Query(default="utkarsh")) -> list[HoldingDTO]:
+    from market_contracts.kite_session import kite_login_headers
     from src.services.zerodha_service import KiteReauthRequiredError
 
     try:
         holdings, source, reauth_required = _facade().get_holdings_readonly(portfolio_id=portfolio)
-    except KiteReauthRequiredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={"X-Kite-Reauth-Required": "1"}) from exc
+    except KiteReauthRequiredError as exc:   # T-1883: a Kite-login answer, tagged unavailable (not a server fault)
+        raise HTTPException(status_code=503, detail=str(exc),
+                            headers={"X-Kite-Reauth-Required": "1", **kite_login_headers()}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

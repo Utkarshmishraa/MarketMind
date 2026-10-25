@@ -9,7 +9,7 @@ const HOUR_MS = 3600_000;
 
 // The card's health in plain words (the board's verdict, mia/orchestrator/ops_board.py)
 const HEALTH_WORDS = {
-  FAULT: 'is not answering its health probe (FAULT)',
+  FAULT: 'is not answering its health check',
   WARN: 'answers, but reports a problem (WARN)',
   UNAVAILABLE: 'sends no health data to the board',
 };
