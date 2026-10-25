@@ -206,7 +206,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   ].filter(Boolean);
   const notices = <>
     {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">Could not load the quote freshness limit; ages are still shown, and no data is labelled live.</p> : null}
-    {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>CONFIG: {cfg.problems.length} problem{cfg.problems.length === 1 ? '' : 's'}: {cfg.problems.join('; ')}</p> : null}
+    {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>Some settings need attention ({cfg.problems.length} {cfg.problems.length === 1 ? 'issue' : 'issues'}).</p> : null}
     {frozen.frozen ? <p className="ui-state" data-kind="stale">Index spot is frozen {frozen.since ? `from ${frozen.since}` : '(closing auction)'}: {frozen.text} {symbol} futures are not available as a live proxy in the Insight feed.</p> : null}
     {expiry.isExpiryDay ? <p className="ui-state">EXPIRY DAY: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series.</p> : null}
     {optionDated ? <p className="ui-state">DATED: option data from {shortDate(optionDated)}, not today.</p> : null}
@@ -241,7 +241,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
     { id: 'liquidity', title: 'Liquidity and cost', body: compactView('q3'), detail: view('q3') },
     { id: 'move', title: `${symbol} today`, body: compactView('q5'), detail: view('q5') },
-    { id: 'ref', title: 'Rules · Reference', chip: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? <Chip tone="act">CONFIG</Chip> : null,
+    { id: 'ref', title: 'Rules · Reference', chip: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? <Chip tone="act">Settings</Chip> : null,
       body: <>{notices}{compactView('ref')}</>, detail: <>{notices}{view('ref')}</> },
     { id: 'tools', title: 'Charts, tables, other indices',
       body: <div className={s.cardTools} data-testid="mi-tools">
