@@ -1346,7 +1346,7 @@ export default function PortfolioPage() {
   const noImport = rows.length === 0;
   const fourCols = (gridCols ?? 0) >= 4;
   const kiteTall = noImport && fourCols;
-  const tiles = holdingCards(kite, {showRupees, kiteAt});
+  const tiles = holdingCards(kite, {showRupees, kiteAt, closed: !marketOpen});
   const crowded = kiteTall && tiles.length > 2;
   const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2, h: kiteTall ? (crowded ? 3 : 4) : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),

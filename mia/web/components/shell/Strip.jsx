@@ -14,6 +14,8 @@ import {useDismiss} from '../ui/Popover';
 import styles from './Shell.module.css';
 import {plainText} from '@/lib/plain-words';
 
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 /** From this many page tabs the header draws its links and tabs tight at the 1366 breakpoint (T-1561). */
 export const TIGHT_HEADER_TABS = 7;
 
@@ -76,8 +78,8 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   const shape = `${pages.map((x) => x.href).join(',')}|${(tabs || []).map((x) => x.href).join(',')}|${control ? 1 : 0}`;
-  useLayoutEffect(() => { setRoom(true); }, [shape]);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => { setRoom(true); }, [shape]);
+  useIsoLayoutEffect(() => {
     const el = barRef.current;
     if (room && el && el.scrollWidth > el.clientWidth + 1) setRoom(false);
   });

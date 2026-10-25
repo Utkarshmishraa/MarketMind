@@ -306,7 +306,14 @@ export function dayDiscipline(day) {
   const entriesFact = {value: num(d?.entries_today), sub: 'legs opened today',
     basis: a?.basis || 'entry = a leg opened today (first fill); carried legs are not entries',
     history: a?.history?.basis || null};
-  return {giveBack, entries: entriesFact};
+  return {giveBack, entries: entriesFact, keepGains: {
+    current: peak !== null && given !== null ? peak - given : null,
+    kept: peak !== null && given !== null ? Math.max(0, peak - given) : null,
+    entriesSincePeak: num(d?.entries_since_peak),
+    minutesSinceLastExit: num(d?.minutes_since_last_exit),
+    reentryRecord: d?.reentry_record && typeof d.reentry_record === 'object' ? d.reentry_record : null,
+    gaveBackDays: Array.isArray(d?.gave_back_days) ? d.gave_back_days : [],
+  }};
 }
 
 /** "Loss if every stop fills" from risk-day: a number, or UNAVAILABLE naming the leg without a stop, with the known floor. */

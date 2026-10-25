@@ -11,6 +11,8 @@ type Item = NewsStory & {region?: string; publishedAt?: string; tickers?: unknow
 type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
 export interface NewsKpi {
   id: string; label: string; value: string | null; unit?: string; change?: string; reason?: string; loading?: boolean;
+  /** the shared shell session is verified off-market; last-fetch age is historical context */
+  closed?: boolean;
   /** the Feed KPI: each source that failed, named (T-1435) */
   failures?: FailedSource[];
   asOf?: string | null; staleAfterS?: number; state?: 'ok' | 'act' | 'crit' | 'dec' | 'info'; help: string; source: string;
@@ -20,9 +22,9 @@ export interface NewsKpi {
 export const NEWS_STALE_AFTER_S = 900;
 const inTab = (it: Item, tab: 'india' | 'world') => ((it.region || 'Global') === 'IN') === (tab === 'india');
 
-export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, aiOff = false, aiBusy = '', failed = false, now = Date.now()}:
+export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false}:
   {tab: 'india' | 'world'; aiOff?: boolean; /** T-1296: 'AI busy · status N s old' when the AI status read was slow (never 'off') */
-    aiBusy?: string; failed?: boolean; now?: number}): NewsKpi[] {
+    aiBusy?: string; failed?: boolean; now?: number; closed?: boolean}): NewsKpi[] {
   const bodies = pages.filter(Boolean) as Body[];
   const first = bodies[0];
   const ids = [['today', 'Stories today', 'Stories published today (IST) in this tab', 'news items · publishedAt'],
@@ -37,7 +39,7 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, a
   }
   const items = (bodies.reduce<NewsStory[]>((all, b) => mergeStories(all, Array.isArray(b.items) ? b.items : []), []) as Item[]).filter((it) => inTab(it, tab));
   const at = first.fetchedAt || null;
-  const base = {asOf: at, staleAfterS: NEWS_STALE_AFTER_S};
+  const base = {asOf: at, staleAfterS: NEWS_STALE_AFTER_S, closed};
   const today = istDateKey(now);
   const times = items.map((it) => Date.parse(String(it.publishedAt))).filter(Number.isFinite);
   const todays = items.filter((it) => istDateKey(it.publishedAt) === today);
