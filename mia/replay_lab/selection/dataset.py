@@ -17,7 +17,7 @@ from typing import Callable
 from market_contracts.kite_names import INDEX_SPOT_NAMES, index_root
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
-from replay_lab.selection import data_root, resolve
+from replay_lab.selection import data_root
 from replay_lab.selection.features import (Signal, UniverseSession, idea_features, known_bars, option_features,
                                            prev_context, price_features, relative_strength)
 from replay_lab.selection.news_features import NewsFeatures
@@ -230,15 +230,18 @@ class FeatureBuilder:
 
 def build_dataset(config: dict, sessions: list[date] | None = None, ideas: list[dict] | None = None,
                   market: MarketCache | None = None, news: NewsFeatures | None = None,
-                  labeller: Callable[..., dict] | None = None) -> tuple[list[dict], dict]:
-    """Rows + metadata. Dependencies are injectable for tests; defaults read the replay cache and stores."""
+                  labeller: Callable[..., dict] | None = None,
+                  ideas_db: Path | None = None) -> tuple[list[dict], dict]:
+    """Rows + metadata. Dependencies are injectable for tests; defaults read the replay cache and stores.
+    Ideas come from ``ideas`` or the IdeaStore at ``ideas_db`` (no configured default since T-1857)."""
     root = market.root if market else data_root(config)
     if root is None:
         raise SystemExit(f"No replay cache found in {config['data']['roots']}")
     market = market or MarketCache(root, config)
     if ideas is None:
-        database = resolve(config["data"]["idea_database"], root)
-        ideas = load_ideas(database, sessions, config["dataset"]["families"])
+        if ideas_db is None:
+            raise SystemExit("No idea database: pass --ideas-db <a Test-a-day run's sandbox database>")
+        ideas = load_ideas(Path(ideas_db), sessions, config["dataset"]["families"])
     news = news or NewsFeatures.from_store(config)
     label_source = "injected"
     if labeller is None:

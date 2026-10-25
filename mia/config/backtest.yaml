@@ -40,7 +40,7 @@ data:
     stock_15minute: "universe/15minute/{symbol}.json"   # replay_lab.tools.fetch_universe (16:25 IST): EQUITY layer
   # Idea databases used to put symbols/contracts of recent ideas first in the fetch queue (read only; missing = skipped).
   # Relative paths resolve from the data root.
-  idea_databases: [replay.sqlite3, ../../orchestrator/data/orchestrator.sqlite3]
+  idea_databases: [../../orchestrator/data/orchestrator.sqlite3]
 
 fetch:
   # Kite historical API (read only). The live SHADOW scanner shares the same key: no request may run inside the

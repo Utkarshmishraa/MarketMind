@@ -9,8 +9,8 @@ data:
   # Replay cache roots, first existing wins (relative paths are relative to mia/). The deployed WSL stack
   # keeps the Kite cache under /opt/marketmind; a development checkout normally has none.
   roots: [replay_lab/data, /opt/marketmind/mia/replay_lab/data]
-  # Replay idea database (IdeaStore, read-only use). Relative to the chosen data root when not absolute.
-  idea_database: replay.sqlite3
+  # No configured idea database (T-1857: the shared TEST store is retired, T-1851). `build` takes
+  # --ideas-db <a Test-a-day run's sandbox database> (IdeaStore, read-only use).
   # Universe catalogue with each member's `industry` (sector for relative strength).
   catalogue: catalogue/nifty_total_market.json
   # Idea symbol -> cache symbol: index roots are stored under their spot name. T-905: no longer configured here (it knew

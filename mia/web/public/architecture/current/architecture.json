@@ -482,7 +482,7 @@
   },
   {
    "key": "replay-data",
-   "why": "quote tapes (live_sessions), signal-engine ticks/bars/spool + engine.sqlite3, replay.sqlite3, backtest gate cache, minute history",
+   "why": "quote tapes (live_sessions), signal-engine ticks/bars/spool + engine.sqlite3, backtest gate cache, minute history",
    "writers": [
     "decisions",
     "market-data",

@@ -110,7 +110,7 @@
      "holds": "years of candles and the backtest results the idea checks read",
      "dates": {"kind": "sqlite", "file": "backtest/gate.sqlite3", "table": "regime_daily", "column": "session"},
      "retention": {"kept": "forever", "why": "a cache the nightly backtest refreshes; nothing removes old years"}},
-    {"id": "day-checks", "name": "Day checks and reports", "volume": "replay-data", "paths": ["reconcile/**", "reports/**", "replay.sqlite3"],
+    {"id": "day-checks", "name": "Day checks and reports", "volume": "replay-data", "paths": ["reconcile/**", "reports/**"],
      "holds": "the after-close comparison of live bars with Kite and the day reports",
      "dates": {"kind": "names"},
      "retention": {"kept": "forever", "why": "one file per day, never pruned"}},

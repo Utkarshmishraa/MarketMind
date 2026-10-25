@@ -87,7 +87,7 @@ Desktop disk), not on D:. T-841 measured the D: bind 100-200x slower per SQLite 
 | `marketmind-prod-orchestrator-state` | `orchestrator-state` (minus `morning-check`) | orchestrator / evidence / observability / paper-ledger SQLite, scheduler state, market events, settings snapshots (decisions, jobs) |
 | `marketmind-prod-tracker-state` | `tracker-state` | tracker SQLite (trades; jobs reads it read-only) |
 | `marketmind-prod-insight-data-state` | `insight-data-state` | instrument master, snapshots.db, daily instrument files (market-data, jobs; live-signals reads) |
-| `marketmind-prod-replay-data` | `replay-data` | quote tapes (`live_sessions`), signal-engine ticks/bars/spool + engine.sqlite3, replay.sqlite3, backtest cache, minute history |
+| `marketmind-prod-replay-data` | `replay-data` | quote tapes (`live_sessions`), signal-engine ticks/bars/spool + engine.sqlite3, backtest cache, minute history |
 | `marketmind-prod-server-state` | `server-state` (minus `.env.local`) | news.db, chroma, logs, session exports (server) |
 | `marketmind-prod-server-candles` | `server-candles/zerodha` | candle cache (server) |
 | `marketmind-prod-kite-limiter` | `kite-limiter` | shared Kite rate-limiter state (five services) |

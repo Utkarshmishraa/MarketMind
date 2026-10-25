@@ -250,7 +250,7 @@ domains:
     domain: "Strategy configs, research, certification"
     owner: {service: jobs, label: "jobs (`replay_lab`, `strategy_lab`) + `mia/config`", modules: [mia/replay_lab/, mia/strategy_lab/]}
     store: "trial and certification ledgers"
-    db_files: [gate.sqlite3, replay.sqlite3, alerts_replay.sqlite3]
+    db_files: [gate.sqlite3, alerts_replay.sqlite3]
     writers: [mia/replay_lab/, mia/strategy_lab/]
     readers: "decisions (backtest gate)"
     gap: "no single registry; CERTIFIED cell needs owner approval: T-1152"
