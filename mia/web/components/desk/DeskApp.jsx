@@ -12,6 +12,9 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
+import {useQuery} from '@tanstack/react-query';
+import {QUERY_KEYS} from '@/hooks/query-core';
+import {fetchShellMachine} from '@/lib/use-shell-status';
 import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
@@ -20,6 +23,7 @@ import DeskList, {ListGrip, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
+import {DeskWatching} from './ReviewSections';
 import {useDeskLive} from './DeskLive';
 import NiftyDrawer from './NiftyDrawer';
 import {DeskLiveProvider} from './DeskLive';
@@ -34,6 +38,7 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
+import DeskPriorAlerts from './DeskPriorAlerts';
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -56,7 +61,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       {d.kept.rows.length ? <div><p className={styles.state}>{`Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`}</p>
         {d.kept.rows.map((r, i) => <p key={i} className={styles.notice}>{r.text}</p>)}</div> : null}
       <p className={styles.notice}>{d.info ? `${d.info} ` : 'No info alerts today. '}<ReviewAt section="alerts" title="Review → Alert history: every alert today">Alert history</ReviewAt></p>
-      <p className={styles.notice}>{V.DECIDE_NOTE}</p></div>;
+      <p className={styles.notice}>{V.DECIDE_NOTE}</p><DeskPriorAlerts reads={reads} /></div>;
   }
   if (k.id === 'losses') {
     const loss = k.loss;
@@ -85,6 +90,10 @@ function ReviewAt({section, title, children}) {
 function ReviewButton({src, now}) {
   const drawer = useDrawer();
   return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => openReview(drawer, src, now)}>Review</button>;
+}
+function WatchingButton() {
+  const drawer = useDrawer();
+  return <button type="button" className="ui-btn" data-testid="desk-watching-open" onClick={() => drawer.open({id: 'desk-watching', title: 'Watching', body: <DeskWatching />})}>Watching</button>;
 }
 /** The Desk's keys (inside the page template: the drawer's context); `?` opens the help sheet. */
 function DeskKeys({ctx, tour, src, now}) {
@@ -115,11 +124,15 @@ export default function DeskApp() {
   const phoneTab = usePhoneTab();
   useDeskInPage();
   // the page renders only in the browser (app/orchestrator/page.jsx picks the Desk in an effect), so the first render knows the screen
-  const readEnv = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}; };
-  const [env, setEnv] = useState(readEnv);
+  // T-1917: the shell's machine read (shared cache) says whether this request may act (a tester never may)
+  const machine = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine, staleTime: 15_000,
+    refetchOnWindowFocus: false, retry: false}).data;
+  const readScreen = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {bp, phone: bp === 'phone'}; };
+  const [screen, setScreen] = useState(readScreen);
+  const env = {...screen, readOnly: deskReadOnly(window, machine)};
   const rootRef = useRef(null);
   useEffect(() => {
-    const read = () => setEnv(readEnv());
+    const read = () => setScreen(readScreen());
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
@@ -203,6 +216,7 @@ export default function DeskApp() {
     <>
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
+        <WatchingButton />
         <TestSwitch test={test} onChange={offQueueRow} />
         <TourChip tour={tour} />
         <HelpButton tour={tour} src={src} now={now} />

@@ -53,6 +53,10 @@ param(
     [switch]$ReuseImages,
     [switch]$RestartAll,
     [switch]$DryRun,
+    # T-1921 (build once, test the artifact): -Action build only, production stack: build into marketmind/<service>:<ImageTag>
+    # (gate-<12 hex of the commit's git tree>, scripts/mm.ps1 gate with deploy/ops.conf GATE_BUILD_ONCE=1) instead of the
+    # stack's own tag, so the gate tests the images the deploy then reuses; :prod and the running stack are never touched.
+    [string]$ImageTag = '',
     # The Run-Docker lock (RunDockerLock.ps1) for tests only (the same two parameters as Snapshot-Retention.ps1): a behaviour test passes its own
     # lock name so it never takes, or waits on, the machine-wide lock a real deploy or the nightly snapshot holds.
     # 24 Oct: Test-RunDockerCaptureHold's allowed cases waited up to 30 min on that lock during the 04:30 snapshot.
@@ -70,10 +74,15 @@ if ($unknownServices) { throw "-Service $($unknownServices -join ', '): not a se
 $StackEnv = Get-MmEnvironment $Stack
 $ProdEnv = Get-MmEnvironment prod
 $Project = $StackEnv.name
+if ($ImageTag) {
+    if ($Action -ne 'build' -or $Stack -ne 'prod' -or $Service.Count -gt 0) { throw "T-1921: -ImageTag is for a full '-Action build' of the production stack only" }
+    if ($ImageTag -cnotmatch '^gate-[0-9a-f]{12}$') { throw "T-1921: -ImageTag must be gate-<12 hex of the git tree> (got '$ImageTag')" }
+}
 
 $ErrorActionPreference = 'Stop'
 # T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
+. (Join-Path $PSScriptRoot 'GateImages.ps1')   # T-1921: the gate's image record (build once, test the artifact)
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
@@ -85,7 +94,10 @@ if ($DryRun) {
     $drySha8 = Get-MmSha8 $dryFull
     $dryServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
     $plan = 'BUILD'
-    if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
+    if ($ReuseImages -and (Test-MmGateImageRecord -LocalData $LocalData -Sha8 $drySha8 -Services $dryServices).State -eq 'mismatch') {
+        $plan = "BUILD (T-1921: $drySha8's images are not the ones its gate tested)"
+    }
+    elseif ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
     elseif ($ReuseImages) {
         $twin = Find-MmSameTreeSha8 -Services $dryServices -Repo $dryRepo -FullSha $dryFull
         if ($twin) { $plan = "REUSE same tree as $twin (retag :$drySha8 and :prod, up --no-build, no build)" }
@@ -241,6 +253,9 @@ Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -Fore
 # from deploy/docker/environments.json; T-972: containers <name>-web, -decisions, ...)
 $env:MARKETMIND_NAME_PREFIX = $StackEnv.name
 $env:MARKETMIND_IMAGE_TAG = $StackEnv.image_tag
+if ($ImageTag) {
+    $env:MARKETMIND_IMAGE_TAG = $ImageTag
+}
 $env:MARKETMIND_WEB_PORT = [string]$StackEnv.port
 $env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source
 # T-1661: the dev perf capture's one switch, deploy\ops.conf PERF_CAPTURE_ENABLED (missing = off), for web and decisions
@@ -294,6 +309,12 @@ if ($KiteRedirectUrl) {
 }
 $env:MARKETMIND_KITE_REDIRECT_URL = ''
 if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = (Get-Content -LiteralPath $redirectFile -Raw).Trim() }
+# T-1917: the owner's Tailscale login(s) live in a machine-only file (never in git), so every deploy - whatever shell
+# starts it - passes the same list; a value already set in the environment wins.
+$ownerLoginsFile = Join-Path $dataRoot 'owner-tailscale-logins'
+if (-not $env:MIA_OWNER_TAILSCALE_LOGINS -and (Test-Path -LiteralPath $ownerLoginsFile)) {
+    $env:MIA_OWNER_TAILSCALE_LOGINS = (Get-Content -LiteralPath $ownerLoginsFile -Raw).Trim()
+}
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
@@ -422,12 +443,19 @@ try {
             # T-1416: the images this deploy needs, tagged :<sha8> as well as :prod (DeployImages.ps1)
             $imageServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
             $reused = $false
-            if ($Stack -eq 'prod' -and $ReuseImages) {
+            # T-1921: an image the gate tested (local-data\gate-logs\<sha8>\images.txt) is reused only while its id still matches
+            $gateRecord = if ($Stack -eq 'prod' -and $ReuseImages) { Test-MmGateImageRecord -LocalData $LocalData -Sha8 $sha8 -Services $imageServices } else { @{ State = 'none' } }
+            if ($gateRecord.State -eq 'mismatch') { Write-Host "T-1921: ${sha8}'s images are not the ones its gate tested ($($gateRecord.Detail)); rebuilding $sha8." -ForegroundColor Yellow }
+            elseif ($gateRecord.State -eq 'match') { Write-Host "T-1921: ${sha8} reuses the images its gate built and tested." -ForegroundColor Cyan }
+            if ($Stack -eq 'prod' -and $ReuseImages -and $gateRecord.State -ne 'mismatch') {
                 $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG
                 if ($reused) { Write-Host "T-1416: ${sha8} from its commit-tagged images (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
                 else {
                     # T-1707: the main merge commit of a deployed develop commit has the same tree: its images, no build
                     $twin = Find-MmSameTreeSha8 -Services $imageServices -Repo $repoRoot -FullSha $sha
+                    if ($twin -and (Test-MmGateImageRecord -LocalData $LocalData -Sha8 $twin -Services $imageServices).State -eq 'mismatch') {
+                        Write-Host "T-1921: $twin's images are not the ones its gate tested; not reused." -ForegroundColor Yellow; $twin = ''
+                    }
                     if ($twin) { $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG -SourceSha8 $twin }
                     if ($reused) { Write-Host "T-1707: ${sha8} has the same tree as $twin; its images reused (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
                     else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present (nor for a commit with the same tree); rebuilding $sha8." -ForegroundColor Yellow }
@@ -486,7 +514,14 @@ try {
         }
         # T-1172: down, build, ps and logs include the on-demand AI services (down stops them too; build keeps their images current)
         'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }
-        'build' { $dockerArgs += $aiProfile + @('build') }
+        'build' {
+            # T-1921: the gate's build follows the deploy's build order (T-1201: one image of each Python recipe first)
+            if ($ImageTag) {
+                & docker @dockerArgs build decisions live-signals
+                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            }
+            $dockerArgs += $aiProfile + @('build')
+        }
         'ps' { $dockerArgs += $aiProfile + @('ps') }
         'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }
     }

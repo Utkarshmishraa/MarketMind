@@ -21,5 +21,6 @@ const server = http.createServer((req, res) => {
   }
   req.socket.destroy();
 });
-server.listen(0, '127.0.0.1', () => fs.writeFileSync(portFile, String(server.address().port)));
+// T-1921: ORCHESTRATOR_STUB_PORT fixes the port (the build-once e2e runs the stub beside the web image on decisions' 8001)
+server.listen(Number(process.env.ORCHESTRATOR_STUB_PORT || 0), '127.0.0.1', () => fs.writeFileSync(portFile, String(server.address().port)));
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.close(() => process.exit(0)));

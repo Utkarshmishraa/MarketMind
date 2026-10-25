@@ -1,7 +1,7 @@
 'use client';
 // T-1403 P6 (T-1394 section 6.7): Backtest on the one-layout template. Tabs (in the shell header): Idea families (the
-// nightly results, one card per family and side), Paper (the paper ledger), Test a day (placeholder: the one-day test of
-// T-1390 is not wired to the page yet) and Run a test (the daily engine, saved runs, the Test-a-day summary, My strategies:
+// nightly results, one card per family and side), Paper (the paper ledger), Test a day (recorded-day runs) and Run a test
+// (the daily engine, saved runs, the Test-a-day summary, My strategies:
 // components/ResearchWorkspace). Containers only: hooks/useBacktest + hooks/usePaperLedger -> ./backtest-screens ->
 // PageLayout. Replay / paper figures are labelled; nothing here approves, sizes or places a trade.
 import {PageLayout, Chip} from '@/components/ui';
@@ -20,7 +20,6 @@ function Traded({symbol, traded}) {
   const s = String(symbol || ''), t = String(traded || '');
   return s && t.startsWith(s) && t !== s ? <>{s}<wbr />{t.slice(s.length)}</> : t;
 }
-
 /** Entry · stop · T1 one per line ("premium" on its own line for an option), each figure whole. */
 function Levels({text}) {
   const premium = String(text).endsWith(' (premium)');
@@ -147,20 +146,5 @@ export function BacktestPaper() {
         <PaperLedger />
       </div>
     </PageLayout>
-  </main>;
-}
-
-/** Backtest › Test a day: placeholder (the one-day test of T-1390 runs from the command line; the page is not wired). */
-export function BacktestTestDay() {
-  const cards = [
-    {id: 'testday', title: 'Test a day', w: 2, chip: <Chip tone="info">NOT WIRED YET</Chip>, body: <>
-      <p className={own.line}>Runs the real idea lanes, inbox and store over one recorded day on a sandbox copy, with the clock set to the
-        day (SIMULATED labels, outside 08:15–15:45 only). This page is not connected to it yet: nothing runs from here.</p>
-    </>},
-    {id: 'replay', title: 'Run a day', body: <p className={own.line}>A recorded day runs through the live idea lanes on <a href="/orchestrator">Desk › Review › Test a day</a> (one runner, SIMULATED).</p>},
-  ];
-  return <main className={own.screen} data-page="backtest-test-day">
-    <h1 className="ui-sr">Backtest · Test a day</h1>
-    <PageLayout label="Backtest · Test a day" cards={cards} />
   </main>;
 }

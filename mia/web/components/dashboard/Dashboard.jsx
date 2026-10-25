@@ -304,6 +304,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
       </nav>
       <PageLayout label="Dashboard" kpis={kpis} cards={cards} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
         item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} /> : null} />
+      <span className={styles.phoneKpiHint} data-testid="dashboard-kpi-swipe-hint" aria-hidden="true">Swipe for more →</span>
       <p className="ui-sr">{NOT_ADVICE}</p>
     </main>
   );

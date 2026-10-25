@@ -14,6 +14,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
+from market_observability.step_timing import SERVER_TIMING, StepTimer
 from pydantic import BaseModel, Field
 
 
@@ -1077,11 +1078,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
+        # T-1928 (live 25 Oct: p95 738 ms over 142 reads while a cold run takes 35-110 ms off-market): each step's time
+        # goes out as Server-Timing and into the request's http_request event (steps_ms), so a slow read names its step
+        steps = StepTimer()
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         # T-442: read-only. Due lapses are shown as the background sweep will store them; nothing is written here.
         due = await asyncio.to_thread(due_lapses, store)
+        steps.lap("lapses")
         if view == "queue":   # T-229: actionable pending ideas only, oldest first (fixed order)
             from orchestrator.ideas.monitor import MonitoringConfigError, load_monitoring
             try:
@@ -1108,6 +1113,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                          and (include_quarantined or row.get("provenance") != "REPLAYED_INTO_LIVE")]
                 items = sorted(items + extra, key=lambda i: str(i.get("event_at") or i.get("received_at") or ""),
                                reverse=True)[:limit]
+        steps.lap("rows")
         full = view == "full"
         # T-1316 (live 22 Oct: annotate.quote_prefetch sat at the full GET_QUOTE_WAIT_S 0.80 s on every read): this GET
         # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
@@ -1115,6 +1121,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas import liquidity as _liq
         with _liq.build_read():
             await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
+        steps.lap("annotate")
         if not full:
             for item in items:
                 actionable = actionable_row(item)
@@ -1123,8 +1130,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     compact_hold(item)
         if view == "history":   # T-1723: the Desk / Charts history lanes' fields only
             items = [project(item, HISTORY_VIEW) for item in items]
+        steps.lap("shape")
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
+        steps.lap("counts")
         for row in due.values():   # T-442: the counts as they will be once the sweep has stored these lapses
             quarantined = row.get("provenance") == "REPLAYED_INTO_LIVE"
             if include_quarantined or not quarantined:
@@ -1134,9 +1143,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     counts.pop("PENDING_APPROVAL")
             if not quarantined and row.get("segment") in pending:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
-        return await json_off_loop({"mode": mode.upper(), "items": items,   # T-1515
-                                    "counts": counts, "pending_by_segment": pending,
-                                    "view": "full" if full else "history" if view == "history" else "list"})
+        response = await json_off_loop({"mode": mode.upper(), "items": items,   # T-1515
+                                        "counts": counts, "pending_by_segment": pending,
+                                        "view": "full" if full else "history" if view == "history" else "list"})
+        steps.lap("encode")
+        response.headers[SERVER_TIMING] = steps.header()
+        return response
 
     @router.get("/api/orchestrator/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):

@@ -726,11 +726,23 @@
     // 6 My trade
     if (kind === 'position') {
       const r = row.src, lv = positionLevels(r), t = lv.targets, stop = lv.stop;
+      // T-1046: compare a linked position with the approved idea already present in the Desk's ideas read.
+      // Keep the Tracker's current levels separate; an unavailable plan is never reconstructed from the position.
+      const plan = r.link ? (row.approvedPlan || (src.ideas || []).find(i => i && i.idea_id === r.link.idea_id)) : null;
+      const planLevels = plan ? levelsOfItem(null, plan) : null;
+      const planExit = plan?.time_facts?.plan_exit_at || plan?.plan_exit_at || null;
       const stale = row.stale;
       const asOfText = row.asOf ? hhmm(row.asOf) : '?';
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
+          ...(plan ? [
+            ...(num(planLevels.entry) ? [kv('Plan entry', price(planLevels.entry))] : []),
+            ...(num(planLevels.stop) ? [kv('Plan stop', price(planLevels.stop))] : []),
+            ...(Array.isArray(planLevels.targets) && planLevels.targets.some(num) ? [kv('Plan targets', planLevels.targets.filter(num).map(price).join(' / '))] : []),
+            ...(planExit ? [kv('Plan exit', stamp(planExit))] : []),
+          ] : []),
+          ...(plan && num(r.r_multiple_now) ? [kv('Trade R', `${rText(r.r_multiple_now)}${stale ? ' · last quote' : ''}`, stale ? 'stale' : '')] : []),
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : ''}`, stale ? 'stale' : ''),
           kv('Current stop', num(stop) ? `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}` : lv.unavailable ? LEVELS_UNAVAILABLE : ideaStopText(r), num(stop) ? '' : 'act'),
           kv('Targets', t.map(price).join(' / ') || '—'),
@@ -746,10 +758,16 @@
         actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]},
         ladder: {unit: instrumentOf(row).kind === 'EQUITY' ? 'price' : 'premium', entry: num(r.avg_price) ? r.avg_price : null, stop: num(stop) ? stop : null, targets: t.filter(num).slice(0, 3),
           ltp: num(r.ltp) ? r.ltp : null, ltpLabel: stale ? 'LTP (STALE)' : 'LTP'},
-        headline: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot)` : ''} @ ${price(r.avg_price)}`.trim()),
+        headline: [
+          ...(plan && num(planLevels.entry) ? [kv('Plan entry', price(planLevels.entry))] : []),
+          kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot)` : ''} @ ${price(r.avg_price)}`.trim()),
+          ...(plan && num(r.r_multiple_now) ? [kv('Trade R', `${rText(r.r_multiple_now)}${stale ? ' · last quote' : ''}`, stale ? 'stale' : '')] : []),
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? '' : ' · age UNKNOWN'}`, stale ? 'stale' : ''),
-          kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
-          exits.length ? kv('Exit rule', `${words(exits[0].latest.event_type)} ${hhmm(exits[0].latest.event_at)}`, 'act') : kv('Targets', t.map(price).join(' / ') || 'none set', t.length ? 'up' : 'act')]});
+          ...(!plan ? [
+            kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
+            exits.length ? kv('Exit rule', `${words(exits[0].latest.event_type)} ${hhmm(exits[0].latest.event_at)}`, 'act') : kv('Targets', t.map(price).join(' / ') || 'none set', t.length ? 'up' : 'act'),
+          ] : []),
+        ]});
     } else if (kind === 'waiting') {
       const acts = readOnly ? [] : [{id: 'took', label: 'I took this', link: row.src.link_id}, {id: 'skip', label: 'Skip', link: row.src.link_id}];
       steps.push({n: 6, id: 'trade', title: 'My trade', state: 'dec', chip: {text: 'NOT ENTERED', tone: 'info'}, lines: [kv('Lapses', F.leftText(row.src.lapse_at))],
@@ -1223,9 +1241,12 @@
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
-    k.push({id: 'nifty', label: 'NIFTY side', loading: !watchAt && !err.watch, value: side, reason: b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
-      change: b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
-      asOf: watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
+    const context = niftyContextCard(d.niftyCtx, {now, receivedAt: at.niftyCtx || null, error: err.niftyCtx, phase: desk.phase});
+    const closedContext = !side && context.state === 'closed';
+    k.push({id: 'nifty', label: 'NIFTY side', loading: !watchAt && !err.watch && !closedContext, value: side || (closedContext ? 'Closed' : null),
+      reason: closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
+      change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
+      asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
       source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
     const closed = desk.closedRows ? desk.closedRows.length : 0;
     k.push({id: 'done', label: 'Finished', loading, value: String(closed + done.total), reason: monReason,

@@ -544,7 +544,7 @@
   const BELOW_LANES=Object.freeze(['decide','care','entry','watch','done']);
   const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
   // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
-  const DECIDE_NOTE="Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day.";
+  const DECIDE_NOTE="Today's plan, picks and observed signals: open Watching on the Desk. Earlier days: Review › Today.";
   // T-1607: the Desk's own state lines over the case, urgent first, one line each with the full sentence as the title
   // (both Desks): Orchestrator down (rows stay the last known), positions unknown, option quotes unavailable, prices
   // stale, the quiet opening window. TEST data is testBanner; CRITICAL / URGENT are the web shell's Alert box.

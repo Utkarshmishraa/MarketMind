@@ -2,7 +2,7 @@ import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
 import { RANGES, LEVEL_GROUPS, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
@@ -16,6 +16,7 @@ import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
+import {stockChoices} from './stock-search';
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
 const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair";
@@ -44,9 +45,10 @@ export function Why({ text, label }) {
 }
 
 // T-1510: the rail is the indices, then the Desk's own list (same lanes, rows and order as the Desk; footer lanes folded)
-function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef, onOpenSection, historyNote = '', currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch }) {
+function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef, stockChoices: availableStocks = [], stockListLoading = false, stockListError = '', onStockPick = () => {}, onOpenSection, historyNote = '', currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch }) {
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
+  const stockResults = useMemo(() => stockChoices({items: availableStocks}, stockValue), [availableStocks, stockValue]);
   // the list is held still under the pointer, except for the answer the trader asked for by opening a waiting lane
   useEffect(() => { setHeldSections(held => {
     if (!held) return null;
@@ -88,10 +90,18 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       {/* T-1510: the symbol search sits under the indices and the Desk list comes last, drawn once its read answered, so
           the list arriving never moves anything above it (a 0.03 layout shift on load) */}
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
-        <label htmlFor="live-chart-stock" className={styles.railHead}>Any stock <kbd>Ctrl K</kbd></label>
+        <label htmlFor="live-chart-stock" className={styles.railHead}>Search stocks <kbd>Ctrl K</kbd></label>
         <div className={styles.row}>
-          <input id="live-chart-stock" ref={stockRef} value={stockValue} maxLength={20} placeholder="e.g. RELIANCE" onChange={onStockChange} autoComplete="off" />
+          <input id="live-chart-stock" type="search" ref={stockRef} value={stockValue} maxLength={30} placeholder="Type a symbol or company" onChange={onStockChange} autoComplete="off" aria-controls="chart-stock-results" />
           <button type="submit" className={styles.btn}>Go</button>
+        </div>
+        <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">
+          {stockListLoading ? <p className={styles.dim} role="status">Loading stocks…</p>
+            : stockListError ? <p className={styles.dim} role="status">{stockListError}</p>
+              : stockResults.length ? <ul className={styles.stockList} aria-label="Available stocks">{stockResults.map(item => <li key={item.symbol}>
+                <button type="button" className={styles.stockChoice} onClick={() => onStockPick(item.symbol)}><strong>{item.symbol}</strong>{item.companyName ? <small>{item.companyName}</small> : null}</button>
+              </li>)}</ul>
+                : <p className={styles.dim} role="status">{stockValue.trim() ? 'No stocks match.' : 'No stocks listed.'}</p>}
         </div>
       </form>
       <div className={styles.watchTools} data-testid="manual-watch-tools">
@@ -407,6 +417,7 @@ export function LiveChartView(p) {
       <div className={styles.grid}>
         <Rail sections={p.sections} listError={p.listError} listLoading={p.listLoading} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} onOpenSection={p.onOpenSection} historyNote={p.historyNote}
+          stockChoices={p.stockChoices} stockListLoading={p.stockListLoading} stockListError={p.stockListError} onStockPick={p.onStockPick}
           currentWatchItem={p.currentWatchItem} manualWatchMessage={p.manualWatchMessage} onAddCurrentToWatch={p.onAddCurrentToWatch} onRemoveFromWatch={p.onRemoveFromWatch} />
         <section className={styles.main} aria-label="Chart">
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede

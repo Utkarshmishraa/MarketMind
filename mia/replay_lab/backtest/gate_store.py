@@ -40,6 +40,8 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
     "replay_lab/backtest/lookup.py",         # the advisory stats lookup of `cli show`
     "replay_lab/kite_session.py",            # the Kite-session exit code of the fetch step
     "market_contracts/kite_session.py",      # T-1739: the fetch step's Kite-login answer check
+    "replay_lab/backtest/manifest.py",       # T-1263: the approval manifest digests these hashes and HOLDs a
+                                             # mismatched approval; it changes no cell or certification result
     "replay_lab/backtest/coverage.py",       # T-1738: the record of which session each data layer holds (read only)
     "insight_data/gateway_client.py",        # HTTP client of the fetch step; the backtest reads the cached files
     "market_observability/",                 # logging
@@ -51,7 +53,8 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
 IMPLEMENTATION_FILES = (
     "config_cache.py",   # T-1669: load_params and the version read their YAML through the parse-once cache
     "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
-    "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/strikes.py", "market_rates.py",
+    "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/session_date.py",
+    "market_contracts/strikes.py", "market_rates.py",
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
@@ -117,6 +120,13 @@ CREATE TRIGGER IF NOT EXISTS family_demotions_no_update BEFORE UPDATE ON family_
     BEGIN SELECT RAISE(ABORT, 'family_demotions is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS family_demotions_no_delete BEFORE DELETE ON family_demotions
     BEGIN SELECT RAISE(ABORT, 'family_demotions is append-only'); END;
+CREATE TABLE IF NOT EXISTS approval_actions (
+    family TEXT NOT NULL, side TEXT NOT NULL, market_regime TEXT NOT NULL, layer TEXT NOT NULL, action TEXT NOT NULL,
+    reason TEXT NOT NULL, at TEXT NOT NULL, config_version TEXT, approval_ref TEXT, target_digest TEXT);
+CREATE TRIGGER IF NOT EXISTS approval_actions_no_update BEFORE UPDATE ON approval_actions
+    BEGIN SELECT RAISE(ABORT, 'approval_actions is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS approval_actions_no_delete BEFORE DELETE ON approval_actions
+    BEGIN SELECT RAISE(ABORT, 'approval_actions is append-only'); END;
 """
 
 
@@ -363,7 +373,7 @@ class GateStore:
             if "inputs_json" not in run_columns:   # T-1659: per-input hashes of the run's version (NULL on older runs)
                 conn.execute("ALTER TABLE runs ADD COLUMN inputs_json TEXT")
             cert_columns = {row[1] for row in conn.execute("PRAGMA table_info(certifications)")}
-            for name in ("holdout_sessions", "approval_ref", "approved_at"):
+            for name in ("holdout_sessions", "approval_ref", "approved_at", "manifest_json", "manifest_digest"):
                 if name not in cert_columns:
                     conn.execute(f"ALTER TABLE certifications ADD COLUMN {name} TEXT")
 
@@ -483,7 +493,8 @@ class GateStore:
         return spent
 
     def record_approval(self, family: str, side: str, market_regime: str, layer: str, config_version: str,
-                        approval_ref: str, now: datetime | None = None) -> dict:
+                        approval_ref: str, now: datetime | None = None,
+                        now_parts: dict[str, str] | None = None) -> dict:
         """T-1152: MANUAL owner action only (``python -m replay_lab.backtest.certify approve ...``; nothing calls this
         automatically). Attaches the owner's approval reference to the first non-repeat CERTIFIED certification of one
         cell for ``config_version``. Refuses an empty reference, a cell that is not CERTIFIED for that version, and a
@@ -498,15 +509,67 @@ class GateStore:
         if first.get("approval_ref"):
             raise ValueError(f"already approved ({first['approval_ref']}); an approval is never overwritten")
         stamp = (now or datetime.now(timezone.utc)).isoformat()
+        # T-1263: the approval is bound to one evidence manifest (code, settings, dataset, cost model)
+        from replay_lab.backtest import manifest
+        bound = manifest.build(first, now_parts or manifest.current_parts(config_version, current_inputs()))
         with self.connect() as conn:
             changed = conn.execute(
-                "UPDATE certifications SET approval_ref = ?, approved_at = ? WHERE rowid = (SELECT rowid FROM "
+                "UPDATE certifications SET approval_ref = ?, approved_at = ?, manifest_json = ?, manifest_digest = ? "
+                "WHERE rowid = (SELECT rowid FROM "
                 "certifications WHERE family = ? AND side = ? AND market_regime = ? AND layer = ? AND config_version = ? "
                 "AND repeat = 0 ORDER BY evaluated_at LIMIT 1) AND approval_ref IS NULL",
-                (ref, stamp, family, side, market_regime, layer, config_version)).rowcount
+                (ref, stamp, json.dumps(bound, sort_keys=True), bound["digest"], family, side, market_regime, layer,
+                 config_version)).rowcount
         if changed != 1:
             raise ValueError("approval not recorded (the certification changed meanwhile)")
-        return {**first, "approval_ref": ref, "approved_at": stamp}
+        return {**first, "approval_ref": ref, "approved_at": stamp, "manifest_json": json.dumps(bound, sort_keys=True),
+                "manifest_digest": bound["digest"]}
+
+    def record_approval_action(self, family: str, side: str, market_regime: str, layer: str, action: str,
+                               reason: str, now: datetime | None = None, target_digest: str | None = None) -> dict:
+        """T-1263: MANUAL owner action only (``python -m replay_lab.backtest.approvals``): append WITHDRAW, SUSPEND,
+        RESUME or ROLLBACK for one cell. A reason is required; ROLLBACK needs the digest of an earlier approval of
+        this cell. Append-only (triggers); the certification and its approval row are never changed."""
+        from replay_lab.backtest import manifest
+        why = str(reason or "").strip()
+        if action not in manifest.ACTIONS:
+            raise ValueError(f"action must be one of {manifest.ACTIONS}")
+        if not why:
+            raise ValueError("a reason is required")
+        approved = self.approved_certifications(family, side, market_regime, layer)
+        if not approved:
+            raise ValueError(f"{family} {side} {market_regime} {layer}: no owner-approved certification")
+        if action == "ROLLBACK" and target_digest not in {r.get("manifest_digest") for r in approved[:-1]}:
+            raise ValueError("ROLLBACK needs --to <digest> of an EARLIER approval of this cell")
+        latest = approved[-1]
+        row = {"family": family, "side": side, "market_regime": market_regime, "layer": layer, "action": action,
+               "reason": why, "at": (now or datetime.now(timezone.utc)).isoformat(),
+               "config_version": latest.get("config_version"), "approval_ref": latest.get("approval_ref"),
+               "target_digest": target_digest if action == "ROLLBACK" else None}
+        with self.connect() as conn:
+            conn.execute("INSERT INTO approval_actions (family, side, market_regime, layer, action, reason, at, "
+                         "config_version, approval_ref, target_digest) VALUES (:family, :side, :market_regime, :layer, "
+                         ":action, :reason, :at, :config_version, :approval_ref, :target_digest)", row)
+        return row
+
+    def approved_certifications(self, family: str, side: str, market_regime: str, layer: str) -> list[dict]:
+        """T-1263: every owner-approved certification of one cell (any config version), oldest approval first."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
+                                "AND layer = ? AND approval_ref IS NOT NULL ORDER BY approved_at",
+                                (family, side, market_regime, layer)).fetchall()
+        return [dict(r) for r in rows]
+
+    def latest_approval_action(self, family: str, side: str, market_regime: str, layer: str) -> dict | None:
+        """T-1263: the newest owner action on one cell, or None (also for an older cache without the table)."""
+        try:
+            with self.connect() as conn:
+                row = conn.execute("SELECT * FROM approval_actions WHERE family = ? AND side = ? AND market_regime = ? "
+                                   "AND layer = ? ORDER BY at DESC, rowid DESC LIMIT 1",
+                                   (family, side, market_regime, layer)).fetchone()
+        except sqlite3.OperationalError:   # no such table (older cache, read-only)
+            return None
+        return dict(row) if row else None
 
     def samples(self, config_version: str) -> list[dict]:
         """T-1056: the stored example trades of ``config_version`` ([] for a cache written before they existed)."""

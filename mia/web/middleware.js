@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { allowedOrigins, crossSiteRefusal } from './lib/cross-site';
-import { trustedWriter, hostRefusal, LOOPBACK_WRITE_HEADER } from './lib/host-guard';
+import { accessRole, trustedWriter, hostRefusal, LOOPBACK_WRITE_HEADER } from './lib/host-guard';
+import { testerPageAllowed } from './components/shell/nav';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
@@ -9,6 +10,24 @@ const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 
 function refuse(status, detail) {
   return NextResponse.json({ detail }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+// T-1917: what a tester may not read besides other pages: the Development board and the Kite login / credential handlers
+const TESTER_REFUSED_API = /^\/api\/(?:development|broker\/kite\/(?:credentials|login))(?:\/|$)/;
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const NOT_AVAILABLE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+  + '<title>Not available · MarketMind</title></head><body style="font-family:system-ui,sans-serif;margin:2rem">'
+  + '<h1>Not available on this screen</h1><p>This page is not part of the test view.</p><p><a href="/dashboard">Go to the Dashboard</a></p></body></html>';
+
+/** A tester's refused request (every write; a page outside the seven; the refused APIs), else null. Assets and the
+ *  read APIs the seven pages use pass. */
+function testerRefusal(method, pathname, search) {
+  if (!SAFE_METHODS.has(String(method || 'GET').toUpperCase())) return refuse(403, 'View only from this device');
+  if (TESTER_REFUSED_API.test(pathname)) return refuse(403, 'Not available on this screen');
+  const page = !pathname.startsWith('/api/') && !pathname.startsWith('/_next/') && !isProxiedPath(pathname)
+    && !/\.[a-z0-9]+$/i.test(pathname);
+  if (!page || testerPageAllowed(pathname, search)) return null;
+  return new NextResponse(NOT_AVAILABLE, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 export async function middleware(request) {
@@ -25,7 +44,12 @@ export async function middleware(request) {
   // T-367: the proxied backend paths too, BEFORE the Origin rewrite below; otherwise a foreign Origin would be
   // replaced by the loopback one and the backend's own Origin check could no longer see it.
   if ((pathname.startsWith('/api/') || isProxiedPath(pathname)) && crossSite) return refuse(403, `Refused: ${crossSite}`);
-  // T-1768: only the PC itself writes; the phone / tailnet host is view only (the Desk's read-only rule, server-side)
+  // T-1917: a tester (a Tailscale login that is not the owner's) sees seven pages and writes nothing
+  if (accessRole(request.headers) === 'tester') {
+    const testerProblem = testerRefusal(request.method, pathname, request.nextUrl.search);
+    if (testerProblem) return testerProblem;
+  }
+  // T-1768: only the owner writes; any other screen is view only (the Desk's read-only rule, server-side)
   if (viewOnlyRefused(request.method, pathname) && !trustedWriter(request.headers)) {
     return refuse(403, 'View only from this device');
   }

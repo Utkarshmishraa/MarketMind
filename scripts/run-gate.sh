@@ -62,10 +62,23 @@ rootfile="$(mktemp "$GATE_RUNS/root.XXXXXX")"
 # owner 24 Oct 2026: when the distro's cgroup has the memory controller, the gate runs in a systemd scope with
 # deploy/ops.conf GATE_MEMORY_HIGH / GATE_MEMORY_MAX (the limit counts page cache, so the gate cannot grow the VM to its
 # cap); without it, or without systemd, it runs as before. GATE_NO_SCOPE=1 skips the scope.
+gate_mb() {   # systemd size (1234, 512M, 5G, 1T) -> MB, or nothing and exit 1
+  case "$1" in
+    *[0-9]T) echo $(( ${1%T} * 1024 * 1024 )) ;; *[0-9]G) echo $(( ${1%G} * 1024 )) ;; *[0-9]M) echo "${1%M}" ;;
+    *[0-9]K) echo $(( ${1%K} / 1024 )) ;; *) case "$1" in ''|*[!0-9]*) return 1 ;; *) echo $(( $1 / 1048576 )) ;; esac ;;
+  esac
+}
 scope=()
 if [ "${GATE_NO_SCOPE:-0}" != 1 ] && grep -qw memory "${GATE_CGROUP_CONTROLLERS:-/sys/fs/cgroup/cgroup.controllers}" 2>/dev/null \
    && command -v systemd-run >/dev/null 2>&1 && systemd-run --scope --quiet true >/dev/null 2>&1; then
   scope=(systemd-run --scope --quiet -p "MemoryHigh=$(heavy__conf GATE_MEMORY_HIGH 5G)" -p "MemoryMax=$(heavy__conf GATE_MEMORY_MAX 6G)")
+  # T-1921 (build once): the client e2e's web container (GATE_IMAGE_TAG, from mm gate) runs outside this scope, so the
+  # scope gives up its cap (deploy/ops.conf GATE_IMAGE_WEB_MB): scope + container stay inside GATE_MEMORY_MAX
+  if [ -n "${GATE_IMAGE_TAG:-}" ]; then
+    _web_mb="$(heavy__conf GATE_IMAGE_WEB_MB 768)"
+    _hi="$(gate_mb "$(heavy__conf GATE_MEMORY_HIGH 5G)")" && _max="$(gate_mb "$(heavy__conf GATE_MEMORY_MAX 6G)")"       && case "$_web_mb" in ''|*[!0-9]*) false ;; esac && [ "$_max" -gt $(( _web_mb + 1024 )) ]       || { echo "T-1921: cannot size the gate scope beside its web container (GATE_MEMORY_HIGH/MAX, GATE_IMAGE_WEB_MB)"; exit 2; }
+    scope=(systemd-run --scope --quiet -p "MemoryHigh=$(( _hi - _web_mb ))M" -p "MemoryMax=$(( _max - _web_mb ))M")
+  fi
 fi
 { [ "${#scope[@]}" -gt 0 ] && echo "memory limit: ${scope[*]:3}" || echo "memory limit: none (no cgroup memory controller or systemd)"; } >"$log"
 GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&-

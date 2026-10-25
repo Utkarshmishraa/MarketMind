@@ -87,6 +87,14 @@ button.lanehead { cursor: pointer; }
 .aiask { display: flex; gap: 6px; margin-top: 6px; }
 .aiask input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; }
 .drawlist { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.priorAlertsWrap { display: grid; gap: 6px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.priorAlertsWrap > h2 { margin: 0; font-size: var(--f14); }
+.priorAlerts { display: grid; gap: 4px; }
+.priorAlerts h3 { margin: 0; font-size: var(--f12); color: var(--muted); }
+.priorAlerts ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.priorAlerts li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.priorAlerts li > span:first-child { font-variant-numeric: tabular-nums; }
+.priorAlerts li > strong { font-weight: 600; }
 .notice { margin: 4px 0; }
 .review { display: flex; flex-direction: column; gap: var(--gap); }
 .review section h3 { margin: 0 0 4px; font-size: var(--f14); }

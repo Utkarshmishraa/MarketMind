@@ -199,7 +199,8 @@ none of which exist in Docker. A session's record now comes from the Docker jobs
 
 The supported remote path for this Windows Docker deployment is Tailscale Serve; access is controlled by the
 Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). The retired Wi-Fi gateway,
-phone passcode, and legacy `/login` routes are removed. Tailscale users receive the same owner app as localhost.
+phone passcode, and legacy `/login` routes are removed. The owner's Tailscale logins get the same app as localhost;
+other logins get the tester view (T-1917, "Private access from another device").
 
 ## Keeping logs and the session record (Docker runtime; T-1205)
 
@@ -744,6 +745,17 @@ Their numbers are separate evidence sets; neither approves a trade.
 Windows Tailscale Serve exposes the local Docker app only to the owner's tailnet. Check the HTTPS name with
 `tailscale serve status`; open it from a device signed into the authorized tailnet. `docs/DOCKER-LOCAL.md` has setup
 and stop commands. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
+
+**Owner vs testers (T-1917).** `MIA_OWNER_TAILSCALE_LOGINS` is a comma list (case-insensitive) of the owner's Tailscale
+logins. It is machine-only (never commit the value): set it once as a Windows user environment variable,
+`[Environment]::SetEnvironmentVariable('MIA_OWNER_TAILSCALE_LOGINS', '<login>[,<login>...]', 'User')`, open a new
+terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
+container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`mia/web/lib/host-guard.mjs` `accessRole`, from the request headers):
+- **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
+- **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and System › AI
+  only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
+  Development board and Kite login APIs are refused, and every write is refused (view only).
+- Unset or empty: every signed-in Tailscale login is the owner (the behaviour before T-1917). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 

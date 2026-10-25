@@ -163,6 +163,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # same ("Cache: on/off" line; stamps in ~/.cache/marketmind-gate/stamps). Off (everything runs) with GATE_NO_CACHE=1,
 # when no full uncached gate passed in 7 days, or after a compose / Dockerfile / dependency-manifest change. Run
 # GATE_NO_CACHE=1 weekly and before a compose or dependency change: GATE_NO_CACHE=1 bash scripts/run-gate.sh
+# T-1921 build once (deploy/ops.conf GATE_BUILD_ONCE=1, default 0; only through `scripts\mm.ps1 gate`, the direct WSL
+# call below never builds): the release images are built first as marketmind/<service>:gate-<tree12> (:prod untouched),
+# the client e2e runs against the built web image (no next build in WSL), job "imagecode" checks the Python images hold
+# exactly the commit's Python files, and after a pass the images are tagged :<sha8> with their ids in
+# local-data/gate-logs/<sha8>/images.txt; `mm deploy <sha>` reuses them while the ids match (a mismatch rebuilds).
+# Off = the gate and deploy exactly as before.
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/run-gate.sh
 # T-375 mutation floor (informational, out of the gate since 24 Oct 2026): run by hand when the test suite's strength is
 # in question (~2 min, 2 workers; prints "mutation floor: <score>")
@@ -226,6 +232,11 @@ docker ps --format "{{.Names}} {{.Status}}"
 .\.venv-win\Scripts\python.exe scripts\go_no_go.py
 # Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
 powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
+# T-1151 / T-1915: live safety-settings check (GET only, through the web app's read proxy): every safety setting as the
+# running services act on it vs its documented default, the trading mode and the running commit. The Tracker answers
+# for its own settings (/mia-backend/tracker/api/tracker/settings-effective); freeze window and restart budget are read
+# from this machine's deploy\ops.conf (host scripts read it). Exit 0 POLICY OK, 1 on any DIFFERS / UNVERIFIED row.
+.\.venv-win\Scripts\python.exe scripts\settings_overview.py --verify-live --expect-sha <sha>
 # T-1419: Docker Scout CVE scan of the local marketmind/*:prod images (read-only; local:// images, no registry lookup).
 # Report: local-data\image-scan\<date>\ (summary.txt, summary.json, <service>.gitlab.json, <service>.txt) and one line per
 # image (critical/high/medium/low) in local-data\image-scan\scans.jsonl. Skips market hours and a running gate (-Force runs
@@ -344,6 +355,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
+- Owner-only approval commands (T-1152 / T-1263; never run by a job or an agent), in the jobs container
+  (`cd /opt/mia && python -m ...`): `replay_lab.backtest.certify approve FAMILY SIDE --ref REFERENCE` binds the approval
+  to one evidence manifest (code, settings, dataset, cost model; a later change HOLDs it as MANIFEST_MISMATCH);
+  `replay_lab.backtest.approvals withdraw|suspend|resume FAMILY SIDE --reason "why"`,
+  `replay_lab.backtest.approvals rollback FAMILY SIDE --to <earlier manifest digest> --reason "why"`,
+  `replay_lab.backtest.approvals show FAMILY SIDE` (read-only).
 
 ## Budget report (T-491: evening p95 per service vs mia/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
 

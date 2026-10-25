@@ -1,7 +1,7 @@
 import {test, expect} from './support/test';
 import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
-// T-1850 (alert review phase 3): Desk › Review › Tuning candidates shows each OPEN alert candidate of the nightly search
+// T-1850 / T-1923 (alert review phase 3): Backtest › Alert review shows each OPEN alert candidate of the nightly search
 // as a card (the flaw, the one parameter it changes, development and holdout against the current rules, REPLAY /
 // SIMULATED). Approve stays disabled with the server's reason (no forward paper track yet); Reject needs a written
 // reason and is recorded through the app's write proxy. Fails on the old Desk: the candidates were not shown at all.
@@ -13,13 +13,11 @@ test.afterAll(async () => { await fx.close(); });
 test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
-test('a candidate card: its numbers, Approve disabled with the reason, Reject only with a reason, then recorded', async ({page}) => {
+test('Backtest candidate card: its numbers, Approve disabled with the reason, Reject only with a reason, then recorded', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
-  await page.getByTestId('desk-review-open').click();
-  const review = page.getByTestId('desk-review');
-  await review.locator('nav button[data-section="candidates"]').click();
-  const card = review.getByTestId('alert-candidate');
+  await page.goto('/backtesting?tab=alert-review');
+  const card = page.getByTestId('alert-candidate');
   await expect(card).toHaveCount(1);
   await expect(card.locator('h4')).toHaveText('Wick entry: close beyond range bars → 2');   // plain words; the raw name is the tooltip
   await expect(card.locator('h4')).toHaveAttribute('title', 'Wick entry: activation_filters.close_beyond_range_bars → 2');
@@ -34,4 +32,15 @@ test('a candidate card: its numbers, Approve disabled with the reason, Reject on
   await expect(card.locator('[role="status"]')).toHaveText('Recorded: rejected. Nothing live changed.');
   expect(fx.posts.filter(p => p.path === '/api/orchestrator/alert-review/decisions')).toEqual([{path: '/api/orchestrator/alert-review/decisions',
     evaluation_id: 'WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2@2026-10-25T02:00:00+00:00', decision: 'REJECT', reason: 'SIMULATED: fewer entries is not what I want'}]);
+});
+
+test('T-1923 alert flaws and tuning candidates also live in Backtest research', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  await page.goto('/backtesting?tab=alert-review');
+  await expect(page.getByTestId('backtest-alert-review')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Alert flaws & tuning'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Tuning candidates'})).toBeVisible();
+  await expect(page.getByTestId('alert-candidate')).toHaveCount(1);
+  await expect(page.getByTestId('alert-candidate').getByTestId('candidate-approve')).toBeDisabled();
 });

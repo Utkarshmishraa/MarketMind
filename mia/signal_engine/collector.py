@@ -9,6 +9,7 @@ import asyncio
 import csv
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -380,12 +381,47 @@ def _utc(dt) -> Optional[datetime]:
     return (dt.astimezone(UTC) if dt.tzinfo is None else dt.astimezone(UTC))     # naive = host local (KiteTicker)
 
 
+def _pos(v) -> Optional[float]:
+    """T-1149: the one packet-number check - a real, finite, positive number (never a bool, NaN or infinity)."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 else None
+
+
+def _count(v) -> Optional[int]:
+    """T-1149: a finite, non-negative whole number (Kite volume / quantity / token), else None."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0 or v != int(v):
+        return None
+    return int(v)
+
+
+_VOLUME_KEYS = ("volume_traded", "volume")
+_QUANTITY_KEYS = ("last_traded_quantity", "last_quantity")
+
+
+def _first(d: dict, keys):
+    return next((d[k] for k in keys if d.get(k) is not None), None)
+
+
+def tick_reject_reason(d) -> Optional[str]:
+    """T-1149: why a raw Kite packet cannot become a Tick (bad_token / bad_ltp / bad_volume / bad_quantity), or None.
+    Checked per packet before any watch, spool or freshness update, so one bad packet never stops its batch."""
+    if not isinstance(d, dict) or not _count(d.get("instrument_token")):
+        return "bad_token"
+    if _pos(d.get("last_price")) is None:
+        return "bad_ltp"
+    vol = _first(d, _VOLUME_KEYS)
+    if vol is not None and _count(vol) is None:
+        return "bad_volume"
+    ltq = _first(d, _QUANTITY_KEYS)
+    if ltq is not None and _count(ltq) is None:
+        return "bad_quantity"
+    return None
+
+
 def _book(d: dict) -> dict:
     """DF-4 / T-808 phase 2: the best bid / ask, day volume and open interest of a full-mode packet (KiteTicker keys
     ``depth.buy[0]`` / ``depth.sell[0]``, ``volume_traded``, ``oi``; https://kite.trade/docs/connect/v3/websocket/).
     A missing or non-positive value is left out, never guessed: an ltp-mode packet adds nothing."""
-    def pos(v) -> Optional[float]:
-        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 < v < float("inf") else None
+    pos = _pos
     out = {}
     depth = d.get("depth") if isinstance(d.get("depth"), dict) else {}
     for side, key in (("buy", "bid"), ("sell", "ask")):
@@ -410,18 +446,13 @@ def _book(d: dict) -> dict:
 
 
 def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
-    ltp = d.get("last_price")
-    if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
+    if tick_reject_reason(d) is not None:
         return None
-    ohlc = d.get("ohlc") or {}
-    pc = ohlc.get("close")
-    vol = d.get("volume_traded", d.get("volume"))
-    ltq = d.get("last_traded_quantity", d.get("last_quantity"))
-    return Tick(token=int(d["instrument_token"]), symbol=symbol,
+    ohlc = d.get("ohlc") if isinstance(d.get("ohlc"), dict) else {}
+    return Tick(token=_count(d["instrument_token"]), symbol=symbol,
                 ts_exchange=_utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time")),
-                ts_recv=recv, ltp=float(ltp), volume_cum=int(vol) if vol is not None else None,
-                ltq=int(ltq) if ltq is not None else None,
-                prev_close=float(pc) if isinstance(pc, (int, float)) and pc > 0 else None)
+                ts_recv=recv, ltp=_pos(d["last_price"]), volume_cum=_count(_first(d, _VOLUME_KEYS)),
+                ltq=_count(_first(d, _QUANTITY_KEYS)), prev_close=_pos(ohlc.get("close")))
 
 
 # --- gap tracking -----------------------------------------------------------------------------------
@@ -552,6 +583,7 @@ class Collector:
         self.dropped = 0
         self.unknown_tokens = 0
         self.bad_ticks = 0
+        self.bad_tick_reasons: Dict[str, int] = {}             # T-1149: rejected packets by reason
         self.ticks_in = 0
         self._stopping = False
         self._pending_state: List[Tuple[str, str]] = []
@@ -1032,16 +1064,19 @@ class Collector:
         read = tok in self._watch_on or tok in self._pinned_read
         if not read and tok not in self._pinned:
             return False
-        ltp = d.get("last_price")
-        if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
+        if tick_reject_reason(d) is not None:              # T-1149: a bad packet never updates the quote
             return read
         ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
         traded = _utc(d.get("last_trade_time"))   # T-976: the contract's own last trade (full mode), for the card
-        self.latest[int(tok)] = {"ltp": float(ltp), "exchange_ts": ts.isoformat() if ts else None,
+        self.latest[int(tok)] = {"ltp": _pos(d["last_price"]), "exchange_ts": ts.isoformat() if ts else None,
                                  "last_trade_ts": traded.isoformat() if traded else None,
                                  "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch,
                                  **_book(d)}
         return read
+
+    def _reject(self, reason: str) -> None:
+        self.bad_ticks += 1
+        self.bad_tick_reasons[reason] = self.bad_tick_reasons.get(reason, 0) + 1
 
     # -- drain: spool first, then sink, then ack ---------------------------------------------------
     def _drain_once(self, sink: Callable[[Tick], None]) -> int:
@@ -1058,17 +1093,20 @@ class Collector:
         for epoch, raws in batches:
             recv = datetime.fromtimestamp(epoch, UTC)
             for d in raws:
+                reason = tick_reject_reason(d)                   # T-1149: drop one bad packet, keep the batch
+                if reason == "bad_token":
+                    self._reject(reason)
+                    continue
                 watched = self._note_watch(d, epoch) or watched
                 sym = self._token_symbol.get(d.get("instrument_token")) or self._bar_symbol.get(d.get("instrument_token"))
+                if reason is not None:
+                    self._reject(reason)
+                    continue
                 if sym is None:
                     if d.get("instrument_token") not in self._watch_on:
                         self.unknown_tokens += 1
                     continue
-                t = tick_from_kite(d, sym, recv)
-                if t is None:
-                    self.bad_ticks += 1
-                    continue
-                ticks.append(t)
+                ticks.append(tick_from_kite(d, sym, recv))
         if watched:
             self.watch_seq += 1
             ev, self._watch_event = self._watch_event, None
@@ -1169,6 +1207,7 @@ class Collector:
                 "instruments": instruments,
                 "queue": {"depth": self._depth, "dropped": self.dropped, "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
+            "bad_tick_reasons": dict(self.bad_tick_reasons),
                 "off_tape_ticks": self.off_tape_ticks, "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
                 "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,

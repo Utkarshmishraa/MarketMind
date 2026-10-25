@@ -78,6 +78,41 @@ def txn_pct(costs: dict | None, exchange: str | None = None, symbol: str | None 
     return None
 
 
+SCENARIO_CURRENT = "SCENARIO_CURRENT_FEES"
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for key, value in (over or {}).items():
+        out[key] = _merge(base.get(key) or {}, value) if isinstance(value, dict) and isinstance(base.get(key), dict) \
+            else value
+    return out
+
+
+def schedule_for(costs: dict | None, trade_date) -> tuple[dict | None, dict]:
+    """T-1157: the fee schedule valid on ``trade_date`` (a ``datetime.date``, the IST trade date).
+
+    costs.yaml ``schedules``: ``current`` (id, effective_from) is the top-level rates; ``history`` lists earlier
+    schedules (id, effective_from, until exclusive, ``overrides`` of the changed rates, primary ``sources``). A date in
+    a documented window gets that window's rates (DATED); a date on or after ``current.effective_from`` gets the current
+    rates (DATED); an earlier date with no documented schedule gets the current rates labelled SCENARIO_CURRENT_FEES,
+    never presented as historical. A config without ``schedules`` is returned as is (UNDATED).
+    Returns (costs to price with, {"id", "basis"})."""
+    if not isinstance(costs, dict) or not costs:
+        return costs, {"id": None, "basis": "UNAVAILABLE"}
+    sched = costs.get("schedules") if isinstance(costs.get("schedules"), dict) else None
+    current = (sched or {}).get("current") or {}
+    if sched is None or trade_date is None:
+        return costs, {"id": current.get("id"), "basis": "UNDATED"}
+    day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+    if day >= str(current.get("effective_from") or ""):
+        return costs, {"id": current.get("id"), "basis": "DATED"}
+    for entry in sched.get("history") or []:
+        if str(entry.get("effective_from")) <= day < str(entry.get("until")):
+            return _merge(costs, entry.get("overrides") or {}), {"id": entry.get("id"), "basis": "DATED"}
+    return costs, {"id": current.get("id"), "basis": SCENARIO_CURRENT}
+
+
 def decimals(costs: dict | None) -> int:
     raw = ((costs or {}).get("rounding") or {}).get("decimals") if isinstance((costs or {}).get("rounding"), dict) else None
     return int(raw) if _real(raw) else 2

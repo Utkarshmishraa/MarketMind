@@ -168,6 +168,35 @@ test('T-1120 the option risk card uses the returned contract, charges and cash f
   await expect(oneLot).toHaveAttribute('title', /₹2,597/);
 });
 
+test('T-1046 a linked My trade shows its approved plan next to the fill and marks stale R', async ({page}) => {
+  const AT = '2026-10-25T06:00:00Z';
+  const active = {key: 'plan-position', position_id: 'plan-position', name: 'SIMULATED stock', tradingsymbol: 'SIMULATED', exchange: 'NSE', kind: 'EQUITY',
+    side: 'BUY', quantity: 1, avg_price: 101, ltp: 108, opened_at: AT, first_seen: AT, status: 'OPEN', quote_age_seconds: 180,
+    quote_stale: true, stop: 95, current_stop: 95, targets: [110, 115], r_multiple_now: 1.4, alerts: [], link: {idea_id: 'plan-idea', entered_at: AT}};
+  await openDesk(page, AT, (url) => {
+    const endpoint = url.pathname.split('/').at(-1);
+    if (endpoint === 'monitor') return {version: '1', as_of: AT, view: 'desk', active: [active], waiting: [], queue: {items: []}, alerts: [],
+      config: {quote_stale_seconds: 120}, closed_today: {count: 0, items: []}};
+    if (endpoint === 'ideas') return {items: [{idea_id: 'plan-idea', symbol: 'SIMULATED', kind: 'EQUITY', status: 'ACTIVE', entry: 100,
+      stop: 95, targets: [110, 115], plan_exit_at: '2026-10-25T15:15:00+05:30', opened_session: '2026-10-25', events: [{at: AT}]}]};
+    if (url.pathname.endsWith('/session/mode')) return SESSION;
+    if (endpoint === 'risk-budget') return {one_r: 100, equity: 5000, confirmed: true};
+    if (endpoint === 'test-mode') return {enabled: false, allowed: false};
+    return undefined;
+  });
+
+  const held = row(page, 'pos:plan-position');
+  await expect(held).toBeVisible();
+  await held.click();
+  await page.waitForSelector('[data-testid="react-desk"][data-case="pos:plan-position"][data-pending=""]');
+  const trade = await caseCard(page, 'trade');
+  await expect(fact(trade, 'Plan entry')).toContainText('100.00');
+  await expect(fact(trade, 'Trade R')).toContainText('1.40 R');
+  await expect(fact(trade, 'Trade R')).toContainText('last quote');
+  await expect(fact(trade, 'LTP')).toContainText('stale as of');
+  await expect(trade).not.toContainText(/P&L/i);
+});
+
 for (const [width, height] of [[1920, 1080], [1366, 768]] as const) {
   test(`T-758 / T-900 at ${width}: the broker GTT plan is a visible fact on My trade; only the current session's watch rows`, async ({page}) => {
     const AT = '2026-10-14T04:35:00Z';

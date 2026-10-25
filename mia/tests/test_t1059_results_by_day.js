@@ -7,8 +7,12 @@ const {test} = require('node:test');
 const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
 
-test('the review section is called Results by day', () => {
-  assert.equal(R.SECTIONS.find(s => s.id === 'outcomes').title, 'Results by day');
+// T-1923 (owner-approved Desk Review cut to 3 views): Results by day is no longer its own section; it is part of Today.
+test('Results by day is part of the Today review view', () => {
+  assert.equal(R.SECTIONS.find(s => s.id === 'outcomes'), undefined);
+  const today = R.SECTIONS.find(s => s.id === 'today');
+  assert.equal(today.title, 'Today');
+  assert.match(today.blurb, /results by day/);
 });
 
 test('entry -> exit time and duration', () => {

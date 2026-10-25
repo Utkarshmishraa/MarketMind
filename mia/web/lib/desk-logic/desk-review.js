@@ -1,9 +1,6 @@
 "use strict";
-// T-389.12 Review view of desk v2 (docs/designs/T-389-orchestrator-desk-redesign.md sections 4 and 16). Desk | Review in the
-// strip switches to it. Everything the old layout offers outside the desk lanes lives here, built on the EXISTING endpoints
-// and panels: session outcomes, your closed trades (what happened, what to learn), alert history + CSV, day replay, Test
-// a day, paper ideas, scanner, markets (manual watch), diagnostics and operations. A section is built when first opened and
-// its sources poll only while it is shown (shared desk-poll.js keys, so a source another panel already polls costs nothing).
+// T-389.12 / T-1923: the Desk Review shows Today, Why no alert and Alert history. Other evidence lives on its approved page;
+// Watching stays in its own Desk drawer. These view builders use existing read-only endpoints and do not place orders.
 // Charts open only on demand. Decision support only: nothing here approves, orders or hides anything. Server text is
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function () {
@@ -18,77 +15,15 @@
     return '/paper-ledger';
   }
   const SECTIONS = Object.freeze([
-    {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
-    {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
+    {id: 'today', title: 'Today', blurb: 'Today\'s summary and results by day: alert counts, outcomes, paper results and your trades. Read-only.'},
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
-    {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
-    {id: 'dayreview', title: 'Your day vs MIA', blurb: "Evening review: your trades (wins, losses, net after costs, weak entries, flips) next to MIA's paper ideas the same day. Facts, not advice; MIA's figures are simulated (paper)."},
-    {id: 'flaws', title: 'Alert flaws & tuning', blurb: 'Nightly alert review: which flaws MIA\'s alerts had this week (wick entries, premium-only triggers, levels out of scale, repeats, late entries or exits, chased fills) and how those alerts ended on paper. Review labels only: nothing changes a rule until you approve a change.'},
-    {id: 'candidates', title: 'Tuning candidates', blurb: 'Parameter sets the nightly search found better than the current rules on recorded days (REPLAY / SIMULATED). You decide: Approve stays off until the evidence is enough; a decision is recorded only, nothing live changes.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
-    {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
-    {id: 'test', title: 'Test a day', blurb: 'Run a recorded day through the live idea lanes in a sandbox, at speed (SIMULATED), read its report, then step through it on the desk with the TEST time slider. Never forwarded, never approvable.'},
-    {id: 'watching', title: 'Watching', blurb: "Today's plan, the daily-scan picks and the signal engine's observed signals (moved off the Desk, T-1348). Watch only: nothing here is an entry or approvable."},
-    {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
-    {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
-    {id: 'markets', title: 'Markets (watch)', blurb: 'Manual watch charts for an index, a stock or a listed contract. Watching is never approval.'},
-    {id: 'diagnostics', title: 'Diagnostics', blurb: 'Signal engine and the decision audit trail (the NIFTY engine\'s recorded cycles). The NIFTY context itself is the NIFTY side card.'},
-    {id: 'operations', title: 'Operations', blurb: 'Release readiness, service health, after-close batches and service performance.'},
-    {id: 'map', title: 'Where things moved', blurb: 'Every part of the old layout and its place in desk v2.'},
   ]);
-  // Old layout -> the Desk. `where` is a Review section id or 'desk' (list, case file, KPI strip, state lines, ? menu) or
-  // 'shell' (the web app's header, Market & status panel and Alert box, T-1401: the Desk lives only inside the web shell).
-  const MAP = Object.freeze([
-    ['Brand "Orchestrator" and the two-row top bar', 'shell', 'the web app header (Desk page); tab title "Orchestrator desk"'],
-    ['Tabs Triggered / Markets / Replay / Evidence / Operations', 'desk', 'Desk | Review switch on the list column\'s tools line'],
-    ['NIFTY, BANKNIFTY, session mode, IST clock', 'shell', 'Market & status panel (NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX, session and time left); clock in the header'],
-    ['Refresh button, refreshed-ago, countdown', 'shell', 'the header Refresh (it re-reads the Desk) and its refreshed time on hover'],
-    ['Risk meter (loss / trades)', 'shell', 'Market & status panel: open risk at the stops (GET /risk-day); no P&L and no personal budget on the desk'],
-    ['Provider badges Zerodha / Insight', 'shell', 'Market & status panel: Kite · Data age'],
-    ['SHADOW mode badge', 'shell', 'Market & status panel: SHADOW'],
-    ['Learn menu, Learn mode, tour, discipline sheet', 'desk', '? menu (Learn mode, Take the tour, glossary); discipline facts in steps 4 and 6'],
-    ['Sound, density, Alerts/day cap', 'desk', 'sound: the header; density: the header ? menu; Alerts/day: the Desk ? sheet'],
-    ['Demo / SIMULATED banner', 'desk', 'one state line over the case card, hatched'],
-    ['Stale-price banner', 'desk', 'one amber state line over the case card; step 6 "as of"'],
-    ['Trade monitor heading, segment F&O / Stocks', 'desk', 'list header segment F&O | Stocks | All'],
-    ['Live / Test data toggle', 'desk', 'Live | TEST data on the list column\'s tools line'],
-    ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'My trades (open positions; no P&L on the desk, T-612) + case file box 6'],
-    ['Closed today', 'desk', 'Review › Your closed trades (closed trades left the desk, T-612)'],
-    ['Approved, waiting (I took this / Skip)', 'desk', 'Ready to take, chip MONITORING; step 6'],
-    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'Ready to take (chips; "+N more (older)"), Take with care (hard to exit, backtest says this loses: approve with a written reason), Watch only (T-1580)'],
-    ['Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override)', 'desk', 'case header and steps 2-5; side card market context'],
-    ['TEST backlog in the queue', 'desk', 'TEST data mode (hatched rows, never approvable)'],
-    ['Queue history (decided today)', 'desk', 'Finished (was Done today), folded under the list (label, time and reason; T-612.4) and its KPI'],
-    ['Early-exit warning text', 'desk', 'steps 1 and 6'],
-    ['Alerts feed rows, info summary, Ack, snooze menu', 'desk', 'row marks, "this row\'s events", Info filter; Acknowledge / Snooze in step 1; a, s keys'],
-    ['Acknowledge all', 'desk', 'Shift+A (ACTION only; CRITICAL one by one)'],
-    ['Flood-mode note and grouping', 'desk', 'one state line over the case card; its list opens in the drawer (ACTION grouped by type)'],
-    ['"N more alerts today (cap reached)" line', 'desk', 'Decide now: "+N more today (cap reached)"'],
-    ['Alert load meter', 'desk', 'tools line: Alerts AMBER / RED (green says nothing)'],
-    ['Chart dock', 'desk', 'chart overlay on demand (F / Open chart)'],
-    ['Game plan (pre-market plan)', 'watching', 'Today\'s plan (T-1348: off the Desk)'],
-    ['Today\'s picks', 'watching', 'picks (5 fixed slots)'],
-    ['Observed signals', 'watching', 'observed signals'],
-    ['Desk stage chips, desk tabs, tier filter (T-1348)', 'desk', 'removed: the KPI strip (Open trades, Decide now, Waiting for entry, Losses in a row, NIFTY side, Done today); today\'s alert counts in the Decide now drawer'],
-    ['Desk Watchlist cards and Options to watch (T-1348)', 'desk', 'Decide now (trigger set, approvable) and Waiting for entry (watching, approaching)'],
-    ['Ended: earlier days (T-1348)', 'outcomes', 'Results by day (date picker)'],
-    ['Your decision on an idea of an earlier day (approved, rejected, lapsed)', 'alerts', 'Alert history: every alert of that day with its decision (and the CSV)'],
-    ['Market context (Insight)', 'desk', 'case file side card'],
-    ['Session outcomes panel', 'outcomes', 'date picker, totals, by family, failures by reason, rows with detail'],
-    ['Alert history + Download CSV', 'alerts', 'same table and the same CSV export'],
-    ['Replay tab: NIFTY day replay, timeframe, slider, Download report', 'replay', 'the same panel; loads on your click only'],
-    ['Run test replay and the replay report', 'test', 'Test a day: run a recorded day, its report, then the day on the desk with the TEST time slider'],
-    ['MIA ideas (paper): live, history, Untracked, Short stock ideas, sector / cap chips', 'paper', 'tables with the same toggles; chart on demand'],
-    ['Watchlist & pending setups, daily-scan approaching', 'paper', 'pending and daily-scan lists'],
-    ['Scanner + indicators', 'scanner', 'rising / falling lists, filters, indicators on click'],
-    ['Markets tab: watch controls, sample charts, option-alert workspace, personal and related charts', 'markets', 'the same panel; charts on your click only'],
-    ['Signal engine strip + "Signals today"', 'diagnostics', 'engine health and today\'s signals with their conditions'],
-    ['Evidence tab: regime, direction, technical snapshot, breadth, trade setup', 'diagnostics', 'the same cards'],
-    ['Decision audit trail', 'diagnostics', 'the same table'],
-    ['Session testing & alert release (release readiness)', 'operations', 'the same panel'],
-    ['Service health bar', 'operations', 'the same chips'],
-    ['Service performance, after-close batch health, Run performance batch, recent records', 'operations', 'the same panel and button'],
-  ]);
+  // T-1281 / T-1923: the three remaining Review views stay on the Desk. Moved sections live on their destination pages;
+  // tests/t1281-desk-review-homes.test.js guards both the three-item menu and its homes.
+  const HOMES = Object.freeze({
+    today: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
+  });
   // ── Closed-trade review from the Tracker's closed-leg record (8 Oct 2026: the card said UNAVAILABLE for fields the
   // record carries). Pure: rec = one item of GET /personal/closed (Tracker personal positions, fills basis); opts =
   // {candles: 1-minute candles [{time, open, high, low, close}] | null, candlesReason, seen: the /monitor row this page
@@ -608,12 +543,6 @@
     ...(rows.length ? rows : [{t: 'empty', text: 'No signals yet today. No alert is better than a false alarm.'}])];
   }
 
-  // Where things moved (the mapping table); `title(where)` names the place
-  const mapTitle = id => (id === 'desk' ? 'Desk' : id === 'shell' ? 'Web app shell' : `Review › ${SECTIONS.find(s => s.id === id)?.title || id}`);
-  function mapView() {
-    return {blocks: [{t: 'table', headers: ['Old layout', 'Desk v2', 'How'], rows: MAP.map(([old, where, how]) => [old, where === 'desk' || where === 'shell' ? mapTitle(where) : {open: where, text: mapTitle(where)}, how])},
-      {t: 'note', text: 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'}]};
-  }
   // ── T-1392: Test a day (GET / POST /test-day/runs, GET .../desk?at=): the one runner, one view ─────────────────────
   const TEST_DAY_TEXT = Object.freeze({queued: 'Queued: the night worker starts it within a minute (never inside the change freeze).',
     failed: m => `The run did not start: ${m}`, none: 'No day tested yet. Pick a recorded day and press Run this day.',
@@ -760,8 +689,8 @@
 
   // ── T-1607: Markets › option-alert workspace (GET /history/latest: the entry alerts trade-alarm.js accepts) ───────────
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
-    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
+    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL,
     testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
-  module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
+  module.exports = {SECTIONS, HOMES,momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
 })();

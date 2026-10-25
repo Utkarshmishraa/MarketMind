@@ -83,8 +83,10 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     assert text.index("$aiRunning = $true") < text.index("        'up' {")
     # down, build, ps and logs include the AI services (T-1575: the one-time switch from the old project is retired)
     assert "marketmind-local" not in text
+    # T-1921: the build case first builds one image of each Python recipe when it builds the gate's images (-ImageTag)
+    build = text.split("        'build' {", 1)[1].split("        'ps'", 1)[0]
+    assert "$dockerArgs += $aiProfile + @('build')" in build and "if ($ImageTag) {" in build
     for line in ("'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }",
-                 "'build' { $dockerArgs += $aiProfile + @('build') }",
                  "'ps' { $dockerArgs += $aiProfile + @('ps') }",
                  "'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }"):
         assert line in text, line

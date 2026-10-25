@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 
 from market_observability.redact import redact_text
 from market_observability.service_token import service_headers   # T-1190
+from market_observability.step_timing import parse_server_timing   # T-1928
 from market_observability.settings import get as get_setting
 
 request_id = contextvars.ContextVar('telemetry_request_id', default=None)
@@ -308,6 +309,7 @@ class RequestTelemetry:
         response_started = False
         streaming = False
         unavailable = None   # the service's own UNAVAILABLE_HEADER tag on a 5xx (an expected state, not a fault)
+        steps: dict[str, float] = {}
         headers = dict(scope.get('headers', []))
         supplied = headers.get(b'x-request-id', b'').decode('ascii', errors='ignore')
         identifier = supplied if re.fullmatch(r'[A-Za-z0-9_-]{1,80}', supplied) else uuid.uuid4().hex
@@ -326,13 +328,14 @@ class RequestTelemetry:
                 sample.extend(body)
             return message
         async def observed_send(message):
-            nonlocal status, sent, response_started, streaming, unavailable
+            nonlocal status, sent, response_started, streaming, unavailable, steps
             if message['type'] == 'http.response.start':
                 response_started = True
                 sent_headers = dict(message.get('headers', []))
                 streaming = b'text/event-stream' in sent_headers.get(b'content-type', b'')
                 status = message['status']
                 unavailable = unavailable_tag(sent_headers.get(UNAVAILABLE_HEADER_BYTES))
+                steps = parse_server_timing(sent_headers.get(b'server-timing'))   # T-1928: the handler's own steps
                 message = {**message, 'headers': [*message.get('headers', []),
                     (b'x-request-id', identifier.encode()), (b'x-correlation-id', correlation.encode())]}
             body = message.get('body', b'')
@@ -362,6 +365,7 @@ class RequestTelemetry:
                 self.client.emit('http_request', method=scope['method'], path=scope['path'], correlation_id=correlation,
                     status=status, duration_ms=duration_ms, **({"sampled": keep_rate} if keep_rate < 1 else {}),
                     **({"unavailable": unavailable} if unavailable and status >= 500 else {}),
+                    **({"steps_ms": steps} if steps else {}),
                     request_bytes=received, response_bytes=sent,
                     streaming=streaming, **_route_and_caller(scope, headers),
                     request=decoded(sample, received), response=decoded(response_sample, sent),

@@ -171,6 +171,48 @@ def test_tick_conversion_handles_naive_exchange_time_as_host_local():
     assert tick_from_kite({"instrument_token": 1, "last_price": float("nan")}, "A", datetime.now(UTC)) is None
 
 
+BAD_PACKETS = [
+    ({"instrument_token": 11, "last_price": float("inf")}, "bad_ltp"),
+    ({"instrument_token": 11, "last_price": float("-inf")}, "bad_ltp"),
+    ({"instrument_token": 11, "last_price": float("nan")}, "bad_ltp"),
+    ({"instrument_token": 11, "last_price": True}, "bad_ltp"),
+    ({"instrument_token": 11, "last_price": 101.0, "volume_traded": "12x"}, "bad_volume"),
+    ({"instrument_token": 11, "last_price": 101.0, "volume_traded": float("inf")}, "bad_volume"),
+    ({"instrument_token": 11, "last_price": 101.0, "last_traded_quantity": 1.5}, "bad_quantity"),
+    ({"instrument_token": "11x", "last_price": 101.0}, "bad_token"),
+    ({"instrument_token": [11], "last_price": 101.0}, "bad_token"),
+    ({"last_price": 101.0}, "bad_token"),
+]
+
+
+@pytest.mark.parametrize("bad,reason", BAD_PACKETS)
+def test_t1149_bad_packet_is_dropped_and_the_rest_of_the_batch_survives(tmp_path, bad, reason):
+    """T-1149: a malformed / non-finite packet between two good ones once crashed the whole drained batch
+    (int('12x') / int(inf)) or reached the strict spool encoder (inf ltp). Now it is dropped with a counted reason."""
+    c, _fake, spool = make(tmp_path)
+    good1 = kite_tick(11, ist(2026, 10, 6, 9, 15, 1), 100.0, 10, prev_close=99.0)
+    good2 = kite_tick(22, ist(2026, 10, 6, 9, 15, 2), 200.0, 20)
+    got = []
+    c._on_tick([good1, bad, good2])
+    assert c._drain_once(got.append) == 2
+    assert [(t.symbol, t.ltp) for t in got] == [("AAA", 100.0), ("BBB", 200.0)]       # order kept
+    assert c.latest[11]["ltp"] == 100.0                     # the bad packet never replaced the quote
+    assert c._live_ticks["AAA"].ltp == 100.0
+    assert spool.last_seq == 2
+    day = datetime.now(IST).date()
+    assert [r.ltp for r in replay_spool(tmp_path, day)] == [100.0, 200.0]
+    s = c.stats()
+    assert s["bad_ticks"] == 1 and s["bad_tick_reasons"] == {reason: 1}
+
+
+def test_t1149_bad_packet_alone_never_updates_quote_or_freshness(tmp_path):
+    c, _fake, _spool = make(tmp_path)
+    c._on_tick([{"instrument_token": 11, "last_price": float("inf"), "volume_traded": 5}])
+    assert c._drain_once(lambda t: None) == 0
+    assert 11 not in c.latest and "AAA" not in c._live_ticks
+    assert c.stats()["bad_tick_reasons"] == {"bad_ltp": 1}
+
+
 # ------------------------------------------------------------------ reconnect and gaps
 def test_drop_and_reconnect_records_gap_without_duplicate_bars(tmp_path):
     events = []
