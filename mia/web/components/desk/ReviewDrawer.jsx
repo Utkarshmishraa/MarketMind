@@ -25,7 +25,7 @@ const writePref = v => { try { window.localStorage.setItem(REVIEW_KEY, v); } cat
 
 function ClosedTrades({src}) {
   const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(deskApi('/personal/closed'), {maxAgeMs: 24_000}), refetchInterval: () => sessionPeriod(30000), retry: false});
-  if (q.error) return <p className={styles.state}>Tracker closed legs UNAVAILABLE: {q.error.message}</p>;
+  if (q.error) return <p className={styles.state}>Could not load your closed trades: {q.error.message}</p>;
   if (!q.data) return <p className={styles.state}>Reading the Tracker closed legs…</p>;
   const recs = q.data.items || [];
   if (!recs.length) return <p className={styles.state}>No trade of yours closed today (from your Kite fills).</p>;

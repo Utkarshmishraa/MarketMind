@@ -203,3 +203,14 @@ test('T-1601 Review behaviour: one section at a time and remembered; Watching op
   await page.getByTestId('desk-review-open').click();
   await expect(page.getByTestId('desk-review').locator('section[data-review]')).toHaveAttribute('data-review', 'watching');   // remembered
 });
+
+test('T-1864 Review explains a failed closed-trades read in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(T0));
+  await openNewDesk(page, {'/personal/closed': {__fulfill: {status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'fixture read failed'})}}});
+  await page.getByTestId('desk-review-open').click();
+  const review = page.getByTestId('desk-review');
+  await review.locator('nav button[data-section="closed"]').click();
+  const state = review.locator('section[data-review="closed"] p').filter({hasText: 'Could not load your closed trades:'});
+  await expect(state).toContainText('Could not load your closed trades:');
+  await expect(state).not.toContainText('UNAVAILABLE');
+});
