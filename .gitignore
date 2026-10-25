@@ -54,3 +54,6 @@ docs/designs/screens/2026-10-09-ui-baseline/
 # T-1446: Claude Code local state (agent worktrees, per-machine settings); project skills in .claude/skills are versioned
 .claude/worktrees/
 .claude/settings.local.json
+
+# Raw NSE public downloads (owner 25 Oct): kept on the machine, never committed
+evidence/nse-raw/
