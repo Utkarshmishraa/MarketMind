@@ -170,7 +170,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <p className={styles.links}><a href="/system?view=settings">Rules and data sources →</a></p>
     </>, detail: <SettingsSearch />},
   ].map(card => {
-    const service = services.find(svc => card.id === `svc-${svc.id}`);
+    const service = services.find(svc => card.id === svc.id);
     const level = card.id === 'kite' ? (missingBan ? 'act' : urgencyOf(kpis.find(k => k.id === 'kite')?.state))
       : card.id === 'jobs' ? urgencyOf(healthTone(jobs.health))
         : service ? urgencyOf(healthTone(service.health))
