@@ -120,6 +120,15 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
     expect(box.items.every((i) => !/STOP_HIT|PENDING_APPROVAL|TARGET_HIT/.test(i.line)), 'plain words, no codes').toBe(true);
   });
 
+  it('T-1897 gives ENTRY_DETECTED a plain Alert box label and keeps its quiet info tier', () => {
+    const entry = {...stopHit, event_id: 'E-ENTRY', event_type: 'ENTRY_DETECTED', event_at: iso(3)};
+    const box = alertBox({monitor: {alerts: [entry], active: [held], alerts_derived: [], queue: {items: []}}, now: NOW, firstSeen: new Map()});
+    expect(box.info).toHaveLength(1);
+    expect(box.info[0]).toMatchObject({word: 'ENTRY FOUND', event: 'ENTRY_DETECTED', tier: 'info'});
+    expect(box.info[0].line).toMatch(/your buy is now tracked with the plan/);
+    expect(box.info[0].line).not.toContain('ENTRY_DETECTED');
+  });
+
   it('says when it cannot read: positions unreadable is CRITICAL, alerts unreadable keeps the last list', () => {
     const blind = alertBox({ monitor: { alerts: [], active: null, alerts_derived: null, queue: { items: [] } }, now: NOW });
     expect(blind.items.map((i) => [i.tier, i.contract])).toEqual([['crit', 'Your positions'], ['act', 'Alert checks']]);
