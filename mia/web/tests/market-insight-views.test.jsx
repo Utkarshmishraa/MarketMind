@@ -78,7 +78,7 @@ describe('signal radar', () => {
     const t = R(<SignalBlock symbol="NIFTY" sig={F.DECISION} spot={25010.5} loading={false} {...base} />);
     for (const part of ['Agreement index: 25 / 100', 'NOT a probability', 'Positioning (35%)', '58 / 100', 'Straddle decay (20%)', 'STATE: WATCH',
       'Rule readings (not yet tested on past data): mixed or low agreement', 'Direction cut-offs ≥ 60 / ≤ 40: not yet tested on past data', 'not scored',
-      'No strategy suggestion, target, stop or probability is shown here (T-898).', 'Decision support only']) expect(t).toContain(part);
+      'No strategy suggestion, target, stop or probability is shown here.', 'Decision support only']) expect(t).toContain(part);
     expect(t).not.toMatch(/CERTAINTY:|certainty\s*\d|\d\s*%\s*certain|conviction/i);   // the service note may say "NOT a ... certainty"
     // T-898: was the iron condor, 'Model POP (risk-neutral): 61.4%', 'Exit at 50% of the credit decayed' and the buyer card
     expect(t).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|\b(Sell|Buy) \d/i);
