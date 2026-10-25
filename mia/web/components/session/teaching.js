@@ -16,14 +16,14 @@ export const LEARN = {
 };
 
 export const GLOSSARY = [
-  ['Ban period / MWPL', 'A stock enters the F&O ban when its open interest crosses 95% of the market-wide position limit; no fresh F&O positions until it falls below 80%.', 'Banned stocks fail the fo_ban check (never overridable); indices are exempt; the morning list is "as of the file".', 'SEBI framework (R-61, search-level); risk.yaml; market_events.yaml'],
+  ['Ban period / MWPL', 'A stock enters the F&O ban when its open interest crosses 95% of the market-wide position limit; no fresh F&O positions until it falls below 80%.', 'Banned stocks fail the no-new-position check (cannot be overridden); indices are exempt; the morning list is based on the current file.', 'SEBI framework; risk settings; market events'],
   ['Kite token expiry', 'The Kite access token expires at 06:00 the next day.', 'From 06:00 the Kite check FAILs until you log in on the live PC.', 'kite.trade/docs/connect/v3/user/'],
-  ['Profile call', 'A real API call to Kite that proves the token works.', 'The Kite check uses the call made by the MarketMind server\'s status route, not the stored token state.', 'T-396'],
-  ['Start-of-day cash', 'The Kite opening balance read at or after the pre-open.', 'The capital base = it, less collateral while the relation is UNVERIFIED; a fact from Kite, frozen for the day.', 'T-400 section 4.1'],
-  ['Data freshness', 'Whether today\'s instruments, calendar and candles are loaded.', 'Services can be up with yesterday\'s data; Data health checks the data itself.', 'T-396'],
-  ['Read-only on purpose', 'A setting that changes only on the machine, never from a browser.', 'Safe defaults: SHADOW mode, watch-only engine.', 'CLAUDE.md'],
-  ['Expiry holiday shift', 'An expiry that falls on a holiday moves to the previous trading day.', 'The calendar check names the holiday and the next session after it.', 'NSE/FAOP/68747; market_calendar.json'],
-  ['Trading days to expiry', 'Counted from the exchange calendar, including today and the expiry day.', 'risk.yaml min_days_to_expiry counts calendar days, so the two numbers can differ.', 'T-396 review'],
+  ['Profile call', 'A real API call to Kite that proves the token works.', 'The Kite check uses a live call made by the MarketMind server, not just the stored token.', 'MarketMind server status check'],
+  ['Start-of-day cash', 'The Kite opening balance read at or after the pre-open.', 'The capital base = it, less collateral while the relation is not verified yet; a fact from Kite, frozen for the day.', 'Kite account risk read · section 4.1'],
+  ['Data freshness', 'Whether today\'s instruments, calendar and candles are loaded.', 'Services can be up with yesterday\'s data; Data health checks the data itself.', 'MarketMind service checks'],
+  ['Read-only on purpose', 'A setting that changes only on the machine, never from a browser.', 'Safe defaults: watch-only mode, signal engine watches only.', 'MarketMind safety defaults'],
+  ['Expiry holiday shift', 'An expiry that falls on a holiday moves to the previous trading day.', 'The calendar check names the holiday and the next session after it.', 'NSE expiry notice; exchange calendar'],
+  ['Trading days to expiry', 'Counted from the exchange calendar, including today and the expiry day.', 'The settings count calendar days, so the two numbers can differ.', 'MarketMind expiry check'],
 ];
 
 export const TOUR = [
