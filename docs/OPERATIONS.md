@@ -755,7 +755,7 @@ container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.
 - **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and System › AI
   only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
   Development board and Kite login APIs are refused, and every write is refused (view only).
-- Unset or empty: every signed-in Tailscale login is the owner (the behaviour before T-1917).
+- Unset or empty: every signed-in Tailscale login is the owner (the behaviour before T-1917). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 

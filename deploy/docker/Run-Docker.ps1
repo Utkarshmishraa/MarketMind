@@ -309,6 +309,12 @@ if ($KiteRedirectUrl) {
 }
 $env:MARKETMIND_KITE_REDIRECT_URL = ''
 if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = (Get-Content -LiteralPath $redirectFile -Raw).Trim() }
+# T-1917: the owner's Tailscale login(s) live in a machine-only file (never in git), so every deploy - whatever shell
+# starts it - passes the same list; a value already set in the environment wins.
+$ownerLoginsFile = Join-Path $dataRoot 'owner-tailscale-logins'
+if (-not $env:MIA_OWNER_TAILSCALE_LOGINS -and (Test-Path -LiteralPath $ownerLoginsFile)) {
+    $env:MIA_OWNER_TAILSCALE_LOGINS = (Get-Content -LiteralPath $ownerLoginsFile -Raw).Trim()
+}
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
