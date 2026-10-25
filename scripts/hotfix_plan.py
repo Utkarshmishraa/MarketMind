@@ -22,6 +22,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import json
 import re
@@ -307,6 +308,37 @@ def timing_files(tests: dict[str, str]) -> set[str]:
     return {f for f, text in tests.items() if scan.has_timing_marker(text)}
 
 
+GATE_STORE = "mia/replay_lab/backtest/gate_store.py"
+
+
+def backtest_inputs(read) -> set[str]:
+    """T-1358: the repo paths of the backtest fingerprint (gate_store IMPLEMENTATION_FILES, relative to mia/), read from
+    the exported tree's own gate_store.py with ast (standard library only). Empty when the file cannot be parsed."""
+    try:
+        tree = ast.parse(read(GATE_STORE))
+    except SyntaxError:
+        return set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "IMPLEMENTATION_FILES" for t in node.targets):
+            try:
+                return {f"mia/{name}" for name in ast.literal_eval(node.value)}
+            except ValueError:
+                return set()
+    return set()
+
+
+def backtest_warnings(changed: list[str], read) -> list[str]:
+    """T-1358 (live 23 Oct: in-session hotfixes left every gate verdict CONFIG_VERSION_MISMATCH until the night): a
+    hotfix that changes a backtest input gives the code a new backtest version, so until the after-close rebuild
+    (batches.yaml backtest_stale_rebuild) the gate verdicts carry no figure and negatives are held on the older run.
+    A warning only (owner 22 Oct: gates warn, the owner decides); it never refuses the hotfix."""
+    hit = sorted(set(changed) & backtest_inputs(read))
+    if not hit:
+        return []
+    return [f"changes the backtest version ({', '.join(hit)}): until the rebuild after today's close every gate "
+            "verdict has no backtest figure (CONFIG_VERSION_MISMATCH; negatives stay held on the older run)"]
+
+
 def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dict:
     """The whole decision. ``read(path)`` -> text of a repo-relative file (or ''); ``listdir(prefix, suffixes)`` ->
     repo-relative files under prefix. Returns {'refused': [...]} or the checks."""
@@ -349,6 +381,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dic
         return {"refused": [f"{u}: no test reaches this file; a hotfix ships with a test that covers it"
                             for u in uncovered]}
     out["ops"] = ops_guards(changed, listdir("tests/ops/", (".py",)))
+    out["warn"] = backtest_warnings(changed, read)
     return out
 
 
@@ -389,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     for key in ("service", "run_dir"):
         print(f"{key.upper()}\t{result[key]}")
+    for w in result.get("warn", []):
+        print(f"WARN\t{w}")
     for key in ("pytest", "pytest_timing", "node", "jscheck", "vitest", "e2e", "ops", "pages"):
         print(f"{key.upper()}\t{' '.join(result[key])}")
     return 0

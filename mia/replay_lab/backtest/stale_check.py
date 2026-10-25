@@ -6,6 +6,9 @@ market is closed.
     python -m replay_lab.backtest.stale_check --rebuild  STALE and outside the live window: run the gate rebuild
 
 The deploy (deploy/docker/Run-Docker.ps1 -Action up) runs it detached in the scheduler container after every deploy.
+T-1358 (live 23 Oct: in-session hotfixes left every gate verdict CONFIG_VERSION_MISMATCH until 02:00): the jobs
+scheduler also runs ``--rebuild --workers 1`` after each session's close (batches.yaml backtest_stale_rebuild); a
+CURRENT cache exits 0 at once, so on a day without a version change it costs one hash.
 Inside the live window it never starts the CPU-heavy rebuild (T-374: hours of CPU beside the live stack); the nightly
 backtest_run then rebuilds it. Read-only apart from the rebuild itself; no Kite calls, no orders.
 
@@ -181,7 +184,10 @@ def seconds_until_live_window(now: datetime | None = None) -> float | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rebuild", action="store_true", help="rebuild the gate cache when stale and the market is closed")
+    parser.add_argument("--workers", type=int, default=None,
+                        help="worker processes for the rebuild (cli run --workers; T-1358: the after-close job uses 1)")
     args = parser.parse_args(argv)
+    run_args = ["run", "--gate"] + (["--workers", str(args.workers)] if args.workers else [])
     s = status()
     print(f"backtest cache {s['state']}: {s['reason'] or 'built for ' + s['version']}")
     if s["state"] == "CURRENT":
@@ -215,11 +221,11 @@ def main(argv: list[str] | None = None) -> int:
     from replay_lab.backtest import cli
     print("rebuilding the backtest gate cache for the new version (replay_lab.backtest.cli run --gate)")
     if writer is None:
-        return cli.main(["run", "--gate"])
+        return cli.main(run_args)
     original, sys.stdout = sys.stdout, writer
     code = 1
     try:
-        code = cli.main(["run", "--gate"])
+        code = cli.main(run_args)
     finally:
         sys.stdout = original
         writer.finish("FINISHED" if code == 0 else "FAILED")

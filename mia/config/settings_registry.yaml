@@ -3672,6 +3672,22 @@ settings:
     max_retries: 0
     kite_heavy: false
     require_output: true
+  - name: backtest_stale_rebuild
+    config_error_exit_codes:
+    - 2
+    kite_heavy: true
+    module: replay_lab.backtest.stale_check
+    args:
+    - --rebuild
+    - --workers
+    - '1'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 0
+    require_output: false
   - name: paper_replay
     config_error_exit_codes:
     - 2
