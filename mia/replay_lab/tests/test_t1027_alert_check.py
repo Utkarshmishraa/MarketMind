@@ -154,18 +154,12 @@ def test_an_expected_alert_not_raised_is_missing():
 
 
 def test_nothing_is_written_to_a_live_store(day, monkeypatch):
-    from orchestrator import test_mode
-    replay_db = Path(test_mode.status()["database"])
-    before = replay_db.stat().st_mtime_ns if replay_db.exists() else None
     alert_check.check_rows(day["rows"], day["work"])
     assert not day["live"].exists()                                         # the live Orchestrator DB path
-    assert (replay_db.stat().st_mtime_ns if replay_db.exists() else None) == before   # the shared replay DB
     made = {p.name for p in day["work"].iterdir()}
     assert "alerts_replay.sqlite3" in made
     with pytest.raises(SystemExit, match="live store"):
         alert_check._fresh_db(day["live"] / "orchestrator.sqlite3")
-    with pytest.raises(SystemExit, match="live store"):
-        alert_check._fresh_db(replay_db)
     with pytest.raises(SystemExit, match="existing database"):
         alert_check._fresh_db(day["work"] / "alerts_replay.sqlite3")
 

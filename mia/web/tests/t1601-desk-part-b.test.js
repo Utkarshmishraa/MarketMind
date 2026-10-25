@@ -19,7 +19,7 @@ const memStore = () => {
 };
 
 describe('desk-view.js: the chart of a row (shared by both Desks)', () => {
-  it('a live watch row reads its Kite token; a TEST row reads its recorded session (mode=replay), never live', () => {
+  it('a live watch row reads its Kite token; a TEST row has no chart (T-1851: no replay store)', () => {
     const watch = {key: 'watch:W1', kind: 'pick', token: 256265, exchange: 'NSE', name: 'NIFTY 50'};
     const src = V.chartSourceOf(watch);
     expect(src).toEqual({kind: 'watch', token: 256265});
@@ -27,9 +27,9 @@ describe('desk-view.js: the chart of a row (shared by both Desks)', () => {
     expect(V.chartRequest('/api/orchestrator', src, '15m', false).url).toBe('/api/orchestrator/watch/chart?instrument_token=256265&timeframe=15m');
     const testRow = {key: 'q:T1', kind: 'idea', test: true, token: 9, ideaId: 'i-T1', symbol: 'NIFTY26OCTT1CE', exchange: 'NFO', name: 'SIMULATED T1'};
     const tsrc = V.chartSourceOf(testRow);
-    expect(tsrc).toEqual({kind: 'idea', ideaId: 'i-T1', instrument: 'contract'});
-    const r = V.chartRequest('/api/orchestrator', tsrc, '1m', true);
-    expect(r.url).toBe('/api/orchestrator/ideas/i-T1/chart?mode=replay&instrument=contract&timeframe=5m');
+    expect(tsrc).toBeNull();
+    const r = V.chartRequest('/api/orchestrator', {kind: 'idea', ideaId: 'i-L1', instrument: 'contract'}, '1m');
+    expect(r.url).toBe('/api/orchestrator/ideas/i-L1/chart?mode=live&instrument=contract&timeframe=5m');
     expect(r.note).toMatch(/1m is not stored/);
     expect(V.chartStatus(testRow, '5m', null, '')).toBe('Reference only · 5m closed candles · none yet · TEST DATA');
     expect(V.chartSourceOf({key: 'x'})).toBeNull();

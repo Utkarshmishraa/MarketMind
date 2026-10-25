@@ -50,25 +50,32 @@ def _client(tmp_path, monkeypatch, session):
     return TestClient(create_app(make_settings(tmp_path / "o.sqlite3", insight=False)))
 
 
-REPLAY_ROUTES = ("/api/orchestrator/inbox?mode=replay&view=queue&limit=5", "/api/orchestrator/inbox?mode=replay",
-                 "/api/orchestrator/ideas?mode=replay&limit=2", "/api/orchestrator/test-day/runs")
+TEST_ROUTES = ("/api/orchestrator/test-day/runs",)
+# T-1851: the old shared TEST store is retired: mode=replay is refused in and out of the session (TEST rows: day runs)
+RETIRED_REPLAY_ROUTES = ("/api/orchestrator/inbox?mode=replay&view=queue&limit=5", "/api/orchestrator/inbox?mode=replay",
+                         "/api/orchestrator/ideas?mode=replay&limit=2")
 
 
-def test_replay_routes_refuse_during_the_session(tmp_path, monkeypatch):
+def test_test_routes_refuse_during_the_session(tmp_path, monkeypatch):
     monkeypatch.delenv("MIA_TEST_MODE", raising=False)
     with _client(tmp_path, monkeypatch, MarketSession.ACTIVE) as c:
         assert c.get("/api/orchestrator/test-mode").json()["available"] is False
-        for url in REPLAY_ROUTES:
+        for url in TEST_ROUTES:
             r = c.get(url)
             assert r.status_code == 403, url
             assert "MARKET_SESSION_LIVE" in r.json()["detail"]
+        for url in RETIRED_REPLAY_ROUTES:
+            assert c.get(url).status_code == 422, url
         assert c.get("/api/orchestrator/inbox?mode=live&view=queue&limit=5").status_code == 200   # live is untouched
 
 
-def test_replay_routes_serve_labelled_test_data_outside_market_hours(tmp_path, monkeypatch):
+def test_the_retired_replay_store_is_never_served_outside_market_hours(tmp_path, monkeypatch):
     monkeypatch.delenv("MIA_TEST_MODE", raising=False)
     with _client(tmp_path, monkeypatch, MarketSession.CLOSED) as c:
-        assert c.get("/api/orchestrator/test-mode").json()["available"] is True
-        body = c.get("/api/orchestrator/inbox?mode=replay&view=queue&limit=5").json()
-        assert body["test"] is True and body["mode"] == "REPLAY" and body["label"] == "TEST / HISTORICAL REPLAY"
-        assert "forwarding_enabled" not in body   # T-1183
+        status = c.get("/api/orchestrator/test-mode").json()
+        assert status["available"] is True and status["label"] == "TEST / HISTORICAL REPLAY" and "database" not in status
+        for url in RETIRED_REPLAY_ROUTES:
+            assert c.get(url).status_code == 422, url
+        assert c.get("/api/orchestrator/ideas/x/chart?mode=replay").status_code == 422
+        body = c.get("/api/orchestrator/inbox?mode=live&view=queue&limit=5").json()
+        assert body["mode"] == "LIVE" and "label" not in body and "forwarding_enabled" not in body   # T-1183

@@ -115,7 +115,7 @@ class AskBody(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     idea_id: str | None = Field(default=None, max_length=120)
     decision_id: str | None = Field(default=None, max_length=120)
-    mode: str = Field(default="live", pattern="^(live|replay)$")
+    mode: str = Field(default="live", pattern="^live$")
 
 
 def _today_ist() -> str:
@@ -126,9 +126,8 @@ def _today_ist() -> str:
 # while 127 ideas were live: the ask evidence carried only the Orchestrator decisions table (empty in a normal day:
 # MIA's ideas live in the idea store) and no data-mode label at all, so the small model guessed. Both routes now carry
 # the day's ideas as a compact list (symbol, setup, status, outcome so far) within the evidence budget, the alert
-# counts, and an explicit data mode: REPLAY only when the desk really reads the TEST store.
+# counts, and an explicit data mode (LIVE; T-1851: mode=replay and the old TEST store are retired, 422).
 LIVE_LABEL = "LIVE (MIA shadow mode: MarketMind does not trade its ideas)"   # same wording as AIAD trade_desk
-REPLAY_LABEL = "REPLAY (historical test data, not live)"
 DAY_IDEAS_MAX = 200
 EVIDENCE_MAX_CHARS = 8600    # explain.MAX_CHARS (9000) less a margin; AIAD trims the whole prompt at 12000
 _OUTCOME_EVENTS = {"STOP_HIT": "stopped out", "TRAILING_STOP_HIT": "trailing stop hit", "TIME_EXIT": "time exit",
@@ -235,7 +234,6 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                  answer_fn: Callable[..., Awaitable[dict]] | None = None,
                  explain_fn: Callable[[dict], Awaitable[dict]] | None = None,
                  personal_fn: Callable[[str | None], Awaitable[dict]] | None = None,
-                 replay_store_fn: Callable[[], Any] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> APIRouter:
     router = APIRouter()
     cache: dict[tuple, tuple[float, dict]] = {}
@@ -252,17 +250,6 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return await explain_fn(decision)
         from orchestrator.aiad_text import explain_decision
         return await explain_decision(decision)
-
-    def store_for(mode: str):
-        if mode == "live":
-            return live_store
-        if replay_store_fn is not None:
-            return replay_store_fn()
-        from orchestrator import test_mode
-        gate = test_mode.status()
-        if not gate["active"]:   # 8 Oct: never replay/TEST data while the market session is live
-            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}")
-        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
 
     def load_day_ideas(store, day: str) -> list[dict]:
         try:
@@ -451,14 +438,14 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     @router.get("/api/orchestrator/desk/ai/explain")
     async def desk_ai_explain(idea_id: str | None = Query(default=None, max_length=120),
                               decision_id: str | None = Query(default=None, max_length=120),
-                              mode: str = Query(default="live", pattern="^(live|replay)$")):
+                              mode: str = Query(default="live", pattern="^live$")):
         """The cached explanation, else at most EXPLAIN_INLINE_WAIT_S for the background one, else ``pending`` (T-1790:
         the route never waits for the model; the desk asks again after ``retry_after_s``)."""
         if not idea_id and not decision_id:
             raise HTTPException(422, "idea_id or decision_id is required")
         state["loop"] = asyncio.get_running_loop()
         if idea_id:
-            idea = await asyncio.to_thread(store_for(mode).idea, idea_id)
+            idea = await asyncio.to_thread(live_store.idea, idea_id)
             if idea is None:
                 raise HTTPException(404, "Idea not found")
             key = idea_key(mode, idea)
@@ -494,7 +481,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         from orchestrator.explain import compact_decision, idea_evidence
         focus: dict[str, Any] | None = None
         if body.idea_id:
-            idea = await asyncio.to_thread(store_for(body.mode).idea, body.idea_id)
+            idea = await asyncio.to_thread(live_store.idea, body.idea_id)
             if idea is None:
                 raise HTTPException(404, "Idea not found")
             focus = idea_evidence(idea, {"mode": body.mode.upper()})
@@ -506,17 +493,16 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         today = _today_ist()
         decisions = await asyncio.to_thread(repo.decisions_for_date, today)
         traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:8]
-        ideas = await asyncio.to_thread(load_day_ideas, store_for(body.mode), today)
+        ideas = await asyncio.to_thread(load_day_ideas, live_store, today)
         # Rehearsal 9 Oct: the answer said "no user trades" while one was open. MIA's decisions are not the user's
         # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
         personal = await personal_safe()
-        live = body.mode == "live"
         evidence = with_day_ideas({
             "note": "MIA evidence (SHADOW: MIA's ideas are not traded by the system). 'decisions_today' are MIA's "
                     "index decisions, not the user's trades; the user's own trades are in 'personal_trades'.",
             "focus_note": "'focus' is the row the user has open on the desk (none when that row has no MIA idea or "
                           "decision). Answer in plain words, never field names.",
-            "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL if live else REPLAY_LABEL, "session": today,
+            "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": today,
             "is_today": True, "focus": focus, "decisions_today": traded,
             "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
             "personal_trades": personal}, ideas)
@@ -530,7 +516,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return unavailable(str(exc))
         finally:
             lock.release()
-        return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)}, live=live)
+        return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)}, live=True)
 
     async def _personal(day: str | None = None) -> dict:
         if personal_fn is not None:

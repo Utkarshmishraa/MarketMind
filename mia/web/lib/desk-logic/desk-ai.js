@@ -48,8 +48,8 @@
 
   // The AI subject of a desk row: an MIA idea (by id) or an Orchestrator decision; null = nothing to explain.
   function subjectOf(row) {
-    if (!row || typeof row !== 'object') return null;
-    const mode = row.test ? 'replay' : 'live';
+    if (!row || typeof row !== 'object' || row.test) return null;   // T-1851: TEST rows are never explained (no TEST store)
+    const mode = 'live';
     const src = row.src || {};
     const ideaId = row.ideaId || src.payload?.idea_id || src.idea_id || null;
     if (ideaId) return {key: `idea:${mode}:${ideaId}`, idea_id: String(ideaId), mode};

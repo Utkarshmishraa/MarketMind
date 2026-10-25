@@ -9,7 +9,6 @@ import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -27,12 +26,11 @@ from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService
 from orchestrator.ideas.ranking import idea_segment, top_view
-from orchestrator.ideas.series import IST, Bar, bars_from_kite
+from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, trade_event_text
 from orchestrator.option_charts import chart_projection
 
-REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
 # T-915: reports live in the one configured home (writable data volume in Docker), the same one the writers use
 # T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
 # cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so this only coalesces
@@ -802,12 +800,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     router = APIRouter(dependencies=[Depends(track_writes)])
 
-    def replay_store(require_active: bool = False) -> IdeaStore:
-        gate = test_mode.status()
-        if not gate["enabled"] or (require_active and not gate["active"]):
-            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}. {gate.get('disabled_reason') or ''}".strip())
-        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
-
     def catalogue_snapshot() -> tuple:
         """T-229: the cached Kite instrument list (rows, loaded_at) or (None, None); never a Kite call."""
         market = getattr(service, "watch_market", None)
@@ -872,9 +864,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def store_for(mode: str) -> IdeaStore:
         if mode == "live":
             return live
-        if mode == "replay":   # 8 Oct: replay/TEST rows are never served while the market session is live
-            return replay_store(require_active=True)
-        raise HTTPException(422, "mode must be live or replay")
+        # T-1851: the old shared TEST store (mode=replay) is retired; TEST rows come from a Test-a-day run
+        # (GET /api/orchestrator/test-day/runs/{id}/desk), each run in its own sandbox database
+        raise HTTPException(422, "mode must be live (TEST rows: /api/orchestrator/test-day/runs)")
 
     @router.get("/api/orchestrator/test-mode")
     async def test_mode_status():
@@ -967,8 +959,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                      or ended_in_session(i, day)]   # T-1752: ended in this session: kept, as on the undated list
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
-        return json_body({"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset,   # T-1515
-                          "events": events, "label": test_mode.status()["label"] if mode == "replay" else None,
+        return json_body({"mode": mode.upper(), "items": items, "offset": offset,   # T-1515
+                          "events": events,
                           "disclaimer": DISCLAIMER})
 
     def annotate_ideas(items: list[dict]) -> None:
@@ -1007,20 +999,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return found
 
     async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str) -> tuple[list[Bar], int, str]:
-        """Bars for the idea's own instrument: replay history files, or Kite for live ideas."""
+        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
         contract = idea.get("contract") or {}
         minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
-        if mode == "replay":
-            if use_contract:
-                path, minutes, timeframe = REPLAY_DATA / "options" / f"{contract['tradingsymbol']}.json", 5, "5m"
-            else:
-                folder = {"5m": "5minute", "15m": "15minute", "60m": "15minute", "day": "day"}[timeframe]
-                path = REPLAY_DATA / folder / f"{idea['symbol']}.json"
-                minutes, timeframe = ({"5minute": 5, "15minute": 15, "day": 375}[folder],
-                                      {"5minute": "5m", "15minute": "15m", "day": "day"}[folder])
-            if not path.exists():
-                raise HTTPException(404, "Replay history for this instrument is not cached")
-            return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]), minutes, timeframe
         token = contract.get("instrument_token") if use_contract else None
         if token is None:
             tokens, _ = await service.catalogue()
@@ -1143,10 +1124,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     counts.pop("PENDING_APPROVAL")
             if not quarantined and row.get("segment") in pending:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
-        return await json_off_loop({"mode": mode.upper(), "test": mode == "replay", "items": items,   # T-1515
+        return await json_off_loop({"mode": mode.upper(), "items": items,   # T-1515
                                     "counts": counts, "pending_by_segment": pending,
-                                    "view": "full" if full else "history" if view == "history" else "list",
-                                    "label": test_mode.status()["label"] if mode == "replay" else None})
+                                    "view": "full" if full else "history" if view == "history" else "list"})
 
     @router.get("/api/orchestrator/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
@@ -1173,9 +1153,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         await asyncio.to_thread(show_lapses, store, items)   # T-442: a due lapse reads LAPSED; nothing is written
         detail_state["computes"] += 1
         await annotate_gate(store, items, mode, full=lambda _item: True, use_cache=False)
-        result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
-                  "computed_at": datetime.now(timezone.utc).isoformat(),
-                  "label": test_mode.status()["label"] if mode == "replay" else None}
+        result = {"mode": mode.upper(), "item": items[0], "view": "full",
+                  "computed_at": datetime.now(timezone.utc).isoformat()}
         body = (await json_off_loop(result)).body
         if cacheable:
             with detail_lock:

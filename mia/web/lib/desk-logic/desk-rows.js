@@ -1068,9 +1068,10 @@
       const summary = labelCounts && labelCounts.text ? `Ended today: ${labelCounts.text}` : '';
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
       if (def.id === 'decide' && o.test) {
-        if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
+        if (o.testLoading) empty = 'Loading the Test-a-day run…';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → Test a day).';
+        else if (!src.testQueue) { empty = 'No Test-a-day run on the desk yet (Review → Test a day → Show on the desk).'; title = `${def.title} · no Test-a-day run on the desk (Review → Test a day)`; }
+        else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;

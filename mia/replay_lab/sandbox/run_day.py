@@ -41,6 +41,10 @@ duration, peak memory, the sim vs live counts, the fingerprint). Every file says
 Not run (stated in the manifest): the NIFTY decision pipeline (decision_scheduler / pipeline / engine: not on the
 clock seam; its regime is replayed from the recorded snapshots instead), the picks board, the early-exit and
 observed-signal workers (tracker / engine inputs), the end-of-day scan (it runs after the close, for the next day).
+T-1393 (headless candidate mode): ``--override staged.trigger_atr=0.6`` (repeatable) runs the day with changed
+config/ideas.yaml values. The changed copy is written INTO the run folder (``ideas.override.yaml``) and the engine reads
+it there for this process only; nothing is ever written under mia/config (a run folder there is refused), every key must
+already exist in config/ideas.yaml, and the manifest lists the overrides (the run is a SIMULATED candidate, never a rule).
 Decision support only: nothing here places, modifies or cancels an order.
 """
 from __future__ import annotations
@@ -66,6 +70,8 @@ DEFAULT_START, DEFAULT_END = "09:15", "15:45"
 DEFAULT_BUDGET_MB = 1200.0      # a run shares the WSL VM with the live stack (23 Oct: two runs filled its swap)
 REPO = Path(__file__).resolve().parents[3]
 SANDBOX_DB = "sandbox/orchestrator.sqlite3"
+OVERRIDE_FILE = "ideas.override.yaml"   # T-1393: the run's own copy of config/ideas.yaml with its overrides
+CONFIG_DIR = REPO / "mia" / "config"
 REGIME_TABLE = "replay_regime_snapshots"
 
 # (table, time expression, kind) of the rows the rewind deletes: 'ts' = an ISO stamp compared as an instant with the
@@ -480,10 +486,46 @@ def peak_rss_mb() -> float | None:
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)   # KiB on Linux
 
 
+def parse_overrides(pairs: list[str] | None) -> dict:
+    """T-1393: ``key.path=value`` pairs -> {dotted key: value}; the value is JSON (0.6, true, "x", [1,2]) or plain text."""
+    out: dict = {}
+    for pair in pairs or []:
+        key, sep, raw = pair.partition("=")
+        if not sep or not key.strip():
+            raise SystemExit(f"--override {pair!r}: expected key.path=value")
+        try:
+            out[key.strip()] = json.loads(raw)
+        except json.JSONDecodeError:
+            out[key.strip()] = raw
+    return out
+
+
+def write_override_config(base: Path, overrides: dict, out: Path) -> Path:
+    """T-1393: config/ideas.yaml with ``overrides`` applied, written to ``out``/OVERRIDE_FILE (never into mia/config).
+    Every dotted key must already exist in the base file: a typo is refused, never added as a new setting."""
+    import yaml
+    target = (out / OVERRIDE_FILE).resolve()
+    if CONFIG_DIR.resolve() in target.parents:
+        raise SystemExit(f"refused: {target} is inside mia/config (a candidate run never writes the live config)")
+    params = yaml.safe_load(base.read_text(encoding="utf-8")) or {}
+    for key, value in overrides.items():
+        node, parts = params, key.split(".")
+        for part in parts[:-1]:
+            node = node.get(part) if isinstance(node, dict) else None
+        if not isinstance(node, dict) or parts[-1] not in node:
+            raise SystemExit(f"--override {key}: no such key in {base.name}")
+        node[parts[-1]] = value
+    target.write_text(yaml.safe_dump(params, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return target
+
+
 def run(args) -> dict:
     session = date.fromisoformat(args.date)
+    overrides = parse_overrides(getattr(args, "override", None))
     start, end = ist_at(args.start, session), ist_at(args.end, session)
     out = Path(args.out).resolve()
+    if CONFIG_DIR.resolve() == out or CONFIG_DIR.resolve() in out.parents:
+        raise SystemExit(f"refused: --out {out} is inside mia/config (a run never writes the live config)")
     source_db, data_dir = resolve_inputs(args)
     resumed = resumed_run(args)
     wall_started = datetime.now(UTC)
@@ -516,6 +558,9 @@ def run(args) -> dict:
     from replay_lab.sandbox import guard
     from replay_lab.sandbox.ports import RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes, TapeOptionBars
     option_bars = getattr(args, "option_bars", None) or "kite_history"
+    if overrides:   # T-1393: this process reads the run's own copy; config/ideas.yaml itself is never written
+        from orchestrator.ideas import params as ideas_params
+        ideas_params.DEFAULT_PATH = write_override_config(ideas_params.DEFAULT_PATH, overrides, out)
     code_commit = provenance.code_commit()
 
     gate_db = data_dir / "backtest" / "gate.sqlite3"
@@ -599,7 +644,9 @@ def run(args) -> dict:
         "option_bars": {"source": option_bars,
                         "stream": dict(sorted(getattr(recorded, "stream", {}).items()))},   # T-1552
         "versions": {"code_commit": code_commit, "clock": clock.label, "ports": LABEL,
-                     "config": "as-is (the checkout's config files at run time)"},
+                     "config": "as-is (the checkout's config files at run time)" if not overrides else
+                     f"the checkout's config files, config/ideas.yaml with the overrides ({OVERRIDE_FILE})",
+                     "overrides": overrides},
         "lanes_run": ["fast_pass (staged option lane, stop watch, NIFTY index plan)",
                       "slow_pass (equity 15m lane, intraday option lane)"],
         "lanes_not_run": NOT_RUN,
@@ -646,6 +693,9 @@ def main(argv=None) -> int:
     parser.add_argument("--option-bars", choices=("kite_history", "stream"), default="kite_history",
                         help="T-1552: option contracts' bars from the recorded Kite history (default) or rebuilt from "
                              "their recorded tick tapes as the stream path builds them")
+    parser.add_argument("--override", action="append", metavar="KEY=VALUE",
+                        help="T-1393 candidate mode: a config/ideas.yaml value for this run only (repeatable), e.g. "
+                             "staged.trigger_atr=0.6; written to the run folder, never to mia/config")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="tests and tiny fixture runs only: skip the change-freeze refusal")
     args = parser.parse_args(argv)
