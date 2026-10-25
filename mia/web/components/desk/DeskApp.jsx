@@ -37,6 +37,7 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
+import DeskPriorAlerts from './DeskPriorAlerts';
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -59,7 +60,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       {d.kept.rows.length ? <div><p className={styles.state}>{`Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`}</p>
         {d.kept.rows.map((r, i) => <p key={i} className={styles.notice}>{r.text}</p>)}</div> : null}
       <p className={styles.notice}>{d.info ? `${d.info} ` : 'No info alerts today. '}<ReviewAt section="alerts" title="Review → Alert history: every alert today">Alert history</ReviewAt></p>
-      <p className={styles.notice}>{V.DECIDE_NOTE}</p></div>;
+      <p className={styles.notice}>{V.DECIDE_NOTE}</p><DeskPriorAlerts reads={reads} /></div>;
   }
   if (k.id === 'losses') {
     const loss = k.loss;
