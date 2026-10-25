@@ -1006,7 +1006,7 @@
     const ended = endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now);
     ended.forEach(r => { if (r.ideaId) taken.add(`idea:${r.ideaId}`); });   // an idea that ended is not waiting for its entry
     rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: src.ideas, taken}, tctx), ...ended);
-    const reviewRows = watchingRows({plan: src.plan, picks: src.picks, observed: src.observed}, tctx);   // Review › Watching
+    const reviewRows = watchingRows({plan: src.plan, picks: src.picks, observed: src.observed}, tctx);   // Desk › Watching
     // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
     // Waiting / paper / ended rows carry it when their family is known.
     for (const row of rows) {
@@ -1071,7 +1071,7 @@
       if (def.id === 'decide' && o.test) {
         if (o.testLoading) empty = 'Loading the Test-a-day run…';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (!src.testQueue) { empty = 'No Test-a-day run on the desk yet (Review → Test a day → Show on the desk).'; title = `${def.title} · no Test-a-day run on the desk (Review → Test a day)`; }
+        else if (!src.testQueue) { empty = 'No Test-a-day run on the desk yet. Choose a recorded session on Backtest · Test a day.'; title = `${def.title} · choose a recorded session on Backtest · Test a day`; }
         else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
@@ -1104,7 +1104,7 @@
     // (on rows or not) so the desk can say how many there are and point to Review -> Alert history.
     const infoGroups = groups.filter(g => g.tier === 'info');
     const infoAlerts = {groups: infoGroups.length, events: infoGroups.reduce((n, g) => n + g.count, 0), loose: loose.filter(g => g.tier === 'info').length};
-    // byKey also finds the Review › Watching rows (plan, picks, observed): no desk section lists them
+    // byKey also finds the Desk › Watching rows (plan, picks, observed): no lane lists them
     return {lanes, rows, byKey: new Map([...reviewRows, ...rows].map(r => [r.key, r])), phase, loose, looseOpen, criticalRows, critical, closedRows: closedLegs, trackerDown, flood, infoAlerts, now,
       reviewRows};
   }

@@ -1,7 +1,7 @@
 import {test, expect} from './support/test';
 import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
-// T-1850 (alert review phase 3): Desk › Review › Tuning candidates shows each OPEN alert candidate of the nightly search
+// T-1850 / T-1923 (alert review phase 3): Backtest › Alert review shows each OPEN alert candidate of the nightly search
 // as a card (the flaw, the one parameter it changes, development and holdout against the current rules, REPLAY /
 // SIMULATED). Approve stays disabled with the server's reason (no forward paper track yet); Reject needs a written
 // reason and is recorded through the app's write proxy. Fails on the old Desk: the candidates were not shown at all.
@@ -13,13 +13,11 @@ test.afterAll(async () => { await fx.close(); });
 test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
-test('a candidate card: its numbers, Approve disabled with the reason, Reject only with a reason, then recorded', async ({page}) => {
+test('Backtest candidate card: its numbers, Approve disabled with the reason, Reject only with a reason, then recorded', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
-  await page.getByTestId('desk-review-open').click();
-  const review = page.getByTestId('desk-review');
-  await review.locator('nav button[data-section="candidates"]').click();
-  const card = review.getByTestId('alert-candidate');
+  await page.goto('/backtesting?tab=alert-review');
+  const card = page.getByTestId('alert-candidate');
   await expect(card).toHaveCount(1);
   await expect(card.locator('h4')).toHaveText('Wick entry: close beyond range bars → 2');   // plain words; the raw name is the tooltip
   await expect(card.locator('h4')).toHaveAttribute('title', 'Wick entry: activation_filters.close_beyond_range_bars → 2');

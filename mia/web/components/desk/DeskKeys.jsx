@@ -107,7 +107,7 @@ export function DeskHelp({onTour, onReview, learn = false, onLearn = null}) {
       <dl className={styles.gloss} data-testid="desk-glossary">{M.GLOSSARY.map(([term, plain, product, source]) => <div key={term}>
         <dt>{term}</dt><dd>{`${plain} In MarketMind: ${product}`}</dd><dd className={styles.state}>{`Source: ${source}`}</dd></div>)}</dl>
       <h3>Layout</h3>
-      <button type="button" className="ui-btn" title="Session outcomes, closed-trade review, alert history + CSV, replay, Test a day, paper ideas, scanner, markets, diagnostics, operations"
+      <button type="button" className="ui-btn" title="Today, Why no alert, and Alert history; Watching has its own Desk button"
         onClick={() => { drawer.close(); onReview(); }}>Review</button>
     </div>
   );

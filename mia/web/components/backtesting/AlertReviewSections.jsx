@@ -1,0 +1,60 @@
+'use client';
+// T-1923: replay alert analysis and candidate cards, formerly available from Desk Review.
+import {useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {getJson} from '@/lib/get-json';
+import {plainText} from '@/lib/ui-core/plain-words.js';
+import {REVIEW, deskApi} from '@/components/desk/desk-core';
+import {DESK_KEY} from '@/components/desk/useDeskReads';
+import {useDeskLive} from '@/components/desk/DeskLive';
+import ReviewBlocks from '@/components/desk/ReviewBlocks';
+import styles from '@/components/desk/Review.module.css';
+
+const failText = error => error?.message || 'network';
+
+export function AlertFlaws() {
+  const [weeks, setWeeks] = useState(1);
+  const q = useQuery({queryKey: [DESK_KEY, 'review', 'flaws', weeks], queryFn: () => getJson(`${deskApi()}/alert-review/board?weeks=${weeks}`), retry: false, refetchOnWindowFocus: false, staleTime: Infinity});
+  const view = q.data ? REVIEW.flawsView(q.data) : null;
+  return <>
+    <div className={styles.tools}><span>Span</span>{[1, 2, 4].map(w => <button key={w} type="button" className="ui-btn" data-weeks={w} aria-pressed={weeks === w} title={`Review the last ${w} week(s)`} onClick={() => setWeeks(w)}>{`${w} week${w > 1 ? 's' : ''}`}</button>)}
+      <button type="button" className="ui-btn" title="Read the review again" onClick={() => q.refetch()}>Refresh</button><span role="status">{q.isFetching ? 'Loading…' : view ? view.status : ''}</span></div>
+    {q.error ? <p className={styles.empty}>{`The alert review could not be read (${failText(q.error)}).`}</p> : view ? <ReviewBlocks blocks={view.blocks} /> : null}
+  </>;
+}
+
+export function AlertCandidates() {
+  const live = useDeskLive();
+  const q = useQuery({queryKey: [DESK_KEY, 'review', 'alert-candidates'], queryFn: () => getJson(`${deskApi()}/alert-review/candidates`), retry: false, refetchOnWindowFocus: false, staleTime: Infinity});
+  const [why, setWhy] = useState({});
+  const [said, setSaid] = useState({});
+  const view = q.data ? REVIEW.candidatesView(q.data) : null;
+  const decide = async (id, decision) => {
+    const reason = String(why[id] || '').trim();
+    if (!reason || live.readOnly) return;
+    try {
+      const response = await fetch(`${deskApi()}/alert-review/decisions`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({evaluation_id: id, decision, reason})});
+      let data = {}; try { data = await response.json(); } catch { /* empty */ }
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${response.status}`);
+      setSaid(state => ({...state, [id]: REVIEW.CANDIDATE_TEXT.saved(decision)}));
+      q.refetch();
+    } catch (error) { setSaid(state => ({...state, [id]: REVIEW.CANDIDATE_TEXT.failed(error.message)})); }
+  };
+  return <div data-testid="alert-candidates">
+    <p className={styles.note}><span className="ui-chip" data-tone="info">{view ? view.status : 'REPLAY / SIMULATED'}</span></p>
+    {q.error ? <p className={styles.empty}>{`The candidates could not be read (${failText(q.error)}).`}</p> : null}
+    {view?.empty ? <p className={styles.empty}>{view.empty}</p> : null}
+    {view ? view.cards.map(card => <article key={card.id} className="ui-card" data-testid="alert-candidate" data-id={card.id}>
+      <h4 title={plainText(card.title) !== card.title ? card.title : undefined}>{plainText(card.title)}</h4>
+      <ReviewBlocks blocks={[{t: 'kv', rows: card.lines}]} />
+      <div className={styles.tools}>
+        <label>Why <input type="text" aria-label="Why" placeholder={REVIEW.CANDIDATE_TEXT.reason} value={why[card.id] || ''} onChange={event => setWhy(state => ({...state, [card.id]: event.target.value}))} /></label>
+        <button type="button" className="ui-btn" data-testid="candidate-approve" disabled={card.approve.disabled || live.readOnly} title={plainText(card.approve.title)} onClick={() => decide(card.id, 'APPROVE')}>Approve</button>
+        <button type="button" className="ui-btn" data-testid="candidate-reject" disabled={live.readOnly || !String(why[card.id] || '').trim()} onClick={() => decide(card.id, 'REJECT')}>Reject</button>
+      </div>
+      {card.approve.disabled ? <p className={styles.note} data-testid="candidate-why-not" title={card.approve.title}>{`Approve: ${plainText(card.approve.title)}`}</p> : null}
+      {said[card.id] ? <p className={styles.note} role="status">{said[card.id]}</p> : null}
+    </article>) : null}
+    {view?.note ? <p className={styles.note}>{view.note}</p> : null}
+  </div>;
+}

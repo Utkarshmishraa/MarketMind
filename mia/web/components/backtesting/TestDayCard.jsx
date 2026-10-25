@@ -1,6 +1,5 @@
 'use client';
-// T-1392: the Backtest page's Test-a-day card is a summary and a link. The one runner (a recorded day through the live
-// idea lanes in a sandbox, at speed) is started and read on Desk › Review › Test a day; this card shows the newest run
+// T-1392 / T-1923: the Backtest page's Test-a-day card shows the newest run and links to the full run list
 // (GET /api/orchestrator/test-day/runs, labelled SIMULATED) in one line. Nothing here approves, sizes or orders a trade.
 import {StatusChip} from '@/components/ui';
 import {useTestDayRuns} from '@/hooks/useBacktest';
@@ -14,7 +13,7 @@ export default function TestDayCard() {
     <p className={styles.summary}><StatusChip state="REPLAY" title={view.label} /></p>
     <div className={styles.body}>
       <p className={styles.note} role="status">{query.isPending ? 'Loading the Test-a-day runs…' : view.line}</p>
-      <p className={styles.note}>Run a recorded day and read its report on <a href={view.link}>Desk › Review › Test a day</a>.</p>
+      <p className={styles.note}>Run a recorded day and read its report in <a href={view.link}>Backtest · Test a day</a>.</p>
     </div>
   </section>;
 }

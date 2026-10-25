@@ -100,10 +100,10 @@ describe('Backtest mapper', () => {
     expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/chart\?symbol=TCS&kind=stock/);
   });
 
-  it('T-1392 the Test-a-day card: the newest run in one line, the read error in words, a link to the one runner', () => {
+  it('T-1392 the Test-a-day card: the newest run in one line, the read error in words, a link to Backtest runs', () => {
     const done = testDayCardView({runs: [{run_id: '2026-10-22_x', session: '2026-10-22', state: 'DONE', summary: {alerts: 3, watch_only: 1}}, {session: '2026-10-21', state: 'DONE'}]});
     expect(done.line).toBe('2026-10-22 · finished · 3 alerts · 1 watch only');
-    expect(done.link).toBe('/orchestrator');
+    expect(done.link).toBe('/backtesting?tab=test-day');
     expect(testDayCardView({runs: [{session: '2026-10-22', state: 'FAILED', error: 'no recorded market data'}]}).line).toBe('2026-10-22 · failed · no recorded market data');
     expect(testDayCardView({runs: []}).line).toBe('No day tested yet.');
     expect(testDayCardView(null, 'Test a day unavailable: MARKET_SESSION_LIVE').line).toBe('Test a day is unavailable now: Test a day unavailable: MARKET_SESSION_LIVE');

@@ -50,7 +50,7 @@ test('TEST data: Live | TEST switch, a TEST DATA line, no rows until a Test-a-da
   await sw.getByRole('button', {name: 'TEST data'}).click();
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-test', 'true');
   await expect(page.getByTestId('desk-test-banner')).toContainText('TEST DATA · TEST / HISTORICAL REPLAY (SIMULATED) (2026-10-05) · never forwarded, never approvable');
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] > [class*="lanehead"]')).toContainText('no Test-a-day run on the desk (Review → Test a day)');
+  await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] > [class*="lanehead"]')).toContainText('choose a recorded session on Backtest · Test a day');
   await expect(page.locator('[data-testid="desk-row"][data-test="true"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(0);   // never approvable
   await sw.getByRole('button', {name: 'Live'}).click();

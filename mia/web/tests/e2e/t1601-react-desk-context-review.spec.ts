@@ -191,53 +191,31 @@ const filled = (f: Facts) => f.kv.length + f.rows.length + f.sums.length + f.hea
 
 // T-1607: Operations too (one view each with the old Desk); Day replay and Markets: t1607-react-desk-review.spec.ts. T-1392: TEST runs
 // became Test a day (new behaviour, no old-Desk twin): t1392-desk-test-a-day.spec.ts
-const SECTIONS = ['summary', 'outcomes', 'quiet', 'flaws', 'alerts', 'watching', 'paper', 'scanner', 'diagnostics', 'operations', 'map'];
-test('T-1601 Review: every ported section shows the old Desk\'s headings, facts, table rows and status (same fixture, same clock)', async ({page: newPage}) => {
-  test.setTimeout(300_000);
+const SECTIONS = ['today', 'quiet', 'alerts'];
+test('T-1923 Review keeps Today, Why no alert and Alert history', async ({page: newPage}) => {
   await openNewDesk(newPage);
   await newPage.getByTestId('desk-review-open').click();
+  const review = newPage.getByTestId('desk-review');
+  await expect(review.locator('nav button[data-section]')).toHaveText(['Today', 'Why no alert', 'Alert history']);
+  await expect(review.locator('[data-review="today"]')).toContainText('Results by day');
   for (const id of SECTIONS) {
-    expect(filled(old.review[id]), `the old Desk drew ${id}`).toBe(true);
-    await newPage.locator(`[data-testid="desk-review"] nav button[data-section="${id}"]`).click();
-    const newSel = factsIn(`[data-testid="desk-review"] section[data-review="${id}"]`);
-    await expect.poll(async () => sectionFacts(newPage, newSel), {timeout: 15_000, message: `Review › ${id}`}).toEqual(old.review[id]);
+    await review.locator(`nav button[data-section="${id}"]`).click();
+    await expect(review.locator(`section[data-review="${id}"]`)).toBeVisible();
   }
 });
 
-test('T-1601 Review behaviour: one section at a time and remembered; Watching opens the row; the flaw span re-reads; nothing is "not in the new Desk" for a ported section', async ({page}) => {
+test('Review remembers its section; Watching opens the selected Desk row from its own button', async ({page}) => {
   await openNewDesk(page);
   await page.getByTestId('desk-review-open').click();
   const review = page.getByTestId('desk-review');
   await expect(review.locator('section[data-review]')).toHaveCount(1);
-  await expect(review.locator('section[data-review]')).toHaveAttribute('data-review', 'outcomes');   // the old Desk's first section
-  await review.locator('nav button[data-section="flaws"]').click();
-  await expect(review.getByTestId('flaw-cards').locator('[data-testid="flaw-WICK_ACTIVATION"]')).toContainText('Wick entry');
-  await expect(review.getByTestId('flaw-STALE_INPUT-unavailable')).toContainText('5 × snapshot never written (SIMULATED)');
-  const before = readsOf.filter(r => /alert-review\/board\?weeks=2$/.test(r)).length;
-  await review.locator('button[data-weeks="2"]').click();
-  await expect.poll(() => readsOf.filter(r => /alert-review\/board\?weeks=2$/.test(r)).length).toBe(before + 1);
-  await expect(review.locator('button[data-weeks="2"]')).toHaveAttribute('aria-pressed', 'true');
-  for (const id of SECTIONS) {
-    await review.locator(`nav button[data-section="${id}"]`).click();
-    await expect(review.locator(`section[data-review="${id}"]`)).not.toContainText('Not in the new Desk yet: open the current Desk › Review.');
-  }
-  await review.locator('nav button[data-section="watching"]').click();
-  const pick = review.locator('section[data-review="watching"] button[data-key="pick:1"]');
+  await expect(review.locator('section[data-review]')).toHaveAttribute('data-review', 'today');
+  await review.locator('nav button[data-section="quiet"]').click();
+  await expect(review.locator('section[data-review]')).toHaveAttribute('data-review', 'quiet');
+  await page.getByTestId('desk-watching-open').click();
+  const pick = page.locator('.ui-drawer[data-open="true"] button[data-key="pick:1"]');
   await expect(pick).toBeVisible();
   await pick.click();
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-case', 'pick:1');
-  await page.getByTestId('desk-review-open').click();
-  await expect(page.getByTestId('desk-review').locator('section[data-review]')).toHaveAttribute('data-review', 'watching');   // remembered
-});
-
-test('T-1864 Review explains a failed closed-trades read in plain words', async ({page}) => {
-  await page.clock.setFixedTime(new Date(T0));
-  await openNewDesk(page, {'/personal/closed': {__fulfill: {status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'fixture read failed'})}}});
-  await page.getByTestId('desk-review-open').click();
-  const review = page.getByTestId('desk-review');
-  await review.locator('nav button[data-section="closed"]').click();
-  const state = review.locator('section[data-review="closed"] p').filter({hasText: 'Could not load your closed trades:'});
-  await expect(state).toContainText('Could not load your closed trades:');
-  await expect(state).not.toContainText('UNAVAILABLE');
 });

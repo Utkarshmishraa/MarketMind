@@ -20,6 +20,7 @@ import DeskList, {ListGrip, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
+import {DeskWatching} from './ReviewSections';
 import {useDeskLive} from './DeskLive';
 import NiftyDrawer from './NiftyDrawer';
 import {DeskLiveProvider} from './DeskLive';
@@ -85,6 +86,10 @@ function ReviewAt({section, title, children}) {
 function ReviewButton({src, now}) {
   const drawer = useDrawer();
   return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => openReview(drawer, src, now)}>Review</button>;
+}
+function WatchingButton() {
+  const drawer = useDrawer();
+  return <button type="button" className="ui-btn" data-testid="desk-watching-open" onClick={() => drawer.open({id: 'desk-watching', title: 'Watching', body: <DeskWatching />})}>Watching</button>;
 }
 /** The Desk's keys (inside the page template: the drawer's context); `?` opens the help sheet. */
 function DeskKeys({ctx, tour, src, now}) {
@@ -203,6 +208,7 @@ export default function DeskApp() {
     <>
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
+        <WatchingButton />
         <TestSwitch test={test} onChange={offQueueRow} />
         <TourChip tour={tour} />
         <HelpButton tour={tour} src={src} now={now} />

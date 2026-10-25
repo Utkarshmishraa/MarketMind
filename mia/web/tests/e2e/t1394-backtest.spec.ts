@@ -101,12 +101,12 @@ test('T-1403 Backtest › Paper: the paper ledger on the template, PAPER label, 
   expect((await facts(page)).scroll).toBe(false);
 });
 
-test('T-1403 Backtest › Test a day is a placeholder that runs nothing; Run a test keeps the engine, saved runs, replay and my strategies', async ({page}) => {
+test('T-1923 Backtest › Test a day runs recorded sessions; Run a test keeps the engine, saved runs, replay and my strategies', async ({page}) => {
   const posts: string[] = [];
   page.on('request', r => { if (r.method() === 'POST') posts.push(r.url()); });
   await open(page, '/backtesting?tab=test-day');
-  await expect(page.locator('[data-card="testday"]')).toContainText('NOT WIRED YET');
-  await expect(page.locator('[data-card="testday"] .ui-card-body').getByRole('button')).toHaveCount(0);
+  await expect(page.getByTestId('backtest-test-day-runs')).toBeVisible();
+  await expect(page.getByTestId('test-day-run')).toBeVisible();
   expect(posts).toEqual([]);
   await page.goto('/backtesting?tab=run');
   await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Run a test'})).toHaveAttribute('aria-current', 'page');

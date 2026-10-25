@@ -366,11 +366,11 @@ test('desk-left-column: waiting for entry shows the live premium, the event spot
   await expect.poll(async () => `${await page.getByTestId('react-desk').textContent()} ${(await page.locator('.ui-drawer[data-open="true"]').allTextContents()).join(' ')}`).toMatch(/Entry window\s*09:45–15:00 IST/);
 });
 
-test('desk-left-column: the Decide KPI drawer has the counts of today and Review › Watching; Losses in a row warns (advisory)', async ({page}) => {
+test('desk-left-column: the Decide KPI drawer has the counts of today and points to Watching on the Desk; Losses in a row warns (advisory)', async ({page}) => {
   await openLeftColumn(page);
   await page.locator('[data-testid="react-desk"] [data-kpi="decide"]').click();
   const d = page.locator('.ui-drawer[data-open="true"]');
-  await expect(d).toContainText(/\d+ open · \d+ to decide · (\d+ alerts today|alerts —)[\s\S]*Review › Watching/);
+  await expect(d).toContainText(/\d+ open · \d+ to decide · (\d+ alerts today|alerts —)[\s\S]*open Watching on the Desk/);
   await page.keyboard.press('Escape');
   const loss = page.locator('[data-testid="react-desk"] [data-kpi="losses"]');
   await expect(loss).toHaveAttribute('data-state', 'act');

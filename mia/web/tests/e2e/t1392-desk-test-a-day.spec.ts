@@ -1,12 +1,12 @@
 import {test, expect, type Page} from './support/test';
 import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
-// T-1392 (Test a day 7/8): Desk › Review › Test a day is the one runner's screen. Pick a recorded day and run it (POST
+// T-1392 / T-1923: Backtest › Test a day is the one runner's screen. Pick a recorded day and run it (POST
 // /test-day/runs: the jobs worker runs it in a sandbox), read the runs with their facts, then show a finished run on the
 // desk: the TEST DATA line stays visible and the TEST time slider changes the queue (GET /test-day/runs/{id}/desk?at=).
 // The Run button is disabled with its reason inside the change freeze and while a run waits. Fails on the old Desk:
 // Review › TEST runs only ran the in-process replay (POST /replay/ideas) and the Desk had no time slider.
-// SIMULATED fixture (tests/e2e/desk-fixture.cjs), fixed clock 11:30 IST.
+// The result stays on Backtest; opening the Desk is a separate read-only step. SIMULATED fixture, fixed clock 11:30 IST.
 
 let fx: DeskFixture;
 test.beforeAll(async () => { fx = await startDeskFixture(); });
@@ -16,10 +16,8 @@ test.afterEach(() => noFramedDeskPaths(fx));
 test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 
 async function testADay(page: Page) {
-  await page.getByTestId('desk-review-open').click();
-  const review = page.getByTestId('desk-review');
-  await review.locator('nav button[data-section="test"]').click();
-  return review.locator('section[data-review="test"]');
+  await page.goto('/backtesting?tab=test-day');
+  return page.getByTestId('backtest-test-day-runs');
 }
 
 test('pick a recorded day and run it: one request, then the run waits and the button says why', async ({page}) => {
@@ -49,30 +47,28 @@ test('inside the change freeze the Run button is disabled with its reason; nothi
   expect(fx.posts.length).toBe(before);
 });
 
-test('a finished run on the desk: the TEST line stays, the TEST time slider changes the queue, never approvable; Live returns', async ({page}) => {
+test('a finished run opens on the Desk as a TEST queue; the time slider changes it, never approvable', async ({page}) => {
   const reads: string[] = [];
   page.on('request', r => { const u = new URL(r.url()); if (u.pathname.endsWith('/desk') && u.pathname.includes('/test-day/runs/')) reads.push(u.searchParams.get('at') || ''); });
   await openNew(page, fx);
   await readyNew(page);
   const sec = await testADay(page);
-  await sec.getByTestId('test-day-show').click();
-  await page.keyboard.press('Escape');
+  const row = sec.getByTestId('test-day-runs').locator('li').first();
+  await expect(row).toContainText('2026-10-22 · finished · 2 alerts · 1 watch only');
+  await row.getByRole('link', {name: 'Show this run on the Desk'}).click();
   const desk = page.getByTestId('react-desk');
   await expect(desk).toHaveAttribute('data-test', 'true');
   const banner = page.getByTestId('desk-test-banner');
   await expect(banner).toContainText('TEST DATA · Test a day of 2026-10-22 at 09:15 IST (SIMULATED) · never forwarded, never approvable');
-  const row = (id: string) => page.locator(`[data-testid="desk-row"][data-key="q:${id}"]`);
-  await expect(row('TD1')).toHaveCount(0);   // 09:15: nothing received yet
+  const queueRow = (id: string) => page.locator(`[data-testid="desk-row"][data-key="q:${id}"]`);
+  await expect(queueRow('TD1')).toHaveCount(0);
   const slider = page.getByTestId('desk-test-time');
-  await slider.fill('5');                    // 09:20
+  await slider.fill('5');
   await expect(banner).toContainText('at 09:20 IST');
-  await expect(row('TD1')).toHaveAttribute('data-test', 'true');
-  await expect(row('TD2')).toHaveCount(0);
-  await slider.fill('20');                   // 09:35
-  await expect(row('TD2')).toHaveAttribute('data-test', 'true');
-  expect(reads.map(a => new Date(a).toISOString())).toEqual(expect.arrayContaining(['2026-10-22T03:45:00.000Z', '2026-10-22T03:50:00.000Z', '2026-10-22T04:05:00.000Z']));
+  await expect(queueRow('TD1')).toHaveAttribute('data-test', 'true');
+  await expect(queueRow('TD2')).toHaveCount(0);
+  await slider.fill('20');
+  await expect(queueRow('TD2')).toHaveAttribute('data-test', 'true');
+  expect(reads.map(at => new Date(at).toISOString())).toEqual(expect.arrayContaining(['2026-10-22T03:45:00.000Z', '2026-10-22T03:50:00.000Z', '2026-10-22T04:05:00.000Z']));
   await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(0);
-  await page.getByTestId('desk-test-switch').getByRole('button', {name: 'Live'}).click();
-  await expect(banner).toHaveCount(0);
-  await expect(row('TD2')).toHaveCount(0);
 });
