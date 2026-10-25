@@ -24,6 +24,7 @@ tests/ops/test_t1708_gate_cache.py
 mia/orchestrator/tests/test_no_date_today.py
 mia/orchestrator/tests/test_t1152_t1155_certification.py
 mia/orchestrator/tests/test_t1200_retired_name_gone.py
+mia/orchestrator/tests/test_t1263_approval_manifest.py
 mia/orchestrator/tests/test_t1343_alert_review.py
 mia/orchestrator/tests/test_t1381_shared_tls_clients.py
 mia/orchestrator/tests/test_t1522_one_reward_risk.py

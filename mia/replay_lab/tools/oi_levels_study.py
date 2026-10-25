@@ -34,7 +34,7 @@ from pathlib import Path
 from replay_lab.tools.fo_bhavcopy_iv import _num, read_rows
 from replay_lab.tools.study_common import _paired_bootstrap, holm
 
-INDICES = {"NIFTY": 100.0, "BANKNIFTY": 500.0}     # index -> round-strike step of the baseline
+INDICES = (("NIFTY", 100.0), ("BANKNIFTY", 500.0))   # (bhavcopy TckrSymb, round-strike step of the baseline)
 WINDOW_PCT = 3.0
 VARIANTS = ("round_strike", "max_oi_total", "max_oi_add")
 SOURCE_RULE = ("NSE F&O Trading Regulations 1.3.37 Open Interest, "
@@ -126,7 +126,7 @@ def run(days: dict[str, list[dict]]) -> dict:
     for d, d1 in zip(sessions, sessions[1:]):
         if d not in dev_set:
             continue
-        for symbol, step in INDICES.items():
+        for symbol, step in INDICES:
             lv, nxt = levels(days[d], symbol, step), next_day_range(days[d1], symbol)
             if not lv or not nxt:
                 continue

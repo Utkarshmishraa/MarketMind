@@ -46,7 +46,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reason", default="")
     parser.add_argument("--to", dest="target", help="rollback only: the manifest digest of an earlier approval")
     args = parser.parse_args(argv)
-    from orchestrator.ideas.risk_gate import load_config as risk_config
     from replay_lab.backtest import gate_store
     from replay_lab.splits import load_validation
     bt = load_config()
@@ -54,7 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     if root is None or not root.is_dir():
         print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
         return 2
-    layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {})
+    risk, _ = gate_store._blocks_source(gate_store.CONFIG_DIR)   # config/risk.yaml, the gate's own parse
+    layers = ((risk.get("backtest_gate") or {}).get("layers") or {})
     store = gate_store.GateStore(gate_store.store_path(root, bt))
     store.initialize()
     if args.command == "show":
