@@ -26,7 +26,7 @@ const cardAges = (page: Page) => page.locator('.ui-grid article.ui-card').evalua
 const kpiAges = (page: Page) => page.locator('.ui-kpis [data-kpi]').evaluateAll((els) => els.map((e) => e.querySelector('.ui-kpi-age')?.textContent ?? ''));
 
 for (const [w, h] of SIZES) {
-  test(`T-1445 fresh data at ${w}x${h}: no card or KPI age, exact time in the tooltip, "Updated" in the page bar`, async ({page}) => {
+  test(`T-1445 fresh data at ${w}x${h}: no card or KPI age, exact time in the clock tooltip, no duplicate Updated stamp`, async ({page}) => {
     await open(page, w, h, 3000);
     const cards = await cardAges(page);
     const fresh = cards.filter((c) => c.state === 'ok');
@@ -38,9 +38,8 @@ for (const [w, h] of SIZES) {
     for (const a of await kpiAges(page)) expect(a).not.toMatch(/^\d+ s$/);
     const text = await page.locator('[data-ui-page]').innerText();
     expect(text).not.toMatch(/\d+\s?s ago/);
-    const updated = page.getByTestId('page-updated');
-    await expect(updated).toHaveText(/^Updated \d\d:\d\d$/);
-    expect(await page.getByTestId('shell-header').getByTestId('page-updated').count()).toBe(1);
+    await expect(page.getByTestId('page-updated')).toHaveCount(0);
+    await expect(page.getByTestId('shell-header').locator('[data-chip="clock"]')).toHaveAttribute('title', /IST.*ago/);
   });
 
   test(`T-1445 stale data at ${w}x${h}: a card past its limit says STALE with minutes`, async ({page}) => {
