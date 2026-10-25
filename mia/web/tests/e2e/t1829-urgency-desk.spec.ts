@@ -19,12 +19,13 @@ const SESSIONS: Record<string, Record<string, unknown>> = {
   session: {mode: 'LIVE', session: 'ACTIVE', label: 'In session', calendar_verified: true, closes_in_seconds: 11940},
   closed: {mode: 'CLOSED', session: 'CLOSED', label: 'Closed', calendar_verified: true},
 };
+const CLOCK: Record<string, string> = {preopen: '09:00', session: '11:00', closed: '20:40'};
 
 async function openDesk(page: Page, phase: string, quiet: boolean) {
   const body = quiet ? {...fx.snapshot, alerts: []} : fx.snapshot;
   // the fixture's own session answer (its schedule block) with this phase's mode
   const mode = async () => ({...(await (await fetch(`${fx.base}/api/orchestrator/session/mode`)).json()), ...SESSIONS[phase]});
-  await openNew(page, fx, {override: u => (u.pathname.endsWith('/session/mode') ? mode()
+  await openNew(page, fx, {fixedTime: new Date(`2026-10-23T${CLOCK[phase]}:00+05:30`), override: u => (u.pathname.endsWith('/session/mode') ? mode()
     : u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? body : undefined)});
   await readyNew(page);
   const list = page.getByTestId('desk-list');
@@ -44,8 +45,9 @@ for (const phase of ['preopen', 'session', 'closed']) {
   });
 }
 
-test('T-1829 closed: an open trade with an unacknowledged stop alert is exactly one act row, in the first section', async ({page}) => {
-  await openDesk(page, 'closed', false);
+for (const phase of ['preopen', 'session', 'closed']) {
+test(`T-1829 ${CLOCK[phase]}: an open trade with an unacknowledged stop alert is exactly one act row, in the first section`, async ({page}) => {
+  await openDesk(page, phase, false);
   const act = page.locator('[data-testid="desk-row"][data-urgency="act"]');
   await expect(act).toHaveCount(1);
   await expect(act).toHaveAttribute('data-pos', 'p3');
@@ -53,3 +55,4 @@ test('T-1829 closed: an open trade with an unacknowledged stop alert is exactly 
   await expect(first).toHaveAttribute('data-urgency', 'act');
   await expect(first.locator('[data-urgency="act"]')).toHaveCount(1);
 });
+}

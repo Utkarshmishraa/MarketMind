@@ -33,7 +33,7 @@ export const PROXY = '/mia-backend/orchestrator';
 type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>;   // T-1607: a Promise answers later (a slow source)
 
 /** The React Desk inside the app shell (T-1645: the default /orchestrator). `override(url)` may answer a read itself (a JSON body), else the fixture does. */
-export async function openNew(page: Page, fx: DeskFixture, {query = '', override}: {query?: string; override?: Override} = {}) {
+export async function openNew(page: Page, fx: DeskFixture, {query = '', override, fixedTime}: {query?: string; override?: Override; fixedTime?: Date} = {}) {
   await mockShell(page);
   // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/mia-backend/orchestrator/api/...);
   // the framed old Desk's same-origin paths (/api/orchestrator/...) answer 404 and are recorded in fx.stray. No exception:
@@ -53,7 +53,7 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '', override
     return route.fulfill({status: 404, contentType: 'application/json', body: '{"detail":"framed Desk path"}'});
   });
   await page.route(u => /^\/mia-backend\/orchestrator\/api\/(orchestrator|operations)\//.test(u.pathname), toFixture);
-  await page.clock.setFixedTime(new Date(T0));
+  await page.clock.setFixedTime(fixedTime ?? new Date(T0));
   await page.goto(`/orchestrator${query}`);
 }
 /** T-1645: after each React Desk test, no read or write went to the framed old Desk's same-origin paths. */
