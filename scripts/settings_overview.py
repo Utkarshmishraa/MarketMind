@@ -131,8 +131,7 @@ LIVE_READS = {"version": "/version", "overview": "/api/orchestrator/settings-ove
 
 
 def fetch_live(base_url: str, timeout: float = 20.0) -> dict:
-    """T-1151: the running Orchestrator's own answers, GET only, through the web app's read proxy
-    (``<app>/mia-backend/orchestrator``). A read that fails is recorded as an error (the check then says UNVERIFIED)."""
+    """T-1151: the running Orchestrator's own answers, GET only, through the web app's read proxy. A read that fails is recorded as an error (the check then says UNVERIFIED)."""
     import urllib.request
     out: dict = {}
     for key, path in LIVE_READS.items():
@@ -193,12 +192,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--group", choices=GROUPS)
     ap.add_argument("--changed", action="store_true", help="only settings changed since the last release (or differing from the default)")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--verify-live", metavar="ORCHESTRATOR_READ_URL",
-                    help="T-1151: GET-only check of the deployed effective policy, e.g. http://127.0.0.1:4000/mia-backend/orchestrator")
+    ap.add_argument("--verify-live", nargs="?", const="prod", choices=("prod", "dev"), metavar="ENV",
+                    help="T-1151: GET-only check of the deployed effective policy of ENV (deploy/docker/environments.json, default prod)")
     ap.add_argument("--expect-sha", help="with --verify-live: the commit the live stack should run")
     args = ap.parse_args(argv)
     if args.verify_live:
-        report = verify_policy(fetch_live(args.verify_live), overview(environ={}), args.expect_sha)
+        envs = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]
+        base = envs[args.verify_live]["url"].rstrip("/") + "/mia-backend/orchestrator"   # the web app's read proxy
+        report = verify_policy(fetch_live(base), overview(environ={}), args.expect_sha)
         if args.json:
             print(json.dumps(report, indent=1, default=str))
         else:
