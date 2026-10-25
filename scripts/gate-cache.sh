@@ -39,7 +39,10 @@ gate_cache_init() {   # sets CACHE_ON (0/1), CACHE_WHY, CACHE_DIR and, when they
       done
       node --version 2>&1
       echo "$CLIENT_NM $(readlink -f "$CLIENT_NM" 2>/dev/null) $(stat -c %Y "$CLIENT_NM/.package-lock.json" 2>/dev/null)"
-      echo "$PW_MOD $(ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" 2>/dev/null | tr '\n' ' ')"
+      # T-1708 (live 25 Oct: an unset variable here under set -u left no key, 0 of 21 suites reused): the Playwright
+      # package versions from the client node_modules and the installed browser builds
+      cat "$CLIENT_NM/playwright-core/package.json" "$CLIENT_NM/@playwright/test/package.json" 2>/dev/null | _gc_sha
+      echo "browsers $(ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" 2>/dev/null | tr '\n' ' ')"
       echo "SIGNAL_ENGINE_REQUIRE_STACK=${SIGNAL_ENGINE_REQUIRE_STACK:-}"
     } | _gc_sha)"
   local marker="$CACHE_DIR/uncached-pass" when last age max="${GATE_CACHE_MAX_AGE_DAYS:-7}" dep

@@ -111,11 +111,12 @@ def _keys(tmp_path: Path, repo: Path, extra: str = "", marker: str | None = None
         (cache / "stamps" / "uncached-pass").write_text(marker)
     script = "\n".join([
         f'REPO="{repo}"; COMMIT=HEAD; GATE_CACHE="{cache}"; ROOT=/nowhere; MIA_PY=python3; AIAD_PY=python3',
-        'CLIENT_NM=/nowhere; PW_MOD=/nowhere', extra, f'. "{CACHE_SH}"',
+        f'CLIENT_NM="{tmp_path / "nm"}"', extra, f'. "{CACHE_SH}"',
         "declare -A JC=([orch]='pytest orchestrator' [vitest]='vitest run' [cliente2e]=client_e2e [clientbuild]='next build')",
         "declare -A JD=([cliente2e]=clientbuild) SHARDED=() PYDEF=() SPLITCMD=() CKEY=() CHIT=()",
         "ORDER=(orch vitest clientbuild cliente2e)",
-        "gate_cache_init; gate_cache_plan",
+        # T-1708: the key under set -u, as release-gate.sh runs it (an unset name there left no key at all)
+        "set -u; gate_cache_init; set +u; gate_cache_plan",
         'echo "ON=$CACHE_ON"; echo "WHY=$CACHE_WHY"; for k in "${!CKEY[@]}"; do echo "KEY_$k=${CKEY[$k]}"; done',
         'for k in "${!CHIT[@]}"; do echo "HIT_$k=1"; done'])
     out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
@@ -138,6 +139,22 @@ def test_the_cache_is_off_without_a_recent_full_run_and_on_with_one(tmp_path):
     _commit(repo)
     dep = _keys(tmp_path, repo, marker=f"{int(time.time())} {head}\n")
     assert dep["ON"] == "0" and "mia/web/package.json" in dep["WHY"]
+
+
+@linux
+def test_t1708_the_key_is_computed_under_set_u_and_follows_the_playwright_version(tmp_path):
+    """Live 25 Oct (gate e6c9b794): "gate-cache.sh: line 52: PW_MOD: unbound variable", 0 of 21 suites reused. The
+    harness used to set PW_MOD itself, so the unset name never failed here."""
+    assert "PW_MOD" not in Path(CACHE_SH).read_text(encoding="utf-8")
+    repo = _repo(tmp_path)
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    pkg = tmp_path / "nm" / "playwright-core" / "package.json"
+    pkg.parent.mkdir(parents=True)
+    pkg.write_text('{"version": "1.48.0"}')
+    first = _keys(tmp_path, repo, marker=f"{int(time.time())} {head}\n")
+    assert first["ON"] == "1" and first["KEY_cliente2e"]
+    pkg.write_text('{"version": "1.49.0"}')
+    assert _keys(tmp_path, repo, marker=f"{int(time.time())} {head}\n")["KEY_cliente2e"] != first["KEY_cliente2e"]
 
 
 @linux
