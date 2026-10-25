@@ -1,0 +1,109 @@
+"""T-1830 prep: while MIA_KITE_GATEWAY_READS is off, the Server samples the gateway account reads beside its direct
+reads and records equal / different counts with field NAMES only. Old behaviour: no comparison existed, so the switch
+could never be proven. SIMULATED account data only; nothing reaches Kite."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from market_contracts import gateway_reads
+from src.services import broker_positions as bp
+from src.services import gateway_shadow as gs
+from src.services import market_state_service as mss
+
+IST = ZoneInfo("Asia/Kolkata")
+HOLD = [{"exchange": "NSE", "tradingsymbol": "SIMA", "quantity": 10, "average_price": 101.5, "last_price": 110.0},
+        {"exchange": "NSE", "tradingsymbol": "SIMB", "quantity": 5, "average_price": 55.0, "last_price": 60.0}]
+MARGINS = {"available": {"cash": 777123.45, "live_balance": 700000.0}, "net": 650000.0}
+SECRET_VALUES = ("SIMA", "SIMB", "777123.45", "101.5", "650000")
+
+
+def _reads(overrides=None):
+    data = {"holdings": HOLD, "trades": [{"trade_id": "T1", "quantity": 1}], "orders": [{"order_id": "O1", "status": "COMPLETE"}],
+            "margins": MARGINS}
+    data.update(overrides or {})
+    return lambda name: data[name]
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.delenv(gateway_reads.SWITCH, raising=False)
+    monkeypatch.delenv(gs.SHADOW_SWITCH, raising=False)
+    monkeypatch.setattr(mss, "kite_credentials_available", lambda: True)
+
+
+def test_switch_rules():
+    assert gs.shadow_on({}) is True                                   # default on while the gateway switch is off
+    assert gs.shadow_on({gs.SHADOW_SWITCH: "0"}) is False
+    assert gs.shadow_on({gateway_reads.SWITCH: "1"}) is False         # nothing to compare once switched
+    assert gs.SAMPLE_SECONDS == 900
+
+
+def test_equal_reads_and_price_moves_are_not_differences():
+    moved = [dict(HOLD[0], last_price=111.0), HOLD[1]]
+    got = gs.compare("holdings", HOLD, moved)
+    assert got["result"] == "EQUAL" and got["price_moving_fields"] == ["last_price"] and got["direct_count"] == 2
+
+
+def test_field_and_row_differences_are_named_without_values(tmp_path):
+    gateway = _reads({"holdings": [dict(HOLD[0], quantity=9)], "margins": {"available": {"cash": 1.0, "live_balance": 7.0}}})
+    row = gs.sample(_reads(), gateway, datetime(2026, 10, 26, 10, 0, tzinfo=IST))
+    h, m = row["reads"]["holdings"], row["reads"]["margins"]
+    assert h["result"] == "DIFFERENT" and h["fields_differing"] == ["quantity"] and h["unpaired_rows"] == 1
+    assert m["fields_differing"] == ["available.cash", "net" + gs.MISSING]
+    assert m["price_moving_fields"] == ["available.live_balance"]
+    assert row["reads"]["trades"]["result"] == "EQUAL"
+    report = gs.record(tmp_path, "2026-10-26", row)
+    text = (tmp_path / "2026-10-26.json").read_text()
+    assert report["verdict"] == "DIFFERENT" and report["totals"]["holdings"]["fields_differing"] == {"quantity": 1}
+    assert not any(v in text for v in SECRET_VALUES)                  # counts and field names only
+
+
+def test_logged_out_is_skipped_and_gateway_errors_are_counted(tmp_path):
+    def logged_out(name):
+        raise bp.KiteSessionInvalid()
+    assert gs.sample(logged_out, _reads(), datetime(2026, 10, 26, 10, 0, tzinfo=IST))["status"] == "SKIPPED_LOGGED_OUT"
+
+    class Down(Exception):
+        status = "DISCONNECTED"
+
+    def gateway_down(name):
+        raise Down()
+    row = gs.sample(_reads(), gateway_down, datetime(2026, 10, 26, 10, 0, tzinfo=IST))
+    assert row["reads"]["orders"] == {"result": "GATEWAY_ERROR", "error_class": "Down", "status": "DISCONNECTED"}
+    assert gs.record(tmp_path, "2026-10-26", row)["verdict"] == "DIFFERENT"
+
+
+def test_cadence_every_15_minutes_in_session_once_after_close_nothing_off_market(tmp_path, monkeypatch):
+    phase = {"v": "session"}
+    monkeypatch.setattr(mss, "scan_phase", lambda now=None: phase["v"])
+    calls = []
+
+    def direct(name):
+        calls.append(name)
+        return _reads()(name)
+    state: dict = {}
+    at = datetime(2026, 10, 26, 10, 0, tzinfo=IST)
+    kw = {"direct_read": direct, "gateway_read": _reads(), "out": tmp_path}
+    assert gs.run_once(state, at, 0.0, **kw) is not None
+    assert gs.run_once(state, at, 899.0, **kw) is None                # inside 15 min: no second Kite read
+    assert gs.run_once(state, at, 900.0, **kw) is not None
+    phase["v"] = "post_close"
+    assert gs.run_once(state, at, 960.0, **kw)["samples"][-1]["after_close"] is True
+    assert gs.run_once(state, at, 2000.0, **kw) is None               # once after the close
+    phase["v"] = "idle"
+    assert gs.run_once({}, at, 0.0, **kw) is None
+    assert len(calls) == 3 * len(gs.NAMES)
+    report = json.loads((tmp_path / "2026-10-26.json").read_text())
+    assert report["verdict"] == "EQUAL" and report["totals"]["margins"]["equal"] == 3
+
+
+def test_never_samples_while_the_gateway_switch_is_on(tmp_path, monkeypatch):
+    monkeypatch.setenv(gateway_reads.SWITCH, "1")
+    monkeypatch.setattr(mss, "scan_phase", lambda now=None: "session")
+    assert gs.run_once({}, datetime(2026, 10, 26, 10, 0, tzinfo=IST), 0.0, direct_read=_reads(),
+                       gateway_read=_reads(), out=tmp_path) is None
+    assert not list(tmp_path.iterdir())
