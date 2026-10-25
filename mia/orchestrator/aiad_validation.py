@@ -16,9 +16,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import threading
 import time
-from collections import deque
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from typing import Any
@@ -72,8 +72,8 @@ class _DaemonWorker:
     def __init__(self, capacity: int | None = None) -> None:
         # T-1160: a bounded queue of work not yet started. A submit never blocks: past ``capacity`` the OLDEST queued
         # item is dropped (its future cancelled, its ``on_drop`` called, ``dropped`` counted).
-        self._items: deque = deque()
-        self._cond = threading.Condition()
+        self._queue: queue.Queue = queue.Queue()
+        self._lock = threading.Lock()
         self.capacity = capacity
         self.dropped = 0
         self._thread: threading.Thread | None = None
@@ -82,13 +82,15 @@ class _DaemonWorker:
     def submit(self, fn, *args, on_drop=None) -> Future:
         _stop.clear()  # new work means the process is running (tests start and stop many apps)
         future: Future = Future()
-        with self._cond:
-            self._items.append((future, fn, args, on_drop))
-            evicted = []
-            while self.capacity is not None and len(self._items) > self.capacity:
-                evicted.append(self._items.popleft())
+        evicted = []
+        with self._lock:
+            self._queue.put_nowait((future, fn, args, on_drop))
+            while self.capacity is not None and self._queue.qsize() > self.capacity:
+                try:
+                    evicted.append(self._queue.get_nowait())
+                except queue.Empty:
+                    break
             self.dropped += len(evicted)
-            self._cond.notify()
         with self._start_lock:
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._work, name="aiad-validation", daemon=True)
@@ -103,20 +105,21 @@ class _DaemonWorker:
         return future
 
     def queued(self) -> int:
-        with self._cond:
-            return len(self._items)
+        return self._queue.qsize()
 
     def drain(self) -> int:
-        with self._cond:
-            items, self._items = list(self._items), deque()
-        return sum(1 for future, *_ in items if future.cancel())
+        dropped = 0
+        while True:
+            try:
+                future, *_ = self._queue.get_nowait()
+            except queue.Empty:
+                return dropped
+            if future.cancel():
+                dropped += 1
 
     def _work(self) -> None:
         while True:
-            with self._cond:
-                while not self._items:
-                    self._cond.wait()
-                future, fn, args, _on_drop = self._items.popleft()
+            future, fn, args, _on_drop = self._queue.get()
             if not future.set_running_or_notify_cancel():
                 continue
             try:

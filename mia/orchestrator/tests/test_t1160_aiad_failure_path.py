@@ -17,6 +17,8 @@ from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import at, make_idea
 from orchestrator.tests.test_t1315_contract_owner import _pass
 
+pytestmark = pytest.mark.timing   # a hung AIAD must not delay the pass: asserted as a wall-clock bound
+
 HEALTHY = {"status": "ok", "data_quality": {"level": "LIVE_FRESH"}, "model_path": [{"model_id": "qwen3:8b"}],
            "result": {"summary": "SIMULATED", "drivers": [], "contradictions": [], "missing_information": []}}
 

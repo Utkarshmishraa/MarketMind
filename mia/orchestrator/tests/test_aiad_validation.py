@@ -7,6 +7,8 @@ import pytest
 from orchestrator import aiad_validation as av
 from orchestrator.storage import Repository
 
+pytestmark = pytest.mark.timing   # T-1160: the full-queue test asserts submit returns within a wall-clock bound
+
 CFG = {"enabled": True, "url": "http://aiad.test", "token": "test-token"}
 
 
