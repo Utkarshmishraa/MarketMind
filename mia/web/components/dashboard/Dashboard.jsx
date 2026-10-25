@@ -278,7 +278,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
 
 export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   const kpis = dashboardKpis(view).map(k => (k.id === 'day' ? {...k, detail: <MyDayDetail yourDay={view.yourDay} />} : k));
-  const pagePhase = layoutPhase(useShellSession());
+  const pagePhase = view.phase?.id || 'session';
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
   const mainRef = useRef(null);
   const cols = useDrawnGridCols(mainRef);
