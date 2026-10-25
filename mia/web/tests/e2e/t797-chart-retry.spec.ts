@@ -28,6 +28,9 @@ for (const mode of ['backoff', 'Retry button', 'exhausted backoff']) {
       return route.fulfill({json: {items: [], ideas: [], settings: []}});
     });
     await page.goto('/chart');
+    // T-1877: the chart workspace loads lazily and React reveals the resolved Suspense boundary on a timer, so the paused
+    // clock is stepped until the canvas mounts (the history read only starts once the chart exists).
+    await expect.poll(async () => { await page.clock.runFor(100); return page.getByTestId('live-chart-canvas').count(); }).toBe(1);
     const banner = page.getByTestId('live-chart-empty');
     await expect(banner).toContainText('HTTP 500 · retrying in 5 s');
     await expect(banner.getByRole('button', {name: 'Retry', exact: true})).toBeVisible();
