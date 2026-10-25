@@ -186,8 +186,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
   Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
   The Desk's shared logic is inside the web app (`mia/web/lib/desk-logic`, T-1745); `mia/web` and `mia/config` are enough.
   The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
-- **The Desk's browser checks (T-1645: the React Desk; the old Desk's `tests/e2e/*-ui.cjs` suites are deleted):** the client
-  Playwright specs `mia/web/tests/e2e/*react-desk*.spec.ts` and `t1645-*.spec.ts`, run with the targeted Playwright runner
+- **The Desk's browser checks (T-1645):** the client Playwright specs `mia/web/tests/e2e/*react-desk*.spec.ts` and
+  `t1645-*.spec.ts`, run with the targeted Playwright runner
   (T-1434 bullet above) on the Desk's SIMULATED fixture `tests/e2e/desk-fixture.cjs`.
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
@@ -401,15 +401,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # Tests: engine leases / contract bars / order updates, decisions switch, harness (fixture day)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests/test_t1552_leases.py signal_engine/tests/test_t1552_contract_bars.py orchestrator/tests/test_t1552_option_bars_switch.py replay_lab/tests/test_t1552_stage3_compare.py'
 ```
-- **Show a replayed day in the local app (T-1595, one command, PowerShell, dev stack running: `scripts\mm.ps1 dev up`):**
-  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-replay-day.ps1 -Date 2026-10-23` runs the same
-  run_day in a one-off container of the dev decisions image (no network) over the day's after-close backup (read-only;
-  `-BackupDir <folder>` for another copy), into the dev replay volume (`replay_lab/data/test-a-day/<date>`), points the
-  dev Desk's TEST store (`replay.sqlite3`) at it, waits, then writes the report into the run folder. Watch it play:
-  `<dev url>/orchestrator` -> **TEST data** (banner TEST / HISTORICAL REPLAY; the left list says "TEST OF <day>";
-  every card TEST, never approvable). `-Speed N` slows it (flat out ~6x real time, ~1 h a day); `-NoWait` returns at
-  once (`docker logs -f marketmind-dev-replay-day`). The URL comes from `deploy/docker/environments.json`.
-  Read the report: `docker run --rm -v marketmind-dev-replay-data:/d marketmind/decisions:dev cat /d/test-a-day/<date>/REPORT.md`
+- **Run and read a replay report (T-1595, PowerShell):**
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-replay-day.ps1 -Date 2026-10-23` runs the
+  recorded day in a one-off dev decisions container without network access and writes its report to the run folder.
+  Use `-BackupDir <folder>` for another read-only after-close backup; `-Speed N` changes the simulation rate and
+  `-NoWait` returns while it runs (`docker logs -f marketmind-dev-replay-day`). Read the report with
+  `docker run --rm -v marketmind-dev-replay-data:/d marketmind/decisions:dev cat /d/test-a-day/<date>/REPORT.md`.
 - The report: per alert the card facts, backtest-gate verdict, shown / held (and why), the written-rule check
   (alert_check R1-R10 vs the alert service), the paper outcome (T1 / stop / other exit, net after costs, MFE / MAE) and
   the nightly flaw tags; trades / stops / targets per family, gate verdict and alert filter (one day is
