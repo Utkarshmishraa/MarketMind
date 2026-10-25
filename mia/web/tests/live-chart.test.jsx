@@ -6,7 +6,6 @@ import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
 import { LiveChartView } from '../components/chart/LiveChartView.jsx';
-import PairedChart from '../components/chart/PairedChart.jsx';
 import { deriveChart } from '../components/chart/derive.js';
 import { drawnLines, SHOW_DEFAULT } from '../components/chart/display.js';
 import { computeIndicators, ema } from '../components/chart/indicators.js';
@@ -120,7 +119,7 @@ function viewProps(d, view, extra = {}) {
   return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
     indOn: INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
     onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
-    onToggleTable: noop, onToggleInd: noop, onAllOff: noop, onToggleGroup: noop, chartSlot: <div />, chartComponent: PairedChart, ...extra };
+    onToggleTable: noop, onToggleInd: noop, onAllOff: noop, onToggleGroup: noop, chartSlot: <div />, ...extra };
 }
 
 describe('indicators: no volume and no VWAP on any index series; closed candles only', () => {

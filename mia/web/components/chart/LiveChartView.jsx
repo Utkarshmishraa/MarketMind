@@ -2,13 +2,13 @@ import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
-import { lazy, Suspense, useEffect, useState, useTransition } from 'react';
-import dynamic from 'next/dynamic';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
 import { RANGES, LEVEL_GROUPS, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/components/dashboard/schedule';
+import PairedChart from './PairedChart';
 import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
 } from './model';
@@ -16,12 +16,6 @@ import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
-
-// Keep the chart workspace out of the route's first-paint bundle. The frame reserves the chart area; this fallback
-// fills it while the paired chart chunk loads, so loading does not move the page.
-const PairedChart = dynamic(() => import('./PairedChart'), {
-  loading: () => <div className={styles.chartLoading} aria-hidden="true" />,
-});
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
 const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair";
@@ -386,10 +380,6 @@ function CandleTable({ closed, lines, timeframe, indexSeries }) {
  * readout, showTable, symbolIdeas, chartSlot, ariaLabel and the handlers.
  */
 export function LiveChartView(p) {
-  const [isPending, startTransition] = useTransition();
-  const changeRange = value => startTransition(() => p.onRange(value));
-  const changeTimeframe = value => startTransition(() => p.onTimeframe(value));
-  const ChartWorkspace = p.chartComponent || PairedChart;
   const { d, view } = p;
   const why = whyTexts({ freezeStart: hmText(p.d.times?.indexFrozen?.[0] ?? p.d.times?.auction?.[0]), freezeEnd: hmText(p.d.times?.indexFrozen?.[1] ?? p.d.times?.auction?.[1]), foClose: hmText(p.d.times?.foCont?.[1]) });
   const z = d.zones.at(-1);
@@ -408,10 +398,10 @@ export function LiveChartView(p) {
     {/* T-1648 (smoke of 387f5b60: Charts CLS 0.141): until this chart's first history answers, its pane, the notes under it
         and the context cards are laid out hidden under the loading line; the notes that come with the candles (Kite
         expired, weekend, the closing auction) then never shrink a drawn chart or move the readout row */}
-    <div className={styles.root} data-testid="chart" data-first-load={firstLoad ? (p.pair ? p.pair.main : 'single') : undefined} data-transition-pending={isPending || undefined}>
+    <div className={styles.root} data-testid="chart" data-first-load={firstLoad ? (p.pair ? p.pair.main : 'single') : undefined}>
       {/* T-1141: session, Kite and read-only state live once in the app shell; T-1142: one compact toolbar row */}
-      <Toolbar view={view} d={d} liveStatus={p.liveStatus} range={p.range} onRange={changeRange} timeframe={p.timeframe}
-        onTimeframe={changeTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}
+      <Toolbar view={view} d={d} liveStatus={p.liveStatus} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
+        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}
         indOn={p.indOn} onToggleInd={p.onToggleInd} onAllOff={p.onAllOff} groupsOn={p.groupsOn} onToggleGroup={p.onToggleGroup} why={why} />
       <div className={styles.grid}>
         <Rail sections={p.sections} listError={p.listError} listLoading={p.listLoading} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
@@ -428,7 +418,7 @@ export function LiveChartView(p) {
               data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="live-chart-frame">
               {/* T-1510: the one paired chart; the main chart is its contract pane (a leg, an idea's option, a typed symbol; a
                   stock or index is one pane), the underlying pane reads its own candles on the same timeframe */}
-              {p.decided === false ? <p className="ui-state" role="status" data-testid="live-chart-opening">Opening your chart…</p> : <ChartWorkspace pair={p.pair || { mode: 'single', single: { symbol: view.chartSymbol, exchange: view.exchange || null, label: view.title } }}
+              {p.decided === false ? <p className="ui-state" role="status" data-testid="live-chart-opening">Opening your chart…</p> : <PairedChart pair={p.pair || { mode: 'single', single: { symbol: view.chartSymbol, exchange: view.exchange || null, label: view.title } }}
                 range={p.range} timeframe={p.timeframe} historyStart={p.historyStart} times={d.times} nowMs={p.nowMs} staleSeconds={p.staleSeconds}
                 marketClosed={p.marketClosed} indOn={p.indOn} groupsOn={p.groupsOn} show={show} timeSync={p.timeSync} levels={p.peerLevels || {}}
                 words={p.pair ? { contract: p.pair.source === 'idea' ? 'suggested option' : p.pair.source === 'trade' ? 'your trade' : undefined } : {}}
