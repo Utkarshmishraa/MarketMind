@@ -18,6 +18,12 @@ def test_no_config_names_the_retired_replay_store(rel):
     assert "replay.sqlite3" not in text.replace("alerts_replay.sqlite3", "")
 
 
+def test_t1862_the_dev_replay_script_links_no_retired_store():
+    """T-1862: scripts/dev-replay-day.ps1 still pointed the dev TEST store (replay.sqlite3) at each run with a symlink."""
+    text = (REPO / "scripts/dev-replay-day.ps1").read_text(encoding="utf-8")
+    assert "replay.sqlite3" not in text and "ln -sfn" not in text
+
+
 def test_selection_build_without_an_idea_database_is_refused(tmp_path):
     from replay_lab.selection import load_config
     from replay_lab.selection.dataset import build_dataset

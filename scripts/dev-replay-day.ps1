@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
-T-1595: replay one recorded session through the CURRENT code into the LOCAL app (the dev stack), so its alerts show on
-the Desk's TEST view, labelled TEST / HISTORICAL REPLAY (never forwarded, never approvable).
+T-1595: replay one recorded session through the CURRENT code on the LOCAL machine (the dev stack's image), labelled
+TEST / HISTORICAL REPLAY (never forwarded, never approvable), and write its report.
 
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-replay-day.ps1 -Date 2026-10-23
     ... -Date 2026-10-23 -Speed 6        # play the day forward at ~6 simulated seconds per wall second (watch it)
@@ -13,10 +13,7 @@ What it does (no new replay engine: replay_lab.sandbox.run_day, T-1390, and its 
  2. Input = the day's after-close backup local-data\volume-backup\<date> (a COPY of production), mounted READ-ONLY.
  3. Runs run_day in a one-off container of the dev decisions image (the code the dev stack runs) with no network,
     writing only into the dev replay volume: replay_lab/data/test-a-day/<date>/ (sandbox store, events, manifest).
- 4. Points the dev Desk's TEST store (replay_lab/data/replay.sqlite3, replay_lab/settings.yaml) at that sandbox store,
-    so the Desk's TEST view polls the run's approval inbox while the day plays and after it ends. A previous real
-    replay.sqlite3 is kept as replay.sqlite3.before-test-a-day.
- 5. When the run ends: replay_lab.sandbox.report writes REPORT.md / report.json (replay vs the live record of that day)
+ 4. When the run ends: replay_lab.sandbox.report writes REPORT.md / report.json (replay vs the live record of that day)
     into the run folder, and the counts are printed.
 Refused 08:15-15:45 IST on trading days (run_day's own check). Decision support only: nothing places an order.
 #>
@@ -66,7 +63,7 @@ $src = $backup.Replace('\', '/')
     python -m replay_lab.sandbox.run_day --date $Date --source /src --out $runDir --start $Start --end $End --speed $Speed | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'T-1595: could not start the replay container' }
 
-# the TEST store follows the run once its copy is rewound (passes.jsonl is written after the rewind)
+# the run has started once its copy is rewound (passes.jsonl is written after the rewind)
 $ready = $false
 foreach ($i in 1..180) {
     if ((InVolume "if [ -s '$runDir/passes.jsonl' ]; then echo yes; fi") -contains 'yes') { $ready = $true; break }
@@ -74,9 +71,8 @@ foreach ($i in 1..180) {
     Start-Sleep -Seconds 2
 }
 if (-not $ready) { & docker logs --tail 30 $runner; throw 'T-1595: the replay stopped before its store was ready' }
-InVolume ("cd $data; if [ -f replay.sqlite3 ] && [ ! -L replay.sqlite3 ]; then mv replay.sqlite3 replay.sqlite3.before-test-a-day; fi; " +
-          "rm -f replay.sqlite3-wal replay.sqlite3-shm; ln -sfn '$runRel/sandbox/orchestrator.sqlite3' replay.sqlite3; chown -h 10001:10001 replay.sqlite3") | Out-Null
-Say "Desk TEST view now reads the replay of $Date. Open $($dev.url)/orchestrator and press TEST (banner: TEST DATA)."
+# T-1862: the shared TEST store is retired (T-1851); the run keeps its own sandbox store in its folder, linked nowhere
+Say "replay of $Date is running; its sandbox store is $runRel/sandbox/orchestrator.sqlite3 in the volume $volume"
 if ($NoWait) { Say "running in the background: docker logs -f $runner"; exit 0 }
 
 $last = ''
@@ -95,5 +91,4 @@ Say 'run finished; writing the report (replay vs the live record of that day, re
     python -m replay_lab.sandbox.report --run $runDir
 if ($LASTEXITCODE -ne 0) { throw 'T-1595: the report failed' }
 Say "report: $runDir/REPORT.md in the volume $volume (read it: docker run --rm -v ${volume}:/d $image cat /d/$runRel/REPORT.md)"
-Say "local app: $($dev.url) - Desk ($($dev.url)/orchestrator) > TEST shows $Date's replayed alerts"
 exit 0

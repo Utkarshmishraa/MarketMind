@@ -401,14 +401,13 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # Tests: engine leases / contract bars / order updates, decisions switch, harness (fixture day)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests/test_t1552_leases.py signal_engine/tests/test_t1552_contract_bars.py orchestrator/tests/test_t1552_option_bars_switch.py replay_lab/tests/test_t1552_stage3_compare.py'
 ```
-- **Show a replayed day in the local app (T-1595, one command, PowerShell, dev stack running: `scripts\mm.ps1 dev up`):**
+- **Replay a recorded day on the local machine (T-1595, one command, PowerShell, dev stack running: `scripts\mm.ps1 dev up`):**
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-replay-day.ps1 -Date 2026-10-23` runs the same
   run_day in a one-off container of the dev decisions image (no network) over the day's after-close backup (read-only;
-  `-BackupDir <folder>` for another copy), into the dev replay volume (`replay_lab/data/test-a-day/<date>`), points the
-  dev Desk's TEST store (`replay.sqlite3`) at it, waits, then writes the report into the run folder. Watch it play:
-  `<dev url>/orchestrator` -> **TEST data** (banner TEST / HISTORICAL REPLAY; the left list says "TEST OF <day>";
-  every card TEST, never approvable). `-Speed N` slows it (flat out ~6x real time, ~1 h a day); `-NoWait` returns at
-  once (`docker logs -f marketmind-dev-replay-day`). The URL comes from `deploy/docker/environments.json`.
+  `-BackupDir <folder>` for another copy), into the dev replay volume (`replay_lab/data/test-a-day/<date>`, its own
+  sandbox store; T-1862: no shared TEST store is linked, T-1851 retired it), waits, then writes the report into the run
+  folder. `-Speed N` slows it (flat out ~6x real time, ~1 h a day); `-NoWait` returns at once
+  (`docker logs -f marketmind-dev-replay-day`). The URL comes from `deploy/docker/environments.json`.
   Read the report: `docker run --rm -v marketmind-dev-replay-data:/d marketmind/decisions:dev cat /d/test-a-day/<date>/REPORT.md`
 - The report: per alert the card facts, backtest-gate verdict, shown / held (and why), the written-rule check
   (alert_check R1-R10 vs the alert service), the paper outcome (T1 / stop / other exit, net after costs, MFE / MAE) and
