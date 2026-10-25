@@ -19,7 +19,7 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack
 import {backendFetch} from '@/lib/api-client';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {getPersonalAnalytics, getPersonalTrades, importTradebook, setPersonalStop, syncPersonal} from '@/lib/personal-trades';
+import {getPersonalAnalytics, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal} from '@/lib/personal-trades';
 import {PERSONAL_TRADES_SESSION_POLL_MS} from '@/lib/personal-poll';
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
@@ -70,7 +70,7 @@ export function usePersonalTrades({plan, range, period}: {plan: {analytics: bool
   return {positions, live, riskDay, kitePositions, trades, analytics};
 }
 
-/** Writes: Sync now, my stop, the Console tradebook import. Each re-reads what it changed. */
+/** Writes: Sync now, my own-trade plan, the Console tradebook import. Each re-reads what it changed. */
 export function usePersonalActions() {
   const client = useQueryClient();
   const refreshRows = () => Promise.all([
@@ -78,14 +78,14 @@ export function usePersonalActions() {
     client.invalidateQueries({queryKey: ['tracker-personal-trades']}),
   ]);
   const sync = useMutation({mutationFn: () => syncPersonal(backendFetch), onSuccess: refreshRows});
-  const stop = useMutation({mutationFn: ({id, value}: {id: string; value: string}) => setPersonalStop(id, value, backendFetch),
+  const plan = useMutation({mutationFn: ({id, value}: {id: string; value: Record<string, unknown>}) => setPersonalPlan(id, value, backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: datasetKey('personalPositions')})});
   const tradebook = useMutation({mutationFn: (file: File) => importTradebook(file, backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: ['tracker-personal-trades']})});
   return {
     sync: () => sync.mutateAsync(),
     syncing: sync.isPending,
-    setStop: (id: string, value: string) => stop.mutateAsync({id, value}),
+    setPlan: (id: string, value: Record<string, unknown>) => plan.mutateAsync({id, value}),
     importTradebook: (file: File) => tradebook.mutateAsync(file),
     refreshRows,
   };

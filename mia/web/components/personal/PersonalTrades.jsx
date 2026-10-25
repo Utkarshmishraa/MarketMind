@@ -320,7 +320,7 @@ export default function PersonalTrades({config}) {
   const lanes = useMemo(() => personalLanes({posData: base.posData, trades: trades.data, now}), [base.posData, trades.data, today]);
   const screen = personalScreen({base, positions, live, riskDay, kitePositions, trades, config, now});
   const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
-    onSetStop: acts.setStop};
+    onSetPlan: acts.setPlan};
   const kpis = tradesKpis({day: base.posData?.day, strip: screen.strip, lanes, ctx, riskDay: riskDay.data, riskDayAt: riskDay.at, riskDayError: riskDay.error,
     loading: positions.loading, error: screen.errors.positions, staleAfterS: config?.staleSeconds || 60});
 
