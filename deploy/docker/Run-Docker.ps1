@@ -386,12 +386,23 @@ try {
     if ($Action -eq 'aiad-token') {
         # T-795: create MIA's AIAD client once. The token is captured in memory and written only to the machine-local
         # file that Compose mounts read-only into the decisions and server services; it is never displayed or logged.
+        # T-367: MIA's client may use only the capabilities MIA calls (no list = every capability, also future ones).
+        # tests/ops/test_t367_aiad_mia_capabilities.py maps every MIA -> AIAD call to one of these.
+        $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'text/generate', 'knowledge/publish',
+            'knowledge/search', 'knowledge/purge', 'knowledge/intake', 'news/read', 'model/warm')
+        $capabilityArgs = @($aiadMiaCapabilities | ForEach-Object { '--capability'; $_ })
         $tokenFile = Join-Path $dataRoot 'aiad-client\client-token'
-        if (Test-Path -LiteralPath $tokenFile) { Write-Host 'AIAD client token already present (not shown). Delete the file to replace it.'; return }
+        if (Test-Path -LiteralPath $tokenFile) {
+            # the token stays; only the client's allow-list is set (idempotent)
+            $null = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client set mia @capabilityArgs
+            if ($LASTEXITCODE -ne 0) { throw 'AIAD client set (capabilities) failed' }
+            Write-Host 'AIAD client token already present (not shown); its capabilities were set. Delete the file to replace it.'
+            return
+        }
         & docker @dockerArgs @aiProfile build ai
         if ($LASTEXITCODE -ne 0) { throw 'docker compose build ai failed' }
         $null = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client revoke mia
-        $created = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client add mia --description 'MIA in Docker (T-795)'
+        $created = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client add mia --description 'MIA in Docker (T-795)' @capabilityArgs
         $token = @($created | Where-Object { $_ -match '^aiad_[A-Za-z0-9_-]{20,}$' }) | Select-Object -First 1
         $created = $null
         if (-not $token) { throw 'AIAD returned no client token; nothing was written.' }
