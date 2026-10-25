@@ -855,11 +855,15 @@ describe('T-837 Kite cash on Trades', () => {
 // T-855 (owner 16 Oct: the trade file wasted space on N/A boxes and a near-empty side column).
 describe('T-855 trade file layout', () => {
   it('an open personal trade: the steps that do not apply are one line each in the money card, never a box', () => {
-    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
     const chips = (html.match(/data-testid="na-steps"[\s\S]*?<\/ul>/) || [''])[0];
-    expect(text(chips)).toMatch(/Alert · none: this is your trade, not a MarketMind alert.*Evidence · not an MIA idea.*Approval · your own trade.*Outcome · written when it closes/s);
+    expect(text(chips)).toMatch(/Alert · none: this is your trade, not a MarketMind alert.*Evidence · not an MIA idea.*Approval · your own trade.*Plan · none set\. Add your stop to start plan alerts\..*Outcome · written when it closes/s);
     expect(html).not.toMatch(/data-state="na"/);
     expect(html).toMatch(/data-testid="trade-events"/);
     expect(html).not.toMatch(/<aside/);
+  });
+  it('does not call a set personal stop plan missing', () => {
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
+    expect(text(html)).not.toContain('Plan · none set.');
   });
 });
