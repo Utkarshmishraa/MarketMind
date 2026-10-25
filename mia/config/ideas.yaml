@@ -291,6 +291,10 @@ monitoring:
     # plan event (PLAN_STOP / PLAN_TARGET / PLAN_TIME); later is AFTER_PLAN_END. UNCALIBRATED lead decision: 3 x 5-min bar
     close_kind_grace_minutes: 15
     waiting_lapse: idea_invalidation_or_session_close
+    # T-1034 (owner 18 Oct, approve-to-track O-2): the owner's per signal-engine family switch, e.g.
+    # {INTRADAY_44EMA_PULLBACK: true}. A family is trackable only with it on AND 20+ recorded results AND a measured
+    # verdict in config/family_basis.yaml (orchestrator/observed_signals.readiness). Empty = every family off.
+    engine_families_trackable: {}
   closed_linger_seconds: 0            # D3: a closed position leaves the live views at once
   alerts_feed_size: 30
   quote_stale_seconds: 120
