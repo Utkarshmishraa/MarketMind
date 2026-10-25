@@ -5420,6 +5420,7 @@ settings:
       EQUITY:
       - market_session
       - last_entry_time
+      - quote_vs_levels
       - risk_reward
     non_overridable_checks:
     - fo_ban
@@ -6921,7 +6922,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/ideas/journal.py, class: OPERATIONS, names: ["VERDICTS_PER_PASS", "_CHUNK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/ideas/liquidity.py, class: OPERATIONS, names: ["MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "TAPE_LOOKBACK_SESSIONS", "WS_NOWAIT_TIMEOUT"],
+  - {file: mia/orchestrator/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "TAPE_LOOKBACK_SESSIONS", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

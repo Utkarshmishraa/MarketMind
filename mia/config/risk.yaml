@@ -100,7 +100,7 @@ idea_gate:
   checks:                         # which checks apply per idea kind
     OPTION: [fo_ban, market_session, expiry, last_entry_time, bid_ask_spread, option_volume,
              option_oi, quote_vs_levels, premium_chase, risk_reward, historical_expectancy]
-    EQUITY: [market_session, last_entry_time, risk_reward]
+    EQUITY: [market_session, last_entry_time, quote_vs_levels, risk_reward]   # T-501: live price vs card
   # A FAIL of these is never approvable, not even with an override reason (exchange ban, a void card, an expired
   # contract, a closed market). T-1775 (review MM-02, lead decision 24 Oct): these are the ESSENTIAL checks, so an
   # UNAVAILABLE one (market session, F&O ban status, live quote vs card, contract facts / expiry, an event time the
