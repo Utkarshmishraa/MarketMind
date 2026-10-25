@@ -227,7 +227,7 @@ def test_t1429_a_cached_contract_behind_todays_signal_is_topped_up(tmp_path, mon
     monkeypatch.setattr(service_module, "simulate_options", _stale_today_options)
     ce100 = 100_000 + 1 * 100 + 100 // 5
     ce105 = 100_000 + 1 * 100 + 105 // 5
-    five_start = service._five_start(SESSION)
+    five_start = service_module.five_minute_start(SESSION)
     tokens, contracts = asyncio.run(service.catalogue())
 
     async def run():
@@ -260,7 +260,7 @@ def test_t1429_the_option_lane_tops_up_a_chunks_held_contracts_together_with_its
         tokens, contracts = await service.catalogue()
         now = at_ist(SESSION, "11:00").astimezone(UTC)
         return await service._option_lane([(n, []) for n in names[:4]], tokens, contracts,
-                                          service._five_start(SESSION), now, 1e12, {}, {}, held)
+                                          service_module.five_minute_start(SESSION), now, 1e12, {}, {}, held)
     _, done, _ = asyncio.run(run())
     assert done == [True] * 4
     # old code: only the first symbol's held contract had been asked when the first one was simulated (each symbol's

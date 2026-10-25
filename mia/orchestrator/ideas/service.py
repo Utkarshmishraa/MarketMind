@@ -75,7 +75,8 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
 OPTION_LANE_SESSIONS = 5       # sessions of the 5-minute series the slow option lane re-simulates (simulate_options)
-FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the slow lane and the volume profile share (_five_start)
+OPTION_CARRY_MAX_SESSIONS = 10  # T-1887 UNCALIBRATED: sessions a carried intraday option idea is followed (opening incl.)
+FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the slow lane and the volume profile share (five_minute_start)
 UNTRACKED_SWEEP_S = 900.0      # T-1886: the worker ends untracked ideas at most this often (also off-market, no Kite)
 UNTRACKED_END_EVENTS = frozenset({"IDEA_EXPIRED", TRACKING_ENDED})
 STAGED_TRACKING_ENDED_REASON = ("tracking ended at its session close: the live staged pass follows a staged idea only in "
@@ -127,20 +128,52 @@ def idea_from_stored(data: dict) -> Idea:
                 silent_events=set(data.get("silent_events") or []))
 
 
-def option_lane_tracks(opened: date, session: date, min_sessions: int,
-                       schedule: market_schedule.Schedule) -> bool | None:
-    """T-1886: whether a live slow pass on ``session`` still re-derives (and so advances: stop, target, trail, expiry
-    exit) an intraday option idea opened on ``opened``. The option lane re-simulates the last OPTION_LANE_SESSIONS
-    sessions of a FIVE_MINUTE_WINDOW_DAYS-day 5-minute series, and an idea is re-derived only from its opening
-    session's signal, which needs ``min_sessions`` earlier sessions of that series (relative_volume, rvol.py). None
-    when a day of the window is UNKNOWN to the schedule (fail closed: nothing is ended on a guess)."""
-    start = session - timedelta(days=FIVE_MINUTE_WINDOW_DAYS)
-    days = [start + timedelta(days=k) for k in range((session - start).days + 1)]
-    states = [schedule.is_trading_day(d) for d in days]
-    if None in states:
-        return None
-    window = [d for d, open_ in zip(days, states) if open_]
-    return opened in window[-OPTION_LANE_SESSIONS:] and sum(1 for d in window if d < opened) >= min_sessions
+def five_minute_start(day: date) -> datetime:
+    """Start of the 7-day 5-minute series the slow option lane and the volume profile share for ``day`` (one cached
+    series): that day's CM_CAS open from the session schedule (market_schedule.fetch_start, T-492)."""
+    return market_schedule.fetch_start(day - timedelta(days=FIVE_MINUTE_WINDOW_DAYS))
+
+
+def option_lane_tracks(opened: date, session: date, schedule: market_schedule.Schedule) -> bool | None:
+    """T-1886 / T-1887: whether a live slow pass on ``session`` still re-derives (and so advances: stop, target, trail,
+    expiry exit) an intraday option idea opened on ``opened``: while ``session`` is at most OPTION_CARRY_MAX_SESSIONS
+    trading sessions from ``opened`` (both counted). The lane then reads that symbol's 5-minute series from
+    ``five_minute_start(opened)`` (carry_starts), the same 7-day history the idea's own opening pass derived it from, and
+    re-simulates every session since ``opened``. None when a day of that span is UNKNOWN to the schedule (fail closed:
+    nothing is ended on a guess)."""
+    count, day = 0, opened
+    while day <= session:
+        state = schedule.is_trading_day(day)
+        if state is None:
+            return None
+        count += 1 if state else 0
+        if count > OPTION_CARRY_MAX_SESSIONS:
+            return False
+        day += timedelta(days=1)
+    return True
+
+
+def carry_starts(active_ideas: list[dict], today: date, schedule: market_schedule.Schedule,
+                 five_start: datetime) -> dict[str, tuple[datetime, date, frozenset[str]]]:
+    """T-1887 (live 25 Oct: carried intraday option ideas were followed only 1-2 sessions): per underlying with an
+    ACTIVE intraday option idea opened before the standard 7-day window that the lane still tracks, the earlier start
+    of its 5-minute series, the oldest such opening session and the ids of those ideas (only they are kept from the
+    sessions before the standard window; nothing new is opened there)."""
+    out: dict[str, tuple[datetime, date, frozenset[str]]] = {}
+    for item in active_ideas:
+        if item.get("family") not in INTRADAY_OPTION_FAMILIES:
+            continue
+        try:
+            opened = date.fromisoformat(item["opened_session"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        start = five_minute_start(opened)
+        if start >= five_start or option_lane_tracks(opened, today, schedule) is not True:
+            continue
+        old = out.get(item["symbol"])
+        ids = (old[2] if old else frozenset()) | {item["idea_id"]}
+        out[item["symbol"]] = (min(start, old[0]) if old else start, min(opened, old[1]) if old else opened, ids)
+    return out
 
 
 def _pass_session(now: datetime, schedule: market_schedule.Schedule) -> date | None:
@@ -152,12 +185,11 @@ def _pass_session(now: datetime, schedule: market_schedule.Schedule) -> date | N
     return today if trading else market_schedule.next_session(today, schedule=schedule)
 
 
-def _last_tracked_session(opened: date, session: date, min_sessions: int,
-                          schedule: market_schedule.Schedule) -> date | None:
+def _last_tracked_session(opened: date, session: date, schedule: market_schedule.Schedule) -> date | None:
     """The last session before ``session`` whose live pass still advanced the idea (``opened`` itself at least)."""
     last, day = opened, market_schedule.next_session(opened, schedule=schedule)
     while day < session:
-        tracked = option_lane_tracks(opened, day, min_sessions, schedule)
+        tracked = option_lane_tracks(opened, day, schedule)
         if tracked is None:
             return None
         if not tracked:
@@ -166,7 +198,7 @@ def _last_tracked_session(opened: date, session: date, min_sessions: int,
     return last
 
 
-def ended_untracked_ideas(store: IdeaStore, now: datetime, min_sessions: int | None,
+def ended_untracked_ideas(store: IdeaStore, now: datetime,
                           schedule: market_schedule.Schedule | None = None) -> list[Idea]:
     """The stored ideas no live pass will ever simulate again, made terminal with an honest reason (T-1113, T-1886).
 
@@ -175,8 +207,9 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime, min_sessions: int | N
       starts: the live staged pass reads today's ideas only (staged_pass ``ideas_today``), so it never saw a later stop,
       target or exit (live 25 Oct: 58 staged ideas of 15-23 Oct still ACTIVE).
     * An intraday option idea that ENTERED ends (CLOSED, TRACKING_ENDED, no price) at the close of the last session
-      whose slow pass still re-derived it (``option_lane_tracks``; D-001 lets it be carried, but after that session no
-      exit could be seen: live 25 Oct, TITAN of 19 Oct had no event after 19 Oct 13:20).
+      whose slow pass still re-derived it (``option_lane_tracks``: OPTION_CARRY_MAX_SESSIONS sessions, T-1887; D-001
+      lets it be carried, but after that session no exit could be seen: live 25 Oct, TITAN of 19 Oct had no event
+      after 19 Oct 13:20).
     Nothing is ended when the schedule cannot answer for a day (fail closed). No exit price is invented: the result
     stays unknown, and the trader's own position is never touched."""
     schedule = schedule or market_schedule.load()
@@ -213,8 +246,8 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime, min_sessions: int | N
                 continue
             elif family in STAGED_FAMILIES:
                 end(row, "CLOSED", TRACKING_ENDED, close, STAGED_TRACKING_ENDED_REASON)
-            elif min_sessions is not None and option_lane_tracks(opened, session, min_sessions, schedule) is False:
-                last = _last_tracked_session(opened, session, min_sessions, schedule)
+            elif option_lane_tracks(opened, session, schedule) is False:
+                last = _last_tracked_session(opened, session, schedule)
                 if last is not None:
                     end(row, "CLOSED", TRACKING_ENDED, session_close_at(last),
                         OPTION_TRACKING_ENDED_REASON.format(last=last.isoformat()))
@@ -375,14 +408,8 @@ class IdeasService:
         (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass.
         T-900: the window starts at that day's CM_CAS open from config/session_schedule.yaml (T-492), not a literal;
         the cache filters ts >= start, so these are the bars the slow pass stored from its own 7-day start."""
-        return self._profiles.profile(token, self.cache.bars(token, "5m", self._five_start(today)), today,
+        return self._profiles.profile(token, self.cache.bars(token, "5m", five_minute_start(today)), today,
                                       params.get("staged") or params)   # T-1753: reused while those bars are unchanged
-
-    @staticmethod
-    def _five_start(today: date) -> datetime:
-        """Start of the 7-day 5-minute series the slow option lane and the volume profile share (one cached series):
-        that day's CM_CAS open from the session schedule (market_schedule.fetch_start, T-492)."""
-        return market_schedule.fetch_start(today - timedelta(days=FIVE_MINUTE_WINDOW_DAYS))
 
     async def _prefetch_profiles(self, batch: list[tuple[str, int, str]], ready: list[bool], today: date,
                                  session_start: datetime, now: datetime, urgent: bool, deadline: float | None,
@@ -406,7 +433,7 @@ class IdeasService:
             need.append(token)
         if not need:
             return 0
-        done = await self._prefetch([(token, "5m", self._five_start(today)) for token in need], now, urgent, deadline)
+        done = await self._prefetch([(token, "5m", five_minute_start(today)) for token in need], now, urgent, deadline)
         self._profile_fetched.update(token for token, ok in zip(need, done) if ok)
         return sum(done)
 
@@ -942,7 +969,7 @@ class IdeasService:
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
         start = market_schedule.fetch_start(today - timedelta(days=21))
-        five_start = self._five_start(today)
+        five_start = five_minute_start(today)
         active_ideas = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
         active = {i["symbol"] for i in active_ideas}
         active_options = {i["symbol"] for i in active_ideas if i["kind"] == "OPTION"}
@@ -955,6 +982,9 @@ class IdeasService:
                 held_contracts[item["symbol"]].add(int(token))
         stop_first = {i["symbol"] for i in active_ideas
                       if i.get("family") in INTRADAY_OPTION_FAMILIES and i.get("idea_id") in self._stop_crossed}
+        # T-1887: carried intraday option ideas opened before the 7-day window are followed from their own history
+        carry = carry_starts(active_ideas, today, getattr(self.sessions, "schedule", None) or market_schedule.load(),
+                             five_start)
         seen = self._slow_seen
         # G7 #21: an exits-only pass visits the symbols of open ideas only (their exits); nothing else can be saved
         watch_set = ((set() if mode == "exits" else set(scan.get("watchlist") or [])) | active) & set(tokens)
@@ -993,7 +1023,7 @@ class IdeasService:
                 candidates = [c for c in candidates if c[0] in active_options]
             option_lane = asyncio.ensure_future(
                 self._option_lane(candidates, tokens, contracts, five_start, now, deadline, params, sectors,
-                                  held_contracts))
+                                  held_contracts, carry))
             created += await self._equity_sweep(watch[len(head):], tokens, start, now, equity_deadline, params,
                                                 sectors)
             option_created, done, saved = await option_lane
@@ -1062,7 +1092,8 @@ class IdeasService:
     async def _option_lane(self, candidates: list[tuple[str, list[Bar]]], tokens: dict[str, int],
                            contracts: dict[str, list[Contract]], five_start: datetime, now: datetime, deadline: float,
                            params: dict, sectors: dict[str, str],
-                           held_contracts: dict[str, set[int]] | None = None) -> tuple[int, list[bool], dict]:
+                           held_contracts: dict[str, set[int]] | None = None,
+                           carry: dict | None = None) -> tuple[int, list[bool], dict]:
         """T-1312: the intraday option lane of one slow pass. Underlyings' 5-minute bars are fetched in chunks of
         ``OPTION_LANE_CHUNK`` (the next chunk's requests already under way while one is simulated), and each
         symbol's ideas are saved the moment they are simulated, so an entry is stamped seconds after its bars
@@ -1076,16 +1107,22 @@ class IdeasService:
         if not chunks:
             return 0, done, saved
 
+        carry = carry or {}
+
+        def start_of(symbol: str) -> datetime:   # T-1887: a carried idea's symbol reads from its opening window
+            return carry[symbol][0] if symbol in carry else five_start
+
         def fetch(chunk: list[int]):
             # T-1429: the chunk's held contracts (ACTIVE intraday ideas) are topped up together with its underlyings,
             # so their limiter waits overlap (the same requests; _simulate_option_symbol then finds them current)
             # instead of queueing one symbol after another behind the staged lane's urgent hold. The first
             # len(chunk) answers are the underlyings' (who counts as reached is unchanged).
-            held = [(token, "5m", five_start) for i in chunk for token in sorted(
+            held = [(token, "5m", start_of(candidates[i][0])) for i in chunk for token in sorted(
                 set((held_contracts or {}).get(candidates[i][0], ()))
                 & {c.instrument_token for c in contracts[candidates[i][0]]})]
             return asyncio.ensure_future(self._prefetch(
-                [(tokens[candidates[i][0]], "5m", five_start) for i in chunk] + held, now, False, deadline))
+                [(tokens[candidates[i][0]], "5m", start_of(candidates[i][0])) for i in chunk] + held, now, False,
+                deadline))
         pending = fetch(chunks[0])
         try:
             for index, chunk in enumerate(chunks):
@@ -1100,7 +1137,8 @@ class IdeasService:
                     symbol, daily = candidates[position]
                     self._slow_seen[symbol + ":opt"] = clk.monotonic()
                     ideas = await self._simulate_option_symbol(symbol, daily, tokens, contracts, five_start, now,
-                                                               deadline, params, (held_contracts or {}).get(symbol))
+                                                               deadline, params, (held_contracts or {}).get(symbol),
+                                                               carry.get(symbol))
                     if not ideas:
                         continue
                     created += await self._commit(ideas, [], now, params, sectors, None)
@@ -1118,19 +1156,25 @@ class IdeasService:
 
     async def _simulate_option_symbol(self, symbol: str, daily: list[Bar], tokens: dict[str, int],
                                       contracts: dict[str, list[Contract]], five_start: datetime, now: datetime,
-                                      deadline: float, params: dict, held: set[int] | None = None) -> list[Idea]:
+                                      deadline: float, params: dict, held: set[int] | None = None,
+                                      carried: tuple[datetime, date, frozenset[str]] | None = None) -> list[Idea]:
         """The intraday option ideas of one underlying whose 5-minute bars are cached (unchanged simulation; a
         chosen contract without bars is fetched once more, at most three rounds).
         T-1340 (live 22 Oct MAXHEALTH STOP_HIT on the 12:50 bar seen at 13:47): a contract's premium series used to be
         fetched only while missing from the cache, so a cached series never grew and an exit was seen only after a
         restart emptied the cache (since 757c1735, 5 Oct). The ``held`` contracts (ACTIVE intraday option ideas of this
         underlying) are now topped up first on every pass: the cache asks only for bars closed since its last one,
-        through the shared limiter."""
+        through the shared limiter.
+        T-1887: ``carried`` (carry_starts: series start, oldest opening session, idea ids) = ACTIVE ideas of this
+        underlying opened before the standard window. The series then starts at their own opening window and every
+        session since the oldest is re-simulated in a second run, so their stop / target / exit is still seen. Only
+        those ideas are taken from it: the standard run (its own 7-day series, unchanged) decides everything else."""
         by_symbol = {c.tradingsymbol: c for c in contracts[symbol]}
         known = {c.instrument_token for c in contracts[symbol]}
         topped = sorted(t for t in (held or ()) if t in known)
         if topped:
-            await self._prefetch([(token, "5m", five_start) for token in topped], now, False, deadline)
+            await self._prefetch([(token, "5m", carried[0] if carried else five_start) for token in topped], now,
+                                 False, deadline)
         five = self.cache.bars(tokens[symbol], "5m", five_start)
         sessions = sorted({b.session for b in five})[-OPTION_LANE_SESSIONS:]
         today = now.astimezone(IST).date()
@@ -1159,7 +1203,23 @@ class IdeasService:
                                  deadline)
             if not behind and not any(self.cache.bars(token, "5m", five_start) for token in missing):
                 break   # nothing came back (failed or deadline): do not loop on the same gap
+        if carried is not None:
+            ideas += self._carried_option_ideas(symbol, daily, tokens, contracts, params, carried,
+                                                {i.idea_id for i in ideas})
         return ideas
+
+    def _carried_option_ideas(self, symbol: str, daily: list[Bar], tokens: dict[str, int],
+                              contracts: dict[str, list[Contract]], params: dict,
+                              carried: tuple[datetime, date, frozenset[str]], have: set[str]) -> list[Idea]:
+        """T-1887: the carried ACTIVE ideas (``carried[2]``) re-derived from their own opening window (``carried[0]``,
+        the same 7-day series their opening pass used) through every session since ``carried[1]``. Cached bars only."""
+        start, oldest, ids = carried
+        five = self.cache.bars(tokens[symbol], "5m", start)
+        sessions = sorted({b.session for b in five if b.session >= oldest})
+        option_bars = {c.instrument_token: bars for c in contracts[symbol]
+                       if (bars := self.cache.bars(c.instrument_token, "5m", start))}
+        return [i for i in simulate_options(symbol, daily, five, sessions, contracts[symbol], option_bars, params, [])
+                if i.idea_id in ids and i.idea_id not in have]
 
     def _option_lane_summary(self, candidates: list, done: list[bool], saved: dict, seconds: float) -> dict:
         """T-1249: what the option lane of one slow pass reached, and how old its new entries were when saved (bar
@@ -1505,11 +1565,9 @@ class IdeasService:
     async def _end_untracked(self, now: datetime) -> int:
         """Persist ``ended_untracked_ideas`` under the same writer lock as idea commits; terminal rows never re-enter
         a pass."""
-        rvol = self.params().get("relative_volume") or {}
-        min_sessions = int(rvol["min_sessions"]) if "min_sessions" in rvol else None
         schedule = getattr(self.sessions, "schedule", None)
         async with self.save_lock:
-            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, min_sessions, schedule)
+            ended = await asyncio.to_thread(ended_untracked_ideas, self.store, now, schedule)
             if not ended:
                 return 0
             today = now.astimezone(IST).date()
