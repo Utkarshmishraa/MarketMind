@@ -85,6 +85,35 @@ def test_minutes_come_from_alerts_yaml_and_the_kind_is_critical_and_mapped():
     assert spec_kind_of("PLAN_EXIT_OVERDUE") == "plan_exit_overdue"
 
 
+def test_own_trade_with_his_plan_refires_once_after_his_stop_or_exit_time(tmp_path, monkeypatch):
+    """T-1906 (T-1035 slice 2): an own trade (no link) with the owner's plan is held past its end (his stop hit, his
+    exit time passed): one PLAN_EXIT_OVERDUE on pos:<id>. Before, report_overdue looked at ENTERED links only, so an
+    own trade held past his own stop never re-fired. Events from before he recorded the plan never count."""
+    monkeypatch.setattr(service, "_now", lambda: at("10:06"))
+    store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
+    store.initialize()
+    plan = {"stop": 90.0, "targets": [110.0], "initial_set_at": at("10:05").isoformat()}
+    positions = {
+        "own": {"status": "OPEN", "tradingsymbol": "Y26OCT50PE", "user_plan": plan,
+                "events": [{"type": "STOP_HIT", "at": at("10:00").isoformat()},      # rule stop, before his plan
+                           {"type": "STOP_HIT", "at": at("10:20").isoformat()}]},
+        "timed": {"status": "OPEN", "tradingsymbol": "Z26OCT10CE", "events": [],
+                  "user_plan": {**plan, "exit_at": at("10:30").isoformat()}},
+        "noplan": {"status": "OPEN", "tradingsymbol": "W26OCT5CE",
+                   "events": [{"type": "STOP_HIT", "at": at("10:20").isoformat()}]},
+    }
+    assert monitor.report_overdue(store, positions, at("10:29")) == 0          # 9 min after his stop: not yet
+    assert monitor.report_overdue(store, positions, at("10:31")) == 1          # his stop, 11 min: one re-fire
+    assert monitor.report_overdue(store, positions, at("10:41")) == 1          # his exit time 10:30, 11 min
+    assert monitor.report_overdue(store, positions, at("11:00")) == 0          # then silence
+    found = sorted((a["subject"], a["position_id"], a["severity"]) for a in alerts(store)
+                   if a["kind"] == "PLAN_EXIT_OVERDUE")
+    assert found == [("pos:own", "own", "critical"), ("pos:timed", "timed", "critical")]
+    titles = {a["subject"]: a["title"] for a in alerts(store) if a["kind"] == "PLAN_EXIT_OVERDUE"}
+    assert "the stop was reached 11 min ago" in titles["pos:own"]
+    assert "the plan exit time passed 11 min ago" in titles["pos:timed"]
+
+
 def _block() -> dict:
     return {"ttl_seconds": {"critical": 259200, "action": 600, "info": 300}, "cooldown_seconds": {"default": 300},
             "derived": {"approach": {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}}}

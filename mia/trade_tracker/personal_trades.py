@@ -17,6 +17,7 @@ import asyncio
 import copy
 import json
 import logging
+import math
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -769,6 +770,47 @@ def level_sources(pos: dict) -> dict:
             "yours": {"source": "BROKER_GTT", "gtt_status": broker.get("status"), "gtt_as_of": broker.get("as_of"),
                       "gtt_stop": gtt("STOP_TRIGGER"), "gtt_target": gtt("TARGET_TRIGGER"),
                       "own_stop": _num(user.get("stop")), "own_stop_source": "USER_PLAN" if _num(user.get("stop")) is not None else None}}
+
+
+OWN_PLAN_SOURCE_MAX = 40   # characters of the owner's "where the idea came from" label (display only)
+
+
+def _plan_exit_at(value: str, now: datetime) -> str:
+    """T-1906: the owner's plan exit 'HH:MM' (IST, today) as an ISO time; inside today's trading window from
+    config/session_schedule.yaml and still ahead. ValueError (422) otherwise; a day with no schedule row refuses."""
+    try:
+        hm = time.fromisoformat(str(value).strip())
+    except ValueError:
+        raise ValueError("exit time must be HH:MM (IST)") from None
+    day = now.astimezone(IST).date()
+    window = market_schedule.load().trading_window(day)
+    if window is None:
+        raise ValueError(f"no trading session schedule for {day}: a plan exit time cannot be checked")
+    if not window[0] <= hm.replace(second=0, microsecond=0) <= window[1]:
+        raise ValueError(f"exit time must be inside today's session {window[0]:%H:%M}-{window[1]:%H:%M} IST")
+    at = datetime.combine(day, hm.replace(second=0, microsecond=0), IST)
+    if at <= now:
+        raise ValueError(f"exit time {at:%H:%M} has already passed")
+    return at.isoformat()
+
+
+def _plan_source(value) -> str | None:
+    """T-1906: the owner's label for where an own trade came from ("Liquide", "my own idea"); trimmed, bounded."""
+    if value is None:
+        return None
+    text = " ".join(str(value).split())
+    if len(text) > OWN_PLAN_SOURCE_MAX:
+        raise ValueError(f"source must be at most {OWN_PLAN_SOURCE_MAX} characters")
+    return text or None
+
+
+def own_plan(pos: dict) -> dict | None:
+    """T-1906: the owner's own plan when it drives this position's alerts: a recorded stop on a leg that has no
+    MarketMind idea plan behind it (levels basis not APPROVED_PLAN / ALERTED_IDEA_PLAN). A linked idea keeps its plan."""
+    plan = pos.get("user_plan") or {}
+    if _num(plan.get("stop")) is None or (pos.get("levels") or {}).get("basis") in PLAN_BASES:
+        return None
+    return plan
 
 
 def stop_for_risk(pos: dict) -> tuple[float | None, str | None]:
@@ -1729,7 +1771,11 @@ class PersonalTracker(LivePriceMixin):
         Each at most once per leg per level (event_id = leg id + type + level). Only the technical rule stop and its
         trail are ever alerted (R-083). T-400: STOP_HIT also fires when the underlying invalidation breaks first
         (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
-        is one ATR of the setup timeframe from the stop in the same units (review M2), never a percent of the risk."""
+        is one ATR of the setup timeframe from the stop in the same units (review M2), never a percent of the risk.
+        T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``)."""
+        if own_plan(pos) is not None:
+            self._check_own_plan(pos, now)
+            return
         levels, ltp = pos.get("levels") or {}, pos.get("ltp")
         stop, targets = pos.get("current_stop"), levels.get("targets") or []
         entry, initial = pos.get("anchor_entry"), levels.get("stop")
@@ -1965,6 +2011,39 @@ class PersonalTracker(LivePriceMixin):
             "earlier-session order")
         return out
 
+    def _check_own_plan(self, pos: dict, now: datetime) -> None:
+        """T-1906 (T-1035 slice 2): the owner's own trade with his plan gets the lifecycle alerts of a MarketMind
+        trade on HIS levels: TARGET_n_HIT for each of his targets, then STOP_HIT at or through his stop, each once per
+        plan (state in ``user_plan.alerts``; the event discriminator names the plan level). The MIA rule levels stay
+        reference only. No STOP_NEAR: the near check is one ATR of the rule's underlying invalidation, which an own
+        stop does not have (UNAVAILABLE, as for a user stop before)."""
+        plan, ltp = pos["user_plan"], _num(pos.get("ltp"))
+        stop = _num(plan.get("stop"))
+        if ltp is None or stop is None:
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+            return
+        sign = 1 if pos["side"] == "BUY" else -1
+        hits = plan.setdefault("alerts", {"targets_hit": 0, "stop_hit": False})
+        name = pos.get("display_name") or pos["tradingsymbol"]
+        src = f" (your plan, from {plan['idea_source']})" if plan.get("idea_source") else " (your plan)"
+        seen = pos.setdefault("events_seen", [])
+        with self.repo.connect() as conn:
+            for n, target in enumerate(plan.get("targets") or [], start=1):
+                if n > int(hits.get("targets_hit") or 0) and not hits.get("stop_hit") and sign * (ltp - target) >= 0:
+                    hits["targets_hit"] = n
+                    if self._emit(conn, pos, f"TARGET_{n}_HIT", f"USER_PLAN|{target}", ltp, now,
+                                  f"{name} traded {ltp} — your target {n} ({target}) reached{src}.",
+                                  {"plan_basis": "USER_PLAN"}):
+                        seen.append(f"TARGET_{n}_HIT")
+            if not hits.get("stop_hit") and sign * (ltp - stop) <= 0:
+                hits["stop_hit"] = True
+                if self._emit(conn, pos, "STOP_HIT", f"USER_PLAN|{stop}", ltp, now,
+                              f"{name} traded {ltp} — at or through your stop {stop}{src}.{self._loss_text(pos, stop)} "
+                              f"No SL-M on options: exit with a limit order.", {"plan_basis": "USER_PLAN"}):
+                    seen.append("STOP_HIT")
+            self._save(conn, pos, now)
+
     def _time_check(self, pos: dict, now: datetime) -> None:
         """T-400 H6 / H7 (D-001): PLAN_EXIT_NEAR (ACTION) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED
         (CRITICAL) at the plan exit while the leg is open, once each per leg. Times from early_exit.yaml (plan exit,
@@ -1976,6 +2055,12 @@ class PersonalTracker(LivePriceMixin):
         if minutes is None or before is None:
             return
         at = (facts.get("plan_exit_at") or "")[11:16]
+        whose, key = "Plan exit", at
+        own_exit = _parse((own_plan(pos) or {}).get("exit_at"))
+        if own_exit is not None:   # T-1906: the owner's own exit time replaces the rule plan exit on his own trade
+            minutes = math.ceil((own_exit - now).total_seconds() / 60)
+            at = own_exit.astimezone(IST).isoformat()[11:16]
+            whose, key = "Your plan exit", f"USER_PLAN|{at}"
         name = pos.get("display_name") or pos["tradingsymbol"]
         if facts.get("mis_applies"):
             charge = facts.get("auto_square_off_charge") or {}
@@ -1989,11 +2074,11 @@ class PersonalTracker(LivePriceMixin):
             tail = " Product unknown: the MIS square-off time applies to MIS positions only."
         with self.repo.connect() as conn:
             if minutes <= 0:
-                self._emit(conn, pos, "PLAN_EXIT_REACHED", at, pos.get("ltp"), now,
-                           f"{at} plan exit reached on {name}, still open.{tail}")
+                self._emit(conn, pos, "PLAN_EXIT_REACHED", key, pos.get("ltp"), now,
+                           f"{at} {whose.lower()} reached on {name}, still open.{tail}")
             elif minutes <= before:
-                self._emit(conn, pos, "PLAN_EXIT_NEAR", at, pos.get("ltp"), now,
-                           f"Plan exit {at} in {minutes} min on {name}.{tail}")
+                self._emit(conn, pos, "PLAN_EXIT_NEAR", key, pos.get("ltp"), now,
+                           f"{whose} {at} in {minutes} min on {name}.{tail}")
 
     _tf_cfg: dict | None = None
     _adv_limits: dict | None = None   # advisory_limits() (config read once per process)
@@ -2690,17 +2775,23 @@ class PersonalTracker(LivePriceMixin):
                 "text": ("risk not known: no stop set" if inputs.get("current_stop") is None else None)}   # T-1728: plain words
 
     def set_plan(self, position_id: str, stop: float, targets: list[float] | None = None,
-                 now: datetime | None = None) -> dict:
-        """The user's OWN stop (and optional targets) for an OPEN position (6 Oct: "no stop set" must be fixable in
-        the UI). Recorded with its time; used only for the trade's R-multiple and outcome after it closes. It is not
-        the MIA rule stop, raises no alert and changes no verdict; it can only be set while the position is open
-        (never after the outcome is known)."""
+                 now: datetime | None = None, exit_at: str | None = None, source: str | None = None) -> dict:
+        """The user's OWN plan for an OPEN position (6 Oct: "no stop set" must be fixable in the UI): stop, optional
+        targets, and (T-1906, T-1035 slice 2) an optional plan exit time ``exit_at`` ('HH:MM' IST, today, inside the
+        trading window of config/session_schedule.yaml) and ``source`` (where the idea came from, e.g. "Liquide";
+        typed by the owner and labelled as his). Recorded with its time; R and the outcome use the stop recorded first.
+        On an own trade (no MarketMind idea plan behind it) the plan drives the lifecycle alerts: your stop, your
+        targets and your exit time (``_check_own_plan`` / ``_time_check``). It changes no verdict and can only be set
+        while the position is open (never after the outcome is known). A later call without exit_at / source keeps
+        the ones recorded before."""
         self.initialize()
         now = now or datetime.now(timezone.utc)
         stop = _num(stop)
         if stop is None or stop <= 0:
             raise ValueError("stop must be a positive price")
         clean = [t for t in (_num(v) for v in (targets or [])) if t is not None and t > 0][:3]
+        exit_iso = _plan_exit_at(exit_at, now) if exit_at not in (None, "") else None
+        source = _plan_source(source)
         with self.repo.connect() as conn:
             row = conn.execute("SELECT payload FROM personal_positions WHERE id=?", (position_id,)).fetchone()
             if row is None:
@@ -2725,7 +2816,10 @@ class PersonalTracker(LivePriceMixin):
             pos["user_plan"] = {"stop": stop, "targets": clean, "set_at": _iso(now), "entry_at_set": entry,
                                 "source": "USER", "initial_stop": stop if first else initial,
                                 "initial_set_at": _iso(now) if first else prior.get("initial_set_at") or prior.get("set_at"),
-                                "moves": moves}
+                                "moves": moves,
+                                "exit_at": exit_iso or prior.get("exit_at"),
+                                "idea_source": source or prior.get("idea_source"),
+                                "alerts": prior.get("alerts") or {"targets_hit": 0, "stop_hit": False}}
             if not first and _num(prior.get("stop")) != stop:
                 self._emit(conn, pos, "USER_STOP_MOVED", f"{len(moves)}|{stop}", stop, now,
                            f"{pos['tradingsymbol']}: your stop moved from {prior.get('stop')} to {stop} "
@@ -2873,9 +2967,11 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
 
     @router.post("/api/tracker/personal/positions/{position_id}/plan")
     async def personal_plan(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
-        """Record the user's own stop (+ optional targets) for an OPEN position (for R and outcome only)."""
+        """Record the user's own plan for an OPEN position: stop, optional targets, exit_at ('HH:MM' IST), source.
+        On an own trade it drives the stop / target / plan-exit alerts (T-1906)."""
         try:
-            return await asyncio.to_thread(tracker.set_plan, position_id, body.get("stop"), body.get("targets"))
+            return await asyncio.to_thread(tracker.set_plan, position_id, body.get("stop"), body.get("targets"),
+                                           None, body.get("exit_at"), body.get("source"))
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:

@@ -703,6 +703,7 @@ def report_entry_detected_in(conn: sqlite3.Connection, link: dict, now: datetime
 
 
 PLAN_EXIT_OVERDUE = "PLAN_EXIT_OVERDUE"
+OWN_PLAN = "OWN_PLAN"   # T-1906: the producer of an own trade's overdue re-fire (the owner's plan, no link)
 _PLAN_END_WORDS = {"PLAN_STOP": "the stop was reached", "PLAN_TIME": "the plan exit time passed",
                    "PLAN_TARGET": "the last target was reached"}
 
@@ -713,21 +714,24 @@ def report_plan_exit_overdue_in(conn: sqlite3.Connection, link: dict, plan_end: 
     ``service.plan_exit_overdue_minutes`` after its plan ended (stop, plan exit time / expiry, last target) re-fires ONE
     CRITICAL alert (UX table: "one re-fire, then silence"). Once per link: the producer ref names the link only, so a
     later pass (or session) is a DUPLICATE. None while the minutes have not passed. A position with no link never gets
-    here, and no other alert changes (no supersede pair names this kind)."""
+    here, and no other alert changes (no supersede pair names this kind). T-1906: ``link`` without a ``link_id`` is
+    an own trade carrying the owner's own plan (subject ``pos:<position_id>``, producer OWN_PLAN), once per position."""
     now = now or _now()
     cfg = load_config()
     minutes = (now - ended_at).total_seconds() / 60
     if minutes < cfg["overdue_minutes"]:
         return None
     symbol = link.get("tradingsymbol")
-    fact = Fact(kind=PLAN_EXIT_OVERDUE, subject=f"link:{link['link_id']}", severity="critical", producer=LINKS,
-                producer_ref=f"link:{link['link_id']}:plan_exit_overdue", at=now,
+    link_id = link.get("link_id")
+    subject = f"link:{link_id}" if link_id else f"pos:{link['position_id']}"
+    fact = Fact(kind=PLAN_EXIT_OVERDUE, subject=subject, severity="critical", producer=LINKS if link_id else OWN_PLAN,
+                producer_ref=f"{subject}:plan_exit_overdue", at=now,
                 title=f"Still holding {symbol}: {_PLAN_END_WORDS.get(plan_end, 'the plan ended')} "
                       f"{int(minutes)} min ago, your plan says exit",
                 category=link.get("category"), position_id=link.get("position_id"), idea_id=link.get("idea_id"),
                 tradingsymbol=symbol, symbol=link.get("underlying"),
-                detail={"link_id": link["link_id"], "plan_end": plan_end, "plan_end_at": _iso(ended_at),
-                        "minutes_after": int(minutes)})
+                detail={"link_id": link_id, "plan_basis": "APPROVED_PLAN" if link_id else "USER_PLAN",
+                        "plan_end": plan_end, "plan_end_at": _iso(ended_at), "minutes_after": int(minutes)})
     return report_in(conn, fact, now, bus, cfg)
 
 
