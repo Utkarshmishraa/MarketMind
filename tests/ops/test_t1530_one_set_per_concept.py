@@ -196,6 +196,123 @@ def test_no_ist_constant_in_the_test_day_sandbox():
     assert not found, f"an IST constant in the Test-a-day sandbox; import orchestrator.clock.IST instead: {found}"
 
 
+# ── T-1859 (T-1447 audit items 1 and 2): stop growth of IST zones and raw sqlite3.connect in all of mia/ ─────────────
+# Shrink-only: a module NOT listed, or a listed one with MORE calls, fails; a listed one with fewer calls (or none)
+# fails too until its count is lowered / its entry deleted. Code is not moved here; each move gets its own output check.
+def _call_name(func: ast.AST) -> str:
+    return getattr(func, "id", None) or getattr(func, "attr", "")
+
+
+def _is_ist_zone(node: ast.AST) -> bool:
+    """timezone(timedelta(hours=5, minutes=30)) (or 330 minutes / 19800 seconds) or ZoneInfo("Asia/Kolkata")."""
+    if not isinstance(node, ast.Call) or not node.args:
+        return False
+    first = node.args[0]
+    if _call_name(node.func) == "ZoneInfo":
+        return isinstance(first, ast.Constant) and first.value == "Asia/Kolkata"
+    if _call_name(node.func) != "timezone" or not (isinstance(first, ast.Call) and _call_name(first.func) == "timedelta"):
+        return False
+    kw = {k.arg: getattr(k.value, "value", None) for k in first.keywords}
+    return (kw.get("hours"), kw.get("minutes")) == (5, 30) or kw.get("minutes") == 330 or kw.get("seconds") == 19800
+
+
+def _is_raw_sqlite_connect(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "connect" \
+        and isinstance(node.func.value, ast.Name) and node.func.value.id == "sqlite3"
+
+
+_SERVICE = "a service outside decisions: may not import orchestrator.clock (service boundary); move to one shared IST"
+_TOOL = "replay_lab research tool: import orchestrator.clock.IST (moved with its own output check)"
+# Outside mia/orchestrator/ (that tree keeps IST_CONSTANT_KNOWN above). rel -> (IST zones built, why still there)
+IST_ZONE_KNOWN: dict[str, tuple[int, str]] = {
+    "mia/market_schedule.py": (1, "the session owner; it sits below orchestrator, so it cannot import clock"),
+    "mia/batch_scheduler/jobs.py": (1, _SERVICE), "mia/batch_scheduler/loop.py": (1, _SERVICE),
+    "mia/data_backup/storage_survey.py": (1, _SERVICE),
+    "mia/insight_data/history_days.py": (1, _SERVICE), "mia/insight_data/kite.py": (1, _SERVICE),
+    "mia/insight_data/options.py": (1, _SERVICE),
+    "mia/market_contracts/notify_format.py": (1, "shared contract module: below orchestrator, cannot import clock"),
+    "mia/market_contracts/session_date.py": (1, "shared contract module: below orchestrator, cannot import clock"),
+    "mia/market_events/store.py": (1, _SERVICE), "mia/quote_tape.py": (1, _SERVICE), "mia/stream_quote.py": (1, _SERVICE),
+    "mia/replay_lab/alert_check.py": (1, _TOOL), "mia/replay_lab/tools/fetch_history.py": (1, _TOOL),
+    "mia/replay_lab/tools/fetch_universe.py": (1, _TOOL), "mia/replay_lab/tools/kite_archive.py": (2, _TOOL),
+    "mia/replay_lab/tools/opening_block_study.py": (1, _TOOL), "mia/replay_lab/tools/session_review.py": (1, _TOOL),
+    "mia/server/src/controllers/session_controller.py": (1, _SERVICE),
+    "mia/server/src/controllers/system_controller.py": (1, _SERVICE),
+    "mia/server/src/services/broker_positions.py": (1, _SERVICE),
+    "mia/server/src/services/chart_history_service.py": (2, _SERVICE),
+    "mia/server/src/services/kite_auth_service.py": (1, _SERVICE),
+    "mia/server/src/services/margins_service.py": (1, _SERVICE),
+    "mia/server/src/services/market_data/dashboard_market.py": (1, _SERVICE),
+    "mia/server/src/services/market_state_service.py": (1, _SERVICE),
+    "mia/server/src/services/trade_journal.py": (6, _SERVICE + " (six in-function zones: one module constant first)"),
+    "mia/server/src/services/wilder_indicators.py": (1, _SERVICE),
+    "mia/signal_engine/bars.py": (1, _SERVICE), "mia/signal_engine/rules.py": (1, _SERVICE),
+    "mia/signal_engine/service.py": (1, _SERVICE),
+    "mia/trade_tracker/analytics.py": (1, _SERVICE), "mia/trade_tracker/carry_repair.py": (1, _SERVICE),
+    "mia/trade_tracker/console_compare.py": (1, _SERVICE), "mia/trade_tracker/fills_basis.py": (1, _SERVICE),
+    "mia/trade_tracker/manual_trades.py": (1, _SERVICE), "mia/trade_tracker/storage.py": (1, _SERVICE),
+}
+
+_RO = "read-only (mode=ro / backup source) opener: one shared read-only opener is the follow-up"
+_RW = "writer opened raw: move to connect_db() / Repository.connect() (WAL + busy_timeout)"
+# rel -> (raw sqlite3.connect calls, why still there). New code uses connect_db() / Repository.connect().
+SQLITE_CONNECT_KNOWN: dict[str, tuple[int, str]] = {
+    "mia/market_observability/sqlite_pool.py": (1, "the home: connect_db() itself"),
+    "mia/batch_scheduler/store_move.py": (3, _RO), "mia/data_backup/snapshot.py": (3, _RO),
+    "mia/data_backup/storage_survey.py": (2, _RO), "mia/insight_data/instrument_master.py": (1, _RW),
+    "mia/insight_data/settle_reconcile.py": (1, _RO), "mia/insight_data/snapshots.py": (1, _RW),
+    "mia/orchestrator/ideas/store.py": (1, _RW), "mia/orchestrator/inbox.py": (1, _RW),
+    "mia/orchestrator/option_guide.py": (1, _RO), "mia/orchestrator/storage.py": (2, _RW),
+    "mia/replay_lab/alert_check.py": (3, _RO), "mia/replay_lab/backtest/data.py": (1, _RO),
+    "mia/replay_lab/backtest/gate_store.py": (2, _RO), "mia/replay_lab/sandbox/day_runs.py": (1, _RO),
+    "mia/replay_lab/sandbox/day_snapshot.py": (3, _RO), "mia/replay_lab/sandbox/report.py": (1, _RO),
+    "mia/replay_lab/sandbox/run_day.py": (2, _RO), "mia/replay_lab/selection/news_features.py": (2, _RO),
+    "mia/replay_lab/studies/live_ideas.py": (1, _RO), "mia/replay_lab/tools/fetch_session_options.py": (1, _RO),
+    "mia/replay_lab/tools/kite_archive.py": (1, _RO), "mia/replay_lab/tools/opening_block_study.py": (1, _RO),
+    "mia/replay_lab/tools/replay_gate.py": (1, _RO), "mia/replay_lab/tools/session_review.py": (1, _RO),
+    "mia/replay_lab/tools/thin_backtest.py": (3, _RO), "mia/server/src/services/wealth_db.py": (2, _RO),
+    "mia/signal_engine/state.py": (1, _RW), "mia/trade_tracker/api.py": (1, _RW),
+    "mia/trade_tracker/carry_repair.py": (1, _RO),
+}
+
+
+def _counts(match, skip: str | None = None) -> dict[str, int]:
+    out = {}
+    for rel, tree in _trees().items():
+        if skip and rel.startswith(skip):
+            continue
+        if n := sum(1 for node in ast.walk(tree) if match(node)):
+            out[rel] = n
+    return out
+
+
+def _shrink_only(found: dict[str, int], known: dict[str, tuple[int, str]]) -> tuple[dict, dict]:
+    grew = {rel: n for rel, n in found.items() if n > known.get(rel, (0, ""))[0]}
+    shrank = {rel: found.get(rel, 0) for rel, (n, _why) in known.items() if found.get(rel, 0) < n}
+    return grew, shrank
+
+
+def test_no_new_ist_zone_anywhere_in_mia():
+    grew, shrank = _shrink_only(_counts(_is_ist_zone, skip=DECISIONS), IST_ZONE_KNOWN)
+    assert not grew, f"a new IST zone; use orchestrator.clock.IST / market_schedule (counts now): {grew}"
+    assert not shrank, f"fewer IST zones now; lower or delete their IST_ZONE_KNOWN entry (counts now): {shrank}"
+
+
+def test_no_new_raw_sqlite_connect():
+    grew, shrank = _shrink_only(_counts(_is_raw_sqlite_connect), SQLITE_CONNECT_KNOWN)
+    assert not grew, f"a new raw sqlite3.connect; use connect_db() / Repository.connect() (counts now): {grew}"
+    assert not shrank, f"fewer raw sqlite3.connect now; lower or delete their SQLITE_CONNECT_KNOWN entry: {shrank}"
+
+
+def test_shrink_only_lists_catch_a_new_copy():
+    """The guards fail on the old behaviour: one more call in a listed module, or any in an unlisted one."""
+    tree = ast.parse("from datetime import timedelta, timezone\nimport sqlite3\n"
+                     "IST = timezone(timedelta(hours=5, minutes=30))\nc = sqlite3.connect('x.db')\n")
+    assert sum(map(_is_ist_zone, ast.walk(tree))) == 1 and sum(map(_is_raw_sqlite_connect, ast.walk(tree))) == 1
+    assert _shrink_only({"mia/new.py": 1}, IST_ZONE_KNOWN)[0] == {"mia/new.py": 1}
+    assert _shrink_only({"mia/trade_tracker/api.py": 2}, SQLITE_CONNECT_KNOWN)[0] == {"mia/trade_tracker/api.py": 2}
+
+
 # ── deleted test-only shims and dead helpers (retire means delete): a fake carries the real interface instead ────────
 SHIMS = {
     "mia/orchestrator/system_status.py": ('hasattr(supervisor, "degraded")',
