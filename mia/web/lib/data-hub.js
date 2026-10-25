@@ -10,6 +10,9 @@
 //       (one request per URL in flight for the whole browser). A follower whose leader does not answer in time fetches
 //       itself. A one-off read (no maxAgeMs: a candle page, a detail read) is this tab's own request; `signal` cancels it.
 //   hub.onData(fn(key, data, at)) -> off      a fresh answer for a key arrived (this tab's fetch or a broadcast)
+//   hub.onServed(fn(key, startedAt, endedAt)) -> off   a read this tab got WITHOUT its own request (a kept answer or the
+//                                             leader's broadcast; hub clock): the page-timing beacon counts it as the
+//                                             view's data arriving (T-1928), the tab's own requests it sees itself
 //   hub.onEvent(fn(type, ev)) -> off          'change' | 'resync' | 'decision' frames ({data, lastEventId, stale keys})
 //                                             and 'stream' ({open}) changes; the stale keys are already dropped
 //   hub.dropAll()   the header's Refresh: every tab forgets its kept answers (the next read of each is a request)
@@ -72,7 +75,7 @@ export function createDataHub(env) {
   const cache = new Map();            // key -> {data, at} or {error, at} (a failed poll is also one answer per period)
   const inflight = new Map();         // key -> Promise (this tab fetching)
   const waiting = new Map();          // key -> Set({minAt, resolve, reject, timer, url, opts})
-  const dataFns = new Set(), eventFns = new Set();
+  const dataFns = new Set(), eventFns = new Set(), servedFns = new Set();
   const st = {fetches: 0, broadcastsIn: 0, readsServed: 0, readsAsked: 0, fallbacks: 0, leaderChanges: 0};
   // a new tab reads at once as its own leader; the first beats (an answer to its hello) hand the lead to an older tab
   let leaderId = id, joined = !channel, stream = null, streamOpen = false, closed = false, beatTimer = null;
@@ -80,6 +83,7 @@ export function createDataHub(env) {
   const visible = () => !doc || doc.visibilityState !== 'hidden';
   const post = msg => { if (channel && !closed) { try { channel.postMessage(msg); } catch { /* channel closed */ } } };
   const emitData = (key, data, at) => { for (const fn of [...dataFns]) { try { fn(key, data, at); } catch { /* a listener */ } } };
+  const served = (key, from, to) => { for (const fn of [...servedFns]) { try { fn(key, from, to); } catch { /* a listener */ } } };
   const emitEvent = (type, ev) => { for (const fn of [...eventFns]) { try { fn(type, ev); } catch { /* a listener */ } } };
   const isLeader = () => leaderId === id;
 
@@ -190,11 +194,13 @@ export function createDataHub(env) {
     // a one-off read (no age limit: a candle page, a detail read) is this tab's own; only polls are shared
     if (!(Number(opts.maxAgeMs) > 0)) return fetchNow(key, url, opts.timeoutMs, false, opts.signal || null);
     const hit = fresh(key, opts.maxAgeMs);
-    if (hit) return answerOf(hit);
+    if (hit) { const t = now(); served(key, t, t); return answerOf(hit); }
     if (isLeader()) return fetchNow(key, url, opts.timeoutMs);
+    const asked = now();
     // a follower: the leader fetches (or answers from its own copy) and broadcasts; this tab waits for that answer
     return new Promise((resolve, reject) => {
-      const w = {minAt: now() - Math.max(0, Number(opts.maxAgeMs) || 0), resolve, reject, url, opts, timer: null};
+      const w = {minAt: asked - Math.max(0, Number(opts.maxAgeMs) || 0), url, opts, timer: null, reject,
+        resolve: data => { served(key, asked, now()); resolve(data); }};
       w.timer = T(() => {                                  // the leader went quiet: read it ourselves
         const set = waiting.get(key); if (set) set.delete(w);
         st.fallbacks += 1;
@@ -254,6 +260,7 @@ export function createDataHub(env) {
   function dropAll() { cache.clear(); post({t: 'drop', from: id}); }
   function onData(fn) { dataFns.add(fn); return () => dataFns.delete(fn); }
   function onEvent(fn) { eventFns.add(fn); return () => eventFns.delete(fn); }
+  function onServed(fn) { servedFns.add(fn); return () => servedFns.delete(fn); }
   function close() {
     if (closed) return;
     onLeave();
@@ -268,7 +275,7 @@ export function createDataHub(env) {
     return {...st, id, leader: leaderId, isLeader: isLeader(), peers: peers.size, cached: cache.size, streamOpen,
       stream: stream ? stream.stats() : null};
   }
-  return {read, onData, onEvent, dropAll, streamOpen: () => streamOpen, isLeader, stats, close, id};
+  return {read, onData, onEvent, onServed, dropAll, streamOpen: () => streamOpen, isLeader, stats, close, id};
 }
 
 /**

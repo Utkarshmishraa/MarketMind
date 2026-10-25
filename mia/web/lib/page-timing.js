@@ -2,9 +2,16 @@
 // shell after the first paint (dynamic import) only while the one switch is on: deploy/ops.conf PERF_CAPTURE_ENABLED,
 // which the web server reports as /api/shell/machine perfCapture. Rule numbers: mia/config/ui/perf-budget.json capture.
 // Per page view (the first load and every in-app route change) it measures
-//   settled_ms  from the view's start until its data reads settled: the last read of the first busy period finished and
-//               no read started for capture.settleQuietMs (polls after that quiet gap are not part of loading)
-//   reads       every /api/* and /mia-backend/* read seen during the view (PerformanceResourceTiming): path only (the
+//   settled_ms  from the view's start until its data reads settled: the end of the view's first busy period, which
+//               begins AT the view's start and runs while something starts within capture.settleQuietMs of the latest
+//               end so far: this tab's data reads, the reads the shared data hub answered without a request
+//               (lib/data-hub.js onServed: another tab's fetch or a kept answer), script / style chunks and long tasks.
+//               T-1928 (live 25 Oct: Desk 5.1 s, Dev board 6.1 s, Backtest 7.9 s while every read took < 0.5 s): the
+//               first read used to join however late it started, so in a tab whose data came from the hub (or from
+//               React Query's kept answers) the first poll or click seconds later was timed as "loading". A quiet gap
+//               from the view's start now ends loading; serial reads, a slow chunk or a long render still extend it.
+//   pending     (an unsettled view only) the read paths still in flight when it was cut or left
+//   reads       every /api/* and /mia-backend/* read this tab made during the view (PerformanceResourceTiming): path only (the
 //               query and fragment are never kept), duration and size, the slowest per path, slowest first, at most
 //               capture.maxReadsPerView
 // and queues ONE page_timing event through lib/telemetry.js (POST /api/operations/events, its T-586 rule: nothing is
@@ -13,11 +20,13 @@
 // sent. The Desk (/orchestrator) is a framed page: its reads happen inside the frame and are not seen here.
 // Retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture".
 import budget from '../../config/ui/perf-budget.json';
+import {getDataHub} from './data-hub';
 import {flush, recordEvent} from './telemetry';
 
 export const CAPTURE = Object.freeze({settleQuietMs: 1000, minObserveMs: 10000, maxObserveMs: 60000,
   maxReadsPerView: 20, ...(budget.capture || {})});
 const READ = /^\/(?:api|mia-backend)\//;
+const CHUNK = new Set(['script', 'link', 'css']);   // resource initiators that are the page's own code and styles
 const TICK_MS = 250;
 
 /** The path of a data read worth timing, or null: same origin, /api/* or /mia-backend/*, never the telemetry itself.
@@ -29,16 +38,27 @@ export function readPath(url, origin = typeof window !== 'undefined' ? window.lo
   return u.pathname;
 }
 
-/** End of the first busy period of reads ({start, end}, ms on the performance clock) after viewStart: a read joins it
- *  while it starts within quietMs of the latest end so far (the first read always joins). Returns that end or null. */
-export function busyEnd(reads, viewStart, quietMs) {
-  let end = null;
-  for (const r of [...reads].sort((a, b) => a.start - b.start)) {
+/** End of the first busy period after viewStart (items {start, end}, ms on the performance clock: reads, hub answers,
+ *  chunks, long tasks). The period begins at viewStart; an item joins while it starts within quietMs of the latest end
+ *  so far (viewStart before any item). Returns the latest end in the period, or null when nothing started in time. */
+export function busyEnd(items, viewStart, quietMs) {
+  let edge = viewStart, end = null;
+  for (const r of [...items].sort((a, b) => a.start - b.start)) {
     if (r.start < viewStart) continue;
-    if (end !== null && r.start > end + quietMs) break;
+    if (r.start > edge + quietMs) break;
+    edge = Math.max(edge, r.end);
     end = Math.max(end ?? r.end, r.end);
   }
   return end;
+}
+
+/** The view's busy items: its reads, the hub's answers, chunks and long tasks. */
+const busyItems = v => [...v.reads, ...v.other];
+
+/** The paths of reads in flight that started inside the busy period (ending at `end`, or the view's start). */
+export function pendingPaths(inflightRows, viewStart, end, quietMs) {
+  const edge = (end ?? viewStart) + quietMs;
+  return [...new Set(inflightRows.filter(r => r.start >= viewStart && r.start <= edge).map(r => r.path))];
 }
 
 /** The reads of a view grouped by path: the slowest of each, its count, slowest first, at most `max`. */
@@ -54,7 +74,7 @@ export function readRows(reads, max) {
 }
 
 let view = null, timer = null, installed = false, views = 0;
-const inflight = new Map();   // read id -> start (performance clock), reads started after the beacon loaded
+const inflight = new Map();   // read id -> {start (performance clock), path}, reads started after the beacon loaded
 
 function install() {
   installed = true;
@@ -62,12 +82,25 @@ function install() {
     new PerformanceObserver(list => {
       if (!view) return;
       for (const e of list.getEntries()) {
-        const path = readPath(e.name);
-        if (path && e.startTime >= view.start) view.reads.push({path, start: e.startTime, end: e.responseEnd || e.startTime + e.duration,
-          duration: e.duration, size: e.transferSize || e.encodedBodySize || 0});
+        if (e.startTime < view.start) continue;
+        const path = readPath(e.name), end = e.responseEnd || e.startTime + e.duration;
+        if (path) view.reads.push({path, start: e.startTime, end, duration: e.duration, size: e.transferSize || e.encodedBodySize || 0});
+        else if (CHUNK.has(e.initiatorType)) view.other.push({start: e.startTime, end});
       }
     }).observe({type: 'resource', buffered: true});
   } catch { /* no resource timing: settled time and reads stay unknown */ }
+  try {
+    new PerformanceObserver(list => {
+      if (!view) return;
+      for (const e of list.getEntries()) if (e.startTime >= view.start) view.other.push({start: e.startTime, end: e.startTime + e.duration});
+    }).observe({type: 'longtask', buffered: true});
+  } catch { /* no long-task timing (not Chromium): reads and chunks still count */ }
+  const hub = getDataHub(), origin = performance.timeOrigin;
+  if (hub && Number.isFinite(origin)) {
+    hub.onServed((key, from, to) => {
+      if (view && readPath(key)) view.other.push({start: from - origin, end: to - origin});
+    });
+  }
   const original = window.fetch;
   if (typeof original === 'function') {
     let next = 0;
@@ -76,7 +109,7 @@ function install() {
       const result = original.apply(this, arguments);
       if (path) {
         const id = ++next;
-        inflight.set(id, performance.now());
+        inflight.set(id, {start: performance.now(), path});
         const done = () => { inflight.delete(id); };
         Promise.resolve(result).then(done, done);
       }
@@ -93,13 +126,13 @@ function finish(leaving = false) {
   view = null;
   if (v.hidden) return;
   const now = performance.now();
-  const end = busyEnd(v.reads, v.start, CAPTURE.settleQuietMs);
-  const pending = [...inflight.values()].some(s => s >= v.start && (end === null || s <= end + CAPTURE.settleQuietMs));
-  const settled = !pending && (end === null || now >= end + CAPTURE.settleQuietMs);
+  const end = busyEnd(busyItems(v), v.start, CAPTURE.settleQuietMs);
+  const pending = pendingPaths([...inflight.values()], v.start, end, CAPTURE.settleQuietMs);
+  const settled = !pending.length && now >= (end ?? v.start) + CAPTURE.settleQuietMs;
   // a view left (or cut at maxObserveMs) while still loading counts the time it was seen loading: a lower bound
   const settledMs = Math.round(settled ? (end === null ? 0 : end - v.start) : now - v.start);
   recordEvent('page_timing', {page: v.page, view: v.kind, settled, settled_ms: settledMs, reads_total: v.reads.length,
-    reads: readRows(v.reads, CAPTURE.maxReadsPerView), ...(leaving ? {left: true} : {})});
+    reads: readRows(v.reads, CAPTURE.maxReadsPerView), ...(settled ? {} : {pending}), ...(leaving ? {left: true} : {})});
 }
 
 function tick() {
@@ -109,10 +142,9 @@ function tick() {
   const now = performance.now(), age = now - v.start;
   if (age >= CAPTURE.maxObserveMs) { finish(); return; }
   if (age < CAPTURE.minObserveMs) return;
-  const end = busyEnd(v.reads, v.start, CAPTURE.settleQuietMs);
-  const quiet = end === null || now >= end + CAPTURE.settleQuietMs;
-  const pending = [...inflight.values()].some(s => s >= v.start && (end === null || s <= end + CAPTURE.settleQuietMs));
-  if (quiet && !pending) finish();
+  const end = busyEnd(busyItems(v), v.start, CAPTURE.settleQuietMs);
+  const quiet = now >= (end ?? v.start) + CAPTURE.settleQuietMs;
+  if (quiet && !pendingPaths([...inflight.values()], v.start, end, CAPTURE.settleQuietMs).length) finish();
 }
 
 /** A page view starts (the shell calls this on load and on every route change). The first view is the page load and is
@@ -122,7 +154,7 @@ export function pageView(pathname) {
   if (!installed) install();
   if (view) finish(true);
   const page = readPathless(pathname);
-  view = {page, kind: views === 0 ? 'load' : 'route', start: views === 0 ? 0 : performance.now(), reads: [],
+  view = {page, kind: views === 0 ? 'load' : 'route', start: views === 0 ? 0 : performance.now(), reads: [], other: [],
     hidden: Boolean(document.hidden)};
   views += 1;
   if (!timer) timer = setInterval(tick, TICK_MS);
