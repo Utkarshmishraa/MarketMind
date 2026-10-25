@@ -20,18 +20,21 @@ function Facts({rows, testid}) {
 function NoteForm({card, row, body, save}) {
   const [note, setNote] = useState(row.note);
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
   const submit = async (event) => {
     event.preventDefault();
     if (!row.verdict) { setMsg('Choose Worked, Did not work or Right to skip on the card first.'); return; }
+    setSaving(true);
     try {
       await save({session: body.session, idea_id: card.idea_id, verdict: row.verdict, tags: row.tags, note: note.trim() || null});
       setMsg('Note saved.');
     } catch (err) { setMsg(`Not saved: ${err.message}`); }
+    finally { setSaving(false); }
   };
   return <form className={own.noteForm} onSubmit={submit} aria-label="Note for this card">
     <label htmlFor={`note-${card.idea_id}`}>Your note (what you saw, what to change)</label>
     <textarea id={`note-${card.idea_id}`} maxLength={500} rows={3} value={note} onChange={e => setNote(e.target.value)} />
-    <div className={own.noteRow}><button type="submit" className="ui-btn">Save note</button><span role="status">{msg}</span></div>
+    <div className={own.noteRow}><button type="submit" className="ui-btn" disabled={saving}>{saving ? 'Saving…' : 'Save note'}</button><span role="status">{msg}</span></div>
   </form>;
 }
 
