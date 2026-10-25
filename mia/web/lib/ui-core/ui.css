@@ -91,9 +91,14 @@
    "AI · <model> · local · not advice") squeezed the title "Local model" to zero width. The title never gives way to chips:
    it keeps its whole width (flex-shrink 0) and the chips take what is left, a long chip ending in "…" (its full text stays
    in its tooltip). Only a title longer than the head minus a small floor for the chips (30% or 6em) ends in "…" itself.
-   Age and buttons stay whole. */
+   Age and buttons stay whole.
+   T-1895: the floor is kept only for a head that has a chip. With only an age and buttons on the right (they never
+   shrink) the title takes the rest of the head, so "To approve on the Desk" (165 px) beside "more" (50 px) in a 258 px
+   card is whole instead of being cut at the 30 % floor (159 px). */
 .ui-card-head > .ui-card-title { flex: 0 0 auto; max-width: 100%; }
-.ui-card-head:has(> .ui-card-right) > .ui-card-title { max-width: calc(100% - min(30%, 6em) - 6px); }
+.ui-card-head:has(> .ui-card-right > .ui-chip) > .ui-card-title { max-width: calc(100% - min(30%, 6em) - 6px); }
+.ui-card-head:has(> .ui-card-right):not(:has(> .ui-card-right > .ui-chip)) > .ui-card-title { flex-shrink: 1; }
+.ui-card-head:not(:has(> .ui-card-right > .ui-chip)) > .ui-card-right { min-width: auto; }
 .ui-card-head > .ui-card-right { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 .ui-card-right > .ui-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-card-right > :not(.ui-chip) { flex: none; }
