@@ -104,7 +104,8 @@ test('desk-plain-words: no internal code in the list, every case file and the Re
   await expect(page.getByTestId('desk-review')).toBeVisible();
   // T-1601: one Review section at a time; every section is scanned (the ported ones with their answers drawn)
   const ids = await page.locator('[data-testid="desk-review"] nav button[data-section]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.section as string));
-  expect(ids.length).toBeGreaterThan(10);
+  // T-1923 cut this screen to Today, Why no alert and Alert history; the prior section sweep covered retired views.
+  expect(ids).toEqual(['today', 'quiet', 'alerts']);
   for (const id of ids) {
     await page.locator(`[data-testid="desk-review"] nav button[data-section="${id}"]`).click();
     const sec = page.locator(`[data-testid="desk-review"] section[data-review="${id}"]`);
