@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from orchestrator.ideas.series import IST
+from replay_lab.backtest import manifest
 from replay_lab.backtest.gate_rules import ALL_MARKETS, finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
 from orchestrator import clock as clk
 
@@ -78,6 +79,11 @@ TEXT = {
     "CERTIFICATION_FAILED": "family x side failed its holdout certification",
     "NOT_APPROVED": "certified, but no owner approval reference is recorded for this certification",
     "DEMOTED": "certified and approved, but its forward paper results decayed: demoted to PAPER (T-1589)",
+    "MANIFEST_MISMATCH": "approved, but its code, settings, data or cost model changed since the approval (T-1263)",
+    "WITHDRAWN": "the owner withdrew this approval (T-1263)",
+    "SUSPENDED": "the owner suspended this approval (T-1263)",
+    "ROLLED_BACK": "the owner rolled this approval back to an earlier one (T-1263)",
+    "OWNER_ACTION_UNKNOWN": "an unknown owner action is recorded on this approval (T-1263)",
     "NO_CELL": "no regime-matched backtest cell (own or peer)",
     "INSUFFICIENT_TRADES": "too few regime-matched trades",
     "SYMBOL_CONTRADICTS": "symbol's own trades lose money in this regime",
@@ -246,6 +252,11 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
             # certification and a new owner approval releases it again (loosen slowly). The approval row is untouched.
             hold("DEMOTED", f"{who['family']} {who['side']} demoted {cache_row['demotion'].get('session')}: "
                             f"{cache_row['demotion'].get('reason')}")
+        elif (changed := manifest.mismatch(cert, cache_row.get("manifest_now"))):
+            # T-1263: the approval is bound to one evidence manifest; stricter only (no digest = as before)
+            hold("MANIFEST_MISMATCH", f"{who['family']} {who['side']} approval {cert.get('approval_ref')}: {changed}")
+        elif (owner := manifest.action_hold(cache_row.get("approval_action"), cert)):
+            hold(*owner)   # T-1263: owner withdraw / suspend / rollback, newer than the approval
     out["certification"] = ({k: cert.get(k) for k in ("verdict", "evaluated_at", "market_regime", "layer",
                                                        "approval_ref")}
                             if cert else None)
@@ -476,7 +487,9 @@ def demoted_after(demotion: dict | None, cert: dict | None) -> bool:
 def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_version: str | None, who: dict,
                  regime: dict, layer: str | None, gate: dict, peer_cfg: dict, sector: str | None,
                  certification: Callable[..., dict | None], session: date, calendar=None,
-                 real_layer: str | None = None, demotion: Callable[..., dict | None] | None = None) -> dict:
+                 real_layer: str | None = None, demotion: Callable[..., dict | None] | None = None,
+                 approval_action: Callable[..., dict | None] | None = None,
+                 manifest_now: dict | None = None) -> dict:
     """Own cell, peer cell (sector with >= min_peers symbols, else the volatility bucket), real-option cell and the
     certification for one idea. ``lookup(symbol, family, side, regime_key, layer)`` reads one cell of the live
     config version; nothing is computed here."""
@@ -502,6 +515,8 @@ def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_vers
         bundle["real_option"] = lookup(who["symbol"], fam, side, key, real_layer)
     bundle["certification"] = certification(fam, side, ALL_MARKETS, layer)   # T-1584: one per family x side
     bundle["demotion"] = demotion(fam, side) if demotion else None            # T-1589: the family ladder
+    bundle["approval_action"] = approval_action(fam, side, ALL_MARKETS, layer) if approval_action else None   # T-1263
+    bundle["manifest_now"] = manifest_now
     return bundle
 
 
@@ -596,6 +611,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
         selection = selection_config()
         root = data_root(bt)
         live_version = gate_store.current_version()   # T-1719: the one memoised gate version
+        manifest_now = manifest.current_parts(live_version, gate_store.current_inputs())   # T-1263: memoised too
         path = gate_store.store_path(root, bt) if root is not None else None
         config = {"gate": gate, "library": library, "peer": gate_cache.get("peer") or {},
                   "ci_level": (gate_cache.get("bootstrap") or {}).get("ci_level")}
@@ -639,7 +655,8 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                 sector = sectors.get(who["daily_symbol"]) or sectors.get(who["symbol"])
                 bundle = cache_bundle(lookup, run, live_version, who, regime, layer, gate,
                                       config["peer"], sector, certification, session, calendar,
-                                      gate.get("real_option_layer"), reader.latest_demotion)
+                                      gate.get("real_option_layer"), reader.latest_demotion,
+                                      reader.latest_approval_action, manifest_now)
                 built_for = (run or {}).get("config_version")
                 if built_for and built_for != live_version:
                     # T-1358: the same cells of the last complete run, read at the version it was built for

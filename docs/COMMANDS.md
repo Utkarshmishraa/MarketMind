@@ -344,6 +344,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
+- Owner-only approval commands (T-1152 / T-1263; never run by a job or an agent), in the jobs container
+  (`cd /opt/mia && python -m ...`): `replay_lab.backtest.certify approve FAMILY SIDE --ref REFERENCE` binds the approval
+  to one evidence manifest (code, settings, dataset, cost model; a later change HOLDs it as MANIFEST_MISMATCH);
+  `replay_lab.backtest.approvals withdraw|suspend|resume FAMILY SIDE --reason "why"`,
+  `replay_lab.backtest.approvals rollback FAMILY SIDE --to <earlier manifest digest> --reason "why"`,
+  `replay_lab.backtest.approvals show FAMILY SIDE` (read-only).
 
 ## Budget report (T-491: evening p95 per service vs mia/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
 
