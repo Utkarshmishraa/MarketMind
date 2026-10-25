@@ -51,7 +51,7 @@ def _client(tmp_path, monkeypatch, session):
 
 
 REPLAY_ROUTES = ("/api/orchestrator/inbox?mode=replay&view=queue&limit=5", "/api/orchestrator/inbox?mode=replay",
-                 "/api/orchestrator/ideas?mode=replay&limit=2", "/api/orchestrator/replay/ideas/report")
+                 "/api/orchestrator/ideas?mode=replay&limit=2", "/api/orchestrator/test-day/runs")
 
 
 def test_replay_routes_refuse_during_the_session(tmp_path, monkeypatch):

@@ -145,24 +145,14 @@ export async function getBacktestFamilies() {
   } finally {clearTimeout(timer);}
 }
 
-// T-1049: replay one recorded day through the alert service (GET state + last result; POST starts one run).
-export async function getReplayCheck() {
+// T-1392: the Test-a-day runs (GET only here; the Desk Review section starts a run). 403 while the session is live.
+export async function getTestDayRuns() {
   const base=orchestratorBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try {
-    const response=await tracedFetch(`${base}/api/orchestrator/replay/alert-check`,{signal:controller.signal,cache:'no-store'});
-    if(!response.ok)throw new Error(`Replay check unavailable (HTTP ${response.status})`);
-    return response.json();
-  } finally {clearTimeout(timer);}
-}
-
-export async function startReplayCheck(session) {
-  const base=orchestratorBaseUrl();
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
-  try {
-    const response=await tracedFetch(`${base}/api/orchestrator/replay/alert-check`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session}),signal:controller.signal});
+    const response=await tracedFetch(`${base}/api/orchestrator/test-day/runs`,{signal:controller.signal,cache:'no-store'});
     const body=await response.json().catch(()=>null);
-    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`The replay did not start (HTTP ${response.status})`);
+    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`Test a day unavailable (HTTP ${response.status})`);
     return body;
   } finally {clearTimeout(timer);}
 }

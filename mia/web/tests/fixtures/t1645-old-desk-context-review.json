@@ -201,26 +201,6 @@
    ],
    "status": []
   },
-  "test": {
-   "heads": [
-    "Last replay report (TEST DATA)"
-   ],
-   "kv": [
-    "Test mode | enabled · active · TEST / HISTORICAL REPLAY (SIMULATED)",
-    "Sessions | 2026-10-05",
-    "Sessions | 2026-10-05",
-    "Stocks with data | 3",
-    "Ideas | 4",
-    "Reference alerts reproduced | 1 / 1",
-    "Missed triggers | 0",
-    "New ideas per session | 2026-10-05 4",
-    "Outcomes | t1 2",
-    "Point-in-time problems · duplicates | 0 · 0"
-   ],
-   "rows": [],
-   "sums": [],
-   "status": []
-  },
   "operations": {
    "heads": [
     "Session testing & alert release",
@@ -284,7 +264,7 @@
     "Session outcomes panel | Review › Results by day | date picker, totals, by family, failures by reason, rows with detail",
     "Alert history + Download CSV | Review › Alert history | same table and the same CSV export",
     "Replay tab: NIFTY day replay, timeframe, slider, Download report | Review › Day replay | the same panel; loads on your click only",
-    "Run test replay and the replay report | Review › TEST runs | Run, report, then TEST data on the desk",
+    "Run test replay and the replay report | Review › Test a day | Test a day: run a recorded day, its report, then the day on the desk with the TEST time slider",
     "MIA ideas (paper): live, history, Untracked, Short stock ideas, sector / cap chips | Review › Paper ideas | tables with the same toggles; chart on demand",
     "Watchlist & pending setups, daily-scan approaching | Review › Paper ideas | pending and daily-scan lists",
     "Scanner + indicators | Review › Scanner | rising / falling lists, filters, indicators on click",

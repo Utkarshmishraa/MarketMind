@@ -33,7 +33,7 @@ async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, s
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json(FAMILIES(state))));
   await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), route => route.fulfill(json(PAPER(new URL(route.request().url()).searchParams.get('kind') || 'LIVE'))));
-  await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill(json({days: ['2026-10-21'], seconds_per_day: 211, label: 'TEST / HISTORICAL REPLAY'})));
+  await page.route('**/api/orchestrator/test-day/runs*', route => route.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   await page.addInitScript(() => {
     (window as any).__cls = 0;
     new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
@@ -113,7 +113,7 @@ test('T-1403 Backtest › Test a day is a placeholder that runs nothing; Run a t
   await expect(page.getByRole('form', {name: 'Run a backtest'})).toBeVisible({timeout: 30_000});
   await expect(page.getByPlaceholder('e.g. RELIANCE')).toHaveValue('');
   await expect(page.locator('[data-card="saved"]')).toContainText('Type a symbol to see its runs.');
-  await expect(page.getByTestId('replay-day')).toBeVisible();
+  await expect(page.getByTestId('test-day-card')).toBeVisible();
   await expect(page.locator('[data-card="mine"]')).toBeVisible();
   expect((await facts(page)).scroll).toBe(false);
 });

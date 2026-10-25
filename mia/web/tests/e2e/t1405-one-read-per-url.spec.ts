@@ -58,7 +58,7 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
     await page.route('**/development/board', route => route.fulfill({json: {items: [], task_count: 0, done_count: 0, source: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/paper-ledger*', route => route.fulfill({json: {items: [], day: {}, status: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
-    await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill({json: {running: false, days: []}}));
+    await page.route('**/api/orchestrator/test-day/runs*', route => route.fulfill({json: {runs: [], days: []}}));
     // T-1394: the Dashboard reads the news feed now (KPI "News on your stocks", the Market news card); the fixture serves
     // it like every other read of the page (a 503 left the app's single default retry pending under the paused clock)
     await page.route('**/api/news*', route => route.fulfill({json: {fetchedAt: AT, items: [], total: 0, page: {hasMore: false}}}));

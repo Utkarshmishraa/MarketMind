@@ -1,8 +1,8 @@
 "use strict";
 // T-389.12 Review view of desk v2 (docs/designs/T-389-orchestrator-desk-redesign.md sections 4 and 16). Desk | Review in the
 // strip switches to it. Everything the old layout offers outside the desk lanes lives here, built on the EXISTING endpoints
-// and panels: session outcomes, your closed trades (what happened, what to learn), alert history + CSV, day replay, TEST
-// runs, paper ideas, scanner, markets (manual watch), diagnostics and operations. A section is built when first opened and
+// and panels: session outcomes, your closed trades (what happened, what to learn), alert history + CSV, day replay, Test
+// a day, paper ideas, scanner, markets (manual watch), diagnostics and operations. A section is built when first opened and
 // its sources poll only while it is shown (shared desk-poll.js keys, so a source another panel already polls costs nothing).
 // Charts open only on demand. Decision support only: nothing here approves, orders or hides anything. Server text is
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
@@ -25,7 +25,7 @@
     {id: 'flaws', title: 'Alert flaws & tuning', blurb: 'Nightly alert review: which flaws MIA\'s alerts had this week (wick entries, premium-only triggers, levels out of scale, repeats, late entries or exits, chased fills) and how those alerts ended on paper. Review labels only: nothing changes a rule until you approve a change.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
-    {id: 'test', title: 'TEST runs', blurb: 'Historical replay of recorded sessions: TEST data, never forwarded, never approvable.'},
+    {id: 'test', title: 'Test a day', blurb: 'Run a recorded day through the live idea lanes in a sandbox, at speed (SIMULATED), read its report, then step through it on the desk with the TEST time slider. Never forwarded, never approvable.'},
     {id: 'watching', title: 'Watching', blurb: "Today's plan, the daily-scan picks and the signal engine's observed signals (moved off the Desk, T-1348). Watch only: nothing here is an entry or approvable."},
     {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
     {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
@@ -75,7 +75,7 @@
     ['Session outcomes panel', 'outcomes', 'date picker, totals, by family, failures by reason, rows with detail'],
     ['Alert history + Download CSV', 'alerts', 'same table and the same CSV export'],
     ['Replay tab: NIFTY day replay, timeframe, slider, Download report', 'replay', 'the same panel; loads on your click only'],
-    ['Run test replay and the replay report', 'test', 'Run, report, then TEST data on the desk'],
+    ['Run test replay and the replay report', 'test', 'Test a day: run a recorded day, its report, then the day on the desk with the TEST time slider'],
     ['MIA ideas (paper): live, history, Untracked, Short stock ideas, sector / cap chips', 'paper', 'tables with the same toggles; chart on demand'],
     ['Watchlist & pending setups, daily-scan approaching', 'paper', 'pending and daily-scan lists'],
     ['Scanner + indicators', 'scanner', 'rising / falling lists, filters, indicators on click'],
@@ -572,35 +572,47 @@
     return {blocks: [{t: 'table', headers: ['Old layout', 'Desk v2', 'How'], rows: MAP.map(([old, where, how]) => [old, where === 'desk' || where === 'shell' ? mapTitle(where) : {open: where, text: mapTitle(where)}, how])},
       {t: 'note', text: 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'}]};
   }
-  // ── T-1607: TEST runs (GET /test-mode, POST /replay/ideas, GET /replay/ideas/report), one view for both Desks ─────────
-  const TEST_RUN_TITLE = 'Replays the recorded sessions (TEST data, never forwarded, never approvable), then shows them on the desk';
-  const TEST_RUN_TEXT = Object.freeze({running: 'Running the replay…', done: 'Replay finished: TEST data only, never forwarded. Press "Show TEST data on the desk".',
-    failed: m => `Replay failed: ${m}`});
-  /** t = the /test-mode body (or null) -> {blocks, run: {disabled, title}, show: {disabled, title}, sessions}. */
-  function testRunsView(t, readOnly) {
+  // ── T-1392: Test a day (GET / POST /test-day/runs, GET .../desk?at=): the one runner, one view ─────────────────────
+  const TEST_DAY_TEXT = Object.freeze({queued: 'Queued: the night worker starts it within a minute (never inside the change freeze).',
+    failed: m => `The run did not start: ${m}`, none: 'No day tested yet. Pick a recorded day and press Run this day.',
+    unconfigured: 'Test a day is not set up on this machine.', unavailable: m => `Test a day unavailable: ${m}`});
+  const DAY_STATE = Object.freeze({QUEUED: 'waiting for the worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused (change freeze)'});
+  const countsText = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ');
+  /** body = GET /test-day/runs (or null), t = /test-mode, readOnly -> {blocks, days, run: {disabled, title}, rows}.
+   *  The Run button is disabled with its reason: read-only screen, TEST off (the live session), not set up, inside the
+   *  change freeze (the server's window), or a run already waiting / running. */
+  function testDayView(body, t, readOnly) {
     const gate = F.testGate(t);
-    const sessions = (t && t.replay && t.replay.default_sessions) || [];
-    const run = {disabled: Boolean(readOnly || !(t && t.enabled) || !(t && t.active)),
-      title: readOnly ? 'Read-only here: run it on the desk PC' : !(t && t.enabled) ? 'Test mode is disabled on this machine'
-        : !(t && t.active) ? (gate.reason || 'Test mode is not active') : TEST_RUN_TITLE};
-    return {blocks: [{t: 'kv', rows: [{k: 'Test mode', v: t ? `${t.enabled ? 'enabled' : 'disabled'}${t.active ? ' · active' : ''} · ${t.label || ''}` : 'UNAVAILABLE (/test-mode not loaded)'},
-      {k: 'Sessions', v: sessions.join(', ') || '—'}]}],
-      run, show: {disabled: !gate.available, title: gate.available ? '' : gate.reason}, sessions};   // 8 Oct: TEST data never on the desk in session
+    const runs = Array.isArray(body?.runs) ? body.runs : [];
+    const busy = runs.find(r => r.state === 'QUEUED' || r.state === 'RUNNING') || null;
+    const fz = body?.freeze || null;
+    const why = readOnly ? 'Read-only here: run it on the desk PC' : !gate.available ? (gate.reason || 'TEST data is off now')
+      : body && body.configured === false ? TEST_DAY_TEXT.unconfigured
+        : fz?.held ? `Runs outside ${fz.start}–${fz.end} IST on trading days (the change freeze): a run is heavy`
+          : busy ? `One run at a time: ${busy.session} is ${DAY_STATE[busy.state]}` : '';
+    const rows = runs.map(r => {
+      const s = r.summary || null;
+      const facts = s ? [`${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
+        s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
+      return {id: r.run_id, session: r.session, state: r.state, window: r.window || null,
+        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${r.error}` : ''}`,
+        canShow: r.state === 'DONE' && Boolean(r.window) && gate.available};
+    });
+    return {blocks: [{t: 'kv', rows: [{k: 'Label', v: body?.label || 'TEST / HISTORICAL REPLAY (SIMULATED)'},
+      {k: 'Change freeze', v: fz ? (fz.held ? `now (${fz.start}–${fz.end} IST)` : fz.start ? `${fz.start}–${fz.end} IST on trading days` : 'not today') : '—'}]},
+      ...(rows.length ? [] : [{t: 'empty', text: TEST_DAY_TEXT.none}])],
+      days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows};
   }
-  /** d = the report body | {missing: true} (404) | {error} -> blocks. */
-  function testReportView(d) {
-    if (!d) return [];
-    if (d.missing) return [{t: 'empty', text: 'No replay report yet. Run the test replay.'}];
-    if (d.error) return [{t: 'empty', text: `Replay report unavailable (${d.error}).`}];
-    const v = d.validation || {};
-    const fmt = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ') || '—';
-    const total = Object.values(d.new_ideas_per_session || {}).reduce((x, y) => x + y, 0);
-    const ref = d.reference_comparison || [];
-    return [{t: 'h3', text: 'Last replay report (TEST DATA)'}, {t: 'kv', rows: [{k: 'Sessions', v: (d.sessions || []).join(', ')}, {k: 'Stocks with data', v: String(d.symbols_with_data ?? '—')},
-      {k: 'Ideas', v: String(total)}, {k: 'Reference alerts reproduced', v: `${ref.filter(x => x.reproduced).length} / ${ref.length}`},
-      {k: 'Missed triggers', v: String((v.missed_triggers || []).length)}, {k: 'New ideas per session', v: fmt(d.new_ideas_per_session)}, {k: 'Outcomes', v: fmt(d.outcomes)},
-      {k: 'Point-in-time problems · duplicates', v: `${(v.point_in_time_and_ordering_problems || []).length} · ${(v.duplicate_ideas || []).length}`}]}];
+  /** The slider's instants of a run: every minute of its window, as epoch ms. */
+  function testDaySteps(window) {
+    const a = Date.parse(window?.start || ''), b = Date.parse(window?.end || '');
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return [];
+    const out = [];
+    for (let t = a; t <= b; t += 60000) out.push(t);
+    return out;
   }
+  /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
+  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.hhmm(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
 
   // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
   const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
@@ -725,7 +737,7 @@
 
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
     watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
-    testRunsView, testReportView, TEST_RUN_TEXT, TEST_RUN_TITLE, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
+    testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
   module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
 })();

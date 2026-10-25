@@ -6924,8 +6924,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/quote_tape_router.py, class: OPERATIONS, names: ["STALE_GAP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/replay_check.py, class: OPERATIONS, names: ["SECONDS_PER_DAY", "TIMEOUT_S"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/risk_budget_router.py, class: OPERATIONS, names: ["SNAPSHOT_IDLE_S", "SNAPSHOT_RETRY_S", "_POSITIONS_TTL_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/security_guards.py, class: OPERATIONS, names: ["DEFAULT_CLOCK_WARN_SECONDS"],
@@ -6969,6 +6967,8 @@ code_constants:
   - {file: mia/replay_lab/sandbox/report.py, class: OPERATIONS, names: ["QUIET_MINUTES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/sandbox/run_day.py, class: OPERATIONS, names: ["DEFAULT_BUDGET_MB"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/replay_lab/sandbox/day_runs.py, class: OPERATIONS, names: ["MEMORY_CAP_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

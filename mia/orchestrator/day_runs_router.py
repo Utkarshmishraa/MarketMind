@@ -1,0 +1,76 @@
+"""T-1392 (Test a day 7/8): the TEST API of the one Test-a-day runner (replay_lab.sandbox.day_runs).
+
+    GET  /api/orchestrator/test-day/runs                 the runs (newest first), the recorded days, the change freeze
+    POST /api/orchestrator/test-day/runs  {session}      queue one run for the jobs worker (one at a time)
+    GET  /api/orchestrator/test-day/runs/{id}/report     the run's report (report.json of replay_lab.sandbox.report)
+    GET  /api/orchestrator/test-day/runs/{id}/desk?at=   the run's approval queue at a simulated instant (Desk TEST slider)
+
+Read-only over the run folders (the jobs-owned volume, read-only here); the POST writes only one request file in this
+service's own volume. Every answer is labelled TEST / SIMULATED and refused with 403 while TEST data is off (the market
+session is live: orchestrator.test_mode, the one gate); the POST is also refused inside the change freeze (423).
+Decision support only: nothing here approves, sizes or orders anything.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from orchestrator import test_mode
+from replay_lab.sandbox import day_runs
+
+
+class StartBody(BaseModel):
+    session: str
+
+
+def _gate() -> dict:
+    gate = test_mode.status()
+    if not gate["available"]:
+        raise HTTPException(403, f"Test a day unavailable: {gate['reason']}. {gate.get('disabled_reason') or ''}".strip())
+    return gate
+
+
+def _answer(call):
+    try:
+        return call()
+    except day_runs.TestDayError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/orchestrator/test-day/runs")
+    def test_day_runs():   # sync def: threadpool (file reads)
+        _gate()
+        runs = day_runs.all_runs()
+        for run in runs:
+            if run.get("state") == day_runs.DONE:
+                run["summary"] = day_runs.summary(run["run_id"])
+        return {"label": day_runs.LABEL, "test": True, "configured": day_runs.requests_dir() is not None,
+                "runs": runs, "days": day_runs.recorded_days(), "freeze": day_runs.freeze(clock())}
+
+    @router.post("/api/orchestrator/test-day/runs", status_code=202)
+    def test_day_start(body: StartBody):
+        _gate()
+        return _answer(lambda: day_runs.submit(body.session, clock()))
+
+    @router.get("/api/orchestrator/test-day/runs/{run_id}/report")
+    def test_day_report(run_id: str):
+        _gate()
+        return _answer(lambda: day_runs.report(run_id))
+
+    @router.get("/api/orchestrator/test-day/runs/{run_id}/desk")
+    def test_day_desk(run_id: str, at: str = Query(..., description="a simulated instant, ISO with offset")):
+        _gate()
+        try:
+            when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(422, "at must be an ISO time with its offset") from None
+        if when.tzinfo is None:
+            raise HTTPException(422, "at must carry its offset (e.g. +05:30)")
+        return _answer(lambda: day_runs.desk_at(run_id, when))
+
+    return router

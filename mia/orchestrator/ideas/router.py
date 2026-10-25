@@ -32,8 +32,6 @@ from orchestrator.option_charts import chart_projection
 
 REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
 # T-915: reports live in the one configured home (writable data volume in Docker), the same one the writers use
-from replay_lab.paths import reports_dir as _reports_dir
-REPLAY_REPORTS = _reports_dir()
 # T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
 # cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so this only coalesces
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.
@@ -612,10 +610,6 @@ class ProcessNote(BaseModel):
     mood: str | None = Field(default=None, max_length=32)
 
 
-class ReplayRun(BaseModel):
-    sessions: list[date] = Field(min_length=1, max_length=10)
-
-
 def _candles(bars: list[Bar], minutes: int, interval: str) -> list[Candle]:
     out = []
     for bar in bars:
@@ -805,7 +799,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             _mon.drop_feed_reads()
 
     router = APIRouter(dependencies=[Depends(track_writes)])
-    replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
 
     def replay_store(require_active: bool = False) -> IdeaStore:
         gate = test_mode.status()
@@ -2074,33 +2067,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return idea_id, _json(contract.model_dump(mode="json"))
         except Exception as exc:
             _log.warning("equity_handoff_failed idea_id=%s error=%s", payload.get("idea_id"), exc)
-
-    @router.post("/api/orchestrator/replay/ideas")
-    async def run_replay(body: ReplayRun):
-        replay_store(require_active=True)
-        if replay_tasks["running"]:
-            raise HTTPException(409, "A replay is already running")
-        from replay_lab.replay_ideas import run
-        replay_tasks["running"] = True
-        try:
-            report = await asyncio.to_thread(lambda: asyncio.run(run(sorted(body.sessions))))
-        except SystemExit as exc:
-            raise HTTPException(403, str(exc)) from exc
-        except FileNotFoundError as exc:   # T-201: replay data is per machine (gitignored), never a 500
-            raise HTTPException(409, f"Replay data is not installed on this machine ({Path(exc.filename or '').name or exc}). "
-                                     "Build it with: python -m replay_lab.tools.catalogue, then "
-                                     "python -m replay_lab.tools.fetch_universe (after the close).") from exc
-        finally:
-            replay_tasks["running"] = False
-        return {k: v for k, v in report.items() if k != "event_counts"}
-
-    @router.get("/api/orchestrator/replay/ideas/report")
-    async def replay_report():
-        replay_store(require_active=True)
-        reports = sorted(REPLAY_REPORTS.glob("replay_*.json"), key=lambda p: p.stat().st_mtime)
-        if not reports:
-            raise HTTPException(404, "No replay report yet")
-        return json.loads(reports[-1].read_text(encoding="utf-8"))
 
     @router.get("/api/orchestrator/ideas/config")
     async def ideas_config():

@@ -28,7 +28,8 @@ engine starts from what live held at the open. The day's recorded NIFTY regime s
 capture time (the regime an entry is stamped with is the one live had at that instant).
 
 Fenced: the run installs replay_lab.sandbox.guard first (no sockets, no processes, no writes outside the run folder,
-no SQLite outside it except the read-only gate cache, no Kite client), refuses 08:15-15:45 IST on a trading day, and
+no SQLite outside it except the read-only gate cache, no Kite client), refuses inside the change freeze on a trading day
+(market_schedule.change_freeze), and
 places no orders (nothing on this path can). Deterministic: one process, worker-thread calls run inline on the loop,
 time moves only between passes, so two runs of one day give the same event list (``fingerprint``).
 
@@ -55,13 +56,12 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from orchestrator.clock import ManualClock
+import market_schedule
+from orchestrator.clock import IST, ManualClock
 
-IST = timezone(timedelta(hours=5, minutes=30), "IST")
 UTC = timezone.utc
 SCHEMA = "run_day/1"
 LABEL = "SIMULATED"
-FREEZE = ("08:15", "15:45")       # docs/PROCESS.md change freeze; a run is CPU-heavy and shares the live machine
 DEFAULT_START, DEFAULT_END = "09:15", "15:45"
 DEFAULT_BUDGET_MB = 1200.0      # a run shares the WSL VM with the live stack (23 Oct: two runs filled its swap)
 REPO = Path(__file__).resolve().parents[3]
@@ -149,13 +149,6 @@ def epoch(text) -> float | None:
     if at.tzinfo is None:
         at = at.replace(tzinfo=UTC)
     return at.timestamp()
-
-
-def in_freeze(wall: datetime, trading_day) -> bool:
-    """True inside 08:15-15:45 IST of a trading day (``trading_day(date) -> bool``)."""
-    local = wall.astimezone(IST)
-    start, end = (ist_at(t, local.date()) for t in FREEZE)
-    return start <= local < end and bool(trading_day(local.date()))
 
 
 def ro_uri(path: Path) -> str:
@@ -494,10 +487,10 @@ def run(args) -> dict:
     source_db, data_dir = resolve_inputs(args)
     resumed = resumed_run(args)
     wall_started = datetime.now(UTC)
-    from orchestrator.session import MarketSessionEngine
-    calendar = MarketSessionEngine()
-    if not args.allow_during_freeze and in_freeze(wall_started, calendar.is_market_open_today):
-        raise RefusedInFreeze("refused: 08:15-15:45 IST on a trading day (change freeze; a run is CPU-heavy)")
+    held = None if args.allow_during_freeze else market_schedule.change_freeze(wall_started)   # T-1392: the one hold rule
+    if held is not None and held["held"]:
+        raise RefusedInFreeze(f"refused: {held['start']}-{held['end']} IST on a trading day (change freeze; a run is "
+                              "CPU-heavy)")
     if (out / "manifest.json").exists() or (out / SANDBOX_DB).exists():
         raise SystemExit(f"{out} already holds a run; pick a new --out")
     out.mkdir(parents=True, exist_ok=True)
@@ -654,7 +647,7 @@ def main(argv=None) -> int:
                         help="T-1552: option contracts' bars from the recorded Kite history (default) or rebuilt from "
                              "their recorded tick tapes as the stream path builds them")
     parser.add_argument("--allow-during-freeze", action="store_true",
-                        help="tests and tiny fixture runs only: skip the 08:15-15:45 trading-day refusal")
+                        help="tests and tiny fixture runs only: skip the change-freeze refusal")
     args = parser.parse_args(argv)
     manifest = run(args)
     print(json.dumps({k: manifest[k] for k in ("label", "status", "events", "fingerprint")}

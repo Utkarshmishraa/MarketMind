@@ -1069,7 +1069,7 @@
       if (def.id === 'decide' && o.test) {
         if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → TEST runs).';
+        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → Test a day).';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;

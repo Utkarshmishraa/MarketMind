@@ -12,7 +12,7 @@
 // Decision support only: nothing here places, changes or cancels an order.
 import {useEffect, useRef, useSyncExternalStore} from 'react';
 import {useDrawer} from '@/components/ui/Drawer';
-import {M, V, F, deskApi} from './desk-core';
+import {M, V, F, REVIEW, deskApi} from './desk-core';
 import styles from './DeskTools.module.css';
 
 /** Live | TEST data. Hidden when the server has no TEST mode; disabled (reason as its title) when it is not allowed now. */
@@ -28,10 +28,16 @@ export function TestSwitch({test, onChange}) {
   );
 }
 
-/** The one TEST DATA line while the Desk shows replayed rows. */
+/** The one TEST DATA line while the Desk shows replayed rows; with a Test-a-day run, its TEST time slider (T-1392). */
 export function TestBanner({test}) {
   if (!test.on) return null;
-  return <p className={styles.test} role="status" data-testid="desk-test-banner">{V.testBanner(test.mode)}</p>;
+  if (!test.run) return <p className={styles.test} role="status" data-testid="desk-test-banner">{V.testBanner(test.mode)}</p>;
+  const i = Math.max(0, test.steps.indexOf(test.at));
+  return <div className={styles.test} data-testid="desk-test-banner">
+    <p role="status">{REVIEW.testDayBanner(test.run, test.at)}</p>
+    <input type="range" aria-label="TEST time" data-testid="desk-test-time" min={0} max={Math.max(0, test.steps.length - 1)} step={1} value={i}
+      onChange={e => test.setAt(test.steps[Number(e.target.value)])} />
+  </div>;
 }
 
 function AlertList({view, desk, onSelect, onAck, readOnly}) {
