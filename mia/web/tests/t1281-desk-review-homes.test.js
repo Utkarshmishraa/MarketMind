@@ -1,28 +1,27 @@
 import {describe, expect, it} from 'vitest';
 import {createRequire} from 'node:module';
-import {existsSync} from 'node:fs';
-import {dirname, join} from 'node:path';
-import {fileURLToPath} from 'node:url';
 
-// T-1281: every Desk Review view has exactly one home, and a moved view's destination page exists before the Desk copy may
-// be removed. Old behaviour: no HOMES table, so a view could be deleted from the Desk with nowhere left that shows it.
+// T-1281 / T-1923: the approved Desk Review keeps exactly three views, and the transition guide is retired.
 const require = createRequire(import.meta.url);
 const {SECTIONS, HOMES} = require('../lib/desk-logic/desk-review.js');
-const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'app');
 
 describe('Desk Review homes (T-1281)', () => {
   it('names one home for every Review view and nothing else', () => {
     expect(Object.keys(HOMES).sort()).toEqual(SECTIONS.map(s => s.id).sort());
   });
 
-  it('keeps Today (summary + outcomes), Why no alert and Alert history on the Desk', () => {
-    expect(Object.keys(HOMES).filter(id => HOMES[id] === 'KEEP').sort()).toEqual(['alerts', 'outcomes', 'quiet', 'summary']);
+  it('keeps only Today, Why no alert and Alert history in Desk Review', () => {
+    expect(SECTIONS.map(section => section.id)).toEqual(['today', 'quiet', 'alerts']);
+    expect(Object.keys(HOMES).filter(id => HOMES[id] === 'KEEP').sort()).toEqual(['alerts', 'quiet', 'today']);
   });
 
-  it('every moved view points at a web page that exists', () => {
-    const moved = Object.values(HOMES).filter(h => h.startsWith('/'));
-    expect(moved.length).toBeGreaterThan(0);
-    for (const route of moved) expect(existsSync(join(APP, route.slice(1), 'page.jsx')), route).toBe(true);
+  it('keeps each remaining Review view on the Desk', () => {
+    expect(Object.values(HOMES)).toEqual(['KEEP', 'KEEP', 'KEEP']);
+  });
+
+  it('removes the transition guide and keeps Watching outside Review', () => {
+    expect(SECTIONS.some(section => section.title === 'Where things moved')).toBe(false);
+    expect(HOMES.watching).toBeUndefined();
   });
 
   it('uses only the known home kinds', () => {

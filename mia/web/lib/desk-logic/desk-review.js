@@ -1,9 +1,6 @@
 "use strict";
-// T-389.12 Review view of desk v2 (docs/designs/T-389-orchestrator-desk-redesign.md sections 4 and 16). Desk | Review in the
-// strip switches to it. Everything the old layout offers outside the desk lanes lives here, built on the EXISTING endpoints
-// and panels: session outcomes, your closed trades (what happened, what to learn), alert history + CSV, day replay, Test
-// a day, paper ideas, scanner, markets (manual watch), diagnostics and operations. A section is built when first opened and
-// its sources poll only while it is shown (shared desk-poll.js keys, so a source another panel already polls costs nothing).
+// T-389.12 / T-1923: the Desk Review shows Today, Why no alert and Alert history. Other evidence lives on its approved page;
+// Watching stays in its own Desk drawer. These view builders use existing read-only endpoints and do not place orders.
 // Charts open only on demand. Decision support only: nothing here approves, orders or hides anything. Server text is
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function () {
@@ -18,32 +15,14 @@
     return '/paper-ledger';
   }
   const SECTIONS = Object.freeze([
-    {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
-    {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
+    {id: 'today', title: 'Today', blurb: 'Today\'s summary and results by day: alert counts, outcomes, paper results and your trades. Read-only.'},
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
-    {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
-    {id: 'dayreview', title: 'Your day vs MIA', blurb: "Evening review: your trades (wins, losses, net after costs, weak entries, flips) next to MIA's paper ideas the same day. Facts, not advice; MIA's figures are simulated (paper)."},
-    {id: 'flaws', title: 'Alert flaws & tuning', blurb: 'Nightly alert review: which flaws MIA\'s alerts had this week (wick entries, premium-only triggers, levels out of scale, repeats, late entries or exits, chased fills) and how those alerts ended on paper. Review labels only: nothing changes a rule until you approve a change.'},
-    {id: 'candidates', title: 'Tuning candidates', blurb: 'Parameter sets the nightly search found better than the current rules on recorded days (REPLAY / SIMULATED). You decide: Approve stays off until the evidence is enough; a decision is recorded only, nothing live changes.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
-    {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
-    {id: 'test', title: 'Test a day', blurb: 'Run a recorded day through the live idea lanes in a sandbox, at speed (SIMULATED), read its report, then step through it on the desk with the TEST time slider. Never forwarded, never approvable.'},
-    {id: 'watching', title: 'Watching', blurb: "Today's plan, the daily-scan picks and the signal engine's observed signals (moved off the Desk, T-1348). Watch only: nothing here is an entry or approvable."},
-    {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
-    {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
-    {id: 'markets', title: 'Markets (watch)', blurb: 'Manual watch charts for an index, a stock or a listed contract. Watching is never approval.'},
-    {id: 'diagnostics', title: 'Diagnostics', blurb: 'Signal engine and the decision audit trail (the NIFTY engine\'s recorded cycles). The NIFTY context itself is the NIFTY side card.'},
-    {id: 'operations', title: 'Operations', blurb: 'Release readiness, service health, after-close batches and service performance.'},
-    {id: 'map', title: 'Where things moved', blurb: 'Every part of the old layout and its place in desk v2.'},
   ]);
-  // T-1281 (owner 22 Oct, approved 25 Oct): one home per Review view. KEEP = stays on the Desk (Today = summary + outcomes);
-  // a route = the view's facts live on that web page and the Desk copy is deleted only after its destination test passes
-  // (tests/t1281-desk-review-homes.test.js); DELETE = transition aid, removed; OPEN = no home named yet (lead decides).
+  // T-1281 / T-1923: the three remaining Review views stay on the Desk. Moved sections live on their destination pages;
+  // tests/t1281-desk-review-homes.test.js guards both the three-item menu and its homes.
   const HOMES = Object.freeze({
-    summary: 'KEEP', outcomes: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
-    closed: '/personal-trades', replay: '/backtesting', test: '/backtesting', paper: '/paper-ledger',
-    scanner: '/insight', markets: '/chart', diagnostics: '/system', operations: '/system', map: 'DELETE',
-    dayreview: 'OPEN', flaws: 'OPEN', candidates: 'OPEN', watching: 'OPEN',
+    today: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
   });
   // Old layout -> the Desk. `where` is a Review section id or 'desk' (list, case file, KPI strip, state lines, ? menu) or
   // 'shell' (the web app's header, Market & status panel and Alert box, T-1401: the Desk lives only inside the web shell).
@@ -769,8 +748,8 @@
 
   // ── T-1607: Markets › option-alert workspace (GET /history/latest: the entry alerts trade-alarm.js accepts) ───────────
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
-    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
+    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL,
     testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
-  module.exports = {SECTIONS, HOMES, MAP,momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
+  module.exports = {SECTIONS, HOMES,momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
 })();

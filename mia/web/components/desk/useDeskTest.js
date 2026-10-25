@@ -6,7 +6,7 @@
 // across reloads. The cap (GET /ui-prefs/alert-cap, the Alerts/day choice saved for every device) folds today's
 // later new ideas into one line (desk-model.js capFold). Same query layer and keys family as useDeskReads.js; /test-mode
 // is the app's one shared read (hooks/useTestMode).
-// T-1392: a finished Test-a-day run (Review › Test a day › Show on the desk) is the TEST queue: the Desk reads
+// T-1392 / T-1923: a finished Backtest Test-a-day run can open here as the TEST queue: the Desk reads
 // GET /test-day/runs/{id}/desk?at= at the TEST time slider's instant (every minute of the run's window; it starts at the
 // window's start), so moving the slider changes the queue. Off again with Live, or when the gate closes.
 import {useCallback, useEffect, useState} from 'react';
@@ -24,6 +24,7 @@ const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: ()
  *  `opts` goes into desk-model buildDesk. */
 export function useDeskTest() {
   const [want, setWant] = useState(false);
+  const [deepLinked, setDeepLinked] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
   const {status, gate} = useTestMode();   // the app's one shared /test-mode read and THE gate (a failed read closes it)
   const on = Boolean(want && gate.available);   // 8 Oct: never during the live session; off again when the gate closes
@@ -55,6 +56,16 @@ export function useDeskTest() {
     setRun({id: r.id, session: r.session, window: r.window}); setAt(first); setWant(true);
     refreshTestMode(client);
   }, [client]);
+  useEffect(() => {
+    if (deepLinked || typeof window === 'undefined') return;
+    const id = new URLSearchParams(window.location.search).get('testRun');
+    if (!id) return;
+    setDeepLinked(true);
+    getJson(`${deskApi()}/test-day/runs`).then(data => {
+      const run = (Array.isArray(data?.runs) ? data.runs : []).find(item => String(item.run_id || '') === id);
+      if (run) pick({...run, id: run.run_id});
+    }).catch(() => {});
+  }, [deepLinked, pick]);
   const toggleCap = useCallback(() => setCapOpen(o => !o), []);
   const capAnswered = Boolean(capQ.dataUpdatedAt || capQ.errorUpdatedAt);   // T-1607: the phone boot hold waits for it
   return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap, capAnswered,

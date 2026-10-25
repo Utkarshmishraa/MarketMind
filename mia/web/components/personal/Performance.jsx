@@ -6,6 +6,8 @@ import {useEffect, useState} from 'react';
 import {DASH, fmtDateTime, fmtInt, fmtRate, fmtRupees, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from './EquityChart';
 import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
+import AfterMount from '@/components/ui/AfterMount';
+import DayVsMia from './DayVsMia';
 import styles from './PersonalTrades.module.css';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
@@ -186,5 +188,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
       </div>
       <p className={styles.dim}>{(data.limitations || [])[0]}</p>
     </> : null}
+    <AfterMount placeholder={<section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs MIA</h3>
+      <p className={styles.dim} role="status">Reading today’s review…</p></section>}><DayVsMia /></AfterMount>
   </section>;
 }

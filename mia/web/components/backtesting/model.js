@@ -80,7 +80,7 @@ export function familiesView(data, istStamp) {
   };
 }
 
-// ── Test a day (T-1392: the one runner; it runs and is read on Desk › Review › Test a day) ──────────────────────────
+// ── Test a day (T-1392 / T-1923: run history and report live on Backtest) ──────────────────────────────────────────
 const RUN_STATE = {QUEUED: 'waiting for the night worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused (change freeze)'};
 
 /** The Backtest page's summary card: the newest Test-a-day run (GET /api/orchestrator/test-day/runs) in one line and
@@ -96,7 +96,7 @@ export function testDayCardView(body, error) {
           + (s ? ` · ${s.alerts} alert${s.alerts === 1 ? '' : 's'} · ${s.watch_only} watch only` : '')
           + (run.error ? ` · ${run.error}` : ''),
     state: run?.state || null,
-    link: '/orchestrator',
+    link: '/backtesting?tab=test-day',
   };
 }
 
