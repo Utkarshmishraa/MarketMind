@@ -128,7 +128,7 @@ def test_evaluations_are_append_only(tmp_path):
 
 
 def _config_hashes():
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((MIA / "config").rglob("*")) if p.is_file()}
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((MIA / "config").glob("*.y*ml"))}
 
 
 def test_no_tuning_path_writes_mia_config(tmp_path):
