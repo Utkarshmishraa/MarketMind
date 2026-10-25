@@ -460,6 +460,22 @@ jobs:
     config_error_exit_codes: [2]              # alert_review.yaml candidates unreadable / no recorded session
     require_output: false                     # every candidate failing development is a normal night
 
+  - name: forward_paper_trial
+    # T-1922 (T-1342 / T-1839): record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL /
+    # SIMULATED, replay_lab.tools.forward_paper_trial nightly): T-1839 candidates extracted for the session, T-1342
+    # staged replay, one ledger row per trial x layer x variant, recorded once. A NIGHT job, so it runs only after the
+    # session's bars are final (minute_history / session_options archived them in the evening passes) and never inside
+    # the night hold. Local replay data only, no Kite call, never a rule change or an order.
+    module: replay_lab.tools.forward_paper_trial
+    args: ["nightly", "--session", "{session}"]
+    schedule: {at_ist: "02:00", for: previous_session}      # the existing 02:00 night pass
+    trading_days_only: true
+    catch_up: each                            # each missed session is its own forward record
+    timeout_seconds: 3600                     # candidate extraction over the universe for one session
+    max_retries: 1
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no replay data root found
+    require_output: false                     # a session with no activated idea records n=0 rows
   - name: sandbox_candidates
     # T-1393 / T-1858: each OPEN alert candidate of the search above run as a whole recorded day through the live idea
     # lanes (replay_lab.sandbox.candidates -> run_day --override; SIMULATED / TEST, own folders under

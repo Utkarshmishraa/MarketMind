@@ -83,6 +83,7 @@ JOB_WORDS = {
     "alert_review": "flaw tags per entered idea",
     "family_ladder": "demotes a family whose paper results fall",
     "alert_candidates": "replays one-change alert candidates at night",
+    "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
     "sandbox_candidates": "runs each open alert candidate as a whole test day at night",
     "budget_report": "how fast each service answered vs its budget",
     "kite_archive": "the day's Kite data as Parquet + checksums",

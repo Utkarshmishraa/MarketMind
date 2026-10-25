@@ -18,6 +18,12 @@ the per-session paired difference against the trial's first variant (session boo
         --candidates cand_real.jsonl.gz cand_model.jsonl.gz
     python -m replay_lab.tools.forward_paper_trial record --trial T-1342 --session 2026-10-26 --ledger L --data-dir D
     python -m replay_lab.tools.forward_paper_trial report --ledger L
+    python -m replay_lab.tools.forward_paper_trial nightly --session 2026-10-26     # T-1922: the batch job
+
+Nightly (T-1922, mia/config/batches.yaml job ``forward_paper_trial``, a night job after the session's bars are final):
+both trials for one session from the replay data root (MIA_BACKTEST_DATA_DIR, else mia/replay_lab/data): the T-1839
+candidates are extracted for that session into <root>/forward_trials/<session>/, the T-1342 staged replay reads the
+root; the ledger is <root>/forward_trials/ledger.jsonl. A session before a trial's start records nothing for it.
 """
 from __future__ import annotations
 
@@ -106,15 +112,66 @@ def report(ledger: Path) -> dict:
     return out
 
 
+def default_root() -> Path:
+    """The replay data root the nightly job reads: MIA_BACKTEST_DATA_DIR, else mia/replay_lab/data."""
+    import os
+    env = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    return Path(env) if env else Path(__file__).resolve().parents[1] / "data"
+
+
+def nightly(session: str, root: Path, extract: Callable | None = None, record_candidates: Callable | None = None,
+            staged: Callable = from_staged) -> dict:
+    """T-1922: record both pre-registered trials for one finished session (idempotent). Returns rows added per trial."""
+    root = Path(root)
+    work, ledger = root / "forward_trials" / session, root / "forward_trials" / "ledger.jsonl"
+    added: dict[str, int | str] = {}
+    for trial, spec in TRIALS.items():
+        if session < spec["start"]:
+            added[trial] = "not started"
+            continue
+        if spec["kind"] == "candidates":
+            if extract is None:
+                from replay_lab.tools.target_exit_study import extract_candidates as extract
+            paths = [work / "cand_real.jsonl.gz", work / "cand_model.jsonl.gz"]
+            for layer, path in zip(("REAL_OPTION", "MODELLED"), paths):
+                extract(layer, path, date.fromisoformat(session))
+            added[trial] = (record_candidates or _record_candidates)(ledger, trial, session, paths, ["REAL_OPTION", "MODELLED"])
+        else:
+            added[trial] = record(ledger, trial, session, "STAGED_REPLAY", staged(root, session, spec["variants"]))
+    return added
+
+
+def _record_candidates(ledger: Path, trial: str, session: str, paths: list[Path], layers: list[str] | None = None) -> int:
+    """Record a candidates trial from candidate files; ``layers`` names each file's layer when the file may be empty
+    (a session with no activated idea records n=0 rows, never a row without a layer)."""
+    from replay_lab.tools import payoff_shape_study as pss
+    from replay_lab.tools.target_exit_study import iter_candidates, scan, study_config
+    params, costs_cfg, _ = study_config()
+    fns = {k: f for k, f in pss.variant_functions(params, costs_cfg).items() if k in TRIALS[trial]["variants"]}
+    return sum(record(ledger, trial, session, scan(p)["layer"] or (layers[i] if layers else None),
+                      from_candidates(iter_candidates(p), session, fns)) for i, p in enumerate(paths))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["record", "report"])
-    parser.add_argument("--ledger", required=True, type=Path)
+    parser.add_argument("command", choices=["record", "report", "nightly"])
+    parser.add_argument("--ledger", type=Path)
     parser.add_argument("--trial", choices=sorted(TRIALS))
     parser.add_argument("--session")
     parser.add_argument("--candidates", nargs="*", type=Path, default=[])
     parser.add_argument("--data-dir", type=Path)
     args = parser.parse_args(argv)
+    if args.command == "nightly":
+        if not args.session:
+            parser.error("nightly needs --session")
+        root = args.data_dir or default_root()
+        if not Path(root).is_dir():
+            print(f"no replay data root at {root}")
+            return 2
+        print(json.dumps({"session": args.session, "rows_added": nightly(args.session, root), "label": LABEL}))
+        return 0
+    if not args.ledger:
+        parser.error(f"{args.command} needs --ledger")
     if args.command == "report":
         print(json.dumps(report(args.ledger), indent=1))
         return 0
@@ -123,13 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     check_forward(args.trial, args.session)
     spec, added = TRIALS[args.trial], 0
     if spec["kind"] == "candidates":
-        from replay_lab.tools import payoff_shape_study as pss
-        from replay_lab.tools.target_exit_study import iter_candidates, scan, study_config
-        params, costs_cfg, _ = study_config()
-        fns = {k: f for k, f in pss.variant_functions(params, costs_cfg).items() if k in spec["variants"]}
-        for path in args.candidates:
-            added += record(args.ledger, args.trial, args.session, scan(path)["layer"],
-                            from_candidates(iter_candidates(path), args.session, fns))
+        added += _record_candidates(args.ledger, args.trial, args.session, args.candidates)
     else:
         if not args.data_dir:
             parser.error("T-1342 needs --data-dir (recorded staged session data)")

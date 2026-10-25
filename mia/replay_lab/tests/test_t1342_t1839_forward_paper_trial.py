@@ -43,3 +43,60 @@ def test_recorded_once_labelled_and_reported_against_the_baseline(tmp_path):
     rep = fpt.report(ledger)["trials"]["T-1839"]["layers"]["REAL_OPTION"]
     assert rep["B0 live rules"] == {"sessions": 2, "trades": 3, "net_per_trade": 20.0}
     assert rep["R1 T1 raised to 1.0R"]["session_diff_vs_baseline"] == 45.0              # (+70 + 20) / 2 sessions
+
+def test_t1922_nightly_job_is_a_night_job_after_bar_finality_and_mirrored():
+    """T-1922: the recorder had no batch job, so no forward session was ever recorded. The job is a NIGHT job (after
+    the session's bars are final, never in the night hold) and the settings registry mirrors it."""
+    from datetime import datetime, time
+    from pathlib import Path
+
+    import yaml
+    from batch_scheduler.jobs import IST, load_settings, night_start_decision
+    settings = load_settings()
+    job = next(j for j in settings.jobs if j.name == "forward_paper_trial")
+    assert job.module == "replay_lab.tools.forward_paper_trial" and job.previous_session and job.catch_up == "each"
+    assert job.argv(date(2026, 10, 26)) == ["nightly", "--session", "2026-10-26"]
+    session = date(2026, 10, 26)
+    due = job.due_at(session, settings.close_on(session))
+    assert due.date() == date(2026, 10, 27)                     # after the evening archive passes, i.e. bars final
+    trading = lambda d: True  # noqa: E731
+    assert night_start_decision(settings, job, session, datetime(2026, 10, 27, 2, 5, tzinfo=IST), trading) is None
+    assert night_start_decision(settings, job, session, datetime(2026, 10, 27, 8, 50, tzinfo=IST), trading)  # held
+    mia = Path(fpt.__file__).resolve().parents[2]
+    reg = yaml.safe_load((mia / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    mirror = next(r for r in reg["settings"] if r["id"] == "ops.batch_jobs")["default"]
+    raw = yaml.safe_load((mia / "config" / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
+    assert next(j for j in mirror if j["name"] == "forward_paper_trial") == next(
+        j for j in raw if j["name"] == "forward_paper_trial")
+    assert time(0, 0) < job.at_ist < time(8, 0)
+
+
+def test_t1922_nightly_records_both_trials_once_and_skips_before_start(tmp_path):
+    extracted, staged_days = [], []
+
+    def extract(layer, path, since):
+        extracted.append((layer, path.name, since))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+
+    def rec(ledger, trial, session, paths, layers):
+        return fpt.record(ledger, trial, session, layers[0], {v: [5.0] for v in fpt.TRIALS[trial]["variants"]})
+
+    def staged(root, session, variants):
+        staged_days.append(session)
+        return {v: [1.0, -2.0] for v in variants}
+
+    assert fpt.nightly("2026-10-23", tmp_path, extract, rec, staged) == {"T-1839": "not started",
+                                                                          "T-1342": "not started"}
+    assert not extracted and not staged_days
+    got = fpt.nightly("2026-10-26", tmp_path, extract, rec, staged)
+    assert got == {"T-1839": 3, "T-1342": 3}
+    assert [e[0] for e in extracted] == ["REAL_OPTION", "MODELLED"] and extracted[0][2] == date(2026, 10, 26)
+    again = fpt.nightly("2026-10-26", tmp_path, extract, rec, staged)
+    assert again == {"T-1839": 0, "T-1342": 0}                   # recorded once
+    rows = [json.loads(x) for x in (tmp_path / "forward_trials" / "ledger.jsonl").read_text().splitlines()]
+    assert len(rows) == 6 and all("PAPER TRIAL" in r["label"] for r in rows)
+
+
+def test_t1922_nightly_without_a_data_root_is_a_config_error(tmp_path, capsys):
+    assert fpt.main(["nightly", "--session", "2026-10-26", "--data-dir", str(tmp_path / "missing")]) == 2

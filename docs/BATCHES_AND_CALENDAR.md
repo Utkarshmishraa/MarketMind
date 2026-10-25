@@ -121,6 +121,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `backtest_fetch` | `replay_lab.backtest.cli` | 01:30 (for the previous session) | trading days | latest | 90 min | market-data |
 | `backtest_run` | `replay_lab.backtest.cli` | 02:00 (for the previous session) | trading days | latest | 120 min | - |
 | `alert_candidates` | `orchestrator.alert_candidates` | 02:00 (for the previous session) | trading days | latest | 60 min | - |
+| `forward_paper_trial` | `replay_lab.tools.forward_paper_trial` | 02:00 (for the previous session) | trading days | each | 60 min | - |
 | `sandbox_candidates` | `replay_lab.sandbox.candidates` | 02:00 (for the previous session) | trading days | latest | 150 min | - |
 | `backtest_certify` | `replay_lab.backtest.certify` | 02:00 (for the previous session) | trading days | latest | 60 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | 02:00 (for the previous session) | trading days | latest | 40 min | - |

@@ -3853,6 +3853,23 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: forward_paper_trial
+    module: replay_lab.tools.forward_paper_trial
+    args:
+    - nightly
+    - --session
+    - '{session}'
+    schedule:
+      at_ist: '02:00'
+      for: previous_session
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: sandbox_candidates
     module: replay_lab.sandbox.candidates
     args:
