@@ -145,7 +145,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "mia/web/components/dashboard/schedule.js": (2, "KEEP: the web's reader of the server's session_days (getUTCDay of an ISO date; audit 'already correct')"),
     "mia/web/components/market-insight/Questions.jsx": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "mia/web/components/market-insight/model.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
-    "mia/web/components/personal/model.js": (3, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
+    "mia/web/components/personal/model.js": (2, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4; T-1664: the calendar reads session_days)"),
     "mia/web/components/shell/Strip.jsx": (1, "KEEP: clock format example in a comment"),
     "mia/web/components/ui/KpiStrip.tsx": (1, "KEEP: format example in a comment"),
     "mia/web/components/ui/StateLine.tsx": (1, "KEEP: format example in a comment"),
