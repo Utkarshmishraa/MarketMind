@@ -100,6 +100,8 @@ export const DATASETS = {
   // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
   deskIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
   deskInbox: {base: 'orchestrator', path: '/api/orchestrator/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
+  // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own.
+  tickerUniverse: {base: 'server', path: '/api/tickers/universe', intervalMs: 300_000},
   topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
   riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
