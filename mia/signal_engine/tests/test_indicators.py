@@ -241,3 +241,29 @@ def test_non_finite_bar_rejected():
     bad = Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, float("nan"), b.v, "TICKS")
     with pytest.raises(ValueError):
         s.push(bad)
+
+
+@pytest.mark.parametrize("period", [34, 44, 50])
+def test_t1156_ema_periods_of_the_comparison_share_one_reference(period):
+    """T-1156 preregistered comparison: every EMA consumer (engine batch and streaming, the shared module, the T-634 study
+    tool) gives the same series for the compared periods: None until index period-1, SMA seed, alpha 2/(n+1)."""
+    from market_contracts import indicators as shared
+    from replay_lab.tools import user_conditions_study as study
+    python_only()
+    closes = [b.c for b in make_bars(300, seed=3)]
+    ref = shared.ema(closes, period)
+    assert ref[:period - 1] == [None] * (period - 1)
+    assert ref[period - 1] == pytest.approx(sum(closes[:period]) / period, abs=1e-9)
+    assert ind.ema(closes, period) == ref
+    got = study.ema(closes, period)
+    assert len(got) == len(ref)
+    assert all((a is None and b is None) or abs(a - b) < 1e-9 for a, b in zip(got, ref))
+
+
+def test_t1156_engine_streaming_ema44_equals_the_shared_reference():
+    from market_contracts import indicators as shared
+    python_only()
+    bars = make_bars(300, seed=9)
+    series = ind.IndicatorSeries("5m", keep=300)
+    streamed = [series.push(b).ema44 for b in bars]
+    assert streamed == shared.ema([b.c for b in bars], 44)

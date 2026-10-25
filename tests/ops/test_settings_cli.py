@@ -84,3 +84,53 @@ def test_glance_shows_live_one_r_or_unavailable_never_a_typed_rupee_limit(tmp_pa
               "equity_as_of": "2026-10-08T09:02:00+05:30", "unavailable": {}, "your_setting": {}}
     live = cli.glance_text(budget=budget)
     assert "your setting" not in live and "1R" not in live
+
+
+# --- T-1151: deployed effective policy check (GET-only, fixtures here) ---------------------------------------------
+def _live_from(source, **overrides):
+    rows = []
+    for r in source["settings"]:
+        r = dict(r)
+        if r["id"] in overrides:
+            r.update(overrides[r["id"]])
+        else:
+            r.update(value=r["default"], origin="file", observable=True)
+        rows.append(r)
+    return {"overview": {"settings": rows, "versions": {}}, "status": {"mode": "SHADOW"},
+            "version": {"commit": "8d7f3a1f"}}
+
+
+def _result(report, row_id):
+    return next(r["result"] for r in report["rows"] if r["id"] == row_id)
+
+
+def test_t1151_policy_matching_defaults_is_ok_and_reads_no_secret():
+    source = cli.overview(environ={})
+    report = cli.verify_policy(_live_from(source), source, expect_sha="8d7f3a1fdeadbeef")
+    assert report["ok"] is True and report["read_only"] is True
+    assert _result(report, "rules.trading_mode") == "OK" and _result(report, "engine.mode") == "OK"
+    assert FAKE not in json.dumps(report)
+
+
+@pytest.mark.parametrize("change,row_id,expected", [
+    ({"rules.trading_mode": {"value": "PAPER", "origin": "environment"}}, "rules.trading_mode", "DIFFERS"),
+    ({"engine.mode": {"value": "submit", "origin": "machine override"}}, "engine.mode", "DIFFERS"),
+    ({"limits.max_trades_per_day": {"value": 3, "origin": "file"}}, "limits.max_trades_per_day", "DIFFERS"),
+    ({"rules.risk_gate_mode": {"value": None, "origin": "not visible here", "observable": False}},
+     "rules.risk_gate_mode", "UNVERIFIED"),
+])
+def test_t1151_policy_precedence_matrix_fails_closed(change, row_id, expected):
+    source = cli.overview(environ={})
+    report = cli.verify_policy(_live_from(source, **change), source)
+    assert _result(report, row_id) == expected and report["ok"] is False
+
+
+def test_t1151_missing_reads_rows_or_wrong_commit_are_never_ok():
+    source = cli.overview(environ={})
+    live = _live_from(source)
+    live["overview"]["settings"] = [r for r in live["overview"]["settings"] if r["id"] != "engine.mode"]
+    live["status"] = {"error": "URLError"}
+    report = cli.verify_policy(live, source, expect_sha="0000000")
+    assert _result(report, "engine.mode") == "UNVERIFIED" and _result(report, "status.mode") == "UNVERIFIED"
+    assert _result(report, "running_commit") == "DIFFERS" and report["ok"] is False
+    assert cli.verify_policy({"overview": {"error": "URLError"}}, source)["ok"] is False

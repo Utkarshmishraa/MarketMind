@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 # Saved-decision labels eligible for AIAD validation; live ideas use the separate ACTIVATED path.
 ACTIONABLE = frozenset({"WATCH_CE", "WATCH_PE", "ARMED_CE", "ARMED_PE", "ALERT_CE", "ALERT_PE"})
 COOLDOWN_SECONDS = 900          # same instrument+decision+forecast is validated once per 15 minutes
-MAX_PENDING = 8                 # beyond this, record RESOURCE_EXHAUSTED instead of queueing (ideas can trigger together)
+MAX_PENDING = 8                 # queued (not started) validations; T-1160: a newer one drops the OLDEST, recorded RESOURCE_EXHAUSTED
 DEADLINE_SECONDS = 600          # give up waiting for AIAD after 10 minutes
 ASSESSMENT_RULE = "mia-aiad-v1: contradictions>0 -> CONTRADICTED; data not LIVE_FRESH or missing info -> INCONCLUSIVE; else SUPPORTED"
 # Ideas come from one source by design (Kite candles), which AIAD honestly rates DEGRADED; that alone must not
@@ -69,26 +69,49 @@ class _DaemonWorker:
     Validation is advisory: on shutdown queued work is dropped and an in-flight call stops polling (or is
     abandoned with the process); those `ai_validations` rows stay PENDING."""
 
-    def __init__(self) -> None:
-        self._queue: queue.SimpleQueue = queue.SimpleQueue()
+    def __init__(self, capacity: int | None = None) -> None:
+        # T-1160: a bounded queue of work not yet started. A submit never blocks: past ``capacity`` the OLDEST queued
+        # item is dropped (its future cancelled, its ``on_drop`` called, ``dropped`` counted).
+        self._queue: queue.Queue = queue.Queue()
+        self._lock = threading.Lock()
+        self.capacity = capacity
+        self.dropped = 0
         self._thread: threading.Thread | None = None
         self._start_lock = threading.Lock()
 
-    def submit(self, fn, *args) -> Future:
+    def submit(self, fn, *args, on_drop=None) -> Future:
         _stop.clear()  # new work means the process is running (tests start and stop many apps)
         future: Future = Future()
-        self._queue.put((future, fn, args))
+        evicted = []
+        with self._lock:
+            self._queue.put_nowait((future, fn, args, on_drop))
+            while self.capacity is not None and self._queue.qsize() > self.capacity:
+                try:
+                    evicted.append(self._queue.get_nowait())
+                except queue.Empty:
+                    break
+            self.dropped += len(evicted)
         with self._start_lock:
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._work, name="aiad-validation", daemon=True)
                 self._thread.start()
+        for old, _fn, _args, callback in evicted:
+            old.cancel()
+            if callback is not None:
+                try:
+                    callback()
+                except Exception:  # noqa: BLE001 - the drop is advisory bookkeeping; the submit must not fail
+                    log.exception("aiad validation drop bookkeeping failed")
         return future
+
+    def queued(self) -> int:
+        return self._queue.qsize()
 
     def drain(self) -> int:
         dropped = 0
         while True:
             try:
-                future, _, _ = self._queue.get_nowait()
+                future, *_ = self._queue.get_nowait()
             except queue.Empty:
                 return dropped
             if future.cancel():
@@ -96,7 +119,7 @@ class _DaemonWorker:
 
     def _work(self) -> None:
         while True:
-            future, fn, args = self._queue.get()
+            future, fn, args, _on_drop = self._queue.get()
             if not future.set_running_or_notify_cancel():
                 continue
             try:
@@ -106,7 +129,7 @@ class _DaemonWorker:
 
 
 _stop = threading.Event()
-_executor = _DaemonWorker()
+_executor = _DaemonWorker(MAX_PENDING)
 _lock = threading.Lock()
 _pending = 0
 _recent: dict[tuple, float] = {}
@@ -292,6 +315,15 @@ def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dic
         log.exception("could not store aiad validation for %s", decision["decision_id"])
 
 
+def _dropped(repository, decision_id: str) -> None:
+    """T-1160: a queued validation pushed out by a newer one (queue full): recorded, never silently lost."""
+    global _pending
+    with _lock:
+        _pending = max(0, _pending - 1)
+    _write(repository, {"decision_id": decision_id, "status": "ERROR", "error_code": "RESOURCE_EXHAUSTED",
+                        "completed_at": _now(), "result_json": json.dumps({"dropped": "oldest queued, queue full"})})
+
+
 def submit(repository, decision: dict[str, Any], *, idea: bool = False) -> str | None:
     """Queue validation for a saved decision (or a live idea event). Returns the initial status, or None if
     skipped. Never raises."""
@@ -306,19 +338,15 @@ def submit(repository, decision: dict[str, Any], *, idea: bool = False) -> str |
             if now - _recent.get(key, -1e9) < COOLDOWN_SECONDS:
                 return None
             _recent[key] = now
-            full = _pending >= MAX_PENDING
-            if not full:
-                _pending += 1
+            _pending += 1
         payload = build_request(decision)
         base = {"decision_id": decision["decision_id"], "requested_at": _now(),
                 "instrument": decision.get("instrument") or "", "decision": decision["decision"],
                 "request_json": json.dumps(payload, default=str)}
-        if full:
-            _write(repository, {**base, "status": "ERROR", "error_code": "RESOURCE_EXHAUSTED", "completed_at": _now()})
-            return "ERROR"
         try:
             _write(repository, {**base, "status": "PENDING"})
-            _executor.submit(_run, repository, decision, payload, cfg, None, idea, time.monotonic())
+            _executor.submit(_run, repository, decision, payload, cfg, None, idea, time.monotonic(),
+                             on_drop=lambda: _dropped(repository, decision["decision_id"]))
         except Exception:
             with _lock:
                 _pending -= 1
@@ -385,6 +413,7 @@ def summary(repository) -> dict[str, Any]:
     with repository.connect() as connection:
         counts = {r[0]: r[1] for r in connection.execute("SELECT status, COUNT(*) FROM ai_validations GROUP BY status")}
     return {"enabled": cfg["enabled"], "aiad_url": cfg["url"], "pending": _pending, "counts": counts,
+            "queued": _executor.queued(), "dropped_oldest": _executor.dropped,
             "assessment_rule": ASSESSMENT_RULE}
 
 

@@ -51,7 +51,8 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
 IMPLEMENTATION_FILES = (
     "config_cache.py",   # T-1669: load_params and the version read their YAML through the parse-once cache
     "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
-    "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/strikes.py", "market_rates.py",
+    "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/session_date.py",
+    "market_contracts/strikes.py", "market_rates.py",
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
