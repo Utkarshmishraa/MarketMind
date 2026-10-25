@@ -16,6 +16,8 @@ RETIRED = {
                                      "panes", "resultsPane", "scroll", "switcher"),
     "DevelopmentBoard.module.css": ("header",),
     "backtesting/MyStrategies.module.css": ("tabs", "tab"),
+    "WorkspaceOperations.module.css": ("backdrop", "board", "boardScroll", "column", "dialog", "jobList",
+                                       "jobsLayout", "tag", "ticket", "ticketMeta"),
     "system/SystemWorkspace.module.css": ("page", "header", "readOnly", "sections", "tabs", "viewPage", "viewBody",
                                           "column", "card", "summaryTitle", "freshness", "info", "body", "jobList",
                                           "warning", "quiet", "readiness", "searchLabel", "settingsGroup",
