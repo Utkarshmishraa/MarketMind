@@ -96,6 +96,7 @@ exit 0
 
 def _serve(tmp_path: Path, stub: Path, image: str = f"marketmind/web:{TAG}") -> subprocess.CompletedProcess:
     repo = fake_repo(tmp_path, real=("scripts/heavy-run.sh", "scripts/client-e2e-image.sh", "deploy/ops.conf",
+                                     "deploy/docker/services.json",
                                      "mia/web/tests/e2e/support/orchestrator-stub.cjs",
                                      "mia/web/tests/fixtures/config-context.json"))
     body = (f'source {repo}/scripts/heavy-run.sh; source {repo}/scripts/client-e2e-image.sh\n'

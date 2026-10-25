@@ -5,7 +5,8 @@
 #    GATE_IMAGE_WEB_MB (run-gate.sh keeps the gate's scope + this container inside GATE_MEMORY_MAX), published on a free
 #    127.0.0.1 port only;
 #  * the backends dead as with `next start` (port 9): the compose service names resolve to the container's own loopback,
-#    where nothing listens except the Orchestrator stub (scripts/e2e-orchestrator-stub.sh's fixture, T-1208) on 8001,
+#    where nothing listens except the Orchestrator stub (scripts/e2e-orchestrator-stub.sh's fixture, T-1208) on the
+#    decisions port of deploy/docker/services.json,
 #    run from the same image in the web container's network;
 #  * the machine role and build stamp fixtures of client-e2e.sh (MARKETMIND_ROLE=live, MARKETMIND_BUILD_SHA).
 #   start_image_server <client-dir> <image> <log-dir>   sets PLAYWRIGHT_BASE_URL (exported) and SERVER_LOG
@@ -18,7 +19,10 @@ IMG_NAME=""
 img_docker() { "$IMG_DOCKER" "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 
 start_image_server() {
-  local c="$1" image="$2" logdir="$3" mb cpus port url
+  local c="$1" image="$2" logdir="$3" mb cpus port url oport
+  # the stub listens where the web image looks for the Orchestrator: the decisions port (deploy/docker/services.json)
+  oport="$(node -e 'const s=require(process.argv[1]).services.find(x=>x.name==="decisions");console.log(s&&s.port||"")'              "$c/../../deploy/docker/services.json" 2>/dev/null)"
+  case "$oport" in ''|*[!0-9]*) echo "[FAIL] client e2e — no decisions port in deploy/docker/services.json"; return 1 ;; esac
   SERVER_LOG="$logdir/web-image.log"
   mb="$(heavy__conf GATE_IMAGE_WEB_MB 768)"
   case "$mb" in ''|*[!0-9]*) echo "[FAIL] client e2e — GATE_IMAGE_WEB_MB '$mb' is not a number of MB"; return 1 ;; esac
@@ -37,13 +41,13 @@ start_image_server() {
       -e MARKETMIND_BUILD_SHA="${MARKETMIND_BUILD_SHA:-e2e0b1d5}" \
       -e SERVER_INTERNAL_URL=http://127.0.0.1:9 -e TRACKER_INTERNAL_URL=http://127.0.0.1:9 \
       -e INSIGHT_DATA_INTERNAL_URL=http://127.0.0.1:9 -e COLLECTOR_INTERNAL_URL=http://127.0.0.1:9 \
-      -e ORCHESTRATOR_INTERNAL_URL=http://127.0.0.1:8001 \
+      -e ORCHESTRATOR_INTERNAL_URL="http://127.0.0.1:$oport" \
       "$image" >"$logdir/web-image.id" 2>"$SERVER_LOG"; then
     echo "[FAIL] client e2e — the web image $image did not start"; tail -5 "$SERVER_LOG"; stop_image_server; return 1
   fi
   # the Orchestrator stub (the same file and fixture as scripts/e2e-orchestrator-stub.sh) in the web container's network
   if ! img_docker create --name "$IMG_NAME-stub" --network "container:$IMG_NAME" --memory 64m --memory-swap 64m \
-        --cap-drop ALL --security-opt no-new-privileges:true -e ORCHESTRATOR_STUB_PORT=8001 --tmpfs /tmp:rw,size=1m \
+        --cap-drop ALL --security-opt no-new-privileges:true -e ORCHESTRATOR_STUB_PORT="$oport" --tmpfs /tmp:rw,size=1m \
         "$image" node /stub/tests/e2e/support/orchestrator-stub.cjs /tmp/stub.port >/dev/null 2>>"$SERVER_LOG" \
      || ! tar -C "$c" --transform 's,^,stub/,' -cf - tests/e2e/support/orchestrator-stub.cjs tests/fixtures/config-context.json \
           | img_docker cp - "$IMG_NAME-stub:/" 2>>"$SERVER_LOG" \
