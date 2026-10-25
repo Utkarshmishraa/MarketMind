@@ -45,11 +45,13 @@ async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   const body = () => {
     const cards = CARDS.map(c => ({...c, feedback: marks.get(c.idea_id) || null}));
+    cards[0].bar_source = 'RECORDED_LIVE';
     return {status: 'OK', schema: 'day_review/1', label: 'PAPER / SIMULATED outcomes · your own review', note: 'PAPER / SIMULATED (fixture)', session: SESSION,
       as_of: now.toISOString(), verdicts: VERDICTS, tags: TAGS, groups: GROUPS, outcome_basis: 'the nightly paper ledger (1 lot each, net after costs)', ledger_built_at: '2026-10-23T16:45:00+05:30',
       period: {opens_at: `${SESSION}T15:40:00+05:30`, closes_at: '2026-10-26T09:00:00+05:30', next_session: '2026-10-26'},
       period_state: 'OPEN', previous_session: '2026-10-22', later_session: null,
-      counts: {cards: cards.length, paper_net_rupees_1_lot: -135, paper_priced: 4}, cards};
+      counts: {cards: cards.length, paper_net_rupees_1_lot: -135, paper_priced: 4}, cards,
+      bar_sources: {symbols: {NIFTY: {source: 'RECORDED_LIVE', words: 'recorded live, not exchange history'}}}};
   };
   await page.route(u => u.pathname.endsWith('/api/orchestrator/day-review'), route => route.fulfill(json(body())));
   await page.route(u => u.pathname.endsWith('/day-review/feedback'), async route => {
@@ -115,6 +117,13 @@ test('T-1594 after the close: every card of the session with its outcome after c
   const f = await facts(page);
   expect(f.pageScrolls, 'nothing scrolls the page').toBe(false);
   expect(f.cardScrolls, 'no card scrolls inside').toEqual([]);
+});
+
+test('T-1907 Day Review names our live recording clearly and separates it from Kite exchange history', async ({page}) => {
+  await open(page, AFTER_CLOSE);
+  await page.locator('[data-review-card="WIN"] > button').click();
+  await expect(page.getByTestId('day-review-facts')).toContainText("MarketMind's own recording from a live session · not Kite exchange history");
+  await expect(page.getByTestId('day-review-facts')).not.toContainText('RECORDED_LIVE');
 });
 
 test('T-1594 the details and a note are in the drawer', async ({page}) => {

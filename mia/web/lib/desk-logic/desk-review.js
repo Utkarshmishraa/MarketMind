@@ -267,9 +267,25 @@
     const fmt = b => (b && b.n ? `${pct(b.rate)} (n=${b.n}: ${b.hit_1r} 1R first · ${b.stops} stop · ${b.time_exits} time exit${fin(b.mean_r_at_1r) ? ` · mean ${sgn(b.mean_r_at_1r, 2, ' R')}` : ''})${b.note ? ` · ${b.note}` : ''}` : 'no outcome recorded yet (n=0)');
     const pending = (view.signals || []).filter(s => !s.outcome && s.outcome_reason).map(s => s.outcome_reason);
     const why = [...new Set(pending)];
+    const families = Object.entries(view.readiness?.families || {}).sort(([a], [b]) => a.localeCompare(b)).map(([family, r]) => {
+      const familyName = String(family).toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
+      const missing = Array.isArray(r.missing) ? r.missing.map(reason => {
+        const sample = /needs (\d+) recorded results \(has (\d+)\)/i.exec(reason);
+        if (sample) return `needs ${sample[1]} recorded results (has ${sample[2]})`;
+        if (/no measured backtest verdict/i.test(reason)) return 'no measured backtest verdict';
+        if (/owner switch off/i.test(reason)) return 'owner switch is off';
+        return F.words(reason).toLowerCase();
+      }) : [];
+      const rawVerdict = String(r.verdict || '').toUpperCase();
+      const verdict = !rawVerdict ? 'not measured' : ['NOT_CERTIFIED', 'UNPROVEN', 'NOT_TESTED'].includes(rawVerdict)
+        ? 'not yet tested on past data' : rawVerdict.toLowerCase().replace(/^measured_/, '').replace(/_/g, ' ');
+      const hitRate = fin(r.hit_rate) ? pct(r.hit_rate) : 'not available';
+      return {k: `${familyName} readiness`, v: `${r.results ?? 'unknown'} recorded results · hit rate ${hitRate} · backtest ${verdict} · owner switch ${r.owner_switch === true ? 'on' : 'off'} · ${r.trackable === true ? 'ready for tracking' : `not ready to track${missing.length ? `: ${missing.join('; ')}` : ''}`}`};
+    });
     return [{k: 'Observed hit rate, all sessions', v: fmt(h.all_sessions)},
       {k: `Observed hit rate, ${view.session || 'session'}`, v: `${fmt(h.session)}${why.length ? ` · ${pending.length} without an outcome yet (${why.join(', ').toLowerCase().replace(/_/g, ' ')})` : ''}`},
-      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · watch only', tone: 'act'}];
+      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · watch only', tone: 'act'},
+      ...(families.length ? [{k: 'Signal family readiness', v: 'Read only: these checks do not approve or track a signal.'}, ...families] : [])];
   };
   const paperIdeaTime = (idea, F) => {
     const events = Array.isArray(idea?.events) ? idea.events : [];

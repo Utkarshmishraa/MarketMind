@@ -221,10 +221,11 @@ function Risk({p, ctx, open}) {
   </>;
 }
 
-const NA_STEPS = (open, learn) => [
-  `Alert · none, you took it yourself (${unavailableText('the Tracker sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
+const NA_STEPS = (open, learn, p) => [
+  `Alert · none: this is your trade, not a MarketMind alert (${unavailableText('the Tracker sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
   `Evidence · not an MIA idea. ${learn.evidence || ''}`,
   `Approval · your own trade. ${learn.approval || ''}`,
+  ...(open && !p.user_plan ? ['Plan · none set. Add your stop to start plan alerts.'] : []),
   ...(open ? [`Outcome · written when it closes. ${learn.outcome || ''}`] : []),
 ];
 
@@ -394,7 +395,7 @@ export function tradeCards(row, ctx) {
           <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
           {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {fmtRupees(p.charges_since_entry, {signed: false})} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Tracker did not send charges_since_entry'}`}</p> : null}
           <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-          <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
+          <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn, p).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
         </Details>
       </>},
   ];
