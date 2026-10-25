@@ -58,7 +58,7 @@ test('T-1648 Holdings 1366x768: the cards are drawn once, at their places, when 
   const first = await page.locator('.ui-grid > [data-card]').evaluateAll(cs => cs.map(c => c.getAttribute('data-card')));
   const loadingCard = page.locator('.ui-grid > [data-card="loading"]');
   await expect(loadingCard).toHaveAttribute('data-rows', '4');
-  await expect(loadingCard.locator('.cardSkeleton')).toHaveCount(6);
+  await expect(loadingCard.getByTestId('portfolio-card-skeleton')).toHaveCount(6);
   kite.release();
   // FUNCTIONAL: every card with its data, a card per Kite holding first
   await expect(page.locator('[data-card="kite"]').getByTestId('kite-holdings-table')).toBeVisible({timeout: 30_000});

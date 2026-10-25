@@ -96,11 +96,11 @@
 .slim { padding: 3px 10px; }
 .stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .below { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.noteSlots { display: grid; grid-template-rows: repeat(3, minmax(32px, auto)); gap: 6px; flex: none; }
-.noteSlot { min-width: 0; min-height: 32px; }
-.noteSlot > .banner { min-height: 32px; }
+.noteSlots { display: grid; grid-template-rows: repeat(3, 32px); gap: 6px; flex: none; }
+.noteSlot { min-width: 0; height: 32px; overflow: hidden; }
+.noteSlot > .banner { height: 32px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .noteSkeleton { height: 32px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(100deg, var(--s2) 35%, var(--s3) 50%, var(--s2) 65%); }
-.noteSlotEmpty { min-height: 32px; }
+.noteSlotEmpty { height: 32px; }
 .legend { margin: 0; font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
 .freeze { margin: 0; font-size: 13px; color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--info); background: repeating-linear-gradient(135deg, var(--infoBg) 0 4px, transparent 4px 8px); }

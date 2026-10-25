@@ -1374,7 +1374,7 @@ export default function PortfolioPage() {
     body: <div className={styles.cardsLoading}>
       <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>
       <div className={styles.cardSkeletonGrid} aria-hidden="true">
-        {Array.from({length: 6}, (_, index) => <span key={index} className={styles.cardSkeleton} />)}
+        {Array.from({length: 6}, (_, index) => <span key={index} className={styles.cardSkeleton} data-testid="portfolio-card-skeleton" />)}
       </div>
     </div>}];
   return (
