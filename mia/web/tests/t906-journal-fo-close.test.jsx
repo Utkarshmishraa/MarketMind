@@ -29,7 +29,7 @@ describe('T-906 trading window from the session schedule', () => {
   it('no schedule = no window (UNAVAILABLE), never a guessed 15:30', () => {
     expect(tradingWindow(null, CAS_DAY)).toBeNull();
     expect(tradingWindow({eras: []}, CAS_DAY)).toBeNull();
-    expect(timeProblem('Exit', null)).toMatch(/UNAVAILABLE/);
+    expect(timeProblem('Exit', null)).toBe('Exit time must be HH:MM IST (session schedule is unavailable; the Trade Tracker checks market hours)');
     expect(timeProblem('Exit', tradingWindow(schedule, CAS_DAY))).toBe('Exit time must be within 09:15-15:40 IST');
   });
 });
