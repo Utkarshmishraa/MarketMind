@@ -45,7 +45,7 @@ for (const [phase, session] of [['preopen', {mode: 'PRE_OPEN'}], ['session', {mo
     expect(ids).toEqual(orderSections('system', phase, id => levels[id]).filter(id => ids.includes(id)));
     expect(rows[0].urgency).toBe('act');
     await expect(page.locator('[data-card="svc-web"]')).toHaveAttribute('data-urgency', 'act');
-    await expect(cards.locator('[data-urgency="watch"]')).toHaveCount(2); // Jobs and Market data are warnings.
+    expect(rows.filter(row => row.urgency === 'watch')).toHaveLength(2); // Jobs and Market data are warnings.
   });
 }
 
