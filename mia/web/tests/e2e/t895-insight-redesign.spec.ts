@@ -380,7 +380,10 @@ test('T-895 build-up reads with a glyph and a word in every cell, and the window
   await expect(cells).toHaveCount(6);   // fixture: 3 ATM ±2 strikes × CE / PE
   for (const c of await cells.all()) expect((await c.innerText()).trim()).toMatch(/^[◆▼◇△□]\s?\p{L}/u);
   await expect(q2.locator('[data-mi-card="buildup"] h3')).toContainText('since 09:15 today');
-  // the band's build-up card is the "Near-the-money signals" card: its window line is in its detail (drawer)
+  // the band's build-up card is the "Near-the-money signals" card: its window line is in its detail (drawer). T-1876
+  // (order.json phase order) puts that card beside Change in OI, under the q2 drawer: close it first, as ask() does
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
   await page.locator('[data-card="atm"] .ui-card-title').click();
   await expect(page.locator('.ui-drawer[data-open="true"]')).toContainText('since 09:15');
 });
