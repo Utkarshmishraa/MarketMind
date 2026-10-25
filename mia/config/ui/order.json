@@ -1,4 +1,22 @@
 {
+  "_about": "T-1474: one display order per page and market phase; urgent sections lead, with phase order within a level.",
+  "trades": {
+    "preopen": [
+      "open",
+      "carried",
+      "closedToday"
+    ],
+    "session": [
+      "open",
+      "carried",
+      "closedToday"
+    ],
+    "closed": [
+      "closedToday",
+      "open",
+      "carried"
+    ]
+  },
   "desk": {
     "preopen": [
       "active",
