@@ -2123,6 +2123,7 @@ settings:
     auto_link: true
     categories:
     - OPTION_IDEA
+    - STOCK_IDEA
     entry_events:
     - IDEA
     - NEW_IDEA
@@ -2130,7 +2131,7 @@ settings:
     window_before_approval_minutes: 30
     waiting_lapse: idea_invalidation_or_session_close
   label: Linking ideas to your positions
-  meaning: Auto-link only approved F&O ideas within the window.
+  meaning: Auto-link only approved F&O ideas and BUY stock ideas (NSE symbol, T-1037 approve-to-track AT-3) within the window.
   unit: block
   range: see keys
   risk_class: TRADING_RULE

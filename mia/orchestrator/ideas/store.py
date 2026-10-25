@@ -335,6 +335,21 @@ def log_monitoring(idea_id, symbol, from_state, to_state, reason) -> None:
               str(reason or "").replace('"', "'")[:80])
 
 
+def _link_contract(item: dict, idea: dict | None) -> dict:
+    """The one contract a link records for an inbox item: the F&O contract of an option idea (exchange NFO, segment FNO
+    unless stated), or for a STOCK_IDEA (T-1037, approve-to-track AT-3) the cash symbol on NSE (segment STOCK, as
+    inbox.segment_of)."""
+    payload = item.get("payload") or {}
+    contract = dict((idea or {}).get("contract") or payload.get("contract") or {})
+    if item.get("category") == "STOCK_IDEA" and not contract.get("tradingsymbol"):
+        symbol = (idea or {}).get("symbol") or payload.get("symbol")
+        contract = {"tradingsymbol": symbol, "exchange": "NSE", "underlying": symbol, "segment": "STOCK"}
+    contract["exchange"] = contract.get("exchange") or "NFO"
+    contract["segment"] = item.get("segment") or contract.get("segment") or "FNO"
+    contract["underlying"] = contract.get("underlying") or payload.get("symbol")
+    return contract
+
+
 class IdeaStore:
     # T-586: the Orchestrator's SSE bus (orchestrator.events.attach); None = silent (replay stores, tests).
     change_bus = None
@@ -1608,7 +1623,7 @@ class IdeaStore:
         (WAITING_ENTRY / ENTERED) link returns that link, so one idea never waits twice for the same contract."""
         payload = item.get("payload") or {}
         idea_id = payload.get("idea_id")
-        contract = (idea or {}).get("contract") or payload.get("contract") or {}
+        contract = _link_contract(item, idea)
         link_id = sha256(item["event_id"].encode()).hexdigest()[:16]
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM idea_position_links WHERE inbox_event_id=?", (item["event_id"],)).fetchone()
@@ -1624,10 +1639,10 @@ class IdeaStore:
                          " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
                          " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
                          " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
-                          contract.get("tradingsymbol"), contract.get("exchange") or "NFO",
+                         (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                          contract.get("tradingsymbol"), contract["exchange"],
                           int(token) if token is not None else None,
-                          contract.get("underlying") or payload.get("symbol"), session, "WAITING_ENTRY", "approved",
+                          contract["underlying"], session, "WAITING_ENTRY", "approved",
                           None, None, approved_at, lapse_at, None, None, approved_at, _json(history)))
             self._note(conn, "idea_state_changed", [idea_id], link_state="WAITING_ENTRY")
             log_monitoring(idea_id, contract.get("tradingsymbol"), None, "WAITING_ENTRY", "approved")
@@ -1638,7 +1653,7 @@ class IdeaStore:
         """Insert an after-entry link inside the approval transaction; never create an order."""
         payload = item.get("payload") or {}
         idea_id = payload.get("idea_id")
-        contract = idea.get("contract") or payload.get("contract") or {}
+        contract = _link_contract(item, idea)
         if not idea_id or not contract.get("tradingsymbol") or not position_id:
             raise ValueError("Adoption needs an idea contract and open position")
         existing = conn.execute("SELECT link_id FROM idea_position_links WHERE position_id=? OR"
@@ -1655,10 +1670,10 @@ class IdeaStore:
                          " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
                          " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
                          " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
-                          contract["tradingsymbol"], contract.get("exchange") or "NFO",
+                         (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                          contract["tradingsymbol"], contract["exchange"],
                           int(token) if token is not None else None,
-                          contract.get("underlying") or payload.get("symbol"), session, "ENTERED", reason[:300],
+                          contract["underlying"], session, "ENTERED", reason[:300],
                           "MANUAL", position_id, at, None, at, None, at, _json(history)))
         except sqlite3.IntegrityError as exc:
             raise ValueError("That position or idea was linked by another request") from exc
@@ -1688,7 +1703,7 @@ class IdeaStore:
         or the position already has a link (another writer won): nothing is overwritten."""
         payload = item.get("payload") or {}
         idea_id = payload.get("idea_id")
-        contract = idea.get("contract") or payload.get("contract") or {}
+        contract = _link_contract(item, idea)
         if not idea_id or not contract.get("tradingsymbol") or not position_id:
             return None
         link_id = sha256(item["event_id"].encode()).hexdigest()[:16]
@@ -1704,10 +1719,10 @@ class IdeaStore:
                              " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
                              " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
                              " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                             (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
-                              contract["tradingsymbol"], contract.get("exchange") or "NFO",
+                             (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                              contract["tradingsymbol"], contract["exchange"],
                               int(token) if token is not None else None,
-                              contract.get("underlying") or payload.get("symbol"), session, "ENTERED", reason[:300],
+                              contract["underlying"], session, "ENTERED", reason[:300],
                               AUTO_ALERT, position_id, None, None, at, None, at, _json(history)))
             except sqlite3.IntegrityError:
                 return None

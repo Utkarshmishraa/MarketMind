@@ -284,7 +284,7 @@ monitoring:
     categories: [OPTION_IDEA, STOCK_IDEA, INDEX_PLAN, WATCHLIST]       # the approval queue; other rows never lapse
   link:
     auto_link: true
-    categories: [OPTION_IDEA]          # D5: F&O first; stock ideas keep the Tracker equity hand-off
+    categories: [OPTION_IDEA, STOCK_IDEA]   # T-1037 AT-3: stock ideas link on their NSE symbol, BUY only
     entry_events: [IDEA, NEW_IDEA, ACTIVATED]   # approving one of these creates the WAITING_ENTRY link
     window_before_approval_minutes: 30  # a position opened shortly BEFORE approval still auto-links
     waiting_lapse: idea_invalidation_or_session_close

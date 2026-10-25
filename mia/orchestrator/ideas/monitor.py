@@ -428,7 +428,8 @@ def _iso(stamp: datetime) -> str:
 
 
 def create_link_on_approval(store, item: dict, now: datetime | None = None) -> dict | None:
-    """Approving an F&O entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only."""
+    """Approving an entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only.
+    T-1037 (AT-3): a STOCK_IDEA links on its NSE cash symbol, BUY only (a SELL stock idea is never offered)."""
     if getattr(store, "mode", "LIVE") != "LIVE":
         return None
     cfg = load_monitoring()
@@ -438,6 +439,8 @@ def create_link_on_approval(store, item: dict, now: datetime | None = None) -> d
         return None
     now = now or clock()
     idea = store.ideas_by_id([payload["idea_id"]]).get(payload["idea_id"])
+    if item.get("category") == "STOCK_IDEA" and str((idea or {}).get("side") or payload.get("side") or "").upper() != "BUY":
+        return None
     session = now.astimezone(IST).date()
     link = store.create_link(item, idea, _iso(now), _iso(_at(session, close_on(cfg, session))), session.isoformat())
     _log.info("link_waiting link_id=%s idea_id=%s", link["link_id"], link["idea_id"])
