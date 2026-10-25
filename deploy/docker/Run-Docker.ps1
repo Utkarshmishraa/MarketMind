@@ -94,7 +94,10 @@ if ($DryRun) {
     $drySha8 = Get-MmSha8 $dryFull
     $dryServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
     $plan = 'BUILD'
-    if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
+    if ($ReuseImages -and (Test-MmGateImageRecord -LocalData $LocalData -Sha8 $drySha8 -Services $dryServices).State -eq 'mismatch') {
+        $plan = "BUILD (T-1921: $drySha8's images are not the ones its gate tested)"
+    }
+    elseif ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
     elseif ($ReuseImages) {
         $twin = Find-MmSameTreeSha8 -Services $dryServices -Repo $dryRepo -FullSha $dryFull
         if ($twin) { $plan = "REUSE same tree as $twin (retag :$drySha8 and :prod, up --no-build, no build)" }
