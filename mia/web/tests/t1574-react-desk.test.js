@@ -13,11 +13,13 @@ describe('T-1574 desk core', () => {
     expect([a.isSnoozed('g2'), a.isSnoozed('g3'), a.isSnoozed('g4')]).toEqual([true, false, false]);
     expect(ackState(null, now).isAcked({id: 'g1'})).toBe(false);
   });
-  it('is read-only on a phone or a screen that is not this PC', () => {
+  it('is read-only on a screen that is neither this PC nor the Tailscale link (phone included, owner 25 Oct)', () => {
     const win = (host, phone = false) => ({location: {hostname: host}, matchMedia: () => ({matches: phone})});
     expect(deskReadOnly(win('127.0.0.1'))).toBe(false);
-    expect(deskReadOnly(win('localhost', true))).toBe(true);
-    expect(deskReadOnly(win('desk.tailnet.ts.net'))).toBe(true);
+    expect(deskReadOnly(win('localhost', true))).toBe(false);
+    expect(deskReadOnly(win('desk.tailnet.ts.net'))).toBe(false);   // owner 25 Oct: approves through the Tailscale link
+    expect(deskReadOnly(win('desk.tailnet.ts.net', true))).toBe(false);   // the owner's phone through the link
+    expect(deskReadOnly(win('evil.example'))).toBe(true);
     expect(deskReadOnly(null)).toBe(true);
   });
   it('runs the Desk\'s own modules (imported, not copied)', () => {

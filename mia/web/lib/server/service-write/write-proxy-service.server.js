@@ -1,6 +1,6 @@
 import { PROXIES, serverBackend } from '@/lib/front-door.cjs';
 import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server.js';
-import { fromThisPc, LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
+import { trustedWriter, LOOPBACK_WRITE_HEADER } from '@/lib/host-guard.mjs';
 
 // T-1190: the browser's writes to decisions, trades and server, forwarded by the Next.js server with the service
 // token attached server-side. middleware.js routes every proxied write here; reads keep the plain next.config.js
@@ -25,7 +25,7 @@ export function createWriteProxyService({
       incomingHeaders.forEach((value, key) => { if (!DROP_REQUEST.has(key.toLowerCase())) headers.set(key, value); });
       for (const [key, value] of Object.entries(tokenHeaders())) headers.set(key, value);
       // T-1768: decisions' approve/reject act only on a write from this PC; only this server sets the marker
-      if (fromThisPc(incomingHeaders)) headers.set(LOOPBACK_WRITE_HEADER, '1');
+      if (trustedWriter(incomingHeaders)) headers.set(LOOPBACK_WRITE_HEADER, '1');
       const upstream = await request(`${backendUrl(name)}/${path}${search || ''}`, {
         method, headers, body: body && body.byteLength ? body : undefined,
         cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs()),

@@ -1,4 +1,4 @@
-import { isLoopbackHostname } from './backend-transport.js';
+import { isLoopbackHostname, isTailnetHostname } from './backend-transport.js';
 
 // T-1768: the header the web server's write proxy sets only on a write that came from this PC (loopback Host). A browser
 // copy is stripped on ingress (middleware.js) and dropped by the write proxy; decisions' approve/reject require it.
@@ -31,6 +31,12 @@ export function hostRefusal(hostHeader, env = process.env) {
  * loopback (live :4000, local :3000) and it did not come through Tailscale Serve (which adds Tailscale-User-Login).
  * The phone / tailnet host is view only.
  */
-export function fromThisPc(headers) {
-  return isLoopbackHostname(hostname(headers.get('host'))) && !headers.get('tailscale-user-login');
+/** T-1768, owner 25 Oct ("i would be using the same link on this machine ... so i cant approve"): who may write -
+ *  this PC itself, or the owner's tailnet through Tailscale Serve (a ts.net Host that carries the signed-in
+ *  Tailscale-User-Login header Serve adds). Anything else that reaches the app is view-only. */
+export function trustedWriter(headers) {
+  const host = hostname(headers.get('host'));
+  const login = String(headers.get('tailscale-user-login') || '').trim();
+  if (isLoopbackHostname(host)) return !login;
+  return isTailnetHostname(host) && Boolean(login);
 }

@@ -22,7 +22,6 @@
     CHART_OVERLAY: Object.freeze({width: 1100, height: 560}),   // user 7 Oct: charts are an overlay only, opened on demand
     CRITICAL_FROM_SERVER_ONLY: true,   // Q3: the CRITICAL set stays exactly as alerts.yaml stamps it (no new trading rule)
     DECIDE_SOUND: false,               // Q4: new ideas to approve are silent (highlight only)
-    PHONE_MAX_WIDTH: 700,              // read-only phone layout at or below this width
   });
   // T-612 (user 9 Oct ~20:05, Q1-Q4, Q7, Q8; expert review docs/reviews/2026-10/postsession-2026-10-09/T-612-desk-ia.md): the
   // desk shows ideas and alerts at every stage, no P&L bookkeeping. Active = your OPEN positions (idea-linked ones are that
