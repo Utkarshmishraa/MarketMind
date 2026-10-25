@@ -36,8 +36,8 @@ from typing import Any, Awaitable, Callable, NamedTuple, Optional, Sequence
 from urllib.parse import quote
 
 import market_schedule
+from orchestrator.clock import IST   # T-1908: the one IST of the decisions engine (was a fixed-offset copy here)
 
-IST = timezone(timedelta(hours=5, minutes=30), "IST")
 _log = logging.getLogger(__name__)
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 FAMILY = "INTRADAY_44EMA_PULLBACK"
