@@ -17,7 +17,7 @@ const FACTORS = [['positioning_score', 'Positioning', 'positioning'], ['price_ac
 // T-898 (audit M25b, lead decision 17 Oct 2026): the original radar's seller iron condor ("Sell … PE and … CE; buy …") and
 // buyer card ("Buy … near …") with targets, stops and a model POP were strategy suggestions with advice verbs. They are
 // removed here and in the service (signals_api STRATEGY_REMOVED); only the score breakdown stays, labelled UNCALIBRATED.
-export const STRATEGIES_REMOVED = 'No strategy suggestion, target, stop or probability is shown here.';
+export const STRATEGIES_REMOVED = 'No strategy suggestion, target, stop or probability is shown here (T-898).';
 
 export function SignalBlock({ symbol, sig, spot, error, loading, session, now }) {
   const d = sig || {};

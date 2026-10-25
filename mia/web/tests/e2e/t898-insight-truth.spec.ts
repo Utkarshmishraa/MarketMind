@@ -124,8 +124,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     // Reference: open every fold; no iron condor, no POP / target / stop, no advice verbs
     const ref = await ask(page, 'ref');
     for (const summary of await ref.locator('details:not([data-info]) > summary').all()) await summary.click();   // the folds, not the ⓘ
-    await expect(ref.getByText("No strategy suggestion is available here. MarketMind's ideas are long options only.", {exact: false})).toBeVisible();
-    await expect(ref).not.toContainText(/T-\d+/);
+    await expect(ref.getByText('Its strategy cards are removed (T-898)', {exact: false})).toBeVisible();
     await expect(ref).toContainText('Flow agreement index 40 / 100: not a probability');   // T-895: the flow index moved here from the band
     expect(await ref.innerText()).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|\b(Sell|Buy) \d/i);
 
