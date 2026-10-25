@@ -26,7 +26,7 @@ export const PAGE_TABS = Object.freeze({
   options: [{href: '/market-insight', label: 'NIFTY'}, {href: '/market-insight?index=BANKNIFTY', label: 'BANKNIFTY'}],
   // T-1403 P6 / P7 (spec 3.1): Backtest Idea families · Paper · Test a day · Run a test; News India · World · Knowledge
   backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'},
-    {href: '/backtesting?tab=alert-review', label: 'Alert review', title: 'Replay alert flaws and tuning candidates'},
+    {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and tuning candidates'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'One recorded day through the real idea lanes (not wired yet)'},
     {href: '/backtesting?tab=run', label: 'Run a test', title: 'Daily engine runs, saved runs, Replay a day, My strategies'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},

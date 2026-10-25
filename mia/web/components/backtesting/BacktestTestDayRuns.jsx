@@ -8,6 +8,7 @@ import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
 import ReviewBlocks from '@/components/desk/ReviewBlocks';
 import styles from '@/components/desk/Review.module.css';
+import BacktestDayReplay from './BacktestDayReplay';
 
 export default function BacktestTestDayRuns() {
   const {status} = useTestMode();
@@ -45,5 +46,5 @@ export default function BacktestTestDayRuns() {
       <span>{row.text}</span>{row.canShow ? <> · <a href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show this run on the Desk</a></> : null}
     </li>)}</ul> : null}
   </div>;
-  return <main data-page="backtest-test-day-runs"><PageLayout label="Backtest · Test a day"><section aria-label="Recorded-day test">{content}</section></PageLayout></main>;
+  return <main data-page="backtest-test-day-runs"><PageLayout label="Backtest · Test a day"><section aria-label="Recorded-day test">{content}</section><BacktestDayReplay /></PageLayout></main>;
 }

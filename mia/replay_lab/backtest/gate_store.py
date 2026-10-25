@@ -40,6 +40,8 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
     "replay_lab/backtest/lookup.py",         # the advisory stats lookup of `cli show`
     "replay_lab/kite_session.py",            # the Kite-session exit code of the fetch step
     "market_contracts/kite_session.py",      # T-1739: the fetch step's Kite-login answer check
+    "replay_lab/backtest/manifest.py",       # T-1263: the approval manifest digests these hashes and HOLDs a
+                                             # mismatched approval; it changes no cell or certification result
     "replay_lab/backtest/coverage.py",       # T-1738: the record of which session each data layer holds (read only)
     "insight_data/gateway_client.py",        # HTTP client of the fetch step; the backtest reads the cached files
     "market_observability/",                 # logging

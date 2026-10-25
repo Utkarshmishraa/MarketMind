@@ -91,7 +91,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
   {name: 'News › Knowledge', path: '/news?tab=knowledge', when: SHELL_NOW, mock: mockSystem},
-  ...['/backtesting', '/backtesting?tab=test-day', '/backtesting?tab=run', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
+  ...['/backtesting', '/backtesting?tab=alert-review', '/backtesting?tab=test-day', '/backtesting?tab=run', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
     await mockShell(page);
     await page.route('**/api/orchestrator/backtest/families*', r => r.fulfill(json(FAMILIES)));
     await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));

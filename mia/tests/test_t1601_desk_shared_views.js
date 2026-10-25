@@ -1,6 +1,6 @@
 // T-1601 (part A): the pure pieces both Desks now share for the NIFTY drawer's plan (desk-watch.js sessionPlanView), the
 // case file's Market context card (context-panel.js rowSpec, urlFor, chipTexts, hintView, metaText, staleText) and the
-// Review sections (desk-review.js summaryView ... mapView: one view, drawn by the old Desk's renderBlocks and the React
+// Review sections (desk-review.js summaryView ... engineView: one view, drawn by the old Desk's renderBlocks and the React
 // Desk's ReviewBlocks). SIMULATED inputs only; fixed clock.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -59,7 +59,7 @@ test('Market context: what a row asks for, the chips with their basis, the hint,
   assert.equal(C.usable({available: false}), false);
 });
 
-test('Review views: results by day, why no alert, flaws, alert history, watching, scanner, signal engine and the map as blocks', () => {
+test('Review views: results by day, why no alert, flaws, alert history, watching, scanner, signal engine as blocks (T-1923: the Where things moved map is deleted)', () => {
   const out = R.outcomesView({session: 'SIMULATED', as_of: '2026-10-16T11:30:00+05:30', note: 'SIMULATED',
     summary: {counts: {triggered: 2, t1_before_stop: 1, entered: 1}, win_rate: 1, excluded_from_live: {SIMULATED: 2}},
     items: [{tradingsymbol: 'NIFTY26OCT25100CE', symbol: 'NIFTY', strike: 25100, option_type: 'CE', family: 'ORB', entry: 100, stop: 80, targets: [130], outcome: 'T1_BEFORE_STOP', entry_at: '2026-10-16T10:00:00+05:30', provenance: 'SIMULATED'},
@@ -96,15 +96,14 @@ test('Review views: results by day, why no alert, flaws, alert history, watching
   const eng = R.engineView(R.ENGINE_DOWN);
   assert.equal(eng[0].rows[0].v, 'DISABLED · ORCHESTRATOR_UNREACHABLE');
   assert.equal(eng.at(-1).text, 'No signals yet today. No alert is better than a false alarm.');
-  const map = R.mapView();
-  assert.equal(map.blocks[0].rows.length, R.MAP.length);
-  assert.ok(map.blocks[0].rows.some(r => r[1] && r[1].open === 'alerts'));
+  assert.equal(R.mapView, undefined);
+  assert.equal(R.MAP, undefined);
   assert.equal(R.summaryView({available: false, text: 'available from 15:45 IST'}, '2026-10-16').status, 'available from 15:45 IST');
 });
 
 test('the old Desk draws every ported section from these views (no inline copy)', () => {
   const src = fs.readFileSync(path.join(dash, 'desk-review.js'), 'utf8');
-  for (const v of ['summaryView', 'outcomesView', 'quietView', 'flawsView', 'alertsView', 'watchingView', 'paperView', 'scannerView', 'indicatorsView', 'engineView', 'mapView']) {
+  for (const v of ['summaryView', 'outcomesView', 'quietView', 'flawsView', 'alertsView', 'watchingView', 'paperView', 'scannerView', 'indicatorsView', 'engineView']) {
     assert.match(src, new RegExp(`renderBlocks\\(\\s*(?:\\w+\\(|v\\.|${v})|${v}\\(`), v);
   }
   assert.equal((src.match(/const FLAW_TITLES = /g) || []).length, 1);

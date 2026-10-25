@@ -8,7 +8,7 @@ import styles from './BacktestScreens.module.css';
 export default function BacktestAlertReview() {
   return <DeskLiveProvider value={{readOnly: false}}>
     <main className={styles.screen} data-page="backtest-alert-review" data-testid="backtest-alert-review">
-      <h1>Alert review</h1>
+      <h1>Alert tuning</h1>
       <p className={styles.line}>Past alerts and tuning candidates from replay data. These results describe recorded sessions; they do not change live rules.</p>
       <section aria-labelledby="backtest-alert-flaws">
         <h2 id="backtest-alert-flaws">Alert flaws &amp; tuning</h2>

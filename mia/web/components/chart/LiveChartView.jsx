@@ -92,7 +92,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
         <label htmlFor="live-chart-stock" className={styles.railHead}>Search stocks <kbd>Ctrl K</kbd></label>
         <div className={styles.row}>
-          <input id="live-chart-stock" type="search" ref={stockRef} value={stockValue} maxLength={30} placeholder="Type a symbol or company" onChange={onStockChange} autoComplete="off" aria-controls="chart-stock-results" aria-expanded={stockResults.length > 0} />
+          <input id="live-chart-stock" type="search" ref={stockRef} value={stockValue} maxLength={30} placeholder="Type a symbol or company" onChange={onStockChange} autoComplete="off" aria-controls="chart-stock-results" />
           <button type="submit" className={styles.btn}>Go</button>
         </div>
         <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">

@@ -510,14 +510,6 @@
    ],
    "items": [
     {
-     "id": "DESK-53",
-     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Day replay\"]"
-    },
-    {
-     "id": "DESK-54",
-     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Your closed trades\"]"
-    },
-    {
      "id": "DESK-54b",
      "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]"
     }
@@ -600,6 +592,11 @@
     {
      "id": "TRD-34",
      "sel": "data-testid=performance"
+    },
+    {
+     "id": "DESK-54",
+     "sel": "role=group[name=\"History view\"] >> role=button[name=\"Selected trade\"]",
+     "note": "T-1281 / T-1923: Your closed trades moved from Desk Review to Trades > History"
     }
    ]
   },
@@ -909,6 +906,18 @@
     {
      "id": "BT-16",
      "sel": "section[aria-label=\"Saved runs\"]"
+    }
+   ]
+  },
+  {
+   "page": "Backtest test a day",
+   "path": "/backtesting?tab=test-day",
+   "mock": "board",
+   "items": [
+    {
+     "id": "DESK-53",
+     "sel": "section[aria-label=\"Day replay\"] >> data-testid=replay-load",
+     "note": "T-1281 / T-1923: Day replay moved from Desk Review to Backtest > Test a day"
     }
    ]
   },

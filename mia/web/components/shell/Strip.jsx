@@ -16,6 +16,8 @@ import {plainText} from '@/lib/plain-words';
 
 /** From this many page tabs the header draws its links and tabs tight at the 1366 breakpoint (T-1561). */
 export const TIGHT_HEADER_TABS = 7;
+/** ...or from this many characters of tab labels (Backtest: five long labels overflowed 1366 by 99 px, 80d7ae9d gate). */
+export const TIGHT_HEADER_CHARS = 40;
 
 /** "11:42" and "Thu 8 Oct" in IST (HH:MM: layout.json header.clock.format). */
 export function istHeaderClock(now) {
@@ -71,7 +73,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   // It draws the header's links and tabs with tighter padding instead (Shell.module.css, 1366 breakpoint only): every tab
   // stays visible on one line. Decided from the tab count, so the server-rendered header is already tight and nothing
   // shifts at hydration (not a layout.json value: that file is frozen until the owner approves a change, T-1395).
-  const tight = (tabs || []).length >= TIGHT_HEADER_TABS;
+  const tight = (tabs || []).length >= TIGHT_HEADER_TABS || (tabs || []).reduce((n, t) => n + String(t.label || '').length, 0) >= TIGHT_HEADER_CHARS;
   return (
     <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined}>
       <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
