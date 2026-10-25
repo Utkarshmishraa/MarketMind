@@ -25,6 +25,10 @@ describe('Desk Review homes (T-1281)', () => {
     for (const route of moved) expect(existsSync(join(APP, route.slice(1), 'page.jsx')), route).toBe(true);
   });
 
+  it('routes the day comparison to Trades performance', () => {
+    expect(HOMES.dayreview).toBe('/personal-trades');
+  });
+
   it('uses only the known home kinds', () => {
     for (const h of Object.values(HOMES)) expect(['KEEP', 'DELETE', 'OPEN'].includes(h) || h.startsWith('/')).toBe(true);
   });
