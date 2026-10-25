@@ -315,7 +315,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowM
               {fills.map(f => <li key={`${f.trade_id}-${f.sec}`} className={styles.num}>{istHMS(f.sec)} · {f.side === t.side ? '' : 'exit '}{f.side} {fmtQty(f.quantity)} @ {fmtPrice(f.price)}</li>)}
             </ul>
           )}
-          <p><a href="/personal-trades">Open in Personal trades</a></p>
+          <p><a href="/personal-trades">Open in Trades</a></p>
         </>
       ) : <p className={styles.dim}>No trade of yours on this symbol today.</p>}
       {symbolIdeas.length > 0 && (
