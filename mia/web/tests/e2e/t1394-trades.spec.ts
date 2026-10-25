@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
-import {NOW, mockTrades} from './support/trades-fixtures';
+import {NOW, POSITIONS, mockTrades} from './support/trades-fixtures';
 
 // T-1402 (T-1394 spec 6.3; owner froze the one layout 22 Oct ~20:50): Trades › Today / History and Trades › Holdings on
 // the one-layout template. SIMULATED backends (support/trades-fixtures), fixed clock, layout numbers from
@@ -107,6 +107,21 @@ test('T-1402 KPIs open the drawer with their basis: Net today shows gross, charg
   await expect(drawer.getByTestId('charges-breakdown')).toContainText('brokerage');
   await page.keyboard.press('Escape');
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
+});
+
+test('T-1910 Given back explains kept gains, recent exits and the day history', async ({page}) => {
+  await mockTrades(page, {positions: {...POSITIONS, day: {
+    ...POSITIONS.day, peak_realised_net: 5000, given_back_from_peak: 4000,
+    entries_since_peak: 3, minutes_since_last_exit: 4.8,
+    reentry_record: {within_5_minutes: 7, wins: 1},
+    gave_back_days: [{day: '2026-10-22', peak_realised_net: 5000, given_back_from_peak: 4000}],
+  }}});
+  await openTrades(page);
+  await page.locator('[data-kpi="giveback"]').click();
+  const detail = page.locator('.ui-drawer[data-open="true"] [data-testid="keep-gains"]');
+  await expect(detail.getByTestId('keep-today-line')).toContainText('Kept today ₹1,000 of the ₹5,000 best result');
+  await expect(detail.getByTestId('just-exited-card')).toContainText('Re-entries within 5 minutes: 1 of 7 won.');
+  await expect(detail.getByTestId('gave-back-history')).toContainText('2026-10-22: kept ₹1,000 of ₹5,000');
 });
 
 test('T-1402 every Trades feature of the old page is reachable (inventory TRD-xx)', async ({page}) => {
