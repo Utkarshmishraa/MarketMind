@@ -53,7 +53,7 @@ def test_candidates_batch_runs_open_candidates_within_the_budget_and_counts_ever
 
     ledger = tmp_path / "trials.jsonl"
     result = candidates.run_batch(cands, ["2026-10-21", "2026-10-22"], tmp_path / "runs", ledger, budget_minutes=60,
-                                  minutes_per_run=20, runner=runner)
+                                  minutes_per_run=20, runner=runner, hold_seconds=lambda _now: None)
     # 4 pairs, 60 min / 20 per run = 3 run (newest session first), 1 NOT_RUN_BUDGET
     assert [(r["session"], r["candidate_id"], r["state"]) for r in result["runs"]] == [
         ("2026-10-22", "late:trigger=0.6", "RAN"), ("2026-10-22", "early:hold=20", "FAILED"),
@@ -65,3 +65,36 @@ def test_candidates_batch_runs_open_candidates_within_the_budget_and_counts_ever
     trials = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
     assert len(trials) == 3 and {t["scope"] for t in trials} == {"SANDBOX"}       # every attempted run is a trial
     assert [t["trial_number"] for t in trials] == [1, 2, 3] and trials[1]["status"] == "FAILED"
+
+
+def test_t1858_no_run_starts_unless_it_ends_before_the_night_hold(tmp_path):
+    """Fails on the old code: the batch had no night-hold check, so a late queue ran into the market-hours window."""
+    from datetime import datetime, timedelta, timezone
+    start = datetime(2026, 10, 26, 0, 0, tzinfo=timezone.utc)          # 05:30 IST
+    ticks = iter(start + timedelta(minutes=25 * i) for i in range(10))
+    hold_at = start + timedelta(minutes=60)                              # a hold 60 min away
+    calls = []
+    result = candidates.run_batch([{"candidate_id": "a", "overrides": {"staged.x": 1}}], ["2026-10-21", "2026-10-22",
+                                  "2026-10-23"], tmp_path / "runs", tmp_path / "t.jsonl", budget_minutes=600,
+                                  minutes_per_run=24, runner=lambda cmd, _t: calls.append(cmd),
+                                  clock=lambda: next(ticks),
+                                  hold_seconds=lambda now: max(0.0, (hold_at - now).total_seconds()))
+    # 05:30 (60 min left) runs, 05:55 (35 left) runs, 06:20 (10 left < 24) is held: never started
+    assert [r["state"] for r in result["runs"]] == ["RAN", "RAN", "NOT_RUN_HOLD"]
+    assert len(calls) == 2 and result["not_run_hold"] == 1
+
+
+def test_t1858_the_night_job_is_declared_and_mirrored(monkeypatch):
+    from batch_scheduler.jobs import load_settings
+    jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
+    names = list(jobs)
+    assert names.index("alert_candidates") < names.index("sandbox_candidates")   # runs after the search in the chain
+    job = jobs["sandbox_candidates"]
+    assert job.module == "replay_lab.sandbox.candidates" and job.kite_heavy and not job.require_output
+    assert "--budget-minutes" in job.args and "{session}" in job.args
+    registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    declared = next(e for e in registry["settings"] if e.get("id") == "ops.batch_jobs")["default"]
+    mirror = next(j for j in declared if j["name"] == "sandbox_candidates")
+    assert tuple(mirror["args"]) == job.args and mirror["timeout_seconds"] == job.timeout_seconds
+    monkeypatch.delenv("MIA_TEST_DAY_RUNS_DIR", raising=False)
+    assert candidates.main(["--sessions", "2026-10-23", "--budget-minutes", "120"]) == candidates.CONFIG_ERROR

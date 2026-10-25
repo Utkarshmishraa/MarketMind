@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 656" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 674" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
 <title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>
 <defs><marker id="arch-batches-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <text class="mm-t mm-strong" x="10" y="18" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">One weekday (IST)</text>
@@ -137,12 +137,17 @@
 <text class="mm-t mm-small mm-crit-text" x="588" y="598" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="616" text-anchor="start" font-size="12" fill="currentColor">23</text>
 <text class="mm-t mm-small" x="34" y="616" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="616" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_certify</text>
-<text class="mm-t mm-small mm-muted" x="252" y="616" text-anchor="start" font-size="12" fill="currentColor">holdout certification of family cells</text>
+<text class="mm-t mm-small mm-strong" x="76" y="616" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">sandbox_candidates</text>
+<text class="mm-t mm-small mm-muted" x="252" y="616" text-anchor="start" font-size="12" fill="currentColor">runs each open alert candidate as a whole test day at night</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="616" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="634" text-anchor="start" font-size="12" fill="currentColor">24</text>
 <text class="mm-t mm-small" x="34" y="634" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="634" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
-<text class="mm-t mm-small mm-muted" x="252" y="634" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
+<text class="mm-t mm-small mm-strong" x="76" y="634" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_certify</text>
+<text class="mm-t mm-small mm-muted" x="252" y="634" text-anchor="start" font-size="12" fill="currentColor">holdout certification of family cells</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="634" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-muted" x="14" y="652" text-anchor="start" font-size="12" fill="currentColor">25</text>
+<text class="mm-t mm-small" x="34" y="652" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="652" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
+<text class="mm-t mm-small mm-muted" x="252" y="652" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="652" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 </svg>

@@ -443,6 +443,23 @@ jobs:
     config_error_exit_codes: [2]              # alert_review.yaml candidates unreadable / no recorded session
     require_output: false                     # every candidate failing development is a normal night
 
+  - name: sandbox_candidates
+    # T-1393 / T-1858: each OPEN alert candidate of the search above run as a whole recorded day through the live idea
+    # lanes (replay_lab.sandbox.candidates -> run_day --override; SIMULATED / TEST, own folders under
+    # MIA_TEST_DAY_RUNS_DIR/candidates, never mia/config). Listed after alert_candidates, so it starts when that ends.
+    # Night budget 120 min (5 runs at the measured 24 min); a run starts only if it ends before the next night hold
+    # (blackout / pre-open guard; the rest NOT_RUN_HOLD) and the runner stops it at the hold. No Kite, never an order.
+    module: replay_lab.sandbox.candidates
+    args: ["--sessions", "{session}", "--budget-minutes", "120"]
+    schedule: {at_ist: "02:00", for: previous_session}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 9000                     # the 120-min budget plus one run's overrun
+    max_retries: 0
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no runs folder configured
+    require_output: false                     # no OPEN candidate is a normal night
+
 
   - name: backtest_certify
     # T-225 Batch 2: one-time holdout certification of family x market-regime cells for the current config version
