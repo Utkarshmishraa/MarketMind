@@ -377,7 +377,7 @@ def test_after_close_copy_runs_only_after_the_close_and_raises_incidents():
     code = _code("Volume-Copy.ps1")
     assert "$freeze = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile" in code   # T-1521: ops.conf window
     assert "if ($freeze.Held -and -not $Force)" in code and code.index("exit 3") < code.index("& docker")
-    assert "data_backup.snapshot" in code and "verify --backup" in code
+    assert "data_backup.snapshot" in code and "'verify', '--backup'" in code
     assert "Enter-RunDockerLock -Action 'after-close-copy'" in code
     assert "watchdog\\incidents.jsonl" in code and "source = 'volume-copy'" in code
     # the day's earlier copy is replaced only after the new one verified; only day-named folders are pruned

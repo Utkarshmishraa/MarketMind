@@ -43,8 +43,9 @@ def test_the_after_close_copy_encrypts_and_verifies_with_the_key():
     assert '"${outMount}:/out") + $keyMount + @($image' in after                # the key mount, read-only (helper)
     # the snapshot goes through Invoke-MmVolumeSnapshot (batch 2 review #9), which passes the key arguments on
     assert 'Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)" -KeyArgs $keyArgs' in after
-    assert "snapshot --source /src @Extra --dest $Dest @KeyArgs" in text
-    assert 'verify --backup "/out/$($v.Key)" @keyArgs' in after
+    assert "'snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest) + @($KeyArgs)" in text
+    assert 'Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)" -KeyArgs $keyArgs' in after
+    assert "'verify', '--backup', $Backup) + @($KeyArgs)" in text
     assert "$entry.encrypted = [bool]$key" in after and "NOT encrypted" in after  # never silent when unencrypted
     # owner 24 Oct deferred the key: the record says so (encryption_deferred) and the daily incident is not raised
     assert "$entry.encryption_deferred = [bool]$deferred" in after and "-not $key -and -not $deferred" in after

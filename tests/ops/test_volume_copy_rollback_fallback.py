@@ -28,9 +28,15 @@ def _block() -> str:
 def test_every_after_close_snapshot_goes_through_the_fallback():
     text = PS.read_text(encoding="utf-8-sig")
     # the one snapshot call is inside the function and names the volume first; the after-close loop calls the function
-    assert [ln for ln in text.splitlines() if re.search(r"&\s*docker\s+@\w+\s+snapshot\b", ln)] == \
-        ["        $all = @(& docker @RunArgs snapshot --source /src @Extra --dest $Dest @KeyArgs 2>&1)"]
-    assert "$r = & $run @('--volume', $Key)" in _block()
+    # T-1879: the copy runs docker in exactly one place (Invoke-MmDockerCapture: stdout and stderr both kept) for the
+    # snapshot and the verify step; the after-close loop never calls docker snapshot / verify itself
+    loop = text[text.index("# T-1558: --volume names the one volume mounted at /src"):]
+    assert not re.search(r"&\s*docker\b", loop[:loop.index("$entry.volume_arg_unsupported")])
+    assert [ln.strip() for ln in _block().splitlines() if re.search(r"&\s*docker\b", ln)] == \
+        ["$all = @(& docker @DockerArgs 2>&1)"]
+    assert "'--volume', $Key" in _block()
+    assert "Invoke-MmVolumeVerify -RunArgs $args1" in text
+    assert "failed: $(Format-MmToolFailure $res)" in text and "did not verify: $(Format-MmToolFailure $check)" in text
     assert "Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key" in text
     assert "volume_arg_unsupported" in text
 
@@ -50,6 +56,10 @@ function docker {
         $global:LASTEXITCODE = 2; return
     }
     if ($env:STUB_MODE -eq 'broken') { Write-Error 'disk full' -ErrorAction Continue; $global:LASTEXITCODE = 2; return }
+    if ($env:STUB_MODE -eq 'silent') { $global:LASTEXITCODE = 2; return }
+    if ($env:STUB_MODE -eq 'badverify' -and $line -match ' verify ') {
+        Write-Error 'manifest mismatch: orchestrator.sqlite3' -ErrorAction Continue; $global:LASTEXITCODE = 1; return
+    }
     '{"ok": true, "files": 3}'
     $global:LASTEXITCODE = 0
 }
@@ -58,7 +68,9 @@ function docker {
 CALL = r"""
 $ErrorActionPreference = 'Stop'
 $r = Invoke-MmVolumeSnapshot -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Key 'server' -Dest '/out/server' -KeyArgs @()
-[pscustomobject]@{ code = $r.Code; out = @($r.Out); volume_arg = $r.VolumeArg; calls = @($global:calls) } | ConvertTo-Json -Compress
+$snapshotCalls = @($global:calls)
+$v = Invoke-MmVolumeVerify -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Backup '/out/server' -KeyArgs @()
+[pscustomobject]@{ code = $r.Code; out = @($r.Out); volume_arg = $r.VolumeArg; calls = $snapshotCalls; verify_call = $global:calls[-1]; why = (Format-MmToolFailure $r); verify_code = $v.Code; verify_why = (Format-MmToolFailure $v) } | ConvertTo-Json -Compress
 """
 
 
@@ -91,3 +103,24 @@ def test_an_older_image_without_volume_is_copied_whole_instead_of_failing():
 def test_any_other_failure_is_not_retried():
     out = _run("broken")
     assert out["code"] == 2 and out["volume_arg"] is True and len(out["calls"]) == 1
+    assert out["why"] == "disk full"   # T-1879: the tool's stderr is the failure reason
+
+
+def test_a_failure_without_any_output_still_has_a_reason():
+    # T-1879: 24 Oct 16:10 the copy failed with "failed: ;" (the refusal was on stderr, only stdout was kept)
+    out = _run("silent")
+    assert out["code"] == 2 and out["why"] == "exit code 2 with no output from the tool"
+
+
+def test_a_verify_failure_names_the_tools_reason():
+    out = _run("badverify")
+    assert out["code"] == 0 and out["verify_code"] == 1
+    assert out["verify_why"] == "manifest mismatch: orchestrator.sqlite3"
+    assert out["verify_call"].endswith("verify --backup /out/server")
+
+
+def test_the_after_close_copy_skips_a_day_without_a_session():
+    # T-1879: Sat 24 Oct (no session) the 16:10 copy still ran; the hold rule's session answer now skips such a day
+    text = PS.read_text(encoding="utf-8-sig")
+    after = text[text.index("$freeze = Get-ChangeFreezeHold"):text.index("New-Item -ItemType Directory -Path $BackupRoot")]
+    assert "if (-not $freeze.TradingDay -and -not $Force) {" in after and "exit 0" in after
