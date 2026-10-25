@@ -166,6 +166,7 @@ describe('Charts', () => {
     expect(v.stop.reason).toBe('no trade of yours on this symbol today');
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
+    expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {tone: 'CLOSED'}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'info', closed: true});
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
   });
 });
