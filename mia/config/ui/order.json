@@ -109,5 +109,49 @@
       "tools",
       "nolive"
     ]
+  },
+  "system": {
+    "preopen": [
+      "kite",
+      "slow",
+      "jobs",
+      "svc-decisions",
+      "svc-live-signals",
+      "svc-market-data",
+      "svc-server",
+      "svc-trades",
+      "svc-jobs",
+      "svc-web",
+      "services",
+      "settings"
+    ],
+    "session": [
+      "kite",
+      "jobs",
+      "slow",
+      "svc-decisions",
+      "svc-live-signals",
+      "svc-market-data",
+      "svc-server",
+      "svc-trades",
+      "svc-jobs",
+      "svc-web",
+      "services",
+      "settings"
+    ],
+    "closed": [
+      "jobs",
+      "kite",
+      "slow",
+      "svc-decisions",
+      "svc-live-signals",
+      "svc-market-data",
+      "svc-server",
+      "svc-trades",
+      "svc-jobs",
+      "svc-web",
+      "services",
+      "settings"
+    ]
   }
 }

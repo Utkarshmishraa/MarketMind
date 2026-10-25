@@ -29,6 +29,9 @@ import {restartPanel} from './restart-model';
 import {healthKpis, healthTone, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
 import {slowCard} from './SlowPages';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {orderedSections, urgencyOf} from '@/lib/urgency';
+import {useShellSession} from '@/lib/shell-session';
 import styles from './SystemScreens.module.css';
 
 /** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
@@ -132,6 +135,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   if (useKpi) useKpi.detail = <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
     <p className={styles.line} data-tone={summary.tone}>{summary.text}</p><Rows rows={kiteUseRows(board.data)} /></div>;
   const missingBan = Boolean(banListHint(batch.data));
+  const phase = layoutPhase(useShellSession());
   // T-1661 dev perf capture: something over budget is act-now and sits right after the Kite card; all within budget is
   // information and goes last (no card when the capture is off)
   const slow = slowCard(board.data);
@@ -165,7 +169,15 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <OpenSettings />
       <p className={styles.links}><a href="/system?view=settings">Rules and data sources →</a></p>
     </>, detail: <SettingsSearch />},
-  ];
+  ].map(card => {
+    const service = services.find(svc => card.id === `svc-${svc.id}`);
+    const level = card.id === 'kite' ? (missingBan ? 'act' : urgencyOf(kpis.find(k => k.id === 'kite')?.state))
+      : card.id === 'jobs' ? urgencyOf(healthTone(jobs.health))
+        : service ? urgencyOf(healthTone(service.health))
+          : card.id === 'slow' && slow?.urgent ? 'act' : 'info';
+    return {...card, urgency: level};
+  });
+  const orderedCards = orderedSections('system', phase, cards, card => card.urgency);
   // CLS 0 (was 0.39 live): the grid is placed once the board (which says how many service cards there are) and the Kite
   // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
   // isFetched stays true once a read has answered or failed: with `status` a failed Kite read that a mounting card retried
@@ -176,7 +188,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>
-      <PageLayout label="System · Health" kpis={kpis} cards={placed ? cards : []} />
+      <PageLayout label="System · Health" kpis={kpis} cards={placed ? orderedCards : []} />
     </main>
   );
 }
