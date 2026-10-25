@@ -60,6 +60,11 @@
 .emptyLine summary { cursor: pointer; }
 .emptyLine > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 0; }
 .emptyLine button { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; background: var(--surface-soft); color: var(--text); cursor: pointer; font-size: 12px; }
+.cardsLoading { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; height: 100%; min-height: 0; }
+.cardsLoading > p { margin: 0; }
+.cardSkeletonGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(34px, 1fr)); gap: 8px; min-height: 0; }
+.cardSkeleton { min-width: 0; min-height: 34px; border: 1px solid var(--border); border-radius: 8px; background: linear-gradient(100deg, var(--surface-soft) 35%, color-mix(in srgb, var(--surface-soft) 55%, var(--surface)) 50%, var(--surface-soft) 65%); }
+@media (max-width: 779px) { .cardSkeletonGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(34px, 1fr)); } }
 .kiteVisual { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .23fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .kiteVisualHead, .kiteBroker { grid-column: 1 / -1; }
 .kiteVisualHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

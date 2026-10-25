@@ -1370,7 +1370,13 @@ export default function PortfolioPage() {
   const layoutKnown = gridCols !== null && Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError)
     && (manualStoreReady || portfolio.holdings.isError) && Boolean(riskDay.data || riskDay.error);
   const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings', nogrow: true,
-    body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>}];
+    w: gridCols || 1, h: gridCols ? 4 : 1,
+    body: <div className={styles.cardsLoading}>
+      <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>
+      <div className={styles.cardSkeletonGrid} aria-hidden="true">
+        {Array.from({length: 6}, (_, index) => <span key={index} className={styles.cardSkeleton} />)}
+      </div>
+    </div>}];
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">
       <h1 className="ui-sr">Trades · Holdings</h1>
