@@ -377,6 +377,11 @@ export function LiveChartView(p) {
   // T-1403 P8 (T-1394 3.2, 6.5): the one template's KPI strip over the chart workspace; the KPIs open the one drawer
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);   // T-1648
   const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading' });
+  const statusNotes = [
+    {id: 'underlying', text: d.underlyingNote, kind: 'frozen'},
+    {id: 'refresh', text: p.note, kind: 'info'},
+    {id: 'session', text: d.closedNote, kind: 'info'},
+  ];
   return (
     <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
     <DrawerProvider>
@@ -432,9 +437,15 @@ export function LiveChartView(p) {
                 </p>
               </details>
             </div>
-            {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
-            {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
-            {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
+            <div className={styles.noteSlots} aria-label="Chart status notes">
+              {statusNotes.map(note => <div className={styles.noteSlot} key={note.id}>
+                {note.text
+                  ? <div className={styles.banner} data-kind={note.kind} role="status" title={note.text}>{note.text}{note.id === 'underlying' && <> <Why label="frozen zone" text={why.frozen} /></>}</div>
+                  : firstLoad
+                    ? <div className={styles.noteSkeleton} data-testid="live-chart-note-skeleton" aria-hidden="true" />
+                    : <div className={styles.noteSlotEmpty} aria-hidden="true" />}
+              </div>)}
+            </div>
             {z && (
               <p className={styles.freeze} data-testid="live-chart-freeze">
                 <span className={styles.hatch} aria-hidden="true" />
