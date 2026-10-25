@@ -404,7 +404,7 @@ function handle(req, res) {
     {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
   if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
-  if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: u.searchParams.get('mode') === 'replay' ? [qItem('T1', 3, {test: true, received_at: iso(3)})] : []} : history());
+  if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: []} : history());
   if (p === '/api/orchestrator/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
   if (p === '/api/orchestrator/alerts/acks') return json(res, {as_of: iso(0), snooze_minutes: [5, 15], acks: [...acks.values()]});
   if (p === '/api/orchestrator/alerts/ack' || p === '/api/orchestrator/alerts/snooze' || /\/inbox\/.+\/(approve|reject)$/.test(p)) {

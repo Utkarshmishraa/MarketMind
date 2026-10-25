@@ -1,12 +1,12 @@
 'use client';
 // T-1601 (part B): the React Desk's TEST replay mode and the daily alert cap, as the old Desk (desk-v2.js setTest, sub
-// 'testMode' / 'testQueue', alertCap). TEST shows a RECORDED session's queue (GET /inbox?mode=replay&view=queue), labelled
-// TEST DATA everywhere, never forwarded and never approvable; it is offered only when GET /test-mode says so (never in the
-// live session: desk-format.js testGate fails closed) and is never remembered across reloads. The replay queue is read
-// only while TEST is on. The cap (GET /ui-prefs/alert-cap, the Alerts/day choice saved for every device) folds today's
+// 'testMode', alertCap). TEST shows a finished Test-a-day run's queue (T-1851: the old recorded replay queue, GET
+// /inbox?mode=replay, is retired), labelled TEST DATA everywhere, never forwarded and never approvable; it is offered only
+// when GET /test-mode says so (never in the live session: desk-format.js testGate fails closed) and is never remembered
+// across reloads. The cap (GET /ui-prefs/alert-cap, the Alerts/day choice saved for every device) folds today's
 // later new ideas into one line (desk-model.js capFold). Same query layer and keys family as useDeskReads.js; /test-mode
 // is the app's one shared read (hooks/useTestMode).
-// T-1392: a finished Test-a-day run (Review › Test a day › Show on the desk) replaces the recorded queue: the Desk reads
+// T-1392: a finished Test-a-day run (Review › Test a day › Show on the desk) is the TEST queue: the Desk reads
 // GET /test-day/runs/{id}/desk?at= at the TEST time slider's instant (every minute of the run's window; it starts at the
 // window's start), so moving the slider changes the queue. Off again with Live, or when the gate closes.
 import {useCallback, useEffect, useState} from 'react';
@@ -32,25 +32,22 @@ export function useDeskTest() {
   useEffect(() => { if (want && !gate.available) { setWant(false); setRun(null); } }, [want, gate.available]);
   const steps = run ? REVIEW.testDaySteps(run.window) : [];
   const atIso = run && at != null ? new Date(at).toISOString() : null;
-  const tq = useQuery(read('testQueue', on && !run));
   const dq = useQuery({queryKey: [DESK_KEY, 'testDay', run?.id || '', atIso], enabled: Boolean(on && run && atIso), retry: false,
     refetchOnWindowFocus: false, staleTime: Infinity,   // a finished run never changes
     queryFn: () => getJson(`${deskApi()}/test-day/runs/${encodeURIComponent(run.id)}/desk?at=${encodeURIComponent(atIso)}`)});
   const capQ = useQuery(read('alertCap'));
   const v = capQ.data?.value;
   const cap = Number.isInteger(v) && v > 0 ? v : null;
-  const src = run ? dq : tq;
-  // FT-07: today's rows, else the latest replay day; a Test-a-day run: its own day at the slider time
-  const queue = on && src.data ? F.testQueueRows(src.data, run ? run.session : F.todayIst()) : null;
-  const error = on && !src.data && src.error ? src.error.message || 'unavailable' : null;
-  const loading = Boolean(on && !src.data && !src.error);
+  // a Test-a-day run: its own day at the slider time; TEST without a run shows no rows (desk-rows says where to start one)
+  const queue = on && run && dq.data ? F.testQueueRows(dq.data, run.session) : null;
+  const error = on && run && !dq.data && dq.error ? dq.error.message || 'unavailable' : null;
+  const loading = Boolean(on && run && !dq.data && !dq.error);
   const client = useQueryClient();
-  // A toggle re-reads the gate (and the replay queue) at once: off-market both poll slowly (lib/poll-cadence).
+  // A toggle re-reads the gate at once: off-market it polls slowly (lib/poll-cadence).
   const set = useCallback(next => {
     setWant(Boolean(next));
     if (!next) setRun(null);
     refreshTestMode(client);
-    if (next) client.invalidateQueries({queryKey: [DESK_KEY, 'testQueue']});
   }, [client]);
   const pick = useCallback(r => {   // T-1392: a finished Test-a-day run on the desk, from its window's start
     const first = REVIEW.testDaySteps(r?.window)[0];

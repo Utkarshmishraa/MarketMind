@@ -24,7 +24,7 @@ from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
-from orchestrator.test_mode import open_store as open_test_store, status as test_mode_status
+from orchestrator.test_mode import LABEL
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import load_contracts, option_underlyings
 
@@ -278,15 +278,10 @@ def calibrate(sessions: list[date], reference: list[dict], options: OptionMinute
 
 
 def replay_universe(sessions: list[date], reference: list[dict], options: OptionMinutes,
-                    symbols: list[str] | None = None, persist: bool = True) -> dict:
-    """Staged replay across NIFTY + every F&O stock with minute data; budgeted events go to the TEST inbox."""
-    from orchestrator.ideas.messages import render_index_levels
+                    symbols: list[str] | None = None) -> dict:
+    """Staged replay across NIFTY + every F&O stock with minute data; a report only (T-1851: no TEST inbox)."""
     from orchestrator.ideas.params import load_params
-    from orchestrator.ideas.lifecycle import STAGED_FAMILIES
     from orchestrator.ideas.policy import apply_staged_budget
-    gate = test_mode_status()
-    if persist and not gate["active"]:
-        raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
     params = load_params()
     universe = symbols or (["NIFTY 50"] + sorted(p.stem for p in (UNIVERSE / "minute").glob("*.json")
                                                   if p.stem in option_underlyings()))
@@ -314,7 +309,7 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
             counts.setdefault(key, [0, 0])
             counts[key][0] += 1
             counts[key][1] += event.event_id not in idea.silent_events
-    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "REPLAY", "label": gate["label"],
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "REPLAY", "label": LABEL,
               "sessions": [s.isoformat() for s in sessions], "symbols": len(universe),
               "config_version": params["config_version"], "parameters": params["staged"],
               "budget": {k: v for k, v in params["notifications"].items() if k.startswith("staged")},
@@ -323,17 +318,6 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
               "index_levels": levels, "comparison": rows,
               "reference_matched": sum(r["matched"] for r in rows), "reference_total": len(rows),
               "reference_timing": timing_summary(rows)}
-    if persist:
-        store = open_test_store(gate["database"])   # T-488
-        store.clear_replay(STAGED_FAMILIES, {"INDEX_PLAN"})
-        report["inbox_items_created"] = len(store.save_ideas(ideas, label=gate["label"]))
-        for plan in levels:
-            session = date.fromisoformat(plan["session"])
-            at = index_plan.plan_at(session)   # T-1528: the live pass's own id and moment
-            store.inbox.accept(event_id=index_plan.index_plan_event_id(session, plan["symbol"]), source="REPLAY",
-                               category="INDEX_PLAN", title=f"[{gate['label']}] INTRADAY LEVELS · {plan['symbol']}",
-                               message=render_index_levels(plan, at, test=True), payload=plan,
-                               symbol=plan["symbol"], event_at=at.isoformat())
     name = f"staged_replay_{min(sessions)}_{max(sessions)}.json"
     (REPORTS / name).write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     return report

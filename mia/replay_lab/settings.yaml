@@ -7,9 +7,7 @@ test_mode:
   label: "TEST / HISTORICAL REPLAY"
   # Replay is refused while NSE is in session so test events cannot interleave with live ones.
   allow_during_market_hours: false
-  # Replay ideas, events and approval inbox live here — never in the live Orchestrator database.
-  database: data/replay.sqlite3
-  # Approved TEST items never leave the app.
+  # T-1851: the old shared TEST store (data/replay.sqlite3) is retired; each Test-a-day run has its own sandbox database.
 
 replay:
   universe: NIFTY TOTAL MARKET

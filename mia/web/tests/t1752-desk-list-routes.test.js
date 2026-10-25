@@ -18,7 +18,7 @@ describe('T-1752 Desk list routes', () => {
     expect(query(M.SOURCES.history.url)).toEqual({mode: 'live', limit: '200', view: 'history'});
     expect(DATASETS.deskIdeas.path).toBe(M.SOURCES.ideas.url);
     expect(DATASETS.deskInbox.path).toBe(M.SOURCES.history.url);
-    expect(query(M.SOURCES.testQueue.url)).toEqual({mode: 'replay', view: 'queue', limit: '500'});   // full shape, unchanged
+    expect(M.SOURCES.testQueue).toBeUndefined();   // T-1851: the old recorded replay queue is retired
   });
 
   it("pre-open with only yesterday's ideas (what session=latest answers then): none is shown as today's", () => {

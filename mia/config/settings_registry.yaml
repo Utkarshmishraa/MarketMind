@@ -6577,9 +6577,6 @@ ignored:
   pattern: test_mode.label
   reason: Wording of the TEST banner.
 - file: mia/replay_lab/settings.yaml
-  pattern: test_mode.database
-  reason: Path of the replay database (plumbing).
-- file: mia/replay_lab/settings.yaml
   pattern: catalogue.*
   reason: Public NSE index list addresses and cap-bucket lists (reference data, display only).
 - file: deploy/ops.conf

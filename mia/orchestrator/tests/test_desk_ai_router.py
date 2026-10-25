@@ -299,8 +299,7 @@ def _fixture_app(answer_text="Session: three ideas.", personal=None):
         return personal or {"available": True}
 
     app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), store, None, answer_fn=answer_fn, personal_fn=personal_fn,
-                                                   replay_store_fn=lambda: store))
+    app.include_router(desk_ai_router.build_router(Repo(), store, None, answer_fn=answer_fn, personal_fn=personal_fn))
     return TestClient(app), calls, store
 
 
@@ -337,8 +336,9 @@ def test_live_mode_never_carries_a_test_data_label():
         assert evidence["data_mode"].startswith("LIVE")
         assert "test data" not in text and "replay" not in text and "historical" not in text
         assert answer["text"] == "Three ideas fired." and "test data" in answer["warnings"][0]
-    replay = c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my day", "mode": "replay"}).json()
-    assert calls[-1][1]["data_mode"].startswith("REPLAY") and "historical test data" in replay["text"]
+    # T-1851: the old TEST store is retired; a replay ask is refused, never answered from another store
+    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "how was my day", "mode": "replay"}).status_code == 422
+    assert c.get("/api/orchestrator/desk/ai/explain?idea_id=sim-a1&mode=replay").status_code == 422
 
 
 def test_evidence_stays_within_the_size_limit_with_a_full_day():

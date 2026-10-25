@@ -39,9 +39,9 @@ test('chart: key F opens the selected row\'s chart (the shell quick view), it fo
   await expect(qv).toBeVisible();
 });
 
-test('TEST data: Live | TEST switch, a TEST DATA line, replayed rows never approvable, its chart reads the recorded session; Live returns', async ({page}) => {
-  const chartUrls: string[] = [];
-  page.on('request', r => { if (/\/ideas\/[^/]+\/chart/.test(r.url())) chartUrls.push(r.url()); });
+test('TEST data: Live | TEST switch, a TEST DATA line, no rows until a Test-a-day run is shown (T-1851: the old replay queue is never read); Live returns', async ({page}) => {
+  const replayReads: string[] = [];
+  page.on('request', r => { if (/mode=replay/.test(r.url())) replayReads.push(r.url()); });
   await openNew(page, fx);
   await readyNew(page);
   const sw = page.getByTestId('desk-test-switch');
@@ -50,24 +50,12 @@ test('TEST data: Live | TEST switch, a TEST DATA line, replayed rows never appro
   await sw.getByRole('button', {name: 'TEST data'}).click();
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-test', 'true');
   await expect(page.getByTestId('desk-test-banner')).toContainText('TEST DATA · TEST / HISTORICAL REPLAY (SIMULATED) (2026-10-05) · never forwarded, never approvable');
-  const testRow = page.locator('[data-testid="desk-row"][data-key="q:T1"]');
-  await expect(testRow).toHaveAttribute('data-test', 'true');
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] > [class*="lanehead"]')).toContainText('TEST of today');
-  await selectNew(page, 'q:T1');
-  await expect(page.locator('[data-testid="desk-case"]')).toContainText('TEST');
+  await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] > [class*="lanehead"]')).toContainText('no Test-a-day run on the desk (Review → Test a day)');
+  await expect(page.locator('[data-testid="desk-row"][data-test="true"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(0);   // never approvable
-  // its chart: the drawer chart on the recorded session (mode=replay), labelled TEST DATA, never the live quick view
-  await page.locator('[data-testid="desk-case"] [data-quick-view="desk"]').click();
-  const drawer = page.locator(`${DRAWER}[data-drawer="desk-chart"]`);
-  await expect(drawer).toBeVisible();
-  await expect(drawer).toContainText('TEST DATA');
-  await expect(drawer.getByTestId('desk-chart-status')).toContainText(/Reference only · 5m closed candles.* · TEST DATA/);
-  await expect(page.locator('.ui-drawer[data-drawer="quick-view"]')).toHaveCount(0);
-  expect(chartUrls.some(u => u.includes('/ideas/i-T1/chart?mode=replay'))).toBe(true);
-  await page.keyboard.press('Escape');
   await sw.getByRole('button', {name: 'Live'}).click();
   await expect(page.getByTestId('desk-test-banner')).toHaveCount(0);
-  await expect(testRow).toHaveCount(0);
+  expect(replayReads).toEqual([]);
 });
 
 test('R-101 alert cap: today\'s later ideas fold into "+N more today (cap reached)"; a click shows them; the history is told which were capped', async ({page}) => {
