@@ -92,6 +92,18 @@ test('T-1601 Market context card says "Context: not available" (the reason as it
   await expect(msg).toHaveAttribute('title', 'Market context unavailable: Insight returned no context for NIFTY: no options (SIMULATED). Nothing is inferred.');
 });
 
+test('T-1474 Desk market context shows the last read as of its time after the shell confirms close', async ({page}) => {
+  await openNewDesk(page, {
+    '/market-context': {...CONTEXT, stale: true, stale_reason: '7 h'},
+    '/session/mode': {mode: 'CLOSED', session: 'CLOSED', calendar_verified: true, label: 'Closed'},
+  });
+  await selectNew(page, 'q:25100');
+  const context = await caseCard(page, 'context');
+  const age = context.getByTestId('ctx-stale');
+  await expect(age).toHaveText('as of 11:29');
+  await expect(age).not.toHaveClass(/stale/);
+});
+
 test('T-1601 NIFTY side drawer: the bias with the rule\'s contract and checks, as the old Desk shows it', async ({page: newPage}) => {
   test.setTimeout(120_000);
   await openNewDesk(newPage);

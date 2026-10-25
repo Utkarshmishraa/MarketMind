@@ -80,7 +80,9 @@
     return `${data.source || '?'} · ${when}${age ? ` · ${age}` : ''}${data.expiry ? ` · exp ${data.expiry}` : ''} · information only, UNCALIBRATED`;
   }
   // T-836: say why (not live / too old / last refresh failed), never a bare STALE
-  const staleText = data => (data.stale ? (data.stale_reason ? `STALE · ${data.stale_reason}` : 'STALE') : '');
+  const staleText = (data, closed = false) => (data.stale ? (closed
+    ? `as of ${data.as_of ? F.hhmm(new Date(data.as_of)) : 'time unknown'}`
+    : data.stale_reason ? `STALE · ${data.stale_reason}` : 'STALE') : '');
   // What the case file's Market context card asks for (desk-v2.js contextCard): the idea's contract underlying (its side and
   // strike), the row's underlying, NIFTY for the plan and watch rows, the pick's symbol; null = no symbol for this row.
   function rowSpec(row, M) {
