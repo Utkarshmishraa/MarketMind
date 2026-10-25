@@ -39,6 +39,7 @@ export interface ShellMockOptions {
   alerts?: unknown;
   context?: Record<string, unknown>;
   onRequest?: (request: Request) => void;
+  machine?: Record<string, unknown>;   // T-1917: the server's /api/shell/machine answer (e.g. access: 'tester')
 }
 
 /** Mocks every backend read of the shell. `onRequest` sees every backend request (to count the indices reads). */
@@ -58,7 +59,7 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     // T-1208: MIA's config is the Orchestrator's config/context read (here only the stale limit); the machine role is this
     // web server's own route
     if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json(config));
-    if (p === SHELL_MACHINE_PATH) return route.fulfill(json({role: 'live', source: 'e2e fixture', readOnly: false}));
+    if (p === SHELL_MACHINE_PATH) return route.fulfill(json({role: 'live', source: 'e2e fixture', access: 'owner', readOnly: false, ...(o.machine || {})}));
     if (p.endsWith('/api/shell/stream')) return route.fulfill(json({state: 'connected', connected: true, subscribed: 212, lastTickAgeS: 1}));
     if (p.endsWith('/api/orchestrator/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/broker/kite/status')) return kite ? route.fulfill(json(kite)) : route.fulfill({status: 503, body: '{}'});
