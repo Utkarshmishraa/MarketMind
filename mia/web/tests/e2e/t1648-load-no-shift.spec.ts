@@ -90,6 +90,7 @@ test('T-1648 Charts 1366x768: the notes that come with the candles never shrink 
       partial: true, error: 'Zerodha session expired. Reconnect Kite in Settings. Showing cached candles only.'}));
   });
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   // first paint: the loading line over the chart frame
   await expect(page.getByTestId('live-chart-empty')).toContainText('Loading candle history', {timeout: 60_000});
   await expect(page.getByTestId('live-chart-below')).toBeHidden();

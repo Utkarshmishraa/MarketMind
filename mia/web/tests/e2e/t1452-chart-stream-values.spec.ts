@@ -26,6 +26,7 @@ test.beforeEach(async ({page}) => {
 
 test('T-1452 the underlying pane: the forming bar keeps the read\'s open / high / low and closes on the stream LTP', async ({page}) => {
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');
   const under = page.getByTestId('paired-chart-underlying');
@@ -35,6 +36,7 @@ test('T-1452 the underlying pane: the forming bar keeps the read\'s open / high 
 
 test('T-1452 the 1m chart follows the stream: the 11:41 candle is built from the ticks and ends on the last LTP', async ({page}) => {
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await page.getByTestId('live-chart-timeframe').selectOption('minute');
   const frame = page.getByTestId('live-chart-frame');

@@ -28,6 +28,7 @@ for (const mode of ['backoff', 'Retry button', 'exhausted backoff']) {
       return route.fulfill({json: {items: [], ideas: [], settings: []}});
     });
     await page.goto('/chart');
+    await page.getByTestId('live-chart-load').click();
     const banner = page.getByTestId('live-chart-empty');
     await expect(banner).toContainText('HTTP 500 · retrying in 5 s');
     await expect(banner.getByRole('button', {name: 'Retry', exact: true})).toBeVisible();

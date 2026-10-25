@@ -61,6 +61,7 @@ test('T-1146 range round-trip keeps underlying history and 15m pair data aligned
   const requests: Array<{symbol: string; interval: string; range: string}> = [];
   await mockChart(page, requests);
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');
 

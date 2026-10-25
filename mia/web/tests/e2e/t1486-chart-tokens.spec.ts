@@ -15,6 +15,7 @@ async function openNifty(page: Page, theme: 'dark' | 'light') {
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
+  await page.getByTestId('live-chart-load').click();
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   // dark is the default (no attribute); light is the switch both apps use (as t1100-light-theme), set before the symbol
   // is opened so its lines and swatches are built in that theme

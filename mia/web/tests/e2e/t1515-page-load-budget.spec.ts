@@ -70,10 +70,10 @@ for (const [route, name] of PAGES) {
     });
     const t0 = Date.now();
     await page.goto(route, {waitUntil: 'commit'});
-    // first content: a fresh card showing data (more than its title, no "loading"), on Charts the drawn chart; the same
+    // first content: a fresh card showing data (more than its title, no "loading"), on Charts the explicit load control; the same
     // rule as the post-deploy smoke (scripts/page-timing.cjs hasDataShown)
     await page.waitForFunction(chart => {
-      if (chart) return Boolean(document.querySelector('[data-testid="chart"] canvas'));
+      if (chart) return Boolean(document.querySelector('[data-testid="live-chart-load"]'));
       return [...document.querySelectorAll('[data-card][data-state="ok"]')].some(card => {
         const text = ((card as HTMLElement).innerText || '').trim();
         return text.length > 40 && !/loading|waiting for data/i.test(text);
