@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './support/ops-board-fixture';
@@ -28,13 +29,14 @@ const FEED = {
   ingestion: {sourceCount: 4, activeSources: 7, sourcesCompleted: 7, refreshing: false}, fetchedAt: iso(60_000),
 };
 
-async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, board = BOARD_AI_ON as unknown} = {}) {
+async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, board = BOARD_AI_ON as unknown, feed = FEED,
+  onNewsRead, setClock = true}: {size?: {w: number; h: number}; board?: unknown; feed?: unknown; onNewsRead?: () => void; setClock?: boolean} = {}) {
   await page.setViewportSize({width: size.w, height: size.h});
-  await page.clock.setFixedTime(SHELL_NOW);
+  if (setClock) await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json(board)));
-  await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), route => route.fulfill(json(FEED)));
+  await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), route => { onNewsRead?.(); return route.fulfill(json(feed)); });
   await page.addInitScript(() => {
     (window as any).__cls = 0;
     new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
@@ -43,6 +45,20 @@ async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, b
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
 }
 const titles = (page: Page) => page.locator('[data-testid="news-story"] a').allTextContents();
+
+test('T-1792 newest-story age advances while the feed is idle', async ({page}) => {
+  await page.clock.install({time: SHELL_NOW});
+  const feed = {...FEED, items: FEED.items.map((item, i) => i === 0 ? {...item, publishedAt: iso(19 * 60_000 + 29_000)} : item)};
+  let reads = 0;
+  await open(page, '/news', {feed, onNewsRead: () => { reads += 1; }, setClock: false});
+  await expect(page.locator('[data-kpi="newest"] .ui-kpi-value')).toHaveText('19min ago');
+  const readsBeforeAgeUpdate = reads;
+
+  await page.clock.runFor(31_000);
+
+  await expect(page.locator('[data-kpi="newest"] .ui-kpi-value')).toHaveText('20min ago');
+  expect(reads).toBe(readsBeforeAgeUpdate);
+});
 
 for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.desktop, '1920']] as const) {
   test(`T-1403 News › India at ${size.w}x${size.h}: KPIs from the stories, one story per card, one screen, no shift`, async ({page}) => {
@@ -109,8 +125,46 @@ test('T-1403 while AI is off the stored headlines show and the Feed KPI says so;
   await expect(page.locator('[data-testid="news-story"]').first()).toBeVisible();
   await page.locator('[data-kpi="feed"]').click();
   await expect(page.locator('.ui-drawer').getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'off');
-  await expect(page.locator('.ui-drawer')).toContainText('AI is off (on demand; trading never waits on it)');
+  await expect(page.locator('.ui-drawer')).toContainText('AI is off: start it on System');
   await page.goto('/ai/news');
   await expect(page).toHaveURL(/\/news$/);
   await expect(page).toHaveTitle('News · MarketMind');
+});
+
+async function openHoldingAnalysis(page: Page, board: unknown) {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.install({time: SHELL_NOW});
+  await mockShell(page);
+  const base = new URL(BASE_URL);
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (route.request().method() !== 'GET') return route.abort();
+    if (url.pathname.endsWith('/api/operations/board')) return route.fulfill({json: board});
+    if (url.pathname.endsWith('/broker/kite/status')) return route.fulfill({json: {connected: true}});
+    if (url.pathname.endsWith('/zerodha/holdings/manual')) return route.fulfill({json: {rows: [
+      {id: 'holding-1', instrument: 'RELIANCE', qty: 3, avgCost: 100, ltp: 125, invested: 300, curVal: 375, pnl: 75, netChg: 25, dayChg: 1.25},
+    ], count: 1, rupees: true}});
+    if (url.pathname.endsWith('/zerodha/holdings')) return route.fulfill({json: []});
+    if (url.pathname.endsWith('/zerodha/live-prices')) return route.fulfill({json: {items: []}});
+    if (url.pathname.endsWith('/zerodha/holdings/RELIANCE/analysis')) return route.fulfill({status: 503, json: {detail: 'analysis store did not answer'}});
+    return route.fulfill({status: 503, json: {detail: 'T-1873 fixture: endpoint not used'}});
+  });
+  const boardResponse = page.waitForResponse(response => response.url().includes('/api/operations/board'));
+  await page.goto('/portfolio');
+  await boardResponse;
+  await page.getByRole('button', {name: /Show details of Imported list/}).click();
+  await page.locator('.ui-drawer').getByRole('button', {name: 'Analyze RELIANCE', exact: true}).click();
+}
+
+test('T-1873 Holdings explains when AI is off', async ({page}) => {
+  await openHoldingAnalysis(page, BOARD_AI_OFF);
+  await expect(page.getByText('AI is off: start it on System', {exact: true})).toBeVisible();
+  await expect(page.getByText(/Make sure the AI server is running/)).toHaveCount(0);
+});
+
+test('T-1873 Holdings keeps a real analysis-read failure reason when AI is on', async ({page}) => {
+  await openHoldingAnalysis(page, BOARD_AI_ON);
+  await expect(page.getByText('Could not load analysis: analysis store did not answer', {exact: true})).toBeVisible();
+  await expect(page.getByText('AI is off: start it on System', {exact: true})).toHaveCount(0);
 });

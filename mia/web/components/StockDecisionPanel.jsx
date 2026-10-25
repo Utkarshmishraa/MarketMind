@@ -43,6 +43,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
   const [analysis, setAnalysis] = useState(initialAnalysis);
   const [loading, setLoading] = useState(!initialAnalysis);
   const [error, setError] = useState('');
+  const [ageTick, setAgeTick] = useState(0);
 
   const fetchAnalysis = useCallback((force = false) => {
     setLoading(true);
@@ -56,6 +57,12 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
   useEffect(() => {
     if (!initialAnalysis) fetchAnalysis();
   }, [fetchAnalysis, initialAnalysis]);
+
+  useEffect(() => {
+    if (!analysis?._fromCache || analysis._snapshotAge == null) return undefined;
+    const timer = setInterval(() => setAgeTick(age => age + 1), 1000);
+    return () => clearInterval(timer);
+  }, [analysis]);
 
   if (loading && !analysis) return <div className="data-state">Fetching unified stock intelligence…</div>;
   if (error && !analysis) return <div className="data-state error">{error}</div>;
@@ -111,7 +118,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
           <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>UNIFIED DECISION ANALYSIS</div>
           {analysis?._fromCache && analysis._snapshotAge != null && (
             <div style={{ fontSize: 9, color: 'var(--muted)', fontFamily: 'IBM Plex Mono, monospace' }}>
-              ⚡ Snapshot · {analysis._snapshotAge}s ago · same data as alert card
+              ⚡ Snapshot · {Number(analysis._snapshotAge) + ageTick}s ago · same data as alert card
             </div>
           )}
         </div>

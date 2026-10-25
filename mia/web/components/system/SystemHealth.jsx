@@ -90,7 +90,8 @@ function ServiceBody({svc}) {
 
 // T-1519: a failing service's header carries Restart… beside its state chip: the drawer has why, the cost, the command
 // and the confirmed Restart (ServiceRestart.jsx); the card's own body and size are unchanged
-const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{svc.health}</Chip></>;
+const HEALTH_LABEL = {OK: 'OK', WARN: 'Warning', FAULT: 'Error', UNAVAILABLE: 'Unavailable'};
+const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{HEALTH_LABEL[svc.health] || 'Unknown'}</Chip></>;
 
 const serviceFull = svc => <>
   <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>

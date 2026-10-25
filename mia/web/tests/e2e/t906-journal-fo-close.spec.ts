@@ -8,8 +8,8 @@ import {test, expect, type Page} from './support/test';
 const DAY = '2026-10-08';
 const NOW = new Date(`${DAY}T15:45:00+05:30`);
 
-async function mockBackends(page: Page, posted: unknown[]) {
-  await page.clock.setFixedTime(NOW);
+async function mockBackends(page: Page, posted: unknown[], now = NOW) {
+  await page.clock.setFixedTime(now);
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/mia-backend/tracker/api/tracker/manual-trades*', async route => {
     const req = route.request();
@@ -21,8 +21,8 @@ async function mockBackends(page: Page, posted: unknown[]) {
     return route.fulfill(json({items: [], summary: null}));
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({
-    as_of: NOW.toISOString(), items: [], day: {open_legs: 0},
-    sync: {last_sync_status: 'OK', last_ok_sync_at: NOW.toISOString(), last_sync_at: NOW.toISOString(), market: 'CLOSED'}})));
+    as_of: now.toISOString(), items: [], day: {open_legs: 0},
+    sync: {last_sync_status: 'OK', last_ok_sync_at: now.toISOString(), last_sync_at: now.toISOString(), market: 'CLOSED'}})));
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json({items: [], totals: null})));
 }
 
@@ -66,5 +66,22 @@ test('T-906 an exit after the schedule close (15:41) is refused before anything 
   expect(await exit.evaluate((el: HTMLInputElement) => el.validity.rangeOverflow)).toBe(true);
   await exit.fill('15:39');
   expect(await exit.evaluate((el: HTMLInputElement) => el.validity.rangeOverflow)).toBe(false);
+  expect(posted).toHaveLength(0);
+});
+
+test('an unverified day explains that the schedule is unavailable in plain words', async ({page}) => {
+  const posted: unknown[] = [];
+  await mockBackends(page, posted, new Date('1999-12-31T10:00:00+05:30'));
+  const form = await openJournalForm(page);
+  await form.getByLabel('Contract').fill('NIFTY 25000 CE (fixture)');
+  await form.getByLabel('Lot size').fill('75');
+  await form.getByLabel('Entry ₹').fill('100');
+  await form.getByLabel('Reason').fill('fixture trade');
+  const entry = form.getByLabel('Entry IST');
+  await entry.evaluate(input => input.removeAttribute('required')); // reach the form's custom validation, not browser's required prompt
+  await form.getByRole('button', {name: 'Record trade'}).click();
+  const validation = page.getByRole('status').filter({hasText: 'Entry time must be HH:MM IST'});
+  await expect(validation).toContainText('session schedule is unavailable');
+  await expect(validation).not.toContainText('UNAVAILABLE');
   expect(posted).toHaveLength(0);
 });

@@ -18,7 +18,7 @@ const DECISION = {
   },
 };
 
-async function fixtures(page: Page, analysisUrls: string[]) {
+async function fixtures(page: Page, analysisUrls: string[], decision = DECISION) {
   await page.clock.setFixedTime(new Date(AT));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -35,11 +35,27 @@ async function fixtures(page: Page, analysisUrls: string[]) {
       if (url.pathname.includes('/tickers/')) return json(DECISION);
       return json({summary: {lastClose: 125, currentRsi: 55, rsiLabel: 'neutral', high52w: 140, low52w: 90, drawdownFromHighPct: -10.71,
         supertrend: 'bullish', atr: 2, avgVolume20d: 100000, ema50: 120, ema200: 110}, candles: [], strategies: [],
-        decisionPanelAnalysis: DECISION});
+      decisionPanelAnalysis: decision});
     }
     return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'SIMULATED T-1177 unavailable fixture'})});
   });
 }
+
+test('cached stock analysis age advances with the fixed clock without refreshing', async ({page}) => {
+  const analysisUrls: string[] = [];
+  await page.clock.install({time: new Date(AT)});
+  await page.setViewportSize({width: 1366, height: 768});
+  await fixtures(page, analysisUrls, {...DECISION, _fromCache: true, _snapshotAge: 14});
+  await page.goto('/portfolio');
+  await page.getByRole('button', {name: 'Analyze RELIANCE', exact: true}).first().click();
+  await expect(page.getByText('⚡ Snapshot · 14s ago · same data as alert card', {exact: true})).toBeVisible();
+  const readsBeforeClockAdvance = [...analysisUrls];
+
+  await page.clock.fastForward(1000);
+
+  await expect(page.getByText('⚡ Snapshot · 15s ago · same data as alert card', {exact: true})).toBeVisible();
+  expect(analysisUrls).toEqual(readsBeforeClockAdvance);
+});
 
 for (const [width, height] of [[1366, 768], [1673, 908]]) {
   test(`T-1177 Portfolio stock panel names the Desk as the sizing source ${width}`, async ({page}) => {

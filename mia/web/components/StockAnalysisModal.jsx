@@ -317,6 +317,7 @@ function SectionAnchor({ title, children, sectionRef }) {
 // ── main modal ─────────────────────────────────────────────────────────────
 export default function StockAnalysisModal({
   symbol: initialSymbol,
+  aiOff = false,
   exchange = '',
   companyName = '',
   holdingRow,
@@ -336,6 +337,8 @@ export default function StockAnalysisModal({
   const overlayRef = useRef(null);
   const bodyRef = useRef(null);
   const sectionRefs = useRef({});
+  const aiOffRef = useRef(aiOff);
+  aiOffRef.current = aiOff;
 
   // close on Escape
   useEffect(() => {
@@ -361,12 +364,17 @@ export default function StockAnalysisModal({
       });
     }
     backendFetch(`/api/zerodha/holdings/${encodeURIComponent(symbol)}/analysis?${params.toString()}`, { cache: 'no-store' })
-      .then(r => r.json())
+      .then(async r => {
+        const body = await r.json();
+        if (!r.ok) throw new Error(body?.detail || `server returned ${r.status}`);
+        return body;
+      })
       .then(d => {
         if (d?.error || d?.noData) { setError(d.error || d.detail || 'No candle data available for this symbol.'); }
         else { setData(d); setActiveStrat(d.strategies?.[0]); }
       })
-      .catch(() => setError('Failed to fetch analysis. Make sure the AI server is running.'))
+      .catch(error => setError(aiOffRef.current ? 'AI is off: start it on System'
+        : `Could not load analysis: ${error instanceof Error && error.message !== 'Failed to fetch' ? error.message : 'the server did not respond'}`))
       .finally(() => setLoading(false));
   }, [companyName, exchange, symbol, refreshTick, positionContext]);
 
