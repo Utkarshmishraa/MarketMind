@@ -24,6 +24,8 @@ import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 const selectAi = (board: OpsBoard) => board.ai;
 
 const ROW_PX = 62;      // one story row: headline on up to 2 lines + one meta line (own.storyRow)
@@ -58,11 +60,11 @@ function StoryFull({story}: {story: StoryView}) {
  * lines, source and time on one line, a symbol chip. A card lists as many rows as fit its body; no inner scroll: the rest
  * is one "+n more" line that opens the card's drawer, which holds every story in full.
  */
-function StoryList({id, title, stories, detail}: {id: string; title: string; stories: Array<{story: StoryView; pinned: boolean}>; detail: ReactNode}) {
+export function StoryList({id, title, stories, detail}: {id: string; title: string; stories: Array<{story: StoryView; pinned: boolean}>; detail: ReactNode}) {
   const ref = useRef<HTMLDivElement>(null);
   const drawer = useDrawer();
   const [fit, setFit] = useState(stories.length);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const body = ref.current?.parentElement;
     if (!body) return undefined;
     const read = () => {
