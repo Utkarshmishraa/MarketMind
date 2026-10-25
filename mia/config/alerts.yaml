@@ -26,7 +26,8 @@ tiers:
              STOP_TO_COST, STOP_NEAR,   # T-905: LIMIT_STOP_ADVISED (retired R-083) moved to `retired` below
              EARLY_EXIT_WARNING,            # T-331 (R-096): "consider exiting before the stop"; grouped, quiet, never a sound
              PLAN_EXIT_NEAR,                # T-400: plan exit in N minutes
-             WATCH_LOST]                       # T-400 (review should-fix 12): positions unreadable while you hold some
+             WATCH_LOST,                       # T-400 (review should-fix 12): positions unreadable while you hold some
+             ENTRY_DETECTED]                   # T-1041 AT-7: your buy of a tracked idea was linked (quiet, no sound)
   idea_action:                      # T-502: visible ACTION (no sound) although you do NOT hold the idea
     # AT-8 (T-1042, owner 18 Oct): only while you TRACK the idea (approved: waiting for your buy, or bought; link state
     # WAITING_ENTRY / ENTERED, orchestrator/alert_budget.TRACKED_LINK_STATES). A stop hit on an idea you did not take

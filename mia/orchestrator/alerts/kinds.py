@@ -28,6 +28,9 @@ SPEC_7_6 = {
     # kind the service raises has its producer here
     "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"),
                          "producer": "liquidity watch facts.liquidity_watch (monitor worker) -> service.report_liquidity_in"},
+    # T-1041 (approve-to-track AT-7): not a MASTER-SPEC 7.6 row; a quiet ACTION when a tracked idea's buy is linked
+    "entry_detected": {"kinds": ("ENTRY_DETECTED",),
+                       "producer": "IdeaStore link to ENTERED -> service.report_entry_detected_in"},
 }
 
 

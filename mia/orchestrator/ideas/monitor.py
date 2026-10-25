@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 
 from orchestrator import alert_budget, pnl_contract, stage_timing
 from orchestrator.ideas import early_exit
-from orchestrator.ideas.trade_attribution import execution_comparison
+from orchestrator.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
@@ -79,7 +79,10 @@ def load_monitoring(params: dict | None = None) -> dict:
     """The validated `monitoring:` block plus the staged idea cut-off it refers to. Raises MonitoringConfigError."""
     if params is None:
         from orchestrator.ideas.params import load_params
-        params = load_params()
+        try:
+            params = load_params()
+        except Exception as exc:  # noqa: BLE001 - T-1890: unreadable config fails closed with its reason
+            raise MonitoringConfigError(f"config/ideas.yaml unreadable: {type(exc).__name__}: {exc}") from exc
     block = params.get("monitoring")
     if not isinstance(block, dict):
         raise MonitoringConfigError("config/ideas.yaml has no monitoring: block")
@@ -101,6 +104,7 @@ def load_monitoring(params: dict | None = None) -> dict:
             "link_categories": set(link["categories"]), "link_entry_events": set(link["entry_events"]),
             "auto_link": bool(link["auto_link"]),
             "link_window": timedelta(minutes=float(link["window_before_approval_minutes"])),
+            "close_kind_grace": timedelta(minutes=float(link["close_kind_grace_minutes"])),
             "closed_linger_seconds": float(block["closed_linger_seconds"]),
             "alerts_feed_size": int(block["alerts_feed_size"]),
             "quote_stale_seconds": float(block["quote_stale_seconds"]),
@@ -425,7 +429,8 @@ def _iso(stamp: datetime) -> str:
 
 
 def create_link_on_approval(store, item: dict, now: datetime | None = None) -> dict | None:
-    """Approving an F&O entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only."""
+    """Approving an entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only.
+    T-1037 (AT-3): a STOCK_IDEA links on its NSE cash symbol, BUY only (a SELL stock idea is never offered)."""
     if getattr(store, "mode", "LIVE") != "LIVE":
         return None
     cfg = load_monitoring()
@@ -435,6 +440,8 @@ def create_link_on_approval(store, item: dict, now: datetime | None = None) -> d
         return None
     now = now or clock()
     idea = store.ideas_by_id([payload["idea_id"]]).get(payload["idea_id"])
+    if item.get("category") == "STOCK_IDEA" and str((idea or {}).get("side") or payload.get("side") or "").upper() != "BUY":
+        return None
     session = now.astimezone(IST).date()
     link = store.create_link(item, idea, _iso(now), _iso(_at(session, close_on(cfg, session))), session.isoformat())
     _log.info("link_waiting link_id=%s idea_id=%s", link["link_id"], link["idea_id"])
@@ -677,22 +684,61 @@ def auto_link_alerted(store, positions: list[dict], now: datetime, cfg: dict) ->
         return found
 
 
-def close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
-    """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED."""
+def close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: dict) -> list[str]:
+    """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED, with
+    the close kind (T-1038)."""
     with _WRITES:
-        return _close_links(store, positions_by_id, now)
+        return _close_links(store, positions_by_id, now, cfg)
 
 
-def _close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
+# T-1038 (approve-to-track AT-4): the idea events that end the plan, and the close kind each one gives
+_PLAN_END_KIND = {"STOP_HIT": "PLAN_STOP", "TIME_EXIT": "PLAN_TIME", "EXPIRY_EXIT": "PLAN_TIME",
+                  "TARGET_HIT": "PLAN_TARGET"}
+
+
+def _plan_end(idea: dict) -> tuple[str, datetime] | None:
+    """(close kind, at) of the first event that ended the plan: stop, plan exit time / expiry, or the last target."""
+    last_target = f"TARGET_{len(idea.get('targets') or [])}_HIT"
+    for event in idea.get("events") or []:
+        kind = _PLAN_END_KIND.get(event.get("type")) or ("PLAN_TARGET" if event.get("type") == last_target else None)
+        at = _parse(event.get("at"))
+        if kind and at is not None:
+            return kind, at
+    return None
+
+
+def close_kind(link: dict, idea: dict | None, position: dict | None, grace: timedelta) -> str:
+    """How the tracked trade ended, from the idea's events against the position's closed_at: PLAN_STOP / PLAN_TARGET /
+    PLAN_TIME (closed within ``grace`` after that plan event), AFTER_PLAN_END (closed later than that), EARLY_EXIT
+    (closed while the plan was still running). UNKNOWN when the close time, the entry or the idea is missing, or the
+    plan had ended before the entry: never guessed."""
+    closed = _parse((position or {}).get("closed_at"))
+    entered = _parse(link.get("entered_at"))
+    if closed is None or entered is None or not (idea or {}).get("events"):
+        return "UNKNOWN"
+    end = _plan_end(idea)
+    if end is None or end[1] > closed:
+        return "EARLY_EXIT"
+    if end[1] < entered:
+        return "UNKNOWN"
+    return end[0] if closed - end[1] <= grace else "AFTER_PLAN_END"
+
+
+def _close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: dict) -> list[str]:
     out = []
+    closing = []
     for link in store.links(states=("ENTERED",)):
         position = positions_by_id.get(link["position_id"])
         if position is not None and position.get("status") == "OPEN":
             continue
+        closing.append((link, position))
+    ideas = store.ideas_by_id(link["idea_id"] for link, _ in closing) if closing else {}
+    for link, position in closing:
         reason = "position closed" if position is not None else "position no longer open in the Tracker"
+        kind = close_kind(link, ideas.get(link["idea_id"]), position, cfg["close_kind_grace"])
         try:
             store.transition_link(link["link_id"], "CLOSED", only_from=("ENTERED",), reason=reason, at=_iso(now),
-                                  by="monitor")
+                                  by="monitor", close_kind=kind)
             out.append(link["link_id"])
         except (KeyError, ValueError):
             continue
@@ -1430,7 +1476,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         ambiguous = auto_link(store, positions, now, cfg)
         # T-1338: after the approved links, a buy on the exact contract of an alerted (unapproved) idea links itself
         alerted = auto_link_alerted(store, [p for p in positions if p.get("id") not in ambiguous], now, cfg)
-        close_links(store, by_id, now)
+        close_links(store, by_id, now, cfg)
     elif body is not None and cfg["auto_link"]:   # a GET only shows what the worker pass will do
         alerted = alert_matches(store, positions, now, cfg)
 
@@ -1558,6 +1604,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                               event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
                               for event in link.get("history") or [])} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
+                # T-1186 (spec 8.4): the deterministic evidence state of this trade against its linked idea
+                "evidence": evidence_state(position, link_association(link), idea),
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
                 "idea_stop": inherited_idea_stop(position, link, links, ideas),
                 "chase": position_chase(position, idea if link else _matched_idea(hint, ideas), chase_lim)})

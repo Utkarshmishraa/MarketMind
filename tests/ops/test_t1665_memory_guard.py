@@ -203,6 +203,18 @@ def test_the_release_gate_sizes_its_playwright_workers_from_free_memory(tmp_path
     assert table.env["PW_WORKERS"] == want               # at most 4 in the gate, one per 1.5 GB free
 
 
+
+@bash_only
+@pytest.mark.parametrize("market_hours, gate_jobs, want", [(True, 9, "4"), (False, 9, "6"), (False, 6, "4"), (False, 16, "6")])
+def test_t1132_the_gate_runs_6_playwright_workers_off_market_and_4_in_market_hours(tmp_path, market_hours, gate_jobs,
+                                                                                    want):
+    # T-1132 (owner 25 Oct): off-market cap 6 (measured: 8 workers left too little of the 6G cap), market hours stay 4
+    conf = tmp_path / "ops.conf"
+    conf.write_text("DEV_MEMORY_GUARD=1\nPW_GB_PER_WORKER=1.5\n", encoding="utf-8")
+    table = job_table(tmp_path, meminfo_kb=20 * 1048576, market_hours=market_hours, gate_jobs=gate_jobs,
+                      env_extra={"MM_OPS_CONF": str(conf), "MM_DEV_MEMORY_GUARD": "1"})
+    assert table.env["PW_WORKERS"] == want
+
 def _probe_copy(tmp_path):
     """A fake repo with the real perf-probe.sh and heavy-run.sh; its 'browser' only records that it ran."""
     repo = tmp_path / "repo"

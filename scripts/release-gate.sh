@@ -386,8 +386,11 @@ pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q
 # plus the next server on a 4-slot (6-CPU) gate was oversubscribed; 8-9 slots keep the old 3 slots / 6 workers.
 if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4
 else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W" -gt 3 ] && E2E_W=3; export PW_WORKERS=$(( E2E_W * 2 )); fi
-# owner 24 Oct 2026: at most 4 Playwright workers in the gate (6-8 Chromium took 948 CPU-s on 3 slots and most of the memory)
-[ "$PW_WORKERS" -gt 4 ] && PW_WORKERS=4
+# owner 24 Oct 2026: at most 4 Playwright workers in market hours (6-8 Chromium took 948 CPU-s on 3 slots and most of the
+# memory). Owner 25 Oct (T-1132): off-market at most 6. Measured 25 Oct, client e2e alone in a 6G scope: 4 workers 386 s /
+# 2.5 GB peak, 6 workers 295 s / 3.2 GB, 8 workers 245 s / 3.9 GB (too little of the 6G cap left for the rest of the gate).
+[ "$GATE_MARKET_HOURS" = 1 ] && [ "$PW_WORKERS" -gt 4 ] && PW_WORKERS=4
+[ "$PW_WORKERS" -gt 6 ] && PW_WORKERS=6
 # T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
 PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e

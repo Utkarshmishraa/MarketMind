@@ -71,6 +71,8 @@
       // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
       // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
       APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},
+      // T-1041 (approve-to-track AT-7): your buy of a tracked idea was linked. Quiet ACTION: shown, no sound, no banner.
+      ENTRY_DETECTED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Entry found: your buy is now tracked with the plan'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -83,6 +85,7 @@
       // T-905: every alerts.yaml critical / action type has an effect (tests/test_t905_alert_types.js)
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
+      ENTRY_DETECTED: 'ENTRY_DETECTED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.

@@ -69,6 +69,10 @@ def test_a_buy_on_the_exact_contract_after_the_alert_links_automatically(env):
     assert row["source_label"] == "MIA idea · linked automatically (alerted, not approved)"
     assert row["link"]["basis"] == "AUTO_ALERT" and row["idea"]["idea_id"] == "750ba83d" and row["hint"] is None
     assert row["execution_comparison"] is not None   # the Desk compares the fill with the idea's plan
+    # T-1186: the trade's deterministic evidence state against the linked idea (not classified by the user: INFERRED)
+    assert (row["evidence"]["version"], row["evidence"]["association"], row["evidence"]["idea_id"]) == \
+        ("trade-evidence/1", "INFERRED", "750ba83d")
+    assert row["evidence"]["state"] != "NO_ALERT"
     build(store, "13:37")
     assert len(store.links()) == 1   # written once
 
@@ -182,7 +186,7 @@ def test_migration_keeps_every_link_and_allows_the_automatic_basis(tmp_path):
             conn.execute("INSERT INTO idea_position_links (link_id, idea_id, inbox_event_id, category, segment,"
                          " session, state, link_basis, approved_at, updated_at) VALUES"
                          " ('l2','i2','e2','OPTION_IDEA','FNO','2026-10-22','ENTERED','AUTO_ALERT',NULL,'t')")
-    assert migrate(path, _MIGRATIONS).applied == [4, 5]   # T-1579: 5 = card verdicts
+    assert migrate(path, _MIGRATIONS).applied == [4, 5, 6]   # T-1579: 5 = card verdicts; T-1038: 6 = close kind
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT link_id, link_basis, position_id, approved_at FROM idea_position_links").fetchall() \
             == [("l1", "AUTO_SYMBOL", "p0", "t")]
