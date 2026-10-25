@@ -667,11 +667,11 @@ export function RefView({ ctx }) {
         </div>
       </MiCard>
       <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}
-        info={`Kept for comparison, not used in session (T-895: the original paper bot is removed; MarketMind never trades). Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
+        info={`Kept for comparison only; not used in trading. MarketMind never places, modifies or cancels orders. Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
         <p className={s.caveat}>Paper outcomes by rule and gate: <Link href="/paper-ledger">Open paper ledger</Link></p>
         <details className={s.details} data-fold title={`from ${OLD_TAB.signals}`}>
           <summary>Radar score breakdown (reference, {UNCALIBRATED})</summary>
-          <p className={s.caveat}>Its strategy cards are removed (T-898): no strategy suggestion here. MarketMind&apos;s ideas are long options only.</p>
+          <p className={s.caveat}>No strategy suggestion is available here. MarketMind&apos;s ideas are long options only.</p>
           <SignalBlock symbol={ctx.symbol} sig={data.decision?.data} error={data.decision?.error} loading={data.decision?.loading}
             spot={data.oi?.data?.spot_price ?? data.decision?.data?.spot_price} session={ctx.session} now={ctx.now} />
         </details>
