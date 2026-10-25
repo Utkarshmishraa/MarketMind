@@ -3,6 +3,7 @@ import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 import {boxOf, expectInside, expectNoOverlap, expectSameSize, viewport} from './support/layout-relations';
+import {LAYOUT} from '../../lib/ui-layout.js';
 
 // T-532 (T-529 audit V1/V2/V3): Personal trades at 1366x768 and 1920x1080 with SIMULATED Tracker payloads only.
 // Every backend request is answered here (a catch-all refuses anything unmocked), so no live personal P&L is read or
@@ -181,7 +182,7 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
   releasePositions();
   await expect(page.locator('[data-kpi="open"] .ui-kpi-value')).toHaveText('2trades', {timeout: 30_000});
   expectSameSize(placeholder, await boxOf(strip, 'the final Today strip'), 'the loading strip reserves the final Today strip');
-  await expect(strip.locator('[data-kpi]')).toHaveCount(6);
+  await expect(strip.locator('[data-kpi]')).toHaveCount(LAYOUT.kpiMax);
 });
 
 // Owner 17 Oct: the session schedule decides closed (F&O closes 15:40 since 3 Aug 2026), so the old '15:30' is gone.
