@@ -92,7 +92,9 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert networks["kite-egress"]["driver"] == "bridge"
     assert "internal" not in networks["kite-egress"]
     assert set(services["server"]["networks"]) == {"backend", "kite-egress"}
-    assert set(services["market-data"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["market-data"]["networks"]) == {"backend", "kite-egress", "market-mirror"}   # T-1137
+    assert networks["market-mirror"]["internal"] is True
+    assert [n for n, s in services.items() if "market-mirror" in (s.get("networks") or [])] == ["market-data"]
     assert set(services["live-signals"]["networks"]) == {"backend", "kite-egress"}
     assert set(services["decisions"]["networks"]) == {"backend", "kite-egress"}
     assert services["trades"]["networks"] == ["backend"]

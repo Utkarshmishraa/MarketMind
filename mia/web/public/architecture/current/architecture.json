@@ -20,7 +20,8 @@
   "mia/web/lib/api-client.js"
  ],
  "internal_networks": [
-  "backend"
+  "backend",
+  "market-mirror"
  ],
  "services": [
   {
@@ -192,7 +193,8 @@
    "restart": "Option chain, OI and market reads stop until the service is healthy again; its caches refill afterwards.",
    "networks": [
     "backend",
-    "kite-egress"
+    "kite-egress",
+    "market-mirror"
    ],
    "kite_egress": true,
    "ollama_egress": false,

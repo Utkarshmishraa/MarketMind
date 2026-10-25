@@ -79,3 +79,11 @@ def test_an_unreadable_paper_cost_file_never_fakes_a_rupee_figure(monkeypatch, t
     row = pl.paper_row(item(NEW), NEW, COSTS, None)
     assert row["cost_basis"] == "COSTS_UNAVAILABLE" and row["net_r"] is None
     assert pl.run_costs_version(COSTS, NEW).endswith("+PAPER_COSTS_UNAVAILABLE")
+
+
+def test_the_registry_records_the_owner_revisit_note():
+    """Owner 25 Oct 2026: 0.9 % now, revisit when more recorded quote data exists. Old behaviour: no revisit note."""
+    from pathlib import Path
+    registry = yaml.safe_load((Path(pl.PAPER_COSTS_PATH).parent / "settings_registry.yaml").read_text(encoding="utf-8"))
+    row = next(r for r in registry["settings"] if r.get("id") == "rules.paper_cost_bases")
+    assert "REVISIT when more recorded quote data exists" in row["note"]

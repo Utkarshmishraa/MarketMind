@@ -536,7 +536,9 @@ services:
         read_only: true
         volume:
           nocopy: true
-    networks: [backend, kite-egress]
+    # T-1137 (owner 25 Oct): market-mirror is the only network the dev stack's web may join (compose.dev-mirror.yaml);
+    # on it only this container answers, so the dev web reaches market data and never server / decisions / trades
+    networks: [backend, kite-egress, market-mirror]
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
@@ -867,6 +869,9 @@ networks:
   # service-to-service traffic still uses the isolated backend network.
   kite-egress:
     driver: bridge
+  # T-1137: market-data only (no egress); the dev stack's mirror web joins production's copy of it
+  market-mirror:
+    internal: true
   # T-795: egress for the ai service only, to reach Ollama on the Windows host.
   ollama-egress:
     driver: bridge

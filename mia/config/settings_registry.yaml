@@ -1211,7 +1211,7 @@ settings:
   enforcement_evidence: 'Prices PAPER / SIMULATED ledger rows, the paper replay and the held track only (orchestrator/paper_ledger.py cost_base, option_costs); nothing is approved, sized, blocked or placed by it.'
   decided_by: USER
   how_to_change: 'Owner decision (it changes paper P&L): add a new cost_bases entry with a later from_session, never edit a past one.'
-  note: 'T-1593 (owner approved 24 Oct 2026 ~13:20 IST). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: median spread 1.86 % (Rs 169 per lot) on stock-option entry cards over 5 taped sessions 16-23 Oct, 2 of them a roll week; the paper ledger read 0.21-0.28 R per trade too good below 500 lots OI. Evidence: local-data/perf/liquidity-calibration-2026-10-24.md section 3 and proposal item 5. Re-measure after 5 near-month sessions from 28 Oct.'
+  note: 'T-1593 (owner approved 24 Oct 2026 ~13:20 IST). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: median spread 1.86 % (Rs 169 per lot) on stock-option entry cards over 5 taped sessions 16-23 Oct, 2 of them a roll week; the paper ledger read 0.21-0.28 R per trade too good below 500 lots OI. Evidence: local-data/perf/liquidity-calibration-2026-10-24.md section 3 and proposal item 5. Re-measure after 5 near-month sessions from 28 Oct. OWNER DECISION 25 Oct 2026: keep 0.9 % now; REVISIT when more recorded quote data exists (a new cost_bases entry, never an edit of this one).'
 - id: rules.nifty_weekly_enabled
   group: rules
   source:
