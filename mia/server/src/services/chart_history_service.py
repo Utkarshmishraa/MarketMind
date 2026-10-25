@@ -86,13 +86,62 @@ def tail_is_final(fetched_at: datetime, now: datetime, interval: str) -> bool:
     cache and asks nothing. Settled = market_schedule.bars_final_at: the F&O close + BAR_SETTLE_SECONDS (the value
     insight_data re-reads a just-ended bar after); day candles from the end of the CM post-close session + the same
     settle (it changes day volume). Review 24 Oct: a read at 15:40:03 used to freeze the 15:39 bar and the day candle
-    until the next session. In session, pre-open, or when the calendar cannot say, the tail is read as before. Held in
-    memory only: the first read after a restart reads the tail once."""
+    until the next session. In session, pre-open, or when the calendar cannot say, the tail is read as before. T-1928:
+    a final tail read is also kept next to the cache files (tail_state), so a restart does not read it again."""
     from src.services import market_state_service as ms
     final_at = ms.bars_final_at(now, day_bars=interval == "day")
     return final_at is not None and fetched_at >= final_at
 _file_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
+
+# T-1928 (live 25 Oct, Sunday: the first chart reads after the 11:36 UTC restart took 1.27-1.28 s, the rest 5-40 ms):
+# the tail-read instant (T-1675) and the day's re-adjust check (T-1714) were held in memory only, so after every
+# restart each symbol and interval asked insight_data / Kite again for candles that could not change. Both are kept in
+# one small JSON next to the cache files: {"SYMBOL|interval": {"tail_at": ISO UTC, "readjust_day": "YYYY-MM-DD"}}.
+# Only a FINAL tail read is written (in session nothing is, so session reads are unchanged).
+TAIL_STATE_FILE = "chart_tail_state.json"
+_TAIL_STATE: dict[str, dict[str, dict]] = {}   # cache dir -> the file's rows, read once per process
+
+
+def _tail_rows(base: str) -> dict[str, dict]:
+    rows = _TAIL_STATE.get(base)
+    if rows is None:
+        try:
+            rows = json.loads((Path(base) / TAIL_STATE_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            rows = {}
+        rows = rows if isinstance(rows, dict) else {}
+        _TAIL_STATE[base] = rows
+    return rows
+
+
+def kept_tail_at(base: str, symbol: str, interval: str) -> datetime | None:
+    """The kept final tail-read instant of a symbol+interval (UTC), or None."""
+    row = _tail_rows(base).get(f"{symbol}|{interval}") or {}
+    try:
+        at = datetime.fromisoformat(str(row.get("tail_at")))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else None
+
+
+def kept_readjust_day(base: str, symbol: str, interval: str) -> str | None:
+    return (_tail_rows(base).get(f"{symbol}|{interval}") or {}).get("readjust_day")
+
+
+def keep_tail_state(base: str, symbol: str, interval: str, **fields) -> None:
+    """Merge ``fields`` into a symbol+interval's row and write the file (atomic replace; a failed write only logs)."""
+    with _locks_guard:
+        rows = _tail_rows(base)
+        rows[f"{symbol}|{interval}"] = {**(rows.get(f"{symbol}|{interval}") or {}), **fields}
+        path = Path(base) / TAIL_STATE_FILE
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            _log.warning("chart_tail_state_not_kept error=%s", exc)
 
 
 # Copy of market_contracts/kite_session.py::response_session_expired (the server is standalone and does not import the
@@ -548,6 +597,9 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     windows = missing_windows(cached, interval, from_dt, to_dt)
     tail_key = (str(cache_base or CANDLE_DIR), symbol, interval)
     fetched_before = _TAIL_FETCHED.get(tail_key)
+    if fetched_before is None and cached:   # T-1928: a final tail read kept by an earlier process
+        kept = await asyncio.to_thread(kept_tail_at, tail_key[0], symbol, interval)
+        fetched_before = (-math.inf, kept) if kept is not None else None
     if cached and fetched_before and (
             (tail_fresh_seconds > 0 and time.monotonic() - fetched_before[0] < tail_fresh_seconds)
             or (now is not None and tail_is_final(fetched_before[1], now, interval))):
@@ -584,9 +636,13 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                     check_key = (str(cache_base or CANDLE_DIR), symbol, interval)
                     today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
                     if equity and cached and _READJUST_CHECKED.get(check_key) != today:
+                        _READJUST_CHECKED[check_key] = await asyncio.to_thread(kept_readjust_day, check_key[0], symbol,
+                                                                               interval) or ""
+                    if equity and cached and _READJUST_CHECKED.get(check_key) != today:
                         last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
                         overlap = await fetch_kite_pages(client, tok, interval, last - timedelta(days=READJUST_OVERLAP_DAYS), last)
                         _READJUST_CHECKED[check_key] = today
+                        await asyncio.to_thread(keep_tail_state, check_key[0], symbol, interval, readjust_day=today)
                         moved = moved_closes(cached, overlap)
                         if moved:   # Kite re-adjusted the history: the old cached candles must not survive
                             _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s", symbol, interval, moved[0])
@@ -620,6 +676,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                         await asyncio.to_thread(remember_cache, symbol, interval, cached, cache_base)
                 if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
                     _TAIL_FETCHED[tail_key] = (time.monotonic(), now or datetime.now(timezone.utc))
+                    if now is not None and tail_is_final(now, now, interval):   # T-1928: kept across a restart
+                        await asyncio.to_thread(keep_tail_state, tail_key[0], symbol, interval, tail_at=now.isoformat())
                 source = "kite+cache" if fetched else "cache"
             except KiteHistoryError as exc:
                 if not cached:
