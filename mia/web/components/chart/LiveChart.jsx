@@ -67,6 +67,13 @@ function focusPriceScale(chart, level) {
 export default function LiveChart({ config }) {
   const SERVER = serverBaseUrl();
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
+  const [chartContainer, setChartContainer] = useState(null);
+  const attachChartContainer = useCallback(node => {
+    if (containerRef.current !== node) {
+      containerRef.current = node;
+      setChartContainer(node);
+    }
+  }, []);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
   const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef(''), alignFitRef = useRef('');
   const autoHistoryKeyRef = useRef('');
@@ -201,14 +208,16 @@ export default function LiveChart({ config }) {
   // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
   // T-1510: created once the first selection is known, so the page never draws one pane and then splits it into a pair
   // (a 0.12 layout shift on load: the contract pane moved under the arriving underlying pane)
+  // T-1877: PairedChart now loads lazily, so its chartSlot ref may attach after selection is known. Wait for the
+  // actual canvas node before creating the chart; otherwise the first init exits with a null ref and never retries.
   const decided = selection !== null;
   useEffect(() => {
-    if (!decided) return undefined;
+    if (!decided || !chartContainer) return undefined;
     let disposed = false, cleanup = null;
     (async () => {
       let mod;
       try { mod = await import('lightweight-charts'); } catch { setError('Chart renderer (lightweight-charts) not available'); return; }
-      const el = containerRef.current;
+      const el = chartContainer;
       if (disposed || !el) return;
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;
       const pal = chartPalette();
@@ -285,7 +294,7 @@ export default function LiveChart({ config }) {
       if (disposed) cleanup();
     })();
     return () => { disposed = true; requestRef.current?.abort(); cleanup?.(); };
-  }, [decided]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [decided, chartContainer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── candles ────────────────────────────────────────────────────────────────────────────────────────────────
   const symbol = view.chartSymbol;
@@ -603,7 +612,7 @@ export default function LiveChart({ config }) {
       onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
       onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}
       focusedLevel={focusedLevel?.label || ''}
-      chartSlot={<div ref={containerRef} className="liveChartCanvas" data-testid="live-chart-canvas" data-vwap-line-style={VWAP_LINE_STYLE === 2 ? 'dashed' : 'other'} role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
+      chartSlot={<div ref={attachChartContainer} className="liveChartCanvas" data-testid="live-chart-canvas" data-vwap-line-style={VWAP_LINE_STYLE === 2 ? 'dashed' : 'other'} role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
         {loading && !d.closed.length && <span style={{ position: 'absolute', left: 12, top: 12 }}>Loading candles…</span>}
       </div>}
     />
