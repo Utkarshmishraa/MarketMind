@@ -31,7 +31,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-IST = timezone(timedelta(hours=5, minutes=30), "IST")
+from orchestrator.clock import IST   # T-1852: the one IST (no fixed-offset copy here)
 SCHEMA = "day_snapshot/1"
 LABEL = "LIVE RECORD (read-only copy of the live stores)"
 SNAPSHOT_FILE = "live_day.sqlite3"

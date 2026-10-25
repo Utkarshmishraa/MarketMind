@@ -187,6 +187,15 @@ def test_no_new_ist_constant_in_decisions():
     assert not gone, f"these import the one IST now; delete them from IST_CONSTANT_KNOWN: {gone}"
 
 
+# T-1852: the Test-a-day sandbox (replay_lab/sandbox) has no IST constant of its own either; it imports orchestrator.clock.IST.
+SANDBOX = "mia/replay_lab/sandbox/"
+
+
+def test_no_ist_constant_in_the_test_day_sandbox():
+    found = sorted(rel for rel, tree in _trees().items() if rel.startswith(SANDBOX) and _defines_ist(tree))
+    assert not found, f"an IST constant in the Test-a-day sandbox; import orchestrator.clock.IST instead: {found}"
+
+
 # ── deleted test-only shims and dead helpers (retire means delete): a fake carries the real interface instead ────────
 SHIMS = {
     "mia/orchestrator/system_status.py": ('hasattr(supervisor, "degraded")',
