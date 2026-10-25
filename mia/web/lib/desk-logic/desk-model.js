@@ -1223,9 +1223,12 @@
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
-    k.push({id: 'nifty', label: 'NIFTY side', loading: !watchAt && !err.watch, value: side, reason: b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
-      change: b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
-      asOf: watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
+    const context = niftyContextCard(d.niftyCtx, {now, receivedAt: at.niftyCtx || null, error: err.niftyCtx, phase: desk.phase});
+    const closedContext = !side && context.state === 'closed';
+    k.push({id: 'nifty', label: 'NIFTY side', loading: !watchAt && !err.watch && !closedContext, value: side || (closedContext ? 'Closed' : null),
+      reason: closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
+      change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
+      asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
       source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
     const closed = desk.closedRows ? desk.closedRows.length : 0;
     k.push({id: 'done', label: 'Finished', loading, value: String(closed + done.total), reason: monReason,
