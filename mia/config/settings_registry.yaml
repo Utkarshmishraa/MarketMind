@@ -2131,6 +2131,7 @@ settings:
     window_before_approval_minutes: 30
     close_kind_grace_minutes: 15
     waiting_lapse: idea_invalidation_or_session_close
+    engine_families_trackable: {}
   label: Linking ideas to your positions
   meaning: Auto-link only approved F&O ideas and BUY stock ideas (NSE symbol, T-1037 approve-to-track AT-3) within the window.
   unit: block
@@ -2140,7 +2141,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'User decisions D2 and D5 (T-229). T-1240 (22 Oct 2026): design or policy value chosen by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner decisions D2 and D5, 5 Oct 2026 (T-229). STOCK_IDEA links (T-1037) and close_kind_grace_minutes 15 (T-1038, a labelling window, UNCALIBRATED lead decision: 3 x 5-minute bar) follow the owner-approved approve-to-track design (docs/designs/approve-to-track-2026-10-18.md, AT-3 / AT-4).'
+  note: 'User decisions D2 and D5 (T-229). T-1240 (22 Oct 2026): design or policy value chosen by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner decisions D2 and D5, 5 Oct 2026 (T-229). STOCK_IDEA links (T-1037) and close_kind_grace_minutes 15 (T-1038, a labelling window, UNCALIBRATED lead decision: 3 x 5-minute bar) follow the owner-approved approve-to-track design (docs/designs/approve-to-track-2026-10-18.md, AT-3 / AT-4). engine_families_trackable (T-1034, owner O-2 18 Oct 2026): the owner''s per signal-engine family switch, empty = every family off; read side only (the Observed board readiness), a family also needs 20+ recorded results and a measured verdict.'
 - id: alerts.monitor_closed_linger
   group: alerts
   source:
@@ -4741,6 +4742,7 @@ settings:
       - PLAN_EXIT_REACHED
       - TIME_EXIT
       - EXPIRY_EXIT
+      - PLAN_EXIT_OVERDUE
     action:
       events:
       - TARGET_1_HIT
@@ -4938,6 +4940,7 @@ settings:
       critical: 259200
       action: session_end
       info: 1800
+    plan_exit_overdue_minutes: 10
     ttl_by_kind:
       STOP_NEAR: 1800
       PLAN_EXIT_NEAR: 1800
@@ -6724,6 +6727,8 @@ code_constants:
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: mia/orchestrator/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,
      meaning: "fallback approach thresholds (stop/target fractions) when alerts.yaml is unreadable"}
+  - {file: mia/orchestrator/alerts/config.py, name: SAFE_OVERDUE_MINUTES, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
+     meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
   - {file: mia/orchestrator/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
   - {file: mia/orchestrator/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,

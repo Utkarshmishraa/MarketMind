@@ -103,6 +103,27 @@ def test_review_lists_every_card_of_the_session_with_its_state_gates_and_outcome
     assert body["counts"]["to_review"] == 5 and body["counts"]["paper_priced"] >= 3
 
 
+def test_t1800_each_card_says_where_its_bars_come_from_and_our_recording_is_labelled(tmp_path, monkeypatch):
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    root = tmp_path / "data"
+    part = root / "market_minds/bars_1m/symbol=X/date=2026-10-06/part.parquet"
+    part.parent.mkdir(parents=True)
+    part.write_bytes(b"")
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    dr.invalidate()
+    body = dr.view(s, ledger, marks, DAY, costs_cfg=load_costs(), now=AFTER_CLOSE)
+    assert body["bar_sources"]["status"] == "OK"
+    assert body["bar_sources"]["symbols"]["X"] == {"source": "RECORDED_LIVE",
+                                                  "words": "recorded live, not exchange history"}
+    assert {c["bar_source"] for c in body["cards"]} == {"RECORDED_LIVE"}
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "absent"))
+    dr.invalidate()
+    body = dr.view(s, ledger, marks, DAY, costs_cfg=load_costs(), now=AFTER_CLOSE)
+    assert body["bar_sources"]["status"] == "UNAVAILABLE" and {c["bar_source"] for c in body["cards"]} == {None}
+    dr.invalidate()
+
+
 def test_review_period_runs_from_the_close_to_the_next_session_0900_then_history(tmp_path):
     s = session(tmp_path)
     ledger, marks = stores(tmp_path)

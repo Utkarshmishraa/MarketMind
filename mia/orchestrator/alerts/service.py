@@ -702,6 +702,35 @@ def report_entry_detected_in(conn: sqlite3.Connection, link: dict, now: datetime
     return report_in(conn, fact, now, bus)
 
 
+PLAN_EXIT_OVERDUE = "PLAN_EXIT_OVERDUE"
+_PLAN_END_WORDS = {"PLAN_STOP": "the stop was reached", "PLAN_TIME": "the plan exit time passed",
+                   "PLAN_TARGET": "the last target was reached"}
+
+
+def report_plan_exit_overdue_in(conn: sqlite3.Connection, link: dict, plan_end: str, ended_at: datetime,
+                                now: datetime | None = None, bus=None) -> dict | None:
+    """T-1040 (approve-to-track AT-6): a tracked trade (an ENTERED link whose position is still open) held
+    ``service.plan_exit_overdue_minutes`` after its plan ended (stop, plan exit time / expiry, last target) re-fires ONE
+    CRITICAL alert (UX table: "one re-fire, then silence"). Once per link: the producer ref names the link only, so a
+    later pass (or session) is a DUPLICATE. None while the minutes have not passed. A position with no link never gets
+    here, and no other alert changes (no supersede pair names this kind)."""
+    now = now or _now()
+    cfg = load_config()
+    minutes = (now - ended_at).total_seconds() / 60
+    if minutes < cfg["overdue_minutes"]:
+        return None
+    symbol = link.get("tradingsymbol")
+    fact = Fact(kind=PLAN_EXIT_OVERDUE, subject=f"link:{link['link_id']}", severity="critical", producer=LINKS,
+                producer_ref=f"link:{link['link_id']}:plan_exit_overdue", at=now,
+                title=f"Still holding {symbol}: {_PLAN_END_WORDS.get(plan_end, 'the plan ended')} "
+                      f"{int(minutes)} min ago, your plan says exit",
+                category=link.get("category"), position_id=link.get("position_id"), idea_id=link.get("idea_id"),
+                tradingsymbol=symbol, symbol=link.get("underlying"),
+                detail={"link_id": link["link_id"], "plan_end": plan_end, "plan_end_at": _iso(ended_at),
+                        "minutes_after": int(minutes)})
+    return report_in(conn, fact, now, bus, cfg)
+
+
 def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None) -> list[dict]:
     """GET path: the Desk-check alerts that hold now, with the ids, acknowledgement and cooldown the service gives
     them (nothing written)."""
@@ -718,5 +747,5 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
 
 
 __all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "ack_state", "ack_rows_for", "read", "by_refs",
-           "preview", "report_derived_in", "report_monitoring_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
+           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]

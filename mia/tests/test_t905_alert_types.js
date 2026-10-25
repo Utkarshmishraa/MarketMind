@@ -75,6 +75,15 @@ test('STOP_TO_COST (action tier) is a quiet profit-protected effect with its own
   assert.match(e.text, /Stop moved to cost/);
 });
 
+test('T-1040 PLAN_EXIT_OVERDUE (critical tier) re-fires like the plan exit: coins and a banner', () => {
+  const a = {event_id: 'E-OVR', event_type: 'PLAN_EXIT_OVERDUE', position_id: 'P1', idea_id: 'IDEA-1', category: 'OPTION_IDEA',
+    name: 'SIMULATED X', event_at: new Date(NOW - 5000).toISOString()};
+  const [e] = fx.plan(fx.classify({now: NOW, alerts: [a], active: []}), ctx());
+  assert.ok(e, 'PLAN_EXIT_OVERDUE has an effect');
+  assert.deepEqual([e.sound, e.banner], ['coins', true]);
+  assert.match(e.text, /Still holding after your plan ended/);
+});
+
 test('T-1041 ENTRY_DETECTED (action tier) is shown quietly: no sound, no banner', () => {
   const a = {event_id: 'E-ENT', event_type: 'ENTRY_DETECTED', position_id: 'P1', idea_id: 'IDEA-1', category: 'OPTION_IDEA',
     name: 'SIMULATED X', event_at: new Date(NOW - 5000).toISOString()};

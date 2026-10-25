@@ -20,7 +20,9 @@ tiers:
     # T-502 (desk 7 Oct #5, D-24 "exits always sound": recommended by the UI/UX review 04-ui-ux.md 6.1-6.3 and the market
     # expert panel 8 Oct Q4; accepted by the owner 9 Oct 2026 ~08:00; T-879): an MIA idea's TIME_EXIT / EXPIRY_EXIT is CRITICAL when you hold
     # it (an ENTERED idea <-> position link at the event time); the Tracker emits no time / expiry exit of its own.
-    events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT]
+    # T-1040 (approve-to-track AT-6, UX table "Still holding N min later": one re-fire, then silence): PLAN_EXIT_OVERDUE,
+    # a tracked trade (ENTERED link) still open service.plan_exit_overdue_minutes after its plan ended. Once per link.
+    events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT, PLAN_EXIT_OVERDUE]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
     events: [TARGET_1_HIT, TARGET_2_HIT, TARGET_3_HIT, TARGET_HIT, TARGET_REACHED, TRAIL_MOVED, STOP_TRAILED,
              STOP_TO_COST, STOP_NEAR,   # T-905: LIMIT_STOP_ADVISED (retired R-083) moved to `retired` below
@@ -103,6 +105,9 @@ service:
     critical: 259200                # 72 h (covers a weekend); no alert stays open forever, and an unacknowledged critical moves to history after 72 h
     action: session_end             # until the IST session close of the day it fired (orchestrator/ideas/monitor.close_on)
     info: 1800
+  # T-1040 (AT-6): minutes after the plan ended (stop, plan exit time / expiry, last target) that a tracked trade still
+  # open re-fires once as PLAN_EXIT_OVERDUE (CRITICAL). The UX table's "passed 10 min ago"; UNCALIBRATED.
+  plan_exit_overdue_minutes: 10
   ttl_by_kind:                      # per-kind override of the tier TTL (seconds or session_end)
     STOP_NEAR: 1800
     PLAN_EXIT_NEAR: 1800

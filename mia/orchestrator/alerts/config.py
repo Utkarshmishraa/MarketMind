@@ -14,6 +14,7 @@ TIERS = ("critical", "action", "info")
 SESSION_END = "session_end"
 SAFE_TTL_SECONDS = 259200.0
 SAFE_APPROACH = {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}
+SAFE_OVERDUE_MINUTES = 10.0   # T-1040: the UX table's "passed 10 min ago" (alerts.yaml service.plan_exit_overdue_minutes)
 
 
 class AlertServiceConfigError(ValueError):
@@ -78,6 +79,10 @@ def parse(raw: dict) -> dict:
         approach = (block.get("derived") or {})["approach"]
         approach = {k: _fraction(approach[k], f"service.derived.approach.{k}") for k in SAFE_APPROACH}
         approach["clear_margin"] = clear_margin(raw)
+        overdue = block.get("plan_exit_overdue_minutes", SAFE_OVERDUE_MINUTES)
+        if isinstance(overdue, bool) or not isinstance(overdue, (int, float)) or overdue <= 0:
+            raise AlertServiceConfigError("service.plan_exit_overdue_minutes must be a positive number of minutes")
+        overdue = float(overdue)
     except (KeyError, TypeError, AttributeError) as exc:
         raise AlertServiceConfigError(f"service block incomplete or invalid: {exc!r}") from exc
     if ttl["critical"] == SESSION_END:
@@ -87,14 +92,15 @@ def parse(raw: dict) -> dict:
         if kind in lower:
             raise AlertServiceConfigError(f"service.supersedes.{kind} lists itself")
     return {"ttl": ttl, "ttl_by_kind": by_kind, "cooldown": cooldown, "supersedes": supersedes,
-            "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw)}, "error": None}
+            "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw)}, "overdue_minutes": overdue,
+            "error": None}
 
 
 def safe(error: str) -> dict:
     """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
     return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
             "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": {**SAFE_APPROACH, "clear_margin": 0.0},
-            "liquidity": {"clear_margin": 0.0}, "error": error}
+            "liquidity": {"clear_margin": 0.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES, "error": error}
 
 
 def load(path: Path | None = None) -> dict:

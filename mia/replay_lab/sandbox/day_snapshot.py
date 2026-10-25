@@ -32,6 +32,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from orchestrator.clock import IST   # T-1852: the one IST (no fixed-offset copy here)
+from replay_lab.backtest.recorded import LIVE_DIRS, partition_coverage
 SCHEMA = "day_snapshot/1"
 LABEL = "LIVE RECORD (read-only copy of the live stores)"
 SNAPSHOT_FILE = "live_day.sqlite3"
@@ -45,7 +46,6 @@ BAR_KINDS = {                 # manifest kind -> folder under the data dir (Kite
     "day": "universe/day",
     "options_minute": "universe/options_minute",
 }
-PARTITION_KINDS = {"bars_1m_live": "market_minds/bars_1m", "ticks": "market_minds/ticks"}   # symbol=*/date=d/*.parquet
 
 # (destination table, source alias, source table, WHERE on the source with :d = the session)
 ORCH_TABLES = [
@@ -214,18 +214,6 @@ def _candle_coverage(folder: Path, day: str) -> dict:
             "last": last, "symbol_list": symbols}
 
 
-def _partition_coverage(root: Path, day: str) -> dict:
-    files = sorted(root.glob(f"symbol=*/date={day}/*.parquet")) if root.is_dir() else []
-    symbols = sorted({p.parent.parent.name.split("=", 1)[1] for p in files})
-    rows = None
-    try:
-        import pyarrow.parquet as pq
-        rows = sum(pq.ParquetFile(p).metadata.num_rows for p in files)
-    except Exception:   # pyarrow absent / unreadable footer: counts by file only, said in the manifest
-        rows = None
-    return {"folder": str(root), "present": root.is_dir(), "symbols": len(symbols), "files": len(files), "rows": rows}
-
-
 def _tape_coverage(folder: Path, window: tuple[datetime, datetime] | None) -> dict:
     out: dict = {}
     for path in sorted(folder.glob("*_quotes.ndjson")) if folder.is_dir() else []:
@@ -319,8 +307,8 @@ def build_manifest(day: date, snapshot: Path, rows: dict, data_dir: Path | None,
     else:
         for kind, rel in BAR_KINDS.items():
             bars[kind] = _candle_coverage(data_dir / rel, d)
-        for kind, rel in PARTITION_KINDS.items():
-            bars[kind] = _partition_coverage(data_dir / rel, d)
+        for kind, rel in LIVE_DIRS.items():   # T-1898: the one reader of our own recordings
+            bars[kind] = partition_coverage(data_dir / rel, d)
         session_dir = data_dir / "live_sessions" / d
         tape = _tape_coverage(session_dir, window)
         log = session_dir / "session_log.jsonl"
