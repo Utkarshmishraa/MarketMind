@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS idea_position_links (
   link_basis TEXT CHECK (link_basis IN ('AUTO_SYMBOL','MANUAL','AUTO_ALERT') OR link_basis IS NULL),
   position_id TEXT UNIQUE,
   approved_at TEXT, lapse_at TEXT, entered_at TEXT, closed_at TEXT, updated_at TEXT NOT NULL,
-  history_json TEXT NOT NULL DEFAULT '[]'
+  history_json TEXT NOT NULL DEFAULT '[]',
+  close_kind TEXT
 )"""
 _LINKS_INDEXES = ("CREATE INDEX IF NOT EXISTS links_state ON idea_position_links(state, session)",
                   "CREATE INDEX IF NOT EXISTS links_idea ON idea_position_links(idea_id)")
@@ -1755,7 +1756,7 @@ class IdeaStore:
 
     def transition_link(self, link_id: str, to: str, *, only_from: tuple[str, ...], reason: str, at: str,
                         basis: str | None = None, position_id: str | None = None, clear_position: bool = False,
-                        by: str = "system") -> dict:
+                        by: str = "system", close_kind: str | None = None) -> dict:
         """One audited state change. Raises KeyError (unknown link) or ValueError (wrong state, or the position is
         already linked elsewhere). The history keeps every transition, including the position an unlink removed."""
         if to not in LINK_STATES:
@@ -1782,13 +1783,15 @@ class IdeaStore:
             # so an auto-link can never overwrite the user's skip.
             moved = conn.execute(
                 "UPDATE idea_position_links SET state=?, state_reason=?, link_basis=?, position_id=?,"
-                " entered_at=?, closed_at=?, updated_at=?, history_json=? WHERE link_id=? AND state=?"
+                " entered_at=?, closed_at=?, updated_at=?, history_json=?, close_kind=? WHERE link_id=? AND state=?"
                 " AND history_json IS ? AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM idea_position_links o"
                 " WHERE o.position_id=? AND o.link_id<>?))",
                 (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
                  at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
                  at if to in ("CLOSED", "SKIPPED", "LAPSED") else (None if to == "ENTERED" else row["closed_at"]),
                  at, _json(history),
+                 # T-1038: set when the link closes; a re-entry clears it
+                 close_kind if to == "CLOSED" else (None if to == "ENTERED" else row["close_kind"]),
                  link_id, row["state"], row["history_json"], position_id, position_id, link_id)).rowcount
             if moved != 1:
                 now = conn.execute("SELECT state FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()

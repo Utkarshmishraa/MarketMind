@@ -287,6 +287,9 @@ monitoring:
     categories: [OPTION_IDEA, STOCK_IDEA]   # T-1037 AT-3: stock ideas link on their NSE symbol, BUY only
     entry_events: [IDEA, NEW_IDEA, ACTIVATED]   # approving one of these creates the WAITING_ENTRY link
     window_before_approval_minutes: 30  # a position opened shortly BEFORE approval still auto-links
+    # T-1038 AT-4: a close within this long after the plan's stop / last target / exit time counts as following that
+    # plan event (PLAN_STOP / PLAN_TARGET / PLAN_TIME); later is AFTER_PLAN_END. UNCALIBRATED lead decision: 3 x 5-min bar
+    close_kind_grace_minutes: 15
     waiting_lapse: idea_invalidation_or_session_close
   closed_linger_seconds: 0            # D3: a closed position leaves the live views at once
   alerts_feed_size: 30
