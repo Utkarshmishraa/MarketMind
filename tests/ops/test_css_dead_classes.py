@@ -22,6 +22,7 @@ RETIRED = {
                                           "column", "card", "summaryTitle", "freshness", "info", "body", "jobList",
                                           "warning", "quiet", "readiness", "searchLabel", "settingsGroup",
                                           "valueLines", "fold", "kiteUse"),
+    "chart/LiveChart.module.css": ("keys",),
     "ai/AiBoard.module.css": ("page", "stats", "chips", "headerTile", "headerLabel", "headerNote", "reasons", "spark",
                               "filters", "storyHeading", "more", "newsPage", "newsScroll"),
     "desk/DeskTools.module.css": ("back",),
