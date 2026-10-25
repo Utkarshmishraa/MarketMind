@@ -22,6 +22,7 @@ from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
+from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService
 from orchestrator.ideas.ranking import idea_segment, top_view
@@ -1716,6 +1717,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                                           or "t1").lower(), spread=spread,
                                                              costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
+                    if entry_card:   # T-1586: Skip / Paper / Eligible with its three facts (display only, never decides)
+                        stress = await once("bad_fill_stress", lambda: asyncio.to_thread(idea_status_mod.stress))
+                        item["idea_status"] = idea_status_mod.idea_status(payload.get("backtest_gate"),
+                                                                          item.get("sizing"), stress)
                     if pending and entry_card:
                         if sizing_budget:
                             t = time.monotonic()

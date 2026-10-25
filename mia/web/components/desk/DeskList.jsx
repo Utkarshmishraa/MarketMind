@@ -90,6 +90,7 @@ export function DeskRow({row, selected, glossary, onSelect}) {
         {v.dots.length ? <span className={styles.dots} data-testid="plain-dots" title={v.dotsTitle} aria-label={v.dotsLabel}>
           {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
         {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
+        {v.status ? <Chip text={v.status.word} tone={v.status.tone} title={v.status.title} testid="idea-status" /> : null}
         {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
         {v.chips.map(c => <Chip key={c.text} text={c.text} tone={c.tone} data-field="chip" />)}
       </span>

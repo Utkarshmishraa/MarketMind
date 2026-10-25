@@ -571,6 +571,12 @@
       const bg = item.payload?.backtest_gate;
       // T-1578: a held card says what approving it needs (row.approval, heldApproval), never a fixed "not approvable"
       const heldTag = row.approvable ? 'approve needs a written reason' : 'not approvable';
+      // T-1586: Skip / Paper / Eligible and its three facts (server-built, display only; the gate line follows)
+      const st = item.idea_status && Array.isArray(item.idea_status.lines) ? item.idea_status : null;
+      if (st) {
+        st.lines.forEach(l => lines.push({...kv(l.k, l.v, l.k === 'Status' && st.status !== 'ELIGIBLE' ? 'act' : ''), whole: true}));   // never cut
+        hl.push(kv('Status', st.word, st.status === 'ELIGIBLE' ? '' : 'act'));
+      }
       if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ` · HELD: ${heldTag}` : ''}`, row.queueKind === 'held' ? 'act' : ''));
       else if (row.queueKind === 'held') {
         const hold = item.payload?.backtest_hold || {};
@@ -1434,6 +1440,7 @@
   // price with its age and source and the distance to the entry; line 3 E / SL / T1 (a held card: its backtest numbers,
   // T-1357); line 4 the side, the weak-entry chip (T-1322), the four plain answers as dots (T-1359) and at most two chips,
   // the row's own status chip always among them (audit 9 Oct).
+  const STATUS_TONE = Object.freeze({ELIGIBLE: 'ok', PAPER: 'info', SKIP: 'mute'});
   const CHIP_TONE = f => (f === PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
   function rowView(row, glossary, selected) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? weakEntryOf(row.src) : null;
@@ -1451,6 +1458,8 @@
       line3: row.lvl || row.holdLine || '',
       line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
       metric: row.metric, metricTone: row.metricTone || '', side: row.side || '',
+      // T-1586: the one status word (Skip / Paper / Eligible) with its reason as the tooltip; display only
+      status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || 'meets every backtest minimum'} : null,
       glyph: row.tier === 'acked' ? 'acked' : row.tier || 'none',
       glyphTitle: row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert',
       dots: answers.map(a => ({id: a.id, tone: a.tone})),
@@ -1459,7 +1468,7 @@
       chips: chips.map(([text, tone]) => ({text, tone})),
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-1401: the Waiting-for-entry section: how many rows show (all on a phone or when opened; none at the 1366
