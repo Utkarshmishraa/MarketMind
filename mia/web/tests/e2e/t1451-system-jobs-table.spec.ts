@@ -74,7 +74,7 @@ for (const [w, h] of [[1366, 768], [1568, 800]] as const) {
     await expect(banner).toContainText('Backtest Run');
     await expect(banner).toContainText('STALE');
     await expect(banner).not.toContainText('needs attention');
-    await expect(table.locator('tr', {hasText: 'After-close: backtest run'}).locator('td').first()).toHaveText('WARNING');
+    await expect(table.locator('tr', {hasText: 'After-close: backtest run'}).locator('td').first()).toHaveText('Warning');
     // a stopped AI is a calm word, not a fault
     const ai = table.locator('tr', {hasText: 'AI news writer'});
     await expect(ai.locator('td').first()).toHaveText('AI stopped');
