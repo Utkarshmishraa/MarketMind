@@ -1,0 +1,6 @@
+.root { display: flex; flex-direction: column; gap: 6px; min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.note, .state { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.item { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--s2); padding: 7px; }
+.item h3 { margin: 0 0 4px; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.item p { margin: 0 0 6px; color: var(--mu); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.item button { min-height: 30px; }

@@ -2,7 +2,7 @@ import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
 import { RANGES, LEVEL_GROUPS, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
@@ -23,6 +23,15 @@ const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focu
 const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
 const PANE_IDS = ['rsi14', 'atr14', 'adx14'];
 const AGE_TONE = { LIVE: 'ok', DELAYED: 'action', STALE: 'action', FROZEN: 'action', CLOSED: 'info', UNAVAILABLE: 'critical' };
+const LazyOptionAlertWorkspace = lazy(() => import('./OptionAlertWorkspace'));
+
+function OptionAlertDisclosure() {
+  const [open, setOpen] = useState(false);
+  return <details className={styles.card} data-testid="chart-option-alert-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className={styles.railHead}>Option-alert workspace</summary>
+    {open ? <Suspense fallback={<p className={styles.dim} role="status">Opening option alerts…</p>}><LazyOptionAlertWorkspace /></Suspense> : null}
+  </details>;
+}
 
 export function Why({ text, label }) {
   const [open, setOpen] = useState(false);
@@ -455,6 +464,7 @@ export function LiveChartView(p) {
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} nowMs={p.nowMs} />
+          <OptionAlertDisclosure />
         </aside>
       </div>
     </div>

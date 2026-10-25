@@ -98,3 +98,26 @@ test('T-1281 Charts can manually watch a listed contract without treating it as 
   await expect(watch.getByRole('button', {name: 'NIFTY26OCT25200CE', exact: true})).toBeVisible();
   await expect(page.getByTestId('manual-watch-tools')).toContainText('watch only; never approval');
 });
+
+test('T-1281 Charts loads the option-alert workspace only when opened and shows the alert facts', async ({page}) => {
+  let reads = 0;
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.route('**/history/latest?limit=50', async route => {
+    reads += 1;
+    await route.fulfill({json: {items: [{decision: 'ALERT_CE', mode: 'PAPER', risk: {status: 'ALLOWED'}, decision_id: 'entry-1',
+      created_at: '2026-10-08T06:11:00Z', trade_setup: {provider_symbol: 'NIFTY26OCT25200CE', display_name: 'NIFTY 25,200 CE', underlying: 'NIFTY',
+        option_type: 'CE', strike: 25200, expiry: '2026-10-28', entry_trigger_level: 25210, underlying_invalidation: 25120}}]}});
+  });
+  await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
+  await page.goto('/chart');
+  await expect(page.getByTestId('chart-option-alert-disclosure').locator('summary')).toBeVisible();
+  await expect(page.getByTestId('chart-option-alerts')).toHaveCount(0);
+  expect(reads).toBe(0);
+  await page.getByTestId('chart-option-alert-disclosure').locator('summary').click();
+  const alerts = page.getByTestId('chart-option-alerts');
+  await expect(alerts.getByTestId('chart-entry-alert')).toHaveCount(1);
+  await expect(alerts).toContainText('NIFTY trigger: 25210 | Underlying invalidation: 25120 | CE · strike 25200 · expiry 2026-10-28');
+  await expect(alerts).toContainText('reference charts only; watching is never approval');
+  expect(reads).toBe(1);
+});
