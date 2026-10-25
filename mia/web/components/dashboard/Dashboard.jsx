@@ -18,6 +18,8 @@ import {
   breadthView, eventsView, freezeNote, freshness, gapFor, indexName, movers, newestStamp, prevDayRange, PROVIDER,
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
+
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections, pageOrder} from '@/lib/urgency';
@@ -188,7 +190,7 @@ export function heatPlacement(cols) {
 /** The grid's drawn column count (CardGrid publishes it as data-grid-cols once it has fitted its width); null before. */
 function useDrawnGridCols(ref) {
   const [cols, setCols] = useState(null);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const root = ref.current;
     if (!root) return undefined;
     const read = () => { const n = Number(root.querySelector('.ui-grid')?.dataset.gridCols) || null; setCols(prev => (prev === n ? prev : n)); };
