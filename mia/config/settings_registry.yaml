@@ -6965,6 +6965,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/sandbox/run_day.py, class: OPERATIONS, names: ["DEFAULT_BUDGET_MB"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/replay_lab/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/sandbox/day_runs.py, class: OPERATIONS, names: ["MEMORY_CAP_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/bars.py, class: MATH, names: ["TF_MINUTES"],
