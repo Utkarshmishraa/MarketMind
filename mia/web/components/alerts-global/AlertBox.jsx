@@ -111,15 +111,18 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
         <span className={styles.need}>{n ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
         <SoundButton />
       </div>
-      {lastSound ? <div className={styles.item} data-testid="last-sound" role="status">
-        <div className={styles.itemHead}><b>Last sound</b><span>{hm(lastSound.at)} IST</span></div>
-        <SoundLink sound={lastSound}><Icon name="sound" size={13} /> {lastSound.label} · {lastSound.contract}</SoundLink>
-      </div> : null}
       {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
       <ol className={styles.list} data-testid="alert-list">
         {(box?.items || []).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen} />)}
         {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : 'No alert needs you now.'}</li> : null}
       </ol>
+      {/* T-1298 / T-1895: the last sound's line sits UNDER the list: above it, the first gesture (which unlocks audio and
+          plays the waiting sound) inserted it between mousedown and mouseup, so the list moved and the Seen / contract click
+          was lost */}
+      {lastSound ? <div className={styles.item} data-testid="last-sound" role="status">
+        <div className={styles.itemHead}><b>Last sound</b><span>{hm(lastSound.at)} IST</span></div>
+        <SoundLink sound={lastSound}><Icon name="sound" size={13} /> {lastSound.label} · {lastSound.contract}</SoundLink>
+      </div> : null}
       <div className={styles.folds}>
         <button type="button" className="ui-plain" aria-expanded={fold.seen} onClick={() => setFold((f) => ({...f, seen: !f.seen}))} data-fold="seen">
           {fold.seen ? '▾' : '▸'} Seen today ({box?.seen.length ?? 0})</button>
