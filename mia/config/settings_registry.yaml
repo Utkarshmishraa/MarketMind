@@ -2317,6 +2317,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment of the server and decisions containers; switch on only after a shadow comparison shows the same holdings, fills, orders and margins for a session; a restart outside market hours.'
   note: 'T-1554 / T-1555 (25 Oct 2026): default off (owner: data-path changes ship switched off until proven live). A routing choice, not a market value. When proven, the old direct reads and their kite_gateway exceptions are deleted (docs/architecture/market-data-owner.md section 5).'
+- id: data.kite_gateway_shadow
+  group: data
+  source:
+    kind: env
+    name: MIA_KITE_GATEWAY_SHADOW
+    service: server
+  default: 'true'
+  label: Shadow check of the market-data gateway reads
+  meaning: 'T-1830 prep: while MIA_KITE_GATEWAY_READS is off, the Server also reads holdings, trades, orders and margins through market-data, at most every 15 minutes in the session and once after the close, and writes equal / different counts and differing field names (never values) to its data folder reports/kite_gateway_shadow/<session>.json. Skipped while logged out; never switches the gateway reads on.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment of the server container (0 / off stops the sampler); a restart outside market hours.'
+  note: 'T-1830 (25 Oct 2026, lead): it doubles the account reads while it runs, so it is kept light (every 15 min) and is deleted with the direct reads once the gateway switch is proven.'
 - id: data.advice_table_only
   group: data
   source:
