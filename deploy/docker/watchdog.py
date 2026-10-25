@@ -86,6 +86,11 @@ def on_demand_services(data_root: Path = DATA_ROOT) -> set[str]:
     """T-1258: ai is on demand unless this host runs it always (then it is a required service like tier 1)."""
     return set() if ai_host_mode(data_root)["mode"] == "always" else set(ON_DEMAND)
 MAINTENANCE_MAX_S = 7200
+# T-1883: Run-Docker.ps1 writes <state>/last-deploy ('deploy <sha>') when its compose up ends and the maintenance flag is
+# removed; a container that started inside that deploy is its planned recreation (DEPLOYED_ACTION, never an incident).
+DEPLOY_MARK = "last-deploy"
+DEPLOYED_ACTION = "deployed"
+DEPLOY_MARK_SLACK_S = 120   # the Docker VM clock and the Windows file time may differ by this much
 HOUR = 3600.0
 GIB = 1024 ** 3
 REDACT_MODULE = ROOT / "mia" / "market_observability" / "redact.py"
@@ -243,17 +248,49 @@ def container_ids(inspect: list[dict] | None) -> dict[str, dict]:
     return out
 
 
-def lifecycle_actions(now_ids: dict, prev_ids: dict, deploy_note: str = "") -> list[dict]:
-    """A new container id = recreated (by a deploy or a compose up), recorded as such; the same id with a higher
-    RestartCount = it crashed and Docker restarted it between two runs."""
+def _docker_epoch(stamp: str) -> float | None:
+    """Docker's StartedAt ('2026-10-25T04:07:03.552734358Z') as epoch seconds; None when unreadable."""
+    try:
+        return datetime.fromisoformat(str(stamp)[:19]).replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def deploy_mark(state_dir: Path) -> tuple[str, float] | None:
+    """T-1883: (text, written at) of DEPLOY_MARK, which Run-Docker.ps1 writes when its compose up has ended."""
+    path = state_dir / DEPLOY_MARK
+    try:
+        return " ".join(path.read_text(encoding="utf-8-sig").split())[:80], path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _planned_by(mark: tuple[str, float] | None, started_at: str) -> str:
+    """The deploy that started this container: the last finished deploy's text when the container started inside
+    that deploy (at most MAINTENANCE_MAX_S before its mark, at most DEPLOY_MARK_SLACK_S after it), else ''."""
+    started = _docker_epoch(started_at)
+    if mark is None or started is None:
+        return ""
+    text, at = mark
+    return text if at - MAINTENANCE_MAX_S <= started <= at + DEPLOY_MARK_SLACK_S else ""
+
+
+def lifecycle_actions(now_ids: dict, prev_ids: dict, deploy_note: str = "",
+                      mark: tuple[str, float] | None = None) -> list[dict]:
+    """A new container id = recreated, recorded as such; the same id with a higher RestartCount = it crashed and
+    Docker restarted it between two runs. T-1883: a recreation by a planned deploy (the maintenance flag's
+    ``deploy_note`` while it runs, or the finished deploy's ``mark``) is DEPLOYED_ACTION: listed in the run's report,
+    never an incident row (live 25 Oct: the flag is removed right after compose up, so the next run saw every deploy's
+    recreation unflagged and wrote it as an incident). Any other new id (a compose up by hand) stays 'recreated'."""
     actions = []
     for svc, cur in sorted(now_ids.items()):
         old = prev_ids.get(svc)
         if not old or not cur.get("id"):
             continue
         if cur["id"] != old.get("id"):
-            by = f"by a deploy ({deploy_note})" if deploy_note else "by a deploy or compose up"
-            actions.append({"service": svc, "action": "recreated", "image": cur["image"],
+            planned = deploy_note or _planned_by(mark, cur.get("started_at", ""))
+            by = f"by a deploy ({planned})" if planned else "by a deploy or compose up"
+            actions.append({"service": svc, "action": DEPLOYED_ACTION if planned else "recreated", "image": cur["image"],
                             "reason": f"container recreated {by}: image {cur['image']}, new container {cur['id']}, "
                                       f"started {cur['started_at']}, restart count {cur['restart_count']}"})
         elif cur["restart_count"] > int(old.get("restart_count") or 0):
@@ -1212,7 +1249,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         ids = container_ids(raw)
         # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
-        actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "")
+        actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "",
+                                     deploy_mark(state_dir))
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
         new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}

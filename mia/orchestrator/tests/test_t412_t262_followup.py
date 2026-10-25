@@ -242,6 +242,7 @@ def test_ideas_worker_beats_while_it_waits(monkeypatch):
     monkeypatch.setattr(service_module, "CREDENTIAL_RETRY_S", 0.05)
     svc = service_module.IdeasService.__new__(service_module.IdeasService)
     svc.clock = service_module.clk.now              # set by __init__ (the worker starts its P4 stall clock with it)
+    svc._sweep_due = float("inf")                   # set by __init__ (T-1886 untracked sweep, not under test here)
     svc._credentials_ready = lambda: False          # no Kite session: the loop waits, and must still beat
     svc._slow_loop = lambda: asyncio.sleep(3600)
     beats = []

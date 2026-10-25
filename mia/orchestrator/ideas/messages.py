@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator import reward_risk
-from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, Idea, IdeaEvent
+from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
@@ -394,6 +394,9 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
                  f"Remaining quantity exits at {money(event.price)} ({pct(d['return_pct'])} from entry). Idea closed."]
     elif event.type == "EXPIRY_EXIT":
         lines = [f"⌛ Expiry-week exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    elif event.type == TRACKING_ENDED:   # T-1886: no exit price is known, so no result is stated
+        lines = [f"⏹ Tracking ended — {label}", f"MIA no longer follows this idea: {d['reason']}.",
+                 "Result not known. Any position you took is yours to manage."]
     else:
         lines = [f"⌛ Time exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     if staged is None and is_final(event):   # T-1222: every close states its result
