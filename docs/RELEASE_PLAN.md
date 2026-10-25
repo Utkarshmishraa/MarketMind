@@ -5,11 +5,11 @@ Ten groups: market-data perf (T-1711/1712/1713); server history + nits (T-1714/1
 # Next release plan — batch 1 of 4–5 (written 24 Oct 2026, for the release after PR #91)
 
 Owner, 24 Oct: "i want 50 task batch to be done so in 4-5 batches we finish everything". Batch 1 runs on 10 parallel
-agents with disjoint file areas: A1 React Desk default (+ T-1710 plan), A2 decisions list reads, A3 System reads +
+agents with disjoint file areas: A1 React Desk default, A2 decisions list reads, A3 System reads +
 T-1669, A4 market-data reads + T-968, A5 server reads, A6 web shell/Charts/front door, A7 gate guards/incremental/timing,
 A8 deploy evidence/regen/smoke/rollback watch, A9 machine health + security, A10 old code out + cited rules.
 Added from the board for this batch: T-1627 (front door 503), T-1614 (option tick floor), T-1642 (Muhurat MIS), T-1538
-(docs follow Docker). Held for batch 2 (they touch the Desk while A1 rebuilds it): T-966, T-1524, T-1528, T-1710.
+(docs follow Docker). Held for batch 2 (they touch the Desk while A1 rebuilds it): T-966, T-1524, T-1528.
 
 Owner, 24 Oct: "choose 50 tickets". This release's focus: performance, latency, lag bugs, and keeping the machine and
 the process from piling up. Claude does the heavy work; Codex takes the three minor fixes marked (Codex).
@@ -37,8 +37,7 @@ T-1083 Docker kept lean, clean start before the open · T-1134 services responsi
 T-1493 post-deploy decisions watch with automatic rollback on errors · T-1500 AI container's open internet access ·
 T-1449 encrypted backups
 
-## 5. Old code out, one version of each thing (11)
-T-1710 delete the old framed Desk (after Monday's live check of the React Desk as default) ·
+## 5. Old code out, one version of each thing (10)
 T-1529 delete old levels fallbacks · T-1629 delete the held-card quote workaround · T-1166 remove the data-source
 selector (Kite only) · T-1524 one clock hook and one age rule for web and Desk · T-1523 one price-state word ·
 T-1528 NIFTY plan id/window defined once · T-1471 log POSITION_CLOSED, not CONDITION_CLEARED ·

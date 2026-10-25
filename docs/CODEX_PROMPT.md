@@ -1,7 +1,6 @@
 # Codex brief — MarketMind minor fixes (owner, 24 Oct 2026)
 
-Paste this at the start of every Codex session. It replaces every older Codex instruction (the SQLite coordinator,
-per-task branches, `codex/release/*` PRs and the "Codex owns all UI" lane are retired).
+Paste this at the start of every Codex session. It replaces older Codex workflow guidance.
 
 ---
 
