@@ -35,7 +35,6 @@ from typing import Any, Iterator
 from market_observability.sqlite_pool import pooled_connection
 from orchestrator import clock as clk
 from orchestrator.ideas.series import IST
-from replay_lab.backtest import recorded
 
 _log = logging.getLogger(__name__)
 
@@ -500,8 +499,11 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
         body = hit[2]
     else:
         body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
-        # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a))
-        body = {**body, "bar_sources": recorded.session_sources([c.get("symbol") for c in body["cards"]], chosen)}
+        # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
+        # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
+        # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
+        from replay_lab.backtest import recorded
+        body ={**body, "bar_sources": recorded.session_sources([c.get("symbol") for c in body["cards"]], chosen)}
         with _lock:
             _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
     marks = feedback.for_session(iso)
