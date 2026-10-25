@@ -35,11 +35,18 @@ export function Why({ text, label }) {
 }
 
 // T-1510: the rail is the indices, then the Desk's own list (same lanes, rows and order as the Desk; footer lanes folded)
-function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef, onOpenSection, historyNote = '' }) {
+function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef, onOpenSection, historyNote = '', currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch }) {
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
   // the list is held still under the pointer, except for the answer the trader asked for by opening a waiting lane
-  useEffect(() => { setHeldSections(held => (held && held.some(s => s.pending) && !sections.some(s => s.pending) ? sections : held)); }, [sections]);
+  useEffect(() => { setHeldSections(held => {
+    if (!held) return null;
+    if (held.some(s => s.pending) && !sections.some(s => s.pending)) return sections;
+    const liveWatch = sections.find(s => s.id === 'manual-watch');
+    const currentWatch = held.find(s => s.id === 'manual-watch');
+    return liveWatch && currentWatch?.items !== liveWatch.items
+      ? held.map(s => s.id === 'manual-watch' ? liveWatch : s) : held;
+  }); }, [sections]);
   const section = sec => (
     <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)} data-pending={sec.pending ? 'true' : undefined}
       onToggle={event => { if (event.currentTarget.open) onOpenSection?.(sec); }}>
@@ -59,6 +66,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
           <span className={styles.railLabel}>{it.label}</span>
           {it.sub && <small className={styles.dim} title={plain(it.sub).title}>{plain(it.sub).text}</small>}
         </button>
+        {it.kind === 'watch' ? <button type="button" className={styles.watchRemove} aria-label={`Remove ${it.label} from manual watch`} onClick={() => onRemoveFromWatch(it.key)}>Remove</button> : null}
       </li>
     ))}
   </ul>;
@@ -77,6 +85,11 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
           <button type="submit" className={styles.btn}>Go</button>
         </div>
       </form>
+      <div className={styles.watchTools} data-testid="manual-watch-tools">
+        {currentWatchItem ? <button type="button" className={styles.btn} onClick={onAddCurrentToWatch}>Add current chart to manual watch</button> : null}
+        <span className={styles.dim}>Saved on this browser · watch only; never approval.</span>
+        {manualWatchMessage ? <span className={styles.dim} role="status">{manualWatchMessage}</span> : null}
+      </div>
       {listError && <p className={styles.dim} role="status" data-testid="live-chart-list-error">{listError}</p>}
       {listLoading ? <p className={styles.dim} role="status" data-testid="live-chart-list-loading">Loading the Desk list…</p> : shown.slice(1).map(section)}
     </nav>
@@ -383,7 +396,8 @@ export function LiveChartView(p) {
         indOn={p.indOn} onToggleInd={p.onToggleInd} onAllOff={p.onAllOff} groupsOn={p.groupsOn} onToggleGroup={p.onToggleGroup} why={why} />
       <div className={styles.grid}>
         <Rail sections={p.sections} listError={p.listError} listLoading={p.listLoading} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
-          onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} onOpenSection={p.onOpenSection} historyNote={p.historyNote} />
+          onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} onOpenSection={p.onOpenSection} historyNote={p.historyNote}
+          currentWatchItem={p.currentWatchItem} manualWatchMessage={p.manualWatchMessage} onAddCurrentToWatch={p.onAddCurrentToWatch} onRemoveFromWatch={p.onRemoveFromWatch} />
         <section className={styles.main} aria-label="Chart">
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
               the chart. Every other note sits below the chart. */}

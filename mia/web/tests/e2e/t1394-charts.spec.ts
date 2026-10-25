@@ -62,3 +62,39 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     expect(f.cls, 'layout shift on load').toBeLessThanOrEqual(0.02);
   });
 }
+
+test('T-1281 Charts manual watch saves and reopens a chart on this browser only', async ({page}) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('t1281-manual-watch-clean')) {
+      localStorage.removeItem('marketmind.chart.manual-watch.v1');
+      sessionStorage.setItem('t1281-manual-watch-clean', '1');
+    }
+  });
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
+  await page.goto('/chart');
+  const indices = page.locator('[data-rail="indices"]');
+  await indices.getByRole('button', {name: 'Bank NIFTY'}).click();
+  await page.getByRole('button', {name: 'Add current chart to manual watch'}).click();
+  const watch = page.locator('[data-rail="manual-watch"]');
+  await expect(watch.getByRole('button', {name: 'Bank NIFTY', exact: true})).toBeVisible();
+  await expect(page.getByTestId('manual-watch-tools')).toContainText('watch only; never approval');
+  await page.reload();
+  await expect(page.locator('[data-rail="manual-watch"]').getByRole('button', {name: 'Bank NIFTY', exact: true})).toBeVisible();
+  const reloadedWatch = page.locator('[data-rail="manual-watch"]');
+  await reloadedWatch.getByRole('button', {name: 'Remove Bank NIFTY from manual watch'}).click();
+  await expect(reloadedWatch).toContainText('No charts saved yet');
+});
+
+test('T-1281 Charts can manually watch a listed contract without treating it as an approval', async ({page}) => {
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
+  await page.goto('/chart?symbol=NIFTY26OCT25200CE&exchange=NFO');
+  await expect(page.getByRole('heading', {level: 2, name: 'NIFTY26OCT25200CE'})).toBeVisible();
+  await page.getByRole('button', {name: 'Add current chart to manual watch'}).click();
+  const watch = page.locator('[data-rail="manual-watch"]');
+  await expect(watch.getByRole('button', {name: 'NIFTY26OCT25200CE', exact: true})).toBeVisible();
+  await expect(page.getByTestId('manual-watch-tools')).toContainText('watch only; never approval');
+});
