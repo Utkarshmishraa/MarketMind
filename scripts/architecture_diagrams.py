@@ -48,6 +48,7 @@ SOURCES = {
     "routes": "mia/web/lib/front-door-routes.json",
     "owners": "docs/architecture/owners.yaml",
     "desk_poll": "mia/web/lib/desk-logic/desk-poll.js",
+    "api_client": "mia/web/lib/api-client.js",
 }
 
 # Plain words per compose service (the only hand-written description; checked against services.json both ways).
@@ -69,6 +70,7 @@ JOB_WORDS = {
     "signal_outcomes": "how the observed signals played out",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles",
+    "settle_reconcile": "held minute bars compared with Kite's later candles (settle check)",
     "vix_history": "India VIX day + 5-minute bars",
     "session_options": "1-minute bars of the ideas' option contracts",
     "backtest_tail": "the day's session into the backtest history, by 17:00",
@@ -79,6 +81,9 @@ JOB_WORDS = {
     "paper_ledger": "paper results of every entered idea",
     "paper_replay": "replay of the candidate rule versions",
     "alert_review": "flaw tags per entered idea",
+    "family_ladder": "demotes a family whose paper results fall",
+    "alert_candidates": "replays one-change alert candidates at night",
+    "sandbox_candidates": "runs each open alert candidate as a whole test day at night",
     "budget_report": "how fast each service answered vs its budget",
     "kite_archive": "the day's Kite data as Parquet + checksums",
     "backtest_fetch": "more Kite history for the backtest",
@@ -253,7 +258,9 @@ def model() -> dict:
         "gateway_owner": owners["kite_gateway"]["owner"],
         "direct_callers": [{"path": e["path"], "reason": e["reason"], "ticket": e["ticket"]} for e in exceptions],
         "event_stream": events.group(1),
-        "price_stream": next(h["path"] for h in routes["handlers"] if h["path"].endswith("/prices/stream")),
+        # T-1209: the one live-price path, the EventSource URL on the server proxy prefix (no Next handler)
+        "price_stream": next(p["prefix"] for p in routes["proxies"] if p["service"] == "server") + re.search(
+            r"new EventSource\(`\$\{serverBaseUrl\(\)\}(/[^$`?]+)", _read("api_client")).group(1),
         "proxies": [p["prefix"] for p in routes["proxies"]],
     }
     return {"schema": SCHEMA, "generated_by": "scripts/architecture_diagrams.py", "sources": list(SOURCES.values()),

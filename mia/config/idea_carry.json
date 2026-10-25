@@ -1,0 +1,5 @@
+{
+  "_doc": "T-1760: the ONE list of idea statuses that END a carried idea (an idea of an earlier session that a session's list still shows). Read by the decisions service (orchestrator/ideas/store.py carry_open: GET /ideas?session=...&carry=true) and by the Desk (mia/web/lib/desk-logic/desk-model.js carryFacts). It holds the stored terminal statuses (store.IDEA_TERMINAL_STATUS, checked at load), the exit outcomes and the display states a list may show (contract_validity EXPIRED / INVALID_CONTRACT). A display rule, not a trading value.",
+  "ended": ["CLOSED", "EXPIRED", "CANCELLED", "WITHDRAWN", "STOP_HIT", "TARGET_HIT", "TRAILING_STOP_HIT", "TIME_EXIT",
+            "EXPIRY_EXIT", "LAPSED", "INVALID", "INVALID_CONTRACT", "NOT_LISTED"]
+}

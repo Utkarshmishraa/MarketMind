@@ -94,7 +94,7 @@ def test_off_market_a_body_fetched_after_the_close_is_answered_at_once_whatever_
     assert later["pending"] == [] and body["last_price"] == 1500.0 and body["feed"] == FEED_REST
     assert body["timestamp"] == "2026-10-23 15:29:59"     # Kite's own time: readers still judge it as old
     assert body["cache_age_seconds"] == 1800.0            # and how old this read is
-    assert len(kite.calls) == 2                           # ONE background refresh, as before (no extra Kite call)
+    assert len(kite.calls) == 1                           # T-1748: fetched after the bars were final: no refresh
 
 
 def test_monday_before_the_pre_open_still_serves_the_weekend_body(clock):

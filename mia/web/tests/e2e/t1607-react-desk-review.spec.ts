@@ -3,10 +3,10 @@ import {configContextFixture, isConfigContext} from './support/config-context';
 import {type DeskFixture, T0, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
 // T-1607 (9): the last Review sections of the old Desk in the React Desk (/orchestrator; ?desk=new until T-1645), on the shared
-// desk-review.js views: TEST runs (run the replay, its report, Show TEST data on the desk), Day replay (a session from
+// desk-review.js views: Day replay (a session from
 // Kite candles on the app's chart, the replay time, the detail lines), Markets › the option-alert workspace (today's
 // entry alerts, each opens the Contract quick view), Operations (release readiness, service health, after-close batches,
-// service performance, Run performance batch) and Diagnostics › the decision audit trail. Old Desk parity for TEST runs,
+// service performance, Run performance batch) and Diagnostics › the decision audit trail. Old Desk parity for
 // Operations and Diagnostics: t1601-react-desk-context-review.spec.ts. Fails on the old React Desk: these sections said
 // "Not in the new Desk yet". SIMULATED fixture (tests/e2e/desk-fixture.cjs), fixed clock 11:30 IST.
 
@@ -34,20 +34,6 @@ test('every Review section is in the new Desk (none says "Not in the new Desk ye
     await review.locator(`nav button[data-section="${id}"]`).click();
     await expect(review.locator(`section[data-review="${id}"]`)).not.toContainText('Not in the new Desk yet');
   }
-});
-
-test('TEST runs: run the replay (recorded sessions), its report, then Show TEST data on the desk turns TEST on', async ({page}) => {
-  await openNew(page, fx);
-  await readyNew(page);
-  const sec = await section(page, 'test');
-  await expect(sec).toContainText('enabled · active · TEST / HISTORICAL REPLAY (SIMULATED)');
-  await expect(sec).toContainText('Last replay report (TEST DATA)');
-  await expect(sec).toContainText('Reference alerts reproduced');
-  await sec.getByTestId('test-run').click();
-  await expect(sec.locator('[role="status"]')).toHaveText('Replay finished: TEST data only, never forwarded. Press "Show TEST data on the desk".');
-  await expect.poll(() => fx.posts.some(p => p.path === '/api/orchestrator/replay/ideas')).toBe(true);
-  await sec.getByTestId('test-show').click();
-  await expect(page.getByTestId('react-desk')).toHaveAttribute('data-test', 'true');
 });
 
 test('Day replay: nothing loads by itself; Load draws the session, the replay time moves the detail lines', async ({page}) => {

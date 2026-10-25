@@ -18,7 +18,7 @@ from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exi
                                           step_equity, step_option)
 from orchestrator.ideas.options import (Contract, choose_contract, expiry_week_notice, find_intraday_signal,
                                         premium_levels, same_day_exit_due, sessions_to_expiry)
-from orchestrator.ideas.rvol import profile_for
+from orchestrator.ideas.rvol import profiles_for
 from orchestrator.ideas.series import IST, Bar
 
 import market_schedule
@@ -226,6 +226,9 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
     notes = notes if notes is not None else []
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
     underlying = by_session(underlying_5m)
+    # T-876: time-of-day relative volume from the earlier sessions of the same 5m series (no extra data); T-1753: one
+    # grouping of the series for every session of the run
+    profiles = profiles_for(underlying_5m, sessions, params)
     ideas: list[Idea] = []
     # T-1610: ideas due for the same-day expiry-week exit whose F&O-close bar was not seen in their session (a live pass
     # before the close, or a thin contract with no trade in the last slot): the last bar before that close, used once a
@@ -267,8 +270,7 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         if not bars or prev is None:
             continue
         session_contracts = contracts.get(session, []) if isinstance(contracts, dict) else contracts
-        # T-876: time-of-day relative volume from the earlier sessions of the same 5m series (no extra data)
-        profile = profile_for(underlying_5m, session, params)
+        profile = profiles[session]
         if profile is None:
             notes.append(Note(symbol, session, "RELATIVE_VOLUME_UNAVAILABLE",
                               "not enough earlier sessions of 5m volume for a time-of-day profile: no intraday signal"))

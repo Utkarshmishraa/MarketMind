@@ -25,7 +25,7 @@ def test_t1466_status_5xx_source_does_not_write_telemetry(tmp_path, monkeypatch)
     ops = Operations(repo, {})
     flushes = []
     monkeypatch.setattr(ops.writer, "flush", lambda: flushes.append(1) or 0)
-    monkeypatch.setattr(ops_module, "_kite_usage", lambda: {})
+    monkeypatch.setattr(ops_module, "_kite_usage", lambda *a, **k: {})  # T-1554 added insight_base
 
     class Cfg:
         freshness_seconds, server_kite_env_file, insight_data_url = 60, tmp_path / "none.env", None

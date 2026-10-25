@@ -159,7 +159,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         $spec = @()
         try { $spec = @(& git -C $repoRoot show "${sha}:deploy/docker/context-paths.txt" 2>$null); if ($LASTEXITCODE -ne 0) { $spec = @() } } catch { $spec = @() }
         if (-not $spec) {
-            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
+            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/requirements', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
                 're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$',
                 're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')
         }
@@ -247,6 +247,11 @@ $env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Read-MmOpsConf
 $perfCapture = "$((Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf'))['PERF_CAPTURE_ENABLED'])".Trim().ToLowerInvariant()
 $env:PERF_CAPTURE_ENABLED = if ($perfCapture -in @('1', 'true', 'yes', 'on')) { '1' } else { '0' }
+# T-1392: the change-freeze window (deploy\ops.conf FREEZE_START / FREEZE_END, schedule anchors) for the in-app holds of
+# decisions and jobs (market_schedule.change_freeze: the Test-a-day runner); empty = the whole trading day is held
+$opsConf = Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf')
+$env:MIA_FREEZE_START = "$($opsConf['FREEZE_START'])".Trim()
+$env:MIA_FREEZE_END = "$($opsConf['FREEZE_END'])".Trim()
 if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
 if ($Stack -eq 'dev') {
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
@@ -526,7 +531,7 @@ try {
                 $latest = Join-Path $LocalData 'deploy-smoke\latest.txt'
                 $folder = if (Test-Path -LiteralPath $latest) { ConvertTo-MmWindowsPath (Get-Content -LiteralPath $latest -TotalCount 1) } else { '' }
                 $outcome = if ($smokeExit -eq 0) { 'DEPLOYED, smoke passed (Run-Docker direct)' } else { "SMOKE FAILED (smoke exit $smokeExit, Run-Docker direct)" }
-                Add-MmDeployRecord -LocalData $LocalData -Sha $sha8 -Services ($Service -join ',') -Outcome $outcome -Folder $folder -Lane $DeployLane -Evidence $DeployEvidence
+                Add-MmDeployRecord -LocalData $LocalData -Sha $sha8 -Services ($Service -join ',') -Outcome $outcome -Folder $folder -Lane $DeployLane -Evidence $DeployEvidence -Repo $repoRoot
             }
         }
     }

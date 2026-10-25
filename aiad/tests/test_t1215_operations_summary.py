@@ -89,3 +89,13 @@ def test_a_failing_hardware_probe_is_a_state_not_an_error():
         raise RuntimeError("ollama down")
     view = operations_summary.runtime_view(boom, lambda s: [], lambda s, m: {})
     assert view["state"] == "UNKNOWN" and view["reason"] == "RuntimeError"
+
+
+def test_knowledge_intake_does_not_claim_a_fixed_two_minute_schedule(tmp_path):
+    conn = connect(tmp_path / "jobs.sqlite3")
+    migrate(conn)
+    jobs = operations_summary.jobs_view(conn, [])
+    conn.close()
+    intake = next(job for job in jobs if job["id"] == "aiad-knowledge-intake")
+    assert intake["interval_seconds"] is None
+    assert intake["coverage"] == "No fixed interval is published by AIAD."

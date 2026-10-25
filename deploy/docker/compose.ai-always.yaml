@@ -1,6 +1,6 @@
 # T-1258 (owner 22 Oct 2026: "lets keep some ai active so it dont cause an issue for system"; "aiad can be turned on
 # and off based on system but on this system let them have internet access as well"). Added on top of compose.yaml by
-# Run-Docker.ps1 / run-docker.sh ONLY on a host whose ai-mode is `always` (deploy/docker/AiMode.ps1); every command on
+# Run-Docker.ps1 ONLY on a host whose ai-mode is `always` (deploy/docker/AiMode.ps1); every command on
 # such a host also passes `--profile ai`, so the ai service starts, is recreated and stops with the stack.
 #
 # Why: AIAD is the one news writer (T-1159), so on this host ai must run all the time and reach the publishers' feeds.

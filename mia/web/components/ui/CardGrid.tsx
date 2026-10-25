@@ -128,8 +128,9 @@ function CardView({p, now, grown, onMore, plainH, tight, clipped, store}: {p: {c
         </span> : null}
       </header>
       {/* only a declared list card's body scrolls (T-1513); it takes keyboard focus so it can be scrolled from the keyboard
-          (axe scrollable-region-focusable, t617 on Trades › Holdings) */}
-      <div className="ui-card-body" data-card-body="" tabIndex={list ? 0 : undefined} role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
+          (axe scrollable-region-focusable, t617 on Trades › Holdings), and only while it actually scrolls (T-1484: the
+          grid's measure sets it), so a card is one tab stop, not its title and then its body under the same name */}
+      <div className="ui-card-body" data-card-body="" role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
         {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <>{c.body}{tall && c.full ? c.full : null}</>}
       </div>
       {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
@@ -182,6 +183,12 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     // T-1513: the no-inner-scroll rule on every card (phone included); the cards that cut content show "Show details"
     const cut = els.filter((el) => clipCard(el, isListCard(el.dataset.card, LAYOUT), window)).map((el) => el.dataset.card as string).sort().join(' ');
     if (cut !== clippedRef.current) { clippedRef.current = cut; if (flush) flushSync(() => setClipped(cut)); else setClipped(cut); }
+    // T-1484: a list card's body is a tab stop only while its content is taller than the body (it can be scrolled)
+    for (const el of els) {
+      const body = isListCard(el.dataset.card, LAYOUT) ? el.querySelector<HTMLElement>('.ui-card-body') : null;
+      if (body && body.scrollHeight > body.clientHeight + 1) body.setAttribute('tabindex', '0');
+      else if (body) body.removeAttribute('tabindex');
+    }
     if (stacked) return;
     const ref = els.find((e) => Number(e.dataset.rows) >= 1);
     if (!ref) return;

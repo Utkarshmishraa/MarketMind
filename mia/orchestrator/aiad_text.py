@@ -13,23 +13,17 @@ from uuid import uuid4
 
 import httpx
 
+import ai_state
+
 
 class AiadUnavailable(RuntimeError):
     pass
 
 
 def _token() -> str:
-    """The AIAD client token: AIAD_CLIENT_TOKEN, else the file named by AIAD_CLIENT_TOKEN_FILE (T-795: Docker mounts a
-    machine-only file read-only, so the token is never in the image, the compose file or `docker inspect`)."""
-    token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
-    path = os.getenv("AIAD_CLIENT_TOKEN_FILE", "").strip()
-    if token or not path:
-        return token
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read().strip()
-    except OSError:
-        return ""
+    """The AIAD client token (market_contracts.aiad_client: the one reader)."""
+    from market_contracts.aiad_client import client_token
+    return client_token()
 
 
 def _cfg() -> tuple[str, str]:
@@ -49,7 +43,7 @@ async def _analyze(body: dict[str, Any], wait: int = 90) -> dict[str, Any]:
     try:
         r = await within(call(), wait + 15)
     except (httpx.HTTPError, asyncio.TimeoutError) as exc:
-        raise AiadUnavailable(f"AIAD unreachable: {type(exc).__name__}") from exc
+        raise AiadUnavailable(ai_state.unreachable_reason(exc)) from exc   # T-1195: a stopped AI is "off", not an error
     if r.status_code == 202:
         raise AiadUnavailable("AIAD still working (timeout); try again shortly")
     if r.status_code != 200:

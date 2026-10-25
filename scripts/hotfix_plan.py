@@ -47,6 +47,7 @@ REFUSE_PREFIX = {
     "deploy/": "deploy / compose / Docker files",
     "mia/deploy/": "deploy files",
     "mia/requirements/": "Python dependency locks (rebuilds every image's dependency layer)",
+    "aiad/requirements/": "the AIAD dependency lock (rebuilds the ai image's dependency layer)",
     "mia/config/": "shared config (risk limits, calendars, settings) read by every service",
     "docs/designs/": "runtime design register copied into every image",
 }

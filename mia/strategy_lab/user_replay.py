@@ -33,6 +33,7 @@ from statistics import mean
 from typing import Callable, Optional, Sequence
 
 from market_contracts import indicators as ind
+from replay_lab import trial_ledger
 
 from strategy_lab.stats import bootstrap_ci
 from strategy_lab.user_spec import (LABEL, IndicatorCondition, Operand, UserStrategySpec, ValueCondition,
@@ -227,28 +228,6 @@ def summarise(trades: Sequence[UserTrade]) -> dict:
             "examples": [t.__dict__ for t in list(trades)[-5:]]}
 
 
-def _trial_ledger_path() -> Path:
-    from replay_lab.splits import load_validation
-    root = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
-    base = Path(root) if root else Path(__file__).resolve().parents[1] / "replay_lab" / "data"
-    rel = (load_validation().get("backtest_gate") or {}).get("trial_ledger", "backtest/trials.jsonl")
-    return base / rel
-
-
-def append_trial(path: Path, row: dict) -> None:
-    """Append one attempt to the shared trial ledger: same file, line format and numbering as
-    replay_lab.backtest.certify (``_ledger_append`` / ``_ledger_rows``). Not imported from there on purpose: certify
-    imports the live idea pipeline (orchestrator.ideas.risk_gate), and a user strategy has no path to it (T-1244)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    if path.is_file():
-        with path.open("r", encoding="utf-8") as handle:
-            count = sum(1 for line in handle if line.strip())
-    with open(path, "a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps({**row, "trial_number": count + 1}, sort_keys=True, separators=(",", ":"),
-                                default=str) + "\n")
-
-
 def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Callable[[], datetime] | None = None,
               loader: Callable[[str, str], list[Candle]] | None = None, split: Callable | None = None,
               ledger: Path | None = None, budget: dict | None = None) -> dict:
@@ -264,7 +243,7 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
         return {"night": night, "status": "DEFERRED", "reason": f"user strategies never run in market hours: {held}",
                 "runs": []}
     loader = loader or (lambda symbol, tf: load_bars(history_dir() / f"{symbol.replace(' ', '_')}.json", tf))
-    ledger = ledger or _trial_ledger_path()
+    ledger = ledger or trial_ledger.ledger_path()
     began, runs = _time.monotonic(), []
     for item in store.active()[: bounds.max_active]:
         sid, latest = item["strategy_id"], item["latest"]
@@ -291,7 +270,7 @@ def run_night(night: str, store: UserStrategyStore | None = None, *, clock: Call
         except Exception as exc:  # one bad strategy never stops the others
             status, result = "FAILED", {"reason": type(exc).__name__, "label": LABEL, "scope": "RESEARCH/USER"}
         if store.record_run(sid, latest["version"], latest["fingerprint"], night, started, status, result):
-            append_trial(ledger, {"evaluated_at": started, "scope": "USER", "family": f"USER:{sid}",
+            trial_ledger.append_numbered(ledger, {"evaluated_at": started, "scope": "USER", "family": f"USER:{sid}",
                                   "config_version": f"v{latest['version']}:{latest['fingerprint']}",
                                   "side": item["latest"]["spec"].get("direction"), "layer": "UNDERLYING",
                                   "market_regime": "ALL", "status": status,

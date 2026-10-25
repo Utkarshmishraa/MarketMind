@@ -62,7 +62,7 @@ personal poll, LIVE_SESSIONS, Muhurat row, calendar coverage). Nothing was edite
 | 19 | G9 ops | `scripts/market_hours_guard.py:49-75`, `deploy/docker/MarketHoursHold.ps1:23-36,90-123`, `scripts/mm_policy.py:126-138`, `deploy/docker/ops.conf:13-14` | Change freeze coded three times with own weekday + holiday + IST-by-hand rules and fixed 08:15/15:45; only `watchdog.py:1112` uses the schedule. On Muhurat a full deploy/gate is allowed 13:00-14:05 (no lead); "15:45 IST" printed as the freeze end (`mm.ps1:333,343`, `hotfix-check.sh:40,87`, `DeployEvidence.ps1:239`, `hotfix_plan.py:345`) while Muhurat ends 15:50 | Cold services at Muhurat pre-open; three rules to drift |
 | 20 | G8 jobs | `batch_scheduler/loop.py:78-81,98-101,139-142`; `batches.yaml:68`; `scripts/live_session_recorder.py:189` | Loop day rule is `weekday() < 5 or special_session` (not holiday-aware): on weekday holidays the recorder polls decisions every 60 s 08:50-15:35 and writes a `live_sessions/<holiday>/session_log.jsonl`; the day hold blocks catch-up all holiday. Recorder stops 15:35, before the 15:40 F&O close, every CAS day; on Muhurat it starts 5 h early | Last 5 min of F&O events never recorded; a fake "session" log on holidays |
 | 21 | G7 orch ideas | `orchestrator/ideas/service.py:53` (`LIVE_SESSIONS`), `:808-809`; `session.py:164` | CLOSING_AUCTION (15:15-15:40, F&O still trades) is excluded from the live passes, so ACTIVE option ideas get no stop/target/trail tracking in the last 25 min. The session.py docstring says the exclusion is deliberate for entries; confirm the monitor covers exits before changing | Possible missed or late exit events daily (confirm first) |
-| 22 | G9 ops (aiad) | `aiad/src/aiad/core/warm.py:51-55,86-103`; `providers/ollama_provider.py:105-108`; `deploy/docker/watchdog.py:326,388-425` | AIAD keep-alive uses its own `AIAD_MARKET_WINDOW_IST` 08:55-15:45 and `weekday() < 5` unless the Start AI hint arrived. Weekday holiday: one chat holds the GPU ~5.75 h. Muhurat: watchdog warms but sends no hint -> 30 min keep-alive -> reload every 10 min (`AI_WARM_RETRY_S`) | GPU held on holidays; model reload churn on Muhurat |
+| 22 | G9 ops (aiad) | `aiad/src/aiad/core/warm.py:51-55,86-103`; `providers/ollama_provider.py:105-108`; `deploy/docker/watchdog.py:326,388-425` | Historical finding, resolved by G9: AIAD once used its own 08:55-15:45 market window and weekday check unless the Start AI hint arrived. A weekday holiday could hold the GPU ~5.75 h; Muhurat could trigger 30 min keep-alive and reload every 10 min (`AI_WARM_RETRY_S`). The caller now supplies the verified session end. | Historical impact: GPU held on holidays; model reload churn on Muhurat |
 | 23 | G1 server | `server/src/services/live_prices_service.py:215-260` | Holdings prices: off-market re-parses every holding's 5-year candle JSON every 5 s per portfolio socket; 09:00-09:15 and after the close serves `offline_close` (often the previous day per #13) labelled historical | CPU/disk every 5 s per tab; portfolio a day off after the close |
 | 24 | G4 signals | `signal_engine/scanner.py:27,72,134,277`, `filters.py:36`, `bars.py:33,89`, `service.py:86,313,316,355,370,489,620`, `leases.py:131`, `config/signal_engine.yaml:42-43,96`; `insight_data/history_days.py:54,104` | Fixed 09:15 anchor / 09:30 ORB end / `(9,16)` rewarm / 08:45-15:40 watch / 09:30-14:30 window: on Muhurat no ORB ever forms, relative volume compares offset 305+ with a normal day (near zero) and then skews the profile; rewarm at 09:16 Sunday clears its flag before any bar, so a late Muhurat login never rewarms | Muhurat signals silently wrong/empty; next sessions' volume profile distorted |
 | 25 | G7 orch ideas | `ideas.yaml:121-123`, `index_plan.PLAN_AT time(9,30)`, `staged.py:274,354`, `desk_watch.py:465`, `premarket_plan.py:485-517`, `premarket_plan_router.py:100-108`, `session_mode.py:15-19,38` | Muhurat: no staged watchlist, no NIFTY plan, `staged.py:274` `max()` of an empty opening-range list raises ValueError (latent); premarket plan: weekend bias "not today" stale, "set at 09:30" message on weekends, evening recap visible from literal 15:30; session_mode PRE_OPEN from 08:00 (Muhurat: 08:00-14:05) | Silent empty special session; wrong weekend labels |
@@ -115,7 +115,7 @@ Files: `mia/insight_data/kite.py`, `chain.py` (option_quotes and last_sessions o
 `history_days.py` (54/104), `options.py` (75), `mia/stream_quote.py`, `mia/index_constituents.py`.
 1. #6 `instruments()`: key by `quiet_since(now).date()` when quiet, else today IST; on Kite error serve newest
    on-disk file labelled with its date; single-flight per exchange; re-check `_rejected` after
-   `kite_limiter.acquire`; persist the rejection fingerprint; replace `INSTRUMENTS_READY` 08:35 with "before
+   `kite_limiter.acquire`; persist the rejection fingerprint; replace the former 08:35 readiness cutoff with "before
    today's pre-open start keep the last session's file".
 2. #4 option_quotes: store the wall time with each body; use `serve_window(built_wall, OPTION_QUOTE_SERVE_STALE,
    quiet_since(now))`; do not refetch a body built after `since`.
@@ -203,7 +203,7 @@ Files: `mia/batch_scheduler/runner.py`, `jobs.py`, `loop.py`, `retry_policy.py`,
 `scripts/live_session_recorder.py`.
 1. #9: pass `self.calendar.answer` (tri-state) to `night_hold_reason`, `night_hold_starts`,
    `night_start_decision`; `in_live_window` = `market_schedule.quiet_since(now) is None` (09:00 pre-open to F&O
-   close, Muhurat included, UNKNOWN fails closed). Also fixes `live_window_start 09:15` (jobs.py:157, yaml:39).
+   close, Muhurat included, UNKNOWN fails closed). This removes the separate fixed 09:15 start (jobs.py:157, yaml:39).
 2. #20 loop: recorder gate `is_trading_day(day) is True`; holds use `may_be_session`; recorder window
    `resolve_time("CM_CAS.open-25m")` .. `resolve_time("FO.close")` passed as `--stop` (recorder default 15:35).
 3. `batches.yaml:56-68` slots 16:00/16:20/16:45/20:00, day_hold 08:45, retry_hold 08:15: parse with
@@ -212,9 +212,9 @@ Files: `mia/batch_scheduler/runner.py`, `jobs.py`, `loop.py`, `retry_policy.py`,
    waits to 01:30; run one pass when `/var/lib/mia/insight-session/session.env` changes while LOGIN_NEEDED is open.
    `backtest_tail` sits after `minute_history` (90 min) and `session_options` (60 min) in the 16:20 pass and can hit
    its 17:00 finish-by having fetched nothing: order it first or give it its own pass at `bars_final_at(day_bars)`.
-5. Backtest blackout `blackout_weekdays [0-4]` (`backtest.yaml:48-49`, `data.py:508-517`, `replay_ideas.py:175`):
-   applies when `is_trading_day(day) is not False`, window from anchors; scheduler's parsed
-   `night_blackout_weekdays` (jobs.py:178) is unused - delete one of the two rules.
+5. Backtest blackout: the former weekday list (`backtest.yaml:48-49`, `data.py:508-517`, `replay_ideas.py:175`) is
+   removed; `is_trading_day(day) is not False` and the session anchors now define the window. The scheduler's parsed
+   the scheduler's parsed night weekday list (jobs.py:178) was unused; keep only the calendar-based rule.
 6. `data_quality/validate.py:10,61-63,139` `SESSION_OPEN time(9,15)` / `9*60+15`: Muhurat day marked INCOMPLETE
    (~305 "missing" bars) and 15m bars SUSPECT; use `open_time(day, segment)`.
 7. `ban_retry.py:21` "16:00" cutoff -> anchor; `user_replay.py:41` own FREEZE (08:15,15:45) -> the one freeze rule (G9).
@@ -236,8 +236,8 @@ Files: `scripts/market_hours_guard.py`, `scripts/mm_policy.py`, `deploy/docker/M
    `Volume-Copy.ps1` after-close copy runs on weekends/holidays (two identical copies with keep_days 2).
 4. #22 AIAD keep-alive: caller passes the session end (watchdog `ai-router warm --until HH:MM` from
    `session_span`; Start AI relay sends the span end); unknown day = idle keep-alive; delete the weekday fallback,
-   `AIAD_MARKET_WINDOW_IST` and `watchdog.py:326 AI_WARM_WINDOW "08:55-15:45"`; `watchdog.py:1127` weekday
-   fallback.
+   AIAD's separate market-window setting, the watchdog's fixed 08:55-15:45 window, and its weekday fallback
+   (`watchdog.py:1127`) are retired.
 5. AIAD news every 15 min 24x7 (`news/job.py:27-30,94-101`, ~2,300 fetches/day, 2/3 off-market; no GPU): 60 min
    off-session using the day answer MIA already pushes (T-1271) or a read-only `session_days.json` mount; keep 15
    min when unknown (news is not a gate).
@@ -291,7 +291,7 @@ Fixed session / market times outside the schedule (beyond the T-492 allowlist): 
 (08:15/15:45), `storage_view.py:38` (10:00/16:00), `config/ideas.yaml:121-123`, `batches.yaml:39,56-68`,
 `backtest.yaml:48`, `deploy/docker/ops.conf:13-14`, `MarketHoursHold.ps1:91`, `data-volumes.json:39-40`,
 `strategy_lab/user_replay.py:41`, `data_quality/validate.py:10,63,139`, `scripts/live_session_recorder.py:189`,
-`market_events/ban_retry.py:21`, `deploy/docker/watchdog.py:326`, `aiad/.../warm.py:51-55` (AIAD_MARKET_WINDOW_IST),
+`market_events/ban_retry.py:21`, `deploy/docker/watchdog.py:326`, `aiad/.../warm.py:51-55` (the retired AIAD-local session window),
 `scripts/dev-replay-day.ps1:26-27`, `mia/web/components/market-insight/OiAnalyticsTab.jsx:12-14`,
 `mia/web/components/chart/live-candle.js:16-20`, `mia/web/lib/desk-logic/desk-ai.js:63`, freeze-end text
 (`mm.ps1:333,343`, `hotfix-check.sh:40,87`, `DeployEvidence.ps1:239`, `hotfix_plan.py:345`).

@@ -32,6 +32,10 @@ const REC = {
   charges_since_entry: 295.02, charges_since_entry_basis: 'EXECUTED_ORDERS', charges_since_entry_reason: null,
   net_since_entry: 18639.48, net_since_entry_basis: 'net_since_entry = gross_since_entry - charges_since_entry (closed leg)', net_since_entry_reason: null,
   // T-1525: the Tracker's rule review of the leg (trade_tracker/personal_trades.py closed_rule_review), passed through
+  // T-1813: the Tracker's one trade R of the leg (trade_tracker/personal_trades.py closed_r), passed through by /personal/closed:
+  // average entry 189.90 − MIA rule stop at entry 139.00 = 50.90 per unit; (262.725 − 189.90) / 50.90 = 1.43; 18639.48 / (50.90 × 260) = 1.41
+  r_multiple: 1.43, r_gross: 1.43, r_net: 1.41, r_basis: "R-multiple of the trade's own risk |average entry - stop recorded at entry|",
+  r_stop: 139.0, r_stop_source: 'MIA_RULE', r_anchor: 189.9, risk_per_unit: 50.9, trade_risk: 13234.0,
   review: {verdict: 'PARTLY_CHECKED', broken: [], learn: 'Nothing broken.', checks: [
     {id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 139.00'},
     {id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 10:43 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)'},
@@ -72,14 +76,13 @@ test('every fact row filled from the record: R and net exact, formula stated, no
   const facts = rv.lines.filter(l => !RULE_LABELS.has(l.k));   // the rule rows are the Tracker's own (asserted below)
   assert.ok(!facts.some(l => /UNAVAILABLE/.test(l.v)), facts.filter(l => /UNAVAILABLE/.test(l.v)).map(l => `${l.k}: ${l.v}`).join('\n'));
   assert.equal(rv.net, 18639.48);
-  assert.equal(rv.tradeR, 18934.5 / (53 * 260));
-  assert.equal(rv.rNet, 18639.48 / (53 * 260));
+  assert.equal(rv.tradeR, 1.43);   // T-1813: the Tracker's figure, never recomputed by the card
+  assert.equal(rv.rNet, 1.41);
   assert.equal(line(rv, 'Result'), '+₹18,934.50 gross (your fills, FIFO) − ₹295.02 charges = +₹18,639.48 net · Tracker P&L contract (TRACKER_PNL_CONTRACT_V1), since entry');
   const tr = line(rv, 'Trade R');
-  assert.match(tr, /^R-multiple \+1\.37 gross · \+1\.35 net\. Formula \(T-400 5\.5\): risk per unit = first entry 192\.00 − stop at entry 139\.00 = 53\.00; trade risk = 53\.00 × 260 qty = ₹13,780\.00/);
-  assert.match(tr, /With 3 adds \(average entry 189\.90\), the risk per unit stays measured from the first entry/);
+  assert.equal(tr, "R-multiple +1.43 gross · +1.41 net. From the Tracker: risk per unit = 50.90 (entry 189.90, the MIA rule stop at entry 139.00); R-multiple of the trade's own risk |average entry - stop recorded at entry|.");
   assert.doesNotMatch(tr, /1R|budget unit/);   // T-887: the record's old risk.one_r is ignored (no personal 1R)
-  assert.match(line(rv, 'Entries'), /^first entry 192\.00 at 10:43 \(first fill\) · add 187\.63 at 10:43 \(R-multiple −0\.08 at the add\) · add 189\.36 at 10:45 \(R-multiple −0\.05 at the add\) · add 180\.61 at 10:50 \(R-multiple −0\.21 at the add\) · average 189\.90 · 3 of 3 adds below the first entry \(averaging down\)$/);
+  assert.match(line(rv, 'Entries'), /^first entry 192\.00 at 10:43 \(first fill\) · add 187\.63 at 10:43 \(R-multiple −0\.04 at the add\) · add 189\.36 at 10:45 \(R-multiple −0\.01 at the add\) · add 180\.61 at 10:50 \(R-multiple −0\.18 at the add\) · average 189\.90 · 3 of 3 adds below the first entry \(averaging down\)$/);
   assert.equal(line(rv, 'Exit'), '262.73 at 11:29 (average of your exit fills) · after target 2 (270.00) hit at 11:29 (traded 276.80); earlier target 1 (230.00) hit at 11:25 (traded 256.95)');
   // T-1525: the rule rows are the Tracker's review, word for word; the card judges no rule
   assert.equal(line(rv, 'Stop recorded at entry'), 'kept: MIA rule stop 139.00');
@@ -88,7 +91,7 @@ test('every fact row filled from the record: R and net exact, formula stated, no
   assert.equal(line(rv, 'Entry inside 09:15–15:15'), 'kept: entry 10:43 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)');
   assert.equal(line(rv, 'Fill within the chase limit'), 'N/A: personal trade, no MIA alert linked');
   assert.equal(line(rv, 'Size within'), 'UNAVAILABLE: sizing at entry is not stored with a closed leg');
-  assert.equal(line(rv, 'MAE / MFE'), 'worst 175.55 at 10:52 (−14.35 pts vs your average 189.90 = −0.27 R-multiple) · best 285.00 at 11:27 (+95.10 pts = +1.79 R-multiple) · from 1-minute candles (high/low), approximate; the first and last minute include prices just before your entry and after your exit');
+  assert.equal(line(rv, 'MAE / MFE'), 'worst 175.55 at 10:52 (−14.35 pts vs your average 189.90 = −0.28 R-multiple) · best 285.00 at 11:27 (+95.10 pts = +1.87 R-multiple) · from 1-minute candles (high/low), approximate; the first and last minute include prices just before your entry and after your exit');
   assert.equal(line(rv, 'After your exit'), 'next 30 min (11:30–12:00): high 280.00 at 11:40, low 250.00 at 11:50, last close 255.00 · best price vs your exit 262.73: +17.28 pts (+₹4,491.50 at 260 qty) · from 1-minute candles (high/low), approximate');
   assert.deepEqual(rv.broken, []);
   assert.deepEqual(rv.unchecked, ['size']);
@@ -98,10 +101,11 @@ test('every fact row filled from the record: R and net exact, formula stated, no
 test('UNAVAILABLE only for fields really missing, each with its specific reason', () => {
   const bare = {...REC, levels: {status: 'UNAVAILABLE'}, risk_inputs: {status: 'CLOSED', charges: null, charges_reason: 'fills (order values) unknown for this leg'},
     charges_since_entry: null, charges_since_entry_reason: 'fills (order values) unknown for this leg', net_since_entry: null, net_since_entry_reason: 'fills (order values) unknown for this leg',
-    review: undefined};   // an older Tracker: no rule review
+    review: undefined,   // an older Tracker: no rule review
+    r_multiple: null, r_gross: null, r_net: null, r_stop: null, r_anchor: 189.9, risk_per_unit: null, trade_risk: null};   // T-1813: no stop, no R
   const rv = R.closedTrackerReview(bare, {candles: null, candlesReason: '1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated'});
   assert.match(line(rv, 'Result'), /^\+₹18,934\.50 gross \(your fills, FIFO\) · net UNAVAILABLE: fills \(order values\) unknown for this leg · Tracker P&L contract \(TRACKER_PNL_CONTRACT_V1\), since entry$/);
-  assert.equal(line(rv, 'Trade R'), 'trade R UNAVAILABLE: the Tracker record carries no stop at entry (levels.stop) and you set none');
+  assert.equal(line(rv, 'Trade R'), 'trade R UNAVAILABLE: the Tracker record carries no stop at entry and you set none');
   assert.equal(line(rv, 'MAE / MFE'), 'UNAVAILABLE: 1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated');
   assert.equal(line(rv, 'After your exit'), line(rv, 'MAE / MFE'));
   assert.equal(line(rv, 'Rule review'), 'UNAVAILABLE: the Tracker sent no rule review for this leg');   // T-1525: nothing judged here
@@ -116,8 +120,12 @@ test('UNAVAILABLE only for fields really missing, each with its specific reason'
   assert.match(line(R.closedTrackerReview(REC, {candles: soon}), 'After your exit'), /^next 10 min \(11:30–11:40\).*; only 10 of 30 min so far$/);
 });
 
-test('your own stop, when set, is the R basis', () => {
-  const own = {...REC, user_plan: {stop: 150, initial_stop: 150, set_at: '2026-10-08T05:14:00+00:00', initial_set_at: '2026-10-08T05:14:00+00:00', entry_at_set: 192.0}};
+test('your own stop, when the Tracker measured R from it, is named as the R basis', () => {
+  // T-1813: the Tracker picks the stop (USER_AT_ENTRY: your stop as first recorded) and gives the R; the card names it
+  const own = {...REC, user_plan: {stop: 150, initial_stop: 150, set_at: '2026-10-08T05:14:00+00:00', initial_set_at: '2026-10-08T05:14:00+00:00'},
+    r_stop: 150, r_stop_source: 'USER_AT_ENTRY', risk_per_unit: 39.9, trade_risk: 10374.0, r_multiple: 1.83, r_gross: 1.83, r_net: 1.8};
   const rv = R.closedTrackerReview(own, {candles: candles()});
-  assert.equal(rv.tradeR, 18934.5 / (42 * 260));
+  assert.equal(rv.tradeR, 1.83);
+  assert.equal(rv.stop0, 150);
+  assert.match(line(rv, 'Trade R'), /^R-multiple \+1\.83 gross · \+1\.80 net\. From the Tracker: risk per unit = 39\.90 \(entry 189\.90, your stop as first recorded 150\.00\)/);
 });

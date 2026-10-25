@@ -23,12 +23,12 @@
 .groups { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .muted { color: var(--muted); }
 .chart { display: flex; flex-direction: column; gap: 6px; }
+.chartloading { height: 300px; }   /* T-1405 (d): the pane height while the chart code loads (CLS 0) */
 .chartlevels { display: flex; flex-wrap: wrap; gap: 4px; }
 .chartstatus { margin: 0; color: var(--muted); font-size: var(--f12); }
 .tabs { display: flex; gap: 6px; padding: 0 0 8px; }
 .tabs button { flex: 1 1 0; min-height: 44px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); font: inherit; font-weight: 600; }
 .tabs button[aria-pressed="true"] { background: var(--panel2); color: var(--text); }
-.back { align-self: flex-start; min-height: 44px; }
 /* T-937 / T-1607: the phone boot hold's loading mask (DeskPhone.jsx BootMask), over the hidden Desk, out of flow */
 .bootmask { position: absolute; inset: 0 0 auto; padding: 6px 8px; visibility: visible; }
 .bootmask p { margin: 0 0 8px; font-size: var(--f14); color: var(--muted); }

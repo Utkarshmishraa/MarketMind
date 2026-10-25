@@ -350,7 +350,7 @@
     const carry=carryIdea?M.carryFacts(carryIdea,(src&&src.sessionDays)||null,now):null;
     if(carry){
       tags.push({text:'CARRIED OVERNIGHT',tone:'act',tip:carry.notes.join(' ')});
-      if(carry.dteText)tags.push({text:carry.dte===null?'DTE UNKNOWN':`${carry.dte} trading day${carry.dte===1?'':'s'} to expiry`,tone:carry.dteLow?'crit':'mute'});
+      if(carry.dteText)tags.push({text:carry.dte===null?'Trading days to expiry not known':`${carry.dte} trading day${carry.dte===1?'':'s'} to expiry`,tone:carry.dteLow?'crit':'mute'});
     }
     const warns=[...chips,...tags.filter(t=>!(exp&&t.text===exp.text)).map(t=>({...t,rank:WARN_RANK(t.text)}))]
       .map((w,i)=>({...w,i})).sort((a,b)=>a.rank-b.rank||a.i-b.i);
@@ -394,11 +394,11 @@
   const CARD_NAMES=Object.freeze({ai:'AI note',events:"This row's events",context:'Market context',score:'How it was ranked'});
   // ── T-1601 (part B): the rules both Desks draw for the chart, TEST data, the alert cap / flood line and the phone ──
   // The chart of a row (desk-v2 openChart, React DeskChart): a live watch row by its Kite token, otherwise the idea's own
-  // stored candles (mode=replay for TEST rows: a recorded session, never live). null = no chart for this row.
+  // stored candles. null = no chart for this row; a TEST row has none (T-1851: its run's sandbox has no chart read).
   function chartSourceOf(row){
-    if(!row)return null;
+    if(!row||row.test)return null;
     const token=Number(row.token);
-    if(token>0&&!row.test)return {kind:'watch',token};
+    if(token>0)return {kind:'watch',token};
     if(row.ideaId)return {kind:'idea',ideaId:row.ideaId,instrument:row.symbol&&row.exchange==='NFO'?'contract':'underlying'};
     return null;
   }
@@ -425,12 +425,12 @@
   const CHART_TFS=Object.freeze([['1m','1m',null],['5m','5m','5m'],['15m','15m','15m'],['1h','60m','60m'],['1D','day','day']]);
   // the timeframe a chart opens on: an NSE stock / index watch row on 15m, everything else on 5m
   const chartDefaultTf=(row,src)=>(src&&src.kind==='watch'&&row&&row.exchange==='NSE'?'15m':'5m');
-  // the read of one chart (apiBase: '/api/orchestrator'): {url, tf, note}; a TEST row reads its recorded session (mode=replay)
-  function chartRequest(apiBase,src,tfLabel,test){
+  // the read of one chart (apiBase: '/api/orchestrator'): {url, tf, note}
+  function chartRequest(apiBase,src,tfLabel){
     const spec=CHART_TFS.find(t=>t[0]===tfLabel)||CHART_TFS[1];
     if(src.kind==='watch')return {url:`${apiBase}/watch/chart?instrument_token=${src.token}&timeframe=${spec[1]}`,tf:spec[0],note:''};
     const tf=spec[2]||'5m',note=spec[2]?'':' · 1m is not stored for this idea, showing 5m';
-    return {url:`${apiBase}/ideas/${encodeURIComponent(src.ideaId)}/chart?mode=${test?'replay':'live'}&instrument=${src.instrument}&timeframe=${tf}`,tf:spec[0],note};
+    return {url:`${apiBase}/ideas/${encodeURIComponent(src.ideaId)}/chart?mode=live&instrument=${src.instrument}&timeframe=${tf}`,tf:spec[0],note};
   }
   // the chart's one status line: reference only, closed candles, the last candle's time, and TEST DATA on a replayed row
   function chartStatus(row,tf,lastSec,note){

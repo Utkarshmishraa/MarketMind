@@ -28,6 +28,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
+import ai_state
 from market_observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
 from market_observability.percentile import nearest_rank
 from market_observability.redact import redact_text
@@ -44,11 +45,6 @@ AI_DOWN_ALWAYS_MESSAGE = "AI should be on (this host runs it always) but did not
 AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AIAD client token)"
 AI_ERROR_MESSAGE = "AI answered with an error (trading never waits on it)"
 
-
-def _ai_mode() -> str:
-    """This host's AI mode (deploy/docker/AiMode.ps1 -> MARKETMIND_AI_MODE in compose); unset = on-demand."""
-    mode = os.getenv("MARKETMIND_AI_MODE", "").strip().lower()
-    return mode if mode in ("always", "on-demand") else "on-demand"
 
 
 def _env_float(name: str, default: float) -> float:
@@ -124,6 +120,14 @@ def slow_causes(slow: dict[str, Any] | None) -> list[dict[str, Any]]:
         return []
     more = f" (+{len(items) - 1} more)" if len(items) > 1 else ""
     return [{"id": "slow", "label": "Slow pages and APIs", "status": WARN, "reason": f"{items[0]['text']}{more}"[:200]}]
+
+
+def _seconds_2sf(ms: float) -> str:
+    """A latency in seconds to two significant figures (T-1533: '4.0 s', '0.10 s', '12 s'; never '3990.42 ms')."""
+    s = float(ms) / 1000.0
+    if s >= 99.5:   # 2 s.f. would print 1.0e+02
+        return f"{round(s):d} s"
+    return f"{f'{s:#.2g}'.rstrip('.')} s"
 
 
 def _iso(value: datetime) -> str:
@@ -368,8 +372,8 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
         p95, bp95 = current.get("p95_ms"), base.get("p95_ms")
         if isinstance(p95, (int, float)) and isinstance(bp95, (int, float)) and bp95 > 0 \
                 and p95 > DEGRADING_RATIO * bp95:
-            reasons.append(f"p95 {p95:g} ms is over {DEGRADING_RATIO:g}x the {BASELINE_DAYS}-day same-hour "
-                           f"baseline ({bp95:g} ms)")
+            reasons.append(f"slow: p95 {_seconds_2sf(p95)} vs usual {_seconds_2sf(bp95)} (over {DEGRADING_RATIO:g}x "
+                           f"the {BASELINE_DAYS}-day same-hour baseline)")
         requests = _requests(current)
         rate = (int(current.get("errors") or 0) / requests) if requests else 0.0
         brate = base.get("rate_5xx") or 0.0
@@ -524,11 +528,11 @@ class _Timed:
 
 def _unavailable(reason: str, message: str | None = None) -> dict[str, Any]:
     return {"state": UNAVAILABLE, "message": message or AI_OFF_MESSAGE, "reason": redact_text(reason, 200),
-            "ai_mode": _ai_mode()}
+            "ai_mode": ai_state.ai_mode()}
 
 
 def _down_message() -> str:
-    return AI_DOWN_ALWAYS_MESSAGE if _ai_mode() == "always" else AI_OFF_MESSAGE
+    return AI_DOWN_ALWAYS_MESSAGE if ai_state.ai_mode() == "always" else AI_OFF_MESSAGE
 
 
 class OpsBoard:

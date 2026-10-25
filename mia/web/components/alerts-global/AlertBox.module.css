@@ -54,8 +54,8 @@
 
 /* phone (layout.json bp.phone.maxWidth = 779): a bottom bar that opens the list as a sheet */
 @media (max-width: 779px) {
-  .phoneBar { display: flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 48px; border: 0; border-top: 1px solid var(--critL);
-    background: var(--critBg); color: var(--crit); font: inherit; font-weight: 700; width: 100%; cursor: pointer; }
+  .phoneBar { display: flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 48px; border: 0; border-top: 1px solid var(--uL);
+    background: var(--uBg); color: var(--u); font: inherit; font-weight: 700; width: 100%; cursor: pointer; }
   .box[data-sheet='closed'] > :not(.phoneBar):not(.sr) { display: none; }
   .box[data-sheet='open'] { position: fixed; inset: 20% 0 0 0; z-index: 90; border-top: 1px solid var(--lineStrong); }
 }

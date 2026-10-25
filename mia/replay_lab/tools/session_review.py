@@ -7,7 +7,7 @@ good) and describe the underlying, not option premium. Small samples are reporte
 measure of strategy edge.
 
     python -m replay_lab.tools.session_review --date 2026-10-05
-    python -m replay_lab.tools.session_review --date 2026-10-01 --ideas-db replay_lab/data/replay.sqlite3 --mode REPLAY
+    python -m replay_lab.tools.session_review --date 2026-10-01 --ideas-db <Test-a-day run>/sandbox/orchestrator.sqlite3 --mode REPLAY
 """
 from __future__ import annotations
 

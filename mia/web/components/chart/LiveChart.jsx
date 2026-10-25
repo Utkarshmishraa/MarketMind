@@ -2,7 +2,8 @@
 // T-398 Live chart: chart-first. Symbol rail (My trades, Ideas, Indices, any stock), toolbar
 // (symbol, Premium/Underlying, range, timeframe), one chart instance updated with setData (never recreated), context
 // panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
 import { useDataset } from '@/hooks/query-core';
@@ -21,7 +22,6 @@ import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
 import { coarseDuration } from '@/lib/ui-core/age.js';
-import { createVisibilityPoller } from './poller';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
@@ -31,6 +31,7 @@ import { indicatorColor } from '@/lib/chart-history';
 import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
+const VWAP_LINE_STYLE = 2; // lightweight-charts LineStyle.Dashed (shape cue; keep the existing colour)
 const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
 // T-1486: every colour is a token tone (lib/chart-palette). Volume: lineStrong, >= 3:1 on the plot in both themes (review:
 // the old grey was 1.82:1). The closing-auction / freeze band is info-tinted: amber (act) stays for "act now".
@@ -96,7 +97,6 @@ export default function LiveChart({ config }) {
   const [paintedKey, setPaintedKey] = useState('');   // T-1648: the key whose candles the chart has drawn (laid out)
   const positionsRead = useDataset('personalPositions');
   const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
-  const [journal, setJournal] = useState(null);
   const ideasRead = useDataset('deskIdeas', { select: itemsOf });
   const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
   const ideasError = ideasRead.error ? 'Idea refresh failed; listed rows may be stale.' : '';
@@ -187,11 +187,16 @@ export default function LiveChart({ config }) {
   // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
   const tradeFills = view.trade ? `${view.trade.quantity}:${view.trade.status}:${(view.trade.fill_list || []).length}` : null;
 
-  // Kite fills for the selected trade (trade journal: the fills the Tracker's legs are built from).
-  useEffect(() => {
-    if (!tradeId) { setJournal(null); return undefined; }
-    return createVisibilityPoller({ intervalMs: 120_000, load: () => getJson(`${SERVER}/broker/kite/trade-journal`).then(setJournal).catch(() => setJournal({ status: 'UNAVAILABLE', items: [] })) });
-  }, [SERVER, tradeId, tradeFills]);
+  // Kite fills for the selected trade (trade journal: the fills the Tracker's legs are built from). T-1405: a React Query
+  // poll (120 s, paused in a hidden tab, re-read when it is shown again); a new fill (tradeFills) is a new key, read at once.
+  const journalRead = useQuery({
+    queryKey: ['chart', 'trade-journal', SERVER, tradeId, tradeFills],
+    queryFn: () => getJson(`${SERVER}/broker/kite/trade-journal`).catch(() => ({ status: 'UNAVAILABLE', items: [] })),
+    enabled: Boolean(tradeId),
+    placeholderData: keepPreviousData,
+    refetchInterval: 120_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false,
+  });
+  const journal = tradeId ? journalRead.data ?? null : null;
 
   // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
   // T-1510: created once the first selection is known, so the page never draws one pane and then splits it into a pair
@@ -229,7 +234,7 @@ export default function LiveChart({ config }) {
       chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
       const line = createLineSeriesAdder(chart, LineSeries);
       // T-1486: indicators are 1 px context lines (VWAP was a 2 px yellow line, the loudest mark on the chart)
-      OVERLAYS.forEach(id => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), id === 'supertrend' ? 2 : 1); });
+      OVERLAYS.forEach(id => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), id === 'supertrend' ? 2 : 1, 0, id === 'vwap' ? { lineStyle: VWAP_LINE_STYLE } : {}); });
       ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line(chartColor('faint'), 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
       // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
       // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
@@ -389,14 +394,27 @@ export default function LiveChart({ config }) {
     armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
     retryRef.current.failures = 0;
     setRetryAt(null);
-    const stop = createVisibilityPoller({ intervalMs: isIntraday(timeframe) ? 60_000 : 3_600_000,
-      load: () => { if (retryRef.current.timer === null) fetchCandles(); } });
     return () => {
-      stop(); requestRef.current?.abort();
+      requestRef.current?.abort();
       window.clearTimeout(retryRef.current.timer);
       retryRef.current.timer = null;
     };
   }, [ready, selection, key, timeframe, fetchCandles]);
+  // T-1405: the candle poll is a React Query poll (one per chart instance: fetchCandles keeps this chart's own payload,
+  // abort, retry backoff and scrolled-back history). Every run of the effect above (its cleanup aborts the read in
+  // flight) starts a new poll generation, read at once; then every 60 s intraday (1 h daily), paused in a hidden tab
+  // and re-read when it is shown again; never while a retry is scheduled.
+  const chartId = useId();
+  const pollGenRef = useRef(0);
+  const pollGen = useMemo(() => ++pollGenRef.current, [ready, selection, key, timeframe, fetchCandles]); // eslint-disable-line react-hooks/exhaustive-deps
+  useQuery({
+    queryKey: ['chart', 'candle-poll', chartId, key, pollGen],
+    queryFn: async () => { if (retryRef.current.timer === null) await fetchCandles(); return Date.now(); },
+    enabled: Boolean(ready && selection),
+    staleTime: 0, gcTime: 0, retry: false,
+    refetchInterval: isIntraday(timeframe) ? 60_000 : 3_600_000, refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
+  });
 
   const loadOlder = useCallback(async () => {
     const cur = derivedRef.current?.raw;
@@ -585,7 +603,7 @@ export default function LiveChart({ config }) {
       onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
       onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}
       focusedLevel={focusedLevel?.label || ''}
-      chartSlot={<div ref={containerRef} className="liveChartCanvas" role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
+      chartSlot={<div ref={containerRef} className="liveChartCanvas" data-testid="live-chart-canvas" data-vwap-line-style={VWAP_LINE_STYLE === 2 ? 'dashed' : 'other'} role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
         {loading && !d.closed.length && <span style={{ position: 'absolute', left: 12, top: 12 }}>Loading candles…</span>}
       </div>}
     />

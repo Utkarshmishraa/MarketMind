@@ -237,6 +237,8 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
 
 def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_path, monkeypatch):
     """T-198: with idea_gate.mode enforce, approving a BLOCKed idea needs a written reason; it is recorded."""
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the override path; the essentials are verified
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
     # (which would otherwise lapse them) do not change what this test checks.
     from orchestrator.ideas import monitor

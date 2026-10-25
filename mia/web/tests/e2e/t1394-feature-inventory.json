@@ -896,7 +896,7 @@
    "items": [
     {
      "id": "BT-07",
-     "sel": "data-testid=replay-day"
+     "sel": "data-testid=test-day-card"
     },
     {
      "id": "BT-10",

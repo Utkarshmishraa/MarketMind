@@ -9,7 +9,6 @@ import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -22,17 +21,17 @@ from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
+from orchestrator.ideas import idea_status as idea_status_mod
+from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
-from orchestrator.ideas.service import IdeasService, idea_segment, top_view
-from orchestrator.ideas.series import IST, Bar, bars_from_kite
-from orchestrator.ideas.store import LATEST_SESSION, IdeaStore
+from orchestrator.ideas.service import IdeasService
+from orchestrator.ideas.ranking import idea_segment, top_view
+from orchestrator.ideas.series import IST, Bar
+from orchestrator.ideas.store import CARRY_ENDED, LATEST_SESSION, IdeaStore, ended_in_session
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, trade_event_text
 from orchestrator.option_charts import chart_projection
 
-REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
 # T-915: reports live in the one configured home (writable data volume in Docker), the same one the writers use
-from replay_lab.paths import reports_dir as _reports_dir
-REPLAY_REPORTS = _reports_dir()
 # T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
 # cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so this only coalesces
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.
@@ -258,7 +257,7 @@ def project(value: Any, spec: Any) -> Any:
 # the default /monitor body.
 DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
                   "approval": ("override", "why"),
-                  "risk_gate": ("config_source", "hard_failures", "unavailable"),
+                  "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable"),
                   "risk_gate.checks": ("passed",),
                   "event_check": ("coverage", "unavailable", "notes", "checklist_item")}
 
@@ -289,13 +288,18 @@ def desk_trim(item: dict) -> dict:
 def desk_row(item: dict) -> dict:
     """T-602: the /monitor?view=desk form of an entry card: DESK_DETAIL_KEYS left out (on the detail read).
     T-566: and DESK_LIST_TRIM, which no desk reader uses. T-1359: plus the compact plain-language block (`plain`,
-    plain_facts.compact), computed from the full row before the trim, on the gate's own thresholds."""
+    plain_facts.compact), computed from the full row before the trim, on the gate's own thresholds. T-1586: an entry
+    card's status word and reason (idea_status.for_list); its three facts are on the detail read."""
     from orchestrator.ideas import monitor as _plain_mon, plain_facts
     out = desk_trim({k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS})
     cfg = _ANNOT_CONFIG.get("value")
     plain = plain_facts.list_form(item, plain_facts.limits(cfg[0][0], cfg[1]) if cfg else None, _plain_mon.clock())
     if plain is not None:
         out["plain"] = plain
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    gate = (cfg[0][0].get("idea_gate") if cfg and isinstance(cfg[0][0].get("idea_gate"), dict) else None) or {}
+    if pay.get("event_type") in set(gate.get("entry_events") or []):   # T-1586: the card's word and its reason
+        out["idea_status"] = idea_status_mod.for_list(pay.get("backtest_gate"))
     return out
 
 
@@ -611,10 +615,6 @@ class ProcessNote(BaseModel):
     mood: str | None = Field(default=None, max_length=32)
 
 
-class ReplayRun(BaseModel):
-    sessions: list[date] = Field(min_length=1, max_length=10)
-
-
 def _candles(bars: list[Bar], minutes: int, interval: str) -> list[Candle]:
     out = []
     for bar in bars:
@@ -804,13 +804,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             _mon.drop_feed_reads()
 
     router = APIRouter(dependencies=[Depends(track_writes)])
-    replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
-
-    def replay_store(require_active: bool = False) -> IdeaStore:
-        gate = test_mode.status()
-        if not gate["enabled"] or (require_active and not gate["active"]):
-            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}. {gate.get('disabled_reason') or ''}".strip())
-        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
 
     def catalogue_snapshot() -> tuple:
         """T-229: the cached Kite instrument list (rows, loaded_at) or (None, None); never a Kite call."""
@@ -876,9 +869,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def store_for(mode: str) -> IdeaStore:
         if mode == "live":
             return live
-        if mode == "replay":   # 8 Oct: replay/TEST rows are never served while the market session is live
-            return replay_store(require_active=True)
-        raise HTTPException(422, "mode must be live or replay")
+        # T-1851: the old shared TEST store (mode=replay) is retired; TEST rows come from a Test-a-day run
+        # (GET /api/orchestrator/test-day/runs/{id}/desk), each run in its own sandbox database
+        raise HTTPException(422, "mode must be live (TEST rows: /api/orchestrator/test-day/runs)")
 
     @router.get("/api/orchestrator/test-mode")
     async def test_mode_status():
@@ -965,10 +958,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         items = items[offset:offset + limit] if filtered else items[:limit]
         if mode == "live":
             annotate_ideas(items)
+        if carry and session:   # T-1760: a carried idea whose shown status ended (e.g. its contract EXPIRED) is not carried
+            day = store.resolve_session(session)
+            items = [i for i in items if i.get("opened_session") == day or i.get("status") not in CARRY_ENDED
+                     or ended_in_session(i, day)]   # T-1752: ended in this session: kept, as on the undated list
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
-        return json_body({"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset,   # T-1515
-                          "events": events, "label": test_mode.status()["label"] if mode == "replay" else None,
+        return json_body({"mode": mode.upper(), "items": items, "offset": offset,   # T-1515
+                          "events": events,
                           "disclaimer": DISCLAIMER})
 
     def annotate_ideas(items: list[dict]) -> None:
@@ -1007,20 +1004,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return found
 
     async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str) -> tuple[list[Bar], int, str]:
-        """Bars for the idea's own instrument: replay history files, or Kite for live ideas."""
+        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
         contract = idea.get("contract") or {}
         minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
-        if mode == "replay":
-            if use_contract:
-                path, minutes, timeframe = REPLAY_DATA / "options" / f"{contract['tradingsymbol']}.json", 5, "5m"
-            else:
-                folder = {"5m": "5minute", "15m": "15minute", "60m": "15minute", "day": "day"}[timeframe]
-                path = REPLAY_DATA / folder / f"{idea['symbol']}.json"
-                minutes, timeframe = ({"5minute": 5, "15minute": 15, "day": 375}[folder],
-                                      {"5minute": "5m", "15minute": "15m", "day": "day"}[folder])
-            if not path.exists():
-                raise HTTPException(404, "Replay history for this instrument is not cached")
-            return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]), minutes, timeframe
         token = contract.get("instrument_token") if use_contract else None
         if token is None:
             tokens, _ = await service.catalogue()
@@ -1143,10 +1129,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     counts.pop("PENDING_APPROVAL")
             if not quarantined and row.get("segment") in pending:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
-        return await json_off_loop({"mode": mode.upper(), "test": mode == "replay", "items": items,   # T-1515
+        return await json_off_loop({"mode": mode.upper(), "items": items,   # T-1515
                                     "counts": counts, "pending_by_segment": pending,
-                                    "view": "full" if full else "history" if view == "history" else "list",
-                                    "label": test_mode.status()["label"] if mode == "replay" else None})
+                                    "view": "full" if full else "history" if view == "history" else "list"})
 
     @router.get("/api/orchestrator/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
@@ -1173,9 +1158,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         await asyncio.to_thread(show_lapses, store, items)   # T-442: a due lapse reads LAPSED; nothing is written
         detail_state["computes"] += 1
         await annotate_gate(store, items, mode, full=lambda _item: True, use_cache=False)
-        result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
-                  "computed_at": datetime.now(timezone.utc).isoformat(),
-                  "label": test_mode.status()["label"] if mode == "replay" else None}
+        result = {"mode": mode.upper(), "item": items[0], "view": "full",
+                  "computed_at": datetime.now(timezone.utc).isoformat()}
         body = (await json_off_loop(result)).body
         if cacheable:
             with detail_lock:
@@ -1328,7 +1312,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 never.append(f"INVALID_LEVELS: {item.get('levels_issue')}: the entry, stop and targets are not coherent")
             from orchestrator.ideas.risk_gate import event_time
             if event_type in set(gate.get("entry_events") or []) and event_time(item.get("event_at")) is None:
-                override.append("event time missing: the card's age cannot be checked (and it never lapses)")
+                # T-1775 (review MM-02): an essential input that cannot be verified refuses; no written reason releases it
+                never.append("event time missing: the card's age cannot be checked (and it never lapses)")
             verdict = item.get("risk_gate") or {}
             if gate.get("mode") != "annotate":   # enforce, also when the mode is missing (fail closed)
                 reasons = "; ".join(verdict.get("reasons") or []) or "no reason recorded"
@@ -1337,8 +1322,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     (never if hard else override).append(
                         f"Risk gate BLOCK{' (not overridable: ' + ', '.join(hard) + ')' if hard else ''}: {reasons}")
                 elif verdict.get("verdict") == "UNAVAILABLE":
-                    unknown = ", ".join(verdict.get("unavailable") or []) or "the gate"
-                    override.append(f"Risk gate UNAVAILABLE (could not verify: {unknown}): {reasons}")
+                    # T-1775 (review MM-02): an essential check (risk.yaml idea_gate.non_overridable_checks: market
+                    # session, F&O ban, live quote vs card, contract facts / expiry) that could not be verified refuses;
+                    # only quality checks keep the written-reason override. A verdict without the list fails closed.
+                    unknown = verdict.get("unavailable") or ["the gate"]
+                    essential = verdict.get("hard_unavailable", unknown)
+                    if essential:
+                        named = "; ".join(f"{c.get('label')}: {c.get('reason')}" for c in verdict.get("checks") or []
+                                          if c.get("name") in essential) or reasons
+                        never.append(f"Risk gate UNAVAILABLE (not overridable: could not verify "
+                                     f"{', '.join(essential)}): {named}")
+                    else:
+                        override.append(f"Risk gate UNAVAILABLE (could not verify: {', '.join(unknown)}): {reasons}")
         state = "REFUSED" if never else "OVERRIDE" if override else "OK"
         return {"state": state, "never": never, "override": override,
                 "min_override_chars": int(gate.get("min_override_chars") or 10),
@@ -1707,11 +1702,23 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                                           or "t1").lower(), spread=spread,
                                                              costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
+                    # T-1586: Skip / Paper / Eligible with its three facts (display only, never decides), on the detail
+                    # read only; a list row's word and reason come from desk_row (idea_status.for_list), T-566 budget
+                    if entry_card and not use_cache:
+                        stress = await once("bad_fill_stress", lambda: asyncio.to_thread(idea_status_mod.stress))
+                        item["idea_status"] = idea_status_mod.idea_status(payload.get("backtest_gate"),
+                                                                          item.get("sizing"), stress)
                     if pending and entry_card:
                         if sizing_budget:
                             t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
+                        # T-1591: a positional stock idea's dated red-flag facts (results, F&O ban), never a score
+                        flags = positional_flags.facts(symbol=(idea or {}).get("symbol") or payload.get("symbol"),
+                                                       kind=subject.get("kind"), horizon=(idea or {}).get("horizon"),
+                                                       event_check=item.get("event_check"), ban=context.get("ban"))
+                        if flags is not None:
+                            item["red_flags"] = flags
                         guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
                             t = time.monotonic()
@@ -1724,6 +1731,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
+                                         "hard_unavailable": ["gate_error"],
                                          "reasons": [f"risk gate could not be evaluated ({type(exc).__name__})"]}
                     item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
@@ -1757,6 +1765,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             for item in items:
                 item.setdefault("risk_gate", {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                               "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
+                                         "hard_unavailable": ["gate_error"],
                                               "reasons": ["risk gate could not be evaluated"]})
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
@@ -1847,7 +1856,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
 
-    @router.post("/api/orchestrator/inbox/{event_id}/approve")
+    def from_this_pc(request: Request) -> None:
+        """T-1768: approve / reject act only on a write from this PC (the web proxy's loopback marker); the phone views."""
+        from market_observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc as marked
+        if not marked(request.headers):
+            raise HTTPException(403, VIEW_ONLY_REFUSAL)
+
+    @router.post("/api/orchestrator/inbox/{event_id}/approve", dependencies=[Depends(from_this_pc)])
     async def approve(event_id: str, mode: str = "live", body: Decision | None = None):
         body = body or Decision()
         from orchestrator.ideas import monitor, risk_gate
@@ -1957,7 +1972,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                         type(exc).__name__)
         return result
 
-    @router.post("/api/orchestrator/inbox/{event_id}/reject")
+    @router.post("/api/orchestrator/inbox/{event_id}/reject", dependencies=[Depends(from_this_pc)])
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
@@ -2050,33 +2065,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return idea_id, _json(contract.model_dump(mode="json"))
         except Exception as exc:
             _log.warning("equity_handoff_failed idea_id=%s error=%s", payload.get("idea_id"), exc)
-
-    @router.post("/api/orchestrator/replay/ideas")
-    async def run_replay(body: ReplayRun):
-        replay_store(require_active=True)
-        if replay_tasks["running"]:
-            raise HTTPException(409, "A replay is already running")
-        from replay_lab.replay_ideas import run
-        replay_tasks["running"] = True
-        try:
-            report = await asyncio.to_thread(lambda: asyncio.run(run(sorted(body.sessions))))
-        except SystemExit as exc:
-            raise HTTPException(403, str(exc)) from exc
-        except FileNotFoundError as exc:   # T-201: replay data is per machine (gitignored), never a 500
-            raise HTTPException(409, f"Replay data is not installed on this machine ({Path(exc.filename or '').name or exc}). "
-                                     "Build it with: python -m replay_lab.tools.catalogue, then "
-                                     "python -m replay_lab.tools.fetch_universe (after the close).") from exc
-        finally:
-            replay_tasks["running"] = False
-        return {k: v for k, v in report.items() if k != "event_counts"}
-
-    @router.get("/api/orchestrator/replay/ideas/report")
-    async def replay_report():
-        replay_store(require_active=True)
-        reports = sorted(REPLAY_REPORTS.glob("replay_*.json"), key=lambda p: p.stat().st_mtime)
-        if not reports:
-            raise HTTPException(404, "No replay report yet")
-        return json.loads(reports[-1].read_text(encoding="utf-8"))
 
     @router.get("/api/orchestrator/ideas/config")
     async def ideas_config():

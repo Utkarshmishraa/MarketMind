@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.lifecycle import Idea
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc
@@ -76,6 +76,7 @@ def _quote(price: float, at: datetime, symbol: str) -> dict:
 def test_t1340_stop_watch_covers_intraday_option_ideas_and_names_degraded_ones(caplog):
     service = service_module.IdeasService.__new__(service_module.IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
+    service._stop_watch_incidents = service_module.stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
     now = datetime(2026, 10, 22, 7, 20, tzinfo=UTC)
     crossed = {"idea_id": "INTRA1", "symbol": "MAXHEALTH", "status": "ACTIVE", "family": "INTRADAY_BREAKDOWN",
                "stop": 10.0, "contract": {"tradingsymbol": "MAXHEALTH26NOV800PE"}}

@@ -29,6 +29,8 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import ai_state
+
 log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -36,6 +38,15 @@ LABEL = "AI-written - please verify. Advisory only: AI never approves, sizes or 
 CACHE_SECONDS = 20 * 60
 CACHE_MAX = 300
 ASK_LOCK_WAIT_S = 25.0
+# T-1790 (live 24 Oct: GET explain p95 17 s against its 500 ms budget, the request waited for the local model): an
+# explanation not cached is generated in the background, one at a time; the route waits at most EXPLAIN_INLINE_WAIT_S
+# for it and otherwise answers "pending" so the desk asks again after PENDING_RETRY_S.
+EXPLAIN_INLINE_WAIT_S = 0.3
+PENDING_RETRY_S = 5
+GENERATION_QUEUE_MAX = 12       # queued explanations beyond this drop the oldest (the desk asks again for its own)
+FAILED_HOLD_S = 60.0            # a failed generation's reason is answered once within this window
+PREGEN_AI_FRESH_S = 900.0       # pre-generate only after the AI answered within this window (never wakes a stopped AI)
+PREGEN_IDS_MAX = 8              # ideas per change hint pre-generated
 
 EXPLAIN_IDEA_Q = (
     "In three short parts with these exact headings - 'Why it fired:', 'What to check:', 'Data quality:' - describe "
@@ -104,7 +115,7 @@ class AskBody(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     idea_id: str | None = Field(default=None, max_length=120)
     decision_id: str | None = Field(default=None, max_length=120)
-    mode: str = Field(default="live", pattern="^(live|replay)$")
+    mode: str = Field(default="live", pattern="^live$")
 
 
 def _today_ist() -> str:
@@ -115,9 +126,8 @@ def _today_ist() -> str:
 # while 127 ideas were live: the ask evidence carried only the Orchestrator decisions table (empty in a normal day:
 # MIA's ideas live in the idea store) and no data-mode label at all, so the small model guessed. Both routes now carry
 # the day's ideas as a compact list (symbol, setup, status, outcome so far) within the evidence budget, the alert
-# counts, and an explicit data mode: REPLAY only when the desk really reads the TEST store.
+# counts, and an explicit data mode (LIVE; T-1851: mode=replay and the old TEST store are retired, 422).
 LIVE_LABEL = "LIVE (MIA shadow mode: MarketMind does not trade its ideas)"   # same wording as AIAD trade_desk
-REPLAY_LABEL = "REPLAY (historical test data, not live)"
 DAY_IDEAS_MAX = 200
 EVIDENCE_MAX_CHARS = 8600    # explain.MAX_CHARS (9000) less a margin; AIAD trims the whole prompt at 12000
 _OUTCOME_EVENTS = {"STOP_HIT": "stopped out", "TRAILING_STOP_HIT": "trailing stop hit", "TIME_EXIT": "time exit",
@@ -224,7 +234,6 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                  answer_fn: Callable[..., Awaitable[dict]] | None = None,
                  explain_fn: Callable[[dict], Awaitable[dict]] | None = None,
                  personal_fn: Callable[[str | None], Awaitable[dict]] | None = None,
-                 replay_store_fn: Callable[[], Any] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> APIRouter:
     router = APIRouter()
     cache: dict[tuple, tuple[float, dict]] = {}
@@ -241,17 +250,6 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return await explain_fn(decision)
         from orchestrator.aiad_text import explain_decision
         return await explain_decision(decision)
-
-    def store_for(mode: str):
-        if mode == "live":
-            return live_store
-        if replay_store_fn is not None:
-            return replay_store_fn()
-        from orchestrator import test_mode
-        gate = test_mode.status()
-        if not gate["active"]:   # 8 Oct: never replay/TEST data while the market session is live
-            raise HTTPException(403, f"Test mode unavailable: {gate['reason']}")
-        return test_mode.open_store(gate["database"])   # T-488: schema + migrations, the one opener
 
     def load_day_ideas(store, day: str) -> list[dict]:
         try:
@@ -272,7 +270,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         cache[key] = (clock(), body)
 
     def unavailable(reason: str) -> dict:
-        return {"available": False, "reason": reason, "label": LABEL}
+        # T-1195: the AI stopped (on-demand host) is the plain off state, which the desk shows as it is
+        off = {"ai_off": True} if reason == ai_state.AI_OFF_TEXT else {}
+        return {"available": False, "reason": reason, "label": LABEL, **off}
 
     def provider_label(out: dict) -> str:
         p = out.get("provider")
@@ -308,49 +308,171 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         quality = dq.get("label") or dq.get("status") if isinstance(dq, dict) else dq
         return "\n".join(parts), {"data_quality": quality}
 
+    # T-1790: explanations are generated by ONE background worker (the local GPU runs one model request at a time);
+    # jobs: key -> (future, make, asked by a reader), oldest first; failures: key -> (clock, body) answered once.
+    jobs: dict[tuple, tuple[asyncio.Future, Callable[[], Awaitable[dict | None]], bool]] = {}
+    running: dict[tuple, asyncio.Future] = {}   # the job being generated now
+    failures: dict[tuple, tuple[float, dict]] = {}
+    state: dict[str, Any] = {"loop": None, "worker": None, "ai_ok_at": None, "ai_tried": False}
+
+    def idea_key(mode: str, idea: dict) -> tuple:
+        return ("idea", mode, idea["idea_id"], idea.get("status"))   # 24 Oct perf: a new event is not a new explanation
+
+    async def explain_idea(idea: dict, mode: str) -> dict:
+        from orchestrator.explain import idea_evidence
+        ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"})
+        # rehearsal 9 Oct: the user's own trades too; T-1292: the option's price state now (read side by side)
+        ev["personal_trades"], ev["quote_now"] = await asyncio.gather(personal_safe(), quote_now(idea))
+        out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
+        if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
+            return unavailable("the AI answer named the opposite market view of this card, so it is not shown")
+        return finish(out.get("answer", ""), out, {"subject": {"idea_id": idea["idea_id"]}})
+
+    async def explain_decision(decision: dict) -> dict:
+        out = await _explain(decision)
+        text, extra = decision_text(out)
+        return finish(text, out, {"subject": {"decision_id": decision["decision_id"]}, **extra})
+
+    async def generate(make: Callable[[], Awaitable[dict | None]]) -> dict | None:
+        """One explanation (None: a pre-generation found nothing to do). AIAD unavailable is an answer, not an error."""
+        from orchestrator.aiad_text import AiadUnavailable
+        try:
+            async with lock:
+                body = await make()
+        except AiadUnavailable as exc:
+            state["ai_tried"] = True
+            state["ai_ok_at"] = None
+            return unavailable(str(exc))
+        if body is not None:
+            state["ai_tried"] = True
+        if body is not None and body.get("available"):
+            state["ai_ok_at"] = clock()
+        return body
+
+    async def drain() -> None:
+        while jobs:
+            key = next((k for k, job in jobs.items() if job[2]), next(iter(jobs)))   # a reader's ask first
+            fut, make, _ = jobs.pop(key)
+            running[key] = fut
+            body = cached(key)
+            if body is None:
+                try:
+                    body = await generate(make)
+                except Exception as exc:  # noqa: BLE001 - reported as this subject's answer, the worker goes on
+                    log.warning("desk_ai_generate_failed key=%s error=%s", key[0], type(exc).__name__, exc_info=True)
+                    body = unavailable(f"the AI explanation failed ({type(exc).__name__})")
+                if body is not None and (body.get("available") or body.get("withheld")):
+                    remember(key, body)
+                elif body is not None:
+                    for old in [k for k, (at, _) in failures.items() if clock() - at >= FAILED_HOLD_S]:
+                        failures.pop(old, None)
+                    failures[key] = (clock(), body)
+            running.pop(key, None)
+            if not fut.done():
+                fut.set_result(body)
+
+    def submit(key: tuple, make: Callable[[], Awaitable[dict | None]], asked: bool) -> asyncio.Future:
+        """The running, queued or new job of ``key``; bounded: the oldest queued job is dropped (its reader asks
+        again)."""
+        if key in running:
+            return running[key]
+        if key in jobs:
+            fut, old_make, was_asked = jobs[key]
+            jobs[key] = (fut, old_make, was_asked or asked)
+        else:
+            fut = asyncio.get_running_loop().create_future()
+            jobs[key] = (fut, make, asked)
+            while len(jobs) > GENERATION_QUEUE_MAX:
+                dropped, (old, _, _) = next(iter(jobs.items()))
+                jobs.pop(dropped)
+                if not old.done():
+                    old.set_result(None)
+        worker = state["worker"]
+        if worker is None or worker.done():
+            state["worker"] = asyncio.ensure_future(drain())
+        return fut
+
+    def pending() -> dict:
+        return {"available": False, "pending": True, "retry_after_s": PENDING_RETRY_S,
+                "reason": "the AI is writing this explanation", "label": LABEL}
+
+    def pregenerate(idea_ids: list[str]) -> None:
+        """T-1790 (b), on the loop: new live ideas are explained before anyone opens them, only while the AI answered
+        within PREGEN_AI_FRESH_S (a stopped AI is never asked again) and the market is in session; one job per idea.
+        T-1812: before any explanation was generated since the start the AI's state is unknown, so the first new idea
+        is tried once (the loop is bound at startup): an AI that is off fails that one call and is not asked again."""
+        ok_at = state["ai_ok_at"]
+        unknown = not state["ai_tried"]
+        if not unknown and (ok_at is None or clock() - ok_at > PREGEN_AI_FRESH_S):
+            return
+        from orchestrator.market_context import in_session
+        if not in_session():
+            return
+        state["ai_tried"] = True   # the unknown state is probed by ONE job, never by every idea of a burst
+        for idea_id in idea_ids[:1 if unknown else PREGEN_IDS_MAX]:
+            async def make(idea_id=idea_id) -> dict | None:
+                idea = await asyncio.to_thread(live_store.idea, idea_id)
+                if idea is None or cached(idea_key("live", idea)):
+                    return None
+                body = await explain_idea(idea, "live")
+                if body.get("available") or body.get("withheld"):
+                    remember(idea_key("live", idea), body)
+                if body.get("available"):
+                    state["ai_ok_at"] = clock()   # T-1812: the startup probe (or any pre-generation) found the AI up
+                return None
+            submit(("pregen", idea_id), make, asked=False)
+
+    def on_change(body: dict) -> None:
+        """Change-bus listener (writer thread): a new live idea is handed to the loop for pre-generation."""
+        loop = state["loop"]
+        if body.get("type") != "new_idea" or loop is None or loop.is_closed():
+            return
+        ids = [str(i) for i in (body.get("ids") or ())]
+        if ids:
+            loop.call_soon_threadsafe(pregenerate, ids)
+
+    bus = getattr(live_store, "change_bus", None)
+    if bus is not None and hasattr(bus, "add_listener"):
+        bus.add_listener(on_change)
+
     @router.get("/api/orchestrator/desk/ai/explain")
     async def desk_ai_explain(idea_id: str | None = Query(default=None, max_length=120),
                               decision_id: str | None = Query(default=None, max_length=120),
-                              mode: str = Query(default="live", pattern="^(live|replay)$")):
+                              mode: str = Query(default="live", pattern="^live$")):
+        """The cached explanation, else at most EXPLAIN_INLINE_WAIT_S for the background one, else ``pending`` (T-1790:
+        the route never waits for the model; the desk asks again after ``retry_after_s``)."""
         if not idea_id and not decision_id:
             raise HTTPException(422, "idea_id or decision_id is required")
-        from orchestrator.aiad_text import AiadUnavailable
+        state["loop"] = asyncio.get_running_loop()
         if idea_id:
-            idea = await asyncio.to_thread(store_for(mode).idea, idea_id)
+            idea = await asyncio.to_thread(live_store.idea, idea_id)
             if idea is None:
                 raise HTTPException(404, "Idea not found")
-            key = ("idea", mode, idea_id, idea.get("status"), len(idea.get("events") or []))
+            key = idea_key(mode, idea)
+            pre = jobs.pop(("pregen", idea_id), None)   # the reader's own job replaces a queued pre-generation
+            if pre is not None and not pre[0].done():
+                pre[0].set_result(None)
+            make = lambda: explain_idea(idea, mode)   # noqa: E731
         else:
             decision = await asyncio.to_thread(repo.decision, decision_id)
             if decision is None:
                 raise HTTPException(404, "Decision not found")
             key = ("decision", decision_id)
+            make = lambda: explain_decision(decision)   # noqa: E731
         hit = cached(key)
         if hit:
             return hit
-        if lock.locked():
-            return unavailable("busy with another AI request; it will be asked again shortly")
-        async with lock:
-            try:
-                if idea_id:
-                    from orchestrator.explain import idea_evidence
-                    ev = idea_evidence(idea, {"mode": mode.upper(),
-                                              "note": "no computed review requested for this short explanation"})
-                    ev["personal_trades"] = await personal_safe()   # rehearsal 9 Oct: the user's own trades too
-                    ev["quote_now"] = await quote_now(idea)          # T-1292: the option's price state right now
-                    out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
-                    if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
-                        body = unavailable("the AI answer named the opposite market view of this card, so it is not shown")
-                    else:
-                        body = finish(out.get("answer", ""), out, {"subject": {"idea_id": idea_id}})
-                else:
-                    out = await _explain(decision)
-                    text, extra = decision_text(out)
-                    body = finish(text, out, {"subject": {"decision_id": decision_id}, **extra})
-            except AiadUnavailable as exc:
-                return unavailable(str(exc))
-        if body.get("available") or body.get("withheld"):
-            remember(key, body)
+        failed = failures.pop(key, None)
+        if failed and clock() - failed[0] < FAILED_HOLD_S:
+            return failed[1]
+        fut = submit(key, make, asked=True)
+        try:
+            body = await asyncio.wait_for(asyncio.shield(fut), EXPLAIN_INLINE_WAIT_S)
+        except asyncio.TimeoutError:
+            return pending()
+        if body is None:
+            return pending()
+        failures.pop(key, None)   # answered here: not again
         return body
 
     @router.post("/api/orchestrator/desk/ai/ask")
@@ -359,7 +481,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         from orchestrator.explain import compact_decision, idea_evidence
         focus: dict[str, Any] | None = None
         if body.idea_id:
-            idea = await asyncio.to_thread(store_for(body.mode).idea, body.idea_id)
+            idea = await asyncio.to_thread(live_store.idea, body.idea_id)
             if idea is None:
                 raise HTTPException(404, "Idea not found")
             focus = idea_evidence(idea, {"mode": body.mode.upper()})
@@ -371,17 +493,16 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         today = _today_ist()
         decisions = await asyncio.to_thread(repo.decisions_for_date, today)
         traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:8]
-        ideas = await asyncio.to_thread(load_day_ideas, store_for(body.mode), today)
+        ideas = await asyncio.to_thread(load_day_ideas, live_store, today)
         # Rehearsal 9 Oct: the answer said "no user trades" while one was open. MIA's decisions are not the user's
         # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
         personal = await personal_safe()
-        live = body.mode == "live"
         evidence = with_day_ideas({
             "note": "MIA evidence (SHADOW: MIA's ideas are not traded by the system). 'decisions_today' are MIA's "
                     "index decisions, not the user's trades; the user's own trades are in 'personal_trades'.",
             "focus_note": "'focus' is the row the user has open on the desk (none when that row has no MIA idea or "
                           "decision). Answer in plain words, never field names.",
-            "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL if live else REPLAY_LABEL, "session": today,
+            "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": today,
             "is_today": True, "focus": focus, "decisions_today": traded,
             "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
             "personal_trades": personal}, ideas)
@@ -395,7 +516,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return unavailable(str(exc))
         finally:
             lock.release()
-        return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)}, live=live)
+        return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)}, live=True)
 
     async def _personal(day: str | None = None) -> dict:
         if personal_fn is not None:
@@ -470,4 +591,10 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             remember(key, body)
         return body
 
+    def bind_loop(loop: asyncio.AbstractEventLoop) -> None:
+        """T-1812: the service's event loop, captured at startup (api.py lifespan), so a new idea is pre-generated
+        before anyone opens Explain (the change bus calls on_change from a writer thread, which has no loop)."""
+        state["loop"] = loop
+
+    router.bind_loop = bind_loop
     return router

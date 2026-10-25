@@ -18,7 +18,8 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from orchestrator.ideas import service as service_module
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas import stop_watch as stop_watch_module
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 from orchestrator.tests.test_ideas_latency_t267 import VirtualPasses
 
@@ -84,7 +85,7 @@ def test_stop_alert_latency_fresh_quote_through_the_stop_is_saved_within_one_pas
         assert kite.option_quote_requests >= 1
         view = service.state["timeliness"]["stop_watch"]
         row = next(r for r in view["ideas"] if r["idea_id"] == target["idea_id"])
-        assert row["state"] == service_module.STOP_CROSSED and view["counts"][service_module.STOP_CROSSED] >= 1
+        assert row["state"] == stop_watch_module.STOP_CROSSED and view["counts"][stop_watch_module.STOP_CROSSED] >= 1
 
 
 def test_stop_alert_latency_a_stale_quote_through_the_stop_moves_nothing(tmp_path, monkeypatch):
@@ -97,7 +98,7 @@ def test_stop_alert_latency_a_stale_quote_through_the_stop_moves_nothing(tmp_pat
         _pass(virtual, service, "11:17")
         assert _after(service, target["idea_id"])["status"] == "ACTIVE"
         row = next(r for r in service.state["timeliness"]["stop_watch"]["ideas"] if r["idea_id"] == target["idea_id"])
-        assert row["state"] == service_module.STOP_STALE and "120s old" in row["reason"]
+        assert row["state"] == stop_watch_module.STOP_STALE and "120s old" in row["reason"]
 
 
 def test_stop_alert_latency_a_missing_quote_is_reported_unavailable(tmp_path, monkeypatch):
@@ -106,9 +107,9 @@ def test_stop_alert_latency_a_missing_quote_is_reported_unavailable(tmp_path, mo
         _pass(virtual, service, "11:17")                                                # option_book empty: no answer
         view = service.state["timeliness"]["stop_watch"]
         row = next(r for r in view["ideas"] if r["idea_id"] == target["idea_id"])
-        assert row["state"] == service_module.STOP_UNAVAILABLE and row["reason"]
+        assert row["state"] == stop_watch_module.STOP_UNAVAILABLE and row["reason"]
         counts = view["counts"]
-        assert counts[service_module.STOP_UNAVAILABLE] == view["active"] and counts[service_module.STOP_CROSSED] == 0
+        assert counts[stop_watch_module.STOP_UNAVAILABLE] == view["active"] and counts[stop_watch_module.STOP_CROSSED] == 0
         assert _after(service, target["idea_id"])["status"] == "ACTIVE"
 
 
@@ -153,6 +154,7 @@ def test_stop_alert_latency_a_crossing_stays_first_until_the_idea_closes():
     from orchestrator.ideas.service import IdeasService
     service = IdeasService.__new__(IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
+    service._stop_watch_incidents = service_module.stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
     now = datetime(2026, 10, 16, 5, 0, tzinfo=UTC)
     idea = {"idea_id": "I1", "symbol": "AAA", "status": "ACTIVE", "family": "STAGED_BREAKOUT", "stop": 10.0,
             "contract": {"tradingsymbol": "AAA26OCT100CE"}}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo, useDeferredValue } from 'react';
 import dynamic from 'next/dynamic';
 import {useDataset} from '@/hooks/query-core';
 import { randomId } from '@/lib/uuid';
@@ -501,7 +501,9 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}<QuoteAge at={row.priceAt || row.price_at} checkedAt={checkedAt} /></td>}
+            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}<QuoteAge
+              at={row.priceAt || row.price_at || row.priceAsOf || row.price_as_of} checkedAt={checkedAt}
+              basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} /></td>}
             <td data-dir={row.dayDirection} style={{ textAlign: 'right', padding: 9 }}>
               {row.dayChangeText}
               {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
@@ -743,7 +745,9 @@ export default function PortfolioPage() {
     setSortDir(next.dir);
   };
 
-  const {sorted, summary, best: bestFact, worst: worstFact, topThree, concentration, concentrationRisk, winRate, health} = mapPortfolioView({rows, filter, viewMode, sortBy, sortDir});
+  // T-1405 (e): the holdings filter input stays instant; the table follows at lower priority (useDeferredValue)
+  const shownFilter = useDeferredValue(filter);
+  const {sorted, summary, best: bestFact, worst: worstFact, topThree, concentration, concentrationRisk, winRate, health} = mapPortfolioView({rows, filter: shownFilter, viewMode, sortBy, sortDir});
 
   const openAnalysis = useCallback((row) => {
     setAnalysisTarget({ symbol: row.instrument, row });

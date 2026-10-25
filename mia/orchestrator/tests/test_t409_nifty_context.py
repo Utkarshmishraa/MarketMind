@@ -266,6 +266,16 @@ def test_spot_checks_unavailable_in_the_index_frozen_window():
     assert by["SPOT_FRESH"]["status"] == "UNAVAILABLE" and "frozen" in by["SPOT_FRESH"]["detail"]
     assert by["OPTION_QUOTE_FRESH"]["status"] == "PASS"                  # options trade to 15:40
     assert out["phase"] == "INDEX_FROZEN" and out["status"] == "UNVERIFIED" and not out["evidence_usable"]
+    # T-1116: the times come from the session schedule, in plain words
+    assert by["SPOT_FRESH"]["detail"] == "index price frozen 15:15-15:35 IST for the closing auction (session schedule)"
+
+
+def test_t1116_after_the_close_the_reason_names_todays_hours_in_plain_words():
+    at = datetime(2026, 10, 8, 16, 0, tzinfo=IST).astimezone(UTC)
+    _, by = _checks(at)
+    assert by["OPTION_QUOTE_FRESH"]["detail"] == "F&O not trading now (today 09:15-15:40 IST, session schedule)"
+    assert by["SPOT_FRESH"]["detail"] == "index not trading now (today 09:15-15:15 IST, session schedule)"
+    assert "continuous" not in by["OPTION_QUOTE_FRESH"]["detail"] + by["SPOT_FRESH"]["detail"]
 
 
 def test_parity_forward_matches_a_hand_worked_example():

@@ -32,7 +32,7 @@ async function mock(page: Page, tick = true) {
         super(); this.url = String(url);
         queueMicrotask(() => {
           this.onopen?.(new Event('open'));
-          if (withTick && this.url.includes('/api/zerodha/prices/stream')) {   // the server relays the Friday close, 2 s old
+          if (withTick && this.url.includes('/zerodha/prices/stream')) {   // the server relays the Friday close, 2 s old
             this.onmessage?.({data: JSON.stringify({source: 'KITE_WEBSOCKET', ws: {connected: true},
               prices: [{symbol: 'NIFTY', exchange: 'NSE', ltp: 23146.15, ageSeconds: 2}]})} as MessageEvent);
           }

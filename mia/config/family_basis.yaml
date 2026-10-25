@@ -41,22 +41,22 @@ families:
   INTRADAY_BREAKOUT:
     label: Intraday option breakout (CE)
     basis: "rules fitted to 3 alerts of an external app"
-    source: "mia/config/ideas.yaml header and options block (fitted to three externally published alerts, 'a hypothesis'); the S5_ORB 'variant' mapping in strategies.yaml is under review (T-877)"
+    source: "mia/config/ideas.yaml header and options block (fitted to three externally published alerts, 'a hypothesis'); strategies.yaml marks the S5_ORB 'variant' mapping UNPROVEN (T-943)"
     status: UNPROVEN
   INTRADAY_BREAKDOWN:
     label: Intraday option breakdown (PE)
     basis: "rules fitted to 3 alerts of an external app"
-    source: "mia/config/ideas.yaml header and options block (fitted to three externally published alerts, 'a hypothesis'); the S5_ORB 'variant' mapping in strategies.yaml is under review (T-877)"
+    source: "mia/config/ideas.yaml header and options block (fitted to three externally published alerts, 'a hypothesis'); strategies.yaml marks the S5_ORB 'variant' mapping UNPROVEN (T-943)"
     status: UNPROVEN
   BREAKOUT:
     label: Stock breakout (cash)
     basis: "20-session high break; values fitted to 3 external alerts"
-    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/orchestrator/ideas/picks.py trigger_kind; strategies.yaml S3 'variant' under review (T-877)"
+    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/orchestrator/ideas/picks.py trigger_kind; strategies.yaml marks the S3 'variant' mapping UNPROVEN (T-1836)"
     status: UNPROVEN
   PULLBACK:
     label: Stock pullback (cash)
     basis: "EMA20 touch in an EMA trend; values fitted to 3 external alerts"
-    source: "mia/config/strategies.yaml families.PULLBACK (closest class only, mapping approximate); mia/config/ideas.yaml header (fitted to three externally published alerts)"
+    source: "mia/config/strategies.yaml families.PULLBACK (closest class only, mapping approximate, UNPROVEN: T-943); mia/config/ideas.yaml header (fitted to three externally published alerts)"
     status: UNPROVEN
   POSITIONAL_FOLLOWUP:
     label: Positional follow-up (cash)

@@ -122,7 +122,7 @@ export default function Session({config, compact = false}) {
   const cashCheck = checks.find(c => c.id === 'risk');
 
   async function act(fn, ok) {
-    try { await fn(); setMessage(ok); } catch (e) { setMessage(e instanceof Error ? e.message : 'Not saved'); }
+    try { await fn(); setMessage(ok); return true; } catch (e) { setMessage(e instanceof Error ? e.message : 'Not saved'); return false; }
   }
   const handlers = {
     readAll: () => act(async () => { for (const step of READ_STEPS) await confirmSessionStep(step, 'T-396: I read the checks'); await today.reload(); }, 'Recorded: you read the checks (nothing in the system changed)'),
@@ -246,16 +246,24 @@ function Notes({notes, error, handlers, screenshots}) {
   const [category, setCategory] = useState('observation');
   const [symbol, setSymbol] = useState('');
   const [text, setText] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   const file = useRef(null);
   const [shot, setShot] = useState({symbol: '', note: ''});
+  const saveNote = async e => {
+    e.preventDefault();
+    if (!text.trim() || savingNote) return;
+    setSavingNote(true);
+    try { if (await handlers.saveNote(category, symbol, text)) setText(''); }
+    finally { setSavingNote(false); }
+  };
   return <section className={styles.card} aria-label="Notes for the evening review" data-block="notes">
     <h2 className={styles.h}>Notes for the evening review <span className={styles.from}>{error ? 'not available' : `${notes.length} today`}</span></h2>
     {error ? <p className={styles.cons} role="alert">Notes not available ({error}). Only this block is affected; checks and controls still load.</p> : null}
-    <form className={styles.row} onSubmit={e => { e.preventDefault(); if (text.trim()) { handlers.saveNote(category, symbol, text); setText(''); } }}>
+    <form className={styles.row} onSubmit={saveNote}>
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>{NOTE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
       <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} style={{width: 110}} />
       <input aria-label="What did you see?" placeholder="What did you see?" maxLength={1900} value={text} onChange={e => setText(e.target.value)} style={{flex: 1, minWidth: 160}} />
-      <button type="submit" className={styles.btn}>Save note</button>
+      <button type="submit" className={styles.btn} disabled={savingNote}>{savingNote ? 'Saving…' : 'Save note'}</button>
     </form>
     <ul className={styles.notes}>{notes.map((n, i) => <li key={i}><span className={styles.num}>{n.time} IST</span> · {n.category} · {n.text}</li>)}</ul>
     <p className={styles.note}>Do not paste passwords, tokens or account numbers.</p>

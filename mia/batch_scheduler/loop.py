@@ -25,7 +25,9 @@ laptop and the Linux cloud VM):
   slots missed while the container was down run once on start;
 - recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on verified trading days only
   (G8 #20: never on a holiday or an UNKNOWN day), the window from the day's era (start CM_CAS.open-25m, stop the F&O
-  close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time.
+  close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time;
+- T-1392 Test a day: ``replay_lab.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
+  only here), outside the change freeze (market_schedule.change_freeze), one run at a time.
 
 Day rules (G8 #20, market_schedule only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
 served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
@@ -65,6 +67,8 @@ LOGIN_FILE = os.getenv("SERVER_KITE_ENV_FILE", "").strip()
 BATCH = ("batch", [sys.executable, "-m", "batch_scheduler.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
+AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "batch_scheduler.aiad_intake"])
+TEST_DAY = ("test_day", [sys.executable, "-m", "replay_lab.sandbox.day_runs", "work"])
 
 
 def recorder_command(day: date) -> list[str] | None:
@@ -86,6 +90,8 @@ class LoopState:
     recorder_running: bool = False
     retries_done: set[str] = field(default_factory=set)     # T-930: next_attempt_at values a pass was started for
     login_stamp: int | None = None                          # G8: the login file's mtime when last seen
+    aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
+    aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
 
 
 def session_day(day: date) -> bool:
@@ -144,10 +150,11 @@ def day_held(now: datetime) -> bool:
 
 
 def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None,
-                login: tuple[int | None, bool] = (None, False)) -> list[str]:
+                login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry_at`` is the
     earliest back-off retry recorded by the runner (T-930). ``login`` = (login file stamp, a job waits for a login):
-    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline."""
+    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline.
+    ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     times = SCHEDULE.on(today)
@@ -188,13 +195,43 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         if passed:                               # one run covers every slot missed so far today
             actions.append("ban_list")
             state.ban_slots_done.update((today, slot) for slot in passed)
+    window = times.aiad_window
+    in_session = open_day and window is not None and window[0] <= clock < window[1]
+    every = SCHEDULE.aiad_session_minutes if in_session else SCHEDULE.aiad_other_minutes
+    if state.aiad_intake_at is None or (now - state.aiad_intake_at).total_seconds() >= every * 60:
+        actions.append("aiad_intake")            # T-1206: AIAD's knowledge intake at its cadence
+        state.aiad_intake_at = now
     if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
         start, stop = times.recorder
         if start <= clock < stop and not state.recorder_running and starts < RECORDER_MAX_STARTS:
             actions.append("recorder")
             state.recorder_starts[today], state.recorder_running = starts + 1, True
+    if test_day_waiting and not market_schedule.change_freeze(now)["held"]:
+        actions.append("test_day")
     return actions
+
+
+def test_day_waiting() -> bool:
+    """T-1392: a Test-a-day request waits for the worker (read-only look at the spool; unreadable = no)."""
+    from replay_lab.sandbox import day_runs
+    try:
+        return bool(day_runs.waiting())
+    except OSError:
+        return False
+
+
+def aiad_intake_event(state: LoopState, code: int) -> tuple | None:
+    """T-1206: what the loop logs for a finished intake run: AI off (exit AI_OFF) once until AI answers again, never an
+    incident; any other finish as a normal action finish."""
+    from batch_scheduler.aiad_intake import AI_OFF
+    if code == AI_OFF:
+        if state.aiad_off:
+            return None
+        state.aiad_off = True
+        return ("scheduler_action_skipped", {"action": "aiad_intake", "reason": "ai_off"})
+    state.aiad_off = False
+    return ("scheduler_action_finished", {"action": "aiad_intake", "exit": code})
 
 
 def main() -> int:  # pragma: no cover - process supervision; due_actions carries the schedule logic
@@ -202,7 +239,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, TEST_DAY))
     running: dict[str, subprocess.Popen] = {}
     try:
         from batch_scheduler.jobs import load_settings
@@ -244,14 +281,19 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     for name, proc in list(running.items()):
         code = proc.poll()
         if code is not None:
-            _emit("scheduler_action_finished", action=name, exit=code)
             del running[name]
+            if name == "aiad_intake":
+                event = aiad_intake_event(state, code)
+                if event:
+                    _emit(event[0], **event[1])
+                continue
+            _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window
     now = datetime.now(IST)
     retry_at = earliest_retry(state_file) if state_file else None
     login = (login_stamp(), login_waiting(state_file, now) if state_file else False)
-    for name in due_actions(now, state, retry_at, login):
+    for name in due_actions(now, state, retry_at, login, test_day_waiting() if "test_day" not in running else False):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running")
             continue

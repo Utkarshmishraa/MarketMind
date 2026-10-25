@@ -84,9 +84,19 @@ def _fmt(s: dict | None) -> str:
             f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")
 
 
+def horizon_text(stats: dict) -> str:
+    """T-1838: the labelling horizons the stats were built with: option layers use validation.yaml labelling, the stock
+    layer each idea's own holding period (T-1581). The header used to print only the option horizon."""
+    text = f"option horizon {stats.get('horizon_sessions')} sessions"
+    equity = stats.get("equity_horizon_sessions") or {}
+    if equity:
+        text += ", stock horizon " + " / ".join(f"{k.lower()} {v}" for k, v in equity.items()) + " sessions"
+    return text
+
+
 def report(stats: dict, symbol: str | None = None) -> str:
     lines = [f"backtest stats generated {stats.get('generated_at')} (config {stats.get('config_version')}, "
-             f"costs {stats.get('costs_version')}, horizon {stats.get('horizon_sessions')} sessions, "
+             f"costs {stats.get('costs_version')}, {horizon_text(stats)}, "
              f"{stats.get('lots')} lot, holdout {stats.get('holdout_fraction')})"]
     for key, period in (stats.get("layers") or {}).items():
         lines.append(f"  layer {key}: {period['trades']} trades; development {period['development']['from']}.."

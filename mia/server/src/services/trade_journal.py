@@ -25,6 +25,9 @@ _stop = threading.Event()
 _worker = None
 _snapshots = {}
 _changed_until = 0.0   # monotonic: while now < this, the snapshot cache is short (a position just changed)
+_wake = threading.Event()   # T-1770: a position change wakes the capture loop at once (the read no longer captures)
+# T-1770: the last capture of this process: whose fills the read serves, when they were captured, how the last try went
+_last = {'account': None, 'captured_at': None, 'status': None, 'error_class': None}
 # G1 (time-awareness audit, 24 Oct 2026): background capture timing (OPERATIONS values; the times themselves come
 # from market_schedule, see plan()).
 SESSION_CAPTURE_SECONDS = 60.0     # while fills can appear
@@ -64,6 +67,7 @@ def mark_changed():
     """Kite's positions changed (a fill happened): re-read fills promptly for the next window."""
     global _changed_until
     _changed_until = time.monotonic() + _seconds('TRADE_JOURNAL_CHANGE_WINDOW_SECONDS', 30)
+    _wake.set()   # T-1770: the capture loop reads the new fill now, so the Tracker's next (stored) read carries it
 
 
 def connection():
@@ -145,20 +149,39 @@ def order_evidence(fill, order, user_id, account):
                                  "(kite.trade orders docs)"}
 
 
-def order_book(client, headers, cache_key=None, need=()):
+def _gateway_read(name):
+    """T-1555: one account read through the market-data gateway (MIA_KITE_GATEWAY_READS on); a rejected session raises
+    the same 403 HTTPStatusError as a direct read, so the failure memory treats both alike."""
+    from src.services import insight_data_client as gw
+    try:
+        return gw.account(name)
+    except gw.GatewayReadError as error:
+        if error.status == 'TOKEN_EXPIRED':
+            request = httpx.Request('GET', f'{gw.base_url()}/api/account/{name}')
+            raise httpx.HTTPStatusError(str(error), request=request, response=httpx.Response(403, request=request)) from error
+        raise
+
+
+def order_book(client, headers, cache_key=None, need=(), gateway=False):
     """{order_id: order row fields used by order_evidence} from Kite GET /orders (read-only), through the shared
     limiter ('other' family) and cached for TRADE_JOURNAL_ORDERS_CACHE_SECONDS (5) per session key. A cached book
-    missing any order_id in `need` is re-read (a fill whose order arrived after the cache)."""
+    missing any order_id in `need` is re-read (a fill whose order arrived after the cache). ``gateway``: read through
+    market-data instead (T-1555)."""
     cached = _order_books.get(cache_key) if cache_key else None
     if cached and time.monotonic()-cached[0] < _seconds('TRADE_JOURNAL_ORDERS_CACHE_SECONDS', 5) \
             and all(str(oid) in cached[1] for oid in need):
         return cached[1]
-    _kite_wait('other')
-    response = client.get('https://api.kite.trade/orders', headers=headers); response.raise_for_status()
-    body = response.json()
-    if body.get('status') != 'success' or not isinstance(body.get('data'), list): raise ValueError('Broker rejected read')
+    if gateway:
+        rows = _gateway_read('orders')
+    else:
+        _kite_wait('other')
+        response = client.get('https://api.kite.trade/orders', headers=headers); response.raise_for_status()
+        body = response.json()
+        if body.get('status') != 'success': raise ValueError('Broker rejected read')
+        rows = body.get('data')
+    if not isinstance(rows, list): raise ValueError('Broker rejected read')
     keep = ('placed_by','tag','variety','status','status_message')
-    book = {str(row['order_id']):{k:row.get(k) for k in keep} for row in body['data']
+    book = {str(row['order_id']):{k:row.get(k) for k in keep} for row in rows
             if isinstance(row, dict) and row.get('order_id')}
     if cache_key:
         _order_books.clear(); _order_books[cache_key] = (time.monotonic(), book)
@@ -193,7 +216,9 @@ def closed_pairs(fills):
 def capture(client=None, session_date=None):
     key=(kite_auth_service._read_env('ZERODHA_API_KEY') or kite_auth_service._read_env('KITE_API_KEY')).strip()
     token=(kite_auth_service._read_env('ZERODHA_ACCESS_TOKEN') or kite_auth_service._read_env('KITE_ACCESS_TOKEN')).strip()
-    if not key or not token: return {'status':'UNCONFIGURED','items':[],'pairs':[]}
+    if not key or not token:
+        if client is None: _last.update(status='UNCONFIGURED',error_class=None)
+        return {'status':'UNCONFIGURED','items':[],'pairs':[]}
     wall=_now()
     cache_key=hashlib.sha256(f'{key}:{token}:{session_date or wall.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()}'.encode()).hexdigest()
     cached=_snapshots.get(cache_key) if client is None else None
@@ -208,21 +233,31 @@ def capture(client=None, session_date=None):
                     'retry_in_seconds':None if wait == math.inf else round(wait),'items':[],'pairs':[]}
     client=client or _client()
     headers={'Authorization':f'token {key}:{token}','X-Kite-Version':'3'}
+    from market_contracts import gateway_reads
+    gateway = owned and gateway_reads.on()   # T-1555: profile, trades and orders through market-data (default off)
     try:
-        _kite_wait('other')
-        profile=client.get('https://api.kite.trade/user/profile',headers=headers); profile.raise_for_status()
-        user_id=profile.json().get('data',{}).get('user_id')
+        if gateway:
+            user_id=(_gateway_read('profile') or {}).get('user_id')
+        else:
+            _kite_wait('other')
+            profile=client.get('https://api.kite.trade/user/profile',headers=headers); profile.raise_for_status()
+            user_id=profile.json().get('data',{}).get('user_id')
         if not user_id: raise ValueError('Missing account identity')
         account=hashlib.sha256(str(user_id).encode()).hexdigest()
-        _kite_wait('other')
-        response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
-        if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
+        if gateway:
+            trades=_gateway_read('trades')
+        else:
+            _kite_wait('other')
+            response=client.get('https://api.kite.trade/trades',headers=headers); response.raise_for_status()
+            if response.json().get('status') != 'success': raise ValueError('Broker rejected read')
+            trades=response.json()['data']
+        if not isinstance(trades, list): raise ValueError('Broker rejected read')
         now=wall; today=now.astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
         selected=session_date or today
         if selected>today: raise ValueError('Future session unavailable')
-        fills=[project_fill(raw) for raw in response.json()['data']]
+        fills=[project_fill(raw) for raw in trades]
         if fills:   # T-406: join each fill to its order; an unreadable order book leaves the source UNKNOWN
-            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills})
+            try: book=order_book(client,headers,cache_key if owned else None,{f['order_id'] for f in fills},gateway)
             except Exception: book=None
             fills=join_orders(fills,book,user_id,account)
         with _lock:
@@ -235,15 +270,9 @@ def capture(client=None, session_date=None):
                         conn.execute('INSERT INTO broker_fills VALUES (?,?,?,?) ON CONFLICT(account,trade_id,session_date) '
                                      'DO UPDATE SET payload=excluded.payload WHERE instr(broker_fills.payload,\'"placed_by"\')=0 '
                                      'AND instr(excluded.payload,\'"placed_by"\')>0',(account,fill['trade_id'],session,json.dumps(fill)))
-                rows=conn.execute('SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected)).fetchall()
-                notes=conn.execute('SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected)).fetchall()
-                sessions=[row[0] for row in conn.execute('SELECT DISTINCT session_date FROM broker_fills WHERE account=? ORDER BY session_date DESC LIMIT 100',(account,))]
             finally: conn.close()
-        items=[json.loads(row[0]) for row in rows]; pairs=closed_pairs(items)
-        report={'methodology_version':'same-day-fifo-v1','session_date':selected,'fill_count':len(items),
-            'matched_portions':len(pairs),'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
-            'reviewed_fills':len(notes),'costs_verified':False,'overnight_basis_verified':False,
-            'system_comparison':'USER_RECORDED_REFERENCES_ONLY','liquid_comparison':'USER_RECORDED_OBSERVATIONS_ONLY'}
+        result=_journal(account,selected,today,now.isoformat())
+        report=result['report']; items=result['items']
         local=now.astimezone(ZoneInfo('Asia/Kolkata'))
         # T-360: freeze today's report only after the F&O close of the session schedule (15:40 since 3 Aug 2026), so a
         # valid 15:30-15:40 fill is never left out; no schedule row -> not frozen today.
@@ -255,31 +284,65 @@ def capture(client=None, session_date=None):
             try:
                 with conn: conn.execute('INSERT OR IGNORE INTO broker_trade_reports VALUES (?,?,?,?,?)',(account,selected,digest,now.isoformat(),encoded))
             finally:conn.close()
-        result={'status':'AVAILABLE' if selected==today or items else 'NO_CAPTURED_HISTORY','session_date':selected,'available_sessions':sessions,'as_of':now.isoformat(),'items':items,'report':report,
-            'coverage':'Broker current-day fills plus locally captured history; pre-capture history is unavailable',
-            'pairs':pairs,'notes':{row[0]:json.loads(row[1]) for row in notes},
-            'wins':sum(p['gross_pnl']>0 for p in pairs),'losses':sum(p['gross_pnl']<0 for p in pairs),
-            'flat':sum(p['gross_pnl']==0 for p in pairs), 'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
-            'limitations':['Same-day matched fills only; overnight position basis is not reconstructed.',
-                'Brokerage, taxes and fees are unavailable; gross result is not net P&L.',
-                'System/Liquid comparison requires explicit review notes; no causal failure diagnosis is inferred.'],
-            '_account':account}
         if owned:
             _FAILURES.succeeded(memory_key)
             _snapshots.clear()
             _snapshots[cache_key]=(time.monotonic(),dict(result),now)
+            _last.update(account=account,captured_at=now.isoformat(),status='AVAILABLE',error_class=None)
         return result
     except Exception as error:
         if owned:
             rejected = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 403
             (_FAILURES.rejected if rejected else _FAILURES.failed)(memory_key, type(error).__name__)
+            _last.update(status='UNAVAILABLE',error_class=type(error).__name__)
         return {'status':'UNAVAILABLE','error_class':type(error).__name__,'items':[],'pairs':[]}
     finally:
         if owned: client.close()
 
 
+def _journal(account, selected, today, captured_at):
+    """The stored journal of one session for one account (capture and the read share it)."""
+    conn=connection()
+    try:
+        rows=conn.execute('SELECT payload FROM broker_fills WHERE account=? AND session_date=?',(account,selected)).fetchall()
+        notes=conn.execute('SELECT trade_id,payload FROM broker_trade_notes WHERE account=? AND session_date=?',(account,selected)).fetchall()
+        sessions=[row[0] for row in conn.execute('SELECT DISTINCT session_date FROM broker_fills WHERE account=? ORDER BY session_date DESC LIMIT 100',(account,))]
+    finally: conn.close()
+    items=[json.loads(row[0]) for row in rows]; pairs=closed_pairs(items)
+    report={'methodology_version':'same-day-fifo-v1','session_date':selected,'fill_count':len(items),
+        'matched_portions':len(pairs),'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
+        'reviewed_fills':len(notes),'costs_verified':False,'overnight_basis_verified':False,
+        'system_comparison':'USER_RECORDED_REFERENCES_ONLY','liquid_comparison':'USER_RECORDED_OBSERVATIONS_ONLY'}
+    return {'status':'AVAILABLE' if selected==today or items else 'NO_CAPTURED_HISTORY','session_date':selected,'available_sessions':sessions,
+        'as_of':captured_at,'captured_at':captured_at,'items':items,'report':report,
+        'coverage':'Broker current-day fills plus locally captured history; pre-capture history is unavailable',
+        'pairs':pairs,'notes':{row[0]:json.loads(row[1]) for row in notes},
+        'wins':sum(p['gross_pnl']>0 for p in pairs),'losses':sum(p['gross_pnl']<0 for p in pairs),
+        'flat':sum(p['gross_pnl']==0 for p in pairs), 'gross_pnl':round(sum(p['gross_pnl'] for p in pairs),2),
+        'limitations':['Same-day matched fills only; overnight position basis is not reconstructed.',
+            'Brokerage, taxes and fees are unavailable; gross result is not net P&L.',
+            'System/Liquid comparison requires explicit review notes; no causal failure diagnosis is inferred.'],
+        '_account':account}
+
+
+def stored(session_date=None):
+    """T-1770 (review MM-04): GET /broker/kite/trade-journal - the fills the capture stored, never a Kite call or a
+    write. Until this process has captured once it is NOT_CAPTURED_YET ("no data yet", never "no fills"); after a
+    failed capture the last stored fills stay, with their captured_at and the failure (last_capture)."""
+    account=_last.get('account')
+    if not account:
+        return {'status':'NOT_CAPTURED_YET' if _last.get('status') is None else _last['status'],
+                'error_class':_last.get('error_class'),'captured_at':None,'items':[],'pairs':[]}
+    today=_now().astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
+    selected=session_date or today
+    if selected>today: return {'status':'UNAVAILABLE','error_class':'ValueError','items':[],'pairs':[]}
+    result=_journal(account,selected,today,_last['captured_at'])
+    result['last_capture']={'status':_last.get('status'),'error_class':_last.get('error_class')}
+    return result
+
+
 def save_note(trade_id, note, session_date=None):
-    state=capture(session_date=session_date); account=state.get('_account')
+    state=stored(session_date=session_date); account=state.get('_account')
     if not account or trade_id not in {row['trade_id'] for row in state['items']}:
         raise ValueError('Fill unavailable in current account session')
     conn=connection()
@@ -304,7 +367,7 @@ def plan(now, final_done):
     state = sched.day_state(day)
     if state not in ('OPEN', 'WEEKEND', 'HOLIDAY'):
         return True, UNVERIFIED_CAPTURE_SECONDS
-    final = market_state_service.settled_at(now)
+    final = market_state_service.settled_since(now)
     if final is None:
         era = sched.era_for(day)
         starts = sched.at(day, mod.session_span(era.segments)[0]) if state == 'OPEN' and era else None
@@ -326,7 +389,7 @@ def _final_snapshot(taken_at, now):
     positions changed since (mark_changed: the evidence beats the calendar, the next read goes to Kite)."""
     if time.monotonic() < _changed_until:
         return False
-    final = market_state_service.settled_at(now)
+    final = market_state_service.settled_since(now)
     return final is not None and taken_at is not None and taken_at >= final
 
 
@@ -336,14 +399,17 @@ def run_once(final_done):
     UNVERIFIED_CAPTURE_SECONDS; the failure memory keeps that from calling Kite until a new login)."""
     now = _now()
     run, wait = plan(now, final_done)
-    if run:
+    changed = time.monotonic() < _changed_until   # T-1770: a fill just happened (mark_changed)
+    if run or changed:
         result = capture()
-        if wait == 0.0:
+        if run and wait == 0.0:
             if result.get('status') in ('AVAILABLE', 'NO_CAPTURED_HISTORY'):
-                final_done = market_state_service.settled_at(now)
+                final_done = market_state_service.settled_since(now)
                 wait = plan(now, final_done)[1]
             else:
                 wait = UNVERIFIED_CAPTURE_SECONDS
+    if changed:   # capture at the short cadence for the change window, so the Tracker's stored read carries the fill
+        wait = min(wait, cache_seconds())
     return wait, final_done
 
 
@@ -355,8 +421,10 @@ def start():
         final_done = None
         while not _stop.is_set():
             wait, final_done = run_once(final_done)
-            _stop.wait(wait)
+            _wake.wait(wait)
+            _wake.clear()
     _worker=threading.Thread(target=loop,daemon=True,name='broker-fill-capture'); _worker.start()
 
 
-def stop(): _stop.set()
+def stop():
+    _stop.set(); _wake.set()

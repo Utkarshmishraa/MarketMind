@@ -100,7 +100,7 @@ function LatestSmoke {
 function Record([string]$sha, [string]$service, [string]$outcome, [string]$folder = '', [string]$lane = $script:Lane, [string]$evidence = $script:LaneEvidence) {
     # T-1459: one append-only row per deploy attempt, so a self-rollback is always explainable afterwards;
     # T-1488: with the lane and the evidence it was allowed on (DeployEvidence.ps1, the one writer)
-    Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence
+    Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence -Repo $repo
 }
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
@@ -180,14 +180,14 @@ function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning)
     return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix $ProdEnv.name)
 }
 function WebStamp([string]$sha, [string]$service) {
-    # the build stamp the web app must show: none when web was not deployed; T-1707: a web image reused from a commit with
-    # the same tree shows THAT commit (the stamp is baked in at build time), and only then
+    # the build stamp the web app must show: none when web was not deployed. T-1810: the stamp is the web container's own
+    # MARKETMIND_BUILD_SHA (run time, not baked into the image); a container the restart plan kept (same image content and
+    # compose config) shows the commit it was created with, and RunningShaMismatch has already checked its image is this
+    # SHA's build. The smoke then proves the app serves its container's stamp.
     if ($service -and $service -ne 'web') { return 'none' }
-    $built = Get-MmImageBuildSha "marketmind/web:$(Get-MmSha8 $sha)"
-    $full = Resolve-MmFullSha -Repo $repo -Ref $sha
-    if ($built -and $full -and -not (Test-MmShaPrefix $built $full)) {
-        $tree = Resolve-MmTree -Repo $repo -Ref $full
-        if ($tree -and (Resolve-MmTree -Repo $repo -Ref $built) -eq $tree) { Say "web runs the same-tree build of $built (T-1707): the smoke checks that stamp"; return $built }
+    $running = Get-MmContainerBuildSha "$($ProdEnv.name)-web"
+    if ($running -and -not (Test-MmShaPrefix (Get-MmSha8 $running) (Resolve-MmFullSha -Repo $repo -Ref $sha))) {
+        Say "web kept its container from $running (same image and config, T-1707/T-1810): the smoke checks that stamp"; return $running
     }
     return $sha
 }

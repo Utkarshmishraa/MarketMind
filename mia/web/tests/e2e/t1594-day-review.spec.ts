@@ -34,9 +34,11 @@ const CARDS = [
   card('WATCH', 'TCS26OCT4100CE', 'watch_only', 'Watch only', '14:05', outcome('not_triggered', null, {basis: 'NONE', basis_words: 'never entered: no trade to price'})),
 ];
 
-async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path = '/paper-ledger?view=day-review'} = {}) {
+async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path = '/paper-ledger?view=day-review', holdSave = false} = {}) {
   const marks = new Map<string, any>();
   const posts: any[] = [];
+  let releaseHeldSave: (() => void) | null = null;
+  const heldSave = holdSave ? new Promise<void>(resolve => { releaseHeldSave = resolve; }) : null;
   await page.setViewportSize({width: size.w, height: size.h});
   await page.clock.setFixedTime(now);
   await mockShell(page, {session: {mode: 'LIVE', session: 'CLOSED', trading_day: true, label: 'Closed'}});
@@ -50,17 +52,18 @@ async function open(page: Page, now: Date, {size = LAYOUT.viewports.laptop, path
       counts: {cards: cards.length, paper_net_rupees_1_lot: -135, paper_priced: 4}, cards};
   };
   await page.route(u => u.pathname.endsWith('/api/orchestrator/day-review'), route => route.fulfill(json(body())));
-  await page.route(u => u.pathname.endsWith('/day-review/feedback'), route => {
+  await page.route(u => u.pathname.endsWith('/day-review/feedback'), async route => {
     const sent = route.request().postDataJSON();
     posts.push({url: route.request().url(), method: route.request().method(), body: sent});
     const saved = {...sent, by: 'owner', at: now.toISOString(), revision: (marks.get(sent.idea_id)?.revision || 0) + 1};
     marks.set(sent.idea_id, saved);
+    if (heldSave && sent.note) await heldSave;
     return route.fulfill(json({ok: true, feedback: saved}));
   });
   await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), route => route.fulfill(json({status: 'OK', kind: 'LIVE', live_rows: 4, min_n: 30, cells: [], runs: [], sessions: [SESSION]})));
   await page.goto(path);
   if (path.includes('day-review')) await expect(page.locator('[data-review-card]')).toHaveCount(CARDS.length, {timeout: 30_000});
-  return {posts};
+  return {posts, releaseHeldSave: () => releaseHeldSave?.()};
 }
 
 const order = (page: Page) => page.locator('[data-review-card]').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.reviewCard));
@@ -115,7 +118,7 @@ test('T-1594 after the close: every card of the session with its outcome after c
 });
 
 test('T-1594 the details and a note are in the drawer', async ({page}) => {
-  const {posts} = await open(page, AFTER_CLOSE);
+  const {posts, releaseHeldSave} = await open(page, AFTER_CLOSE, {holdSave: true});
   const lapse = page.locator('[data-review-card="LAPSE"]');
   await lapse.getByRole('button', {name: 'Right to skip'}).click();
   await expect(lapse).toHaveAttribute('data-reviewed', 'yes');
@@ -127,8 +130,12 @@ test('T-1594 the details and a note are in the drawer', async ({page}) => {
   await expect(drawer.getByTestId('day-review-outcome')).toContainText('+16.80 pts');
   await expect(drawer).toContainText('PAPER / SIMULATED');
   await drawer.getByRole('textbox', {name: /Your note/}).fill('news at 12:30 reversed it');
-  await drawer.getByRole('button', {name: 'Save note'}).click();
+  const save = drawer.getByRole('button', {name: 'Save note'});
+  await save.click();
+  await expect(drawer.getByRole('button', {name: 'Saving…'})).toBeDisabled();
+  releaseHeldSave();
   await expect(drawer.getByRole('status').last()).toContainText('Note saved.');
+  await expect(drawer.getByRole('button', {name: 'Save note'})).toBeEnabled();
   expect(posts.at(-1).body).toEqual({session: SESSION, idea_id: 'LAPSE', verdict: 'right_to_skip', tags: [], note: 'news at 12:30 reversed it'});
 });
 

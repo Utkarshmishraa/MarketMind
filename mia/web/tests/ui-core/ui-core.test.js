@@ -7,7 +7,7 @@ import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
 import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
-import {kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
+import {kpiQty, kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
 import {breakpointFor, kpiCount, gridCols, fitCols} from '@/lib/ui-core/breakpoint.js';
@@ -98,6 +98,15 @@ describe('money', () => {
     expect(kpiMoney(4821)).toBe('₹4,821');
     expect(kpiMoney(625.4)).toBe('₹625');
     expect(kpiMoney(0, {sign: true})).toBe('₹0');
+  });
+
+  it('T-1533: KPI counts are compact like money, without the rupee sign (old: "79,78,230 contracts")', () => {
+    expect(kpiQty(7978230)).toBe('79.8 L');
+    expect(kpiQty(99999)).toBe('99,999');
+    expect(kpiQty(125000000)).toBe('12.5 Cr');
+    expect(kpiQty(-150000, {sign: true})).toBe(`${MINUS}1.5 L`);
+    expect(kpiQty(0)).toBe('0');
+    expect(kpiQty(null)).toBe(NO_VALUE);
   });
 
   it('KPI values stay compact (lakh / crore) and inside the KPI text budget', () => {
@@ -210,8 +219,8 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
     // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule; T-1512: + the card-detail formatter (it imports
     // its sibling plain-words.js)
-    // T-1528: + the NIFTY plan words (it imports its sibling age.js)
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'nifty-plan.js', 'plain-words.js']);
+    // T-1528: + the NIFTY plan words (it imports its sibling age.js); T-1405 c: + the memo comparators' one equality
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'same-data.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path

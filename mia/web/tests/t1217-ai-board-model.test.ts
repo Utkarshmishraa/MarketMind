@@ -17,7 +17,7 @@ describe('AI board mapper (T-1217)', () => {
   it('passes DEGRADING and its reason through from the server, never deciding it', () => {
     const view = mapBoard(on);
     const market = view.cards.find((c) => c.id === 'market-data')!;
-    expect(market).toMatchObject({degrading: true, health: 'WARN', reasons: ['p95 920 ms is over 1.5x the 7-day same-hour baseline (310 ms)']});
+    expect(market).toMatchObject({degrading: true, health: 'WARN', reasons: ['slow: p95 0.92 s vs usual 0.31 s (over 1.5x the 7-day same-hour baseline)']});
     expect(market.freshness).toEqual({state: 'STALE', detail: 'data 95 s old (budget 60 s)'});
     // a slow p95 the server did NOT flag stays un-flagged
     expect(view.cards.find((c) => c.id === 'server')!.degrading).toBe(false);

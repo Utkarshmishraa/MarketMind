@@ -74,6 +74,11 @@ loop:
   # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
   # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day
   recorder: {start_ist: "CM_CAS.open-25m", stop_ist: "FO.close", max_starts: 5}
+  # T-1206: AIAD's knowledge intake (POST http://ai:8766/v1/knowledge/intake with the AIAD client token), the deleted
+  # aiad-intake timers' cadence: every 2 min from 08:45 (30 min before the open; Muhurat 13:45) to 15:45 (5 min after
+  # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
+  aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
+                other_every_minutes: 30}
 
 # Job fields:
 #   name               unique id (state key)
@@ -185,6 +190,21 @@ jobs:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+
+
+  - name: settle_reconcile
+    # T-1774 (MM-08): market-data's held 1-minute bars versus the evening's Kite historical archive (minute_history),
+    # to calibrate market_schedule.BAR_SETTLE_SECONDS. Disk only: no Kite call; report only
+    # (replay_lab/data/reconcile/settle-<session>.json); nothing is replaced.
+    module: insight_data.settle_reconcile
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 150}     # 18:00 IST, well after minute_history (close + 45, up to 90 min)
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    config_error_exit_codes: [2]              # an input is missing (the report says which)
 
 
   - name: vix_history
@@ -304,6 +324,21 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / pre-registration missing: not retried
     require_output: true
 
+  - name: family_ladder
+    # T-1589: automatic demotion of an ELIGIBLE family x side whose forward PAPER results (the LIVE paper-ledger rows
+    # above) decay (orchestrator/family_ladder.py; CUSUM, risk.yaml family_ladder). Appends to the gate cache's
+    # append-only family_demotions table only; never a promotion, an approval change, a rule change or an order.
+    module: orchestrator.family_ladder
+    args: []
+    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # risk.yaml family_ladder unreadable / no gate cache: not retried
+    require_output: false                     # no certified family yet is a normal result
+
   - name: alert_review
     # T-1343: flaw tags per LIVE entered idea of the session (orchestrator/alert_review.py; review labels, never a rule
     # change or an order) from the paper ledger above, the idea events and the archived 1-minute bars (minute_history),
@@ -390,6 +425,40 @@ jobs:
     kite_heavy: true        # T-374 (M-007): hours of CPU beside the live stack; also under the live-window guard
     config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
     require_output: true
+
+
+  - name: alert_candidates
+    # T-1346 phase 2: the nightly search of pre-registered one-parameter alert candidates (config/alert_review.yaml
+    # candidates) on the recorded sessions (orchestrator/alert_candidates.py; REPLAY / SIMULATED). Development, Holm
+    # across the night's candidates, then the holdout scored once per candidate; every attempt in the trial ledger.
+    # Appends to the paper-ledger file only; never a rule change, never an order. No Kite calls.
+    module: orchestrator.alert_candidates
+    args: []
+    schedule: {at_ist: "02:00", for: previous_session}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600                     # one staged replay per candidate over the recorded days
+    max_retries: 0
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # alert_review.yaml candidates unreadable / no recorded session
+    require_output: false                     # every candidate failing development is a normal night
+
+  - name: sandbox_candidates
+    # T-1393 / T-1858: each OPEN alert candidate of the search above run as a whole recorded day through the live idea
+    # lanes (replay_lab.sandbox.candidates -> run_day --override; SIMULATED / TEST, own folders under
+    # MIA_TEST_DAY_RUNS_DIR/candidates, never mia/config). Listed after alert_candidates, so it starts when that ends.
+    # Night budget 120 min (5 runs at the measured 24 min); a run starts only if it ends before the next night hold
+    # (blackout / pre-open guard; the rest NOT_RUN_HOLD) and the runner stops it at the hold. No Kite, never an order.
+    module: replay_lab.sandbox.candidates
+    args: ["--sessions", "{session}", "--budget-minutes", "120"]
+    schedule: {at_ist: "02:00", for: previous_session}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 9000                     # the 120-min budget plus one run's overrun
+    max_retries: 0
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no runs folder configured
+    require_output: false                     # no OPEN candidate is a normal night
 
 
   - name: backtest_certify

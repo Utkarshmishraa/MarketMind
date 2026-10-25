@@ -17,6 +17,8 @@ const REC = {
   events: [], user_plan: null, risk_inputs: {status: 'CLOSED', realised_gross: 18934.5, charges: 295.02},
   // T-647: the T-620 per-leg P&L contract the Review card reads (as /personal/closed passes it)
   pnl_contract: 'TRACKER_PNL_CONTRACT_V1', gross_since_entry: 18934.5, charges_since_entry: 295.02, net_since_entry: 18639.48,
+  // T-1813: the Tracker's trade R of the leg (personal_trades.closed_r): average entry 189.90 − stop 139.00 = 50.90 per unit
+  r_multiple: 1.43, r_gross: 1.43, r_net: 1.41, r_stop: 139.0, r_stop_source: 'MIA_RULE', r_anchor: 189.9, risk_per_unit: 50.9,
 };
 const ADVICE = /\b(approve|you should|recommend|place (an|the) order|size up)\b/i;
 

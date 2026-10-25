@@ -137,7 +137,8 @@ test('T-1601 NIFTY side drawer: today\'s NIFTY plan and the last sessions (desk-
     await page.reload();
     await readyNew(page);
     box = await plan();
-    await expect(box).toContainText('UNAVAILABLE (no NIFTY plan recorded today yet (SIMULATED))');
+    await expect(box).toContainText('Not available: no NIFTY plan recorded today yet (SIMULATED)');
+    await expect(box).not.toContainText('UNAVAILABLE');
   } finally { await state('PENDING'); }
 });
 
@@ -162,8 +163,9 @@ async function sectionFacts(page: Page, sel: {root: string; skip?: string}): Pro
 }
 const filled = (f: Facts) => f.kv.length + f.rows.length + f.sums.length + f.heads.length > 0 || f.status.some(s => s.length > 3);
 
-// T-1607: TEST runs and Operations too (one view each with the old Desk); Day replay and Markets: t1607-react-desk-review.spec.ts
-const SECTIONS = ['summary', 'outcomes', 'quiet', 'flaws', 'alerts', 'watching', 'paper', 'scanner', 'diagnostics', 'test', 'operations', 'map'];
+// T-1607: Operations too (one view each with the old Desk); Day replay and Markets: t1607-react-desk-review.spec.ts. T-1392: TEST runs
+// became Test a day (new behaviour, no old-Desk twin): t1392-desk-test-a-day.spec.ts
+const SECTIONS = ['summary', 'outcomes', 'quiet', 'flaws', 'alerts', 'watching', 'paper', 'scanner', 'diagnostics', 'operations', 'map'];
 test('T-1601 Review: every ported section shows the old Desk\'s headings, facts, table rows and status (same fixture, same clock)', async ({page: newPage}) => {
   test.setTimeout(300_000);
   await openNewDesk(newPage);
@@ -201,4 +203,15 @@ test('T-1601 Review behaviour: one section at a time and remembered; Watching op
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-case', 'pick:1');
   await page.getByTestId('desk-review-open').click();
   await expect(page.getByTestId('desk-review').locator('section[data-review]')).toHaveAttribute('data-review', 'watching');   // remembered
+});
+
+test('T-1864 Review explains a failed closed-trades read in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(T0));
+  await openNewDesk(page, {'/personal/closed': {__fulfill: {status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'fixture read failed'})}}});
+  await page.getByTestId('desk-review-open').click();
+  const review = page.getByTestId('desk-review');
+  await review.locator('nav button[data-section="closed"]').click();
+  const state = review.locator('section[data-review="closed"] p').filter({hasText: 'Could not load your closed trades:'});
+  await expect(state).toContainText('Could not load your closed trades:');
+  await expect(state).not.toContainText('UNAVAILABLE');
 });

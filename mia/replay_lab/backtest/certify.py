@@ -1,11 +1,14 @@
-"""T-225 Batch 2: one-time holdout certification per family x market regime x config version, and the gate's
-as-of track record (docs/designs/T-225-backtest-gate.md sections 3.2 and 5).
+"""T-225 Batch 2: one-time holdout certification per family x side x config version, and the gate's as-of track
+record (docs/designs/T-225-backtest-gate.md sections 3.2 and 5).
 
     python -m replay_lab.backtest.certify                 # certify pending cells, write the report
     python -m replay_lab.backtest.certify report          # report only (no certification)
-    python -m replay_lab.backtest.certify --repeat STAGED_BREAKOUT CE TREND_UP|NORMAL_VOL   # audited repeat
+    python -m replay_lab.backtest.certify --repeat STAGED_BREAKOUT CE   # audited repeat
 
-Certification of one (family, side, market regime, deciding layer) cell:
+Certification of one (family, side, deciding layer) cell. T-1584 (quant review 24 Oct 2026 #4): the trades of every
+market type the family's class is eligible in are pooled (``ALL_MARKETS``); the market type is a sign-consistency
+check (``regime_consistency``: no market type with enough sessions may be significantly negative, Holm), so a rare
+market type no longer needs its own 200 trades and the per-cell trial count no longer multiplies by market types:
 
 1. Development (the global chronological split, ``calibration_sessions`` never holdout): the cell's trades must
    meet every ``risk.yaml backtest_gate`` minimum (200 trades, 40 sessions, session-level t >= 3, plus the other
@@ -22,7 +25,9 @@ Certification of one (family, side, market regime, deciding layer) cell:
    config version is refused (REFUSED_REPEAT) unless requested with ``--repeat``; a repeat is recorded with
    ``repeat = 1`` and never replaces the first result (the gate reads only the first). The append-only trial ledger
    (``trials.jsonl``) counts every attempted cell across runs; that cumulative count is on the certification output
-   (``trials``) and feeds the Deflated Sharpe Ratio (report only, ``strategy_lab.stats.deflated_sharpe``).
+   (``trials``) and feeds the Deflated Sharpe Ratio (report only, ``strategy_lab.stats.deflated_sharpe``). T-1585: the
+   count is ``replay_lab.trial_ledger.all_trials`` (certification, user strategy and registered study trials), and the
+   report carries the yearly trial budget per family (a warning, never a gate).
 4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
    modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
 
@@ -33,10 +38,10 @@ Read-only on Kite (no request at all); nothing here approves, routes or places a
 T-1152: a CERTIFIED cell is ELIGIBLE at the gate only with the owner's approval reference recorded next to it. That
 is a manual owner action, never automatic (no other code path writes it)::
 
-    python -m replay_lab.backtest.certify approve FAMILY SIDE MARKET_REGIME --ref "<owner approval reference>"
+    python -m replay_lab.backtest.certify approve FAMILY SIDE --ref "<owner approval reference>"
 
 It approves the first CERTIFIED certification of the live config version only (each deciding layer of that family
-x side x regime that is CERTIFIED), refuses anything else and never overwrites an approval; a config change needs a
+x side that is CERTIFIED), refuses anything else and never overwrites an approval; a config change needs a
 new certification and a new approval.
 """
 from __future__ import annotations
@@ -44,17 +49,21 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from replay_lab import trial_ledger
+from replay_lab.baseline import holm
 from replay_lab.backtest import data_root, load_config
+from replay_lab.backtest.gate_rules import ALL_MARKETS
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
 from replay_lab.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, widen_embargo)
-from strategy_lab.stats import deflated_sharpe_from_returns
+from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
 
@@ -75,10 +84,12 @@ def benjamini_hochberg(p_values: dict[Any, float | None], q: float) -> set:
 
 
 def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple, list[dict]]:
-    """(family, side, market_regime, layer) -> trades, for the deciding layer of each kind (``backtest_gate.layers``),
-    excluding the family's ineligible alignments and any trade with an UNAVAILABLE regime input."""
+    """T-1584: (family, side, ALL_MARKETS, layer) -> trades, for the deciding layer of each kind
+    (``backtest_gate.layers``): every market type the family's class is eligible in, pooled (a trade of an ineligible
+    market type is left out: the live gate holds it as REGIME_INELIGIBLE anyway). Excludes the family's ineligible
+    alignments and any trade with an UNAVAILABLE regime input. A cell whose trades are all ineligible stays, empty."""
     layers = gate.get("layers") or {}
-    families = library.get("families") or {}
+    families, classes = library.get("families") or {}, library.get("classes") or {}
     cells: dict[tuple, list[dict]] = defaultdict(list)
     for t in trades:
         lay = layer_key(t)
@@ -87,8 +98,45 @@ def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple
         fam = families.get(t.get("family")) or {}
         if t.get("alignment") in (fam.get("ineligible_alignment") or []):
             continue
-        cells[(t["family"], t["side"], t["market_regime"], lay)].append(t)
+        rows = cells[(t["family"], t["side"], ALL_MARKETS, lay)]
+        if t["market_regime"] in ((classes.get(fam.get("class")) or {}).get("eligible_regimes") or []):
+            rows.append(t)
     return cells
+
+
+def regime_consistency(rows: list[dict], cfg: dict | None) -> tuple[list[tuple[str, str]], list[dict]]:
+    """T-1584 sign-consistency check of one pooled certification cell (development trades): per market type with at
+    least ``min_sessions`` sessions, the one-sided session-clustered test that its mean session R is below zero
+    (t = mean / (sd / sqrt(n)), p = Phi(t), normal approximation); Holm across the market types at ``alpha``. Any
+    rejected market type fails the cell (REGIME_NEGATIVE). Fails CLOSED: no config, or a trade without its risk
+    (no session R) is a reason. Returns (reasons, per-market-type rows for the record)."""
+    if not cfg or cfg.get("min_sessions") is None or cfg.get("alpha") is None:
+        return [("REGIME_CHECK_UNCONFIGURED", "validation.yaml backtest_gate.regime_consistency is not set")], []
+    min_sessions, alpha = int(cfg["min_sessions"]), float(cfg["alpha"])
+    by: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        by[row["market_regime"]].append(row)
+    detail, p_values = [], {}
+    for market, group in sorted(by.items()):
+        series = session_r(group)
+        if series is None:
+            return [("REGIME_UNCHECKED", f"{market}: a trade lacks its initial risk (no session R)")], detail
+        entry = {"market_regime": market, "sessions": len(series), "mean_r": round(sum(series) / len(series), 4),
+                 "t_stat": None, "p_negative": None, "tested": len(series) >= min_sessions}
+        sd = math.sqrt(_variance(series)) if len(series) >= 2 else 0.0
+        if entry["tested"] and sd > 0:
+            t = (sum(series) / len(series)) / (sd / math.sqrt(len(series)))
+            entry["t_stat"], entry["p_negative"] = round(t, 3), 0.5 * (1.0 + math.erf(t / math.sqrt(2.0)))
+            p_values[market] = entry["p_negative"]
+        elif entry["tested"]:     # every session the same R: a loss on every session is negative beyond doubt
+            entry["p_negative"] = p_values[market] = 0.0 if entry["mean_r"] < 0 else 1.0
+        detail.append(entry)
+    rejected = {k for k, (_, hit) in holm(p_values, alpha).items() if hit}   # the one Holm (replay_lab.baseline)
+    for entry in detail:
+        entry["significantly_negative"] = entry["market_regime"] in rejected
+    return [("REGIME_NEGATIVE", f"{e['market_regime']}: mean session R {e['mean_r']} t {e['t_stat']} over "
+                                f"{e['sessions']} sessions (Holm alpha {alpha})") for e in detail
+            if e["significantly_negative"]], detail
 
 
 def _summary(metrics: dict) -> dict:
@@ -108,6 +156,27 @@ def session_r(rows: list[dict]) -> list[float] | None:
             return None
         by[row["session"]].append(float(row["net_rupees"]) / float(risk))
     return [sum(v) / len(v) for _, v in sorted(by.items())]
+
+
+def month_r(rows: list[dict], sessions: list[str]) -> dict[str, float] | None:
+    """T-1262: per calendar month of ``sessions``, the mean session R over every session of that month (a session
+    without a trade of the cell counts 0): one trial's row of the CSCV performance matrix. None as session_r."""
+    by = session_r(rows)
+    if by is None:
+        return None
+    per_session = dict(zip(sorted({r["session"] for r in rows}), by))
+    months: dict[str, list[float]] = defaultdict(list)
+    for s in sessions:
+        months[s[:7]].append(per_session.get(s, 0.0))
+    return {m: round(sum(v) / len(v), 6) for m, v in sorted(months.items())}
+
+
+def _pbo(month_rows: list[dict], max_groups: int, months: list[str]) -> dict:
+    """The PBO block of one certification run (report only; it gates nothing): CSCV over this run's development
+    months, every trial (ledger + this run) whose per-month row covers them."""
+    matrix = {f"t{i}": row for i, row in enumerate(month_rows) if row}
+    out = pbo_cscv(matrix, max_groups, months)
+    return {**out, "unit": "per-month mean session R", "note": "report only: never a gate"}
 
 
 def trial_sharpe(development: dict | None) -> float | None:
@@ -130,7 +199,7 @@ def _variance(values: list[float]) -> float | None:
 def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, library: dict, config_version: str,
             recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None,
             prior_trials: int = 0, spent: Callable[[tuple, list[str]], set[str]] | None = None,
-            prior_trial_sharpes: list[float] | None = None) -> dict:
+            prior_trial_sharpes: list[float] | None = None, prior_trial_months: list[dict] | None = None) -> dict:
     """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (any config
     version, or None); ``spent(key, sessions)`` which of ``sessions`` the cell's holdout already spent (any config
     version; default: all of them once ``recorded`` finds a record). ``prior_trials`` / ``prior_trial_sharpes`` come
@@ -152,7 +221,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     min_train = int(split.get("walk_forward_min_train", 10))
     folds_memo: dict[int, list[str]] = {}
     families, classes = library.get("families") or {}, library.get("classes") or {}
-    results, dev_ok, p_values, dev_series = [], {}, {}, {}
+    results, dev_ok, p_values, dev_series, dev_months = [], {}, {}, {}, {}
     for key, rows in sorted(candidate_cells(trades, gate, library).items()):
         family, side, market, layer = key
         fam = families.get(family) or {}
@@ -162,7 +231,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         if fam.get("status") != "PUBLISHED_PRIOR" or klass.get("status") != "PUBLISHED_PRIOR":
             entry.update(status="UNPROVEN_FAMILY")
             continue
-        if market not in (klass.get("eligible_regimes") or []):
+        if not rows:      # T-1584: no trade in a market type the family's class is eligible in
             entry.update(status="REGIME_INELIGIBLE")
             continue
         if screen_only(layer):    # T-497: MODELLED never certifies, and its holdout is not spent on it
@@ -197,8 +266,14 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         metrics = cell_metrics(dev_rows, cache_cfg, "|".join(("CERT",) + key), folds_memo[cell_embargo])
         entry["development"] = _summary(metrics)
         reasons = threshold_reasons(metrics, gate, min_trades)
+        # T-1584: the market type is a sign-consistency check inside the pooled cell (no market type may be
+        # significantly negative), never its own 200-trade cell
+        regime_reasons, entry["development"]["regimes"] = regime_consistency(
+            dev_rows, (validation.get("backtest_gate") or {}).get("regime_consistency"))
+        reasons = list(reasons) + regime_reasons
         p_values[key] = metrics.get("p_value")
         dev_series[key] = session_r(dev_rows)
+        dev_months[key] = month_r(dev_rows, dev)
         if reasons:
             entry.update(status="DEVELOPMENT_FAIL", reasons=[f"{c}: {d}" for c, d in reasons])
         else:
@@ -246,12 +321,17 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     trial_rows = [{"evaluated_at": stamp, "config_version": config_version,
                    "family": row["family"], "side": row["side"], "market_regime": row["market_regime"],
                    "layer": row["layer"], "status": row["status"], "trial_number": int(prior_trials) + index + 1,
-                   "development": row.get("development")}
+                   "development": row.get("development"),
+                   "month_r": dev_months.get((row["family"], row["side"], row["market_regime"], row["layer"]))}
                   for index, row in enumerate(trial_results)]
+    groups = (validation.get("backtest_gate") or {}).get("pbo_max_groups")
+    pbo = (_pbo(list(prior_trial_months or []) + [r["month_r"] for r in trial_rows], int(groups),
+                sorted({s[:7] for s in dev})) if groups else
+           {"state": "UNAVAILABLE", "reason": "validation.yaml backtest_gate.pbo_max_groups is not set"})
     return {"records": records, "cells": results, "trials": cumulative_trials, "fdr_trials": len(p_values),
             "prior_trials": int(prior_trials), "run_trials": len(trial_results),
             "trial_sharpe_variance": sharpe_variance, "trial_sharpes": len(sharpes),
-            "trial_ledger": trial_rows,
+            "trial_ledger": trial_rows, "pbo": pbo,
             "split_rule": split_result["rule"],
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
@@ -356,8 +436,7 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     for c in store.cells(version):
         if c["scope"] != "UNIVERSE" or c["layer"] not in layers:
             continue
-        market = "|".join(c["regime_key"].split("|")[:2])
-        cert = store.certification(c["family"], c["side"], market, c["layer"], version)
+        cert = store.certification(c["family"], c["side"], ALL_MARKETS, c["layer"], version)
         reasons = threshold_reasons(c, gate, int(gate["min_trades"]))
         if screen_only(c["layer"]):     # T-497: modelled cells can only hold, even with an older CERTIFIED record
             reasons.append(("MODELLED_SCREEN_ONLY", "modelled evidence may only hold"))
@@ -369,30 +448,6 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
                     "certification": cert["verdict"] if cert else None,
                     # T-1152: APPROVED / CERTIFIED_NOT_APPROVED (only a CERTIFIED cell can be approved)
                     "approval": approval_state(cert), "approval_ref": (cert or {}).get("approval_ref")})
-    return out
-
-
-def _ledger_append(path: Path, records: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as handle:
-        for r in records:
-            handle.write(json.dumps(r, sort_keys=True, separators=(",", ":"), default=str) + "\n")
-
-
-def _ledger_rows(path: Path) -> list[dict]:
-    """Previous attempted-cell records (the cumulative trial count is their number), read only. A line that is not a
-    JSON object still counts as a trial (it never lowers the count)."""
-    if not path.is_file():
-        return []
-    out = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                out.append(row if isinstance(row, dict) else {})
     return out
 
 
@@ -428,20 +483,23 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
             report["certification"] = {"status": "SKIPPED", "reason": "latest gate run is missing or for another "
                                        f"config version ({(latest or {}).get('config_version')} vs {version})"}
         elif certify_cells:
-            trial_path = root / vgate.get("trial_ledger", "backtest/trials.jsonl")
-            prior = _ledger_rows(trial_path)
+            trial_path = trial_ledger.ledger_path(root)
+            prior = trial_ledger.all_trials(trial_path)     # T-1585: certification + user + study trials, one count
             result = certify(trades, gate, bt.get("gate_cache") or {}, validation, library, version,
                              lambda key: store.first_certification(*key), repeat, prior_trials=len(prior),
                              spent=lambda key, sessions: store.spent_holdout(*key, sessions),
                              prior_trial_sharpes=[s for s in (trial_sharpe(r.get("development")) for r in prior)
-                                                  if s is not None])
+                                                  if s is not None],
+                             prior_trial_months=[r.get("month_r") for r in prior])
             for record in result["records"]:
                 store.record_certification(record)
-            _ledger_append(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
-                           result["records"])
-            _ledger_append(trial_path, result["trial_ledger"])
+            trial_ledger.append_jsonl(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
+                                      result["records"])
+            trial_ledger.append_jsonl(trial_path, result["trial_ledger"])
             report["certification"] = {k: v for k, v in result.items() if k != "records"}
             report["certification"]["recorded"] = len(result["records"])
+            report["certification"]["trial_budget"] = trial_ledger.budget(
+                prior + result["trial_ledger"], vgate.get("trial_budget_per_family_year"))
         split = validation.get("split") or {}
         report["cells"] = cell_report(store, version, gate, library)
         report["track_record"] = track_record(trades, bt, gate, library, int(vgate.get("track_record_months", 0)),
@@ -471,6 +529,14 @@ def format_report(report: dict) -> str:
     elif cert:
         lines.append(f"  certification: {cert.get('recorded', 0)} recorded; cumulative trials {cert.get('trials')} "
                      f"across runs (this run {cert.get('run_trials')}, FDR over {cert.get('fdr_trials')} cells)")
+        pbo = cert.get("pbo") or {}
+        lines.append(f"  overfitting check (PBO, report only): {pbo.get('pbo')} over {pbo.get('trials')} trials, "
+                     f"{pbo.get('splits')} splits" if pbo.get("state") == "OK"
+                     else f"  overfitting check (PBO, report only): unavailable ({pbo.get('reason')})")
+        over = (cert.get("trial_budget") or {}).get("over_budget") or []
+        if over:
+            lines.append("  WARNING trial budget exceeded (warning only): " + ", ".join(
+                f"{c['family']} {c['year']} {c['trials']}/{c['budget']}" for c in over))
         for c in cert.get("cells") or []:
             lines.append(f"    {c['family']:<19} {c['side']:<4} {c['market_regime']:<22} {c['layer']:<17} {c['status']}"
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
@@ -488,12 +554,12 @@ def format_report(report: dict) -> str:
 
 
 def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict) -> int:
-    """T-1152 manual owner action: attach ``ref`` to the CERTIFIED certification(s) of one family x side x market
-    regime for the live config version (each deciding layer that is CERTIFIED). Appends an audit line to the
+    """T-1152 manual owner action: attach ``ref`` to the CERTIFIED certification(s) of one family x side (T-1584: all
+    market types) for the live config version (each deciding layer that is CERTIFIED). Appends an audit line to the
     certification ledger. Never run by any job."""
     from replay_lab.backtest import gate_store
-    if len(cell) != 3 or not (ref or "").strip():
-        print("usage: certify approve FAMILY SIDE MARKET_REGIME --ref REFERENCE", file=sys.stderr)
+    if len(cell) != 2 or not (ref or "").strip():
+        print("usage: certify approve FAMILY SIDE --ref REFERENCE", file=sys.stderr)
         return 2
     version = gate_store.gate_config_version()
     store = gate_store.GateStore(gate_store.store_path(root, bt))
@@ -501,11 +567,11 @@ def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict
     done, errors = [], []
     for lay in sorted(set(layers.values())):
         try:
-            done.append(store.record_approval(*cell, lay, version, ref))
+            done.append(store.record_approval(*cell, ALL_MARKETS, lay, version, ref))
         except ValueError as exc:
             errors.append(f"{lay}: {exc}")
     if done:
-        _ledger_append(root / ((load_validation().get("backtest_gate") or {}).get(
+        trial_ledger.append_jsonl(root / ((load_validation().get("backtest_gate") or {}).get(
             "certification_ledger", "backtest/certifications.jsonl")),
             [{"event": "OWNER_APPROVAL", "family": r["family"], "side": r["side"], "market_regime": r["market_regime"],
               "layer": r["layer"], "config_version": version, "approval_ref": r["approval_ref"],
@@ -520,10 +586,10 @@ def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", default="certify", choices=["certify", "report", "approve"])
-    parser.add_argument("cell", nargs="*", metavar="FAMILY SIDE MARKET_REGIME",
+    parser.add_argument("cell", nargs="*", metavar="FAMILY SIDE",
                         help="approve only: the CERTIFIED cell the owner approves")
     parser.add_argument("--ref", help="approve only: the owner's approval reference (T-1152, manual)")
-    parser.add_argument("--repeat", nargs=3, action="append", metavar=("FAMILY", "SIDE", "MARKET_REGIME"),
+    parser.add_argument("--repeat", nargs=2, action="append", metavar=("FAMILY", "SIDE"),
                         help="explicitly re-evaluate a recorded cell's holdout (recorded as a repeat; never replaces "
                              "the first result)")
     args = parser.parse_args(argv)
@@ -536,7 +602,7 @@ def main(argv: list[str] | None = None) -> int:
     layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {})
     if args.command == "approve":
         return approve(root, bt, args.cell, args.ref, layers)
-    repeat = {(f, s, m, lay) for f, s, m in (args.repeat or []) for lay in layers.values()}
+    repeat = {(f, s, ALL_MARKETS, lay) for f, s in (args.repeat or []) for lay in layers.values()}
     report = run(root, certify_cells=args.command == "certify", repeat=repeat)
     print(format_report(report))
     return 0

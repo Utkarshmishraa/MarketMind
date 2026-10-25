@@ -25,7 +25,7 @@ const cards = (aiCard: Record<string, unknown>) => [
   // T-1473: as live 24 Oct, the capture worker has no request latency, so its card line falls back to the service
   card('live-signals', 'Live signals', 'SIGNAL_ENGINE', {p50_ms: null, p95_ms: null, cpu_percent: null, rss_bytes: null, restarts_24h: null}),
   card('market-data', 'Market data', 'INSIGHT_DATA', {health: 'WARN', degrading: true, p95_ms: 920,
-    degrading_reasons: ['p95 920 ms is over 1.5x the 7-day same-hour baseline (310 ms)'],
+    degrading_reasons: ['slow: p95 0.92 s vs usual 0.31 s (over 1.5x the 7-day same-hour baseline)'],
     freshness: {age_seconds: 95, budget_seconds: 60, market_trading: true, over_budget: true}}),
   card('server', 'Server', 'SERVER', {p95_ms: 1500, rss_bytes: 1.4 * 1024 ** 3}),
   card('trades', 'Trades', 'TRACKER'),

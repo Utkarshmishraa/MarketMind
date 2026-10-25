@@ -214,7 +214,9 @@ def test_run_day_catalogue_port_replaces_the_insight_request(day, monkeypatch):
 
 
 def test_run_day_refuses_in_the_freeze(day, tmp_path, monkeypatch):
-    monkeypatch.setattr(run_day, "in_freeze", lambda wall, trading_day: True)
+    # T-1392: the one hold rule (market_schedule.change_freeze) holds the wall clock now
+    monkeypatch.setattr(run_day.market_schedule, "change_freeze",
+                        lambda now: {"held": True, "start": "08:15", "end": "15:45"})
     args = SimpleNamespace(date=SESSION.isoformat(), out=str(tmp_path / "run"), source=None,
                            orchestrator_db=str(day.db), data_dir=str(day.data), start="09:15", end="09:20", speed=0,
                            memory_cap_mb=None, allow_during_freeze=False)
@@ -223,11 +225,7 @@ def test_run_day_refuses_in_the_freeze(day, tmp_path, monkeypatch):
     assert not (tmp_path / "run").exists()
 
 
-def test_run_day_freeze_window_and_pass_grid():
-    open_day = lambda d: True   # noqa: E731
-    assert run_day.in_freeze(ist("08:15"), open_day) and run_day.in_freeze(ist("15:44"), open_day)
-    assert not run_day.in_freeze(ist("08:14"), open_day) and not run_day.in_freeze(ist("15:45"), open_day)
-    assert not run_day.in_freeze(ist("10:00"), lambda d: False)
+def test_run_day_pass_grid():
     grid = run_day.pass_grid(ist("09:15"), ist("09:21"), 5.0, 5)
     assert grid[:3] == [(ist("09:15"), "fast"), (ist("09:15"), "slow"), (ist("09:16") + timedelta(seconds=5), "fast")]
     assert [at for at, lane in grid if lane == "slow"] == [ist("09:15"), ist("09:20") + timedelta(seconds=5)]

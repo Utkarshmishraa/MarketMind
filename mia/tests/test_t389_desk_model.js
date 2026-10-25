@@ -282,10 +282,10 @@ test('8 Oct carry: not carried when opened today, closed, not entered or a stock
   assert.equal(M.carryFacts(carriedIdea('2026-10-07', '2026-10-09', {status: 'PENDING'}), CAL, now), null);
   assert.equal(M.carryFacts(carriedIdea('2026-10-07', '2026-10-09', {kind: 'EQUITY'}), CAL, now), null);
   const u = M.carryFacts(carriedIdea('2026-10-07', '2026-10-09'), null, now);
-  assert.match(u.weekend, /UNKNOWN/); assert.match(u.dteText, /UNKNOWN/); assert.equal(u.dte, null);
+  assert.match(u.weekend, /UNKNOWN/); assert.match(u.dteText, /^Trading days to expiry not known: the exchange calendar is not loaded/); assert.equal(u.dte, null);   // T-1450: in words
   const y = M.carryFacts(carriedIdea('2026-12-30', '2027-01-07'), CAL, istAt('2026-12-31', '15:00'));   // next session in 2027: not in the file
   assert.match(y.weekend, /calendar for 2027 is not loaded/);
-  assert.equal(y.dte, null); assert.match(y.dteText, /UNKNOWN/);
+  assert.equal(y.dte, null); assert.match(y.dteText, /^Trading days to expiry not known: the exchange calendar does not cover the days to 2027-01-07$/);
 });
 
 test('time-awareness G10 #3: a Fri 6 Nov carry names the Muhurat session Sun 8 Nov as the next session (old: Mon 9 Nov)', () => {
@@ -555,7 +555,9 @@ test('closed market: a MARKET_CLOSED display quote is the last premium with its 
 // the Tracker's long label), a third wording beside Trades and the quick view.
 test('T-1720: a position price shows the Tracker price-state word', () => {
   const row = over => M.buildDesk(src({monitor: monitor({active: [pos('px', 5, over)]})}), {now: NOW}).byKey.get('pos:px');
-  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', state: 'live', label: 'live · Kite stream', age_seconds: 1, delayed: false}});
+  // T-1762: 'live' only while the answer is fresh (lib/position-price-word.js LIVE_WORD_MAX_S), so the tick carries its time
+  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', state: 'live', label: 'live · Kite stream', age_seconds: 1, delayed: false,
+    price_at: new Date(NOW - 1000).toISOString()}});
   assert.match(tick.line2, /^LTP 110\.00 · live · /); assert.doesNotMatch(tick.line2, /snapshot|delayed/);
   const last = row({price: {ltp: 110, source: 'KITE_WS_TICK_LAST', state: 'last trade', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 40, delayed: true}});
   assert.match(last.line2, /^LTP 110\.00 · last trade · /);

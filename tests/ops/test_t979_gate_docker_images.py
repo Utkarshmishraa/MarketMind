@@ -76,6 +76,7 @@ def fixture(tmp_path):
     for rel, text in {"mia/needed.js": "module.exports = 1;\n", "mia/app.py": "print('x')\n",
                       "mia/requirements/runtime.lock.txt": "pyyaml==6.0\n", "mia/web/package.json": "{}\n",
                       "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\nname='aiad'\n",
+                      "aiad/requirements/runtime.lock.txt": "fixture==1.0\n",   # T-1772: in every commit's context
                       "docs/designs/ux-register.json": "{}\n", "deploy/docker/compose.yaml": COMPOSE}.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")
@@ -138,8 +139,14 @@ def test_the_real_compose_file_names_only_sources_the_repository_has(tmp_path):
     # the working tree stands in for the deploy context (a superset of it): a typo in a COPY line fails here at once
     ctx = tmp_path / "ctx"
     ctx.mkdir()
-    for sub in ("mia", "aiad"):
-        (ctx / sub).symlink_to(ROOT / sub, target_is_directory=True)
+    (ctx / "aiad").symlink_to(ROOT / "aiad", target_is_directory=True)
+    # T-1749: the deploy context's mia/docs also holds docs/BOARD.md (Run-Docker.ps1 / run-docker.sh copy it there)
+    (ctx / "mia").mkdir()
+    for entry in (ROOT / "mia").iterdir():
+        if entry.name != "docs":
+            (ctx / "mia" / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+    (ctx / "mia" / "docs").mkdir()
+    (ctx / "mia" / "docs" / "BOARD.md").symlink_to(ROOT / "docs" / "BOARD.md")
     bad, lines = dcc.check(str(ROOT / "deploy" / "docker" / "compose.yaml"), str(ctx))
     assert bad == 0, lines
     assert len(lines) >= 7, lines   # every service image (web, server, decisions, trades, market-data, live-signals, jobs, ai)

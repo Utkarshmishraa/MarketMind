@@ -15,7 +15,7 @@ import pytest
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.index_targets import NIFTY, index_targets
 from orchestrator.ideas.params import load_params
-from orchestrator.ideas.service import PassTuning
+from orchestrator.ideas.pacing import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc

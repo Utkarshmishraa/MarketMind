@@ -12,6 +12,9 @@ Resolution (shared by the engine and the Orchestrator router, which must not imp
   * valid override file         -> its value wins over the yaml
   * unreadable/invalid override -> "observe" (fail closed: a damaged file can never switch submit on)
 Both sides resolve the same way and the router still treats "either side says observe" as observe.
+T-1776: a resolved "submit" is only a request. The router also needs the signal's family to hold a CERTIFIED backtest
+verdict with the owner's approval reference (orchestrator/backtest_summary.py family_submit_allowed); otherwise the
+signal is observed with SUBMIT_REFUSED and a warning is logged.
 Standalone module on purpose: no imports from signal_engine or orchestrator.
 """
 from __future__ import annotations

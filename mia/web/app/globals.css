@@ -2605,7 +2605,7 @@ html[data-density='comfort'] .chip, html[data-density='comfort'] .tag, html[data
 html[data-density='comfort'] .tone-chip, html[data-density='comfort'] .pill { font-size: 13.5px; }
 html[data-density='comfort'] .empty-state, html[data-density='comfort'] .empty-state strong { font-size: 14.5px; }
 html[data-density='comfort'] .viewport-layout .page-title, html[data-density='comfort'] .viewport-layout .content-wrap main>header h1 { font-size: 24px; }
-html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change) */
+html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']):not(:where([data-fixed-height] *)) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change); T-1816: a fixed-height line (data-fixed-height, :where = no specificity) keeps its own control height */
 html[data-density='comfort'] .viewport-layout :is(button, select, input):not(.density-toggle button):not([class*='ui-']) { font-size: 14px; }   /* T-1398: the layout components (ui-*) take their sizes from lib/ui-core/ui.css */
 html[data-density='comfort'] .compact-view-tabs button { padding: 7px 14px; font-size: 14px; }
 html[data-density='comfort'] .compact-view-tabs { gap: 6px; margin-bottom: 10px; }
@@ -2652,3 +2652,9 @@ html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px
   /* clip, not hidden: hidden would make body its own scroll box and the pinned (sticky) top bar would scroll away */
   html:has([data-shell="app"]), html:has([data-shell="app"]) body { height: auto; overflow: visible; overflow-x: clip; }
 }
+
+/* T-1474: the ONE urgency scale's colours (lib/urgency.js). An element that says data-urgency reads --u / --uBg / --uL:
+   act = the crit tokens, watch = the act tokens, info = neutral (quiet: never red when nothing needs you). */
+[data-urgency='act'] { --u: var(--crit); --uBg: var(--critBg); --uL: var(--critL); }
+[data-urgency='watch'] { --u: var(--act); --uBg: var(--actBg); --uL: var(--actL); }
+[data-urgency='info'] { --u: var(--text); --uBg: var(--panel2); --uL: var(--line); }

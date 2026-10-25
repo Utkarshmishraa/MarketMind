@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
+import ai_state   # T-1812: the one 'AI is off' answer (mia/ai_state.py)
 from src.core.swr import SWRCache
 from src.services import ai_gateway, market_feed
 from src.services.news_writer import server_writes
@@ -115,7 +116,7 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
     try:
         response = _aiad_get(params)
     except Exception as exc:  # noqa: BLE001 - AIAD off / unreachable / timed out: fall back, never fail the page
-        why = f"AIAD did not answer ({type(exc).__name__})"
+        why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AIAD did not answer ({type(exc).__name__})"
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
     _DOWN.clear()

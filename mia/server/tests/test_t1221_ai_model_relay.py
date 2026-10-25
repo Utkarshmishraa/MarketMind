@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import ai_state  # noqa: E402
 from src.app_factory import create_app  # noqa: E402
 
 
@@ -50,7 +51,8 @@ def test_aiad_off_is_unavailable_and_a_busy_start_keeps_429(monkeypatch, tmp_pat
         raise httpx.ConnectError("refused")
     client, _ = _client(monkeypatch, down, tmp_path=tmp_path)
     body = client.get("/ai/model").json()
-    assert body["state"] == "unavailable" and "may be off" in body["detail"] and body["checked_at"]
+    # T-1812: a stopped AI service gives the one off wording, not the old "may be off" text
+    assert body["state"] == "unavailable" and body["detail"] == ai_state.AI_OFF_TEXT and body["checked_at"]
 
     client, _ = _client(monkeypatch, lambda m, p: httpx.Response(429, json={"detail": "a model start is already running"}), tmp_path=tmp_path)
     busy = client.post("/ai/model/warm")

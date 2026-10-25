@@ -14,7 +14,7 @@ from replay_lab.splits import load_validation
 from strategy_lab.stats import deflated_sharpe, deflated_sharpe_from_returns, expected_max_sharpe
 
 MIA = Path(__file__).resolve().parents[2]
-KEY = ("INTRADAY_BREAKDOWN", "PE", "TREND_DOWN|NORMAL_VOL", LAYER)
+KEY = ("INTRADAY_BREAKDOWN", "PE", "ALL", LAYER)     # T-1584: one certification per family x side x layer
 
 
 # ── T-1152 ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -154,3 +154,153 @@ def test_dsr_hand_computed_fixture():
     assert expected_max_sharpe(10, 1.0) == pytest.approx(1.5745, abs=1e-3)
     assert trial_sharpe({"t_stat": 3.0, "t_stat_sessions": 9}) == pytest.approx(1.0)
     assert trial_sharpe({"t_stat": None}) is None
+
+
+# ── T-1262: probability of backtest overfitting (CSCV, report only) ────────────────────────────────────────────
+
+def test_pbo_hand_computed_fixtures():
+    from strategy_lab.stats import pbo_cscv
+    months = ["2026-06", "2026-07", "2026-08", "2026-09"]
+    # A wins every month: the in-sample best is A in all C(4, 2) = 6 splits and A ranks 2 of 2 out of sample
+    # (w = 2/3, logit +0.69) -> PBO 0
+    clean = pbo_cscv({"A": dict.fromkeys(months, 1.0), "B": dict.fromkeys(months, 0.0)}, 4)
+    assert clean["state"] == "OK" and clean["splits"] == 6 and clean["pbo"] == 0.0
+    # A made everything in one lucky month: whenever June is in-sample A is picked and is last out of sample; when
+    # June is out of sample B is picked and A beats it -> every split's logit ln(1/2) < 0 -> PBO 1
+    lucky = pbo_cscv({"A": dict(zip(months, [3.0, -1.0, -1.0, -1.0])), "B": dict.fromkeys(months, 0.0)}, 4)
+    assert lucky["pbo"] == 1.0 and lucky["median_logit"] == pytest.approx(-0.6931, abs=1e-4)
+
+
+def test_pbo_groups_blocks_and_leaves_out_incomplete_trials():
+    from strategy_lab.stats import pbo_cscv
+    months = ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09"]
+    matrix = {"A": dict.fromkeys(months, 1.0), "B": dict.fromkeys(months, 0.0), "C": {"2026-09": 5.0}}
+    out = pbo_cscv(matrix, 4)
+    # C lacks four of the five months: it is left out (never padded); 5 months are cut into 4 groups (2, 1, 1, 1)
+    assert out["state"] == "OK" and out["left_out"] == 1 and out["trials"] == 2
+    assert out["groups"] == 4 and out["blocks"] == 5 and out["pbo"] == 0.0
+    assert pbo_cscv(matrix, 4, ["2026-09"])["state"] == "UNAVAILABLE"           # one block cannot be split
+    assert pbo_cscv({"A": dict.fromkeys(months, 1.0)}, 4)["state"] == "UNAVAILABLE"   # one trial
+
+
+def test_certification_output_carries_pbo_and_month_rows():
+    validation = load_validation()
+    assert int(validation["backtest_gate"]["pbo_max_groups"]) % 2 == 0
+    rows = trades()
+    one = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: None)
+    scored = [t for t in one["trial_ledger"] if t["month_r"]]
+    assert scored, "a trial that reached development scoring records its per-month session R"
+    lo, hi = one["development"]["from"], one["development"]["to"]
+    dev_months = sorted({t["session"][:7] for t in rows if lo <= t["session"] <= hi})
+    assert all(sorted(t["month_r"]) == dev_months for t in scored)
+    full = scored[0]["month_r"]
+    prior = [dict(full), {m: v + 1.0 for m, v in full.items()}, {dev_months[0]: 9.0}]   # the last one is incomplete
+    two = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v2", lambda k: None, prior_trial_months=prior)
+    pbo = two["pbo"]
+    assert pbo["note"] == "report only: never a gate" and pbo["blocks"] == len(dev_months)
+    assert pbo["trials"] == 2 + len(scored) and pbo["left_out"] == 1
+    assert (pbo["state"] == "OK") == (len(dev_months) >= 2)
+
+
+# ── T-1584: one certification per family x side, market type as a sign-consistency check ─────────────────────
+
+def _mixed(other: str, every: int = 4, wins: int = 7, limit: int | None = None) -> list[dict]:
+    """trades() with every ``every``-th session (at most ``limit`` of them) moved to market type ``other``, where only
+    ``wins`` of its 10 trades per session reach T1 (the rest stop out)."""
+    rows = trades()
+    sessions = sorted({t["session"] for t in rows})
+    chosen = set(sessions[::every][:limit] if limit else sessions[::every])
+    for t in rows:
+        if t["session"] in chosen:
+            win = int(t["entry_at"][14:16]) - 10 < wins
+            trend, vol = other.split("|")
+            t.update(market_regime=other, market_trend=trend, market_vol=vol, regime_key=f"{other}|ALIGNED",
+                     outcome="T1_BEFORE_STOP" if win else "STOP_FIRST", net_rupees=900.0 if win else -600.0)
+    return rows
+
+
+def _cell(result):
+    return [c for c in result["cells"] if c["family"] == KEY[0]][0]
+
+
+def test_edge_only_in_one_market_type_fails_the_consistency_check():
+    result = certify(_mixed("TREND_UP|NORMAL_VOL", wins=3), GATE, BT["gate_cache"], load_validation(), LIBRARY, "v1",
+                     lambda k: None)
+    cell = _cell(result)
+    assert result["records"] == [] and cell["status"] == "DEVELOPMENT_FAIL" and "holdout" not in cell
+    assert cell["reasons"] and all(r.startswith("REGIME_NEGATIVE: TREND_UP|NORMAL_VOL") for r in cell["reasons"])
+    assert cell["development"]["expectancy"] > 0      # the pooled cell alone would have passed: the check decides
+    bad = [r for r in cell["development"]["regimes"] if r["significantly_negative"]]
+    assert [r["market_regime"] for r in bad] == ["TREND_UP|NORMAL_VOL"]
+
+
+def test_steady_edge_across_market_types_certifies_one_pooled_cell():
+    result = certify(_mixed("TREND_UP|NORMAL_VOL", wins=8), GATE, BT["gate_cache"], load_validation(), LIBRARY, "v1",
+                     lambda k: None)
+    assert [(r["market_regime"], r["verdict"]) for r in result["records"]] == [("ALL", "CERTIFIED")]
+    regimes = {r["market_regime"]: r for r in _cell(result)["development"]["regimes"]}
+    assert set(regimes) == {"TREND_DOWN|NORMAL_VOL", "TREND_UP|NORMAL_VOL"}
+    assert not any(r["significantly_negative"] for r in regimes.values())
+
+
+def test_rare_market_type_below_min_sessions_is_reported_not_tested():
+    result = certify(_mixed("TREND_UP|HIGH_VOL", wins=0, limit=5), GATE, BT["gate_cache"], load_validation(), LIBRARY,
+                     "v1", lambda k: None)
+    rare = [r for r in _cell(result)["development"]["regimes"] if r["market_regime"] == "TREND_UP|HIGH_VOL"]
+    assert rare and rare[0]["tested"] is False and rare[0]["significantly_negative"] is False
+    assert [r["verdict"] for r in result["records"]] == ["CERTIFIED"]
+
+
+def test_ineligible_market_type_trades_are_left_out_of_the_pooled_cell():
+    result = certify(_mixed("RANGE|NORMAL_VOL", wins=0), GATE, BT["gate_cache"], load_validation(), LIBRARY, "v1",
+                     lambda k: None)
+    assert {r["market_regime"] for r in _cell(result)["development"]["regimes"]} == {"TREND_DOWN|NORMAL_VOL"}
+    only_ineligible = [dict(t, market_regime="RANGE|NORMAL_VOL", regime_key="RANGE|NORMAL_VOL|ALIGNED")
+                       for t in trades()]
+    out = certify(only_ineligible, GATE, BT["gate_cache"], load_validation(), LIBRARY, "v1", lambda k: None)
+    assert out["records"] == [] and _cell(out)["status"] == "REGIME_INELIGIBLE"
+
+
+def test_consistency_check_fails_closed_without_config_or_risk():
+    from replay_lab.backtest.certify import regime_consistency
+    rows = trades()
+    assert regime_consistency(rows, None)[0][0][0] == "REGIME_CHECK_UNCONFIGURED"
+    rows[0]["risk_rupees"] = None
+    assert regime_consistency(rows, {"min_sessions": 20, "alpha": 0.05})[0][0][0] == "REGIME_UNCHECKED"
+
+
+def test_pooled_cell_counts_holdout_spent_by_older_per_market_type_certifications(tmp_path):
+    store = gate_store.GateStore(tmp_path / "gate.sqlite3")
+    store.initialize()
+    store.record_certification({"family": KEY[0], "side": KEY[1], "market_regime": "TREND_DOWN|NORMAL_VOL",
+                                "layer": KEY[3], "config_version": "v0", "verdict": "FAILED", "evaluated_at": "t0",
+                                "holdout_sessions": ["2026-07-01"], "dev": {}, "holdout": {}})
+    assert store.spent_holdout(*KEY, ["2026-07-01", "2026-07-02"]) == {"2026-07-01"}
+    # a per-market-type key still reads only its own rows
+    assert store.spent_holdout(KEY[0], KEY[1], "TREND_UP|NORMAL_VOL", KEY[3], ["2026-07-01"]) == set()
+
+
+def test_gate_reads_the_pooled_certification_whatever_today_s_market_type():
+    from datetime import date
+    from orchestrator.ideas import backtest_gate
+    from replay_lab.backtest.gate_rules import ALL_MARKETS
+    asked = []
+    backtest_gate.cache_bundle(lambda *a: None, None, "v1",
+                               {"kind": "OPTION", "symbol": "X", "family": KEY[0], "side": KEY[1]},
+                               {"market_trend": "TREND_UP", "market_vol": "HIGH_VOL", "alignment": "ALIGNED"},
+                               LAYER, GATE, {}, None, lambda *a: asked.append(a) or None, date(2026, 9, 30))
+    assert asked == [(KEY[0], KEY[1], ALL_MARKETS, LAYER)]
+
+
+def test_negative_expectancy_hold_is_unchanged_by_pooled_certification():
+    """enforce_negative (T-1357) reads the regime-matched cell's expectancy, never the certification: a CERTIFIED and
+    approved pooled family still holds a negative-expectancy entry, and a positive one is never held by it."""
+    from orchestrator.ideas import backtest_gate
+    from orchestrator.tests.test_backtest_gate import good_cell
+    approved = {"verdict": "CERTIFIED", "approval_ref": "SIMULATED-OWNER-OK", "market_regime": "ALL"}
+    negative = verdict(bun=bundle(own=good_cell(expectancy=-200.0, ci_low=-400.0, stressed_expectancy=-300.0),
+                                  certification=approved))
+    assert backtest_gate.negative_expectancy(negative) == -200.0
+    assert backtest_gate._holds_entry(negative, "enforce_negative") is True
+    positive = verdict(bun=bundle(certification=approved))
+    assert positive["verdict"] == "ELIGIBLE" and backtest_gate._holds_entry(positive, "enforce_negative") is False

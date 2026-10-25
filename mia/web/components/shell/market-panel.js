@@ -119,8 +119,9 @@ export function indicesView(status, now, phase) {
       tone: changeTone(p, 'price'), age: age.text === 'Not available' ? '—' : age.state === 'stale' ? age.text.replace('STALE ', '') : age.text,
       ageState: age.state, ageTone: age.tone,
       ageTitle: prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
-      // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399)
-      title: [ptsText, prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
+      // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399); T-1755:
+      // the change basis is said in words (Kite's change is against the previous session's close)
+      title: [Number.isFinite(p) ? `${ptsText ? `${ptsText} ` : ''}vs previous close` : ptsText, prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
   };
   const list = PANEL_INDICES.map(([sym, name]) => {
     const r = bySymbol.get(sym);

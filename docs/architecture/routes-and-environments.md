@@ -6,7 +6,7 @@ runs, with what was kept and why. Two files hold the lists; everything else read
 
 | List | File | Read by |
 |---|---|---|
-| Routes (browser -> service) | [`mia/web/lib/front-door-routes.json`](../../mia/web/lib/front-door-routes.json) | `mia/web/lib/front-door.cjs` (next.config.js, middleware.js, the write routes, every route handler), `mia/web/lib/orchestrator-routes.cjs` |
+| Routes (browser -> service) | [`mia/web/lib/front-door-routes.json`](../../mia/web/lib/front-door-routes.json) | `mia/web/lib/front-door.cjs` (next.config.js, middleware.js, the write routes, every route handler) |
 | Environments (prod, local) | [`deploy/docker/environments.json`](../../deploy/docker/environments.json) | `deploy/docker/Environments.ps1` (Run-Docker.ps1, scripts/mm.ps1, the volume, backup, cleanup and latency scripts), `deploy/docker/run-docker.sh`, `deploy/docker/watchdog.py`, `scripts/go_no_go.py`, the post-deploy smoke, the Playwright live-audit config |
 
 Guards: `mia/web/tests/t1575-front-door.test.js` (every route handler, rewrite and proxied path is in the route table;
@@ -76,8 +76,8 @@ CORS and no service address ever appears in a page. The web server also checks t
 | `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `deploy/live-machines.txt`), not mia/config, so it stays in the web |
 | `/api/shell/health` (GET) | decisions :8001 | NEEDED (T-1697): the System pill's lean view of `/api/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
 | `/api/shell/stream` | live-signals :8005 | NEEDED: the status bar's WS state (live-signals has no proxy prefix) |
-| `/api/zerodha/prices/stream` | server | NEEDED: the live-price event stream, passed through unbuffered |
-| Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` (route table `same_origin_api`) | decisions | LEGACY: T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`); the React Desk reads and writes through `/mia-backend/orchestrator` (guard `mia/web/tests/t1645-react-desk-proxy.test.js`). These prefixes stay proxied until a check shows no browser read or write names them without the proxy prefix |
+| `/api/zerodha/prices/stream` | server | DUPLICATE of the `/mia-backend/server` rewrite, **removed** (T-1209): the browser opens `/mia-backend/server/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |
+| Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` (the old route table `same_origin_api`) | decisions | LEGACY, **removed** (T-1757): T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`) and the React Desk reads and writes through `/mia-backend/orchestrator` (guard `mia/web/tests/t1645-react-desk-proxy.test.js`); the Paper ledger's reads were the last bare caller and now use the proxy prefix too |
 | `/documentation/:id` | decisions | DEAD (no page or Desk file linked it), **removed** with the Orchestrator's README endpoint |
 | Redirects `/fno`, `/signals`, `/analysis`, `/settings`, `/session`, `/batches`, `/audit`, `/ledger-maintenance`, `/ai`, `/ai/news`, `/chat` | pages | LEGACY bookmarks, kept (cheap; in the route table) |
 | Server-side service lookup `lib/server-backends.js` (with the unused `aiad` backend and the `AI_SERVICE_URL`, `NEXT_PUBLIC_AI_BASE_URL`, `COLLECTOR_URL` aliases) | - | DUPLICATE of next.config.js's own lookup, **removed**: both now use `lib/front-door.cjs` |

@@ -16,7 +16,8 @@ from orchestrator import clock as clk
 from orchestrator import inbox, storage
 from orchestrator.alerts import service as alert_service
 from orchestrator.ideas import liquidity, monitor
-from orchestrator.ideas.service import IdeasService, RateLimiter
+from orchestrator.ideas.service import IdeasService
+from orchestrator.ideas.pacing import RateLimiter
 from orchestrator.session import MarketSession, MarketSessionEngine
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase

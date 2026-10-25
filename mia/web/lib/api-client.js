@@ -145,24 +145,14 @@ export async function getBacktestFamilies() {
   } finally {clearTimeout(timer);}
 }
 
-// T-1049: replay one recorded day through the alert service (GET state + last result; POST starts one run).
-export async function getReplayCheck() {
+// T-1392: the Test-a-day runs (GET only here; the Desk Review section starts a run). 403 while the session is live.
+export async function getTestDayRuns() {
   const base=orchestratorBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try {
-    const response=await tracedFetch(`${base}/api/orchestrator/replay/alert-check`,{signal:controller.signal,cache:'no-store'});
-    if(!response.ok)throw new Error(`Replay check unavailable (HTTP ${response.status})`);
-    return response.json();
-  } finally {clearTimeout(timer);}
-}
-
-export async function startReplayCheck(session) {
-  const base=orchestratorBaseUrl();
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
-  try {
-    const response=await tracedFetch(`${base}/api/orchestrator/replay/alert-check`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session}),signal:controller.signal});
+    const response=await tracedFetch(`${base}/api/orchestrator/test-day/runs`,{signal:controller.signal,cache:'no-store'});
     const body=await response.json().catch(()=>null);
-    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`The replay did not start (HTTP ${response.status})`);
+    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`Test a day unavailable (HTTP ${response.status})`);
     return body;
   } finally {clearTimeout(timer);}
 }
@@ -330,9 +320,9 @@ export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {
  */
 export function subscribeLivePricesStream(onPrice, symbols) {
   const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
-  // SSE is proxied by Next on the current origin. A direct :8000 URL works only on
-  // the host browser and fails in Docker/Tailscale where the server is private.
-  // A non-200 answer (the server restarting -> proxy 503) closes an EventSource for good, so the
+  // T-1209: one path, the web app's /mia-backend/server rewrite (front-door-routes.json), like every other server read;
+  // the server's SSE answer says Cache-Control: no-transform, so the proxy passes each message as sent (measured 25 Oct
+  // on the live app: first message 0.036 s, the same as the retired Next handler's 0.039 s). A non-200 answer (the server restarting -> proxy 503) closes an EventSource for good, so the
   // price froze until a page reload (T-786). Reopen a CLOSED stream with backoff (1 s .. 30 s).
   let es = null;
   let closedByCaller = false;
@@ -340,7 +330,7 @@ export function subscribeLivePricesStream(onPrice, symbols) {
   let retryTimer = null;
   const open = () => {
     if (closedByCaller) return;
-    es = new EventSource(`/api/zerodha/prices/stream${qs}`);
+    es = new EventSource(`${serverBaseUrl()}/zerodha/prices/stream${qs}`);
     es.onmessage = (evt) => {
       retryMs = 1000;
       try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }

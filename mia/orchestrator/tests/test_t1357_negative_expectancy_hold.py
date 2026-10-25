@@ -23,7 +23,8 @@ from orchestrator.alerts import service as alert_service
 from orchestrator.api import create_app
 from orchestrator.ideas import backtest_gate
 from orchestrator.ideas.series import IST
-from orchestrator.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
+from orchestrator.tests.test_backtest_gate import (daily, gate_root, good_cell, idea, live_store,  # noqa: F401
+                                                   published_families)
 from orchestrator.tests.test_backtest_gate_enforce import set_mode
 from orchestrator.tests.test_runtime import make_settings
 from replay_lab.backtest import gate_store
@@ -149,6 +150,8 @@ def test_explicit_shadow_holds_nothing(tmp_path, cells, monkeypatch):
 
 
 def test_desk_held_list_carries_the_figures_and_approval_needs_a_reason(tmp_path, cells, monkeypatch):
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from orchestrator.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "enforce_negative", allow_override=True)

@@ -9,7 +9,7 @@
     {"key": "insight-data-state", "host_dir": "insight-data-state", "owner": "10001:10001", "exclude": [],
      "why": "market-data instrument master + snapshots.db + daily instrument files"},
     {"key": "replay-data", "host_dir": "replay-data", "owner": "10001:10001", "exclude": [],
-     "why": "quote tapes (live_sessions), signal-engine ticks/bars/spool + engine.sqlite3, replay.sqlite3, backtest gate cache, minute history"},
+     "why": "quote tapes (live_sessions), signal-engine ticks/bars/spool + engine.sqlite3, backtest gate cache, minute history"},
     {"key": "server-state", "host_dir": "server-state", "owner": "10001:10001",
      "exclude": [".env.local", ".kite-env-*", "zerodha", "config", "tickers"],
      "why": "server news.db, chroma, logs, session exports. The Kite env file .env.local is NOT moved: it stays on the D: bind (mounted at /var/lib/mia/server-kite); zerodha/config/tickers are mount points of other mounts"},

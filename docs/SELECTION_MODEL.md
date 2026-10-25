@@ -84,7 +84,7 @@ set there too.
 
 ```bash
 cd /mnt/c/DONOTDELETE/MarketMind/mia
-/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build                 # all sessions in replay.sqlite3
+/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build --ideas-db <run>/sandbox/orchestrator.sqlite3   # a Test-a-day run's ideas
 /opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build --sessions 2026-09-30 2026-10-01
 /opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli train                 # validated settings
 /opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli train --min-train 2   # DIAGNOSTIC on tiny samples

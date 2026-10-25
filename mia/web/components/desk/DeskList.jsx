@@ -5,6 +5,9 @@
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
 import {useDrawer} from '@/components/ui/Drawer';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {useShellSession} from '@/lib/shell-session';
+import {orderedSections, topUrgency, urgencyOf} from '@/lib/urgency';
 import {M, V} from './desk-core';
 import styles from './Desk.module.css';
 
@@ -23,10 +26,21 @@ export function ListGrip({host}) {
     if (save) { try { if (w == null) localStorage.removeItem(LISTW_PREF); else localStorage.setItem(LISTW_PREF, String(clamp(w))); } catch { /* preference only */ } }
   };
   const list = () => host.current?.querySelector('.ui-list')?.getBoundingClientRect();
+  // T-1667 (851 px: the case pane squeezed beside the layout's 400 px list): the saved width, else the layout's own, is
+  // fitted to the window on load and on every resize, so the list gives way to the case pane down to its narrowest
   useEffect(() => {
-    let v = null;
-    try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
-    if (Number.isFinite(v) && v > 0) set(v, false);
+    const fit = () => {
+      if (!host.current) return;
+      let v = null;
+      try { v = Number(localStorage.getItem(LISTW_PREF)); } catch { v = null; }
+      if (Number.isFinite(v) && v > 0) { set(v, false); return; }
+      host.current.style.removeProperty('--list-w');
+      const base = px('--list-w', 0);
+      if (base > 0 && clamp(base) !== Math.round(base)) set(base, false);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const onPointerDown = ev => {
@@ -54,10 +68,14 @@ export function Chip({text, tone, title, testid, ...rest}) {
   return <span className="ui-chip" data-tone={tone || 'mute'} title={title || undefined} data-testid={testid} {...rest}>{text}</span>;
 }
 
+// T-1829 (T-1474 Desk slice): a row's level on the one urgency scale (lib/urgency.js) is its unacknowledged alert tier
+// (desk-rows.js: critical = a stop reached = act; action / decide = watch; acked or none = info)
+const rowUrgency = row => urgencyOf(row.tier);
+
 export function DeskRow({row, selected, glossary, onSelect}) {
   const v = M.rowView(row, glossary, selected);
   return (
-    <button type="button" className={styles.row} role="option" data-key={row.key} data-pos={row.kind === 'position' ? row.positionId : undefined}
+    <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-pos={row.kind === 'position' ? row.positionId : undefined}
       aria-selected={selected} aria-label={v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
       <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
@@ -72,6 +90,7 @@ export function DeskRow({row, selected, glossary, onSelect}) {
         {v.dots.length ? <span className={styles.dots} data-testid="plain-dots" title={v.dotsTitle} aria-label={v.dotsLabel}>
           {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
         {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
+        {v.status ? <Chip text={v.status.word} tone={v.status.tone} title={v.status.title} testid="idea-status" /> : null}
         {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
         {v.chips.map(c => <Chip key={c.text} text={c.text} tone={c.tone} data-field="chip" />)}
       </span>
@@ -125,12 +144,13 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   const host = useRef(null);
   const pick = key => { if (String(drawer.openId || '').startsWith('kpi:')) drawer.close(); onSelect(key); };
   const [entryAll, setEntryAll] = useState(false);
+  const phase = layoutPhase(useShellSession());
   const below = useBelowCounts(host, desk.lanes.map(l => `${l.id}:${l.rows.length}`).join('|') + `|${JSON.stringify(folds)}|${entryAll}`);
   return (
     // T-1645 (axe aria-required-children, found once /orchestrator was the React Desk): one listbox per section holding only
     // its row options; the section heads, fold buttons and notes sit outside it
-    <div ref={host} className={styles.lists} data-testid="desk-list">
-      {desk.lanes.filter(l => !l.hideLane).map(lane => {
+    <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase}>
+      {orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act')).map(lane => {
         const folded = Boolean(lane.footer && folds[lane.id]);
         let rows = lane.rows;
         const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
@@ -140,7 +160,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
         const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
         const head = <><span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span></>;
         return (
-          <section key={lane.id} className={styles.lane} data-lane={lane.id} data-folded={folded || undefined} aria-label={lane.title}>
+          <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={lane.title}>
             {lane.footer ? <button type="button" className={styles.lanehead} aria-expanded={!folded} onClick={() => setFolds(f => ({...f, [lane.id]: !folded}))}>{head}</button>
               : <div className={styles.lanehead}>{head}</div>}
             {folded ? null : <>

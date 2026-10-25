@@ -9,7 +9,7 @@ export const LEARN = {
   rules: 'Read the chip first: "never overridable" means no reason can approve; "override with written reason" means you may approve with a logged reason; "advisory" never blocks; "not enforced" is not a protection.',
   risk: 'The base and the Kite cash are read from Kite with their time. Cards show the lots that cash allows and the risk per lot at the stop: facts, never an instruction.',
   data: 'Up is not the same as fresh: Kite can answer while its data is old, so every price carries its age.',
-  system: 'These rows describe the machine. The safe defaults (SHADOW, watch-only engine) never change from a browser or a phone.',
+  system: 'These rows describe this machine. Signals are recorded for review only; no trades are placed from a browser or phone.',
 };
 
 export const GLOSSARY = [
@@ -23,20 +23,36 @@ export const GLOSSARY = [
 ];
 
 /**
- * The release rule, ONE text (the glossary; the footer only points at the freeze) (owner 17 Oct: the old "15:45-20:00 ... 08:30-15:45 freeze"
- * copy was out of date). The freeze times are read from deploy/ops.conf FREEZE_START / FREEZE_END through the settings
- * registry rows ops.freeze_start / ops.freeze_end (the values the deploy tools refuse on), never typed here.
+ * The release rule, ONE text (the glossary; the footer only points at the freeze). The freeze bounds are read from
+ * deploy/ops.conf FREEZE_START / FREEZE_END through the settings registry rows ops.freeze_start / ops.freeze_end (the
+ * values the deploy tools refuse on), never typed here. G9: a bound is a schedule anchor (SEGMENT.open|close+-Nm,
+ * resolved per day by mia/market_schedule.py) or an IST HH:MM.
  */
-export function releaseRule(rows) {
+const SEGMENT_WORDS = {CM_CAS: 'cash', CM: 'cash', FO: 'F&O'};
+export function freezeBoundWords(value) {
+  const v = String(value ?? '').trim();
+  if (/^\d{2}:\d{2}$/.test(v)) return `${v} IST`;
+  const m = /^([A-Z_]+)\.(open|close)(?:([+-])(\d+)m)?$/.exec(v);
+  if (!m || !SEGMENT_WORDS[m[1]]) return null;
+  const at = `the ${SEGMENT_WORDS[m[1]]} ${m[2]}`;
+  return m[3] && Number(m[4]) ? `${Number(m[4])} min ${m[3] === '-' ? 'before' : 'after'} ${at}` : at;
+}
+/** The freeze window in words ("from X to Y") from the registry rows, or null when a bound is missing or unreadable.
+ * The ONE reader of ops.freeze_start / ops.freeze_end in the web app (the glossary and the Development handoff, T-1826). */
+export function freezeWindowWords(rows) {
   const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
-  const hhmm = v => (/^\d{2}:\d{2}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
-  const start = hhmm(byId['ops.freeze_start']?.value), end = hhmm(byId['ops.freeze_end']?.value);
-  const freeze = start && end ? `No changes ${start}-${end} IST on trading days` : 'No changes during the trading-day freeze (freeze times UNAVAILABLE: settings registry unreadable)';
+  const start = freezeBoundWords(byId['ops.freeze_start']?.value), end = freezeBoundWords(byId['ops.freeze_end']?.value);
+  return start && end ? `from ${start} to ${end}` : null;
+}
+export function releaseRule(rows) {
+  const window = freezeWindowWords(rows);
+  const freeze = window ? `No changes ${window} on trading days`
+    : 'No changes during the trading-day freeze (freeze times not available: settings registry unreadable)';
   return {
     term: 'Release window',
     plain: `${freeze}; releases any other time, after a passed full release gate.`,
     product: 'The deploy tools refuse inside the freeze; after a release the owner clicks Update MarketMind on the live machine.',
-    source: 'deploy/ops.conf FREEZE_START / FREEZE_END; docs/PROCESS.md',
+    source: 'deploy/ops.conf FREEZE_START / FREEZE_END (session-schedule anchors); docs/PROCESS.md',
   };
 }
 

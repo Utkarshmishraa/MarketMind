@@ -146,10 +146,17 @@ try {
     # T-1488: the one record, every column on one line
     Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'decisions' -Outcome 'DEPLOYED, smoke passed' -Folder 'd:/x' -Lane 'hotfix' -Evidence "a`tb"
     Add-MmDeployRecord -LocalData $ld -Sha 'ffae037f' -Outcome 'ROLLBACK after fee655e6' -Lane 'auto-rollback' -Evidence 'good: last-good.txt'
+    # T-1791: the AIAD lock digest of the deployed commit, read from the commit itself (this repository's HEAD)
+    $repoRoot = (Resolve-Path (Join-Path $dockerDir '..\..')).Path
+    $lockHead = ((& git -C $repoRoot rev-parse HEAD) | Out-String).Trim()
+    Add-MmDeployRecord -LocalData $ld -Sha $lockHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Evidence 'gate: x' -Repo $repoRoot
     $rows = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))
-    $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"
-    Check 'deploy-log.tsv: 7 columns with lane and evidence' ($rows.Count -eq 2 -and $c0.Count -eq 7 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b')
+    $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"; $c2 = $rows[2] -split "`t"
+    Check 'deploy-log.tsv: 8 columns with lane, evidence and the AIAD lock' ($rows.Count -eq 3 -and $c0.Count -eq 8 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none')
     Check 'deploy-log.tsv: no service means all' ($c1[2] -eq 'all' -and $c1[5] -eq 'auto-rollback')
+    $lockBytes = [System.Text.Encoding]::UTF8.GetBytes((((& git -C $repoRoot show "${lockHead}:aiad/requirements/runtime.lock.txt") -join "`n") + "`n"))
+    $want = (Get-FileHash -Algorithm SHA256 -InputStream ([System.IO.MemoryStream]::new($lockBytes))).Hash.ToLowerInvariant()
+    Check "deploy-log.tsv: the AIAD lock digest is the committed file's sha256 ($($c2[7]))" ($c2[7] -eq "aiad-lock sha256:$want")
 
     # T-1488: scripts\mm.ps1 deploy/rollback, with MM_EVIDENCE_ONLY_ROOT (it stops after the evidence check: nothing deploys)
     $mm = Join-Path $dockerDir '..\..\scripts\mm.ps1'

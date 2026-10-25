@@ -19,7 +19,7 @@ const VolumePanel = dynamic(() => import('@/components/holdings/IndicatorChart')
   ssr: false, loading: indicatorPlaceholder('Volume', 130)});
 
 // ── small helpers ──────────────────────────────────────────────────────────
-function fmt(v, d = 2) { return Number(v || 0).toFixed(d); }
+function fmt(v, d = 2) { return Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 
 function decisionTone(value) {
   const key = String(value || '').toUpperCase();
@@ -528,7 +528,7 @@ export default function StockAnalysisModal({
             </div>
           )}
 
-          <button onClick={onClose} style={{
+          <button aria-label="Close stock analysis" onClick={onClose} style={{
             background: 'var(--surface-soft)', border: '1px solid var(--border)',
             color: 'var(--muted)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 18,
             flexShrink: 0,
@@ -581,6 +581,7 @@ export default function StockAnalysisModal({
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input
+                  aria-label="NSE symbol to retry candle lookup"
                   value={overrideInput}
                   onChange={e => setOverrideInput(e.target.value.toUpperCase())}
                   onKeyDown={e => e.key === 'Enter' && handleRetryWithOverride()}
@@ -588,7 +589,7 @@ export default function StockAnalysisModal({
                   style={{
                     flex: 1, padding: '7px 10px', borderRadius: 6, fontSize: 12, fontFamily: "'IBM Plex Mono',monospace",
                     background: 'var(--surface-soft)', border: '1px solid color-mix(in srgb, var(--sell-text) 40%, transparent)',
-                    color: 'var(--text)', outline: 'none', letterSpacing: '0.04em',
+                    color: 'var(--text)', letterSpacing: '0.04em',
                   }}
                 />
                 <button
@@ -894,6 +895,7 @@ export default function StockAnalysisModal({
                   <StrategyPanel
                     strategies={strategies}
                     activeSignals={activeStrat?.signals}
+                    formatPrice={fmt}
                     onStrategyChange={setActiveStrat}
                   />
                 ) : (

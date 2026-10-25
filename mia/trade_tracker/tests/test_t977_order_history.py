@@ -265,7 +265,7 @@ def _version(path) -> int:
 def test_migration_on_an_empty_database(tmp_path):
     repo = TradeRepository(tmp_path / "tracker.sqlite3")
     repo.initialize()
-    assert _version(repo.database_path) == 2   # one Tracker chain: 1 broker orders (T-977), 2 personal tables (T-494)
+    assert _version(repo.database_path) == 3   # 1 broker orders (T-977), 2 personal (T-494), 3 advice (T-1185)
     with sqlite3.connect(repo.database_path) as conn:
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"broker_orders", "broker_order_events", "paper_trades", "personal_positions",
@@ -285,7 +285,7 @@ def test_migration_on_a_copy_shaped_database_backs_up_first_and_keeps_rows(tmp_p
             "INSERT INTO personal_positions VALUES ('p1','k','CLOSED',NULL,'2026-10-16',NULL,'2026-10-16','{}');")
     repo = TradeRepository(path)
     repo.initialize()
-    assert _version(path) == 2
+    assert _version(path) == 3
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT id FROM personal_positions").fetchall() == [("p1",)]
         assert conn.execute("SELECT COUNT(*) FROM broker_orders").fetchone()[0] == 0

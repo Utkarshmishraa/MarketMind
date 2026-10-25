@@ -4,7 +4,7 @@ Muhurat Sun 8 Nov 2026 (NSE/FAOP/76940, NSE/CMTR/76941): pre-open 14:05, cash op
 FREEZE_START=CM_CAS.open-60m / FREEZE_END=FO.close+5m resolve to 13:20 and 15:45, widened to the session's 15:50 end.
 Fails on the T-1613 code: it held only the bare span 14:05-15:50, so a full gate or deploy at 13:00-14:05 ran into the
 pre-open with cold services, and the three checkers each had their own weekday/holiday rule.
-Python: scripts/market_hours_guard.py (release gate and run-docker.sh) through mm_policy.day_window.
+Python: scripts/market_hours_guard.py (the release gate) through mm_policy.day_window.
 Windows: deploy/docker/MarketHoursHold.ps1 Get-ChangeFreezeHold asks the same guard (run when pwsh is available).
 """
 import importlib.util
@@ -45,7 +45,7 @@ def test_gate_guard_holds_the_muhurat_session_with_its_lead(clock, held):
 
 
 def test_guard_command_refuses_inside_the_muhurat_freeze():
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_IN_SESSION")}
+    env = dict(os.environ)
     script = str(ROOT / "scripts" / "market_hours_guard.py")
     runs = {t: subprocess.run([sys.executable, script, "--held"], env={**env, "MM_NOW": f"2026-11-08T{t}:00+05:30"},
                               capture_output=True, text=True, timeout=60).returncode for t in ("13:30", "16:00")}

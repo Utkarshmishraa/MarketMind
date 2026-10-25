@@ -23,8 +23,10 @@ from dataclasses import replace
 from datetime import timedelta, timezone
 
 from orchestrator.ideas import service as service_module
+from orchestrator.ideas import pacing as pacing_module
 from orchestrator.ideas.equity import EquitySetup
-from orchestrator.ideas.service import PassTuning, equity_shortfall
+from orchestrator.ideas.pacing import PassTuning
+from orchestrator.ideas.ranking import equity_shortfall
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 from orchestrator.tests.test_ideas_latency_t267 import VirtualPasses, short_daily_history
 
@@ -115,8 +117,8 @@ def run_session(tmp_path, monkeypatch, start: str, minutes: float):
     t0 = at_ist(SESSION, start).astimezone(UTC)
     clock = lambda: t0 + timedelta(seconds=virtual.time())  # noqa: E731
     service.clock = clock
-    service.limiter = service_module.RateLimiter(2.0)           # IDEAS_KITE_HISTORY_RPS default, unscaled
-    service.quote_limiter = service_module.RateLimiter(1.0)
+    service.limiter = pacing_module.RateLimiter(2.0)           # IDEAS_KITE_HISTORY_RPS default, unscaled
+    service.quote_limiter = pacing_module.RateLimiter(1.0)
     service.tuning = PassTuning()                               # production defaults
     service.last_completed_session = lambda now=None: SESSION - timedelta(days=1)
     kite.clock, kite.publish_delay_s, kite.stamp_clock = clock, 3.0, virtual.time

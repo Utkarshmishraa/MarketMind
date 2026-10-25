@@ -128,7 +128,8 @@ def create_app(
     from orchestrator.operations import Operations
     from market_observability.client import configure, RequestTelemetry
     from orchestrator.operations import probe_targets
-    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url))
+    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url),
+                            insight_base=config.insight_data_url)
     # T-1183: no notifier service; the Desk never forwards outside the app. T-1285: Docker-aware probe targets.
     telemetry = configure('ORCHESTRATOR', operations.accept)
     decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)
@@ -256,17 +257,12 @@ def create_app(
         import os
         repo.initialize()
         idea_store.initialize()
-        # T-488: the TEST store (replay.sqlite3) gets the same numbered migrations at every start, used or not
-        # (live 24 Oct: user_version 3 while the code was at 5). A failure there never stops the live service.
-        try:
-            from orchestrator import test_mode
-            test_mode.migrate_store()
-        except Exception:  # noqa: BLE001 - the TEST store must not block the live start
-            import logging
-            logging.getLogger(__name__).warning("test_store_migration_failed", exc_info=True)
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
         manager.initialize_health()
+        bind = getattr(app.state, "desk_ai_bind_loop", None)
+        if bind is not None:   # T-1812: Explain pre-generation needs the loop before the first Explain read
+            bind(asyncio.get_running_loop())
         try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
             from orchestrator import backtest_version_watch
             await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
@@ -504,7 +500,7 @@ def create_app(
     from orchestrator.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
     from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
-    from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
+    from orchestrator.desk_ai_router import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
     from orchestrator.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
@@ -516,9 +512,9 @@ def create_app(
     from orchestrator.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
-    from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())
+    from orchestrator.day_runs_router import build_router as build_day_runs_router; app.include_router(build_day_runs_router())   # T-1392 Test a day: the runner via the jobs spool + the read-only TEST API (SIMULATED)
     from orchestrator.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
-    from orchestrator.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only   # T-1049 Backtest page: replay one recorded day through the alert service (own low-priority process, temp DBs)
+    from orchestrator.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
     from orchestrator.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
     from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap

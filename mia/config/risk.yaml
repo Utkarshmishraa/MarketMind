@@ -102,7 +102,9 @@ idea_gate:
              option_oi, quote_vs_levels, premium_chase, risk_reward, historical_expectancy]
     EQUITY: [market_session, last_entry_time, risk_reward]
   # A FAIL of these is never approvable, not even with an override reason (exchange ban, a void card, an expired
-  # contract, a closed market).
+  # contract, a closed market). T-1775 (review MM-02, lead decision 24 Oct): these are the ESSENTIAL checks, so an
+  # UNAVAILABLE one (market session, F&O ban status, live quote vs card, contract facts / expiry, an event time the
+  # card's age needs) is never approvable either; quality checks (spread, volume, OI, chase) keep the written reason.
   non_overridable_checks: [fo_ban, quote_vs_levels, expiry, market_session]
   # fo_ban: an underlying in the exchange F&O ban period FAILs; a ban list not loaded for the day is UNAVAILABLE.
   ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
@@ -186,6 +188,17 @@ backtest_gate:
 # start-up only to log a warning when it differs from the env mode. It can never raise (or lower) the mode;
 # editing it alone changes nothing. Keep it equal to the env value.
 mode: SHADOW   # SHADOW | PAPER | ALERT
+# T-1589 family ladder (orchestrator/family_ladder.py): an ELIGIBLE (certified + owner-approved) family x side whose
+# forward PAPER results decay is DEMOTED automatically (the gate holds it; the owner's approval row is untouched;
+# re-promotion needs a new certification and a new approval). One-sided CUSUM (Page 1954, "Continuous inspection
+# schemes", Biometrika 41) on per-session mean net R since the approval, against a drift of -drift_r. Outside the
+# backtest_gate block on purpose: it changes no backtest cell or certification, so not the backtest config version.
+# UNCALIBRATED: tuned on simulated noise (session sd 0.3 R: about 5 % false demotions over 60 break-even sessions,
+# a -0.2 R drift demoted within 30 sessions in about 85 % of runs); wider session noise demotes later.
+family_ladder:
+  min_sessions: 10
+  drift_r: 0.2
+  cusum_h: 7.0
 stock_options:
   calibrated: false
   validation_report_id: null

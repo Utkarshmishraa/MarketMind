@@ -282,13 +282,3 @@ def test_get_decision_on_an_empty_database_builds_the_initial_decision_without_s
     assert body["decision"] in {"NO_TRADE", "CONTEXT"} and body["decision_id"]
     assert database_state(tmp_path) == before
     assert Repository(db).latest_decision() is None
-
-
-def test_recorded_days_cache_is_safe_right_after_a_restart(monkeypatch):
-    # 20 Oct gate: with the monotonic clock under 600 s an empty cache passed the age test and raised KeyError 'days'
-    from orchestrator import replay_check
-    monkeypatch.setattr(replay_check, "_SESSIONS", {})
-    monkeypatch.setattr(replay_check._time, "monotonic", lambda: 120.0)
-    import replay_lab.alert_check as alert_check
-    monkeypatch.setattr(alert_check, "available_sessions", lambda root: ["2026-10-16", "2026-10-19"])
-    assert replay_check.recorded_days() == ["2026-10-19", "2026-10-16"]

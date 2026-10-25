@@ -8,7 +8,7 @@
 // settings read no longer runs on load). Session, SHADOW, Kite OK and open risk live in the Market & status panel.
 // Read-only except the Kite login, the ban-list load and (T-1519) asking the host watchdog to restart a failing service.
 // Places, modifies or cancels no order.
-import {useMemo, useState} from 'react';
+import {useDeferredValue, useMemo, useState} from 'react';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {mapBoard} from '@/components/ai/model';
@@ -18,6 +18,11 @@ import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
+import {plainCode} from '@/lib/plain-words';
+
+// T-1801: the board's watchdog verdict (components/ai/model healthChip) in words; data-state keeps the code
+const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but reports a problem', FAULT: 'not checking services',
+  UNAVAILABLE: 'not reporting to the board'};
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
@@ -43,14 +48,16 @@ export function SettingsSearch() {
   const settings = useSettingsOverview();
   const [query, setQuery] = useState('');
   const rows = Array.isArray(settings.data?.settings) ? settings.data.settings : [];
-  const groups = useMemo(() => settingsGroups(rows, query), [rows, query]);
+  // T-1405 (e): typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
+  const shown = useDeferredValue(query);
+  const groups = useMemo(() => settingsGroups(rows, shown), [rows, shown]);
   return <div data-testid="system-settings">
     <label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
     <input id="system-settings-search" className={styles.search} type="search" aria-label="Search settings" placeholder="Name, group, or value"
       onChange={e => setQuery(e.target.value)} />
     {settings.isError ? <p role="alert" className="ui-state">Settings overview is unavailable.</p> : null}
     {settings.isPending ? <p role="status" className="ui-state">Loading settings…</p>
-      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(query.trim())}>
+      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key}><dt title={row.meaning}>{row.label}</dt>
           <dd title={row.hover}>{row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}</dd></div>)}</dl>
@@ -115,7 +122,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
       {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
       <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
-        Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+        Watchdog: {WATCHDOG_WORDS[head.watchdog.state] || plainCode(head.watchdog.state)}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
       {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
     </div>;
   }

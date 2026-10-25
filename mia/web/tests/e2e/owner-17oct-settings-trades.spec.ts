@@ -34,7 +34,7 @@ const SETTINGS = [
     {resolved: RESOLVED({last_exit_ist: {anchor: 'INDEX.close', time: '15:15'}})}),
   row('rules.risk_gate_details', GATE, 'ENFORCED'), row('rules.risk_gate_mode', 'enforce', 'ENFORCED'),
   row('rules.backtest_gate_mode', 'shadow', 'ADVISORY'),
-  row('ops.freeze_start', '08:15', 'ENFORCED', {group: 'ops'}), row('ops.freeze_end', '15:45', 'ENFORCED', {group: 'ops'}),
+  row('ops.freeze_start', 'CM_CAS.open-60m', 'ENFORCED', {group: 'ops'}), row('ops.freeze_end', 'FO.close+5m', 'ENFORCED', {group: 'ops'}),
   // registry text that cites tickets (as the real registry does): shown in plain words, ids only in the tooltip
   row('limits.max_entries_per_day', null, 'NOT_ENFORCED', {label: 'Personal entry-count limit: removed (T-882)',
     meaning: 'Removed (T-882): no personal limit on the number of entries exists (D-006).'}),
@@ -120,6 +120,14 @@ test('System settings keeps internal registry identifiers out of visible text', 
   await openRules(page);
   const visible = await page.locator('body').innerText();
   expect(visible.match(ID), 'no internal id on the owner screen').toBeNull();
+});
+
+test('System settings glossary explains the schedule-based freeze in plain words', async ({page}) => {
+  await open(page, '/system?view=settings');
+  await page.getByText('Glossary for this page', {exact: true}).click();
+  const release = page.locator('[data-term="Release window"]');
+  await expect(release).toContainText('No changes from 60 min before the cash open to 5 min after the F&O close on trading days');
+  await expect(release).not.toContainText(/UNAVAILABLE|08:15|15:45/);
 });
 
 test('Trades on a Saturday says market closed, never STALE', async ({page}) => {

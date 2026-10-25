@@ -55,7 +55,7 @@ Edit `/etc/aiad/aiad.env` (or re-run `bash scripts/install-suite.sh --analysis-p
 | `AIAD_LOCAL_SHADOW=1` | Local also answers every cloud-answered request (for the comparison) |
 | `AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` | The session model on a 10 GB+ GPU (installer sets it when unset or `auto`). `auto`: largest installed instruct Qwen that fits the GPU fully; a tag pins one. Used when it fits in free memory |
 | `AIAD_NUM_THREAD=6` | CPU threads for model layers that do not fit on the GPU: half the CPUs WSL sees (`processors=` in `.wslconfig`), so MIA keeps CPU headroom |
-| (retired) `AIAD_MARKET_WINDOW_IST` | No longer read (G9, 24 Oct 2026): the host watchdog tells AIAD the session end (`ai-router warm --until HH:MM`); each request keeps the model until it, so Ollama unloads it by itself at the close. `AIAD_SESSION_KEEP_ALIVE` is not read either |
+| Retired AIAD market-window override | No longer read (G9, 24 Oct 2026): the host watchdog tells AIAD the session end (`ai-router warm --until HH:MM`); each request keeps the model until it, so Ollama unloads it by itself at the close. The former keep-alive override is not read either |
 | `AIAD_KEEP_ALIVE=30m` | Outside the market window: how long the model stays after a request (Ollama's default is 5 minutes) |
 
 Then `wsl -u root -- systemctl restart aiad-api`.

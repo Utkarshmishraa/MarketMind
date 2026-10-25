@@ -13,10 +13,12 @@ import asyncio
 from datetime import date, datetime, timedelta, timezone
 
 from orchestrator.ideas import service as service_module
+from orchestrator.ideas import entries as entries_module
+from orchestrator.ideas import pacing as pacing_module
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.messages import DERIVATION_KEY, LATE_DETAIL_KEY, MISSED_DETAIL_KEY
 from orchestrator.ideas.series import IST
-from orchestrator.ideas.service import label_late_entries
+from orchestrator.ideas.entries import label_late_entries
 from orchestrator.ideas.store import IdeaStore, successor_id
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
@@ -152,10 +154,10 @@ def test_t1339_late_band_and_unreadable_times():
 
 
 def test_t1339_max_entry_age_reads_config_and_fails_closed_to_the_default():
-    assert service_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": 15}}) == 900
-    assert service_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": "x"}}) == 900
-    assert service_module.max_entry_age_s({}) == 900
-    assert service_module.max_entry_age_s(service_module.load_params()) == 900   # config/ideas.yaml
+    assert entries_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": 15}}) == 900
+    assert entries_module.max_entry_age_s({"monitoring": {"max_entry_age_minutes": "x"}}) == 900
+    assert entries_module.max_entry_age_s({}) == 900
+    assert entries_module.max_entry_age_s(service_module.load_params()) == 900   # config/ideas.yaml
 
 
 # ── part 3: the same input on a cold and a warm bar cache (PRESTIGE-like bars through the real fast pass) ─────────
@@ -187,7 +189,7 @@ def test_t1339_history_conflict_cold_then_warm_cache_gives_one_idea(tmp_path, mo
     service, kite, _ = build_service(tmp_path, symbols=3, watch=1, scale=100.0, monkeypatch=monkeypatch)
     SurgeKite(kite)
     kite.breakout, kite.prices = {1}, {"S000": 101.6}
-    service.tuning = service_module.PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0)
+    service.tuning = pacing_module.PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0)
     service.ban_list = None
     clock = {"now": at_ist(SESSION, "10:31").astimezone(UTC)}
     service.clock = lambda: clock["now"]

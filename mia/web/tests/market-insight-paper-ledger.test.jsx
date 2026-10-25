@@ -21,13 +21,18 @@ describe('paper ledger view contract', () => {
     expect(simulationLabel('LIVE')).toBe('PAPER / SIMULATED');
     expect(simulationLabel('REPLAY')).toBe('REPLAY / SIMULATED');
     const fetcher = vi.fn().mockResolvedValue({ok: true, json: async () => ({status: 'OK'})});
-    await fetchLedger(fetcher, 'LIVE');
-    await fetchLedger(fetcher, 'REPLAY');
-    await fetchLedgerSession(fetcher, '2026-10-16', 'REPLAY');
+    vi.stubGlobal('window', {});   // a browser read
+    try {
+      await fetchLedger(fetcher, 'LIVE');
+      await fetchLedger(fetcher, 'REPLAY');
+      await fetchLedgerSession(fetcher, '2026-10-16', 'REPLAY');
+    } finally { vi.unstubAllGlobals(); }
+    // T-1757: through the decisions proxy prefix, never the deleted bare same-origin /api/orchestrator rewrite
+    const base = '/mia-backend/orchestrator';
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      '/api/orchestrator/paper-ledger?kind=LIVE',
-      '/api/orchestrator/paper-ledger?kind=REPLAY',
-      '/api/orchestrator/paper-ledger/sessions/2026-10-16?kind=REPLAY',
+      `${base}/api/orchestrator/paper-ledger?kind=LIVE`,
+      `${base}/api/orchestrator/paper-ledger?kind=REPLAY`,
+      `${base}/api/orchestrator/paper-ledger/sessions/2026-10-16?kind=REPLAY`,
     ]);
     for (const [, init] of fetcher.mock.calls) expect(init).toMatchObject({method: 'GET', cache: 'no-store'});
   });

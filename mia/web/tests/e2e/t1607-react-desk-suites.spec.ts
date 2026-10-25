@@ -609,7 +609,7 @@ test('desk-v2 T-1061: an idea with a stored setup score shows it and one bar per
   const ideas = await (await fetch(`${fx.base}/api/orchestrator/ideas?mode=live&limit=400&notified_only=true`)).json().catch(() => ({items: []}));
   const base = (ideas.items || []).length ? ideas.items : ['i-w1', 'i-25100', 'i-25150', 'i-25200', 'i-25250'].map(id => ({idea_id: id, status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', events: []}));
   const body = {...ideas, items: base.map((i: Record<string, unknown>) => ({...i, score: 72.3, score_parts: parts}))};
-  await openNew(page, fx, {override: u => (u.pathname.endsWith('/api/orchestrator/ideas') && !u.searchParams.has('session') ? body : undefined)});
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/api/orchestrator/ideas') && u.searchParams.get('carry') === 'true' ? body : undefined)});
   await readyNew(page);
   let card: import('@playwright/test').Locator | null = null;
   for (const key of await page.locator('[data-testid="desk-list"] :is(section[data-lane="decide"], section[data-lane="care"], section[data-lane="entry"], section[data-lane="watch"]) [data-testid="desk-row"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-key') || '').slice(0, 12))) {

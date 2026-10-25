@@ -47,6 +47,8 @@ def setup(tmp_path, stop=False):
 
 
 def test_a_fresh_held_entry_stays_approvable_with_a_reason_inside_the_window(tmp_path, cells, monkeypatch):  # noqa: F811
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the held window; the essentials are verified
     at(monkeypatch, 2026, 10, 1, 11, 10)   # NEW_IDEA bar 10:50, window 30 min -> 11:20
     set_mode(monkeypatch, "enforce_negative", allow_override=True)
     _store, created = setup(tmp_path)

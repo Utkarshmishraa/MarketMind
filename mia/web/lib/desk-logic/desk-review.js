@@ -1,8 +1,8 @@
 "use strict";
 // T-389.12 Review view of desk v2 (docs/designs/T-389-orchestrator-desk-redesign.md sections 4 and 16). Desk | Review in the
 // strip switches to it. Everything the old layout offers outside the desk lanes lives here, built on the EXISTING endpoints
-// and panels: session outcomes, your closed trades (what happened, what to learn), alert history + CSV, day replay, TEST
-// runs, paper ideas, scanner, markets (manual watch), diagnostics and operations. A section is built when first opened and
+// and panels: session outcomes, your closed trades (what happened, what to learn), alert history + CSV, day replay, Test
+// a day, paper ideas, scanner, markets (manual watch), diagnostics and operations. A section is built when first opened and
 // its sources poll only while it is shown (shared desk-poll.js keys, so a source another panel already polls costs nothing).
 // Charts open only on demand. Decision support only: nothing here approves, orders or hides anything. Server text is
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
@@ -23,9 +23,10 @@
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
     {id: 'dayreview', title: 'Your day vs MIA', blurb: "Evening review: your trades (wins, losses, net after costs, weak entries, flips) next to MIA's paper ideas the same day. Facts, not advice; MIA's figures are simulated (paper)."},
     {id: 'flaws', title: 'Alert flaws & tuning', blurb: 'Nightly alert review: which flaws MIA\'s alerts had this week (wick entries, premium-only triggers, levels out of scale, repeats, late entries or exits, chased fills) and how those alerts ended on paper. Review labels only: nothing changes a rule until you approve a change.'},
+    {id: 'candidates', title: 'Tuning candidates', blurb: 'Parameter sets the nightly search found better than the current rules on recorded days (REPLAY / SIMULATED). You decide: Approve stays off until the evidence is enough; a decision is recorded only, nothing live changes.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
-    {id: 'test', title: 'TEST runs', blurb: 'Historical replay of recorded sessions: TEST data, never forwarded, never approvable.'},
+    {id: 'test', title: 'Test a day', blurb: 'Run a recorded day through the live idea lanes in a sandbox, at speed (SIMULATED), read its report, then step through it on the desk with the TEST time slider. Never forwarded, never approvable.'},
     {id: 'watching', title: 'Watching', blurb: "Today's plan, the daily-scan picks and the signal engine's observed signals (moved off the Desk, T-1348). Watch only: nothing here is an entry or approvable."},
     {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
     {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
@@ -75,7 +76,7 @@
     ['Session outcomes panel', 'outcomes', 'date picker, totals, by family, failures by reason, rows with detail'],
     ['Alert history + Download CSV', 'alerts', 'same table and the same CSV export'],
     ['Replay tab: NIFTY day replay, timeframe, slider, Download report', 'replay', 'the same panel; loads on your click only'],
-    ['Run test replay and the replay report', 'test', 'Run, report, then TEST data on the desk'],
+    ['Run test replay and the replay report', 'test', 'Test a day: run a recorded day, its report, then the day on the desk with the TEST time slider'],
     ['MIA ideas (paper): live, history, Untracked, Short stock ideas, sector / cap chips', 'paper', 'tables with the same toggles; chart on demand'],
     ['Watchlist & pending setups, daily-scan approaching', 'paper', 'pending and daily-scan lists'],
     ['Scanner + indicators', 'scanner', 'rising / falling lists, filters, indicators on click'],
@@ -132,11 +133,9 @@
     const lot = isNum(c.lot_size) && c.lot_size > 0 ? c.lot_size : null;
     const avg = isNum(c.avg_price) ? c.avg_price : null, exit = isNum(c.exit_price) ? c.exit_price : null;
     const first = isNum(c.anchor_entry) ? c.anchor_entry : null;
-    const plan = c.user_plan && typeof c.user_plan === 'object' ? c.user_plan : null;
-    const ownStop = plan ? (isNum(plan.initial_stop) ? plan.initial_stop : isNum(plan.stop) ? plan.stop : null) : null;
-    const ruleStop = isNum(lv.stop) ? lv.stop : null;
-    // R is measured from the stop recorded first: your own if you set one in MarketMind, else the MIA rule stop
-    const stop0 = isNum(ownStop) ? ownStop : ruleStop;
+    // T-1813: the stop R is measured from, its entry and the R itself are the Tracker's (personal_trades.closed_r, passed
+    // through by /personal/closed); this card keeps no stop rule of its own
+    const stop0 = isNum(c.r_stop) ? c.r_stop : null;
     const events = Array.isArray(c.events) ? c.events : [];
     const adds = events.filter(e => e.type === 'POSITION_ADDED');
     const openedMs = tsOf(c.opened_at), closedMs = tsOf(c.closed_at);
@@ -167,21 +166,15 @@
     if (hasContract) {
       kv('P&L basis', `gross: ${c.gross_since_entry_basis || '—'} · charges: ${c.charges_source || '—'}${c.charges_since_entry_basis ? ` (${c.charges_since_entry_basis})` : ''} · net: ${c.net_since_entry_basis || '—'}`);
     }
-    // trade R (T-400 5.5): risk per unit from the entry the stop was set from
-    const base = isNum(ownStop) ? (isNum(plan.entry_at_set) ? plan.entry_at_set : first ?? avg) : first ?? avg;
-    const baseLabel = isNum(ownStop) ? (isNum(plan.entry_at_set) ? 'entry when you set your stop' : 'first entry') : isNum(first) ? 'first entry' : 'average entry (first entry not recorded)';
-    const riskPts = isNum(base) && isNum(stop0) ? (base - stop0) * sign : null;
-    let tradeR = null, rNet = null;
-    if (!isNum(stop0)) kv('Trade R', `trade R ${U('the Tracker record carries no stop at entry (levels.stop) and you set none')}`);
-    else if (!isNum(base)) kv('Trade R', `trade R ${U('no entry price in the Tracker record')}`);
-    else if (!(riskPts > 0)) kv('Trade R', `trade R ${U(`the stop at entry ${px(stop0)} is not on the loss side of the ${baseLabel} ${px(base)}`)}`);
-    else if (!isNum(qty) || !isNum(gross)) kv('Trade R', `trade R ${U(!isNum(qty) ? 'no quantity in the Tracker record' : `no gross P&L: ${pnlWhy('gross_since_entry')}`)}`);
+    // trade R (T-400 5.5; T-1813: read from the Tracker, never recomputed here)
+    const base = isNum(c.r_anchor) ? c.r_anchor : null;
+    const riskPts = isNum(c.risk_per_unit) && c.risk_per_unit > 0 ? c.risk_per_unit : null;
+    const tradeR = isNum(c.r_multiple) ? c.r_multiple : null, rNet = isNum(c.r_net) ? c.r_net : null;
+    const stopFrom = c.r_stop_source === 'USER_AT_ENTRY' ? 'your stop as first recorded' : 'the MIA rule stop at entry';
+    if (!isNum(stop0)) kv('Trade R', `trade R ${U('the Tracker record carries no stop at entry and you set none')}`);
+    else if (!isNum(tradeR)) kv('Trade R', `trade R ${U('the Tracker gives no trade R for this leg')}`);
     else {
-      const risk = riskPts * qty;
-      tradeR = gross / risk; rNet = isNum(net) ? net / risk : null;
-      const addText = adds.length ? ` With ${adds.length} add${adds.length === 1 ? '' : 's'} (average entry ${px(avg)}), the risk per unit stays measured from the ${baseLabel} the stop was set from and applies to the whole quantity ${qty}; MIA's levels stay anchored to that entry (adds never move the stop).` : '';
-      kv('Trade R', `R-multiple ${sNum(tradeR)} gross${isNum(rNet) ? ` · ${sNum(rNet)} net` : ' · net UNAVAILABLE (charges unknown)'}. Formula (T-400 5.5): risk per unit = ${baseLabel} ${px(base)} − stop at entry ${px(stop0)} = ${px(riskPts)}; `
-        + `trade risk = ${px(riskPts)} × ${qty} qty = ${rupees(risk)}; R = result ÷ trade risk (${sRupees(gross)} gross${isNum(net) ? `, ${sRupees(net)} net` : ''}).${addText}`,
+      kv('Trade R', `R-multiple ${sNum(tradeR)} gross${isNum(rNet) ? ` · ${sNum(rNet)} net` : ' · net UNAVAILABLE (charges unknown)'}. From the Tracker: risk per unit = ${px(riskPts)} (entry ${px(base)}, ${stopFrom} ${px(stop0)})${c.r_basis ? `; ${c.r_basis}` : ''}.`,
         tradeR >= 0 ? 'up' : 'down');   // T-887: no "budget unit" line (no personal 1R, T-882)
     }
     // entries (fills basis): first entry and each add, with the R-multiple at the add
@@ -442,6 +435,30 @@
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
     return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${F.signedMoney(c.net_rupees_1_lot)} (1 lot, paper)`}`;
   }
+  // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
+  // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
+  // Approve is disabled with the server's reason until the evidence bar is met (approve_allowed); Reject needs a
+  // written reason. A decision is recorded only: nothing live changes (a ticket, the gate and a deploy follow).
+  const CANDIDATE_TEXT = Object.freeze({none: 'No candidate waiting: the nightly search has found no parameter set that beat the current rules on the holdout.',
+    saved: d => `Recorded: ${d === 'REJECT' ? 'rejected' : 'approved'}. Nothing live changed.`, failed: m => `Not recorded: ${m}`,
+    reason: 'Write why (at least a few words)'});
+  const periodText = p => {
+    if (!p || !p.current || !p.candidate) return 'not scored';
+    const e = v => F.signedMoney(v);   // "—" when not a number
+    return `${p.candidate.trades} trades · expectancy ${e(p.candidate.expectancy_rupees)} vs ${e(p.current.expectancy_rupees)} now (per trade, after costs)`;
+  };
+  /** d = the candidates body (or null) -> {status, note, cards: [{id, title, lines: [{k, v}], approve: {disabled, title}}]}. */
+  function candidatesView(d) {
+    const list = Array.isArray(d?.candidates) ? d.candidates : [];
+    return {status: d?.label || 'REPLAY / SIMULATED', note: d?.note || '', empty: list.length ? '' : CANDIDATE_TEXT.none,
+      cards: list.map(c => {
+        const r = c.result || {};
+        return {id: c.evaluation_id, title: `${FLAW_TITLES[c.tag] || F.words(c.tag)}: ${c.param} → ${JSON.stringify(c.value)}`,
+          lines: [{k: 'Development', v: periodText(r.development)}, {k: 'Holdout (scored once)', v: periodText(r.holdout)},
+            {k: 'Holdout trades', v: String(c.holdout_trades ?? '—')}, {k: 'Forward paper track', v: (r.forward ? `${r.forward.sessions} sessions · ${r.forward.trades} trades` : 'not started')}],
+          approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
+      })};
+  }
   function flawsView(d) {
     if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
     const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
@@ -520,6 +537,13 @@
   // Scanner (GET /scanner, /indicators/{symbol}): UNPROVEN, watch only
   const SCAN_TAG = {BREAKOUT_PDH: 'Breakout PDH', BREAKDOWN_PDL: 'Breakdown PDL', ORB_UP: 'ORB up', ORB_DOWN: 'ORB down', INSIDE: 'Inside day', GAP_UP: 'Gap up', GAP_DOWN: 'Gap down'};
   const scanTags = r => (Array.isArray(r.tags) ? r.tags : r.tag ? [r.tag] : []);
+  // T-1116: a breakout confirmed on a closed bar keeps its tag for the day; once the price is back inside it reads "earlier"
+  const SCAN_EARLIER = {BREAKOUT_PDH: ['pdh', 'Broke PDH earlier'], BREAKDOWN_PDL: ['pdl', 'Broke PDL earlier']};
+  const scanTagText = r => {
+    if (!r.tag) return '—';
+    const e = SCAN_EARLIER[r.tag];
+    return e && r.level_state?.[e[0]] === 'BROKE_EARLIER' ? e[1] : (SCAN_TAG[r.tag] || F.words(r.tag));
+  };
   const SCAN_FILTERS = Object.freeze([['all', 'All', () => true], ['breakouts', 'Breakouts', r => scanTags(r).some(t => t === 'BREAKOUT_PDH' || t === 'ORB_UP')],
     ['breakdowns', 'Breakdowns', r => scanTags(r).some(t => t === 'BREAKDOWN_PDL' || t === 'ORB_DOWN')], ['gapup', 'Gap up', r => scanTags(r).includes('GAP_UP')], ['gapdown', 'Gap down', r => scanTags(r).includes('GAP_DOWN')]]);
   const SCAN_NOTE = 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; the thresholds are settings not yet tested on past data.';
@@ -534,7 +558,7 @@
       return {blocks: [{t: 'h3', text: `${key === 'rising' ? 'Rising' : 'Falling'} · ${rows.length}`}, rows.length ? {t: 'table', headers: ['Symbol', 'LTP', '% chg', 'Gap', 'vs PDH / PDL', 'Tag', 'Rel vol', ''],
         rows: rows.map(r => [r.symbol, F.price(r.ltp), scanPct(r.change_pct), scanPct(r.gap_pct, 1),
           isNum(r.ltp) && isNum(r.pdh) && r.ltp > r.pdh ? `▲ PDH ${scanPct((r.ltp / r.pdh - 1) * 100, 1)}` : isNum(r.ltp) && isNum(r.pdl) && r.ltp < r.pdl ? `▼ PDL ${scanPct((r.ltp / r.pdl - 1) * 100, 1)}` : isNum(r.pdh) ? 'inside range' : '—',
-          r.tag ? (SCAN_TAG[r.tag] || F.words(r.tag)) : '—', isNum(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', {action: 'indicators', symbol: r.symbol, text: 'Indicators'}])} : {t: 'empty', text: `No ${key} stock matches.`}]};
+          scanTagText(r), isNum(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', {action: 'indicators', symbol: r.symbol, text: 'Indicators'}])} : {t: 'empty', text: `No ${key} stock matches.`}]};
     };
     const t = data.thresholds;
     return {status, blocks: [{t: 'cols', items: [side('rising'), side('falling')]}],
@@ -573,35 +597,47 @@
     return {blocks: [{t: 'table', headers: ['Old layout', 'Desk v2', 'How'], rows: MAP.map(([old, where, how]) => [old, where === 'desk' || where === 'shell' ? mapTitle(where) : {open: where, text: mapTitle(where)}, how])},
       {t: 'note', text: 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'}]};
   }
-  // ── T-1607: TEST runs (GET /test-mode, POST /replay/ideas, GET /replay/ideas/report), one view for both Desks ─────────
-  const TEST_RUN_TITLE = 'Replays the recorded sessions (TEST data, never forwarded, never approvable), then shows them on the desk';
-  const TEST_RUN_TEXT = Object.freeze({running: 'Running the replay…', done: 'Replay finished: TEST data only, never forwarded. Press "Show TEST data on the desk".',
-    failed: m => `Replay failed: ${m}`});
-  /** t = the /test-mode body (or null) -> {blocks, run: {disabled, title}, show: {disabled, title}, sessions}. */
-  function testRunsView(t, readOnly) {
+  // ── T-1392: Test a day (GET / POST /test-day/runs, GET .../desk?at=): the one runner, one view ─────────────────────
+  const TEST_DAY_TEXT = Object.freeze({queued: 'Queued: the night worker starts it within a minute (never inside the change freeze).',
+    failed: m => `The run did not start: ${m}`, none: 'No day tested yet. Pick a recorded day and press Run this day.',
+    unconfigured: 'Test a day is not set up on this machine.', unavailable: m => `Test a day unavailable: ${m}`});
+  const DAY_STATE = Object.freeze({QUEUED: 'waiting for the worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused (change freeze)'});
+  const countsText = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ');
+  /** body = GET /test-day/runs (or null), t = /test-mode, readOnly -> {blocks, days, run: {disabled, title}, rows}.
+   *  The Run button is disabled with its reason: read-only screen, TEST off (the live session), not set up, inside the
+   *  change freeze (the server's window), or a run already waiting / running. */
+  function testDayView(body, t, readOnly) {
     const gate = F.testGate(t);
-    const sessions = (t && t.replay && t.replay.default_sessions) || [];
-    const run = {disabled: Boolean(readOnly || !(t && t.enabled) || !(t && t.active)),
-      title: readOnly ? 'Read-only here: run it on the desk PC' : !(t && t.enabled) ? 'Test mode is disabled on this machine'
-        : !(t && t.active) ? (gate.reason || 'Test mode is not active') : TEST_RUN_TITLE};
-    return {blocks: [{t: 'kv', rows: [{k: 'Test mode', v: t ? `${t.enabled ? 'enabled' : 'disabled'}${t.active ? ' · active' : ''} · ${t.label || ''}` : 'UNAVAILABLE (/test-mode not loaded)'},
-      {k: 'Sessions', v: sessions.join(', ') || '—'}]}],
-      run, show: {disabled: !gate.available, title: gate.available ? '' : gate.reason}, sessions};   // 8 Oct: TEST data never on the desk in session
+    const runs = Array.isArray(body?.runs) ? body.runs : [];
+    const busy = runs.find(r => r.state === 'QUEUED' || r.state === 'RUNNING') || null;
+    const fz = body?.freeze || null;
+    const why = readOnly ? 'Read-only here: run it on the desk PC' : !gate.available ? (gate.reason || 'TEST data is off now')
+      : body && body.configured === false ? TEST_DAY_TEXT.unconfigured
+        : fz?.held ? `Runs outside ${fz.start}–${fz.end} IST on trading days (the change freeze): a run is heavy`
+          : busy ? `One run at a time: ${busy.session} is ${DAY_STATE[busy.state]}` : '';
+    const rows = runs.map(r => {
+      const s = r.summary || null;
+      const facts = s ? [`${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
+        s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
+      return {id: r.run_id, session: r.session, state: r.state, window: r.window || null,
+        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${r.error}` : ''}`,
+        canShow: r.state === 'DONE' && Boolean(r.window) && gate.available};
+    });
+    return {blocks: [{t: 'kv', rows: [{k: 'Label', v: body?.label || 'TEST / HISTORICAL REPLAY (SIMULATED)'},
+      {k: 'Change freeze', v: fz ? (fz.held ? `now (${fz.start}–${fz.end} IST)` : fz.start ? `${fz.start}–${fz.end} IST on trading days` : 'not today') : '—'}]},
+      ...(rows.length ? [] : [{t: 'empty', text: TEST_DAY_TEXT.none}])],
+      days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows};
   }
-  /** d = the report body | {missing: true} (404) | {error} -> blocks. */
-  function testReportView(d) {
-    if (!d) return [];
-    if (d.missing) return [{t: 'empty', text: 'No replay report yet. Run the test replay.'}];
-    if (d.error) return [{t: 'empty', text: `Replay report unavailable (${d.error}).`}];
-    const v = d.validation || {};
-    const fmt = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ') || '—';
-    const total = Object.values(d.new_ideas_per_session || {}).reduce((x, y) => x + y, 0);
-    const ref = d.reference_comparison || [];
-    return [{t: 'h3', text: 'Last replay report (TEST DATA)'}, {t: 'kv', rows: [{k: 'Sessions', v: (d.sessions || []).join(', ')}, {k: 'Stocks with data', v: String(d.symbols_with_data ?? '—')},
-      {k: 'Ideas', v: String(total)}, {k: 'Reference alerts reproduced', v: `${ref.filter(x => x.reproduced).length} / ${ref.length}`},
-      {k: 'Missed triggers', v: String((v.missed_triggers || []).length)}, {k: 'New ideas per session', v: fmt(d.new_ideas_per_session)}, {k: 'Outcomes', v: fmt(d.outcomes)},
-      {k: 'Point-in-time problems · duplicates', v: `${(v.point_in_time_and_ordering_problems || []).length} · ${(v.duplicate_ideas || []).length}`}]}];
+  /** The slider's instants of a run: every minute of its window, as epoch ms. */
+  function testDaySteps(window) {
+    const a = Date.parse(window?.start || ''), b = Date.parse(window?.end || '');
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return [];
+    const out = [];
+    for (let t = a; t <= b; t += 60000) out.push(t);
+    return out;
   }
+  /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
+  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.hhmm(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
 
   // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
   const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
@@ -724,9 +760,9 @@
     })};
   }
 
-  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
+  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
     watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
-    testRunsView, testReportView, TEST_RUN_TEXT, TEST_RUN_TITLE, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
+    testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
   module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
 })();

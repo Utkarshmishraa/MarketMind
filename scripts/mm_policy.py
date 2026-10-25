@@ -33,7 +33,6 @@ DEFAULTS = {
 # the whole trading day: what the freeze holds when ops.conf has no valid FREEZE_START / FREEZE_END (hold more, never less)
 FREEZE_FAIL_SAFE = ("00:00", "23:59")
 _CONF_LINE = re.compile(r'^\s*([A-Z][A-Z0-9_]*)=(.*)$')
-_HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 READ = object()   # hold_at / freeze_at default: read the schedule (session_reader); None = the caller's reader failed
 
 
@@ -105,60 +104,17 @@ def session_reader(conf: dict[str, str], root: Path = ROOT):
     return mod.load(root / "mia" / "config" / "session_schedule.yaml", root / calendar)
 
 
-def _resolve(mod, value, day: date, schedule) -> time | None:
-    """A window end from ops.conf or a caller: 'HH:MM' (a policy literal) or a schedule anchor ('CM_CAS.open-60m',
-    'FO.close+5m', market_schedule.resolve_time). None when malformed or the day's era cannot resolve it."""
-    text = str(value if value is not None else "").strip()
-    if not (_HHMM.match(text) or mod.is_anchor(text)):
-        return None
-    try:
-        return mod.resolve_time(text, day, schedule)
-    except ValueError:      # ScheduleError is a ValueError
-        return None
-
-
 def day_window(day: date, start, end, schedule, root: Path = ROOT) -> dict:
     """THE hold rule of the ops tools (G9, owner 24 Oct 2026): the change freeze, the nightly-maintenance hold, the
-    hourly safety copy and the watchdog's AI warm window all ask it. ``start`` / ``end``: 'HH:MM' or schedule anchors,
-    resolved for ``day``'s era; ``schedule``: session_reader() (None = unreadable).
-
-    {"state", "session", "verified", "start", "end", "note"}: ``session`` = the day is or may be a session (holds hold
-    on it: OPEN, a SPECIAL_PENDING day, an UNKNOWN weekday that is not a known closed day); ``verified`` = an OPEN day of
-    the verified calendar (warm-ups and loads run only then: an unknown day fails closed). On a served special session
-    (Muhurat Sun 8 Nov 2026) the window is widened to cover its whole span (session_span 14:05-15:50). Fail safe, hold
-    more never less: an unreadable reader holds every weekday whole; a malformed or unresolvable window, a start not
-    before its end, or a special session whose timings are pending holds the whole day (FREEZE_FAIL_SAFE)."""
+    hourly safety copy and the watchdog's AI warm window all ask it. T-1392: the rule itself is
+    mia/market_schedule.py hold_window (the in-app Test-a-day runner asks the same one); this adds only the case where
+    the reader cannot be loaded. ``schedule``: session_reader() (None = unreadable): every weekday is held whole."""
     mod = market_schedule(root)
     if schedule is None or mod is None:
         return {"state": "NO_READER", "session": day.weekday() < 5, "verified": False, "start": FREEZE_FAIL_SAFE[0],
                 "end": FREEZE_FAIL_SAFE[1],
                 "note": "session schedule unreadable (mia/market_schedule.py): every weekday is held whole"}
-    state = schedule.day_state(day)
-    out = {"state": state, "session": False, "verified": state == mod.OPEN, "start": None, "end": None, "note": ""}
-    if state == mod.OPEN:
-        out["session"] = True
-    elif state == mod.SPECIAL_PENDING:
-        out.update(session=True, start=FREEZE_FAIL_SAFE[0], end=FREEZE_FAIL_SAFE[1],
-                   note="special session with timings pending: the whole day is held")
-        return out
-    elif state == mod.UNKNOWN:
-        out["session"] = bool(schedule.may_be_session(day))
-        out["note"] = "day not covered by the verified calendar (UNKNOWN): held as a session when it may be one"
-    if not out["session"]:
-        return out
-    a, b = _resolve(mod, start, day, schedule), _resolve(mod, end, day, schedule)
-    if a is None or b is None or a >= b:
-        out.update(start=FREEZE_FAIL_SAFE[0], end=FREEZE_FAIL_SAFE[1],
-                   note=(out["note"] + "; " if out["note"] else "")
-                   + f"no valid window ({start!r}-{end!r}): the whole trading day is held")
-        return out
-    span = schedule.session_span(day)
-    if span is not None:
-        a, b = min(a, span[0]), max(b, span[1])
-        name = getattr(schedule.special_session(day), "name", "") or "special session"
-        out["note"] = f"special session {span[0]:%H:%M}-{span[1]:%H:%M} ({name}, session_schedule.yaml)"
-    out.update(start=a.strftime("%H:%M"), end=b.strftime("%H:%M"))
-    return out
+    return mod.hold_window(day, start, end, schedule)
 
 
 def hold_at(now: datetime, start, end, conf: dict[str, str], root: Path = ROOT, schedule=READ) -> dict:

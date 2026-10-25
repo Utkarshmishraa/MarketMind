@@ -110,7 +110,7 @@ def test_scanner_contract_and_values(tmp_path):
     status, p, rt = run_engine(tmp_path, body)
     assert status == 200
     assert list(p) == ["as_of", "session_open", "mode", "thresholds", "universe", "ticking", "stale", "reason", "context", "counts",
-                       "rising", "falling", "breakouts", "breakdowns"]
+                       "rising", "falling", "breakouts", "breakdowns", "computed_at", "served_at"]   # T-1771
     assert p["stale"] is False and p["reason"] is None and p["mode"] == "observe" and p["session_open"] is True
     assert p["thresholds"] == {"min_move_pct": 0.5, "strong_move_pct": 2.0, "gap_min_pct": 0.5, "orb_minutes": 15,
                                "confirm_on_close": True, "top_n": 15, "prefilter": {"enabled": True, "require_tag": False}}
@@ -119,7 +119,7 @@ def test_scanner_contract_and_values(tmp_path):
     assert p["falling"] == [] and p["breakouts"] == ["AAA"] and p["breakdowns"] == []
     row = p["rising"][0]
     assert list(row) == ["symbol", "instrument_token", "ltp", "pdc", "change_pct", "change_abs", "strong", "gap_pct", "pdh", "pdl",
-                         "day_high", "day_low", "orb", "rel_volume", "tag", "tags", "prefilter", "tick_age_s"]
+                         "day_high", "day_low", "orb", "rel_volume", "tag", "tags", "level_state", "prefilter", "tick_age_s"]   # T-1116: level_state
     assert row["symbol"] == "AAA" and row["instrument_token"] == 11
     assert row["pdc"] == 99.5                                                          # the tick's previous close wins over the stored 100.4
     assert row["pdh"] == pytest.approx(100.9 + 0.2) and row["pdl"] == pytest.approx(99.8)

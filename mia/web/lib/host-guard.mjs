@@ -1,4 +1,8 @@
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+import { isLoopbackHostname } from './backend-transport.js';
+
+// T-1768: the header the web server's write proxy sets only on a write that came from this PC (loopback Host). A browser
+// copy is stripped on ingress (middleware.js) and dropped by the write proxy; decisions' approve/reject require it.
+export const LOOPBACK_WRITE_HEADER = 'x-marketmind-loopback-write';
 
 export function hostname(hostHeader) {
   const host = String(hostHeader || '').trim().toLowerCase();
@@ -18,6 +22,15 @@ export function hostRefusal(hostHeader, env = process.env) {
   if (!hostHeader) return null;   // a rebinding request always carries its Host
   const name = hostname(hostHeader);
   const allowed = new Set(String(env.MIA_ALLOWED_HOSTS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean));
-  if (LOOPBACK_HOSTS.has(name) || allowed.has(name) || /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(name)) return null;
+  if (isLoopbackHostname(name) || allowed.has(name) || /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(name)) return null;
   return `host ${name || '(none)'} not allowed`;
+}
+
+/**
+ * T-1768 (lead decision 24 Oct, owner delegated): only the PC itself writes. A request is from this PC when its Host is
+ * loopback (live :4000, local :3000) and it did not come through Tailscale Serve (which adds Tailscale-User-Login).
+ * The phone / tailnet host is view only.
+ */
+export function fromThisPc(headers) {
+  return isLoopbackHostname(hostname(headers.get('host'))) && !headers.get('tailscale-user-login');
 }

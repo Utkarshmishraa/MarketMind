@@ -84,9 +84,6 @@ for (const [path, heading] of pages) {
     }
     if (path !== '/orchestrator')
       expect.soft(metrics.documentHeight, 'One viewport; details must scroll internally').toBeLessThanOrEqual(metrics.height + 2);
-    // Public-data screenshots only; never capture accounts, settings credentials or chat bodies.
-    if (['/ai/news','/ai','/development','/system','/chart'].includes(path))
-      await info.attach('public-workspace', {body: await page.screenshot(), contentType: 'image/png'});
   });
 }
 
@@ -146,7 +143,7 @@ test('Portfolio section tabs expose their content', async ({page}) => {
   }
 });
 
-test('live Orchestrator starts with F&O and lifecycle priority controls', async ({page}, info) => {
+test('live Orchestrator starts with F&O and lifecycle priority controls', async ({page}) => {
   await page.goto('/orchestrator?desk=old');
   const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
   await expect(frame.getByRole('heading', {name:'Trade monitor',exact:true})).toBeVisible();
@@ -156,10 +153,9 @@ test('live Orchestrator starts with F&O and lifecycle priority controls', async 
   await expect(frame.getByRole('button', {name:/Stop approaching|Stop near/,exact:true})).toBeVisible();
   for (const label of ['Stop approaching', 'Active trades', 'Target hits'])
     await expect(frame.getByRole('heading', {name:new RegExp(`^${label} ·`)})).toBeVisible();
-  await info.attach('public-trade-desk', {body:await page.locator('iframe').screenshot(),contentType:'image/png'});
 });
 
-test('isolated fixture: chart renders candles and survives a plain-text server failure', async ({page}, info) => {
+test('isolated fixture: chart renders candles and survives a plain-text server failure', async ({page}) => {
   const errors:string[]=[]; page.on('pageerror',error=>errors.push(error.name));
   let failing=false, requests=0;
   await page.route('**/api/orchestrator/chart-data?*', route => {
@@ -174,7 +170,6 @@ test('isolated fixture: chart renders candles and survives a plain-text server f
   await expect(page.getByText(/3 candles/)).toBeVisible();
   await expect(page.locator('canvas').first()).toBeVisible();
   expect(requests).toBe(1);
-  await info.attach('fixture-chart',{body:await page.screenshot(),contentType:'image/png'});
   failing=true;
   await page.getByRole('button',{name:/Refresh/}).click();
   await expect(page.locator('main [role=alert]')).toContainText('HTTP 500');
@@ -184,7 +179,7 @@ test('isolated fixture: chart renders candles and survives a plain-text server f
 });
 
 
-test('live Kite replay loads a session chart and supports broader timeframes without approvals', async ({page}, info) => {
+test('live Kite replay loads a session chart and supports broader timeframes without approvals', async ({page}) => {
   // This endpoint only fetches historical bars and computes a report/in-memory cache.
   // All other write routes remain blocked by the shared guard.
   await page.route('http://127.0.0.1:8001/api/orchestrator/replay/kite', route =>
@@ -199,5 +194,4 @@ test('live Kite replay loads a session chart and supports broader timeframes wit
   await expect(frame.locator('#replay-detail')).toContainText('15m');
   await frame.locator('#replay-timeframe').selectOption('60');
   await expect(frame.locator('#replay-detail')).toContainText('1h');
-  await info.attach('public-replay-chart',{body:await page.locator('iframe').screenshot(),contentType:'image/png'});
 });

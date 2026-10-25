@@ -1,0 +1,42 @@
+# T-1835 (T-1463 items 3-4): a capped TOOLS container for one-off jobs (a replay day, a study, a volume check), beside
+# the capped TEST container in compose.test.yaml. NOT USED YET: nothing loads this file (Run-Docker.ps1 never passes it;
+# scripts/dev-replay-day.ps1, DataVolumes.ps1 and Migrate-ToVolumes.ps1 still start their own `docker run --rm
+# --network none` helpers). Moving a job onto it is a separate step, one job at a time, each checked on its first run.
+# Manual use (a dev or copy volume only, never a production one):
+#   MARKETMIND_IMAGE_TAG=<tag> MARKETMIND_TOOLS_VOLUME=<volume> \
+#     docker compose -f deploy/docker/compose.tools.yaml --profile tools run --rm tools python -m <module> ...
+# It is a separate file from compose.test.yaml on purpose: Compose interpolates every variable of a file, so one file
+# would make a tools run set MARKETMIND_TEST_SOURCE and a test run set MARKETMIND_TOOLS_VOLUME.
+#
+# Limits: mem_limit = memswap_limit = 4g (no swap: a run over it is killed, never grows the WSL VM), cpus 4.
+# Operations values, UNCALIBRATED: no one-off job's peak is recorded yet (the one measured process, the 47-file ideas
+# pytest suite, peaked at 711 MiB on 25 Oct, compose.test.yaml); measure each job's peak before it moves in.
+name: marketmind-tools
+services:
+  tools:
+    profiles: [tools]
+    image: marketmind/decisions:${MARKETMIND_IMAGE_TAG:?set MARKETMIND_IMAGE_TAG to the decisions image tag to run}
+    user: "10001:10001"           # the stack's service user (compose.yaml), so volume files keep their owner
+    init: true
+    working_dir: /opt/mia
+    network_mode: none            # one-off jobs read stored data only; nothing reaches Kite or the internet
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true               # writes go only to the data volume and /tmp
+    pids_limit: 1024
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 4
+    environment:
+      TMPDIR: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+    tmpfs:
+      - /tmp:rw,nosuid,size=1g
+    volumes:
+      - type: volume
+        source: tools-data
+        target: /opt/mia/replay_lab/data
+volumes:
+  tools-data:
+    external: true                # never created by this file: the job names an existing (dev or copy) volume
+    name: ${MARKETMIND_TOOLS_VOLUME:?set MARKETMIND_TOOLS_VOLUME to an existing dev or copy data volume}

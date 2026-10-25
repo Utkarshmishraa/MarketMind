@@ -42,8 +42,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Symptom | Do this |
 |---|---|
 | A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
-| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdog
-estarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
+| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `local-data\docker\watchdog\restarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -87,7 +86,7 @@ Desktop disk), not on D:. T-841 measured the D: bind 100-200x slower per SQLite 
 | `marketmind-prod-orchestrator-state` | `orchestrator-state` (minus `morning-check`) | orchestrator / evidence / observability / paper-ledger SQLite, scheduler state, market events, settings snapshots (decisions, jobs) |
 | `marketmind-prod-tracker-state` | `tracker-state` | tracker SQLite (trades; jobs reads it read-only) |
 | `marketmind-prod-insight-data-state` | `insight-data-state` | instrument master, snapshots.db, daily instrument files (market-data, jobs; live-signals reads) |
-| `marketmind-prod-replay-data` | `replay-data` | quote tapes (`live_sessions`), signal-engine ticks/bars/spool + engine.sqlite3, replay.sqlite3, backtest cache, minute history |
+| `marketmind-prod-replay-data` | `replay-data` | quote tapes (`live_sessions`), signal-engine ticks/bars/spool + engine.sqlite3, backtest cache, minute history |
 | `marketmind-prod-server-state` | `server-state` (minus `.env.local`) | news.db, chroma, logs, session exports (server) |
 | `marketmind-prod-server-candles` | `server-candles/zerodha` | candle cache (server) |
 | `marketmind-prod-kite-limiter` | `kite-limiter` | shared Kite rate-limiter state (five services) |
@@ -111,6 +110,26 @@ drill, or after-close copy) to the external disk, never the live files. Disk: th
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
 operator-group scripts) are retired (T-1204).
+
+### 6a. Secret and session files (T-1774, review MM-10)
+
+Every file below holds a credential. Never open, print, copy into a ticket or commit one; check a file only by its
+presence, size or time. All live under `local-data/docker/` (git-ignored) on the host; "mounted" is the path inside
+the containers. On Windows the files keep the user profile's NTFS permissions (Docker Desktop ignores mode bits); on a
+Linux host the modes shown apply.
+
+| File (host) | Mounted at / by | Holds | Permissions | Rotation | Backups |
+|---|---|---|---|---|---|
+| `server-state/.env.local` | `/var/lib/mia/server-kite/.env.local` (`SERVER_KITE_ENV_FILE`), server, read-write | Kite API key, API secret and the day's access token | written only by the server (atomic rename); keep it readable by the server user only | access token: at every Kite login (Kite expires it each morning); key/secret: on the Kite developer console only | excluded (`data-volumes.json` server-state `exclude`, nightly snapshot leaves secrets out) |
+| `insight-session/session.env` | `/var/lib/mia/insight-session/session.env` (`INSIGHT_KITE_SESSION_FILE`), written by the server, mounted read-only where it is read | the read-only market-data copy of the API key + access token (`kite_auth_service.sync_insight_kite_session`; removed when the token is gone) | read-only bind for its readers | follows every Kite login (same token) | excluded (bind folder, not a volume) |
+| `secrets/service-token` | `/run/marketmind/service-token` (`MARKETMIND_SERVICE_TOKEN_FILE`), read-only in web and every MIA service, not ai | the write-route token between MIA services (T-1190), 32 random bytes as hex | folder 0750, file 0640, group 10001 on Linux | created once by `Run-Docker.ps1` when absent; to rotate delete it, then run the deploy (all services restart with the new one) | excluded |
+| `aiad-client/client-token` | `/run/aiad/client-token` (`AIAD_CLIENT_TOKEN_FILE`), read-only in server and decisions | MIA's AIAD client token (T-795) | read-only bind | `Run-Docker.ps1 -Action aiad-token` after deleting the file (it revokes the old client first); restart server and decisions | excluded |
+| `aiad-state/session_token` (in the `aiad-state` volume) | AIAD's own data dir, ai only | AIAD's local session token | 0600 (best effort) | new on every AIAD start | excluded (`data-volumes.json` aiad-state `exclude`) |
+| `secrets/backup-key` | `/run/marketmind-backup/backup-key` | backup encryption key | - | not created yet (owner 24 Oct: deferred, `data-volumes.json` backup_key) | never in a backup |
+
+No other file of the stack holds a secret: databases, logs, deploy evidence and the board must not contain one. A new
+secret file is added to this table, to the snapshot exclusions and
+to `data-volumes.json` `exclude` in the same change.
 
 ## 7. Training-data archive (T-183)
 

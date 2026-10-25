@@ -278,15 +278,15 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
 
 describe('spot frozen from 15:15', () => {
   const frozen = { session: F.q({ ...F.OPEN, index_frozen: true, current_time_ist: '15:20:00', current_date_ist: '2026-10-07' }) };
-  it('spot-based values read UNAVAILABLE; futures proxy is UNAVAILABLE because the feed has none', () => {
+  it('spot-based values and the futures proxy are explained in plain words while the spot is frozen', () => {
     const t = T({ data: frozen });
     expect(t).toContain('SPOT FROZEN');
-    expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values read UNAVAILABLE. The expiring series settles on the 15:30 index close; options trade to 15:40.');
-    expect(t).toContain('NIFTY FUT as a live proxy: UNAVAILABLE (not in the Insight feed)');
+    expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values are not available during this window. The expiring series settles on the 15:30 index close; options trade to 15:40.');
+    expect(t).toContain('NIFTY futures are not available as a live proxy in the Insight feed.');
     expect(t).not.toContain('FROZEN 25,010.5');                            // T-1402: the spot is the Market panel's
-    expect(t).toContain('distance UNAVAILABLE (spot frozen)');             // largest-OI distances (KPI drawers)
+    expect(t).toContain('distance not available (spot frozen)');             // largest-OI distances (KPI drawers)
     expect(t).toContain('distance n/a');                                   // max pain distance
-    expect(T({ q: 'q3', data: frozen })).toContain('UNAVAILABLE after the index freeze');
+    expect(T({ q: 'q3', data: frozen })).toContain('The volatility chart is unavailable while index prices are frozen.');
     expect(T({ q: 'q1', data: frozen })).toContain('n/a (spot frozen)');   // T-895: Q1 facts, distance from spot
     expect(wallsSummary(F.OI, { spot: 25010.5, frozen: true }).call.distance).toBeNull();
   });
@@ -377,8 +377,8 @@ describe('context band and questions', () => {
     const q5 = t.slice(t.indexOf('How is the index moving?'), t.indexOf('Rules · Reference'));
     expect(q5).not.toMatch(/NIFTY 25,010\.5|India VIX|NIFTY BANK/);
     for (const part of ['How is the index moving?', 'Day range 100 pts 24,940.0 – 25,040.0', 'Gap at the open',
-      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'not available / not available / 24,950.25', 'NIFTY FUT and basis not available',
-      'Index VWAP not available (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
+      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'Previous session high and low are not available; close: 24,950.25', 'Futures prices and basis are not in this feed',
+      'An index has no traded volume, so VWAP does not apply', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'Open in Live chart',
       'Largest OI strikes 24900 and 25200']) expect(t).toContain(part);
   });
 
@@ -389,7 +389,8 @@ describe('context band and questions', () => {
     expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>OI-change premium flow \(not yet tested on past data\)/);   // T-895: the flow moved here
     expect(html).not.toMatch(/<details[^>]* open/);
     const t = text(html);
-    expect(t).toContain('Its strategy cards are removed (T-898)');
+    expect(t).toContain('No strategy suggestion is shown here.');
+    expect(t).not.toMatch(/T-895|T-898/);
     expect(t).not.toMatch(/[Ii]ron condor|Model POP|\b(Sell|Buy) \d/);
     expect(t).toContain("MarketMind's ideas are long options only");
     expect(t).not.toMatch(/Smart trade bot|paper trading/i);   // T-895: the paper-bot fold is removed (R-107)
@@ -466,7 +467,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     const gone = view({ data: { oi: { data: null, error: 'HTTP 503', loading: false } } });
     expect(gone).toContain('data-empty="unavailable"');
     expect(gone).not.toMatch(/data-ladder=|data-collapsed=/);
-    expect(text(gone)).toContain('OI UNAVAILABLE · HTTP 503');
+    expect(text(gone)).toContain('Could not load open interest: HTTP 503');
     // T-1402: while the OI read is pending the grid is not placed yet (CLS 0) and the KPIs say "…"
     const pending = optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
       renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, oi: { data: null, error: '', loading: true } } });
@@ -540,7 +541,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     const t = text(html);
     for (const part of ['On this snapshot OK', 'chain LIVE 30 s · Kite-derived', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2% · LIVE 30 s',
       '1,05,333 lots · 79.00 L units · Δ +1.50 L', '₹9,037.5 (premium × lot 75) · ₹9,045.0 at the ask (+₹7.5)',
-      'charges and slippage: UNAVAILABLE (not in the chain payload)']) expect(t).toContain(part);
+      'Charges and slippage are not included in this snapshot']) expect(t).toContain(part);
 
     const stale = { kind: 'STALE', label: 'STALE', age: 600 };
     const thin = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ ...leg, bidprice: 10, askPrice: 11, totalTradedVolume: 75 * 99 }, { lotSize: 75, limits })} chainSt={stale} baselineText="" />);
@@ -551,9 +552,9 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(text(thin)).toContain('last 120.5 (outside bid/ask)');
 
     const gap = text(renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ lastPrice: 10 }, { lotSize: 75, limits })} chainSt={st} baselineText="" />));
-    for (const part of ['On this snapshot NO QUOTE', 'Bid / ask UNAVAILABLE: no depth in this snapshot', 'UNAVAILABLE: no bid/ask in this snapshot',
-      'UNAVAILABLE: volume missing from this snapshot', '₹750.0 (premium × lot 75)']) expect(gap).toContain(part);
-    expect(text(renderToStaticMarkup(<LiquidityVisual checks={null} />))).toContain('Liquidity UNAVAILABLE: the contract is not in the loaded option chain.');
+    for (const part of ['On this snapshot NO QUOTE', 'Bid and ask are not available: no depth in this snapshot', 'Not available: no bid/ask in this snapshot',
+      'Not available: volume missing from this snapshot', '₹750.0 (premium × lot 75)']) expect(gap).toContain(part);
+    expect(text(renderToStaticMarkup(<LiquidityVisual checks={null} />))).toContain('Liquidity details are not available: this contract is missing from the loaded option chain.');
   });
 });
 

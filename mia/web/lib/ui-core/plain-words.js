@@ -28,6 +28,8 @@ export const CODES = {
   KITE_LIVE: 'live Kite data',
   KITE_REST_POSITIONS: 'Kite positions snapshot (delayed)',
   NOT_MEASURED: 'not yet tested on past data',
+  FORWARD_TRACK_MISSING: 'not ready',   // T-1850: a tuning candidate's Approve refusal (tuning_decisions.approve_block)
+  BELOW_MINIMUM_SAMPLE: 'too few trades',
   NOT_LISTED: 'not studied',
   MEASURED_BELOW_CHANCE: 'measured below chance',
   BELOW_CHANCE: 'below chance',

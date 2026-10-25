@@ -423,7 +423,8 @@ def test_run_gate_writes_the_cache_from_synthetic_trades(tmp_path, monkeypatch):
     store = gate_store.GateStore(gate_store.store_path(tmp_path, CONFIG), read_only=True)
     run = store.latest_run()
     assert run["config_version"] == gate_store.gate_config_version() and run["cells"] == len(store.cells())
-    assert "gate cache" in text and "[PUBLISHED_PRIOR]" in text  # literature prior is not MIA certification
+    # the report names each cell's family status from config/strategies.yaml (T-943: the intraday families are UNPROVEN)
+    assert "gate cache" in text and "[UNPROVEN]" in text and "[PUBLISHED_PRIOR]" not in text
 
 
 def test_no_order_calls_in_the_backtest_package():

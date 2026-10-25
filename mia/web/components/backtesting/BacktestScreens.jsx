@@ -1,7 +1,7 @@
 'use client';
 // T-1403 P6 (T-1394 section 6.7): Backtest on the one-layout template. Tabs (in the shell header): Idea families (the
 // nightly results, one card per family and side), Paper (the paper ledger), Test a day (placeholder: the one-day test of
-// T-1390 is not wired to the page yet) and Run a test (the daily engine, saved runs, Replay a day, My strategies:
+// T-1390 is not wired to the page yet) and Run a test (the daily engine, saved runs, the Test-a-day summary, My strategies:
 // components/ResearchWorkspace). Containers only: hooks/useBacktest + hooks/usePaperLedger -> ./backtest-screens ->
 // PageLayout. Replay / paper figures are labelled; nothing here approves, sizes or places a trade.
 import {PageLayout, Chip} from '@/components/ui';
@@ -157,7 +157,7 @@ export function BacktestTestDay() {
       <p className={own.line}>Runs the real idea lanes, inbox and store over one recorded day on a sandbox copy, with the clock set to the
         day (SIMULATED labels, outside 08:15–15:45 only). This page is not connected to it yet: nothing runs from here.</p>
     </>},
-    {id: 'replay', title: 'Replay a day', body: <p className={own.line}>The existing alert check over a recorded day is on <a href="/backtesting?tab=run">Run a test</a>.</p>},
+    {id: 'replay', title: 'Run a day', body: <p className={own.line}>A recorded day runs through the live idea lanes on <a href="/orchestrator">Desk › Review › Test a day</a> (one runner, SIMULATED).</p>},
   ];
   return <main className={own.screen} data-page="backtest-test-day">
     <h1 className="ui-sr">Backtest · Test a day</h1>

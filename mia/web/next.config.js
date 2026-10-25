@@ -1,16 +1,15 @@
 // T-129 same-origin routing: the browser calls this app's own origin and Next proxies the paths of the one route table
 // (lib/front-door-routes.json, T-1575) to the internal services, so no browser call goes to a service port directly.
 // Destinations are resolved at build time (lib/front-door.cjs serverBackend).
-const { orchestratorRewrites } = require('./lib/orchestrator-routes.cjs');
-const { pageRedirects, proxyRewrites, serverBackend } = require('./lib/front-door.cjs');
-const {marketMindVersion} = require('./lib/version-source.cjs');
+const { pageRedirects, proxyRewrites } = require('./lib/front-door.cjs');
 // T-1627: a proxied read whose service is restarting answers 503 + Retry-After, not Next's hard-coded proxy 500
 // (this file is loaded by the server process that runs the rewrite proxy)
 require('./lib/server/backend-unavailable.cjs').installProxyUnavailable();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  env: {NEXT_PUBLIC_MARKETMIND_VERSION: marketMindVersion()},
+  // T-1810: no build stamp is inlined (the web image stays identical across commits that do not change it); the
+  // version is the container's MARKETMIND_BUILD_SHA, read at run time by /api/shell/machine (lib/version-source.cjs)
   images: { remotePatterns: [] },   // the image optimizer never fetches remote URLs (T-231 review)
   productionBrowserSourceMaps: false,
   reactStrictMode: true,
@@ -31,11 +30,7 @@ const nextConfig = {
     return pageRedirects();
   },
   async rewrites() {
-    return [
-      ...proxyRewrites(),
-      // the same-origin API prefixes (T-1645: the framed Desk's page and files are gone)
-      ...orchestratorRewrites(serverBackend('orchestrator')),
-    ];
+    return proxyRewrites();   // T-1757: only the /mia-backend/<name> prefixes; no bare same-origin API rewrite
   },
   webpack: (config, { dev }) => {
     // T-1607: a named import the module does not export fails the build. Without it webpack only warns and the

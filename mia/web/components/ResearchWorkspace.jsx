@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { istStamp } from '@/lib/ist-format';
 import { useBacktestRuns, useOpenBacktestRun, useRunBacktest } from '@/hooks/useBacktest';
 import { EmptyState, ErrorState, Loading, PageLayout, StatTile } from './ui';
-import ReplayDay from './backtesting/ReplayDay';
+import TestDayCard from './backtesting/TestDayCard';
 import MyStrategies from './backtesting/MyStrategies';
 import { resultView, runList, runRequest, savedRun } from './backtesting/model';
 import styles from './ResearchWorkspace.module.css';
@@ -111,7 +111,7 @@ export default function ResearchWorkspace() {
             </article>)}
           </section>
     </div>},
-    {id: 'replay', title: 'Replay a day', w: 2, h: 2, body: <ReplayDay />},
+    {id: 'replay', title: 'Test a day', body: <TestDayCard />},
     {id: 'mine', title: 'My strategies', h: 2, chip: <span className="ui-chip" data-tone="info">RESEARCH / USER</span>, body: <MyStrategies />},
   ];
   return <main className={own.screen} data-page="backtest-run">

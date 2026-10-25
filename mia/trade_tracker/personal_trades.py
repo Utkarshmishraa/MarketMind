@@ -35,11 +35,16 @@ import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from market_contracts.session_date import IST   # the one IST (was a second copy here)
-from trade_tracker import account_reads, fills_basis
+from trade_tracker import account_reads, fills_basis, trade_advice
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 
 SOURCE = "PERSONAL"
 CATEGORY = "PERSONAL_TRADE"
+# T-1185: the fill facts of a leg view (what was filled and what it made); none of them may depend on an advisory level
+FACT_KEYS = ("quantity", "lots", "avg_price", "avg_basis", "entry_price", "ltp", "opened_at", "closed_at", "exit_price",
+             "exit_price_basis", "pnl", "realised", "unrealised", "leg_pnl", "pnl_basis", "pnl_pct", "pnl_since_entry",
+             "pnl_today", "realised_today", "unrealised_today", "gross_since_entry", "charges_since_entry",
+             "net_since_entry", "net_today", "charges_today")
 PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
 def _signal_engine_symbol(symbol: str) -> str:
     """Translate Kite's option-underlying aliases to the Signal Engine's index names (T-850: one shared map)."""
@@ -128,6 +133,10 @@ class PersonalConfig:
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
+    # T-1828 (T-1185 slice 3): the advisory levels are stored only in personal_trade_advice, not in the payload too.
+    # Default off (owner: a data-path change ships switched off until proven live).
+    advice_table_only: bool = field(
+        default_factory=lambda: _env("PERSONAL_ADVICE_TABLE_ONLY", "false").lower() in {"1", "true", "yes"})
     # T-887 (owner 16 Oct 2026: no personal rules): the DAILY_BUDGET_LOW / DAILY_BUDGET_USED alerts and their switch
     # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
@@ -488,6 +497,25 @@ def closed_trade_risk(pos: dict) -> tuple[float | None, float | None]:
     quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
     risk = abs(anchor - stop) * quantity if None not in (anchor, stop, quantity) and anchor != stop else None
     return anchor, risk
+
+
+R_BASIS = "R-multiple of the trade's own risk |average entry - stop recorded at entry|"
+
+
+def closed_r(pos: dict, net: float | None) -> dict:
+    """T-1813: THE trade R of a closed leg (gross from the exit price, net from the contract's net), the stop it is
+    measured from and the risk per unit, so every reader (closed-trades analytics, positions, the Desk's Review card via
+    /personal/closed) shows one figure and no reader keeps a stop rule of its own."""
+    sign = 1 if pos.get("side") == "BUY" else -1
+    exit_ = pos.get("exit_price")
+    stop, stop_source, _ = entry_stop_of(pos)
+    anchor, trade_risk = closed_trade_risk(pos)
+    per_unit = abs(anchor - stop) if None not in (anchor, stop) and anchor != stop else None
+    r_multiple = round(sign * (exit_ - anchor) / per_unit, 2) if per_unit and exit_ is not None else None
+    return {"r_multiple": r_multiple, "r_gross": r_multiple,
+            "r_net": round(net / trade_risk, 2) if net is not None and trade_risk else None,
+            "r_basis": R_BASIS, "r_stop": stop, "r_stop_source": stop_source, "r_anchor": anchor,
+            "risk_per_unit": per_unit, "trade_risk": trade_risk}
 
 
 def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
@@ -882,13 +910,16 @@ class PersonalTracker(LivePriceMixin):
 
     def _open_rows(self, conn) -> dict[str, dict]:
         rows = conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN'").fetchall()
-        return {p["position_key"]: p for p in (json.loads(r["payload"]) for r in rows)}
+        return {p["position_key"]: p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])}
 
     def _save(self, conn, pos: dict, now: datetime) -> None:
         conn.execute("INSERT OR REPLACE INTO personal_positions (id, position_key, status, opened_at, first_seen,"
                      " closed_at, updated_at, payload) VALUES (?,?,?,?,?,?,?,?)",
                      (pos["id"], pos["position_key"], pos["status"], pos.get("opened_at"), pos["first_seen"],
-                      pos.get("closed_at"), _iso(now), json.dumps(pos, sort_keys=True, allow_nan=False)))
+                      pos.get("closed_at"), _iso(now),
+                      json.dumps(trade_advice.payload_of(pos, self.cfg.advice_table_only), sort_keys=True,
+                                 allow_nan=False)))
+        trade_advice.record(conn, pos, _iso(now))   # T-1185: the advice, versioned apart from the fill facts
         carry_day = pos.get("carry_day") or {}
         session = carry_day.get("day")
         if session:
@@ -1379,7 +1410,7 @@ class PersonalTracker(LivePriceMixin):
         rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ? "
                             "OR status='OPEN' OR substr(closed_at,1,10) >= ?", (floor, floor)).fetchall()
         out = []
-        for payload in (json.loads(r["payload"]) for r in rows):
+        for payload in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows]):
             if payload.get("status") not in ("OPEN", "CLOSED"):
                 continue
             day = self._session_day(payload)
@@ -2311,11 +2342,12 @@ class PersonalTracker(LivePriceMixin):
                                 "substr(closed_at,1,10) >= ? ORDER BY first_seen", (
                                     (now.astimezone(IST).date() - timedelta(days=1)).isoformat(),)).fetchall()
             records = self._records_today(conn, today)
+            payloads = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         carried_today = {r["position_key"] for r in records if r.get("carried")}
         day = self._day(records, today)
         entries_today = _num(day.get("entries_today"))
         items, superseded, open_now = [], [], []
-        for pos in (json.loads(r["payload"]) for r in rows):
+        for pos in payloads:
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
                 continue
             if pos["status"] not in ("OPEN", "CLOSED"):   # SUPERSEDED by the audited repair (T-407): kept, not shown
@@ -2417,11 +2449,12 @@ class PersonalTracker(LivePriceMixin):
                 key = (limit, tuple(stamp))
                 if self._hist_cache and self._hist_cache[0] == key:
                     return self._hist_cache[1]
-                rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
+                rows = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in
+                                                   conn.execute("SELECT payload FROM personal_positions").fetchall()])
         except Exception:   # noqa: BLE001 - an own-data hint; unknown means it is omitted
             return None
         by_day: dict[str, list[dict]] = {}
-        for pos in (json.loads(r["payload"]) for r in rows):
+        for pos in rows:
             if pos.get("status") not in ("OPEN", "CLOSED") or pos.get("carried"):
                 continue
             # T-620: a closed leg's charges are the contract's charges_since_entry (one builder)
@@ -2559,11 +2592,18 @@ class PersonalTracker(LivePriceMixin):
             src = fills_basis.exit_source(pos.get("fill_list"), pos.get("product"))
             view.update(exit_source=src["source"], exit_source_reason=src["reason"],
                         exit_source_basis=src.get("basis"))
+            # T-1813: the one trade R of the closed leg (closed_r); the Desk's Review card reads it, never recomputes
+            r = closed_r(pos, contract.get("net_since_entry"))
+            view.update({k: v for k, v in r.items() if k != "trade_risk"})
             # T-1525: the rule review rides on every closed record (the Desk's monitor and Review read this view)
             types = [e["type"] for e in view["events"]]
             view["review"] = self.rule_review(pos, types, exit_slip(
-                pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, closed_trade_risk(pos)[1]),
+                pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, r["trade_risk"]),
                 view["idea_link"])
+        # T-1185: the same answer split in two: what was filled and what the leg made (never from a level), and MIA's
+        # advice (levels, trailed stop, your plan). The flat fields above stay for every existing reader.
+        view["facts"] = {k: view.get(k) for k in FACT_KEYS if k in view}
+        view["advice"] = trade_advice.advice_of(pos)
         return view
 
     def rule_review(self, pos: dict, event_types, slip: dict | None, idea_link: dict | None) -> dict:
@@ -2665,7 +2705,7 @@ class PersonalTracker(LivePriceMixin):
             row = conn.execute("SELECT payload FROM personal_positions WHERE id=?", (position_id,)).fetchone()
             if row is None:
                 raise LookupError("position not found")
-            pos = json.loads(row["payload"])
+            pos = trade_advice.hydrate(conn, [json.loads(row["payload"])])[0]
             if pos.get("status") != "OPEN":
                 raise ValueError("a stop can only be recorded while the position is open")
             entry = _num(pos.get("anchor_entry")) or _num(pos.get("avg_price"))
@@ -2699,7 +2739,7 @@ class PersonalTracker(LivePriceMixin):
         costs_for = None
         with self.repo.connect() as conn:
             rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED'").fetchall()
-        records = [json.loads(r["payload"]) for r in rows]
+            records = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         # T-405 (legacy rows written before the fix and not yet repaired, T-407): an earlier session's record closed
         # with no fills on the day a carried leg record of that day exists is the same position; listing both counted
         # it twice. It is left out exactly as in the positions view (_superseded_carry_close).
@@ -2739,7 +2779,6 @@ class PersonalTracker(LivePriceMixin):
                                 "were unavailable or the leg opened and closed between two reads), so R is unknown."]}
 
     def _closed_view(self, pos: dict, costs_cfg, costs_for) -> dict:
-        sign = 1 if pos.get("side") == "BUY" else -1
         entry, exit_ = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"), \
             pos.get("exit_price")
         quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
@@ -2759,10 +2798,8 @@ class PersonalTracker(LivePriceMixin):
         at_entry = pos.get("levels_at_entry") or {}
         stop, stop_source, _ = entry_stop_of(pos)   # T-1525: the one entry-stop rule (also the review's)
         user_plan = pos.get("user_plan") or {}
-        anchor, trade_risk = closed_trade_risk(pos)
-        r_multiple = (round(sign * (exit_ - anchor) / abs(anchor - stop), 2)
-                      if None not in (anchor, exit_, stop) and anchor != stop else None)
-        r_net = round(net / trade_risk, 2) if net is not None and trade_risk else None
+        r = closed_r(pos, net)
+        trade_risk = r["trade_risk"]
         types = [e["event_type"] for e in self.events_for(pos["id"])]
         slip = exit_slip(pos, types, quantity, trade_risk)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
@@ -2784,8 +2821,7 @@ class PersonalTracker(LivePriceMixin):
                 "exit_at": pos.get("closed_at"), "exit_price": exit_, "exit_price_basis": pos.get("exit_price_basis"),
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
-                "r_multiple": r_multiple, "r_gross": r_multiple, "r_net": r_net,
-                "r_basis": "R-multiple of the trade's own risk |average entry - stop recorded at entry|",
+                **{k: r[k] for k in ("r_multiple", "r_gross", "r_net", "r_basis")},
                 "exit_slip": slip, "review": self.rule_review(pos, types, slip, self.idea_link_for(pos["id"])),
                 "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,

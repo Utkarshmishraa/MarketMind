@@ -25,3 +25,20 @@ held_track:
   promotion:
     min_regime_sessions: 30   # forward sessions of that market type in the held track (about 3-4 months of trend days)
     min_session_t: 2.0        # session-clustered t of mean net R per lot: one pre-registered test per family x market type
+
+# T-1346 phase 2 nightly candidate search (orchestrator/alert_candidates.py; REPLAY / SIMULATED). A candidate is the live
+# config/ideas.yaml staged parameters with ONE value below changed, replayed on the recorded sessions. Pre-registered
+# and bounded (written before any result); every attempt counts in the one trial ledger (scope ALERT_REVIEW). Nothing
+# here changes a live rule: a proven candidate goes to the owner, then a normal ticket + gate + deploy. Not part of the
+# tag version (only `tags` is hashed). UNCALIBRATED: no primary source; values from the T-1342 cases.
+candidates:
+  max_open_per_tag: 3          # at most this many OPEN candidates per flaw tag (the rest DROPPED_CAP)
+  holm_alpha: 0.05             # family-wise error across every candidate of one night (Holm 1979)
+  bootstrap_samples: 2000      # session bootstrap of the paired per-session gain (replay_lab.baseline)
+  grid:                        # TUNABLE tag -> staged parameter (config/ideas.yaml staged.<path>) -> values
+    WICK_ACTIVATION:
+      activation_filters.close_beyond_range_bars: [1, 2]
+    PREMIUM_ONLY_TRIGGER:
+      activation_filters.underlying_confirm: [true]
+    LEVELS_OUT_OF_SCALE:
+      stop_atr: [0.36, 0.30]

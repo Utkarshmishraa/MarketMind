@@ -140,7 +140,7 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   }
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age, ...skew };
   if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${istStamp(stamp)})` : ''}`, age, ...skew };
-  if (data.source === 'KITE_STALE') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: 'Market is open but the at-the-money option quotes are older than two minutes (T-1175)', age, ...skew };
+  if (data.source === 'KITE_STALE') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: 'Not live: last quote is old', age, ...skew };
   // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.
   if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${istStamp(stamp)}` : '', age, ...skew };
   if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${istStamp(stamp)}`, age, ...skew };

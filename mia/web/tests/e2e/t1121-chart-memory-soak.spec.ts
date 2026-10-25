@@ -31,7 +31,7 @@ async function mockChart(page: Page) {
 
       constructor(url: string) {
         super();
-        if (!String(url).includes('/api/zerodha/prices/stream')) return;
+        if (!String(url).includes('/zerodha/prices/stream')) return;
         this.timer = window.setInterval(() => {
           w.__t1121FixtureTicks += 1;
           const step = w.__t1121FixtureTicks;

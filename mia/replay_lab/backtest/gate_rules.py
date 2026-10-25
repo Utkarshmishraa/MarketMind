@@ -33,6 +33,11 @@ THRESHOLDS = (("expectancy", "min_expectancy_rupees", "NEGATIVE_EXPECTANCY", Tru
 # evidence (REAL_OPTION option candles, EQUITY bars) can promote.
 SCREEN_ONLY_LAYER_TYPES = ("MODELLED",)
 
+# T-1584 (quant review 24 Oct 2026 #4): a certification covers one family x side x deciding layer across every
+# market type the family is eligible in; the market type is a sign-consistency check inside it, not a separate
+# 200-trade cell. Certifications carry this value in their market_regime column (the gate and approve read it).
+ALL_MARKETS = "ALL"
+
 
 def layer_type(layer: str | None) -> str | None:
     """Data type of a ``"TYPE|interval"`` layer key ("MODELLED|5minute" -> "MODELLED"); None when unknown."""

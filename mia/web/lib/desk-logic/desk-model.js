@@ -18,7 +18,7 @@
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
+    productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
   // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
   // section folds (folded by default). T-1580: Take with care is never folded.
   const FOLDABLE_LANES = Object.freeze(['done']);
@@ -139,7 +139,8 @@
       const bits = [tf.plan_exit_at ? `plan exit ${hhmm(tf.plan_exit_at)}${num(tf.minutes_to_plan_exit) ? ` (${tf.minutes_to_plan_exit} min)` : ''}` : `plan exit UNAVAILABLE (${un.plan_exit || 'unknown'})`,
         tf.mis_square_off_at ? `Zerodha MIS square-off ${tf.mis_square_off_at} (MIS only)` : null,
         tf.fo_close_at ? `F&O close ${tf.fo_close_at}` : null,
-        num(tf.dte_calendar) ? `DTE ${tf.dte_calendar} (calendar)${num(tf.dte_trading) ? ` · ${tf.dte_trading} trading` : ''}` : `DTE UNAVAILABLE (${un.expiry || 'unknown'})`,
+        // T-1450 (left from T-878): days to expiry in words, calendar and trading days named
+        num(tf.dte_calendar) ? `${tf.dte_calendar} calendar day${tf.dte_calendar === 1 ? '' : 's'} to expiry${num(tf.dte_trading) ? ` (${tf.dte_trading} trading day${tf.dte_trading === 1 ? '' : 's'})` : ''}` : `days to expiry not available (${un.expiry || 'unknown'})`,
         tf.expires_today ? 'EXPIRES TODAY' : null].filter(Boolean);
       out.push(kv('Time', bits.join(' · '), tf.expires_today ? 'act' : ''));
       out.push(kv('Theta', num(tf.theta_to_plan_exit_rupees_per_lot)
@@ -570,6 +571,19 @@
       const bg = item.payload?.backtest_gate;
       // T-1578: a held card says what approving it needs (row.approval, heldApproval), never a fixed "not approvable"
       const heldTag = row.approvable ? 'approve needs a written reason' : 'not approvable';
+      // T-1586: Skip / Paper / Eligible and its three facts (server-built, display only; the gate line follows)
+      // The list row carries the word and reason; the three facts come with the case file's detail read (CASE_DETAIL_KEYS)
+      const st = item.idea_status && typeof item.idea_status.word === 'string' ? item.idea_status : null;
+      if (st) {
+        (Array.isArray(st.lines) ? st.lines : []).forEach(l => lines.push({...kv(l.k, l.v, l.k === 'Status' && st.status !== 'ELIGIBLE' ? 'act' : ''), whole: true}));   // never cut
+        hl.push(kv('Status', st.word, st.status === 'ELIGIBLE' ? '' : 'act'));
+      }
+      // T-1591: a positional stock idea's dated red-flag facts (results, F&O ban; what is unknown or not collected), never a score
+      const rf = item.red_flags && Array.isArray(item.red_flags.lines) ? item.red_flags : null;
+      if (rf) {
+        rf.lines.forEach(l => lines.push({...kv(l.k, l.v, l.label === 'Red flag' ? 'act' : ''), label: l.label || l.k, whole: true}));
+        if (rf.flags && rf.flags.length) hl.push(kv('Red flag', rf.flags[0].text, 'act'));
+      }
       if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ` · HELD: ${heldTag}` : ''}`, row.queueKind === 'held' ? 'act' : ''));
       else if (row.queueKind === 'held') {
         const hold = item.payload?.backtest_hold || {};
@@ -1019,7 +1033,8 @@
   // schedule.session_days.days, desk-format.js servedSession; time-awareness G10 #3: was GET /desk/day-policy's holiday list
   // with its own weekday rule, so the Muhurat session Sun 8 Nov was missing: a Fri 6 Nov carry said "Next session Mon 9 Nov").
   // A missing answer or a day it does not cover says UNKNOWN, never a guess. Pure (the caller passes now).
-  const CARRY_ENDED = new Set(['CLOSED', 'EXPIRED', 'CANCELLED', 'WITHDRAWN', 'STOP_HIT', 'TARGET_HIT', 'TRAILING_STOP_HIT', 'TIME_EXIT', 'EXPIRY_EXIT', 'LAPSED', 'INVALID', 'NOT_LISTED']);
+  // T-1760: the ONE ended list, shared with the decisions service's carry view (mia/config/idea_carry.json)
+  const CARRY_ENDED = new Set(require('../../../config/idea_carry.json').ended);
   const CARRY_NOT_ENTERED = new Set(['PENDING', 'WATCH_ONLY', 'APPROACHING', 'WATCH', 'NOT_ENTERED']);
   const GAP_TEXT = 'Carried overnight: the price can open beyond the stop (gap); the stop does not protect overnight.';
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -1061,10 +1076,10 @@
       }
     }
     const expiry = String(idea.contract?.expiry || '').slice(0, 10);
-    if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry UNKNOWN: no expiry on the contract';
-    else if (!c) out.dteText = `Trading days to expiry UNKNOWN: the exchange calendar is not loaded (expiry ${expiry})`;
+    if (!ISO_DAY.test(expiry)) out.dteText = 'Trading days to expiry not known: no expiry on the contract';
+    else if (!c) out.dteText = `Trading days to expiry not known: the exchange calendar is not loaded (expiry ${expiry})`;
     else if (expiry < today) out.dteText = `Contract expired on ${expiry}`;
-    else if (tradingDaysBetween(today, expiry, c) === null) out.dteText = `Trading days to expiry UNKNOWN: the exchange calendar does not cover the days to ${expiry}`;
+    else if (tradingDaysBetween(today, expiry, c) === null) out.dteText = `Trading days to expiry not known: the exchange calendar does not cover the days to ${expiry}`;
     else {
       out.dte = tradingDaysBetween(today, expiry, c);
       out.dteLow = out.dte <= 2;
@@ -1176,7 +1191,7 @@
   const NIFTY_CONTEXT_WHY = 'What this is: a read-only NIFTY market context from the last decision cycle on Kite data: direction, '
     + 'key levels, Kite-derived option-chain levels and the data checks: context, not a signal. The NIFTY engine does not alert '
     + '(user decision 8 Oct); the staged NIFTY ideas are the alert source. AGREES / DISAGREES is a context label only: it never '
-    + 'changes, gates or sounds an idea. Source: T-409 U1, docs/designs/T-409-nifty-engine-design.md.';
+    + 'changes, gates or sounds an idea. Source: the read-only NIFTY context design.';
   const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
   const FORECAST_WORDS = {NO_SETUP: 'no setup', WATCH_CE: 'watching the upside (context)', WATCH_PE: 'watching the downside (context)',
     ARMED_CE: 'near the upside level (context)', ARMED_PE: 'near the downside level (context)'};
@@ -1193,12 +1208,9 @@
     const now = num(opts.now) ? opts.now : null;
     const why = NIFTY_CONTEXT_WHY;
     if (opts.error) {
-      const msg = String(opts.error?.message || opts.error);
-      const missing = /HTTP 404/.test(msg);
       return {state: 'unavailable', tone: 'warn', why, sections: [], notice: null, age: null,
-        line: `NIFTY context unavailable (${missing ? 'endpoint not on this server yet: HTTP 404' : msg})`,
-        detail: missing ? 'GET /api/orchestrator/nifty-context answered 404: this Orchestrator does not serve the context card yet. Nothing is inferred.'
-          : `GET /api/orchestrator/nifty-context failed (${msg}); retrying on the desk's poll. Nothing is inferred.`};
+        line: 'NIFTY context is unavailable right now',
+        detail: 'The latest NIFTY context could not be loaded. Nothing is inferred.'};
     }
     if (payload === undefined || payload === null) {
       return {state: 'loading', tone: '', why, sections: [], notice: null, age: null, line: 'NIFTY context: loading…', detail: ''};
@@ -1435,6 +1447,7 @@
   // price with its age and source and the distance to the entry; line 3 E / SL / T1 (a held card: its backtest numbers,
   // T-1357); line 4 the side, the weak-entry chip (T-1322), the four plain answers as dots (T-1359) and at most two chips,
   // the row's own status chip always among them (audit 9 Oct).
+  const STATUS_TONE = Object.freeze({ELIGIBLE: 'ok', PAPER: 'info', SKIP: 'mute'});
   const CHIP_TONE = f => (f === PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
   function rowView(row, glossary, selected) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? weakEntryOf(row.src) : null;
@@ -1452,6 +1465,8 @@
       line3: row.lvl || row.holdLine || '',
       line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
       metric: row.metric, metricTone: row.metricTone || '', side: row.side || '',
+      // T-1586: the one status word (Skip / Paper / Eligible) with its reason as the tooltip; display only
+      status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || 'meets every backtest minimum'} : null,
       glyph: row.tier === 'acked' ? 'acked' : row.tier || 'none',
       glyphTitle: row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert',
       dots: answers.map(a => ({id: a.id, tone: a.tone})),
@@ -1460,7 +1475,7 @@
       chips: chips.map(([text, tone]) => ({text, tone})),
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-1401: the Waiting-for-entry section: how many rows show (all on a phone or when opened; none at the 1366
@@ -1491,9 +1506,9 @@
     picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
     plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
     budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
-    ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},
-    history: {url: `${API_BASE}/inbox?mode=live&limit=200`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
-    testQueue: {url: `${API_BASE}/inbox?mode=replay&view=queue&limit=500`, ms: 15000}, outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000},
+    ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},
+    history: {url: `${API_BASE}/inbox?mode=live&limit=200&view=history`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
+    outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000},
     // the SAME source key alert-acks.js polls (60 s); its loader adds today's IST date (?date=)
     alertHistory: {url: `${API_BASE}/alerts/history`, ms: 60000},
     // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
@@ -1509,7 +1524,7 @@
     // R-101 (T-1601: the React Desk reads it too): the daily new-idea alert cap (alert-acks.js polls the same url)
     alertCap: {url: `${API_BASE}/ui-prefs/alert-cap`, ms: 60000},
   });
-  const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest']);
+  const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest', 'idea_status']);   // idea_status: the list row has its word only (T-1586)
   function caseDetailNeeded(row, monitorView) {
     const s = row && row.kind === 'idea' ? row.src : null;
     return Boolean(s && s.event_id && monitorView === 'desk' && !CASE_DETAIL_KEYS.some(k => k in s));
@@ -1580,7 +1595,7 @@
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
+    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,

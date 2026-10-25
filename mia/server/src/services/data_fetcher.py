@@ -86,7 +86,7 @@ def final_day(now: datetime | None = None) -> date:
     settled (``bars_final_at(day_bars=True)``: the CM post-close session's end plus the settle); otherwise (in session,
     pre-open, the minutes before the bar settles, an unverified day) the session before today."""
     now = now or _now()
-    if _ms.settled_at(now, day_bars=True) is not None:
+    if _ms.settled_since(now, day_bars=True) is not None:
         return _ms.ist_today(_ms.quiet_since(now))
     return _ms.previous_session(_ms.ist_today(now))
 

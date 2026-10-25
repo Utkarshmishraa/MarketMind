@@ -32,7 +32,7 @@ test('sessionPlanView: set time, window, levels, contracts and history; a stale 
   assert.equal(late.rows[0][1], 'TREND_UP · as of 13:50 · STALE · 2 h');
   const none = W.sessionPlanView({reason: 'no NIFTY plan recorded today yet (SIMULATED)'}, T0);
   assert.equal(none.status, 'UNAVAILABLE');
-  assert.equal(none.rows.at(-1)[1], 'UNAVAILABLE (no NIFTY plan recorded today yet (SIMULATED))');
+  assert.equal(none.rows.at(-1)[1], 'Not available: no NIFTY plan recorded today yet (SIMULATED)');   // T-1865 plain words
   assert.equal(W.errorView('HTTP 503').bias.text, 'NIFTY bias unavailable (HTTP 503)');
 });
 

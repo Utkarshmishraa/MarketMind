@@ -120,19 +120,22 @@ classes:
 # an underlying strategy that is proven on its own; it is never a strategy in itself.
 
 # MIA idea family -> strategy class. mapping: exact | variant | approximate | none.
-# status is the family's own status: the class status when mapped, UNPROVEN when not.
+# status is the family's own status: the class status when mapped, UNPROVEN when not or when the mapping is not shown
+# to hold (T-943: an UNPROVEN family is never certified and its verdict is HOLD UNPROVEN_FAMILY; enforce_negative still
+# holds a negative-expectancy entry). class / mapping stay as they are: rule_version.py hashes every key but status, so
+# editing them would start a new rule version (and a new paper sample) for rules that did not change.
 families:
   INTRADAY_BREAKOUT:
     class: S5_ORB
     mapping: variant                 # 30-minute OR, 3x bar volume, prior-day level, VWAP, daily MACD/EMA bias
-    status: PUBLISHED_PRIOR
+    status: UNPROVEN                 # T-943 (T-877): rules fitted to 3 external alerts; the S5 variant claim is unproven
     direction_filter: S1_TSMOM       # CE only when S1 is long
     ineligible_alignment: [AGAINST]
     vehicle: option_buying
   INTRADAY_BREAKDOWN:
     class: S5_ORB
     mapping: variant
-    status: PUBLISHED_PRIOR
+    status: UNPROVEN                 # T-943: as INTRADAY_BREAKOUT
     direction_filter: S1_TSMOM       # PE only when S1 is short
     ineligible_alignment: [AGAINST]
     vehicle: option_buying
@@ -155,7 +158,7 @@ families:
   BREAKOUT:
     class: S3_CHANNEL_BREAKOUT       # 20-session high/low break
     mapping: variant
-    status: PUBLISHED_PRIOR
+    status: UNPROVEN                 # T-1836 (T-943): rules fitted to 3 external alerts; the S3 variant claim is unproven
     selection_filter: S2_XS_MOMENTUM
     direction_filter: S1_TSMOM
     ineligible_alignment: [AGAINST]
@@ -163,7 +166,7 @@ families:
   PULLBACK:
     class: S4_SHORT_TERM_REVERSAL    # closest class: EMA20 touch in a stacked EMA trend, not the RSI(2) rule
     mapping: approximate
-    status: PUBLISHED_PRIOR
+    status: UNPROVEN                 # T-943: an EMA20 touch is not the RSI(2) reversal rule; S4 is the nearest class only
     selection_filter: S2_XS_MOMENTUM
     direction_filter: S1_TSMOM
     ineligible_alignment: [AGAINST]

@@ -6,6 +6,7 @@
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
 (function () {
   const F = require('./desk-format.js');
+  const {trackerPriceWord} = require('../position-price-word.js');
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -275,13 +276,8 @@
     const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
     return {stop, targets, yours: gtt, yoursText, unavailable: !mia};
   }
-  // T-1720 (T-1523): the price word of a position is the Tracker's one price-state word (live_ticks.position_price
-  // `state`; the 1 s feed's price_state, which wins as the newer answer): live / last trade / delayed / market closed.
-  // Trades and the quick view show the same word; nothing is worded here from the source.
-  function positionPriceWord(r) {
-    const block = r && r.price && typeof r.price === 'object' ? r.price : {};
-    return String(r?.price_state || block.state || '');
-  }
+  // T-1762: the Desk uses the same answer-age check as Personal Trades; a stale `live` word becomes `last trade`.
+  function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
   const staleWord = F.staleAge;
   function positionRow(r, cfg, now, phase, linkedIdea) {
@@ -496,6 +492,7 @@
     return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
       side: side.label, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
+      ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
       sub: `${side.label} · ${when}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
@@ -1071,9 +1068,10 @@
       const summary = labelCounts && labelCounts.text ? `Ended today: ${labelCounts.text}` : '';
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
       if (def.id === 'decide' && o.test) {
-        if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
+        if (o.testLoading) empty = 'Loading the Test-a-day run…';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → TEST runs).';
+        else if (!src.testQueue) { empty = 'No Test-a-day run on the desk yet (Review → Test a day → Show on the desk).'; title = `${def.title} · no Test-a-day run on the desk (Review → Test a day)`; }
+        else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;
@@ -1157,18 +1155,6 @@
   // Inputs (all optional): src.monitor (closed_today, alerts), src.seen (Map position key -> the last /monitor active[]
   // row this page saw while the trade was open: link, idea), src.ideas (/ideas: event times), src.alertHistory.
   const HHMM_RE = /^\d{2}:\d{2}$/;
-  function rulesFromItems(items, fno) {   // the risk gate's own limits, as stamped on today's checks (never a number of ours)
-    const out = {openFrom: null, lastEntry: null, chase: null};
-    for (const it of items || []) {
-      if (!it || (fno && it.category === 'STOCK_IDEA') || (!fno && it.category !== 'STOCK_IDEA')) continue;
-      for (const c of (it.risk_gate?.checks || [])) {
-        if (c.name === 'opening_window' && !out.openFrom && HHMM_RE.test(String(c.limit))) out.openFrom = String(c.limit);
-        if (c.name === 'last_entry_time' && !out.lastEntry && HHMM_RE.test(String(c.limit))) out.lastEntry = String(c.limit);
-        if (c.name === 'premium_chase' && out.chase === null && num(Number(c.limit)) && c.limit !== null && c.limit !== '') out.chase = Number(c.limit);
-      }
-    }
-    return out;
-  }
   const EXIT_RE = /(STOP_HIT|TRAILING_STOP_HIT|TARGET_\d+_HIT|TARGET_HIT|TIME_EXIT|EXPIRY_EXIT|PLAN_EXIT)/;
   function closedReview(row, src, opts) {
     const c = row.src || {}, s = src || {}, o = opts || {};
@@ -1225,6 +1211,6 @@
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, rulesFromItems, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
+    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
   module.exports = api;
 })();

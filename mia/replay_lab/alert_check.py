@@ -42,12 +42,13 @@ from pathlib import Path
 
 import yaml
 
+from orchestrator.test_mode import LABEL   # the one TEST label
+
 MIA = Path(__file__).resolve().parents[1]
 ALERTS_YAML = MIA / "config" / "alerts.yaml"
 RISK_YAML = MIA / "config" / "risk.yaml"
 IDEAS_YAML = MIA / "config" / "ideas.yaml"
 IST = timezone(timedelta(hours=5, minutes=30))
-LABEL = "TEST / HISTORICAL REPLAY"
 
 RAISE = ("FIRED", "REFIRED", "ESCALATED")   # decisions that show a new alert to the trader
 RANK = {"info": 1, "action": 2, "critical": 3}
@@ -246,15 +247,10 @@ def expected_state_at(alerts: dict, at: datetime) -> dict[str, dict]:
 # ── the production path, on replayed time ────────────────────────────────────────────────────────────────────────────
 
 def _forbidden_paths() -> set[Path]:
-    """Live / shared stores a check must never write: the Orchestrator database and the configured replay database."""
+    """Live stores a check must never write: the Orchestrator database (T-1851: the shared replay store is retired)."""
     out = {(MIA / "orchestrator" / "data" / "orchestrator.sqlite3").resolve()}
     if os.getenv("ORCHESTRATOR_DB_PATH", "").strip():
         out.add(Path(os.environ["ORCHESTRATOR_DB_PATH"]).expanduser().resolve())
-    try:
-        from orchestrator.test_mode import status
-        out.add(Path(status()["database"]).resolve())
-    except Exception:  # noqa: BLE001 - the replay settings path is also guarded by the fresh-file check
-        pass
     return out
 
 

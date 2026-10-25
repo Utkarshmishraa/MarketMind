@@ -45,8 +45,13 @@ def test_every_service_build_is_one_of_the_four_recipes():
 def test_packages_are_installed_before_the_source_is_copied_and_use_a_cache_mount():
     for name, df in recipes().items():
         ls = lines(df)
+        # T-1749: the Python images take the source from their pruned `source` stage (COPY --from=source); the image
+        # stage after it is the one checked
+        stage = next((i for i, l in enumerate(ls) if re.match(r"FROM \S+ AS source$", l)), None)
+        if stage is not None:
+            ls = ls[next(i for i, l in enumerate(ls) if i > stage and l.startswith("FROM ")):]
         install = next(i for i, l in enumerate(ls) if re.search(r"pip install|npm ci", l))
-        source = next(i for i, l in enumerate(ls) if re.match(r"COPY (\.|web/) ", l))
+        source = next(i for i, l in enumerate(ls) if re.match(r"COPY (\.|web/|--from=source /src) ", l))
         assert install < source, name
         assert ls[install].startswith("RUN --mount=type=cache,target=/root/.cache/pip ") or \
             ls[install].startswith("RUN --mount=type=cache,target=/root/.npm "), (name, ls[install])
@@ -63,7 +68,7 @@ def test_same_requirement_files_and_pins():
     assert "pip install -r /tmp/runtime.lock.txt" in ls and "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in ls
     web = recipes()["web"]
     assert "COPY web/package.json web/package-lock.json ./" in web and "npm ci" in web and "npm install" not in web
-    ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the pyproject dependencies first, then the package itself without re-resolving them
-    assert "COPY pyproject.toml /tmp/aiad-pyproject.toml" in ai and "['project']['dependencies']" in ai
+    ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the locked dependencies first, then the package itself without re-resolving them
+    assert "COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt" in ai and "['project']['dependencies']" not in ai
     assert "pip install --no-deps /opt/aiad" in ai
     assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["services"]["live-signals"]["build"]   # one recipe

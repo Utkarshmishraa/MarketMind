@@ -86,6 +86,17 @@ def test_breakout_pdh_needs_a_closed_5m_bar_when_confirm_on_close():
     assert "BREAKOUT_PDH" in S.tags_for(tr, price=99.0, pdh=100.0, pdl=95.0)
 
 
+def test_t1116_a_sticky_breakout_says_broke_earlier_once_price_is_back_inside():
+    tr = tracker(sc(confirm_on_close=True), minutes=flat_minutes(9, 15, 15, 98.0))
+    tr.on_5m(b5(9, 35, 99.5, 101.5, 99.4, 101.2))           # confirmed above PDH
+    above = S.tags_for(tr, price=101.0, pdh=100.0, pdl=95.0)
+    back = S.tags_for(tr, price=99.0, pdh=100.0, pdl=95.0)
+    assert S.level_state(above, 101.0, 100.0, 95.0) == {"pdh": "BEYOND", "pdl": None}
+    assert S.level_state(back, 99.0, 100.0, 95.0) == {"pdh": "BROKE_EARLIER", "pdl": None}   # old: only the tag
+    assert S.level_state(["BREAKDOWN_PDL"], 96.0, 100.0, 95.0)["pdl"] == "BROKE_EARLIER"
+    assert "level_state" in S.ROW_KEYS
+
+
 def test_breakout_pdh_uses_ltp_without_confirm_on_close():
     tr = tracker(sc(confirm_on_close=False), minutes=flat_minutes(9, 15, 15, 98.0))
     assert "BREAKOUT_PDH" in S.tags_for(tr, price=100.5, pdh=100.0, pdl=95.0)
@@ -409,6 +420,22 @@ def test_snapshot_is_cached_for_the_refresh_interval_and_refreshes_after():
     clock[0] = 3.5
     assert st.snapshot(now=NOW + timedelta(seconds=4), session_open=True)["rising"][0]["ltp"] == 110.0
     assert st.refreshes == 2
+
+
+def test_a_reused_snapshot_keeps_its_computed_time_and_says_when_it_was_served():
+    """T-1771 (review MM-09): a cached payload is as old as its computation; only served_at is the read time."""
+    clock = [0.0]
+    st = mk_state(mono=lambda: clock[0])
+    feed(st, "AAA", 102.0, 100.0)
+    first = st.snapshot(now=NOW, session_open=True)
+    stamp = S.to_ist(NOW).replace(microsecond=0).isoformat()
+    assert first["as_of"] == first["computed_at"] == first["served_at"] == stamp
+    clock[0] = 2.0                                                                    # inside refresh_min_interval_s
+    again = st.snapshot(now=NOW + timedelta(seconds=2), session_open=True)
+    assert st.refreshes == 1
+    assert again["as_of"] == again["computed_at"] == stamp                            # was NOW + 2 s on old values
+    assert again["served_at"] == S.to_ist(NOW + timedelta(seconds=2)).replace(microsecond=0).isoformat()
+    assert again["rising"] == first["rising"]                                         # tick ages as of the computation
 
 
 def test_stale_payload_shape():

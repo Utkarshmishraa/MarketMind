@@ -414,10 +414,9 @@ def main(argv=None) -> int:
                         help="quote tape roots (<root>/<session>/...); default MIA_QUOTE_TAPE_DIR")
     parser.add_argument("--no-refresh-open", action="store_true", help="do not re-settle earlier OPEN sessions")
     args = parser.parse_args(argv)
-    import os
     session = date.fromisoformat(args.session)
-    db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-              or Path(__file__).resolve().parent / "data" / "orchestrator.sqlite3")
+    from orchestrator.config import trading_db_path
+    db = Path(args.db) if args.db else trading_db_path()
     if not db.is_file():
         print(f"CONFIG: idea database not found: {db}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR

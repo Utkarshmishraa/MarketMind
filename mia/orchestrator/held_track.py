@@ -85,14 +85,14 @@ COLUMNS = ("idea_id", "session", "track", "family", "regime_label", "kind", "sid
 
 # -- configuration ---------------------------------------------------------------------------------------------------
 def promotion_rule(path: Path = RULE_FILE) -> dict:
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    from config_cache import load_yaml   # parsed once per file content (T-1515); an edit applies on the next read
+    data = load_yaml(path) or {}
     return dict(data["held_track"]["promotion"])
 
 
 def stress_multiplier(path: Path = BACKTEST_FILE) -> float:
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    from config_cache import load_yaml   # the Desk reads this per card refresh (T-1586): parsed once per content
+    data = load_yaml(path) or {}
     return float(data["gate_cache"]["cost_stress_multiplier"])
 
 

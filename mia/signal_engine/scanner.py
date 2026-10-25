@@ -176,6 +176,17 @@ class DayTracker:
             self.on_5m(b5)
 
 
+def level_state(tags: list[str], price: Optional[float], pdh: Optional[float], pdl: Optional[float]) -> dict:
+    """T-1116: where the price is NOW against a level the day already broke. With confirm_on_close the BREAKOUT_PDH /
+    BREAKDOWN_PDL tag stays for the day (a closed 5m bar broke it; the rules read the tag); the scanner row says
+    BROKE_EARLIER once the live price is back inside, so it never reads as "above PDH" while it is below."""
+    def state(tag: str, level: Optional[float], beyond) -> Optional[str]:
+        if tag not in tags:
+            return None
+        return "BROKE_EARLIER" if price is not None and level is not None and not beyond(price, level) else "BEYOND"
+    return {"pdh": state("BREAKOUT_PDH", pdh, lambda p, lv: p > lv), "pdl": state("BREAKDOWN_PDL", pdl, lambda p, lv: p < lv)}
+
+
 def tags_for(tr: DayTracker, *, price: Optional[float], pdh: Optional[float], pdl: Optional[float],
              day_high: Optional[float] = None, day_low: Optional[float] = None, gap_pct: Optional[float] = None) -> list[str]:
     """All tags of one symbol (gap tags first). ``price`` is the live LTP (scanner row) or the closed 5m close (pre-filter)."""
@@ -426,7 +437,8 @@ class SymbolScan:
             "change_pct": r2(chg), "change_abs": r2(None if chg is None else self.ltp - self.pdc, 4), "strong": bool(strong),
             "gap_pct": r2(gap), "pdh": pdh, "pdl": pdl, "day_high": self.day_high(), "day_low": self.day_low(),
             "orb": {"formed": tr.orb_formed, "high": tr.orb_high, "low": tr.orb_low}, "rel_volume": r2(rv),
-            "tag": tag, "tags": tags, "prefilter": {"ce": pf["ce"], "pe": pf["pe"]},
+            "tag": tag, "tags": tags, "level_state": level_state(tags, self.ltp, pdh, pdl),
+            "prefilter": {"ce": pf["ce"], "pe": pf["pe"]},
             "tick_age_s": None if self.tick_epoch is None else round(max(0.0, now_epoch - self.tick_epoch), 1),
             "direction": direction,
         }
@@ -434,7 +446,7 @@ class SymbolScan:
 
 # --- the scanner ------------------------------------------------------------------------------------------------------------
 ROW_KEYS = ("symbol", "instrument_token", "ltp", "pdc", "change_pct", "change_abs", "strong", "gap_pct", "pdh", "pdl", "day_high",
-            "day_low", "orb", "rel_volume", "tag", "tags", "prefilter", "tick_age_s")
+            "day_low", "orb", "rel_volume", "tag", "tags", "level_state", "prefilter", "tick_age_s")
 # T-772: indices carry their previous-session high/low too (from the stored 1-minute history; index OHLC needs no volume),
 # so the pre-market plan no longer says PDH/PDL are "not held for the index".
 CONTEXT_KEYS = ("symbol", "ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags")
@@ -530,11 +542,14 @@ class ScannerState:
         t = self._mono()
         if (self._cache is not None and self._cache_key == key and self._cache_at is not None
                 and t - self._cache_at < float(self.scfg.refresh_min_interval_s)):
-            return {**self._cache, "as_of": to_ist(now).replace(microsecond=0).isoformat()}
+            # T-1771 (review MM-09): a reused payload keeps the time it was computed (as_of / computed_at; its tick
+            # ages are as of then); only served_at is this read. Before, a new as_of was stamped on the old values.
+            return {**self._cache, "served_at": to_ist(now).replace(microsecond=0).isoformat()}
         payload = self._compute(now, session_open, mode)
+        payload["computed_at"] = payload["as_of"]
         self._cache, self._cache_at, self._cache_key = payload, t, key
         self.refreshes += 1
-        return payload
+        return {**payload, "served_at": payload["as_of"]}
 
     def _compute(self, now: datetime, session_open: bool, mode: str) -> dict:
         scfg, epoch = self.scfg, now.timestamp()

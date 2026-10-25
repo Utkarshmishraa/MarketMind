@@ -56,7 +56,7 @@ _STAMP = "%Y-%m-%dT%H:%M:%S"
 
 def switch_on(env=None) -> bool:
     """The one switch: deploy/ops.conf PERF_CAPTURE_ENABLED (missing = off), passed to the decisions and web containers
-    as the environment variable of that name by deploy/docker/Run-Docker.ps1 and run-docker.sh."""
+    as the environment variable of that name by deploy/docker/Run-Docker.ps1."""
     value = (os.environ if env is None else env).get("PERF_CAPTURE_ENABLED", "0")
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 

@@ -98,7 +98,7 @@ def test_off_market_an_old_build_after_the_close_is_served_at_once(clock, tmp_pa
     assert served["source"] == "KITE_CLOSED"                # honest: never live off-market
     stamp = "timestamp" if read == "chain" else "as_of"
     assert served[stamp] == first[stamp] and served[stamp] is not None   # its own Kite time, never restamped
-    assert kite.quote_calls == calls_after_build + 1        # ONE background rebuild started, as before
+    assert kite.quote_calls == calls_after_build            # T-1748: built after the bars were final: no rebuild
 
 
 @pytest.mark.parametrize("built_at, read_at", [(FRI_LIVE, SAT), (SAT, MON_PREOPEN), (SAT, MON_OPEN)])

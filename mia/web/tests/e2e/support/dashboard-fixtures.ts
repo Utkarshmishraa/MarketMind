@@ -22,10 +22,10 @@ export async function expectDrawnOrInMore(page: Page, ids: string[]) {
 }
 /** Each card is off the grid and listed under More. */
 export async function expectInMore(page: Page, ids: string[]) {
-  const more = await moreList(page);
   for (const id of ids) {
     await expect(page.locator(`.ui-grid > [data-card="${id}"]`), `${id} moved off the grid`).toHaveCount(0);
-    expect(more, `${id} is listed under More`).toMatch(CARD_TITLES[id]);
+    // gate fd8f5f10: read once straight after a resize, the More card was not drawn yet (""); wait for the re-layout
+    await expect.poll(() => moreList(page), {message: `${id} is listed under More`}).toMatch(CARD_TITLES[id]);
   }
 }
 

@@ -23,7 +23,8 @@ from orchestrator.ideas.policy import apply_notification_budget
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
-from orchestrator.test_mode import open_store as open_test_store, status as test_mode_status
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.test_mode import LABEL
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
 from insight_data.gateway_client import historical
@@ -178,16 +179,13 @@ def _kite_blackout(now: datetime | None = None) -> bool:
     return in_blackout(now or datetime.now(timezone.utc), load_config())
 
 
-async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = True,
+async def run(sessions: list[date], fetch_missing: bool = True,
               warmup_sessions: int = 5, database: Path | None = None, report_dir: Path | None = None) -> dict:
     """Simulate warm-up sessions first so ideas already open when the window starts are carried in.
 
-    ``database`` (T-1027): persist into this SQLite file instead of the configured replay database (the alert check
-    passes a fresh temporary file so a check never touches a shared store); ``report_dir``: where the replay report
-    goes (default the reports home). Both default to the previous behaviour."""
-    gate = test_mode_status()
-    if persist and not gate["active"]:
-        raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
+    ``database`` (T-1027): save the replayed ideas into this SQLite file (the alert check passes a fresh temporary
+    file); None = report only (T-1851: the old shared TEST store is retired). ``report_dir``: where the replay report
+    goes (default the reports home)."""
     params = load_params()
     if not (DATA / "catalogue" / "nifty_total_market.json").is_file():
         raise FileNotFoundError(errno.ENOENT, "NIFTY Total Market catalogue is not installed",
@@ -267,7 +265,7 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     ideas = [i for i in ideas if any(e.at.astimezone(IST).date().isoformat() in window for e in i.events)]
     notes = [n for n in notes if n.session in sessions]
 
-    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "REPLAY", "label": gate["label"],
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "mode": "REPLAY", "label": LABEL,
               "sessions": [s.isoformat() for s in sessions], "warmup_sessions": [s.isoformat() for s in warm],
               "config_version": params["config_version"],
               "algorithm_version": params["algorithm_version"], "universe": "NIFTY TOTAL MARKET",
@@ -297,10 +295,10 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
             "buy": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["buy"]],
             "sell": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["sell"]],
             "candidates": ranked["all_candidates"]}
-    if persist:
-        store = open_test_store(database if database is not None else gate["database"])   # T-488
-        store.clear_replay({"BREAKOUT", "PULLBACK", "POSITIONAL_FOLLOWUP", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
-        created = store.save_ideas(ideas, label=gate["label"])
+    if database is not None:
+        store = IdeaStore(Path(database), "REPLAY")
+        store.initialize()   # schema + numbered migrations, as production
+        created = store.save_ideas(ideas, label=LABEL)
         report["inbox_items_created"] = len(created)
     target = Path(report_dir) if report_dir is not None else REPORTS
     target.mkdir(parents=True, exist_ok=True)

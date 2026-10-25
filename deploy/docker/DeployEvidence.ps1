@@ -256,13 +256,31 @@ function Get-MmDeployEvidence {
     return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: $sha8 has no passed gate (local-data\gate-logs\$sha8\gate-$sha8.log) $(if ($Service) { "and no passed hotfix check for $Service " })- run: mm gate $sha8 (or mm hotfix $sha8 <service>), or deploy with -NoGate '<reason>'" }
 }
 
+function Get-MmAiadLockDigest {
+    # T-1791 (T-1772 follow-up): 'sha256:<hex>' of the AIAD dependency lock (aiad/requirements/runtime.lock.txt) as
+    # committed at $Ref - the exact bytes the ai image installs from - or 'none' when the commit has no lock / no repo.
+    param([string]$Repo = '', [string]$Ref = '')
+    if (-not $Repo -or -not $Ref) { return 'none' }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo 'git', "-C `"$Repo`" cat-file blob ${Ref}:aiad/requirements/runtime.lock.txt"
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    try {
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $hash = [System.Security.Cryptography.SHA256]::Create().ComputeHash($p.StandardOutput.BaseStream)
+        $null = $p.StandardError.ReadToEnd(); $p.WaitForExit()
+        if ($p.ExitCode -ne 0) { return 'none' }
+        return 'sha256:' + (($hash | ForEach-Object { $_.ToString('x2') }) -join '')
+    } catch { return 'none' }
+}
+
 function Add-MmDeployRecord {
-    # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path
+    # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path; T-1791: with the AIAD lock digest
+    # of the deployed commit (8th column), so the ai image's dependency set is on record
     param([Parameter(Mandatory)] [string]$LocalData, [string]$Sha = '', [string]$Services = '', [string]$Outcome = '',
-        [string]$Folder = '', [string]$Lane = '', [string]$Evidence = '')
+        [string]$Folder = '', [string]$Lane = '', [string]$Evidence = '', [string]$Repo = '')
     $dir = Join-Path $LocalData 'deploy-smoke'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $svc = if ($Services) { $Services } else { 'all' }
-    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
+    $lock = "aiad-lock $(Get-MmAiadLockDigest -Repo $Repo -Ref $Sha)"
+    $cells = @((Get-Date -Format o), $Sha, $svc, $Outcome, $Folder, $Lane, $Evidence, $lock) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }
     Add-Content -LiteralPath (Join-Path $dir 'deploy-log.tsv') -Value ($cells -join "`t") -Encoding ascii
 }

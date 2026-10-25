@@ -82,7 +82,7 @@ export function RulesRegistry({overview, overviewError = '', rows, learn}) {
       </div>
       <p className={styles.note}>
         ENFORCED · override with written reason: a gate blocks, and approval needs a written reason{gate?.min_override_chars ? ` of ${gate.min_override_chars}+ characters` : ''} (risk.yaml min_override_chars).
-        ENFORCED · never overridable: no override ({(gate?.non_overridable_checks || []).join(', ') || 'list UNAVAILABLE'}). ADVISORY: shown, never blocks. NOT ENFORCED: not a protection.
+        ENFORCED · never overridable: no override ({(gate?.non_overridable_checks || []).join(', ') || 'list not available'}). ADVISORY: shown, never blocks. NOT ENFORCED: not a protection.
         Retired settings are removed.
       </p>
       <>

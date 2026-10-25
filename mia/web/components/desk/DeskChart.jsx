@@ -3,9 +3,9 @@
 // selection, Esc closes) in the React Desk, on the app's charts (never a chart of its own):
 //  - a live row with a Kite contract opens the shell's ONE Contract quick view (components/chart/ContractQuickView: the
 //    paired underlying + option chart, MIA vs your levels);
-//  - a TEST row (a recorded session) or a row with no contract opens the page drawer with the ONE paired chart
-//    (components/chart/PairedChart, one pane) fed with that row's stored candles (desk-view.js chartRequest: mode=replay
-//    for TEST, labelled TEST DATA), its entry / stop / targets as lines and the timeframe buttons of the old overlay.
+//  - a row with no contract opens the page drawer with the ONE paired chart (components/chart/PairedChart, one pane)
+//    fed with that row's stored candles (desk-view.js chartRequest), its entry / stop / targets as lines and the
+//    timeframe buttons of the old overlay; a TEST row has no chart (T-1851: a Test-a-day run has no chart read).
 // Which chart a row has, its levels, its read and its status line are desk-view.js rules shared with the old Desk.
 // Read-only: nothing here places, changes or cancels an order.
 import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
@@ -13,13 +13,17 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useDrawer} from '@/components/ui/Drawer';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
-import PairedChart from '@/components/chart/PairedChart';
+import dynamic from 'next/dynamic';
 import {getJson} from '@/lib/get-json';
 import {M, V, F, contractOf, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './DeskTools.module.css';
 
 export const DESK_CHART_DRAWER = 'desk-chart';
+// T-1405 (d): the chart library loads when a chart drawer first opens, not with the Desk; the placeholder keeps the
+// pane's 300 px so nothing moves when it arrives (CLS 0).
+const PairedChart = dynamic(() => import('@/components/chart/PairedChart'), {ssr: false,
+  loading: () => <div data-testid="desk-chart-loading" className={styles.chartloading} role="status">Loading chart…</div>});
 const PAIRED_TF = {'1m': 'minute', '5m': '5minute', '15m': '15minute', '1h': '60minute', '1D': 'day'};
 const TONE_COLOR = {info: '#38bdf8', crit: '#ef4444', dec: '#22c55e'};
 const LINE_STYLE = {info: 2, crit: 0, dec: 2};
@@ -28,7 +32,7 @@ const LINE_STYLE = {info: 2, crit: 0, dec: 2};
 export function DeskChartBody({row, test}) {
   const src = V.chartSourceOf(row);
   const [tf, setTf] = useState(() => V.chartDefaultTf(row, src));
-  const req = src ? V.chartRequest(deskApi(), src, tf, test) : null;
+  const req = src ? V.chartRequest(deskApi(), src, tf) : null;
   const q = useQuery({queryKey: [DESK_KEY, 'chart', req?.url], enabled: Boolean(req), queryFn: () => getJson(req.url),
     refetchInterval: () => sessionPeriod(30_000), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
   const candles = useMemo(() => (Array.isArray(q.data?.candles) ? q.data.candles.filter(c => c && Number.isFinite(c.time)) : []), [q.data]);

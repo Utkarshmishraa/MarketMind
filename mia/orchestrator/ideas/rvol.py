@@ -10,8 +10,10 @@ Unknown is None with a reason, never the session mean: callers treat None as "no
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import date, datetime, time
 
 from orchestrator.ideas.series import IST, Bar
@@ -33,23 +35,44 @@ def slot_of(ts: datetime, slot_minutes: int) -> time:
     return time(minute // 60, minute % 60)
 
 
+# T-1753: every live pass (and each simulated session of it) re-summed the same earlier sessions' 5m volume per slot
+# (~32k profiles, 17 s of the T-568 run, mostly the per-bar IST slot conversion). A finished session's bars are frozen
+# values, so its slot totals are kept per exact bar tuple, bounded; a changed bar is a new key.
+SESSION_SLOTS_CACHE_SIZE = 2048
+
+
+@lru_cache(maxsize=SESSION_SLOTS_CACHE_SIZE)
+def _session_slots(rows: tuple[Bar, ...], slot_minutes: int) -> dict[time, float] | None:
+    """Volume per slot of one session's bars (read-only to callers); None when the session has no volume."""
+    if not any((b.volume or 0) > 0 for b in rows):
+        return None
+    slots: dict[time, float] = defaultdict(float)
+    for bar in rows:
+        slots[slot_of(bar.ts, slot_minutes)] += float(bar.volume or 0)
+    return dict(slots)
+
+
 def build_slot_profile(history: list[Bar], day: date, slot_minutes: int, sessions: int,
                        min_sessions: int) -> SlotProfile | None:
     """Profile from the bars of sessions BEFORE ``day`` (the last ``sessions`` of them with any volume). None when fewer
     than ``min_sessions`` such sessions are held (unknown, not zero)."""
+    return _profile(_by_session(history), day, slot_minutes, sessions, min_sessions)
+
+
+def _by_session(history: list[Bar]) -> dict[date, tuple[Bar, ...]]:
     by_day: dict[date, list[Bar]] = defaultdict(list)
     for bar in history:
-        if bar.session < day:
-            by_day[bar.session].append(bar)
+        by_day[bar.session].append(bar)
+    return {d: tuple(rows) for d, rows in by_day.items()}
+
+
+def _profile(by_day: dict[date, tuple[Bar, ...]], day: date, slot_minutes: int, sessions: int,
+             min_sessions: int) -> SlotProfile | None:
     per_session = []
-    for session in sorted(by_day)[-int(sessions):]:
-        rows = by_day[session]
-        if not any((b.volume or 0) > 0 for b in rows):
-            continue
-        slots: dict[time, float] = defaultdict(float)
-        for bar in rows:
-            slots[slot_of(bar.ts, slot_minutes)] += float(bar.volume or 0)
-        per_session.append(slots)
+    for session in sorted(d for d in by_day if d < day)[-int(sessions):]:
+        slots = _session_slots(by_day[session], int(slot_minutes))
+        if slots is not None:
+            per_session.append(slots)
     if len(per_session) < int(min_sessions):
         return None
     avg = {}
@@ -62,12 +85,41 @@ def build_slot_profile(history: list[Bar], day: date, slot_minutes: int, session
 
 def profile_for(history: list[Bar] | None, day: date, params: dict, slot_minutes: int = 5) -> SlotProfile | None:
     """``build_slot_profile`` with ideas.yaml ``relative_volume`` (top level, or copied into ``staged``)."""
-    if not history:
-        return None
+    return profiles_for(history, [day], params, slot_minutes).get(day)
+
+
+def profiles_for(history: list[Bar] | None, days, params: dict, slot_minutes: int = 5) -> dict[date, SlotProfile | None]:
+    """``profile_for`` of each of ``days`` from one grouping of ``history`` (T-1753: a simulated run asked once per
+    session, regrouping the whole series each time)."""
     cfg = params.get("relative_volume") or {}
-    if "sessions" not in cfg or "min_sessions" not in cfg:
-        return None   # no configuration: unknown, never a guessed window
-    return build_slot_profile(history, day, slot_minutes, int(cfg["sessions"]), int(cfg["min_sessions"]))
+    if not history or "sessions" not in cfg or "min_sessions" not in cfg:
+        return {d: None for d in days}   # no bars, or no configuration: unknown, never a guessed window
+    by_day = _by_session(history)
+    return {d: _profile(by_day, d, slot_minutes, int(cfg["sessions"]), int(cfg["min_sessions"])) for d in days}
+
+
+class PriorProfiles:
+    """T-1753: the live fast pass asked for every armed underlying's profile on every pass (~19k regroupings of the same
+    7-day series in the T-568 run), though a profile for ``day`` reads only the sessions before it, which are closed
+    Kite bars (the bar cache never holds a forming bar). One profile is kept per key (an instrument token) and reused
+    while the bars before ``day`` (count, first and last bar) and the relative_volume configuration are unchanged."""
+
+    def __init__(self) -> None:
+        self._memo: dict = {}
+
+    def profile(self, key, history: list[Bar], day: date, params: dict, slot_minutes: int = 5) -> SlotProfile | None:
+        """``profile_for(history, day, params)``; ``history`` sorted by time (the bar cache's order)."""
+        cut = bisect_left(history, datetime.combine(day, time(0), IST), key=lambda b: b.ts)
+        prior = history[:cut]
+        cfg = params.get("relative_volume") or {}
+        mark = (day, slot_minutes, cfg.get("sessions"), cfg.get("min_sessions"), len(prior),
+                (prior[0].ts, prior[-1].ts, prior[-1].volume) if prior else None)
+        hit = self._memo.get(key)
+        if hit is not None and hit[0] == mark:
+            return hit[1]
+        made = profile_for(prior, day, params, slot_minutes)
+        self._memo[key] = (mark, made)
+        return made
 
 
 def relative_volume(volume: float, slot: time, profile: SlotProfile | None) -> tuple[float | None, str | None]:

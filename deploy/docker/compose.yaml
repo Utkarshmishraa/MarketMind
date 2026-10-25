@@ -19,13 +19,19 @@ x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
-  build:
+  build: &python-build
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
     # T-1418 (owner 22 Oct: faster builds with cached downloads): the locked requirements are installed BEFORE the source
     # is copied, so a code-only change reuses the package layer; pip's downloads live in a BuildKit cache mount (never in
     # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
+    # T-1749: the source comes from the `source` stage, which drops what no Python service runs (the web app, every
+    # tests folder, the board). The image is then byte-identical for a commit that changed only those, so the deploy
+    # keeps the running container; BOARD.md goes only into the server (`server` target, its one reader).
     dockerfile_inline: |
-      FROM python:3.11-slim
+      FROM python:3.11-slim AS source
+      COPY . /src
+      RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
+      FROM python:3.11-slim AS api
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
@@ -37,11 +43,14 @@ x-python-defaults: &python-defaults
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
              /opt/mia/server/data/zerodha \
           && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-      COPY . /opt/mia
+      COPY --from=source /src /opt/mia
       RUN chown -R 10001:10001 /opt/mia/server/data
       USER 10001:10001
       ENV PYTHONPATH=/opt/mia:/opt/mia/server
       CMD ["python", "-c", "import time; time.sleep(3600)"]
+      FROM api AS server
+      COPY docs/BOARD.md /opt/mia/docs/BOARD.md
+    target: api
   user: "10001:10001"
   read_only: true
   tmpfs:
@@ -84,12 +93,11 @@ services:
         COPY docs/ /opt/mia/docs/
         # T-1745: the Desk's shared logic lives in web/lib/desk-logic (no second folder to copy);
         # tests/ops/test_t1745_web_imports_stay_in_image.py fails when the web app imports from outside web/ and config/.
-        ARG MARKETMIND_BUILD_SHA
+        # T-1810: no commit stamp in the build (it changed the image on every commit); the container's environment has it
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
         ARG TRACKER_INTERNAL_URL=http://trades:8002
-        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
-            NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
+        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
             ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
@@ -110,7 +118,6 @@ services:
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
-        MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
         SERVER_INTERNAL_URL: http://server:8000
         ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
         TRACKER_INTERNAL_URL: http://trades:8002
@@ -120,7 +127,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -143,6 +150,8 @@ services:
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
+      # T-1810: the commit this container runs, shown by the ? menu and checked by the smoke (GET /api/shell/machine)
+      MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (the page beacon)
       SERVER_INTERNAL_URL: http://server:8000
       ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
@@ -150,7 +159,7 @@ services:
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
       COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
-      # Per host (T-760): set by run-docker.sh kite-redirect or Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
+      # Per host (T-760): set by Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
       MIA_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
     depends_on:
       server: {condition: service_healthy}
@@ -176,6 +185,9 @@ services:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server   # T-972: says what it does
     <<: *python-defaults
     image: marketmind/server:${MARKETMIND_IMAGE_TAG:-prod}
+    build:
+      <<: *python-build
+      target: server   # T-1749: the API image plus the board (docs/BOARD.md; the Development page's source)
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
       <<: *python-environment
@@ -190,7 +202,7 @@ services:
       CHROMA_DIR: /opt/mia/server/data/chroma
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
-      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 / run-docker.sh (deploy/docker/AiMode.ps1);
+      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 (deploy/docker/AiMode.ps1);
       # the same value goes to the ai service, so exactly one of them runs the news clock
       MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}
       MODELS_DIR: /opt/mia/server/data/models
@@ -206,7 +218,7 @@ services:
       # T-490: the server refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -329,9 +341,16 @@ services:
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/operations/slow)
+      # T-1392 Test a day: the run requests decisions writes (its own volume) and the run folders jobs writes (jobs-state,
+      # read-only here); the change freeze from deploy/ops.conf FREEZE_START / FREEZE_END (Run-Docker.ps1; unset = the
+      # whole trading day is held)
+      MIA_TEST_DAY_REQUESTS_DIR: &test-day-requests /var/lib/mia/orchestrator/test-day/requests
+      MIA_TEST_DAY_RUNS_DIR: &test-day-runs /var/lib/mia/jobs/test-day
+      MIA_FREEZE_START: ${MIA_FREEZE_START:-}
+      MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     networks: [backend, kite-egress]
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -437,7 +456,7 @@ services:
       ORCHESTRATOR_API_BASE_URL: http://decisions:8001
       SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -481,7 +500,7 @@ services:
       MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
       SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -539,6 +558,10 @@ services:
     build: &live-signals-build
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
+        FROM python:3.11-slim AS source
+        COPY . /src
+        # T-1749: the same source stage as x-python-defaults (no web app, tests folders or board)
+        RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
         FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/mia
@@ -554,7 +577,7 @@ services:
             && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
                /opt/mia/server/data/zerodha \
             && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-        COPY . /opt/mia
+        COPY --from=source /src /opt/mia
         RUN chown -R 10001:10001 /opt/mia/server/data
         USER 10001:10001
         ENV PYTHONPATH=/opt/mia:/opt/mia/server
@@ -569,7 +592,7 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
@@ -657,14 +680,29 @@ services:
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
       TRADE_TRACKER_URL: http://trades:8002
-      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. No AIAD token is mounted
-      # here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
+      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. AIAD_CLIENT_TOKEN_FILE is
+      # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AIAD_URL: http://ai:8766
+      # T-1206: the loop's knowledge-intake request (batch_scheduler.aiad_intake) alone reads the client token, by its own
+      # variable (so the validation above stays off)
+      SCHEDULER_AIAD_TOKEN_FILE: /run/aiad/client-token
+      # T-1392 Test a day: the requests (decisions' volume, read-only here) and the run folders this service writes
+      MIA_TEST_DAY_REQUESTS_DIR: *test-day-requests
+      MIA_TEST_DAY_RUNS_DIR: *test-day-runs
+      MIA_FREEZE_START: ${MIA_FREEZE_START:-}
+      MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
         target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
+      # T-1206: the AIAD client token (read-only), for the knowledge-intake request only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
+        target: /run/aiad
         read_only: true
         bind:
           create_host_path: true
@@ -758,11 +796,11 @@ services:
         FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/aiad
-        # T-1418: the dependencies listed in pyproject.toml first (a cached layer; pip downloads in a BuildKit cache mount),
-        # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
-        COPY pyproject.toml /tmp/aiad-pyproject.toml
-        RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
-            && python -m pip install --root-user-action=ignore -r /tmp/aiad-requirements.txt
+        # T-1418 / T-1772: the locked, hash-checked dependencies first (a cached layer; pip downloads in a BuildKit cache
+        # mount), then the source and the package itself without re-resolving them: one commit always builds one set
+        COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --require-hashes \
+            --only-binary=:all: -r /tmp/aiad-runtime.lock.txt
         COPY . /opt/aiad
         RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps /opt/aiad \
             && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
@@ -840,7 +878,7 @@ networks:
 # commit, and its locks are not seen by Windows/WSL processes): the live databases, quote tapes and caches are named
 # volumes (ext4 in the Docker VM), one per former D: folder, named <prefix>-<key> so the prod and dev stacks never share
 # one. The ONE list is deploy/docker/data-volumes.json (tests/ops/test_t946_volumes.py keeps it equal to this block).
-# Every mount uses nocopy (no image content is copied into a volume) and Run-Docker.ps1 / run-docker.sh give each volume
+# Every mount uses nocopy (no image content is copied into a volume) and Run-Docker.ps1 gives each volume
 # its service owner before 'up'. Secrets, host-written folders and hand-edited config stay bind mounts above.
 # Copies: Volume-Copy.ps1 (hourly in-session safety copy into <prefix>-safety, after-close copy to
 # local-data\volume-backup) and the nightly snapshot (Run-Docker.ps1 -Action snapshot) read these volumes.

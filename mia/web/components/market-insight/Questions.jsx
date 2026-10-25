@@ -132,7 +132,7 @@ export function Q1View({ ctx }) {
 
 /** ΔOI per strike as paired columns (CE, PE) from a zero line: added above, closed below. */
 export function DeltaOiBars({ rows, baselineText }) {
-  if (!rows.length) return <p className={s.dim}>ΔOI UNAVAILABLE: no strikes in the OI payload</p>;
+  if (!rows.length) return <p className={s.dim}>Change in open interest is not available: no strike data in this snapshot.</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce_oi_chg || 0), Math.abs(r.pe_oi_chg || 0)]));
   const bar = (v, sideName) => {
     if (!isNum(v) || v === 0) return null;
@@ -408,7 +408,7 @@ export function QuoteRows({ chain, picked }) {
 /** Model IV per strike (CE and PE dots) over ATM ±10 with the ATM strike marked; MODEL, not NSE's chain IV. T-1534: the
  * y-axis is the window's smile (outliers sit on the edge as a caret), three round y ticks, three strike labels. */
 export function IvSmile({ chain, frozen, contract }) {
-  if (frozen) return <p className={s.act} data-viz="iv-smile">UNAVAILABLE after the index freeze (spot frozen)</p>;
+  if (frozen) return <p className={s.act} data-viz="iv-smile">The volatility chart is unavailable while index prices are frozen.</p>;
   const m = ivSmileModel(chain);
   if (m.empty) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
   const pct = v => `${fixed(v, 1)}%`;
@@ -463,16 +463,16 @@ function CheckRow({ name, check, unit, kind, value, age, ageTitle, meterLabel })
   return (
     <li className={s.check} data-check={name} data-status={check.status}>
       <span className={s.checkName}>{name}</span>
-      <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status}</Pill>
+      <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status === 'UNAVAILABLE' ? 'Not available' : check.status}</Pill>
       <LimitMeter value={check.value} limit={check.limit} kind={kind} label={meterLabel} />
-      <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `UNAVAILABLE: ${check.reason}` : value}</span>
+      <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `Not available: ${check.reason}` : value}</span>
       <span className={s.checkAge} title={ageTitle}>{isNum(check.limit) ? `limit ${kind === 'max' ? '≤' : '≥'} ${check.limit.toLocaleString('en-IN')}${unit === '%' ? '%' : ` ${unit}`}` : 'limit n/a'} · {age}</span>
     </li>
   );
 }
 
 export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, configLoaded = true }) {
-  if (!checks) return <p className={s.caveat}>Liquidity UNAVAILABLE: the contract is not in the loaded option chain.</p>;
+  if (!checks) return <p className={s.caveat}>Liquidity details are not available: this contract is missing from the loaded option chain.</p>;
   const { liq, lotSize, spread, volume, oi, verdict, cost } = checks;
   const ago = ageText(chainSt);
   const age = chainSt ? `${chainSt.kind === 'LIVE' ? 'LIVE' : chainSt.label}${ago ? ` ${ago}` : ''}` : 'age n/a';
@@ -494,7 +494,7 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
           </span>
           <span className={s.num}>ask {price(liq.ask)}</span>
           <span className={s.dim}>{liq.ltp !== null ? `last ${price(liq.ltp)}${ltpAt === null ? ' (outside bid/ask)' : ''}` : 'last n/a'}</span>
-        </> : <span className={s.act}>Bid / ask UNAVAILABLE: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
+        </> : <span className={s.act}>Bid and ask are not available: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
       </div>
       <ul className={s.checks}>
         <CheckRow name="Spread" check={spread} unit="%" kind="max" age={age} ageTitle={chainSt?.title} meterLabel={`Spread ${spread.value}% of mid against a maximum of ${spread.limit}%`}
@@ -513,10 +513,10 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
           </span>
         ) : <span className={s.costBar} data-empty="true" aria-hidden="true" />}
         <span className={s.checkValue}>
-          {cost.atLtp === null ? `UNAVAILABLE: ${liq.ltp === null ? 'no last price' : 'lot size not reported'}` : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
+          {cost.atLtp === null ? (liq.ltp === null ? 'Last price is not available' : 'Lot size was not reported') : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
           {cost.askAbove ? ` · ₹${price(cost.atAsk)} at the ask (+₹${price(cost.askAbove)})` : ''}
         </span>
-        <span className={s.checkAge} title={chainSt?.title}>charges and slippage: UNAVAILABLE (not in the chain payload) · {age}</span>
+        <span className={s.checkAge} title={chainSt?.title}>Charges and slippage are not included in this snapshot · {age}</span>
       </div>
     </div>
   );
@@ -545,7 +545,7 @@ export function Q5View({ ctx }) {
     <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} empty={noBreadth} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
       extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
       <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
-        info={<>Open / high / low: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session H / L / C: {row ? `UNAVAILABLE / UNAVAILABLE / ${price(row.previous_close)} (the index feed carries the close only)` : DASH}. Not in this feed: {symbol} FUT and basis UNAVAILABLE (not in the Insight feed); Index VWAP UNAVAILABLE (an index has no volume, D-002) · futures VWAP later; event today: not on this page (event_calendar.yaml is read by the desk).{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
+        info={<>Open / high / low today: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session high and low are not available; close: {row ? price(row.previous_close) : DASH} (the index feed supplies the close only). Futures prices and basis are not in this feed. An index has no traded volume, so VWAP does not apply; futures VWAP comes later. Today&apos;s events are listed on the Desk.{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
         <RangeBar row={row} frozen={frozen.frozen} />
         <BreadthBar breadth={b} empty={noBreadth} />
       </MiCard>}>
@@ -667,11 +667,11 @@ export function RefView({ ctx }) {
         </div>
       </MiCard>
       <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}
-        info={`Kept for comparison, not used in session (T-895: the original paper bot is removed; MarketMind never trades). Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
+      info={`Kept for comparison, not used in the session. MarketMind never trades. Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
         <p className={s.caveat}>Paper outcomes by rule and gate: <Link href="/paper-ledger">Open paper ledger</Link></p>
         <details className={s.details} data-fold title={`from ${OLD_TAB.signals}`}>
           <summary>Radar score breakdown (reference, {UNCALIBRATED})</summary>
-          <p className={s.caveat}>Its strategy cards are removed (T-898): no strategy suggestion here. MarketMind&apos;s ideas are long options only.</p>
+          <p className={s.caveat}>No strategy suggestion is shown here. MarketMind&apos;s ideas are long options only.</p>
           <SignalBlock symbol={ctx.symbol} sig={data.decision?.data} error={data.decision?.error} loading={data.decision?.loading}
             spot={data.oi?.data?.spot_price ?? data.decision?.data?.spot_price} session={ctx.session} now={ctx.now} />
         </details>

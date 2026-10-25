@@ -27,6 +27,9 @@ import {
 } from './model';
 import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {tradesKpis} from './trades-kpis';
+import {byUrgency, orderSections, urgencyOf} from '@/lib/urgency';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {useShellSession} from '@/lib/shell-session';
 import {GLOSSARY} from './teaching';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
@@ -59,7 +62,6 @@ import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and n
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 // the two red chips of the list (T-1361: the filter row keeps only these); "all" is no chip pressed
 const RED_CHIPS = [['broken', 'Rule broken'], ['nostop', 'No stop']];
-const TIER_RANK = {critical: 0, action: 1, decide: 2, info: 3, ok: 4};
 
 // A value gets a brief cue only when this cell changes; the cell keeps its stable day-direction tone.
 function tickNumber(value) {
@@ -95,8 +97,10 @@ const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'u
 
 /** Open rows with money at risk first: the chip tier (stop reached, no stop ...), then the biggest loss now. */
 export function riskFirst(rows, ctx) {
-  return [...rows].sort((a, b) => (TIER_RANK[rowView(a, ctx).chip.tier] ?? 9) - (TIER_RANK[rowView(b, ctx).chip.tier] ?? 9)
-    || (Number(rowView(a, ctx).metricValue) || 0) - (Number(rowView(b, ctx).metricValue) || 0));
+  // T-1474: the one urgency scale (lib/urgency.js): act (stop reached, time exit) before watch before info; within a
+  // level the biggest loss first
+  const byMoney = [...rows].sort((a, b) => (Number(rowView(a, ctx).metricValue) || 0) - (Number(rowView(b, ctx).metricValue) || 0));
+  return byUrgency(byMoney, r => urgencyOf(rowView(r, ctx).chip.tier));
 }
 
 /** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. */
@@ -110,7 +114,7 @@ function Row({row, ctx, selected, onSelect, viewed}) {
     onSelect(row.id);
     if (event.target?.closest?.('[data-quick-view]')) quick.open({...row.p, positionId: row.p.id, label: v.name});
   };
-  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} onClick={onClick}
+  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} data-urgency={urgencyOf(v.chip.tier)} onClick={onClick}
     data-testid="trade-row" data-row-kind={row.kind} data-levels={v.levels ? 'true' : undefined} title={[v.name, v.sub, v.priceTitle, v.underlying?.title].filter(Boolean).join(' · ')}>
     <span className={styles.lname} data-quick-view="name">{v.name}</span>
     <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
@@ -169,7 +173,7 @@ function TradeAlerts({now}) {
   return <section className={styles.alerts} aria-label="Alerts on your trades today" data-testid="pt-alerts" data-state={v.state}>
     <h3 className={styles.laneHead}>Alerts on your trades today</h3>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
-      : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: UNAVAILABLE ({v.reason}). Never read this as "no alert".</p>
+      : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: not available ({v.reason}). Never read this as "no alert".</p>
         : !v.rows.length ? <p className={styles.dim} data-testid="pt-alerts-empty">No alert on your trades today.</p>
           : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
             <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
@@ -186,9 +190,21 @@ function TradesList(props) {
   const counts = Object.fromEntries(RED_CHIPS.map(([k]) => [k, [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier].filter(r => matchesFilter(r, k, ctx)).length]));
   const earlierSum = closedSummary(pick(lanes.earlier));
   const sel = {ctx, selectedId, onSelect, viewed};
+  const phase = layoutPhase(useShellSession());
+  // T-1474: Today's sections in the phase order of mia/config/ui/order.json (Closed today first after the close); a
+  // section holding an act row (stop reached) moves first whatever the phase
+  const open = riskFirst(pick(lanes.open), ctx), carried = riskFirst(pick(lanes.carried), ctx);
+  const actIn = {open, carried, closedToday: []};
+  const sections = {
+    open: <Section key="open" title="Open now · money at risk first" testid="lane-open" rows={open} {...sel}
+      empty={!lanes.carried.length && !errors.positions && !positionsNotice ? 'No open positions. Nothing open right now, or Kite is not logged in on the live machine.' : ''} />,
+    carried: lanes.carried.length ? <Section key="carried" title="Open · carried" testid="lane-carried" rows={carried} {...sel} /> : null,
+    closedToday: <Section key="closedToday" title="Closed today · newest first" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty="No trades closed today." />,
+  };
+  const todayOrder = orderSections('trades', phase, id => ((actIn[id] || []).some(r => urgencyOf(rowView(r, ctx).chip.tier) === 'act') ? 'act' : 'info'));
   return <>
     {/* two fixed lines (CLS 0): the actions and the two red chips, then the status pills (their text changes, ellipsis) */}
-    <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status">
+    <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status" data-fixed-height="">
       <div className={styles.lline}>
         <button type="button" className={styles.pill} onClick={onSync} disabled={syncing} data-control="sync" title="Ask the Trade Tracker to read your Kite fills now">{syncing ? 'Syncing…' : 'Sync now'}</button>
         {RED_CHIPS.map(([k, label]) => <button key={k} type="button" className={styles.chip} data-tone="crit" data-filter={k} aria-pressed={filter === k}
@@ -204,10 +220,7 @@ function TradesList(props) {
     {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
     {tab === 'today' ? <>
       {loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
-        <Section title="Open now · money at risk first" testid="lane-open" rows={riskFirst(pick(lanes.open), ctx)} {...sel}
-          empty={!lanes.carried.length && !errors.positions && !positionsNotice ? 'No open positions. Nothing open right now, or Kite is not logged in on the live machine.' : ''} />
-      {lanes.carried.length ? <Section title="Open · carried" testid="lane-carried" rows={riskFirst(pick(lanes.carried), ctx)} {...sel} /> : null}
-      <Section title="Closed today · newest first" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty="No trades closed today." />
+      <div data-testid="pt-today-sections" data-phase={phase}>{todayOrder.map(id => sections[id])}</div>
       <a className={styles.fold} href="/personal-trades?tab=history" data-testid="history-link">▸ Earlier trades, performance and import: History ({fmtInt(lanes.earlier.length)})</a>
       {/* T-1184: last in the column and drawn with the lanes, so its answer arriving (or growing) moves nothing (CLS 0, T-1402) */}
       <TradeAlerts now={ctx.now} />

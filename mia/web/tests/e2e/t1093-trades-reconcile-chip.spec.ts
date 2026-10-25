@@ -5,12 +5,13 @@ const now = new Date('2026-10-19T10:05:00+05:30');
 const at = now.toISOString();
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 
-async function mockTrades(page: Page, state: 'unavailable' | 'match') {
+async function mockTrades(page: Page, state: 'unavailable' | 'match' | 'alerts-error') {
   await page.route('**/*', async route => {
     if (route.request().method() !== 'GET' && route.request().method() !== 'HEAD' && route.request().method() !== 'OPTIONS') return route.abort();
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith('/mia-backend/') && !url.pathname.startsWith('/api/')) return route.continue();
     if (url.pathname.endsWith('/broker/kite/positions')) return route.fulfill(json(state === 'match' ? {net: []} : {status: 'UNAVAILABLE'}));
+    if (url.pathname.endsWith('/monitor') && url.searchParams.get('view') === 'alerts' && state === 'alerts-error') return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'fixture alerts read failed'})});
     if (url.pathname.endsWith('/personal/positions')) return route.fulfill(json({as_of: at, source: 'SIMULATED', items: [],
       sync: {last_sync_status: 'OK', last_sync_at: at, last_ok_sync_at: at},
       day: {date: '2026-10-19', realised: 0, total: 0, trades: 0, open_legs: 0}}));
@@ -24,6 +25,17 @@ async function mockTrades(page: Page, state: 'unavailable' | 'match') {
     return route.fulfill(json({items: [], settings: []}));
   });
 }
+
+test('T-1863 Trades explains a failed alerts read without its status code', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.clock.setFixedTime(now);
+  await mockTrades(page, 'alerts-error');
+  await page.goto('/personal-trades');
+
+  const alert = page.getByRole('alert').filter({hasText: 'Alerts on your trades:'});
+  await expect(alert).toContainText('not available');
+  await expect(alert).not.toContainText('UNAVAILABLE');
+});
 
 for (const state of ['unavailable', 'match'] as const) {
   test(`T-1093 Trades has no legacy link and tones Reconcile ${state}`, async ({page}) => {

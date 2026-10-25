@@ -1,5 +1,5 @@
-// T-1227: the Backtest page's mapper. It turns GET /api/orchestrator/backtest/families, GET/POST
-// /api/orchestrator/replay/alert-check, the saved daily-engine runs (/api/backtest/runs) and the user strategies' night
+// T-1227: the Backtest page's mapper. It turns GET /api/orchestrator/backtest/families, GET
+// /api/orchestrator/test-day/runs (T-1392), the saved daily-engine runs (/api/backtest/runs) and the user strategies' night
 // runs into the words and formatted numbers the page shows. Formatting only: every figure, verdict and state arrives
 // from the server; unknown stays "unknown" (never 0). Replay / research figures only; nothing here approves a trade.
 
@@ -80,76 +80,23 @@ export function familiesView(data, istStamp) {
   };
 }
 
-// ── replay a recorded day (T-1049, T-1054) ───────────────────────────────────────────────────────────────────────────
-const REPLAY_VERDICT = {
-  MATCH: 'Matches the rules', 'SUPPRESSED-AS-EXPECTED': 'Held back, as the rules say', 'NO-ALERT-AS-EXPECTED': 'No alert, as the rules say',
-  MISSING: 'Missing alert', UNEXPECTED: 'Alert the rules do not expect', MISMATCH: 'Different tier, expiry or state',
-};
-const DECISION = {
-  FIRED: 'Alert', REFIRED: 'Alert again', ESCALATED: 'Alert, raised higher', REFRESHED: 'Updated, no new alert',
-  SUPPRESSED: 'Held back (cooldown)', WITHDRAWN_THIN: 'Watch only (thin market)', NOT_ALERT: 'No alert',
-};
-const BAD = new Set(['MISSING', 'UNEXPECTED', 'MISMATCH']);
-const OUTCOME = {
-  TARGET_HIT: 'Target hit', TARGET_1_HIT: 'Target 1 hit', TARGET_2_HIT: 'Target 2 hit', TARGET_3_HIT: 'Target 3 hit', STOP_HIT: 'Stop hit',
-  TRAILING_STOP_HIT: 'Trailing stop hit', TIME_EXIT: 'Time exit', EXPIRY_EXIT: 'Expiry exit', PLAN_EXIT: 'Plan exit', CONVERTED: 'Converted',
-  IDEA_EXPIRED: 'Expired', IDEA_CANCELLED: 'Cancelled', IDEA_WITHDRAWN: 'Withdrawn', UNDERLYING_INVALIDATION: 'Invalidated',
-  OPEN_AT_END: 'Still open when the day ended (result unknown)',
-};
-const decision = (d, tier) => `${DECISION[d] || d || 'unknown'}${tier && d !== 'NOT_ALERT' ? ` · ${tier}` : ''}`;
-export const clock = t => (String(t || '').match(/\d{2}:\d{2}/) || ['unknown'])[0];
-export const dayName = d => {
-  const at = new Date(`${d}T12:00:00+05:30`);
-  return Number.isNaN(at.getTime()) ? d : at.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata'});
-};
-export const duration = s => (s == null ? null : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
-const outcomeTone = o => (/STOP/.test(o) ? 'loss' : /^TARGET/.test(o) ? 'gain' : '');
-const istIso = t => { const m = String(t || '').match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::(\d{2}))?/); return m ? `${m[1]}T${m[2]}:${m[3] || '00'}+05:30` : null; };
+// ── Test a day (T-1392: the one runner; it runs and is read on Desk › Review › Test a day) ──────────────────────────
+const RUN_STATE = {QUEUED: 'waiting for the night worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused (change freeze)'};
 
-/** The replay card: the days to pick, the running progress and the last result with its rows and ideas. */
-export function replayView(state) {
-  const days = Array.isArray(state?.days) ? state.days : [];
-  const perDay = state?.seconds_per_day || 211;
-  const running = state?.running || null;
-  const last = state?.last || null;
-  const ideas = Array.isArray(last?.idea_list) ? last.idea_list : [];
-  const ideaFor = sym => ideas.find(i => i.symbol === sym) || {symbol: sym};
-  const oc = last?.outcomes;
+/** The Backtest page's summary card: the newest Test-a-day run (GET /api/orchestrator/test-day/runs) in one line and
+ *  where to run and read it. `error` = the read failed (403 while the session is live: its reason is shown). */
+export function testDayCardView(body, error) {
+  const run = Array.isArray(body?.runs) ? body.runs[0] : null;
+  const s = run?.summary || null;
   return {
-    label: state?.label || 'TEST / HISTORICAL REPLAY',
-    minutesPerDay: Math.round(perDay / 60 * 2) / 2,
-    days: days.map(d => ({value: d, label: dayName(d)})),
-    firstDay: last?.sessions?.[0] || days[0] || '',
-    freeze: Boolean(state?.freeze),
-    error: state?.error ? `The replay of ${dayName(state.error.session)} failed: ${state.error.message}` : null,
-    running: running ? {
-      text: `Replaying ${dayName(running.session)} · ${duration(running.elapsed_s || 0)} of about ${duration(running.expected_s || perDay)}`,
-      progress: Math.min(95, Math.round(100 * (running.elapsed_s || 0) / (running.expected_s || perDay))),
-    } : null,
-    last: last ? {
-      result: last.result, pass: last.result === 'PASS',
-      days: (last.sessions || []).map(dayName).join(', '),
-      verdict: last.result === 'PASS' ? 'Every alert matches the rules' : `${last.failing} problem${last.failing === 1 ? '' : 's'} found`,
-      summary: `${last.ideas ?? 'unknown'} ideas · the alert service raised ${last.raised} alert${last.raised === 1 ? '' : 's'}, the rules expected ${last.expected}`
-        + ` · end-of-day states ${last.state_checks?.ok ?? 0}/${last.state_checks?.total ?? 0} right${last.elapsed_s != null ? ` · took ${duration(last.elapsed_s)}` : ''}`,
-      quiet: last.quiet_rows ? `${last.quiet_rows} other alert-queue row${last.quiet_rows === 1 ? '' : 's'} correctly raised no alert.` : null,
-      rows: (Array.isArray(last.rows) ? last.rows : []).map((r, i) => ({
-        key: `${r.time}-${r.symbol}-${i}`, verdict: r.verdict, time: clock(r.time), symbol: r.symbol,
-        event: String(r.event || '').toLowerCase().replace(/_/g, ' '), rule: r.rule || undefined,
-        expected: decision(r.expected, r.expected_tier), raised: decision(r.raised, r.raised_tier),
-        verdictText: REPLAY_VERDICT[r.verdict] || r.verdict, bad: BAD.has(r.verdict), differences: (r.differences || []).join('; ') || undefined,
-        chart: chartLink(ideaFor(r.symbol), istIso(r.time), r.event), chartLabel: `Open the chart of ${r.symbol} at ${clock(r.time)}`,
-      })),
-      outcomes: oc ? `${oc.target} reached a target · ${oc.stopped} hit the stop · ${oc.open_at_end} still open when the day ended${oc.other ? ` · ${oc.other} other` : ''}` : null,
-      ideas: ideas.map(i => ({
-        key: i.idea_id, outcome: i.outcome, fired: clock(i.fired_at), symbol: i.symbol,
-        idea: `${String(i.family || '').toLowerCase().replace(/_/g, ' ')} ${i.side ? `· ${i.side}` : ''}`,
-        levels: [i.entry != null && `E ${i.entry}`, i.stop != null && `SL ${i.stop}`, i.targets?.[0] != null && `T1 ${i.targets[0]}`].filter(Boolean).join(' · ') || 'unknown',
-        ended: `${OUTCOME[i.outcome] || i.outcome}${i.outcome_at ? ` ${clock(i.outcome_at)}` : ''}`, endedTone: outcomeTone(i.outcome),
-        alerted: i.alerted ? 'yes' : i.held_out ? `no (${String(i.held_out).replace(/_/g, ' ')})` : 'no',
-        chart: chartLink(i, i.fired_at_iso || istIso(i.fired_at), 'idea'), chartLabel: `Open the chart of ${i.symbol} when the idea fired`,
-      })),
-    } : null,
+    label: body?.label || 'TEST / HISTORICAL REPLAY (SIMULATED)',
+    line: error ? `Test a day is unavailable now: ${error}`
+      : !run ? 'No day tested yet.'
+        : `${run.session} · ${RUN_STATE[run.state] || String(run.state || 'unknown').toLowerCase()}`
+          + (s ? ` · ${s.alerts} alert${s.alerts === 1 ? '' : 's'} · ${s.watch_only} watch only` : '')
+          + (run.error ? ` · ${run.error}` : ''),
+    state: run?.state || null,
+    link: '/orchestrator',
   };
 }
 

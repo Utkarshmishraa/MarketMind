@@ -111,4 +111,4 @@ def test_the_jobs_loop_reads_every_time_from_batches_yaml():
     assert not re.search(r"\btime\(\s*\d", loop), "clock literals belong in mia/config/batches.yaml loop:"
     raw = yaml.safe_load((ROOT / "mia" / "config" / "batches.yaml").read_text(encoding="utf-8"))
     assert set(raw["loop"]) == {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
-                                "ban_list_slots_ist", "recorder"}
+                                "ban_list_slots_ist", "recorder", "aiad_intake"}  # T-1206 intake slots

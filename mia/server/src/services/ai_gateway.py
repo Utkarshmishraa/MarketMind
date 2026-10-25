@@ -21,6 +21,7 @@ from uuid import uuid4
 
 import httpx
 
+import ai_state
 from src.core.swr import SWRCache
 
 log = logging.getLogger(__name__)
@@ -34,16 +35,9 @@ _last: dict[str, Any] = {}
 
 
 def _token() -> str:
-    """AIAD_CLIENT_TOKEN, else the file named by AIAD_CLIENT_TOKEN_FILE (T-795: Docker mounts it read-only)."""
-    token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
-    path = os.getenv("AIAD_CLIENT_TOKEN_FILE", "").strip()
-    if token or not path:
-        return token
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read().strip()
-    except OSError:
-        return ""
+    """The AIAD client token (market_contracts.aiad_client: the one reader, T-795 read-only file)."""
+    from market_contracts.aiad_client import client_token
+    return client_token()
 
 
 def _cfg() -> tuple[str, str]:
@@ -74,7 +68,8 @@ def _read_status(_key=None) -> dict:
             else:
                 data["error"] = f"AIAD HTTP {r.status_code}"
         except httpx.HTTPError as exc:
-            data["error"] = f"AIAD unreachable: {type(exc).__name__}"
+            data["error"] = ai_state.unreachable_reason(exc)   # T-1195: "AI is off: start it on System" when stopped
+            data["off"] = ai_state.is_off(exc)
     return data
 
 
@@ -133,14 +128,20 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
         out = result.get("result") or {}
         return out.get("json") if fmt == "json" else out.get("text")
     except (httpx.HTTPError, ValueError) as exc:
-        _record(purpose, False, time.monotonic() - started, None, type(exc).__name__)
+        off = isinstance(exc, httpx.HTTPError) and ai_state.is_off(exc)
+        _record(purpose, False, time.monotonic() - started, None, ai_state.AI_OFF_TEXT if off else type(exc).__name__)
         log.info("AIAD %s unavailable: %s", purpose, type(exc).__name__)
-        return None
+        return _OFF if off else None
+
+
+_OFF = object()   # T-1812: the call never connected on an on-demand host - the AI is off, not broken (mia/ai_state)
 
 
 def generate(prompt: str, *, system: str = "", task: str | None = None, max_tokens: int = 512, **_ignored) -> str:
-    """Text from AIAD, or "" when unavailable. Model/profile arguments are ignored: AIAD chooses."""
-    return _generate(prompt, system=system, task=task, fmt="text", max_tokens=max_tokens) or ""
+    """Text from AIAD; ai_state.AI_OFF_TEXT when the AI is off (T-1812: every AI panel says so in the same words
+    instead of showing nothing); "" when it failed. Model/profile arguments are ignored: AIAD chooses."""
+    out = _generate(prompt, system=system, task=task, fmt="text", max_tokens=max_tokens)
+    return ai_state.AI_OFF_TEXT if out is _OFF else out or ""
 
 
 def summarise_news(items: list[dict], ticker: str = "", *, task: str | None = "news_summary", **_ignored) -> str:

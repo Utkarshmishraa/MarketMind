@@ -2,9 +2,10 @@
 // (/api/orchestrator/settings-overview), the risk budget (/api/orchestrator/risk-budget, T-400), the server's Kite status
 // or the session schedule. A missing input is UNAVAILABLE with its reason, never a default figure.
 import {hm, hmText, istNow, phaseAt} from '../dashboard/schedule';
-import {plainText} from '@/lib/plain-words';
+import {plainText, statusWord} from '@/lib/plain-words';
 
-export const UNAVAILABLE = 'UNAVAILABLE';
+// T-1801 sweep: shown as words; the raw status stays in data-* attributes and the server answers.
+export const UNAVAILABLE = statusWord('UNAVAILABLE');
 
 // ── plain words (owner R-105, 17 Oct: no internal ticket or decision ids on the owner's screen) ─────────────────────
 // Registry and teaching text cite their tickets ("(T-882)", "T-874: ...", "D-006"). plainWords drops those ids from the
@@ -96,7 +97,7 @@ export function sessionValidUntil(now) {
 export function kiteState({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
   const docs = `Kite Connect docs, read ${KITE_DOC.read}`;
   const preopen = phase?.times?.preopen ? hmText(phase.times.preopen[0]) : null;
-  const before = preopen ? `before ${preopen}` : 'before the pre-open (time UNAVAILABLE: session schedule unreadable)';
+  const before = preopen ? `before ${preopen}` : 'before the pre-open (time not available: session schedule unreadable)';
   const noticed = istNow(now) ? hmText(istNow(now).minutes) : '';
   const dev = machineRole === 'dev';
   const base = {step2: !dev, login: 'Open Kite login', primary: true};
@@ -224,7 +225,7 @@ export function enforcementChip(row, gate, check = CHECK_FOR[row?.id]) {
   if (enf === 'ENFORCED') {
     if (check && never?.includes(check)) return make('NEVER', 'ENFORCED · never overridable', 'crit');
     if (check) {
-      if (!never) return make('ENFORCED', 'ENFORCED · override rule UNAVAILABLE (idea_gate unreadable)', 'act');
+      if (!never) return make('ENFORCED', 'ENFORCED · override rule not available (the risk settings could not be read)', 'act');
       return make('OVERRIDE', `ENFORCED · override with written reason${minChars ? ` (${minChars}+ characters)` : ''}`, 'ok');
     }
     if (row?.id === 'rules.trading_mode') return make('ENV_ONLY', 'ENFORCED · environment only', 'ok');
@@ -271,7 +272,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
       chip: missing && !spec.chipRow ? enforcementChip(null, gate) : enforcementChip(chipRow || {}, gate, spec.check ?? CHECK_FOR[spec.id]),
     });
   };
-  const gateValue = (fn) => (gate ? fn(gate) : `${UNAVAILABLE} (risk.yaml idea_gate unreadable)`);
+  const gateValue = (fn) => (gate ? fn(gate) : `${UNAVAILABLE} (the risk settings could not be read)`);
 
   // Sizing (T-882 / T-885, owner 16 Oct: "a market standard application"): facts only, no personal rule rows
   add({key: 'sizing_facts', label: 'Sizing', group: 'Risk and sizing', chipRow: () => ({enforcement: 'ADVISORY'}),
@@ -281,12 +282,12 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
 
   // Idea gate
   add({id: 'rules.risk_gate_mode', label: 'Idea gate mode', group: 'Idea gate', rec: () => 'fail closed',
-    meaning: 'enforce: a FAIL or UNAVAILABLE check blocks approval; a never-overridable FAIL cannot be approved at all.',
+    meaning: 'enforce: a failed or unavailable check blocks approval; a never-overridable FAIL cannot be approved at all.',
     source: 'risk.yaml idea_gate.mode'});
   add({id: 'rules.risk_gate_details', key: 'fo_ban', label: 'F&O ban', group: 'Idea gate', check: 'fo_ban',
     value: () => gateValue(g => `NSE ban list · exempt: ${(list(g.ban_exempt_underlyings) || []).join(', ') || 'none listed'}`),
-    meaning: 'A banned underlying fails; an unloaded list is UNAVAILABLE (fails closed).', source: 'risk.yaml idea_gate (fo_ban, non_overridable_checks)'});
-  add({id: 'rules.min_days_to_expiry_option', label: 'Days to expiry', group: 'Idea gate',
+    meaning: 'A banned underlying fails; an unloaded list counts as not available (fails closed).', source: 'risk.yaml idea_gate (fo_ban, non_overridable_checks)'});
+  add({id: 'rules.min_days_to_expiry_option', label: 'Calendar days to expiry (minimum)', group: 'Idea gate',   // T-1450: it counts calendar days
     value: r => (num(r.value) !== null ? `${r.value} day${r.value === 1 ? '' : 's'} minimum` : shown(r)), rec: () => 'calendar days',
     meaning: 'No fresh entry on the expiring contract; an expired contract always fails.', source: 'risk.yaml option_quality.min_days_to_expiry'});
   add({id: 'rules.risk_gate_details', key: 'market_session', label: 'Market session', group: 'Idea gate', check: 'market_session',
@@ -310,7 +311,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
       if (n === null) return `${UNAVAILABLE} (equity_entry_cutoff_minutes_before_close missing)`;
       // times.cmClose is the END OF CONTINUOUS TRADING of CM_CAS (session_schedule.yaml), the boundary risk_gate.py uses
       // (minutes_before_close(CM_CAS)); in the CAS era the cash market then runs its closing auction, so it is not "the close".
-      if (times?.cmClose == null) return `${n} min before continuous cash trading ends (time UNAVAILABLE: session schedule unreadable)`;
+      if (times?.cmClose == null) return `${n} min before continuous cash trading ends (time not available: session schedule unreadable)`;
       const end = hmText(times.cmClose);
       const auction = times.auction ? `; closing auction ${hmText(times.auction[0])}-${hmText(times.auction[1])}` : '';
       return `${hmText(times.cmClose - n)} (${n ? `${n} min before continuous cash trading ends at ${end}` : `continuous cash trading ends at ${end}`}${auction})`;
@@ -373,7 +374,7 @@ export function baseLine(budget) {
   const coll = rupees(num(c.collateral));
   return [
     `Base ${base || `${UNAVAILABLE} (${budget?.unavailable?.base || 'not read'})`}`,
-    `Kite opening balance ${opening || UNAVAILABLE}${coll ? ` − collateral ${coll}` : ''} (collateral relation ${c.collateral_relation || 'UNVERIFIED'})`,
+    `Kite opening balance ${opening || UNAVAILABLE}${coll ? ` − collateral ${coll}` : ''} (collateral relation ${statusWord(c.collateral_relation || 'UNVERIFIED')})`,
   ].join(' · ');
 }
 

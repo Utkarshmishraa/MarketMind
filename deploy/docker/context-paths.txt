@@ -5,6 +5,7 @@
 mia
 aiad/src
 aiad/pyproject.toml
+aiad/requirements
 re:^docs/BOARD\.md$
 re:^docs/designs/ux-register\.json$
 re:^docs/designs/[^/]+\.md$

@@ -7,26 +7,12 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.heading, .paneHeading, .row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.heading { flex-shrink: 0; }
-.heading h1 { margin: 0; font-size: 22px; line-height: 1.25; }
-.heading p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
-.switcher { display: flex; gap: 6px; }
+.row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .workspace button { border: 1px solid var(--border-strong, var(--border)); border-radius: 7px; padding: 7px 10px; background: var(--surface-soft); color: var(--text); font: inherit; cursor: pointer; }
 .workspace button:disabled { opacity: .55; cursor: default; }
 .workspace button:focus-visible, .workspace input:focus-visible, .workspace textarea:focus-visible, .workspace summary:focus-visible, .workspace a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.switcher button[aria-pressed='true'] { border-color: var(--text); color: var(--text); font-weight: 650; }
 .workspace .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .workspace a { color: var(--focus); }
-.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; overflow: hidden; }   /* T-1021: nightly results first */
-.resultsPane { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }   /* T-1049: nightly results, then replay a day */
-.resultsPane > * { flex-shrink: 0; }
-.pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
-.pane[data-active='true'] { border-color: var(--border-strong); }
-.paneHeading { padding: 10px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.paneHeading h2 { font-size: 15px; margin: 0; }
-.paneHeading span { color: var(--muted); font-size: 12px; }
-.scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 12px; scroll-padding: 12px; }
 .block { padding: 0 0 14px; margin: 0 0 14px; border-bottom: 1px solid var(--border); min-width: 0; }
 .block:last-child { margin-bottom: 0; border-bottom: 0; }
 .block h3 { font-size: 14px; margin: 0 0 8px; }
@@ -49,28 +35,13 @@
 .details pre { font-size: 12px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .error { color: var(--danger, #f18074); overflow-wrap: anywhere; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.savedRun, .evidence { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.savedRun:first-of-type, .evidence:first-of-type { margin-top: 10px; }
+.savedRun { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.savedRun:first-of-type { margin-top: 10px; }
 .savedRun button { margin-top: 8px; }
-.savedRun p, .evidence p { margin: 6px 0; }
-.answer { white-space: pre-wrap; overflow-wrap: anywhere; }
-.fact { margin: 10px 0; overflow-wrap: anywhere; }
-.citation { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
-.citation p { white-space: pre-wrap; }
-.citation a { color: var(--focus); font-size: 13px; display: inline-block; margin-top: 4px; }
+.savedRun p { margin: 6px 0; }
 @media (max-width: 900px) {
   .workspace { gap: 8px; }
-  .heading { gap: 8px; }
-  .heading h1 { font-size: 19px; }
-  .heading p { display: none; }
-  /* Two fixed rows keep the results and Backtesting panels stable on phones. */
-  .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
-  .pane[data-active='false'] { display: none; }
-  .switcher { width: 100%; }
-  .switcher button { flex: 1; }
-  .scroll { padding: 10px; }
 }
 @media (max-width: 380px) {
   .fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .paneHeading span { display: none; }
 }

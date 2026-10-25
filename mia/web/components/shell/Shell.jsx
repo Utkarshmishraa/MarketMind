@@ -12,7 +12,6 @@ import {usePathname, useRouter, useSearchParams} from 'next/navigation';
 import {Suspense, useCallback, useEffect, useState} from 'react';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
-import {MARKETMIND_VERSION} from '@/lib/version';
 import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset} from '@/hooks/query-core';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
@@ -152,10 +151,12 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
       <Suspense fallback={null}><SearchReader onSearch={setSearch} /></Suspense>
       <a href="#shell-content" className={styles.skip}>Skip to content</a>
+      {/* T-1484: the alert rail is the most urgent area but comes last in tab order; one key press takes focus there */}
+      <a href="#shell-alerts" className={styles.skip}>Skip to alerts</a>
       <div className={styles.main}>
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
-          onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={MARKETMIND_VERSION}
+          onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
           pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)} />
         <div className={`app-content ${styles.appContent}`}>
           {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}

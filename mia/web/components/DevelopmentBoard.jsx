@@ -16,10 +16,16 @@ import IconButton from './ui/IconButton';
 import {useAgeNow} from './ui/use-now';
 import {istDateTime} from '@/lib/ist-format';
 import ArchitectureView from './development/architecture/ArchitectureView';
+import {freezeWindowWords} from './settings/teaching';
+import {useSettingsOverview} from '@/hooks/useSystem';
 
-// T-467 (T-403 MF6): the repository, branch and freeze window named in the copied handoff (CLAUDE.md, deploy/ops.conf).
-export const HANDOFF_WHERE = 'Work in C:\\DONOTDELETE\\MarketMind on branch product-review-2026-10 (pushed to develop and main).';
-export const HANDOFF_FREEZE = '08:15-15:45';
+// T-467 / T-1826: where the copied handoff says to work (CLAUDE.md "Where to work"), and the freeze window in words from
+// the settings registry rows ops.freeze_start / ops.freeze_end (deploy/ops.conf), never a typed time.
+export const HANDOFF_WHERE = 'Work in the MarketMind repository in your own git worktree on a temporary local branch; the lead merges finished work into develop (GitHub has only main and develop).';
+export function handoffFreeze(rows) {
+  const window = freezeWindowWords(rows);
+  return window ? `No deploys ${window} on trading days.` : 'No deploys during the trading-day freeze (freeze times not available: settings registry unreadable).';
+}
 // Owner 21 Oct 2026: the target architecture is the reference for every board and review meeting, one click away on this
 // page (the Architecture view). One copy of the images (public/architecture); the index and the owner's full
 // specification are in docs/architecture/target-2026-10/ (README.md, MASTER-SPEC.md).
@@ -236,8 +242,9 @@ export default function DevelopmentBoard({initialView = 'overview'}){
   // T-1283: a lean row has no details; the open ticket reads its full row once (a full board row already has them)
   const detailRead=useLiveQuery({key:['next',BOARD_URL,'ticket',selected||''],url:`${BOARD_URL}?ticket=${encodeURIComponent(selected||'')}`,enabled:Boolean(lean&&selectedRow?.raw.has_details)});
   const full=!selectedRow?null:!lean||!selectedRow.raw.has_details?selectedRow.raw:detailRead.data?.item||null;
+  const settings=useSettingsOverview({enabled:Boolean(full)});   // T-1826: the freeze rows, read only while a ticket is open
   const scopeText=full?(full.scope||'See linked tracker section; scope must be claimed before implementation.'):detailRead.error?`Details unavailable (${detailRead.error}).`:'Reading the details…';
-  async function copyHandoff(){if(!full)return;const r=full;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No worktrees, no broker orders, no deploys ${HANDOFF_FREEZE} IST on trading days.`);setCopied(true);}catch{setCopied(false);}}
+  async function copyHandoff(){if(!full)return;const r=full;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No broker orders. ${handoffFreeze(settings.data?.settings)}`);setCopied(true);}catch{setCopied(false);}}
   const waiting=board?.waiting.length||0, stuck=board?board.flow.reduce((n,s)=>n+s.stuck,0):0;
   return <main className={styles.page} data-development-board data-view={view}>
     <PageHeader title="Development board" purpose="What the build work means for you: what waits on you, what changed, what comes in the next release and what is being built. Read-only; the task database is the source."

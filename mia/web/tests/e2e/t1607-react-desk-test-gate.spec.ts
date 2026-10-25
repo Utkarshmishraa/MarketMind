@@ -35,3 +35,24 @@ test('a failed /test-mode read closes the gate: TEST never offered on a stale "a
   await expect(sw).toHaveCount(0);
   await expect(page.getByTestId('react-desk')).not.toHaveAttribute('data-test', 'true');
 });
+
+// Off-market the /test-mode read polls every 15 min (5d8158f8, lib/poll-cadence), so a toggle in this browser re-reads it
+// at once: the gate closed since the last poll, so TEST falls back to live data immediately. Old code: TEST stayed on with
+// the stale "available" until the next poll. No clock advance, no refresh event.
+test('turning TEST on re-reads the gate at once and acts on the fresh answer', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  const btn = page.getByTestId('desk-test-switch').getByRole('button', {name: 'TEST data'});
+  await expect(btn).toBeEnabled();
+  let reads = 0;
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/test-mode', route => {
+    reads += 1;
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(LIVE)});
+  });
+  await btn.click();
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(btn).toBeDisabled();
+  await expect(btn).toHaveAttribute('title', LIVE.disabled_reason);
+  await expect(page.getByTestId('react-desk')).not.toHaveAttribute('data-test', 'true');
+  await expect(page.getByTestId('desk-test-banner')).toHaveCount(0);
+});

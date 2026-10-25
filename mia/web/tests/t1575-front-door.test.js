@@ -48,11 +48,10 @@ describe('the one route table', () => {
         { source: '/mia-backend/orchestrator/:path*', destination: 'http://decisions:8001/:path*' },
         { source: '/mia-backend/tracker/:path*', destination: 'http://trades:8002/:path*' },
       ]);
-      // everything else is the same-origin API prefixes, all to decisions (T-1645: the framed Desk's page and files are gone)
-      const desk = rewrites.filter((r) => !r.source.startsWith('/mia-backend/'));
-      expect(desk.every((r) => r.destination.startsWith('http://decisions:8001'))).toBe(true);
-      expect(desk.map((r) => r.source)).toEqual(ROUTES.same_origin_api.api_prefixes.map((p) => `${p}/:path*`));
+      // T-1757: nothing else (the bare same-origin API rewrites to decisions are deleted)
+      expect(rewrites).toEqual(proxies);
       expect(ROUTES.desk_frame).toBeUndefined();
+      expect(ROUTES.same_origin_api).toBeUndefined();
       const redirects = await nextConfig.redirects();
       expect(redirects.length).toBe(ROUTES.redirects.reduce((n, r) => n + r.sources.length, 0));
     } finally {
@@ -60,10 +59,6 @@ describe('the one route table', () => {
     }
   });
 
-  it('no same-origin API prefix is shadowed by a route handler (Next applies rewrites after its own routes)', () => {
-    const handlers = ROUTES.handlers.map((h) => h.path);
-    for (const prefix of ROUTES.same_origin_api.api_prefixes) expect(handlers.some((h) => h === prefix || h.startsWith(`${prefix}/`))).toBe(false);
-  });
 });
 
 describe('removed routes stay removed', () => {
@@ -87,14 +82,14 @@ describe('removed routes stay removed', () => {
 });
 
 describe('proxied paths and writes', () => {
-  it('proxies exactly the table: the three prefixes and the same-origin API prefixes', () => {
-    for (const p of ['/mia-backend/server/news', '/mia-backend/orchestrator', '/mia-backend/tracker/api/tracker/status',
-      '/api/orchestrator/monitor', '/api/operations/board']) {
+  it('proxies exactly the table: the three prefixes', () => {
+    for (const p of ['/mia-backend/server/news', '/mia-backend/orchestrator', '/mia-backend/tracker/api/tracker/status']) {
       expect(isProxiedPath(p)).toBe(true);
     }
-    // T-1645: the framed Desk's page and root files are not proxied any more
+    // T-1645: the framed Desk's page and root files are not proxied any more; T-1757: nor the bare same-origin API paths
     for (const p of ['/dashboard', '/api/shell/machine', '/api/data-sources', '/mia-backend-x/server', '/unknown.js', '/_next/x.js',
-      '/orchestrator-ui/', '/desk-v2.js', '/ui-kpi.js', '/dashboard.css']) {
+      '/orchestrator-ui/', '/desk-v2.js', '/ui-kpi.js', '/dashboard.css', '/api/orchestrator/monitor', '/api/operations/board',
+      '/api/market/indices', '/api/providers/x']) {
       expect(isProxiedPath(p)).toBe(false);
     }
     expect(proxyTarget('/mia-backend/server')).toEqual(['server', '']);
@@ -104,7 +99,8 @@ describe('proxied paths and writes', () => {
   it('sends every browser write to the token-attaching route, and reads nowhere', () => {
     expect(serviceWritePath('GET', '/mia-backend/server/news')).toBeNull();
     expect(serviceWritePath('POST', '/mia-backend/server/ai/model/warm')).toBe('/api/service-write/server/ai/model/warm');
-    expect(serviceWritePath('POST', '/api/orchestrator/alerts/ack')).toBe('/api/service-write/orchestrator/api/orchestrator/alerts/ack');
+    expect(serviceWritePath('POST', '/mia-backend/orchestrator/api/orchestrator/alerts/ack')).toBe('/api/service-write/orchestrator/api/orchestrator/alerts/ack');
+    expect(serviceWritePath('POST', '/api/orchestrator/alerts/ack')).toBeNull();   // T-1757: no bare same-origin API path
     expect(serviceWritePath('PUT', '/orchestrator-ui/api/orchestrator/x')).toBeNull();   // T-1645: no framed Desk page
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
   });

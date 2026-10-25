@@ -87,7 +87,8 @@ async def test_degrading_flags_only_when_last_hour_exceeds_1_5x_the_baseline(sto
                "SERVER": {"sample_size": 5, "errors": 5, "p50_ms": 9000, "p95_ms": 9000}}       # too few to judge
     board = await make_board(store, metrics, ai_down).get()
     orch, tracker, server = card(board, "decisions"), card(board, "trades"), card(board, "server")
-    assert orch["degrading"] and "p95 160 ms" in orch["degrading_reasons"][0]
+    assert orch["degrading"] and orch["degrading_reasons"][0].startswith("slow: p95 0.16 s vs usual 0.")   # T-1533: 2 s.f.
+    assert "ms" not in orch["degrading_reasons"][0]
     assert not tracker["degrading"] and tracker["baseline_comparable"]
     assert not server["degrading"] and not server["baseline_comparable"]
     assert board["header"]["degrading"] == ["decisions"]
@@ -98,6 +99,13 @@ async def test_degrading_flags_only_when_last_hour_exceeds_1_5x_the_baseline(sto
     assert [c["id"] for c in board["cards"]] == ["decisions", "live-signals", "market-data", "server", "trades",
                                                  "jobs", "ai", "web"]
     assert board["thresholds"]["degrading_ratio"] == 1.5 and board["header"]["kite_usage"]["families"]["quote"] == 12
+
+
+@pytest.mark.parametrize("ms,text", [(3990.42, "4.0 s"), (100.868, "0.10 s"), (160, "0.16 s"), (12_345, "12 s"),
+                                     (999, "1.0 s"), (99_900, "100 s"), (250_000, "250 s")])
+def test_latency_reads_in_seconds_to_two_significant_figures(ms, text):
+    from orchestrator.ops_board import _seconds_2sf
+    assert _seconds_2sf(ms) == text
 
 
 @pytest.mark.asyncio

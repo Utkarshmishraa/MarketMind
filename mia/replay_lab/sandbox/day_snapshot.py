@@ -31,7 +31,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-IST = timezone(timedelta(hours=5, minutes=30), "IST")
+from orchestrator.clock import IST   # T-1852: the one IST (no fixed-offset copy here)
 SCHEMA = "day_snapshot/1"
 LABEL = "LIVE RECORD (read-only copy of the live stores)"
 SNAPSHOT_FILE = "live_day.sqlite3"
@@ -72,6 +72,10 @@ LEDGER_TABLES = [
 TRACKER_TABLES = [
     ("tracker_personal_positions", "trk", "personal_positions",
      "ist_date(COALESCE(opened_at, first_seen)) <= :d AND (closed_at IS NULL OR ist_date(closed_at) >= :d)"),
+    # T-1828: the advisory levels of those positions (every version), stored apart from the payload
+    ("tracker_personal_trade_advice", "trk", "personal_trade_advice",
+     "position_id IN (SELECT id FROM trk.personal_positions WHERE ist_date(COALESCE(opened_at, first_seen)) <= :d "
+     "AND (closed_at IS NULL OR ist_date(closed_at) >= :d))"),
     ("tracker_personal_events", "trk", "personal_events", "ist_date(at) = :d"),
     ("tracker_broker_orders", "trk", "broker_orders", "session = :d"),
     ("tracker_broker_order_events", "trk", "broker_order_events",

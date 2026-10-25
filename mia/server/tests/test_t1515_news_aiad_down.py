@@ -46,4 +46,4 @@ def test_aiad_is_asked_again_after_the_retry_window(monkeypatch, stored):
     assert len(calls) == 1
     news_reader._DOWN["until"] = time.monotonic() - 1   # the window has passed
     out = news_reader.list_news("IN", False, True, 1, 0, 18, False)
-    assert len(calls) == 2 and out["freshness"]["reason"].startswith("AIAD did not answer (ConnectError)")
+    assert len(calls) == 2 and out["freshness"]["reason"].startswith("AI is off: start it on System")   # T-1812

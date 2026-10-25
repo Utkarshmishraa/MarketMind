@@ -79,6 +79,7 @@ class LoopDay:
     day_hold_start: time                   # no era: 00:00, so the whole day is held (fail closed)
     retry_hold_start: time
     recorder: tuple[time, time] | None     # None: no era that day, no recorder
+    aiad_window: tuple[time, time] | None = None   # T-1206: the intake's session cadence window (None: no era)
 
 
 @dataclass(frozen=True)
@@ -97,14 +98,22 @@ class LoopSchedule:
     recorder_start: str                    # trading days: the live-session recorder runs from here ...
     recorder_stop: str                     # ... until here (also its --stop)
     recorder_max_starts: int               # a crashing recorder is not restarted all day
+    # T-1206: AIAD's knowledge intake (POST /v1/knowledge/intake): every aiad_session_minutes inside the session window
+    # on a session day, every aiad_other_minutes otherwise
+    aiad_session_from: str = "CM_CAS.open-30m"
+    aiad_session_to: str = "FO.close+5m"
+    aiad_session_minutes: int = 2
+    aiad_other_minutes: int = 30
 
     def on(self, day: date) -> LoopDay:
         at = lambda spec: market_schedule.resolve_time(spec, day)   # noqa: E731
         slots = tuple(sorted(t for t in (at(s) for s in self.batch_slots) if t is not None))
         start, stop = at(self.recorder_start), at(self.recorder_stop)
+        a_from, a_to = at(self.aiad_session_from), at(self.aiad_session_to)
         return LoopDay(batch_slots=slots, day_hold_start=at(self.day_hold_start) or time.min,
                        retry_hold_start=at(self.retry_hold_start) or time.min,
-                       recorder=(start, stop) if start is not None and stop is not None else None)
+                       recorder=(start, stop) if start is not None and stop is not None else None,
+                       aiad_window=(a_from, a_to) if a_from is not None and a_to is not None else None)
 
 
 def _spec(value, what: str) -> str:
@@ -146,7 +155,7 @@ def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
     if not isinstance(raw, dict):
         raise ConfigError("loop: a mapping")
     known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
-             "ban_list_slots_ist", "recorder"}
+             "ban_list_slots_ist", "recorder", "aiad_intake"}
     unknown = set(raw) - known
     if unknown:
         raise ConfigError(f"loop: unknown key(s) {sorted(unknown)}")
@@ -156,6 +165,11 @@ def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
     recorder = raw.get("recorder")
     if not isinstance(recorder, dict) or set(recorder) != {"start_ist", "stop_ist", "max_starts"}:
         raise ConfigError("loop.recorder: {start_ist, stop_ist, max_starts}")
+    aiad = raw.get("aiad_intake")
+    if not isinstance(aiad, dict) or set(aiad) != {"session_from_ist", "session_to_ist", "session_every_minutes",
+                                                   "other_every_minutes"}:
+        raise ConfigError("loop.aiad_intake: {session_from_ist, session_to_ist, session_every_minutes, "
+                          "other_every_minutes}")
     night = tuple(sorted({j.at_ist for j in jobs if j.previous_session and j.at_ist is not None}))
     schedule = LoopSchedule(batch_slots=_spec_slots(raw["batch_slots_ist"], "batch_slots_ist"), night_slots=night,
                             day_hold_start=_spec(raw["day_hold_start_ist"], "loop.day_hold_start_ist"),
@@ -164,7 +178,13 @@ def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
                             ban_slots=_slots(raw["ban_list_slots_ist"], "ban_list_slots_ist"),
                             recorder_start=_spec(recorder["start_ist"], "loop.recorder.start_ist"),
                             recorder_stop=_spec(recorder["stop_ist"], "loop.recorder.stop_ist"),
-                            recorder_max_starts=_bounded(recorder["max_starts"], "recorder.max_starts", 1, 50))
+                            recorder_max_starts=_bounded(recorder["max_starts"], "recorder.max_starts", 1, 50),
+                            aiad_session_from=_spec(aiad["session_from_ist"], "loop.aiad_intake.session_from_ist"),
+                            aiad_session_to=_spec(aiad["session_to_ist"], "loop.aiad_intake.session_to_ist"),
+                            aiad_session_minutes=_bounded(aiad["session_every_minutes"],
+                                                          "aiad_intake.session_every_minutes", 1, 60),
+                            aiad_other_minutes=_bounded(aiad["other_every_minutes"],
+                                                        "aiad_intake.other_every_minutes", 1, 240))
     # The order rules hold on every day the schedule covers; checked on today's era (as the anchors resolve today).
     day = datetime.now(IST).date()
     resolved = [market_schedule.resolve_time(s, day) for s in schedule.batch_slots]

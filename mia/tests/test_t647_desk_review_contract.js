@@ -30,6 +30,8 @@ const REC = {
   ...CONTRACT,
   // closed_aliases (orchestrator/pnl_contract.py): aliases of the since-entry figures
   gross_pnl: 260, net_pnl: 230, net_pnl_reason: null, charges: 30, charges_reason: null,
+  // T-1813: the Tracker's trade R (personal_trades.closed_r): (120 − 100) / (100 − 90) = 2.0 gross; net 230 / (10 × 10 qty) = 2.3
+  r_multiple: 2.0, r_gross: 2.0, r_net: 2.3, r_stop: 90, r_stop_source: 'MIA_RULE', r_anchor: 100, risk_per_unit: 10, trade_risk: 100,
 };
 
 test('carried closed leg: gross, charges and net are the contract figures, not realised − charges arithmetic', () => {
@@ -40,15 +42,15 @@ test('carried closed leg: gross, charges and net are the contract figures, not r
   assert.notEqual(rv.net, REC.realised - REC.charges_since_entry, 'not the naive realised − charges (170)');
   assert.equal(line(rv, 'Result'), '+₹260.00 gross (your fills, FIFO) − ₹30.00 charges = +₹230.00 net · Tracker P&L contract (TRACKER_PNL_CONTRACT_V1), since entry');
   assert.match(line(rv, 'P&L basis'), /^gross: SINCE_ENTRY_FILLS_FIFO_V1 · charges: MIA_ESTIMATE_COSTS_YAML.* \(EXECUTED_ORDERS\) · net: net_since_entry = gross_since_entry - charges_since_entry/);
-  // trade R reads the same figures: risk per unit 100 − 90 = 10 x 10 qty = 100
-  assert.equal(rv.tradeR, 2.6);
+  // T-1813: trade R is the Tracker's figure (gross R from the exit price, net R from the contract's net 230), passed through
+  assert.equal(rv.tradeR, 2.0);
   assert.equal(rv.rNet, 2.3);
 });
 
 test('contract with unknown charges: charges and net UNAVAILABLE with the contract reason; nothing estimated', () => {
   const why = 'fills (order values) unknown for this leg';
   const rec = {...REC, charges_since_entry: null, charges_since_entry_reason: why, net_since_entry: null, net_since_entry_reason: why,
-    net_pnl: null, net_pnl_reason: why, charges: null, charges_reason: why};
+    net_pnl: null, net_pnl_reason: why, charges: null, charges_reason: why, r_net: null};   // T-1813: no net, so the Tracker gives no net R
   const rv = R.closedTrackerReview(rec, {});
   assert.equal(rv.gross, 260);
   assert.equal(rv.charges, null);
@@ -62,7 +64,8 @@ test('missing contract (older Tracker, as orchestrator/pnl_contract.py passes it
   const passed = {...REC, pnl_contract: null, gross_since_entry: null, charges_since_entry: null, net_since_entry: null,
     gross_since_entry_reason: NO_CONTRACT_PY, charges_since_entry_reason: NO_CONTRACT_PY, net_since_entry_reason: NO_CONTRACT_PY,
     gross_pnl: null, net_pnl: null, net_pnl_reason: NO_CONTRACT_PY, charges: null, charges_reason: NO_CONTRACT_PY,
-    risk_inputs: {charges: 8, realised_gross: 200}};
+    risk_inputs: {charges: 8, realised_gross: 200},
+    r_multiple: null, r_gross: null, r_net: null, r_stop: null, r_anchor: null, risk_per_unit: null, trade_risk: null};   // older Tracker: no closed_r (T-1813) either
   const rv = R.closedTrackerReview(passed, {});
   assert.equal(rv.gross, null);
   assert.equal(rv.charges, null);

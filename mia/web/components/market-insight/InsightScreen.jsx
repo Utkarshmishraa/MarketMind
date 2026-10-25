@@ -178,10 +178,10 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const counts = buildupCounts(entry);
   const spot = frozen.frozen ? null : oi?.spot_price;
   const pts = v => (isNum(v) && isNum(spot) ? `${signed(Math.round(v - spot), 0)} pts from spot` : 'distance n/a');
-  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (weak: the service flag, not yet tested on past data)' : ''} · ${frozen.frozen ? 'distance UNAVAILABLE (spot frozen)' : pts(w.strike)}` : 'not in the OI payload');
+  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (weak: the service flag, not yet tested on past data)' : ''} · ${frozen.frozen ? 'distance not available (spot frozen)' : pts(w.strike)}` : 'not in the OI payload');
   const DETAIL = {
     atm: <div data-testid="expiry-detail">
-      <p>Expiry {expiry.known ? expiry.label : `UNAVAILABLE (${expiry.reason})`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
+      <p>Expiry {expiry.known ? expiry.label : `not available: ${expiry.reason}`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
       {expiry.known ? <p>{expiry.sessionsLeft !== null ? `${expiry.sessionsLeft} trading sessions incl. today.` : `Sessions left n/a (${expiry.holidaysReason}).`}</p> : null}
       {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'session_days.json'}).</p> : null}
       {expiry.next ? <p>Next series {expiry.next.label}.</p> : null}
@@ -205,9 +205,9 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     <span key="src" className="ui-chip" data-testid="market-insight-source" title={PROVIDER_NOTE}>{source ? (closed && /LIVE/i.test(String(source)) ? 'RECORDED DATA' : String(source).replace(/_/g, ' ')) : 'source not read'}</span>,   // honest label: a closed market is recorded data, never LIVE
   ].filter(Boolean);
   const notices = <>
-    {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">STALE LIMIT NOT LOADED: {data.config.error || 'the config route answered nothing'}; ages are shown, nothing is called LIVE.</p> : null}
+    {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">Could not load the quote freshness limit; ages are still shown, and no data is labelled live.</p> : null}
     {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>CONFIG: {cfg.problems.length} problem{cfg.problems.length === 1 ? '' : 's'}: {cfg.problems.join('; ')}</p> : null}
-    {frozen.frozen ? <p className="ui-state" data-kind="stale">SPOT FROZEN {frozen.since ? `from ${frozen.since}` : '(closing auction)'}: {frozen.text} {symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).</p> : null}
+    {frozen.frozen ? <p className="ui-state" data-kind="stale">Index spot is frozen {frozen.since ? `from ${frozen.since}` : '(closing auction)'}: {frozen.text} {symbol} futures are not available as a live proxy in the Insight feed.</p> : null}
     {expiry.isExpiryDay ? <p className="ui-state">EXPIRY DAY: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series.</p> : null}
     {optionDated ? <p className="ui-state">DATED: option data from {shortDate(optionDated)}, not today.</p> : null}
   </>;

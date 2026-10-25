@@ -61,11 +61,13 @@ function Find-MmSameTreeSha8 {
     return ''
 }
 
-function Get-MmImageBuildSha {
-    # T-1707: the commit an image was built from (its MARKETMIND_BUILD_SHA; the web app shows it as the build stamp), or ''
-    param([Parameter(Mandatory)] [string]$Ref)
-    foreach ($line in @(& docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $Ref 2>$null)) {
-        if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=([0-9a-f]{7,40})$') { return $Matches[1] }
+function Get-MmContainerBuildSha {
+    # T-1707 / T-1810: the commit stamp a container was created with (its MARKETMIND_BUILD_SHA environment; the web app
+    # shows it as the build stamp), or '' when it has none. Images carry no stamp: a container kept by the restart plan
+    # keeps the stamp it was created with.
+    param([Parameter(Mandatory)] [string]$Name)
+    foreach ($line in @(& docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $Name 2>$null)) {
+        if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=(.*)$') { return $Matches[1] }
     }
     return ''
 }
@@ -92,10 +94,7 @@ function Get-MmRestartPlan {
     $keep = @()
     $byStamp = @{}
     foreach ($svc in $candidates) {
-        $stamp = ''
-        foreach ($line in @(& docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$Prefix-$svc" 2>$null)) {
-            if ("$line".Trim() -match '^MARKETMIND_BUILD_SHA=(.*)$') { $stamp = $Matches[1] }
-        }
+        $stamp = Get-MmContainerBuildSha "$Prefix-$svc"
         # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA (the ai service carries none) cannot
         # be compared - and setting $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required
         # variable MARKETMIND_BUILD_SHA is missing". Not comparable = recreate (never keep on doubt).

@@ -28,6 +28,8 @@ def held_card(client, event_id):
 
 
 def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, monkeypatch):   # noqa: F811
+    from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
+    essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from orchestrator.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "enforce_negative", allow_override=True)

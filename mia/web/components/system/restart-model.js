@@ -11,7 +11,7 @@ const HOUR_MS = 3600_000;
 const HEALTH_WORDS = {
   FAULT: 'is not answering its health probe (FAULT)',
   WARN: 'answers, but reports a problem (WARN)',
-  UNAVAILABLE: 'sends no health data to the board (UNAVAILABLE)',
+  UNAVAILABLE: 'sends no health data to the board',
 };
 const OUTCOME = {
   done: ['ok', 'Restarted'],
@@ -66,7 +66,7 @@ export function restartPanel(svc, state, {now = Date.now(), stateError = false} 
     name, cause,
     cost: row?.cost || 'The restart cost is not published (the watchdog has not reported this service).',
     command: row?.command || `docker restart marketmind-prod-${name}`,
-    guarded: Boolean(row?.session_guarded), inSession: Boolean(rules.in_session_now), freeze: rules.freeze_ist || '08:15-15:45',
+    guarded: Boolean(row?.session_guarded), inSession: Boolean(rules.in_session_now), freeze: rules.freeze_ist || 'no freeze today',
     budget: rules.budget_per_hour ?? null,
     available: !unavailable && !pending, unavailable: pending ? null : unavailable, pending: Boolean(pending), result,
   };

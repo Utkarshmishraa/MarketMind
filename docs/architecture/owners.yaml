@@ -49,6 +49,7 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
 shared:   # importable by every service; a shared module imports no service package. Verified from each docstring.
   - {path: mia/market_contracts/, package: market_contracts, reason: "versioned inter-service contracts without service implementation dependencies"}
   - {path: mia/market_observability/, package: market_observability, reason: "shared telemetry transport; the only logging path (CLAUDE.md)"}
+  - {path: mia/ai_state.py, package: ai_state, reason: "the one AI-off vs AI-failed rule and host AI mode for every AIAD caller (T-1195)"}
   - {path: mia/kite_limiter.py, package: kite_limiter, reason: "one request budget per Kite endpoint family, shared by every process (T-374)"}
   - {path: mia/market_schedule.py, package: market_schedule, reason: "the single reader of config/session_schedule.yaml (T-360, D-003)"}
   - {path: mia/market_rates.py, package: market_rates, reason: "the single reader of config/market_rates.yaml (T-377)"}
@@ -203,13 +204,13 @@ domains:
         exceptions:
           - {path: mia/replay_lab/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the decisions store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
+          - {path: mia/replay_lab/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the decisions store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
           - {path: mia/replay_lab/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/opening_block_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/settings_overview.py, store: orchestrator.sqlite3, reason: "settings CLI locates the decisions store for the overview", ticket: T-1251}
 
   - id: alerts
     domain: "Alerts, acks, in-app notifications"
@@ -249,7 +250,7 @@ domains:
     domain: "Strategy configs, research, certification"
     owner: {service: jobs, label: "jobs (`replay_lab`, `strategy_lab`) + `mia/config`", modules: [mia/replay_lab/, mia/strategy_lab/]}
     store: "trial and certification ledgers"
-    db_files: [gate.sqlite3, replay.sqlite3, alerts_replay.sqlite3]
+    db_files: [gate.sqlite3, alerts_replay.sqlite3]
     writers: [mia/replay_lab/, mia/strategy_lab/]
     readers: "decisions (backtest gate)"
     gap: "no single registry; CERTIFIED cell needs owner approval: T-1152"
@@ -414,7 +415,7 @@ domains:
     domain: "Service token on every write route (decisions, trades, server)"
     owner: {service: shared, label: "shared (`market_observability/service_token.py`); web server side `lib/server/service-token.server.js`", modules: [mia/market_observability/service_token.py, mia/web/lib/server/service-token.server.js]}
     store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`)"
-    writers: [deploy/docker/Run-Docker.ps1, deploy/docker/run-docker.sh]
+    writers: [deploy/docker/Run-Docker.ps1]
     readers: "web, server, decisions, trades, market-data, live-signals, jobs (not ai)"
     gap: "-"
     checks: []
@@ -476,13 +477,15 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ideas/router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/stock_profile.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/market_context.py, imports: insight_data, reason: *ID, ticket: T-1250}
+    - {path: mia/orchestrator/alert_candidates.py, imports: replay_lab, reason: "the nightly alert-candidate search replays candidates with the staged engine and splits by the one validation rules (replay_lab.tools.promote, splits, baseline, trial_ledger)", ticket: T-1346}
+    - {path: mia/orchestrator/family_ladder.py, imports: replay_lab, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (replay_lab.backtest.gate_store), as backtest_gate.py does", ticket: T-1589}
     - {path: mia/orchestrator/paper_ledger.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/paper_ledger.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/paper_replay.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/paper_scores.py, imports: replay_lab, reason: *RL, ticket: T-1250}
-    - {path: mia/orchestrator/replay_check.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/session_outcomes.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/session_outcomes_router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/day_runs_router.py, imports: replay_lab, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (replay_lab.sandbox.day_runs)", ticket: T-1392}
     - {path: mia/orchestrator/settings_overview.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/user_strategies_router.py, imports: strategy_lab, reason: *SL, ticket: T-1250}
     - {path: mia/replay_lab/alert_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
@@ -498,6 +501,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/sandbox/day_snapshot.py, imports: orchestrator, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (orchestrator.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
+    - {path: mia/replay_lab/sandbox/candidates.py, imports: orchestrator, reason: "Test a day 8/8: the candidate batch reads the OPEN alert candidates with their own store (orchestrator.alert_candidates.CandidateStore on the paper-ledger side file, read only) instead of a copy of that search", ticket: T-1393}
+    - {path: mia/replay_lab/sandbox/day_runs.py, imports: orchestrator, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (orchestrator.inbox.Inbox._row) and the change freeze from market_schedule", ticket: T-1392}
     - {path: mia/replay_lab/sandbox/ports.py, imports: orchestrator, reason: "Test a day: the replay bars / quotes ports implement orchestrator.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
     - {path: mia/replay_lab/sandbox/ports.py, imports: signal_engine, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (signal_engine.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: mia/replay_lab/sandbox/run_day.py, imports: orchestrator, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
@@ -556,12 +561,12 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
 kite_gateway:
   owner: [mia/insight_data/, mia/kite_limiter.py]
   exceptions:
-    - {path: mia/orchestrator/operations.py, ticket: T-1520, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "read the usage from market-data /health (kite_calls_by_family + limiter usage)"}
-    - {path: mia/server/src/controllers/broker_controller.py, ticket: T-1520, reason: "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data diagnostics route that probes through the gateway queues"}
-    - {path: mia/server/src/services/broker_config_service.py, ticket: T-1520, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
-    - {path: mia/server/src/services/candle_sync.py, ticket: T-1520, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read", replacement: "market-data history only (day pieces); delete the MCP branch"}
-    - {path: mia/server/src/services/mcp_sse_client.py, ticket: T-1520, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
-    - {path: mia/server/src/services/holdings_sync_service.py, ticket: T-1520, reason: "holdings: Kite MCP fallback (the REST read now goes through broker_positions' shared reader)", replacement: "market-data account snapshot GET (holdings), refreshed by the gateway"}
+    - {path: mia/orchestrator/operations.py, ticket: T-1554, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "market-data /health kite_limiter_usage, built behind MIA_KITE_GATEWAY_READS (default off); delete the limiter read once switched"}
+    - {path: mia/server/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MIA_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
+    - {path: mia/server/src/services/broker_config_service.py, ticket: T-1554, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
+    - {path: mia/server/src/services/candle_sync.py, ticket: T-1554, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data history only (day pieces); delete the MCP branch when no use is logged for 7 days"}
+    - {path: mia/server/src/services/mcp_sse_client.py, ticket: T-1554, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
+    - {path: mia/server/src/services/holdings_sync_service.py, ticket: T-1554, reason: "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data /api/account/holdings behind MIA_KITE_GATEWAY_READS (default off); delete the MCP branch when no use is logged for 7 days"}
     - {path: mia/server/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Desk read them. LAST to move: positions and orders drive the stop alerts"}
     - {path: mia/server/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
     - {path: mia/server/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
@@ -583,7 +588,7 @@ store_mounts:
     server-candles: server
     aiad-state: ai
     client-cache: web
-    secrets: ops                   # the service token, written by Run-Docker.ps1 / run-docker.sh
+    secrets: ops                   # the service token, written by Run-Docker.ps1
     aiad-client: ops               # the AIAD client token, written by the host runner
     insight-session: server        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     server-candles/config: server

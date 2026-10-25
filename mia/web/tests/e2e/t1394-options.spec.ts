@@ -99,6 +99,7 @@ test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten cha
     await expect(page.locator(`[data-card="${CARD[q]}"] [data-question-compact="${q}"]`), `${q} facts in the card`).toBeAttached();
     await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
     await expect(page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`), `${q} view in the drawer`).toBeAttached();
+    if (q === 'q3') await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q3"]')).toContainText('Charges and slippage are not included in this snapshot');
     await page.keyboard.press('Escape');
   }
   await page.locator('[data-card="means"] .ui-card-title').click();   // OI concentration (q1) is the drawer of "What this means"
@@ -111,6 +112,16 @@ test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten cha
   // the other pair: FINNIFTY & MIDCAP
   await tools.getByRole('group', {name: 'Index pair'}).getByRole('button', {name: 'FINNIFTY & MIDCAP'}).click();
   await expect(page.getByTestId('market-insight-screen')).toHaveAttribute('data-symbol', 'FINNIFTY');
+});
+
+test('Options explains why the volatility chart is unavailable during the index freeze', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json({...F.OPEN, index_frozen: true})));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  await expect(page.locator('.ui-drawer[data-open="true"] [data-viz="iv-smile"]'))
+    .toHaveText('The volatility chart is unavailable while index prices are frozen.');
 });
 
 test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', async ({page}) => {
@@ -169,4 +180,89 @@ test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 rea
   expect(await card.locator('.ui-card-foot').boundingBox(), 'the footer keeps its place').toEqual(foot);
   const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
   expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
+});
+
+test('Options explains missing liquidity in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json({...F.CHAIN, strikes: []})));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const liquidity = page.locator('.ui-drawer[data-open="true"] [data-question="q3"]');
+  await expect(liquidity).toContainText('Liquidity details are not available: this contract is missing from the loaded option chain.');
+  await expect(liquidity).not.toContainText('UNAVAILABLE');
+});
+
+test('Options explains index-day gaps without internal codes', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await openOptions(page);
+  await page.locator('[data-card="move"] .ui-card-title').click();
+  const drawer = page.locator('.ui-drawer[data-open="true"]');
+  await drawer.getByRole('button', {name: 'About: NIFTY today'}).click();
+  const info = page.locator('[data-popover-panel]:visible');
+  await expect(info).toContainText('Previous session high and low are not available');
+  await expect(info).toContainText('An index has no traded volume, so VWAP does not apply');
+  await expect(info).not.toContainText(/UNAVAILABLE|D-002|event_calendar\.yaml/);
+});
+
+test('Options labels a liquidity check with missing volume in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map(row => row.strikePrice === F.CHAIN.atm_strike
+    ? {...row, CE: {...row.CE, totalTradedVolume: null}} : row)};
+  await page.route('**/api/market-insight/market/option-chain/*', route => route.fulfill(json(chain)));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const volume = page.locator('.ui-drawer[data-open="true"] [data-question="q3"] [data-check="Volume today"]');
+  await expect(volume).toContainText('Not available');
+  await expect(volume).toContainText('volume missing from this snapshot');
+  await expect(volume).not.toContainText('UNAVAILABLE');
+});
+
+test('Options describes a missing bid, ask and last price in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  const chain = {...F.CHAIN, strikes: F.CHAIN.strikes.map(row => row.strikePrice === F.CHAIN.atm_strike
+    ? {...row, CE: {...row.CE, bidprice: null, askPrice: null, lastPrice: null}} : row)};
+  await page.route('**/api/market-insight/market/option-chain/*', route => route.fulfill(json(chain)));
+  await openOptions(page);
+  await page.locator('[data-card="liquidity"] .ui-card-title').click();
+  const question = page.locator('.ui-drawer[data-open="true"] [data-question="q3"]');
+  const bidAsk = question.locator('[data-viz="bid-ask"]');
+  const cost = question.locator('[data-viz="cost"]');
+  await expect(bidAsk).toContainText('Bid and ask are not available: no depth in this snapshot');
+  await expect(cost).toContainText('Last price is not available');
+  await expect(bidAsk).not.toContainText('UNAVAILABLE');
+  await expect(cost).not.toContainText('UNAVAILABLE: no last price');
+});
+
+test('Options explains an empty OI change chart in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/oi/analytics/*', route => route.fulfill(json({...F.OI, strike_comparison: []})));
+  await openOptions(page);
+  await page.locator('[data-card="means"] .ui-card-title').click();
+  const question = page.locator('.ui-drawer[data-open="true"] [data-question="q1"]');
+  await expect(question).toContainText('Change in open interest is not available: no strike data in this snapshot.');
+  await expect(question).not.toContainText('UNAVAILABLE');
+});
+
+test('Options explains when the open-interest snapshot has no strike data', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json({...F.OI, strike_comparison: []})));
+  await openOptions(page);
+  await expect(page.getByTestId('mi-ladder')).toContainText('No strike data in this open-interest snapshot.');
+});
+
+test('Options explains frozen index values in plain words', async ({page}) => {
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockOptions(page);
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json({...F.OPEN, index_frozen: true})));
+  await openOptions(page);
+  const banner = page.locator('[data-kind="stale"]').filter({hasText: 'futures are not available as a live proxy'});
+  await expect(banner).toContainText('Spot-based values are not available during this window.');
+  await expect(banner).toContainText('NIFTY futures are not available as a live proxy in the Insight feed.');
+  await expect(banner).not.toContainText('UNAVAILABLE');
 });

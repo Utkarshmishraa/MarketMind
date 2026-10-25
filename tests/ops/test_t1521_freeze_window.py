@@ -35,7 +35,7 @@ EVENING = "2026-10-23T16:00:00+05:30"
 
 
 def _env(**extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_IN_SESSION")}
+    env = dict(os.environ)
     env.update(extra)
     return env
 

@@ -133,7 +133,7 @@ def test_aiad_off_projects_nothing_and_labels_the_events_stale(monkeypatch, env)
     aiad_answers(monkeypatch, httpx.ConnectError("refused"))
     result = sentiment_collector.analyse_recent_headlines(hours=24)
     assert events(env) == []
-    assert result["freshness"]["status"] == "STALE" and "AIAD did not answer" in result["freshness"]["reason"]
+    assert result["freshness"]["status"] == "STALE" and "AI is off: start it on System" in result["freshness"]["reason"]   # T-1812
 
 
 def test_no_aiad_on_the_machine_is_stale_without_starting_anything(monkeypatch, env):
