@@ -24,7 +24,7 @@ function BacktestBar({ label, value, total, color }) {
   );
 }
 
-export default function StrategyPanel({ strategies = [], activeSignals = [], onStrategyChange }) {
+export default function StrategyPanel({ strategies = [], activeSignals = [], formatPrice, onStrategyChange }) {
   return (
     <div className="strategy-panel">
       <div className="strategy-selector">
@@ -107,7 +107,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
                         <td>
                           <span className={`signal-pill ${sig.signal === 'BUY' ? 'sig-buy' : 'sig-sell'}`}>{sig.signal}</span>
                         </td>
-                        <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>₹{sig.price?.toFixed(2)}</td>
+                        <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>₹{formatPrice(sig.price)}</td>
                         <td style={{ color: 'var(--muted)', fontSize: 11 }}>{sig.note}</td>
                       </tr>
                     ))}
@@ -118,7 +118,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
 
             {bt.openTrade && (
               <div className="open-trade-banner">
-                <span>🟢 Open trade entered {bt.openTrade.entryDate} at ₹{bt.openTrade.entry?.toFixed(2)}</span>
+                <span>🟢 Open trade entered {bt.openTrade.entryDate} at ₹{formatPrice(bt.openTrade.entry)}</span>
                 {bt.openTradePnlPct != null && (
                   <strong style={{ color: bt.openTradePnlPct >= 0 ? 'var(--up)' : 'var(--down)', marginLeft: 10 }}>
                     {bt.openTradePnlPct > 0 ? '+' : ''}{bt.openTradePnlPct}% unrealised
