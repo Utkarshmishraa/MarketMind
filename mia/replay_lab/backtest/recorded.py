@@ -1,7 +1,7 @@
 """T-1898 (design P6(a), docs/designs/backtest-data-freshness.md): our own live recordings as a labelled DISPLAY source.
 
 The signal engine records 1-minute bars and ticks at ``<data root>/market_minds/<bars_1m|ticks>/symbol=X/date=D/
-part.parquet`` (``signal_engine.store``). Own bars are not Kite bars (design 1.4): nothing here feeds the backtest cache,
+part.parquet`` (``signal_engine.store``; X = ``replay_lab.backtest.file_name``, which its ``safe_symbol`` agrees with). Own bars are not Kite bars (design 1.4): nothing here feeds the backtest cache,
 statistics, gate or certification. This module only says, per symbol and session, where the bars a screen could show
 come from: Kite exchange history, the Kite data the backtest fills a missed session from (``data.intraday_bars``:
 KITE_RESAMPLED_1M / KITE_EVENING_CACHE), our own recording (RECORDED_LIVE, "recorded live, not exchange history") or
@@ -11,10 +11,9 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from replay_lab.backtest import data_root, load_config
+from replay_lab.backtest import data_root, file_name, load_config
 from replay_lab.backtest.coverage import FILLED_1M, FILLED_EVENING, filled_stores, series_sessions
 from replay_lab.backtest.data import KITE_EVENING_CACHE, KITE_RESAMPLED_1M, Cache, _is_index, by_session, nse_symbol
-from signal_engine.store import safe_symbol
 
 KITE, RECORDED_LIVE, MISSING = "KITE", "RECORDED_LIVE", "MISSING"
 RECORDED_LABEL = "recorded live, not exchange history"
@@ -64,7 +63,7 @@ def session_source(cache: Cache, symbol: str, session: date, recorded: set[str])
                 return source
     elif newest is not None and session in by_session(cache.bars("5minute", symbol)):   # older than the file tails
         return KITE
-    return RECORDED_LIVE if safe_symbol(symbol) in recorded else MISSING
+    return RECORDED_LIVE if file_name(symbol) in recorded else MISSING   # the recorder's partition name (sandbox/ports)
 
 
 def session_sources(underlyings: list[str], session: date, config: dict | None = None) -> dict:
