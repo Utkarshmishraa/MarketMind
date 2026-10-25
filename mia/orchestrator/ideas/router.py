@@ -2450,8 +2450,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         """T-494: append the user's process note to idea_process_journal (followed the plan, rule broken, failure code
         from the fixed 05 §11.4 vocabulary, note, mood). Recording only: no decision path reads it. Before this route
         journal.add_process_entry had no caller outside the tests, so the live table stayed empty (live 24 Oct: 0 rows).
-        422 = the note does not fit the vocabulary or limits; 404 = no such idea."""
+        422 = the note does not fit the vocabulary or limits; 404 = no such idea. T-1039 (AT-5): a lesson is written on
+        LIVE ideas only; a replay / simulated idea is 409 (the lesson record is the owner's real trading evidence)."""
         from orchestrator.ideas import journal
+        if str(mode).lower() != "live":
+            raise HTTPException(409, "Lessons are written on live ideas only; this is a replay or simulated idea.")
         store = store_for(mode)
         await asyncio.to_thread(find_idea, store, idea_id)
         try:
