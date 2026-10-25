@@ -6548,6 +6548,12 @@ ignored:
 - file: mia/config/costs.yaml
   pattern: rounding.*
   reason: Decimal places of cost results.
+- file: mia/config/costs.yaml
+  pattern: schedules.*
+  reason: 'T-1157: fee-schedule identity (current id / effective date) and PAST schedules (overrides valid only for
+    trade dates before the current one, each with its primary source URL and retrieved date inline). Historical
+    record read by option_charges.schedule_for for backtests; no live decision reads it, and the active rates are
+    the registered rows above.'
 - file: mia/config/instruments.yaml
   pattern: nifty50_*
   reason: 'NIFTY 50 membership and sector map: reference data that follows NSE reconstitution, not a setting.'
