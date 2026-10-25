@@ -3,12 +3,14 @@
 // Review drawer unchanged. Read-only diagnostics: nothing here approves, sizes or places a trade.
 import {useMemo, useState} from 'react';
 import {useServedSchedule} from '@/hooks/query-core';
-import PairedChart from '@/components/chart/PairedChart';
+import dynamic from 'next/dynamic';
 import {CHART_INDICATORS} from '@/components/chart/catalogue';
 import {paneDrawing} from '@/components/chart/pane-data';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
 import styles from '@/components/desk/Review.module.css';
 
+// the chart (and its styles) loads only after Load: the Backtest page carries no chart styles until then (T-1697)
+const PairedChart = dynamic(() => import('@/components/chart/PairedChart'), {ssr: false, loading: () => <p role="status">Loading the chart…</p>});
 // the overlays a pane draws (paneDrawing skips volume and Supertrend), with the catalogue's default on / off
 const REPLAY_OVERLAYS = CHART_INDICATORS.filter(d => d.kind === 'overlay' && d.id !== 'volume' && d.id !== 'supertrend');
 
