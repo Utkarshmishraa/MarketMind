@@ -131,4 +131,8 @@ test('desk-held-families + T-1572: a held card shows its backtest numbers from b
   await expect(line3).not.toHaveAttribute('title', /not in this answer/);
   await selectNew(page, `q:${held.event_id}`);
   await expect(await caseCard(page, 'levels')).toBeVisible();
+  const gateFact = page.locator('[data-testid="react-desk"] .ui-facts .ui-fact')
+    .filter({has: page.getByText('Backtest gate', {exact: true})}).locator('dd[data-tone]');
+  await expect(gateFact).toHaveCount(1);
+  await expect(gateFact).toHaveAttribute('data-tone', 'info');
 });
