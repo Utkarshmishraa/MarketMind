@@ -2,12 +2,10 @@ from datetime import date, datetime
 
 import market_schedule
 from orchestrator.ideas.lifecycle import Idea
-from orchestrator.ideas.service import TRACKING_ENDED, ended_untracked_ideas, option_lane_tracks
+from orchestrator.ideas.service import OPTION_CARRY_MAX_SESSIONS, TRACKING_ENDED, ended_untracked_ideas, option_lane_tracks
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.ideas.simulate import session_close_at
-
-MIN_SESSIONS = 3   # config/ideas.yaml relative_volume.min_sessions
 
 
 def idea(idea_id, opened, status, family="STAGED_BREAKOUT"):
@@ -36,8 +34,8 @@ def test_previous_session_untriggered_staged_ideas_expire_at_their_close(tmp_pat
         idea("today-pending", monday, "PENDING"),
     ], now)
 
-    assert ended_untracked_ideas(store, datetime(2026, 10, 16, 15, 34, tzinfo=IST), MIN_SESSIONS) == []
-    expired = ended_untracked_ideas(store, now, MIN_SESSIONS)
+    assert ended_untracked_ideas(store, datetime(2026, 10, 16, 15, 34, tzinfo=IST)) == []
+    expired = ended_untracked_ideas(store, now)
     assert {row.idea_id for row in expired} == {"old-pending", "old-watch-only"}
     assert all(row.status == "EXPIRED" for row in expired)
     assert all(row.events[-1].type == "IDEA_EXPIRED" for row in expired)
@@ -49,19 +47,19 @@ def test_previous_session_untriggered_staged_ideas_expire_at_their_close(tmp_pat
     assert rows["old-pending"]["events"][-1]["type"] == "IDEA_EXPIRED"
     assert rows["old-equity"]["status"] == "PENDING"
     assert rows["today-pending"]["status"] == "PENDING"
-    assert ended_untracked_ideas(store, now, MIN_SESSIONS) == []
+    assert ended_untracked_ideas(store, now) == []
 
 
-def test_t1886_option_lane_window_follows_the_schedule_holiday_and_weekend():
-    """20 Oct 2026 is an NSE holiday (Dussehra) and 24-25 Oct a weekend: the 7-day 5-minute window and the 3 earlier
-    sessions the relative-volume profile needs decide how long a carried idea is re-derived."""
+def test_t1887_option_lane_follows_a_carried_idea_for_its_sessions_by_the_schedule():
+    """T-1887 (was T-1886's 7-day window: 1-2 sessions): a carried idea is followed for OPTION_CARRY_MAX_SESSIONS
+    sessions counted by the schedule (20 Oct 2026 is an NSE holiday, weekends do not count)."""
     schedule = market_schedule.load()
-    assert schedule.is_trading_day(date(2026, 10, 20)) is False
-    tracks = lambda opened, day: option_lane_tracks(opened, day, MIN_SESSIONS, schedule)  # noqa: E731
-    assert tracks(date(2026, 10, 19), date(2026, 10, 21)) is True    # 14, 15, 16 before it
-    assert tracks(date(2026, 10, 19), date(2026, 10, 22)) is False   # only 15, 16 left in the window
-    assert tracks(date(2026, 10, 23), date(2026, 10, 26)) is True    # Friday's idea is still followed on Monday
-    assert tracks(date(2026, 10, 23), date(2026, 10, 27)) is False
+    assert OPTION_CARRY_MAX_SESSIONS == 10 and schedule.is_trading_day(date(2026, 10, 20)) is False
+    tracks = lambda opened, day: option_lane_tracks(opened, day, schedule)  # noqa: E731
+    assert tracks(date(2026, 10, 19), date(2026, 10, 22)) is True    # was False under the 7-day window
+    assert tracks(date(2026, 10, 19), date(2026, 11, 2)) is True     # session 10 (the holiday skipped)
+    assert tracks(date(2026, 10, 19), date(2026, 11, 3)) is False    # session 11
+    assert tracks(date(2026, 10, 23), date(2026, 10, 27)) is True    # was False
 
 
 def test_t1886_ideas_no_live_pass_follows_end_with_an_honest_reason(tmp_path):
@@ -78,30 +76,28 @@ def test_t1886_ideas_no_live_pass_follows_end_with_an_honest_reason(tmp_path):
     ], sunday)
 
     # Friday after the close (a trading day): Friday's ideas are that session's own, nothing of Friday ends yet
-    assert {i.idea_id for i in ended_untracked_ideas(store, datetime(2026, 10, 23, 15, 40, tzinfo=IST),
-                                                     MIN_SESSIONS)} == {"staged-15", "intraday-19"}
+    assert {i.idea_id for i in ended_untracked_ideas(store, datetime(2026, 10, 23, 15, 40, tzinfo=IST))}         == {"staged-15"}
 
-    ended = {i.idea_id: i for i in ended_untracked_ideas(store, sunday, MIN_SESSIONS)}
-    assert set(ended) == {"staged-fri", "staged-15", "intraday-thu", "intraday-19"}
+    ended = {i.idea_id: i for i in ended_untracked_ideas(store, sunday)}
+    assert set(ended) == {"staged-fri", "staged-15"}   # T-1887: carried intraday ideas are still followed
     assert all(i.status == "CLOSED" and i.events[-1].type == TRACKING_ENDED and i.events[-1].price is None
                for i in ended.values())
     assert ended["staged-fri"].events[-1].at == session_close_at(friday)
     assert ended["staged-15"].events[-1].at == session_close_at(date(2026, 10, 15))
-    assert ended["intraday-thu"].events[-1].at == session_close_at(friday)          # followed through Friday
-    assert ended["intraday-19"].events[-1].at == session_close_at(date(2026, 10, 21))   # the holiday shortened it
-    assert "21" in ended["intraday-19"].events[-1].detail["reason"]
 
     store.save_ideas(list(ended.values()), detected_at=sunday, live_session=date(2026, 10, 26))
     rows = {row["idea_id"]: row for row in store.ideas(limit=20, events="full")}
     assert rows["staged-fri"]["status"] == "CLOSED"
     assert rows["staged-fri"]["events"][-1]["type"] == TRACKING_ENDED
     assert rows["intraday-fri"]["status"] == "ACTIVE"     # D-001: carried, Monday's pass still follows it
+    assert rows["intraday-19"]["status"] == "ACTIVE" and rows["intraday-thu"]["status"] == "ACTIVE"
     assert rows["equity-fri"]["status"] == "ACTIVE"
-    assert ended_untracked_ideas(store, sunday, MIN_SESSIONS) == []
+    assert ended_untracked_ideas(store, sunday) == []
 
-    # Tuesday: Friday's intraday idea left the window after Monday, so it ends at Monday's close
-    tuesday = ended_untracked_ideas(store, datetime(2026, 10, 27, 9, 0, tzinfo=IST), MIN_SESSIONS)
-    assert [(i.idea_id, i.events[-1].at) for i in tuesday] == [("intraday-fri", session_close_at(date(2026, 10, 26)))]
+    # Tue 3 Nov: the idea of 19 Oct is past its 10 sessions, so it ends at the close of its 10th (Mon 2 Nov)
+    nov3 = ended_untracked_ideas(store, datetime(2026, 11, 3, 9, 0, tzinfo=IST))
+    assert [(i.idea_id, i.events[-1].at) for i in nov3] == [("intraday-19", session_close_at(date(2026, 11, 2)))]
+    assert "2026-11-02" in nov3[0].events[-1].detail["reason"]
 
 
 def test_t1886_unknown_schedule_ends_no_entered_idea(tmp_path):
@@ -112,7 +108,7 @@ def test_t1886_unknown_schedule_ends_no_entered_idea(tmp_path):
     sunday = datetime(2026, 10, 25, 11, 0, tzinfo=IST)
     store = stored(tmp_path, [idea("staged-fri", date(2026, 10, 23), "ACTIVE"),
                               idea("intraday-19", date(2026, 10, 19), "ACTIVE", "INTRADAY_BREAKOUT")], sunday)
-    assert ended_untracked_ideas(store, sunday, MIN_SESSIONS, Unknown()) == []
+    assert ended_untracked_ideas(store, sunday, Unknown()) == []
 
 
 def test_t1886_worker_sweeps_before_the_kite_check_and_at_most_every_interval():

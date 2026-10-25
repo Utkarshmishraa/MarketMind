@@ -99,10 +99,10 @@ def test_the_gate_runs_under_a_memory_scope_when_the_cgroup_has_one_and_shares_o
     run_gate = (ROOT / "scripts" / "run-gate.sh").read_text(encoding="utf-8")
     assert "systemd-run --scope --quiet -p \"MemoryHigh=$(heavy__conf GATE_MEMORY_HIGH 5G)\"" in run_gate
     assert "grep -qw memory" in run_gate and '"${scope[@]}" bash scripts/release-gate.sh' in run_gate
-    # one extraction of the commit; web/ is a hard-link copy; at most 4 Playwright workers; one shared Next cache
+    # one extraction of the commit; web/ is a hard-link copy; one shared Next cache (worker caps: test_t1665_memory_guard)
     assert 'archive "$COMMIT" | tar -x -C "$WORK"' in GATE and 'tar -x -C "$WEB"' not in GATE
     assert 'cp -al "$WORK/." "$WEB/"' in GATE
-    assert '[ "$PW_WORKERS" -gt 4 ] && PW_WORKERS=4' in GATE and 'ln -sfn "$NEXT_CACHE" "$WEB_C/.next/cache"' in GATE
+    assert 'ln -sfn "$NEXT_CACHE" "$WEB_C/.next/cache"' in GATE
 
 
 def test_the_three_tiers_are_written_once_and_the_dev_gate_keeps_its_architecture_lane():

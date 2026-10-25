@@ -307,6 +307,23 @@ jobs:
     require_output: true                      # expected = entered ideas; a session with none is not a failure
 
 
+  - name: backtest_stale_rebuild
+    # T-1358 (live 23 Oct: in-session hotfixes changed the backtest version and every gate verdict stayed
+    # CONFIG_VERSION_MISMATCH, without a figure, until the 02:00 backtest_run): after the close, rebuild the gate cache
+    # when the code's version differs from the cached one (replay_lab.backtest.stale_check). A CURRENT cache exits 0 at
+    # once (one hash). One worker, outside the live window (stale_check refuses inside it), no Kite calls, no orders.
+    module: replay_lab.backtest.stale_check
+    args: ["--rebuild", "--workers", "1"]
+    schedule: {after_close_minutes: 30}      # 16:00 IST, the first session-day batch pass after the F&O close
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400                     # a full one-worker rebuild; the 02:00 backtest_run finishes it otherwise
+    max_retries: 0                            # the nightly backtest_run is the fallback
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no replay data root found
+    require_output: false                     # nothing to rebuild is the normal day
+
+
   - name: paper_replay
     # T-831: REPLAY / SIMULATED scoring of the pre-registered candidate rule versions over the session's recorded ideas
     # (orchestrator/paper_replay.py) into the paper-ledger file's own paper_replay table, never into LIVE scores. Local

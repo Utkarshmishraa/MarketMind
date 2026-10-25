@@ -15,6 +15,8 @@ import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {QUERY_KEYS} from '@/hooks/query-core';
+import {useShellSession} from '@/lib/shell-session';
+import {layoutPhase} from '@/lib/poll-cadence';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
 import type {StoryView} from './model';
 import {newsKpis} from './news-screens';
@@ -23,6 +25,8 @@ import styles from '../AiBoard.module.css';
 import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
+
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const selectAi = (board: OpsBoard) => board.ai;
 
@@ -58,11 +62,11 @@ function StoryFull({story}: {story: StoryView}) {
  * lines, source and time on one line, a symbol chip. A card lists as many rows as fit its body; no inner scroll: the rest
  * is one "+n more" line that opens the card's drawer, which holds every story in full.
  */
-function StoryList({id, title, stories, detail}: {id: string; title: string; stories: Array<{story: StoryView; pinned: boolean}>; detail: ReactNode}) {
+export function StoryList({id, title, stories, detail}: {id: string; title: string; stories: Array<{story: StoryView; pinned: boolean}>; detail: ReactNode}) {
   const ref = useRef<HTMLDivElement>(null);
   const drawer = useDrawer();
   const [fit, setFit] = useState(stories.length);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const body = ref.current?.parentElement;
     if (!body) return undefined;
     const read = () => {
@@ -129,6 +133,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   }, []);
 
   const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: NEWS_PAGE_SIZE}))});
+  const closed = layoutPhase(useShellSession()) === 'closed';
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
   const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search});
@@ -152,7 +157,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     }
   };
 
-  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError, now});
+  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError, now, closed});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
     if (aiOff) feedKpi.change = 'AI is off: start it on System';

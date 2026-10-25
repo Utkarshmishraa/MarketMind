@@ -10,6 +10,8 @@ import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
+import {useShellSession} from '@/lib/shell-session';
+import {layoutPhase} from '@/lib/poll-cadence';
 import {CTX, F, M, deskUrl} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './Review.module.css';
@@ -19,6 +21,7 @@ export const CONTEXT_TITLE = 'Market context (Insight)';
 export default function MarketContextCard({row}) {
   const spec = CTX.rowSpec(row, M);
   const url = spec ? deskUrl(CTX.urlFor(spec)) : null;
+  const closed = layoutPhase(useShellSession()) === 'closed';
   const q = useQuery({queryKey: [DESK_KEY, 'market-context', url], enabled: Boolean(url), queryFn: () => getJson(url),
     refetchInterval: () => sessionPeriod(CTX.POLL_MS), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
   const [waited, setWaited] = useState(false);
@@ -34,7 +37,7 @@ export default function MarketContextCard({row}) {
   }
   const texts = CTX.chipTexts(data);
   const hint = CTX.hintView(data.position_hint);
-  const stale = CTX.staleText(data);
+  const stale = CTX.staleText(data, closed);
   const link = CTX.insightLink();
   const meta = CTX.metaText(data);
   return (
@@ -45,7 +48,7 @@ export default function MarketContextCard({row}) {
         <span data-field="hint-text">{hint.text}</span></p> : null}
       <p className={styles.ctxmeta}>
         <span>Market context · read now</span>
-        {stale ? <span className={styles.stale} data-testid="ctx-stale">{stale}</span> : null}
+        {stale ? <span className={data.stale && !closed ? styles.stale : undefined} data-testid="ctx-stale">{stale}</span> : null}
         <span title={meta} data-testid="ctx-meta">{meta}</span>
         <a href={link.href} target="_blank" rel="noopener noreferrer">{link.text}</a>
       </p>

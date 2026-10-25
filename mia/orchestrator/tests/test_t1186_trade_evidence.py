@@ -1,7 +1,8 @@
-"""T-1186: one fixture per evidence state; deterministic and versioned; no alert is never 'invalid'."""
+"""T-1186: one fixture per evidence state; deterministic and versioned; no alert is never 'invalid'. The Desk rows carry it
+(monitor active rows, test_t1338_alert_links)."""
 import pytest
 
-from trade_tracker.trade_evidence import STATES, VERSION, evidence_state
+from orchestrator.ideas.trade_attribution import STATES, VERSION, evidence_state, link_association
 
 POS = {"tradingsymbol": "NIFTY26O2325000CE", "kind": "OPTION", "side": "BUY", "option_type": "CE",
        "underlying": "NIFTY", "opened_at": "2026-10-21T04:00:00+00:00", "opened_at_basis": "FIRST_FILL"}
@@ -44,6 +45,16 @@ def test_deterministic_and_checks_separated():
     assert a == b
     assert a["checks"]["direction"] == "AGREE" and a["checks"]["contract"] == "SAME_CONTRACT"
     assert a["checks"]["timing"] == "AT_OR_AFTER_ALERT" and a["checks"]["regime"]["use"] == "CONTEXT_ONLY"
+
+
+@pytest.mark.parametrize("attribution, want", [(None, "INFERRED"), ("UNCONFIRMED", "INFERRED"),
+                                                ("CONFIRMED_IDEA", "CONFIRMED"), ("INDEPENDENT", "REJECTED")])
+def test_a_links_user_attribution_is_the_association(attribution, want):
+    link = {"idea_id": "i1", "attribution": {"state": attribution} if attribution else None}
+    assert link_association(link) == {"state": want, "idea_id": "i1"}
+    assert link_association(None) is None
+    assert evidence_state(POS, link_association(link), IDEA)["state"] == ("NO_ALERT" if want == "REJECTED"
+                                                                          else "SUPPORTED")
 
 
 def test_sell_pe_agrees_with_a_long_idea_on_another_contract():

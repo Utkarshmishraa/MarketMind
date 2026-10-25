@@ -193,7 +193,7 @@ def test_t1339_history_conflict_cold_then_warm_cache_gives_one_idea(tmp_path, mo
     service.ban_list = None
     clock = {"now": at_ist(SESSION, "10:31").astimezone(UTC)}
     service.clock = lambda: clock["now"]
-    five_start = service._five_start(SESSION)
+    five_start = service_module.five_minute_start(SESSION)
 
     def profile_requests():
         return [r for r in kite.requests if r[0] == 1 and r[1] == "5m" and r[2] <= five_start]

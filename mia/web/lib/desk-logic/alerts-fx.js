@@ -61,6 +61,9 @@
       // exit as planned; banner until acknowledged; sounds in the quiet window). They had no mapping: no sound, no banner.
       TIME_EXIT:          {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea time exit reached, position still open: the idea says exit'},
       EXPIRY_EXIT:        {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea expiry exit reached, position still open: the idea says exit'},
+      // T-1040 (approve-to-track AT-6, UX table "Still holding N min later"): the one re-fire of a tracked trade still open
+      // after its plan ended. CRITICAL like PLAN_EXIT_REACHED (coins, banner until acknowledged); the service fires it once.
+      PLAN_EXIT_OVERDUE:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Still holding after your plan ended: your plan says exit'},
       WATCH_LOST:         {severity: 'warn',     sound: 'siren',     banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
       // T-1270: the one alert service's MONITORING_FAILED (orchestrator/alerts/kinds.py): the Desk check could not watch the
       // approved trades this pass. Same treatment as WATCH_LOST (banner until acknowledged), the quieter 'consider' sound.
@@ -71,6 +74,8 @@
       // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
       // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
       APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},
+      // T-1041 (approve-to-track AT-7): your buy of a tracked idea was linked. Quiet ACTION: shown, no sound, no banner.
+      ENTRY_DETECTED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Entry found: your buy is now tracked with the plan'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -79,10 +84,11 @@
       TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT',
       // T-890: no DAILY_LIMIT_* / DAILY_BUDGET_* / LIMIT_LOSS_EXIT mapping: personal limits were removed (T-882 / T-887);
       // stored events of those types are history and make no sound, banner or flash
-      PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
+      PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR', PLAN_EXIT_OVERDUE: 'PLAN_EXIT_OVERDUE',
       // T-905: every alerts.yaml critical / action type has an effect (tests/test_t905_alert_types.js)
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
+      ENTRY_DETECTED: 'ENTRY_DETECTED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.

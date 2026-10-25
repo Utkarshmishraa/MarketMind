@@ -350,12 +350,7 @@ def _persist_snapshot(items: list[dict], stats: list[dict], errors: list[dict]) 
             with _DB_WRITE_LOCK:
                 with _connect_db() as conn:
                     for item in items:
-                        # Extract tickers mentioned in this item for ML labelling
-                        tickers = item.get("tickers", []) or [
-                            v for k, v in KEYWORD_TICKER_MAP
-                            if k.lower() in item.get("title", "").lower()
-                        ]
-                        ticker_tags = ",".join(sorted(set(tickers)))
+                        ticker_tags = _stored_ticker_tags(item)
 
                         conn.execute(
                             """
@@ -573,16 +568,27 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
 
 
 def _infer_tickers(body: str) -> list[str]:
+    """NSE symbols named in a story, in the order they appear: the same rule as AIAD's collector._infer_tickers (both
+    pinned by aiad/tests/fixtures/news/tagger_cases_v1.json). Aliases such as "LT" and asset names such as "gold" must
+    be whole tokens or phrases (substring matching tagged "LT" in "results" and gold in "golden"); the longest name
+    wins its words, so "mahindra" inside an already matched "tech mahindra" tags nothing more (T-1485 / T-1889)."""
     n = _normalize(body)
-    # Company aliases such as "LT" and asset names such as "gold" must be whole
-    # tokens or phrases. Substring matching tagged "LT" in "results" and "built",
-    # and tagged gold in "golden".
-    out = [
-        ticker for needle, ticker in KEYWORD_TICKER_MAP
-        if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n)
-    ]
-    dedup = list(dict.fromkeys(out))
-    return dedup[:8]
+    taken: list[tuple[int, int]] = []
+    found: list[tuple[int, str]] = []
+    for needle, ticker in sorted(KEYWORD_TICKER_MAP, key=lambda kv: len(kv[0]), reverse=True):
+        for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n):
+            if any(m.start() < end and start < m.end() for start, end in taken):
+                continue
+            taken.append((m.start(), m.end()))
+            found.append((m.start(), ticker))
+    return list(dict.fromkeys(t for _, t in sorted(found)))[:8]
+
+
+def _stored_ticker_tags(item: dict) -> str:
+    """The news_history ticker_tags column: the item's own tickers, else the one tagger on its title (T-1889: this was
+    a second, raw-substring tagger that tagged LT in "results" and M&M in "Tech Mahindra")."""
+    tickers = item.get("tickers") or _infer_tickers(item.get("title", ""))
+    return ",".join(sorted(set(tickers)))
 
 
 def _infer_factors(body: str) -> list[str]:

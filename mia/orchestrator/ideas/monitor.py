@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 
 from orchestrator import alert_budget, pnl_contract, stage_timing
 from orchestrator.ideas import early_exit
-from orchestrator.ideas.trade_attribution import execution_comparison
+from orchestrator.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
@@ -79,7 +79,10 @@ def load_monitoring(params: dict | None = None) -> dict:
     """The validated `monitoring:` block plus the staged idea cut-off it refers to. Raises MonitoringConfigError."""
     if params is None:
         from orchestrator.ideas.params import load_params
-        params = load_params()
+        try:
+            params = load_params()
+        except Exception as exc:  # noqa: BLE001 - T-1890: unreadable config fails closed with its reason
+            raise MonitoringConfigError(f"config/ideas.yaml unreadable: {type(exc).__name__}: {exc}") from exc
     block = params.get("monitoring")
     if not isinstance(block, dict):
         raise MonitoringConfigError("config/ideas.yaml has no monitoring: block")
@@ -101,6 +104,7 @@ def load_monitoring(params: dict | None = None) -> dict:
             "link_categories": set(link["categories"]), "link_entry_events": set(link["entry_events"]),
             "auto_link": bool(link["auto_link"]),
             "link_window": timedelta(minutes=float(link["window_before_approval_minutes"])),
+            "close_kind_grace": timedelta(minutes=float(link["close_kind_grace_minutes"])),
             "closed_linger_seconds": float(block["closed_linger_seconds"]),
             "alerts_feed_size": int(block["alerts_feed_size"]),
             "quote_stale_seconds": float(block["quote_stale_seconds"]),
@@ -425,7 +429,8 @@ def _iso(stamp: datetime) -> str:
 
 
 def create_link_on_approval(store, item: dict, now: datetime | None = None) -> dict | None:
-    """Approving an F&O entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only."""
+    """Approving an entry idea (link.categories / link.entry_events) creates its WAITING_ENTRY link. Live only.
+    T-1037 (AT-3): a STOCK_IDEA links on its NSE cash symbol, BUY only (a SELL stock idea is never offered)."""
     if getattr(store, "mode", "LIVE") != "LIVE":
         return None
     cfg = load_monitoring()
@@ -435,6 +440,8 @@ def create_link_on_approval(store, item: dict, now: datetime | None = None) -> d
         return None
     now = now or clock()
     idea = store.ideas_by_id([payload["idea_id"]]).get(payload["idea_id"])
+    if item.get("category") == "STOCK_IDEA" and str((idea or {}).get("side") or payload.get("side") or "").upper() != "BUY":
+        return None
     session = now.astimezone(IST).date()
     link = store.create_link(item, idea, _iso(now), _iso(_at(session, close_on(cfg, session))), session.isoformat())
     _log.info("link_waiting link_id=%s idea_id=%s", link["link_id"], link["idea_id"])
@@ -677,26 +684,127 @@ def auto_link_alerted(store, positions: list[dict], now: datetime, cfg: dict) ->
         return found
 
 
-def close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
-    """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED."""
+def close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: dict) -> list[str]:
+    """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED, with
+    the close kind (T-1038)."""
     with _WRITES:
-        return _close_links(store, positions_by_id, now)
+        return _close_links(store, positions_by_id, now, cfg)
 
 
-def _close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
+# T-1035 slice 1 (owner 18 Oct: "Liquide sent a suggestion and I took the trade - how should we track it?"): a Kite
+# position that matches no MarketMind idea or alert is the owner's own trade, still watched; it has no plan yet.
+OWN_TRADE_LABEL = "Your own trade (no MarketMind alert)"
+NO_PLAN_WORDS = "no plan set"
+
+# T-1038 (approve-to-track AT-4): the idea events that end the plan, and the close kind each one gives
+_PLAN_END_KIND = {"STOP_HIT": "PLAN_STOP", "TRAILING_STOP_HIT": "PLAN_STOP", "TIME_EXIT": "PLAN_TIME", "EXPIRY_EXIT": "PLAN_TIME",
+                  "TARGET_HIT": "PLAN_TARGET"}
+
+
+def _plan_end(idea: dict) -> tuple[str, datetime] | None:
+    """(close kind, at) of the first event that ended the plan: stop, plan exit time / expiry, or the last target."""
+    last_target = f"TARGET_{len(idea.get('targets') or [])}_HIT"
+    for event in idea.get("events") or []:
+        kind = _PLAN_END_KIND.get(event.get("type")) or ("PLAN_TARGET" if event.get("type") == last_target else None)
+        at = _parse(event.get("at"))
+        if kind and at is not None:
+            return kind, at
+    return None
+
+
+def _own_plan_end(position: dict, now: datetime) -> tuple[str, datetime] | None:
+    """T-1906: (close kind, at) when the owner's own plan on an own trade ended: the first of his stop or last target
+    hit (the Tracker's events after he recorded the plan) and his plan exit time once it has passed. None without a
+    plan or before it ends."""
+    plan = position.get("user_plan") or {}
+    since = _parse(plan.get("initial_set_at") or plan.get("set_at"))
+    if plan.get("stop") is None or since is None:
+        return None
+    events = [e for e in position.get("events") or [] if (_parse(e.get("at")) or since) >= since]
+    ends = [end for end in (_plan_end({"events": events, "targets": plan.get("targets")}),) if end is not None]
+    exit_at = _parse(plan.get("exit_at"))
+    if exit_at is not None and exit_at <= now:
+        ends.append(("PLAN_TIME", exit_at))
+    return min(ends, key=lambda end: end[1]) if ends else None
+
+
+def close_kind(link: dict, idea: dict | None, position: dict | None, grace: timedelta) -> str:
+    """How the tracked trade ended, from the idea's events against the position's closed_at: PLAN_STOP / PLAN_TARGET /
+    PLAN_TIME (closed within ``grace`` after that plan event), AFTER_PLAN_END (closed later than that), EARLY_EXIT
+    (closed while the plan was still running). UNKNOWN when the close time, the entry or the idea is missing, or the
+    plan had ended before the entry: never guessed."""
+    closed = _parse((position or {}).get("closed_at"))
+    entered = _parse(link.get("entered_at"))
+    if closed is None or entered is None or not (idea or {}).get("events"):
+        return "UNKNOWN"
+    end = _plan_end(idea)
+    if end is None or end[1] > closed:
+        return "EARLY_EXIT"
+    if end[1] < entered:
+        return "UNKNOWN"
+    return end[0] if closed - end[1] <= grace else "AFTER_PLAN_END"
+
+
+def _close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: dict) -> list[str]:
     out = []
+    closing = []
     for link in store.links(states=("ENTERED",)):
         position = positions_by_id.get(link["position_id"])
         if position is not None and position.get("status") == "OPEN":
             continue
+        closing.append((link, position))
+    ideas = store.ideas_by_id(link["idea_id"] for link, _ in closing) if closing else {}
+    for link, position in closing:
         reason = "position closed" if position is not None else "position no longer open in the Tracker"
+        kind = close_kind(link, ideas.get(link["idea_id"]), position, cfg["close_kind_grace"])
         try:
             store.transition_link(link["link_id"], "CLOSED", only_from=("ENTERED",), reason=reason, at=_iso(now),
-                                  by="monitor")
+                                  by="monitor", close_kind=kind)
             out.append(link["link_id"])
         except (KeyError, ValueError):
             continue
     return out
+
+
+def report_overdue(store, positions_by_id: dict[str, dict], now: datetime) -> int:
+    """T-1040 (AT-6, worker pass only): each ENTERED link whose position is still OPEN and whose plan ended (``_plan_end``:
+    stop, plan exit time / expiry, last target) after its entry is reported to the one alert service, which re-fires
+    PLAN_EXIT_OVERDUE once when the configured minutes have passed. T-1906: an unlinked OPEN position counts only when
+    the owner recorded his own plan on it (``_own_plan_end``); any other unlinked position is never looked at. Returns
+    the alerts fired."""
+    from orchestrator.alerts import service as alert_service
+    entered_links = store.links(states=("ENTERED",))
+    held = [link for link in entered_links
+            if (positions_by_id.get(link["position_id"]) or {}).get("status") == "OPEN"]
+    linked = {link["position_id"] for link in entered_links}
+    # T-1906 (T-1035 slice 2): an own trade (no link) with the owner's plan gets the same one re-fire
+    own = [(pid, pos) for pid, pos in positions_by_id.items()
+           if pid not in linked and pos.get("status") == "OPEN" and _own_plan_end(pos, now) is not None]
+    if not held and not own:
+        return 0
+    ideas = store.ideas_by_id(link["idea_id"] for link in held) if held else {}
+    fired = 0
+    try:
+        with store.connect() as conn:
+            if not alert_service.has_tables(conn):
+                return 0
+            ended = []
+            for link in held:
+                end, entered = _plan_end(ideas.get(link["idea_id"]) or {}), _parse(link.get("entered_at"))
+                if end is None or entered is None or end[1] < entered:   # no plan end yet, or it ended before the buy
+                    continue
+                ended.append((link, end))
+            for pid, pos in own:
+                ended.append(({"position_id": pid, "tradingsymbol": pos.get("tradingsymbol"),
+                               "underlying": pos.get("underlying"), "category": "PERSONAL_TRADE"},
+                              _own_plan_end(pos, now)))
+            for subject, end in ended:
+                out = alert_service.report_plan_exit_overdue_in(conn, subject, end[0], end[1], now,
+                                                                getattr(store, "change_bus", None))
+                fired += bool(out and out["decision"] in alert_service.NOTIFYING)
+    except Exception:  # noqa: BLE001 - bookkeeping on the worker pass: retried on the next pass, never into the build
+        _log.warning("plan_exit_overdue_report_failed", exc_info=True)
+    return fired
 
 
 # ── Tracker read ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1430,7 +1538,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         ambiguous = auto_link(store, positions, now, cfg)
         # T-1338: after the approved links, a buy on the exact contract of an alerted (unapproved) idea links itself
         alerted = auto_link_alerted(store, [p for p in positions if p.get("id") not in ambiguous], now, cfg)
-        close_links(store, by_id, now)
+        close_links(store, by_id, now, cfg)
+        report_overdue(store, by_id, now)
     elif body is not None and cfg["auto_link"]:   # a GET only shows what the worker pass will do
         alerted = alert_matches(store, positions, now, cfg)
 
@@ -1504,7 +1613,9 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                     for event in link.get("history") or []) else
                     "MIA idea · linked automatically (alerted, not approved)" if link["link_basis"] == "AUTO_ALERT" else
                     f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}")
-                if link else "Personal",
+                if link else "Personal" if hint else OWN_TRADE_LABEL,
+                # T-1035 slice 1: a position with no idea link has no plan behind it (adding one is the follow-up)
+                "plan_state": "IDEA_PLAN" if link else "NO_PLAN", "plan_words": None if link else NO_PLAN_WORDS,
                 "name": position.get("display_name") or position.get("tradingsymbol"),
                 "tradingsymbol": position.get("tradingsymbol"), "exchange": position.get("exchange"),
                 "instrument_token": quote_contract.get("instrument_token") or position.get("instrument_token"),
@@ -1558,6 +1669,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                               event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
                               for event in link.get("history") or [])} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
+                # T-1186 (spec 8.4): the deterministic evidence state of this trade against its linked idea
+                "evidence": evidence_state(position, link_association(link), idea),
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
                 "idea_stop": inherited_idea_stop(position, link, links, ideas),
                 "chase": position_chase(position, idea if link else _matched_idea(hint, ideas), chase_lim)})

@@ -179,6 +179,39 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
     return await _shared(key, load)
 
 
+EQUITY_QUOTE_TIMEOUT_S = 3.0   # T-501: the approval's one equity quote read (the option batch's client cap)
+
+
+async def equity_quote(symbol: str | None, client_factory=None) -> tuple[dict | None, str | None]:
+    """T-501 (audit K4: "equity cards approvable with no live price"): the live NSE price of a stock idea at approval,
+    from Insight's shared quote route (/api/market/quotes: the Kite WebSocket book, else Kite REST), as
+    ({"ltp", "as_of", "source"}, None), or (None, a plain reason). ``as_of`` is Kite's own quote time (IST), so the gate's
+    quote age limit applies to the price, not to our read. Never raises; nothing is fetched while the market is quiet."""
+    sym = str(symbol or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9&._-]{1,60}", sym):
+        return None, "the card names no NSE stock"
+    if quiet_since(clk.now()) is not None:
+        return None, "the market is closed, so there is no live price"
+    try:
+        status, body = await _get_json(client_factory or _client, EQUITY_QUOTE_TIMEOUT_S,
+                                       f"{_base()}/api/market/quotes?symbols={_url_quote('NSE:' + sym, safe='')}")
+    except Exception as exc:   # noqa: BLE001 - fail closed: no quote, with the reason
+        return None, f"the live price could not be read ({type(exc).__name__})"
+    row = ((body or {}).get("quotes") or {}).get(f"NSE:{sym}") if status == 200 and isinstance(body, dict) else None
+    if not isinstance(row, dict):
+        return None, "the live price is still being fetched" if sym in str((body or {}).get("pending") or "") \
+            else "no live price was returned for it"
+    ltp, stamp = _num(row.get("last_price")), str(row.get("timestamp") or row.get("last_trade_time") or "")
+    try:
+        at = datetime.fromisoformat(stamp.replace(" ", "T"))
+    except ValueError:
+        return None, "the live price has no time"
+    if ltp is None or ltp <= 0:
+        return None, "the live price is missing or zero"
+    at = at if at.tzinfo else at.replace(tzinfo=clk.IST)   # Kite's quote time is exchange (IST) time
+    return {"ltp": ltp, "as_of": at.isoformat(), "source": row.get("feed") or "KITE"}, None
+
+
 def reset_quote_state() -> None:
     """Forget the in-flight batch, backoff and pending notes (tests; the TTL CACHE is cleared separately)."""
     _QSTATE.clear()

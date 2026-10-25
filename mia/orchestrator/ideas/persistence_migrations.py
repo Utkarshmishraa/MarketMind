@@ -81,7 +81,16 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
           approval_state TEXT, approval_reasons_json TEXT NOT NULL DEFAULT '[]')""",
         "CREATE INDEX IF NOT EXISTS idea_card_verdicts_idea ON idea_card_verdicts(idea_id)",
         "CREATE INDEX IF NOT EXISTS idea_card_verdicts_session ON idea_card_verdicts(session, inbox_status)",
-    ))]
+    )),
+    # T-1038 (approve-to-track AT-4): how a tracked trade ended (monitor.close_kind); nullable, no CHECK change
+    Migration(6, "idea links: close kind (T-1038)", apply=lambda conn: _links_close_kind(conn))]
+
+
+def _links_close_kind(conn) -> None:
+    """Add idea_position_links.close_kind when the table exists without it (a new database gets it from _LINKS_TABLE)."""
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(idea_position_links)")}
+    if columns and "close_kind" not in columns:
+        conn.execute("ALTER TABLE idea_position_links ADD COLUMN close_kind TEXT")
 
 
 def _backfill_alerts(conn) -> None:

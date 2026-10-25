@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
+import {pageOrder} from '../../lib/urgency.js';
 import {AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, expectDrawnOrInMore, mockBackends} from './support/dashboard-fixtures';
 
 // T-1402 P3 (T-1394 spec 6.1; owner froze the one layout 22 Oct ~20:50): the Dashboard on the one-layout template.
@@ -48,6 +49,10 @@ for (const [w, h, bp] of SIZES) {
     // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
     // the heatmap is drawn; every other card is drawn or listed under More, never lost
     expect(cards).toContain('heat');
+    expect(pageOrder('dashboard', 'session')).toContain('approve');
+    await expect(page.locator('.ui-grid [data-card="approve"]')).toHaveAttribute('data-urgency', 'act');
+    const placedCards = await page.locator('.ui-grid > .ui-card:not([data-card="more"])').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+    expect(placedCards[0], 'the actionable Desk card leads the Dashboard').toBe('approve');
     await expectDrawnOrInMore(page, ['n50', 'bank', 'breadth', 'sectors', 'moves', 'news']);
     // one fact, one place: no index price, VIX or open risk on the page (the Market panel has them)
     const text = await page.locator('[data-ui-page]').innerText();

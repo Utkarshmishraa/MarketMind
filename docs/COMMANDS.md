@@ -135,7 +135,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # visual baselines, no Docker image build (scripts/docker_context_check.py checks every COPY source against the deploy
 # context; the deploy builds the images), no mutation floor. Memory (deploy/ops.conf GATE_*): GATE_JOBS = 3/4 of nproc (half
 # in market hours), at most GATE_MAX_JOBS (10) and (free memory - GATE_MEM_RESERVE_MB 2048) / GATE_MB_PER_SLOT (750);
-# no new job starts below GATE_MIN_FREE_MB (1024) free; at most 4 Playwright workers; under a systemd scope MemoryHigh /
+# no new job starts below GATE_MIN_FREE_MB (1024) free; at most 4 Playwright workers in market hours, 6 off-market; under a systemd scope MemoryHigh /
 # MemoryMax (GATE_MEMORY_HIGH 5G / GATE_MEMORY_MAX 6G) when the cgroup has the memory controller (the log's first line
 # says which); one extraction of the commit (web/ is a hard-link copy) and one shared Next build cache
 # (/var/tmp/mm-next-cache); the page cache is dropped when it ends. Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,

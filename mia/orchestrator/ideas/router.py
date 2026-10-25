@@ -1109,7 +1109,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 items = sorted(items + extra, key=lambda i: str(i.get("event_at") or i.get("received_at") or ""),
                                reverse=True)[:limit]
         full = view == "full"
-        await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
+        # T-1316 (live 22 Oct: annotate.quote_prefetch sat at the full GET_QUOTE_WAIT_S 0.80 s on every read): this GET
+        # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
+        # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
+        from orchestrator.ideas import liquidity as _liq
+        with _liq.build_read():
+            await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
         if not full:
             for item in items:
                 actionable = actionable_row(item)
@@ -1246,6 +1251,33 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return ((item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION")
                 and pay.get("event_type") in set(gate.get("entry_events") or []))
 
+    def _equity_entry(item: dict, gate: dict) -> bool:
+        """T-501: a stock (cash equity) entry card, the counterpart of _option_entry."""
+        pay = item.get("payload") or {}
+        return ((item.get("category") == "STOCK_IDEA" or pay.get("kind") == "EQUITY")
+                and pay.get("event_type") in set(gate.get("entry_events") or []))
+
+    def _equity_price_line(item: dict, gate: dict, mode: str) -> str | None:
+        """T-501 (audit K4): the plain words when a live stock entry card fails its live-price check (the gate's
+        non-overridable quote_vs_levels, fed by liquidity.equity_quote): why it cannot be approved and what to do.
+        None when the check passed or does not apply. A missing check on a live card fails closed."""
+        if mode != "live" or item.get("status") not in FULL_STATUSES or not _equity_entry(item, gate):
+            return None
+        name = (item.get("payload") or {}).get("symbol") or item.get("symbol") or "this stock"
+        check = next((c for c in (item.get("risk_gate") or {}).get("checks") or []
+                      if c.get("name") == "quote_vs_levels"), None)
+        if check is None:
+            return (f"No live price check ran for {name}: a stock idea is approved only after its live price is "
+                    "checked against the card. Refresh the card in market hours and approve again.")
+        if check.get("status") == "FAIL":
+            return (f"{name}: {check.get('reason')}. The price has moved away from this card, so it cannot be "
+                    "approved; wait for a new card.")
+        if check.get("status") != "PASS":
+            why = (item.get("equity_quote") or {}).get("reason") or check.get("reason")
+            return (f"No fresh live price for {name} ({why}): a stock idea is approved only after its "
+                    "live price is checked against the card's entry and stop. Try again in a minute, in market hours.")
+        return None
+
     def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool,
                           backtest_policy: dict | None = None, live_gate_version: str | None = None) -> dict:
         """T-362 (fail closed): what approving this card needs, shown on the card (item["approval"]) and applied by the
@@ -1308,6 +1340,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 elif liquidity.block_reason(quote):
                     never.append(liquidity.block_reason(quote) + " (approval needs a live quote that meets the "
                                  "option_quality limits)")
+            if (price_line := _equity_price_line(item, gate, mode)) is not None:
+                never.append(price_line)   # T-501: the stock's live price vs card, in plain words
             if "INVALID_LEVELS" in (item.get("blocked_by") or []):
                 never.append(f"INVALID_LEVELS: {item.get('levels_issue')}: the entry, stop and targets are not coherent")
             from orchestrator.ideas.risk_gate import event_time
@@ -1315,7 +1349,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 # T-1775 (review MM-02): an essential input that cannot be verified refuses; no written reason releases it
                 never.append("event time missing: the card's age cannot be checked (and it never lapses)")
             verdict = item.get("risk_gate") or {}
-            if gate.get("mode") != "annotate":   # enforce, also when the mode is missing (fail closed)
+            # T-501: when the stock's live-price line above already says it, the gate line does not repeat it
+            said = {"quote_vs_levels"} if pay.get("idea_id") and _equity_price_line(item, gate, mode) else set()
+            repeat = said and not [c for c in verdict.get("checks") or []
+                                   if c.get("status") in ("FAIL", "UNAVAILABLE") and c.get("name") not in said]
+            if gate.get("mode") != "annotate" and not repeat:   # enforce, also when the mode is missing (fail closed)
                 reasons = "; ".join(verdict.get("reasons") or []) or "no reason recorded"
                 if verdict.get("verdict") == "BLOCK":
                     hard = verdict.get("hard_failures") or []
@@ -1675,6 +1713,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),
                                              "volume": q.get("volume_lots"), "oi": q.get("oi_lots"),
                                              "as_of": q.get("as_of")} if q.get("verdict") in ("OK", "THIN") else None)
+                    elif mode == "live" and approvable and _equity_entry(item, gate):
+                        # T-501 (audit K4): a stock card is approved only on its live price checked against the card
+                        # (risk.yaml idea_gate.checks.EQUITY quote_vs_levels, non-overridable: no price refuses)
+                        from orchestrator.ideas import liquidity
+                        t = time.monotonic()
+                        quote, why = await liquidity.equity_quote(payload.get("symbol") or (idea or {}).get("symbol")
+                                                                 or item.get("symbol"))
+                        _lap("annotate.row.equity_quote", t)
+                        item["equity_quote"] = quote or {"reason": why}
+                        context["quote_required"] = True
+                        context["quote"] = quote
                     t = time.monotonic()
                     item["risk_gate"] = await asyncio.to_thread(risk_gate.evaluate, subject, context, risk)
                     _lap("annotate.row.risk_gate", t)
@@ -2445,8 +2494,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         """T-494: append the user's process note to idea_process_journal (followed the plan, rule broken, failure code
         from the fixed 05 §11.4 vocabulary, note, mood). Recording only: no decision path reads it. Before this route
         journal.add_process_entry had no caller outside the tests, so the live table stayed empty (live 24 Oct: 0 rows).
-        422 = the note does not fit the vocabulary or limits; 404 = no such idea."""
+        422 = the note does not fit the vocabulary or limits; 404 = no such idea. T-1039 (AT-5): a lesson is written on
+        LIVE ideas only; a replay / simulated idea is 409 (the lesson record is the owner's real trading evidence)."""
         from orchestrator.ideas import journal
+        if str(mode).lower() != "live":
+            raise HTTPException(409, "Lessons are written on live ideas only; this is a replay or simulated idea.")
         store = store_for(mode)
         await asyncio.to_thread(find_idea, store, idea_id)
         try:

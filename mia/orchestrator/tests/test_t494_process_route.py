@@ -37,6 +37,22 @@ def test_process_note_outside_the_vocabulary_is_422_and_not_written(client):
     assert _rows(store) == []
 
 
+def test_t1039_a_lesson_is_live_only_and_shows_in_the_session_outcomes_row(client):
+    """T-1039 (AT-5): the route took any ``mode``, so a replay idea could get a lesson in the owner's live record."""
+    from orchestrator import session_outcomes
+    c, store, _ = client
+    store.save_ideas([make_idea("a", "X26OCT100CE", 1)])
+    for mode in ("replay", "simulated"):
+        r = c.post(f"/api/orchestrator/ideas/a/process?mode={mode}", json={"note": "SIMULATED replay lesson"})
+        assert r.status_code == 409 and "live ideas only" in r.json()["detail"]
+    assert _rows(store) == []
+    assert c.post("/api/orchestrator/ideas/a/process?mode=live",
+                  json={"failure_code": "IV_CRUSH", "note": "SIMULATED lesson"}).status_code == 200
+    row = session_outcomes._record(journal.load(store, ["a"])["a"], None)
+    assert (row["process"]["failure_code"], row["process"]["note"], row["process_entries"]) == (
+        "IV_CRUSH", "SIMULATED lesson", 1)
+
+
 def test_process_note_for_an_unknown_idea_is_404(client):
     c, store, _ = client
     assert c.post("/api/orchestrator/ideas/nope/process", json={"note": "SIMULATED"}).status_code == 404

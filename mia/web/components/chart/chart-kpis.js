@@ -61,7 +61,7 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
     noTrade || stop === null || last === null
       ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: 'How far the price is above your stop, and the rupees it costs if it fills there', source: 'Tracker positions levels.current_stop × quantity'}
       : {id: 'stop', label: 'To your stop', value: fmtPrice(Math.abs(last - stop)), unit: (last - stop) * sign >= 0 ? 'away' : 'past',
-        change: rupees(-(last - stop) * sign * qty), changeValue: -1, changeKind: 'money', state: (last - stop) * sign <= 0 ? 'crit' : 'info',
+        change: rupees(-(last - stop) * sign * qty), changeValue: -1, changeKind: 'money', state: closed ? 'info' : (last - stop) * sign <= 0 ? 'crit' : 'info',
         help: `Stop now ${fmtPrice(stop)}; rupees for ${fmtQty(qty)} at the stop`, source: 'Tracker positions levels.current_stop × quantity', ...base},
     noTrade || t1 === null || last === null
       ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: 'How far Target 1 is, and the rupees there', source: 'Tracker positions levels.targets[0] × quantity'}

@@ -1231,8 +1231,10 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     checkpoint = inc.RunCheckpoint.for_run(root, config, store["key"], tasks, full) if store else None
     n_fo = sum(1 for t in tasks if t[0] == "FO")
 
+    shared: dict = {}   # T-1884: one copy of every key and repeated text across the run's trades (freed with the run)
+
     def merge(i: int, result: dict) -> None:
-        found = result["trades"]
+        found = [share_strings(t, shared) for t in result["trades"]]
         trades.extend(found)
         if rejected_candidates is not None:
             if hasattr(rejected_candidates, "extend_serialized"):
@@ -1264,8 +1266,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     try:
         if trades:
             regimes = RegimeContext(ctx)
-            for t in trades:
-                regimes.annotate(t)
+            for i, t in enumerate(trades):
+                trades[i] = share_strings(regimes.annotate(t), shared)
             if regime_rows is not None:
                 regime_rows.extend(regimes.daily_rows(sorted({date.fromisoformat(t["session"]) for t in trades})))
     finally:
@@ -1281,6 +1283,20 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         summary.update(counts, seconds=round(clock_monotonic() - started, 1),
                        gate_config_version=(store or {}).get("key", {}).get("gate_config_version"))
     return trades
+
+
+def share_strings(value: Any, memo: dict) -> Any:
+    """``value`` with every dict key and string replaced by the one equal object in ``memo`` (equal values, so every
+    written file and digest is unchanged). T-1884 (25 Oct: a one-worker rebuild held 4.3 GB): each trade came back from
+    its own JSON round trip (incremental._normal) or unpickling with private copies of its ~45 keys and repeated texts
+    (layer, symbol, contract, session, regime labels); 6,063 bytes per trade became 2,216 (2-symbol sample, -63 %)."""
+    if isinstance(value, str):
+        return memo.setdefault(value, value)
+    if isinstance(value, dict):
+        return {memo.setdefault(k, k) if isinstance(k, str) else k: share_strings(v, memo) for k, v in value.items()}
+    if isinstance(value, list):
+        return [share_strings(v, memo) for v in value]
+    return value
 
 
 def clock_monotonic() -> float:

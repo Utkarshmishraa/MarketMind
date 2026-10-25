@@ -320,7 +320,7 @@ export default function PersonalTrades({config}) {
   const lanes = useMemo(() => personalLanes({posData: base.posData, trades: trades.data, now}), [base.posData, trades.data, today]);
   const screen = personalScreen({base, positions, live, riskDay, kitePositions, trades, config, now});
   const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
-    onSetStop: acts.setStop};
+    onSetPlan: acts.setPlan};
   const kpis = tradesKpis({day: base.posData?.day, strip: screen.strip, lanes, ctx, riskDay: riskDay.data, riskDayAt: riskDay.at, riskDayError: riskDay.error,
     loading: positions.loading, error: screen.errors.positions, staleAfterS: config?.staleSeconds || 60});
 
@@ -343,7 +343,7 @@ export default function PersonalTrades({config}) {
     strip={screen.strip} now={now} loading={positions.loading || (trades.loading && !trades.error)}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
-    performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
+    performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, schedule: config?.schedule || null}}
     onImport={acts.importTradebook}
     historyViews={historyViews}
     execPattern={screen.execPattern}

@@ -112,6 +112,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `insight_archive` | `insight_data.archive` | close + 30 min | trading days | latest | 30 min | - |
 | `scoreboard` | `replay_lab.tools.scoreboard` | close + 70 min | trading days | latest | 30 min | - |
 | `paper_ledger` | `orchestrator.paper_ledger` | close + 75 min | trading days | each | 5 min | - |
+| `backtest_stale_rebuild` | `replay_lab.backtest.stale_check` | close + 30 min | trading days | latest | 90 min | - |
 | `paper_replay` | `orchestrator.paper_replay` | close + 75 min | trading days | each | 5 min | - |
 | `family_ladder` | `orchestrator.family_ladder` | close + 75 min | trading days | latest | 5 min | - |
 | `alert_review` | `orchestrator.alert_review` | close + 75 min | trading days | each | 5 min | - |

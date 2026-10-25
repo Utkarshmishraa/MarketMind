@@ -32,6 +32,21 @@ describe('T-1474 one urgency scale', () => {
     expect(orderSections('trades', 'closed', id => (id === last ? 'act' : 'info'))).toEqual([last, ...closed.slice(0, -1)]);
   });
 
+  it('orders the full urgency scale first and then follows the phase order', () => {
+    const ids = pageOrder('trades', 'session');
+    expect(orderSections('trades', 'session', id => id === ids[2] ? 'act' : id === ids[1] ? 'watch' : 'info'))
+      .toEqual([ids[2], ids[1], ids[0]]);
+  });
+
+  it('defines every Dashboard card once for each market phase', () => {
+    const expected = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', 'bank', 'breadth', 'plan', 'sectors', 'moves', 'news', 'heat'];
+    for (const phase of ['preopen', 'session', 'closed']) {
+      const order = pageOrder('dashboard', phase);
+      expect([...order].sort()).toEqual([...expected].sort());
+      expect(new Set(order).size).toBe(order.length);
+    }
+  });
+
   it('the layout phase comes from the session answer only', () => {
     expect(layoutPhase({mode: 'PRE_OPEN'})).toBe('preopen');
     expect(['LIVE', 'CLOSING'].map(mode => layoutPhase({mode}))).toEqual(['session', 'session']);

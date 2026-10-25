@@ -8,6 +8,7 @@
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function () {
   const F = require('./desk-format.js');
+  const {isEntryAlert, entryAlertsView} = require('./entry-alert-view.js');
   function paperLedgerHref(referrer, location) {
     try {
       const app = new URL(String(referrer));
@@ -267,9 +268,25 @@
     const fmt = b => (b && b.n ? `${pct(b.rate)} (n=${b.n}: ${b.hit_1r} 1R first · ${b.stops} stop · ${b.time_exits} time exit${fin(b.mean_r_at_1r) ? ` · mean ${sgn(b.mean_r_at_1r, 2, ' R')}` : ''})${b.note ? ` · ${b.note}` : ''}` : 'no outcome recorded yet (n=0)');
     const pending = (view.signals || []).filter(s => !s.outcome && s.outcome_reason).map(s => s.outcome_reason);
     const why = [...new Set(pending)];
+    const families = Object.entries(view.readiness?.families || {}).sort(([a], [b]) => a.localeCompare(b)).map(([family, r]) => {
+      const familyName = String(family).toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
+      const missing = Array.isArray(r.missing) ? r.missing.map(reason => {
+        const sample = /needs (\d+) recorded results \(has (\d+)\)/i.exec(reason);
+        if (sample) return `needs ${sample[1]} recorded results (has ${sample[2]})`;
+        if (/no measured backtest verdict/i.test(reason)) return 'no measured backtest verdict';
+        if (/owner switch off/i.test(reason)) return 'owner switch is off';
+        return F.words(reason).toLowerCase();
+      }) : [];
+      const rawVerdict = String(r.verdict || '').toUpperCase();
+      const verdict = !rawVerdict ? 'not measured' : ['NOT_CERTIFIED', 'UNPROVEN', 'NOT_TESTED'].includes(rawVerdict)
+        ? 'not yet tested on past data' : rawVerdict.toLowerCase().replace(/^measured_/, '').replace(/_/g, ' ');
+      const hitRate = fin(r.hit_rate) ? pct(r.hit_rate) : 'not available';
+      return {k: `${familyName} readiness`, v: `${r.results ?? 'unknown'} recorded results · hit rate ${hitRate} · backtest ${verdict} · owner switch ${r.owner_switch === true ? 'on' : 'off'} · ${r.trackable === true ? 'ready for tracking' : `not ready to track${missing.length ? `: ${missing.join('; ')}` : ''}`}`};
+    });
     return [{k: 'Observed hit rate, all sessions', v: fmt(h.all_sessions)},
       {k: `Observed hit rate, ${view.session || 'session'}`, v: `${fmt(h.session)}${why.length ? ` · ${pending.length} without an outcome yet (${why.join(', ').toLowerCase().replace(/_/g, ' ')})` : ''}`},
-      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · watch only', tone: 'act'}];
+      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · watch only', tone: 'act'},
+      ...(families.length ? [{k: 'Signal family readiness', v: 'Read only: these checks do not approve or track a signal.'}, ...families] : [])];
   };
   const paperIdeaTime = (idea, F) => {
     const events = Array.isArray(idea?.events) ? idea.events : [];
@@ -742,24 +759,6 @@
   }
 
   // ── T-1607: Markets › option-alert workspace (GET /history/latest: the entry alerts trade-alarm.js accepts) ───────────
-  /** The entry alerts the workspace lists (trade-alarm.js accept rule): CE / PE, paper or alert mode, risk allowed, a contract. */
-  const isEntryAlert = e => Boolean(e && ['ALERT_CE', 'ALERT_PE'].includes(e.decision) && ['PAPER', 'ALERT'].includes(e.mode)
-    && e.risk && e.risk.status === 'ALLOWED' && e.trade_setup && e.decision_id);
-  function entryAlertsView(body) {
-    const items = body && Array.isArray(body.items) ? body.items.filter(isEntryAlert) : null;
-    if (!items) return {status: 'Entry alerts unavailable (GET /history/latest did not answer).', rows: []};
-    if (!items.length) return {status: 'No entry alert yet today. Each triggered contract opens its chart here (reference only).', rows: []};
-    return {status: `${items.length} entry alert${items.length === 1 ? '' : 's'} · reference charts only; watching is never approval`, rows: items.map(a => {
-      const c = a.trade_setup || {};
-      return {id: a.decision_id, title: `${a.mode || 'SHADOW'} · ${a.decision} · ${c.provider_symbol || 'contract not selected'} · ${a.created_at}`,
-        line: c.option_type ? `${c.underlying} trigger: ${c.entry_trigger_level ?? (a.setup && a.setup.entry_trigger) ?? 'unavailable'} | Underlying invalidation: ${c.underlying_invalidation ?? 'unavailable'} | ${c.option_type} · strike ${c.strike} · expiry ${c.expiry}`
-          : `${c.display_name || c.provider_symbol} · underlying chart · no option selected. Index volume and VWAP may be unavailable.`,
-        // the shell's Contract quick view request (desk-quick-view.js contractOf shape)
-        contract: c.provider_symbol ? {symbol: c.provider_symbol, exchange: c.option_type ? 'NFO' : (c.exchange || 'NSE'), label: c.display_name || c.provider_symbol,
-          underlying: c.underlying || null, kind: c.option_type ? 'OPTION' : null} : null};
-    })};
-  }
-
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
     watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
     testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,

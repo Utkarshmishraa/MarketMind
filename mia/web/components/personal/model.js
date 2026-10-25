@@ -11,6 +11,7 @@ import {
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
+import {specialSession} from '@/components/dashboard/schedule';
 
 const num = v => (isNum(v) ? Number(v) : null);
 const openPnlOf = p => num(p?.gross_since_entry);
@@ -305,7 +306,14 @@ export function dayDiscipline(day) {
   const entriesFact = {value: num(d?.entries_today), sub: 'legs opened today',
     basis: a?.basis || 'entry = a leg opened today (first fill); carried legs are not entries',
     history: a?.history?.basis || null};
-  return {giveBack, entries: entriesFact};
+  return {giveBack, entries: entriesFact, keepGains: {
+    current: peak !== null && given !== null ? peak - given : null,
+    kept: peak !== null && given !== null ? Math.max(0, peak - given) : null,
+    entriesSincePeak: num(d?.entries_since_peak),
+    minutesSinceLastExit: num(d?.minutes_since_last_exit),
+    reentryRecord: d?.reentry_record && typeof d.reentry_record === 'object' ? d.reentry_record : null,
+    gaveBackDays: Array.isArray(d?.gave_back_days) ? d.gave_back_days : [],
+  }};
 }
 
 /** "Loss if every stop fills" from risk-day: a number, or UNAVAILABLE naming the leg without a stop, with the known floor. */
@@ -616,25 +624,34 @@ export function equityByDay(points = [], cells = []) {
     cumulative: lastOfDay[d].equity, drawdown: lastOfDay[d].drawdown}));
 }
 
+// T-1664: the served schedule reader's day answer (config/context schedule.session_days, market_schedule.py) -> kind
+const DAY_KIND = {OPEN: 'trading', HOLIDAY: 'holiday', WEEKEND: 'weekend'};
+
+/** A day's calendar kind from the served schedule: trading / special (a served special session, e.g. Muhurat) /
+ * holiday / weekend, or unverified when the reader has no answer (never a weekday rule of its own). */
+export function calendarDayKind(schedule, iso) {
+  if (specialSession(schedule, iso)) return 'special';
+  return DAY_KIND[schedule?.session_days?.days?.[iso]] || 'unverified';
+}
+
 /**
- * One month as weeks (Mon–Sun) from market_calendar.json: weekends and NSE holidays are marked and never carry P&L;
- * a recorded P&L on a non-trading day is flagged as a data problem, not drawn as a normal day.
+ * One month as weeks (Mon–Sun) from the served schedule (T-1664: special sessions such as Muhurat Sun 8 Nov 2026 are
+ * trading days): weekends and NSE holidays are marked and never carry P&L; a recorded P&L on a non-trading day is
+ * flagged as a data problem, not drawn as a normal day.
  */
-export function tradingMonth(month, holidays = [], cells = []) {
+export function tradingMonth(month, schedule, cells = []) {
   const [y, m] = String(month).split('-').map(Number);
   if (!y || !m) return [];
   const byDate = Object.fromEntries((cells || []).map(c => [c.date, c]));
-  const hol = new Set(holidays || []);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
   const out = [];
   let week = Array.from({length: lead}, () => null);
   for (let d = 1; d <= days; d += 1) {
     const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const dow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
-    const kind = dow >= 5 ? 'weekend' : hol.has(date) ? 'holiday' : 'trading';
+    const kind = calendarDayKind(schedule, date);
     const c = byDate[date];
-    week.push({date, day: d, kind, net: c?.net_pnl ?? null, n: c?.n_trades ?? 0, unknown: c?.n_unknown ?? 0, recorded: Boolean(c), conflict: Boolean(c) && kind !== 'trading'});
+    week.push({date, day: d, kind, net: c?.net_pnl ?? null, n: c?.n_trades ?? 0, unknown: c?.n_unknown ?? 0, recorded: Boolean(c), conflict: Boolean(c) && (kind === 'weekend' || kind === 'holiday')});
     if (week.length === 7) { out.push(week); week = []; }
   }
   if (week.length) out.push([...week, ...Array.from({length: 7 - week.length}, () => null)]);

@@ -19,6 +19,8 @@ import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
 import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 export interface GridCard {
   id: string;
   title: string;
@@ -28,6 +30,8 @@ export interface GridCard {
   footer?: ReactNode;
   /** a chip shown right of the title (state word); the age chip is drawn from asOf */
   chip?: ReactNode;
+  /** the page's shared urgency level for reading order and its cue */
+  urgency?: 'act' | 'watch' | 'info';
   asOf?: string | number | null;
   staleAfterS?: number;
   closed?: boolean;
@@ -62,7 +66,7 @@ export function useGridCols(hasList: boolean): number | null {
  */
 function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null): number | null {
   const [fit, setFit] = useState<{w: number; min: number; gap: number} | null>(null);
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid) return undefined;
     const read = () => {
@@ -113,7 +117,7 @@ function CardView({p, now, grown, onMore, plainH, tight, clipped, store}: {p: {c
   // T-1513: content cut by the card's slot is one click away in the drawer ("more" already offers it when it is shown)
   const details = clipped && !list && !(c.full && !tall);
   return (
-    <article className="ui-card" data-card={c.id} data-state={state} data-tight={tight || undefined} data-scroll={list ? 'list' : 'clip'} data-clipped={details || undefined} data-rows={p.h} data-cols={p.w} style={style}>
+    <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-tight={tight || undefined} data-scroll={list ? 'list' : 'clip'} data-clipped={details || undefined} data-rows={p.h} data-cols={p.w} style={style}>
       <header className="ui-card-head">
         <button type="button" className="ui-card-title" onClick={open} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
@@ -215,7 +219,7 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     // so a card never visibly jumps from its small slot to its final one (CLS)
     if (flush) flushSync(apply); else apply();
   };
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); setTight({}); clippedRef.current = ''; setClipped(''); }
     measure();
   });

@@ -36,8 +36,8 @@ from typing import Any, Awaitable, Callable, NamedTuple, Optional, Sequence
 from urllib.parse import quote
 
 import market_schedule
+from orchestrator.clock import IST   # T-1908: the one IST of the decisions engine (was a fixed-offset copy here)
 
-IST = timezone(timedelta(hours=5, minutes=30), "IST")
 _log = logging.getLogger(__name__)
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 FAMILY = "INTRADAY_44EMA_PULLBACK"
@@ -348,6 +348,52 @@ def hit_rate(rows: Sequence[dict]) -> dict:
             "note": None if n >= MIN_JUDGE_N else f"too few to judge (n={n}, needs {MIN_JUDGE_N})"}
 
 
+SWITCH_SOURCE = "ideas.yaml monitoring.link.engine_families_trackable"
+
+
+def owner_switches(params: dict | None = None) -> tuple[dict[str, bool], str | None]:
+    """T-1034: the owner's per-family switch; only a literal true counts. Unreadable or malformed = every family off,
+    with the reason (fails closed)."""
+    try:
+        if params is None:
+            from orchestrator.ideas.params import load_params
+            params = load_params()
+        raw = ((params.get("monitoring") or {}).get("link") or {}).get("engine_families_trackable") or {}
+        if not isinstance(raw, dict):
+            return {}, f"{SWITCH_SOURCE} must be a mapping family -> true/false"
+        return {str(k): v is True for k, v in raw.items()}, None
+    except (OSError, ValueError, AttributeError) as exc:
+        return {}, f"ideas.yaml unreadable: {type(exc).__name__}"
+
+
+def readiness(outcomes: Sequence[dict], family_of: dict[str, str], statuses: dict[str, str | None],
+              switches: dict[str, bool]) -> dict[str, dict]:
+    """T-1034 (owner 18 Oct, approve-to-track O-2): per signal family, whether it may become trackable and why not. All
+    three are needed: MIN_JUDGE_N+ recorded bar outcomes, a measured verdict (config/family_basis.yaml status
+    MEASURED_*), and the owner's switch (SWITCH_SOURCE, off by default). READ SIDE
+    ONLY: nothing approves, routes or tracks a signal from this; ``approvable`` stays False on every row."""
+    by: dict[str, list[dict]] = {}
+    for row in outcomes:
+        by.setdefault(family_of.get(row.get("signal_id")) or FAMILY, []).append(row)
+    out = {}
+    for fam in sorted(set(by) | {k for k, on in switches.items() if on} | {FAMILY}):
+        rate = hit_rate(by.get(fam, []))
+        status = statuses.get(fam)
+        verdict = status if str(status or "").startswith("MEASURED_") else None
+        switch = bool(switches.get(fam))
+        missing = []
+        if rate["n"] < MIN_JUDGE_N:
+            missing.append(f"needs {MIN_JUDGE_N} recorded results (has {rate['n']})")
+        if verdict is None:
+            missing.append(f"no measured backtest verdict (family_basis.yaml status: {status or 'not listed'})")
+        if not switch:
+            missing.append(f"owner switch off ({SWITCH_SOURCE})")
+        out[fam] = {"results": rate["n"], "hit_rate": rate["rate"], "hit_1r": rate["hit_1r"], "stops": rate["stops"],
+                    "mean_r_at_1r": rate["mean_r_at_1r"], "family_status": status, "verdict": verdict,
+                    "owner_switch": switch, "trackable": not missing, "missing": missing}
+    return out
+
+
 class ObservedSignals:
     def __init__(self, live, *, window_end: Callable[[], dtime] | None = None, clock: Callable[[], datetime] | None = None,
                  ltp_fetch: LtpFetch | None = None, engine_url: str | None = None, timeout: float = 3.0,
@@ -400,6 +446,29 @@ class ObservedSignals:
         except sqlite3.OperationalError:       # the gateway has not created its table yet: nothing observed
             return []
         return [dict(r) for r in rows]
+
+    def _families(self) -> dict[str, str]:
+        """T-1034: signal id -> family of every observed signal (all sessions; a handful a day)."""
+        import sqlite3
+        try:
+            with self.live.connect() as conn:
+                rows = conn.execute("SELECT signal_id, payload_json FROM engine_signals WHERE status='observed'").fetchall()
+        except sqlite3.OperationalError:       # the gateway has not created its table yet: nothing observed
+            return {}
+        return {r[0]: (json.loads(r[1]) or {}).get("family") or FAMILY for r in rows}
+
+    @staticmethod
+    def _readiness(outcomes: list[dict], family_of: dict[str, str]) -> dict:
+        from orchestrator.family_evidence import BasisError, load_basis
+        try:
+            statuses = {k: v.get("status") for k, v in load_basis()["families"].items()}
+            basis_error = None
+        except BasisError as exc:   # no verdict can be read: every family stays not trackable, and the board says why
+            statuses, basis_error = {}, str(exc)
+        switches, switch_error = owner_switches()
+        return {"min_results": MIN_JUDGE_N, "verdict_source": "mia/config/family_basis.yaml status (MEASURED_*)",
+                "switch_source": SWITCH_SOURCE, "basis_error": basis_error, "switch_error": switch_error,
+                "families": readiness(outcomes, family_of, statuses, switches)}
 
     # -- T-560: bar outcomes at the close (sync SQLite, always called through asyncio.to_thread) -----------------------
     def _outcomes(self, session: str | None) -> list[dict]:
@@ -641,7 +710,10 @@ class ObservedSignals:
         everything = list({**everything, **{row["signal_id"]: row for row in computed}}.values())
         rates = {"basis": HIT_RATE_BASIS, "label": LABEL, "min_judge_n": MIN_JUDGE_N,
                  "all_sessions": hit_rate(everything), "session": hit_rate(list(stored.values()))}
+        ready = await asyncio.to_thread(lambda: self._readiness(everything, self._families()))
+        for row in out_rows:   # T-1034: read side only; approvable stays False whatever the readiness says
+            row["trackable"] = (ready["families"].get(row["family"]) or {}).get("trackable", False)
         return {"session": session, "as_of": now.astimezone(IST).replace(microsecond=0).isoformat(),
                 "family": FAMILY, "family_status": "UNPROVEN", "label": LABEL, "notice": NOTICE, "approvable": False,
                 "mode": "observe", "engine": engine_state, "session_live": live_day, "time_exit_at": exit_at.isoformat(),
-                "counts": counts, "observed_hit_rate": rates, "signals": out_rows}
+                "counts": counts, "observed_hit_rate": rates, "readiness": ready, "signals": out_rows}

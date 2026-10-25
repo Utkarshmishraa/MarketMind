@@ -9,12 +9,12 @@
 // Read-only except the Kite login, the ban-list load and (T-1519) asking the host watchdog to restart a failing service.
 // Places, modifies or cancels no order.
 import {useDeferredValue, useMemo, useState} from 'react';
+import dynamic from 'next/dynamic';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {mapBoard} from '@/components/ai/model';
 import {useBatchHealth, useKiteStatus, useSettingsOverview} from '@/hooks/useSystem';
 import {banListHint} from '@/lib/batch-health';
-import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
@@ -26,10 +26,18 @@ const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but report
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
-import {healthKpis, healthTone, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
+import {healthKpis, healthTone, healthWord, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
 import {slowCard} from './SlowPages';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {orderedSections, urgencyOf} from '@/lib/urgency';
+import {useShellSession} from '@/lib/shell-session';
 import styles from './SystemScreens.module.css';
+
+// The scans live inside a user-opened drawer; keep their polling, table and status code out of System's first load.
+const ResearchOperations = dynamic(() => import('@/components/session/ResearchOperations'), {
+  loading: () => <p role="status" className="ui-state">Loading research scans…</p>,
+});
 
 /** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
  * state tag ("Zerodha Kite login CONNECTED") stay as the first line, and `data-open` says whether it needs attention. */
@@ -90,8 +98,7 @@ function ServiceBody({svc}) {
 
 // T-1519: a failing service's header carries Restart… beside its state chip: the drawer has why, the cost, the command
 // and the confirmed Restart (ServiceRestart.jsx); the card's own body and size are unchanged
-const HEALTH_LABEL = {OK: 'OK', WARN: 'Warning', FAULT: 'Error', UNAVAILABLE: 'Unavailable'};
-const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{HEALTH_LABEL[svc.health] || 'Unknown'}</Chip></>;
+const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={healthTone(svc.health)}>{healthWord(svc.health)}</Chip></>;
 
 const serviceFull = svc => <>
   <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>
@@ -133,6 +140,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   if (useKpi) useKpi.detail = <div data-testid="kite-usage" data-status={usage?.status || (board.isError ? 'UNAVAILABLE' : 'LOADING')}>
     <p className={styles.line} data-tone={summary.tone}>{summary.text}</p><Rows rows={kiteUseRows(board.data)} /></div>;
   const missingBan = Boolean(banListHint(batch.data));
+  const phase = layoutPhase(useShellSession());
   // T-1661 dev perf capture: something over budget is act-now and sits right after the Kite card; all within budget is
   // information and goes last (no card when the capture is off)
   const slow = slowCard(board.data);
@@ -146,7 +154,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
     </>},
     ...(slow && slow.urgent ? [slow] : []),
     // T-1623: the same answer as the Nightly jobs tile and the Jobs service card (system-screens jobsHealth)
-    {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{jobs.health}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
+    {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{healthWord(jobs.health)}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
       body: <>
         {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
@@ -166,7 +174,15 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <OpenSettings />
       <p className={styles.links}><a href="/system?view=settings">Rules and data sources →</a></p>
     </>, detail: <SettingsSearch />},
-  ];
+  ].map(card => {
+    const service = services.find(svc => card.id === svc.id);
+    const level = card.id === 'kite' ? (missingBan ? 'act' : urgencyOf(kpis.find(k => k.id === 'kite')?.state))
+      : card.id === 'jobs' ? urgencyOf(healthTone(jobs.health))
+        : service ? urgencyOf(healthTone(service.health))
+          : card.id === 'slow' && slow?.urgent ? 'act' : 'info';
+    return {...card, urgency: level};
+  });
+  const orderedCards = orderedSections('system', phase, cards, card => card.urgency);
   // CLS 0 (was 0.39 live): the grid is placed once the board (which says how many service cards there are) and the Kite
   // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
   // isFetched stays true once a read has answered or failed: with `status` a failed Kite read that a mounting card retried
@@ -177,7 +193,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>
-      <PageLayout label="System · Health" kpis={kpis} cards={placed ? cards : []} />
+      <PageLayout label="System · Health" kpis={kpis} cards={placed ? orderedCards : []} />
     </main>
   );
 }

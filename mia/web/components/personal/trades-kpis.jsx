@@ -10,6 +10,30 @@ const num = v => (isNum(v) ? Number(v) : null);
 // T-1478: a day's net is signed, the same rule as the Dashboard "My day, net" tile for the same figure (+₹1,924, never ₹1,924)
 const money = v => (num(v) === null ? null : kpiMoney(num(v), {sign: true}));
 
+function GainDetails({give, gains}) {
+  const sincePeak = num(gains.entriesSincePeak);
+  const minutes = num(gains.minutesSinceLastExit);
+  const record = gains.reentryRecord || {};
+  const attempts = num(record.within_5_minutes ?? record.reentries_within_5m ?? record.reentries ?? record.attempts ?? record.count);
+  const wins = num(record.wins ?? record.won ?? record.win_count);
+  const days = gains.gaveBackDays || [];
+  const dayRows = days.map((row, i) => {
+    const day = row?.day || row?.date || row?.session_day;
+    const peak = num(row?.peak_realised_net ?? row?.peak);
+    const given = num(row?.given_back_from_peak ?? row?.given_back ?? row?.amount);
+    if (!day || peak === null || given === null) return null;
+    return <li key={`${day}-${i}`}>{day}: kept {kpiMoney(peak - given)} of {kpiMoney(peak)}</li>;
+  }).filter(Boolean);
+  return <section aria-label="Keep the gains" data-testid="keep-gains">
+    {give?.state === 'ok' && num(gains.kept) !== null ? <p data-testid="keep-today-line">Kept today {kpiMoney(gains.kept)} of the {kpiMoney(give.peak)} best result{num(gains.current) < 0 ? ` · current result ${kpiMoney(gains.current)}` : ''}{sincePeak === null ? '' : ` · ${sincePeak} trade${sincePeak === 1 ? '' : 's'} opened since`}</p> : null}
+    {minutes !== null && minutes >= 0 && minutes <= 5 ? <section data-testid="just-exited-card" aria-label="Just exited">
+      <b>Just exited · {minutes < 1 ? 'less than 1' : Math.floor(minutes)} min ago</b>
+      <p>{attempts !== null && wins !== null ? `Re-entries within 5 minutes: ${wins} of ${attempts} won.` : 'Your re-entry record is not available yet.'}</p>
+    </section> : null}
+    {dayRows.length ? <section aria-label="Recent give-back days" data-testid="gave-back-history"><b>Recent give-back days</b><ul>{dayRows}</ul></section> : null}
+  </section>;
+}
+
 /** The loss streak from GET /api/orchestrator/risk-day `pattern` (advisory facts, D-006) and the owner's warn level. */
 export function lossStreak(riskDay) {
   const pattern = riskDay?.pattern || null;
@@ -42,6 +66,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   const unreal = num(strip?.open?.value);
   const counts = ruleCounts(lanes || {open: [], carried: [], closedToday: [], earlier: []}, ctx || {});
   const give = strip?.discipline?.giveBack || null;
+  const gains = strip?.discipline?.keepGains || {};
   const streak = lossStreak(riskDay);
   const charges = num(day?.costs) ?? num(strip?.charges?.value);
   const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
@@ -77,7 +102,8 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
     na({id: 'giveback', label: 'Given back', ...base, loading, value: give && give.state === 'ok' ? kpiMoney(give.value) : null,
       reason: give && give.state !== 'ok' ? give.sub : undefined,
       change: give && give.state === 'ok' ? `peak ${kpiMoney(give.peak)}` : '', numeric: give?.value ?? null, rules: [{op: '>', value: 0, state: 'act'}],
-      help: "How much of today's best closed result you have given back since. A fact; nothing is blocked.", source: `Tracker day.given_back_from_peak · peak_realised_net (${give?.basis || 'closed legs, net'})`}),
+      help: "How much of today's best closed result you have given back since. A fact; nothing is blocked.", source: `Tracker day.given_back_from_peak · peak_realised_net (${give?.basis || 'closed legs, net'})`,
+      detail: <><p>{give?.sub || 'Given-back figures are not available yet.'}</p><GainDetails give={give} gains={gains} /></>}),
     {id: 'streak', label: 'Losses in a row', asOf: riskDayAt || null, staleAfterS: 180, closed,
       loading: !riskDay && !riskDayError, value: streak.n === null ? null : String(streak.n),
       reason: riskDayError ? `risk-day not readable (${riskDayError})` : streak.reason || undefined,

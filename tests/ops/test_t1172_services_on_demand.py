@@ -89,7 +89,7 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
                  "'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }"):
         assert line in text, line
     token = text.split("if ($Action -eq 'aiad-token')", 1)[1].split("switch ($Action)", 1)[0]
-    assert re.search(r"@aiProfile build ai\s*$", token, re.M) and token.count("@aiProfile run --rm --no-deps ai ai-router") == 2
+    assert re.search(r"@aiProfile build ai\s*$", token, re.M) and token.count("@aiProfile run --rm --no-deps ai ai-router") == 3   # T-367: + client set
 
 
 def test_the_rollback_path_is_the_same_deploy_so_it_redeploys_running_ai_too():

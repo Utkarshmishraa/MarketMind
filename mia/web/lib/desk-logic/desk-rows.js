@@ -642,6 +642,8 @@
   const ideaTimeText = (label, at) => `${label} ${at ? `${stamp(at)} IST` : 'time unavailable'}`;
   function ideaTimeLabel(idea, status = '') {
     const st = String(status || idea?.status || '').toUpperCase();
+    const detectedAt = eventAt(idea, /^ENTRY_DETECTED$/);
+    if (st === 'ENTRY_DETECTED' || detectedAt) return ideaTimeText('entry detected', detectedAt || idea?.entry_detected_at || null);
     const firedAt = eventAt(idea, /^(ACTIVATED|NEW_IDEA)$/) || (st === 'ACTIVE' || st === 'ENDED' || /^(T1|T2|T3|STOP|EXPIRED|INVALID)/.test(st) ? idea?.entry_at : null);
     if (firedAt) return ideaTimeText('triggered', firedAt);
     if (st === 'ACTIVE' || st === 'WAITING_ENTRY' || st === 'ENDED' || /^(T1|T2|T3|STOP|TIME_EXIT|EXPIRY_EXIT|TRAILING_STOP|INVALIDATED)$/.test(st)) return ideaTimeText('triggered', null);
@@ -1210,6 +1212,6 @@
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow});
+    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow, ideaTimeLabel});
   module.exports = api;
 })();

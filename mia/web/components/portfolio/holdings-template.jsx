@@ -37,7 +37,9 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, cash, cashAt, ca
       change: kite ? 'last price' : '', help: 'What your Kite holdings are worth at the last price (quantity x last price).', source: 'Kite holdings: sum of quantity x last price',
       detail: k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null},
     {id: 'pnl', label: 'Total P&L', ...base, loading, value: rupees(k.pnl, {sign: true}), reason: why || (k.pnl === null && kite ? 'Kite sent no P&L for these holdings' : undefined),
-      change: pct(k.pnlPct), changeValue: k.pnl ?? undefined, changeKind: 'money', numeric: k.pnl, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
+      change: pct(k.pnlPct), changeValue: closed && k.pnl < 0 ? undefined : k.pnl ?? undefined, changeKind: 'money', numeric: k.pnl,
+      state: closed && k.pnl < 0 ? 'info' : undefined,
+      rules: closed && k.pnl < 0 ? [] : [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
       help: 'Profit or loss on your Kite holdings since you bought them, as Kite reports it.', source: 'Kite holdings rows: sum(pnl)'},
     {id: 'today', label: 'Today', ...base, loading, value: rupees(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? pct(k.dayPct) : null),
       reason: kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined,
@@ -57,13 +59,13 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, cash, cashAt, ca
 }
 
 /** One card per Kite holding (the first MAX_HOLDING_CARDS by value; the rest are in the Kite holdings card). */
-export function holdingCards(kite, {showRupees, kiteAt}) {
+export function holdingCards(kite, {showRupees, kiteAt, closed = false}) {
   const rows = [...(kite?.valued || [])].sort((a, b) => (b.marketValue ?? -1) - (a.marketValue ?? -1));
   return rows.slice(0, MAX_HOLDING_CARDS).map((r, i) => {
     const name = r.symbol || r.tradingsymbol || 'Symbol not known';
     return {id: `h-${name}-${i}`, title: name, asOf: kiteAt || undefined, staleAfterS: 300,
       body: <div data-testid="kite-holding-tile">
-        <p className="ui-kpi-value ui-tone" data-tone={r.pnlDirection === 'up' ? 'ok' : r.pnlDirection === 'down' ? 'crit' : 'info'}>{showRupees ? (r.pnl == null ? '—' : fmtRupees(r.pnl)) : r.dayChangeText}</p>
+        <p className="ui-kpi-value ui-tone" data-tone={r.pnlDirection === 'up' ? 'ok' : r.pnlDirection === 'down' ? closed ? 'info' : 'crit' : 'info'}>{showRupees ? (r.pnl == null ? '—' : fmtRupees(r.pnl)) : r.dayChangeText}</p>
         <p className="ui-state">{r.sharesText}{showRupees ? ` at ${r.avgPrice == null ? '—' : fmtRupees(r.avgPrice, {signed: false})} · now ${r.ltp == null ? '—' : fmtRupees(r.ltp, {signed: false})}` : ''} · today {r.dayChangeText}</p>
       </div>,
       full: <p className="ui-state">{showRupees ? `Market value ${r.marketValue == null ? '—' : fmtRupees(r.marketValue, {signed: false})}` : 'Rupee figures hidden on this host'}{r.t1Visible ? ` · T1 ${r.t1Quantity}` : ''}{r.pledgedVisible ? ` · pledged ${r.pledgedQuantity}` : ''}</p>};

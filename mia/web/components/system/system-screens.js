@@ -26,6 +26,10 @@ const isFailure = s => /FAIL|ERROR/i.test(String(s || ''));
 /** T-1623: the ONE colour of a service health answer (OK / WARN / FAULT); the KPI tiles and the cards both use it. */
 export const HEALTH_TONE = Object.freeze({OK: 'ok', WARN: 'act', FAULT: 'crit'});
 export const healthTone = health => HEALTH_TONE[String(health || '').toUpperCase()] || 'act';
+/** T-1809 / T-1895: the ONE plain word of a service health answer; every health chip on System prints it (the Nightly
+ *  jobs card and the service cards agree, no raw WARN / FAULT code on screen). */
+export const HEALTH_WORDS = Object.freeze({OK: 'OK', WARN: 'Warning', FAULT: 'Error', UNAVAILABLE: 'Unavailable'});
+export const healthWord = health => HEALTH_WORDS[String(health || '').toUpperCase()] || 'Unknown';
 
 /**
  * T-1623 (live 23 Oct: the Nightly jobs tile was red while the Jobs card said WARN): the one answer for the nightly

@@ -30,10 +30,10 @@ const FEED = {
 };
 
 async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, board = BOARD_AI_ON as unknown, feed = FEED,
-  onNewsRead, setClock = true}: {size?: {w: number; h: number}; board?: unknown; feed?: unknown; onNewsRead?: () => void; setClock?: boolean} = {}) {
+  onNewsRead, setClock = true, session}: {size?: {w: number; h: number}; board?: unknown; feed?: unknown; onNewsRead?: () => void; setClock?: boolean; session?: unknown} = {}) {
   await page.setViewportSize({width: size.w, height: size.h});
   if (setClock) await page.clock.setFixedTime(SHELL_NOW);
-  await mockShell(page);
+  await mockShell(page, {session});
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json(board)));
   await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), route => { onNewsRead?.(); return route.fulfill(json(feed)); });
@@ -45,6 +45,12 @@ async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, b
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
 }
 const titles = (page: Page) => page.locator('[data-testid="news-story"] a').allTextContents();
+
+test('T-1474 News › verified closed session labels the last feed read as history, not stale', async ({page}) => {
+  await open(page, '/news', {session: {mode: 'CLOSED', session: 'CLOSED', calendar_verified: true, label: 'Closed'}});
+  await expect(page.locator('.ui-kpi[data-kpi="newest"] .ui-kpi-age')).toHaveText(/Closed ·/);
+  await expect(page.locator('.ui-kpi[data-age="stale"]')).toHaveCount(0);
+});
 
 test('T-1792 newest-story age advances while the feed is idle', async ({page}) => {
   await page.clock.install({time: SHELL_NOW});

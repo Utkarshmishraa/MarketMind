@@ -92,6 +92,30 @@ test('degraded Tracker sync cannot masquerade as an empty open-trades list', asy
   await expect(page.getByText('No open positions. Nothing open right now', {exact: false})).toHaveCount(0);
 });
 
+test('T-1909 an own-trade plan sends all fields and shows a 422 inline', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  const ownPlanFixture = {...POSITIONS, items: POSITIONS.items.map(item => item.id === 'O1'
+    ? {...item, user_plan: {idea_source: 'my notes'}} : item)};
+  await mockBackends(page, ownPlanFixture);
+  let body: unknown = null;
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions/O1/plan', async route => {
+    body = route.request().postDataJSON();
+    await route.fulfill({status: 422, contentType: 'application/json', body: JSON.stringify({detail: 'Exit time must be HH:MM'})});
+  });
+  await page.goto('/personal-trades');
+  await page.getByTestId('trade-row').filter({hasText: '22550 PE'}).click();
+  const form = page.getByTestId('set-stop');
+  await expect(form).toBeVisible({timeout: 30_000});
+  await expect(form.getByTestId('plan-source')).toHaveText('from my notes');
+  await form.getByLabel('My stop ₹').fill('140.25');
+  await form.getByLabel('Target prices, comma separated').fill('160, 170.5');
+  await form.getByLabel('Exit time (HH:MM IST)').fill('15:15');
+  await form.getByLabel('Source').fill('my plan');
+  await form.getByRole('button', {name: 'Save plan'}).click();
+  await expect(form).toContainText('Exit time must be HH:MM');
+  expect(body).toEqual({stop: 140.25, targets: [160, 170.5], exit_at: '15:15', source: 'my plan'});
+});
+
 test('T-738 open partial-exit details distinguish the current holding from the original size', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const partial = {...OPEN_LEVELS, quantity: 65, lots: 1, max_quantity: 780, realised: 1484.62,

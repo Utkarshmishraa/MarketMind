@@ -130,6 +130,10 @@ describe('News', () => {
     expect(v.feed).toMatchObject({value: 'Partial', change: '1 source failed', state: 'act'});
     expect(byId(newsKpis(pages, {tab: 'world', now: NOW})).newest.value).toBe('5');
   });
+  it('uses the shared closed-market age treatment only when the shell confirms the market is closed', () => {
+    expect(newsKpis(pages, {tab: 'india', now: NOW, closed: true}).every(k => k.closed === true)).toBe(true);
+    expect(newsKpis(pages, {tab: 'india', now: NOW}).every(k => !k.closed)).toBe(true);
+  });
   it('AI off: stored headlines; nothing read yet: loading; a failed read says so', () => {
     expect(byId(newsKpis(pages, {tab: 'india', aiOff: true, now: NOW})).feed.value).toBe('Stored');
     expect(newsKpis([undefined], {tab: 'india'}).every(k => k.loading)).toBe(true);
@@ -162,6 +166,7 @@ describe('Charts', () => {
     expect(v.stop.reason).toBe('no trade of yours on this symbol today');
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
+    expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {tone: 'CLOSED'}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'info', closed: true});
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
   });
 });

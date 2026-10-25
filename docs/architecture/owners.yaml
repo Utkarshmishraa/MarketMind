@@ -300,7 +300,7 @@ domains:
           - {path: mia/web/components/session/model.js, reason: *T904, ticket: T-904}
           - {path: mia/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
           - {path: mia/web/lib/desk-logic/alerts-fx.js, reason: *T904, ticket: T-904}
-          - {path: mia/web/lib/desk-logic/desk-model.js, reason: *T904, ticket: T-904}
+          - {path: mia/web/lib/desk-logic/desk-day.js, reason: *T904, ticket: T-904}   # T-1833: moved from desk-model.js
 
   - id: schedules
     domain: "Schedules (batch jobs)"
@@ -486,6 +486,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/session_outcomes.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/session_outcomes_router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/day_runs_router.py, imports: replay_lab, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (replay_lab.sandbox.day_runs)", ticket: T-1392}
+    - {path: mia/orchestrator/day_review.py, imports: replay_lab, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader replay_lab.backtest.recorded (design P6(a), display only)", ticket: T-1800}
     - {path: mia/orchestrator/settings_overview.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/user_strategies_router.py, imports: strategy_lab, reason: *SL, ticket: T-1250}
     - {path: mia/replay_lab/alert_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}

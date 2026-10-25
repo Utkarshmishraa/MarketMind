@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
+import {orderSections} from '../../lib/urgency.js';
 
 // T-1403 P5 (T-1394 section 6.8): System › Health and its tabs on the one-layout template. SIMULATED operations board,
 // nightly jobs and Kite status, fixed clock, layout numbers from the one config. Fails on the old page: the overview was
@@ -16,11 +17,11 @@ const BATCH = {observed_at: iso(20_000), alerts: [], jobs: JOBS,
   minute_history_data: {session: '2026-10-22', state: 'SYNCED', files_with_session: 235, files_total: 235},
   backtest_results: {state: 'CURRENT', stale: false}};
 
-async function open(page: Page, path: string, size = LAYOUT.viewports.laptop, seen: string[] = []) {
+async function open(page: Page, path: string, size = LAYOUT.viewports.laptop, seen: string[] = [], session?: Record<string, unknown>) {
   await page.setViewportSize({width: size.w, height: size.h});
   await page.clock.setFixedTime(SHELL_NOW);
   page.on('request', r => seen.push(new URL(r.url()).pathname));
-  await mockShell(page);
+  await mockShell(page, session ? {session} : {});
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
   await page.route('**/api/orchestrator/batch-health', route => route.fulfill(json(BATCH)));
@@ -31,6 +32,21 @@ async function open(page: Page, path: string, size = LAYOUT.viewports.laptop, se
     new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
   });
   await page.goto(path);
+}
+
+for (const [phase, session] of [['preopen', {mode: 'PRE_OPEN'}], ['session', {mode: 'LIVE'}], ['closed', {mode: 'CLOSED'}]] as const) {
+  test(`T-1876 System Health follows ${phase} order.json; faulting service leads as Act now`, async ({page}) => {
+    await open(page, '/system', LAYOUT.viewports.laptop, [], session);
+    await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
+    const cards = page.locator('.ui-grid > .ui-card:not([data-card="more"])');
+    const rows = await cards.evaluateAll(els => els.map(el => ({id: el.getAttribute('data-card'), urgency: el.getAttribute('data-urgency')})));
+    const ids = rows.map(row => row.id);
+    const levels = Object.fromEntries(rows.map(row => [row.id, row.urgency]));
+    expect(ids).toEqual(orderSections('system', phase, id => levels[id]).filter(id => ids.includes(id)));
+    expect(rows[0].urgency).toBe('act');
+    await expect(page.locator('[data-card="svc-web"]')).toHaveAttribute('data-urgency', 'act');
+    expect(rows.filter(row => row.urgency === 'watch')).toHaveLength(3); // Jobs, Market data and the Jobs service are warnings.
+  });
 }
 
 const screenFacts = (page: Page) => page.evaluate(() => ({

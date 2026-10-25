@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
+import {afterLayoutPaint} from './support/layout-relations';
 
 // Owner 23 Oct 20:25 (live, 2133x950): "story cards are far too big and show only half the info": one story per card, about
 // 300 px tall with 2-3 lines of text, the title cut at one line, and a "More (12)" card with an inner scroll of run-together
@@ -26,7 +27,7 @@ async function open(page: Page, w: number, h: number) {
   await page.route((u) => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), (r) => r.fulfill(json(FEED)));
   await page.goto('/news');
   await expect(page.locator('[data-testid="news-story"]').first()).toBeVisible({timeout: 30_000});
-  await page.waitForTimeout(500);
+  await afterLayoutPaint(page);
 }
 
 for (const [w, h] of [[1366, 768], [1920, 1080], [2133, 950]] as const) {

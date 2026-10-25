@@ -60,6 +60,10 @@ async function openScans(page: import('@playwright/test').Page) {
   await expect.poll(async () => { if (!await jobs.count()) await page.clock.runFor(250); return jobs.count(); }, {timeout: 30_000}).toBe(1);
   await jobs.getByRole('button', {name: 'Research scans', exact: true}).click();
   await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
+  // T-1888: the scans' code is downloaded when the drawer first opens ("Loading research scans…" until then); the page's
+  // timers, which finish that load, run only when the paused clock is stepped
+  const research = page.getByTestId('session-research');
+  await expect.poll(async () => { if (!await research.count()) await page.clock.runFor(250); return research.count(); }, {timeout: 30_000}).toBe(1);
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {

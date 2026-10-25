@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {cardRow, groupCards, periodState, reviewKpis} from '../components/backtesting/day-review';
+import {cardDetail, cardRow, groupCards, periodState, reviewKpis} from '../components/backtesting/day-review';
 
 // T-1594: the Day review view model. The service sends the period and the cards; the page's own clock decides open vs
 // history, and the cards you have not marked come first. SIMULATED fixtures.
@@ -37,6 +37,12 @@ describe('Day review model', () => {
     expect(cardRow({...body.cards[3], idea_id: 'D'}).result).toBe('no trade to price');
     expect(cardRow(body.cards[2]).result).toBe('no rupee result (not priced)');
     expect(cardRow(body.cards[1]).result).toBe('−Rs 550 per lot after costs');
+  });
+
+  it('explains that RECORDED_LIVE means MarketMind recorded the bars during the live session', () => {
+    const detail = cardDetail({symbol: 'NIFTY', bar_source: 'RECORDED_LIVE'}, {symbols: {NIFTY: {source: 'RECORDED_LIVE', words: 'recorded live, not exchange history'}}});
+    expect(detail.facts).toContainEqual(['Session price data', "MarketMind's own recording from a live session · not Kite exchange history"]);
+    expect(JSON.stringify(detail)).not.toContain('RECORDED_LIVE');
   });
 
   it('counts the marks from the cards and takes the paper net from the service', () => {

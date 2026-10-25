@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS idea_position_links (
   link_basis TEXT CHECK (link_basis IN ('AUTO_SYMBOL','MANUAL','AUTO_ALERT') OR link_basis IS NULL),
   position_id TEXT UNIQUE,
   approved_at TEXT, lapse_at TEXT, entered_at TEXT, closed_at TEXT, updated_at TEXT NOT NULL,
-  history_json TEXT NOT NULL DEFAULT '[]'
+  history_json TEXT NOT NULL DEFAULT '[]',
+  close_kind TEXT
 )"""
 _LINKS_INDEXES = ("CREATE INDEX IF NOT EXISTS links_state ON idea_position_links(state, session)",
                   "CREATE INDEX IF NOT EXISTS links_idea ON idea_position_links(idea_id)")
@@ -333,6 +334,21 @@ def log_monitoring(idea_id, symbol, from_state, to_state, reason) -> None:
     _log.info('desk_monitoring idea_id=%s symbol=%s from_state=%s to_state=%s reason="%s"', idea_id, symbol or "-",
               MONITORING_WORDS.get(from_state, from_state), MONITORING_WORDS.get(to_state, to_state),
               str(reason or "").replace('"', "'")[:80])
+
+
+def _link_contract(item: dict, idea: dict | None) -> dict:
+    """The one contract a link records for an inbox item: the F&O contract of an option idea (exchange NFO, segment FNO
+    unless stated), or for a STOCK_IDEA (T-1037, approve-to-track AT-3) the cash symbol on NSE (segment STOCK, as
+    inbox.segment_of)."""
+    payload = item.get("payload") or {}
+    contract = dict((idea or {}).get("contract") or payload.get("contract") or {})
+    if item.get("category") == "STOCK_IDEA" and not contract.get("tradingsymbol"):
+        symbol = (idea or {}).get("symbol") or payload.get("symbol")
+        contract = {"tradingsymbol": symbol, "exchange": "NSE", "underlying": symbol, "segment": "STOCK"}
+    contract["exchange"] = contract.get("exchange") or "NFO"
+    contract["segment"] = item.get("segment") or contract.get("segment") or "FNO"
+    contract["underlying"] = contract.get("underlying") or payload.get("symbol")
+    return contract
 
 
 class IdeaStore:
@@ -709,7 +725,12 @@ class IdeaStore:
                 gate_config[0] = {}
         from orchestrator import provenance, rule_version
         prov = provenance.stamp(self.data_source)
-        rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
+        try:
+            rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
+        except Exception as exc:  # noqa: BLE001 - T-1890: every event is stamped UNVERSIONED:<family>, with the reason
+            rule_versions = {}
+            self.last_save["rule_versions_unavailable"] = f"{type(exc).__name__}: {exc}"
+            _log.warning("t1890_rule_versions_unavailable reason=%s", self.last_save["rule_versions_unavailable"])
         from orchestrator.ideas import cash_short
         try:
             sell_ok = cash_short.sell_offered()   # T-871: read once, files only, before the transaction
@@ -1603,7 +1624,7 @@ class IdeaStore:
         (WAITING_ENTRY / ENTERED) link returns that link, so one idea never waits twice for the same contract."""
         payload = item.get("payload") or {}
         idea_id = payload.get("idea_id")
-        contract = (idea or {}).get("contract") or payload.get("contract") or {}
+        contract = _link_contract(item, idea)
         link_id = sha256(item["event_id"].encode()).hexdigest()[:16]
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM idea_position_links WHERE inbox_event_id=?", (item["event_id"],)).fetchone()
@@ -1619,10 +1640,10 @@ class IdeaStore:
                          " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
                          " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
                          " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
-                          contract.get("tradingsymbol"), contract.get("exchange") or "NFO",
+                         (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                          contract.get("tradingsymbol"), contract["exchange"],
                           int(token) if token is not None else None,
-                          contract.get("underlying") or payload.get("symbol"), session, "WAITING_ENTRY", "approved",
+                          contract["underlying"], session, "WAITING_ENTRY", "approved",
                           None, None, approved_at, lapse_at, None, None, approved_at, _json(history)))
             self._note(conn, "idea_state_changed", [idea_id], link_state="WAITING_ENTRY")
             log_monitoring(idea_id, contract.get("tradingsymbol"), None, "WAITING_ENTRY", "approved")
@@ -1633,7 +1654,7 @@ class IdeaStore:
         """Insert an after-entry link inside the approval transaction; never create an order."""
         payload = item.get("payload") or {}
         idea_id = payload.get("idea_id")
-        contract = idea.get("contract") or payload.get("contract") or {}
+        contract = _link_contract(item, idea)
         if not idea_id or not contract.get("tradingsymbol") or not position_id:
             raise ValueError("Adoption needs an idea contract and open position")
         existing = conn.execute("SELECT link_id FROM idea_position_links WHERE position_id=? OR"
@@ -1650,14 +1671,15 @@ class IdeaStore:
                          " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
                          " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
                          " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
-                          contract["tradingsymbol"], contract.get("exchange") or "NFO",
+                         (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                          contract["tradingsymbol"], contract["exchange"],
                           int(token) if token is not None else None,
-                          contract.get("underlying") or payload.get("symbol"), session, "ENTERED", reason[:300],
+                          contract["underlying"], session, "ENTERED", reason[:300],
                           "MANUAL", position_id, at, None, at, None, at, _json(history)))
         except sqlite3.IntegrityError as exc:
             raise ValueError("That position or idea was linked by another request") from exc
         self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+        self._report_entry(conn, link_id)
         log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "adopted after entry")
 
     def alerted_entry_cards(self, start_utc: str, end_utc: str, tradingsymbols: set[str]) -> list[dict]:
@@ -1683,7 +1705,7 @@ class IdeaStore:
         or the position already has a link (another writer won): nothing is overwritten."""
         payload = item.get("payload") or {}
         idea_id = payload.get("idea_id")
-        contract = idea.get("contract") or payload.get("contract") or {}
+        contract = _link_contract(item, idea)
         if not idea_id or not contract.get("tradingsymbol") or not position_id:
             return None
         link_id = sha256(item["event_id"].encode()).hexdigest()[:16]
@@ -1699,14 +1721,15 @@ class IdeaStore:
                              " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
                              " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
                              " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                             (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
-                              contract["tradingsymbol"], contract.get("exchange") or "NFO",
+                             (link_id, idea_id, item["event_id"], item["category"], contract["segment"],
+                              contract["tradingsymbol"], contract["exchange"],
                               int(token) if token is not None else None,
-                              contract.get("underlying") or payload.get("symbol"), session, "ENTERED", reason[:300],
+                              contract["underlying"], session, "ENTERED", reason[:300],
                               AUTO_ALERT, position_id, None, None, at, None, at, _json(history)))
             except sqlite3.IntegrityError:
                 return None
             self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+            self._report_entry(conn, link_id)
             log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "linked automatically (alert match)")
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
@@ -1735,7 +1758,7 @@ class IdeaStore:
 
     def transition_link(self, link_id: str, to: str, *, only_from: tuple[str, ...], reason: str, at: str,
                         basis: str | None = None, position_id: str | None = None, clear_position: bool = False,
-                        by: str = "system") -> dict:
+                        by: str = "system", close_kind: str | None = None) -> dict:
         """One audited state change. Raises KeyError (unknown link) or ValueError (wrong state, or the position is
         already linked elsewhere). The history keeps every transition, including the position an unlink removed."""
         if to not in LINK_STATES:
@@ -1762,13 +1785,15 @@ class IdeaStore:
             # so an auto-link can never overwrite the user's skip.
             moved = conn.execute(
                 "UPDATE idea_position_links SET state=?, state_reason=?, link_basis=?, position_id=?,"
-                " entered_at=?, closed_at=?, updated_at=?, history_json=? WHERE link_id=? AND state=?"
+                " entered_at=?, closed_at=?, updated_at=?, history_json=?, close_kind=? WHERE link_id=? AND state=?"
                 " AND history_json IS ? AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM idea_position_links o"
                 " WHERE o.position_id=? AND o.link_id<>?))",
                 (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
                  at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
                  at if to in ("CLOSED", "SKIPPED", "LAPSED") else (None if to == "ENTERED" else row["closed_at"]),
                  at, _json(history),
+                 # T-1038: set when the link closes; a re-entry clears it
+                 close_kind if to == "CLOSED" else (None if to == "ENTERED" else row["close_kind"]),
                  link_id, row["state"], row["history_json"], position_id, position_id, link_id)).rowcount
             if moved != 1:
                 now = conn.execute("SELECT state FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
@@ -1778,8 +1803,19 @@ class IdeaStore:
                     raise ValueError("That position is already linked to another idea")
                 raise ValueError(f"Link is {now['state']} (changed while this request ran)")
             self._note(conn, "idea_state_changed", [row["idea_id"]], link_state=to)
+            if to == "ENTERED":
+                self._report_entry(conn, link_id)
             log_monitoring(row["idea_id"], row["tradingsymbol"], row["state"], to, reason)
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
+
+    def _report_entry(self, conn: sqlite3.Connection, link_id: str) -> None:
+        """T-1041 (AT-7): every move of a link to ENTERED (auto-link, alert match, "I took this", adoption) reports the
+        ENTRY_DETECTED fact to the one alert service, in the same transaction as the link (as inbox rows do)."""
+        from orchestrator.alerts import service as alert_service
+        if self.mode != "LIVE" or not alert_service.has_tables(conn):
+            return
+        row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
+        alert_service.report_entry_detected_in(conn, dict(row), bus=self.change_bus)
 
     def set_link_attribution(self, link_id: str, state: str, *, expected_position_id: str,
                              at: str, note: str = "") -> dict:

@@ -39,7 +39,7 @@ function NoteForm({card, row, body, save}) {
 }
 
 function detailBody(card, row, body, save) {
-  const d = cardDetail(card);
+  const d = cardDetail(card, body.bar_sources);
   return <div className={own.drawer} data-testid="day-review-detail">
     <p className={own.label}>PAPER / SIMULATED · 1 lot · decision support only</p>
     <Facts rows={d.facts} testid="day-review-facts" />

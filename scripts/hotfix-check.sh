@@ -14,7 +14,8 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <s
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
-JOBS="${HOTFIX_JOBS:-2}"
+# T-1253: 4 low-priority processes on a machine with 16+ CPUs (the reduced gate took 140 + 184 s on 2), else 2
+JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"
 G=(git -c safe.directory='*' -C "$REPO")
 SHA="$("${G[@]}" rev-parse --verify "$SHA_IN^{commit}" 2>/dev/null)" || { echo "[hotfix-check] unknown commit $SHA_IN"; exit 2; }
 BASE="${HOTFIX_BASE:-$(tr -d '\r\n' <"$REPO/local-data/deploy-smoke/last-good.txt" 2>/dev/null)}"   # HOTFIX_BASE: another base
@@ -43,6 +44,8 @@ if [ "$pc" = 3 ]; then
   row REFUSED; exit 3
 elif [ "$pc" != 0 ]; then say "[hotfix-check] planning failed:"; tee -a "$LOG" <"$OUT/plan.txt"; row ERROR; exit 2; fi
 get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
+# T-1358: a warning, never a refusal (the hotfix still goes ahead)
+while IFS= read -r w; do [ -n "$w" ] && say "[hotfix-check] WARNING: $w"; done < <(get WARN)
 read -r -a PYT <<<"$(get PYTEST)"; read -r -a PYTT <<<"$(get PYTEST_TIMING)"; RUN_DIR="$(get RUN_DIR)"
 read -r -a NODE <<<"$(get NODE)"; read -r -a JSC <<<"$(get JSCHECK)"; read -r -a VIT <<<"$(get VITEST)"
 read -r -a E2E <<<"$(get E2E)"; read -r -a OPS <<<"$(get OPS)"
@@ -57,11 +60,20 @@ check() {   # name, dir, command...   at low priority, output to $WORK/<name>.lo
   cat "$l" >>"$OUT/checks.log"
 }
 S="$WORK/src"
-# Python: the selected files in JOBS processes (whole files), then the wall-clock TIMING files one process each.
+# Python: the selected files in JOBS processes (whole files, balanced by the gate's per-file seconds: the committed seed
+# and this machine's gate cache, longest first; scripts/gate_shards.py), then the TIMING files one process each.
+GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 if [ "${#PYT[@]}" -gt 0 ]; then
-  for ((k = 0; k < JOBS; k++)); do
-    part=(); for ((i = k; i < ${#PYT[@]}; i += JOBS)); do part+=("${PYT[$i]}"); done
-    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $((k+1))" "$S/$RUN_DIR" "$MIA_PY" -m pytest "${part[@]}" -q -p no:cacheprovider -k "not native_windows" &
+  printf '%s\n' "${PYT[@]}" >"$WORK/pyt.txt"
+  if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
+       --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" >/dev/null 2>&1; then
+    for ((k = 0; k < JOBS; k++)); do   # planner unavailable: every k-th file, as before
+      for ((i = k; i < ${#PYT[@]}; i += JOBS)); do echo "${PYT[$i]}"; done >"$WORK/pyt.part.$((k+1))"
+    done
+  fi
+  for ((k = 1; k <= JOBS; k++)); do
+    part=(); while IFS= read -r f; do [ -n "$f" ] && part+=("$f"); done <"$WORK/pyt.part.$k"
+    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "$MIA_PY" -m pytest "${part[@]}" -q -p no:cacheprovider -k "not native_windows" &
   done
   wait
 fi

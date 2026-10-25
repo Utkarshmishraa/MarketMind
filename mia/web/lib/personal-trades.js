@@ -333,8 +333,8 @@ export async function getPersonalAnalytics(period = 'month', fetcher) {
   return call(fetcher, `${trackerBaseUrl()}/api/tracker/analytics?${q}`, undefined, 'Trade Tracker');
 }
 
-// The user's own stop for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).
-export async function setPersonalStop(id, stop, fetcher) {
+// The user's plan for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).
+export async function setPersonalPlan(id, plan, fetcher) {
   return call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/positions/${encodeURIComponent(id)}/plan`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stop: Number(stop) }) }, 'Trade Tracker');
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan) }, 'Trade Tracker');
 }
