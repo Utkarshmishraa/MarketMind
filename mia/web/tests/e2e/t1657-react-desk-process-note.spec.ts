@@ -74,7 +74,7 @@ test.describe('desk PC', () => {
 test.describe('phone', () => {
   test.use({viewport: {width: 390, height: 844}});
 
-  test('a phone shows the saved notes and no form (read-only, like every Desk write)', async ({page}) => {
+  test('a phone shows the saved notes and the note form (owner 25 Oct: the phone can write through the Tailscale link)', async ({page}) => {
     const before = fx.posts.length;
     await openNew(page, fx);
     await readyNew(page);
@@ -82,9 +82,8 @@ test.describe('phone', () => {
     await page.locator(`[data-testid="desk-row"][data-key="${ROW}"]`).click();
     await expect(page.getByTestId('desk-case')).toHaveAttribute('data-case', ROW);
     const card = await caseCard(page, 'process');
-    await expect(card.getByText('Read-only screen: write your note on the desk PC.')).toBeVisible();
-    await expect(card.getByRole('button', {name: 'Save note'})).toHaveCount(0);
-    await expect(card.getByRole('form')).toHaveCount(0);
-    expect(fx.posts.length, 'the phone never posts').toBe(before);
+    await expect(card.getByText('Read-only screen: write your note on the desk PC.')).toHaveCount(0);
+    await expect(card.getByRole('button', {name: 'Save note'})).toBeVisible();
+    expect(fx.posts.length, 'opening the case posts nothing').toBe(before);
   });
 });
