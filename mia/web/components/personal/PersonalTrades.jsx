@@ -20,8 +20,6 @@ import {PageLayout, useGridCols} from '@/components/ui';
 import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../ui/use-now';
-import {useMonitorFeed} from '../alerts-global/monitor-feed';
-import {tradeAlertsView} from './trade-alerts';
 import {
   ageText, closedSummary, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
@@ -180,20 +178,22 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   </>;
 }
 
-/** T-1184: today's alerts on your own trades (moved off the Desk). The shell's one alerts feed; acknowledge in the Alert box. */
+/** T-1184: alerts stay available below the lanes and load on demand when their disclosure is opened. */
 function TradeAlerts({now}) {
-  const v = tradeAlertsView(useMonitorFeed(), now);
-  return <section className={styles.alerts} aria-label="Alerts on your trades today" data-testid="pt-alerts" data-state={v.state}>
-    <h3 className={styles.laneHead}>Alerts on your trades today</h3>
-    {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
-      : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: not available ({v.reason}). Never read this as "no alert".</p>
-        : !v.rows.length ? <p className={styles.dim} data-testid="pt-alerts-empty">No alert on your trades today.</p>
-          : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
-            <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
-    {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
-    {v.reason && v.state === 'ok' ? <p className={styles.dim}>{v.reason}</p> : null}
-    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about MIA&apos;s ideas stay on the Desk.</p>
-  </section>;
+  const [open, setOpen] = useState(false), [Panel, setPanel] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!open || Panel) return undefined;
+    let on = true;
+    import('./TradeAlertsPanel').then(mod => { if (on) { setPanel(() => mod.default); setError(''); } }, e => {
+      if (on) setError(e?.message || 'download failed');
+    });
+    return () => { on = false; };
+  }, [open, Panel, retry]);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Alerts on your trades today</summary>
+    {Panel ? <Panel now={now} /> : error ? <p className={styles.crit} role="alert">Trade alerts could not be loaded: {error} <button type="button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button></p>
+      : open ? <Loading label="Loading trade alerts" /> : null}
+  </details>;
 }
 
 /** The list column of Today or History. */

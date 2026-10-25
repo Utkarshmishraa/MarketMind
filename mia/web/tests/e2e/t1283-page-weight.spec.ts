@@ -102,7 +102,7 @@ test('T-1283 Personal trades: the selected trade file loads when opened', async 
   await expect(page.locator('[data-chart-link="true"]')).toHaveCount(0);
   await page.getByRole('button', {name: 'Open selected trade details'}).click();
   await expect(page.locator('[data-chart-link="true"]')).toBeVisible();
-  await expect(page.getByTestId('pt-glossary')).toBeAttached();
+  await expect(page.getByRole('button', {name: 'Open selected trade details'})).toHaveCount(0);
 });
 
 // T-1697 (every page paid the shared shell: ~176 KB JS, 40 KB CSS and its reads). Fails on the old app: (1) every page
