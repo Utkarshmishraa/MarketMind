@@ -697,7 +697,7 @@ OWN_TRADE_LABEL = "Your own trade (no MarketMind alert)"
 NO_PLAN_WORDS = "no plan set"
 
 # T-1038 (approve-to-track AT-4): the idea events that end the plan, and the close kind each one gives
-_PLAN_END_KIND = {"STOP_HIT": "PLAN_STOP", "TIME_EXIT": "PLAN_TIME", "EXPIRY_EXIT": "PLAN_TIME",
+_PLAN_END_KIND = {"STOP_HIT": "PLAN_STOP", "TRAILING_STOP_HIT": "PLAN_STOP", "TIME_EXIT": "PLAN_TIME", "EXPIRY_EXIT": "PLAN_TIME",
                   "TARGET_HIT": "PLAN_TARGET"}
 
 

@@ -30,6 +30,7 @@ ENTRY = ("IDEA", "10:00")
 
 @pytest.mark.parametrize("events, closed, want", [
     ((ENTRY, ("STOP_HIT", "10:40")), "10:45", "PLAN_STOP"),
+    ((ENTRY, ("TRAILING_STOP_HIT", "10:40")), "10:45", "PLAN_STOP"),   # T-1911: a trailed stop is a plan stop too
     ((ENTRY, ("TARGET_1_HIT", "10:20"), ("TARGET_3_HIT", "11:00")), "11:02", "PLAN_TARGET"),
     ((ENTRY, ("TIME_EXIT", "15:10")), "15:12", "PLAN_TIME"),
     ((ENTRY, ("EXPIRY_EXIT", "15:20")), "15:21", "PLAN_TIME"),
