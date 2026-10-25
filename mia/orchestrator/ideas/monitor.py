@@ -745,6 +745,34 @@ def _close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: di
     return out
 
 
+def report_overdue(store, positions_by_id: dict[str, dict], now: datetime) -> int:
+    """T-1040 (AT-6, worker pass only): each ENTERED link whose position is still OPEN and whose plan ended (``_plan_end``:
+    stop, plan exit time / expiry, last target) after its entry is reported to the one alert service, which re-fires
+    PLAN_EXIT_OVERDUE once when the configured minutes have passed. Unlinked positions are never looked at. Returns the
+    alerts fired."""
+    from orchestrator.alerts import service as alert_service
+    held = [link for link in store.links(states=("ENTERED",))
+            if (positions_by_id.get(link["position_id"]) or {}).get("status") == "OPEN"]
+    if not held:
+        return 0
+    ideas = store.ideas_by_id(link["idea_id"] for link in held)
+    fired = 0
+    try:
+        with store.connect() as conn:
+            if not alert_service.has_tables(conn):
+                return 0
+            for link in held:
+                end, entered = _plan_end(ideas.get(link["idea_id"]) or {}), _parse(link.get("entered_at"))
+                if end is None or entered is None or end[1] < entered:   # no plan end yet, or it ended before the buy
+                    continue
+                out = alert_service.report_plan_exit_overdue_in(conn, link, end[0], end[1], now,
+                                                                getattr(store, "change_bus", None))
+                fired += bool(out and out["decision"] in alert_service.NOTIFYING)
+    except Exception:  # noqa: BLE001 - bookkeeping on the worker pass: retried on the next pass, never into the build
+        _log.warning("plan_exit_overdue_report_failed", exc_info=True)
+    return fired
+
+
 # ── Tracker read ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | None, str | None]:
@@ -1477,6 +1505,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         # T-1338: after the approved links, a buy on the exact contract of an alerted (unapproved) idea links itself
         alerted = auto_link_alerted(store, [p for p in positions if p.get("id") not in ambiguous], now, cfg)
         close_links(store, by_id, now, cfg)
+        report_overdue(store, by_id, now)
     elif body is not None and cfg["auto_link"]:   # a GET only shows what the worker pass will do
         alerted = alert_matches(store, positions, now, cfg)
 

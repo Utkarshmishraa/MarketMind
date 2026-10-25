@@ -70,7 +70,10 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         # T-1041: a link moving to ENTERED
         entry = service.report_entry_detected_in(conn, {"link_id": "L-SIM", "entered_at": T0.isoformat()}, T0)
         entered = service.get(conn, entry["alert_id"])["kind"]
-    produced = _inbox_kinds() | _derived_kinds() | {monitored, entered} | _liquidity_kinds()
+        # T-1040: a tracked trade still open after its plan ended
+        late = service.report_plan_exit_overdue_in(conn, {"link_id": "L-SIM"}, "PLAN_STOP", T0, T0 + timedelta(hours=1))
+        overdue = service.get(conn, late["alert_id"])["kind"]
+    produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue} | _liquidity_kinds()
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)
     assert not missing, f"spec 7.6 kinds without a producer: {missing}"

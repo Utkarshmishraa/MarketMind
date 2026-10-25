@@ -31,6 +31,10 @@ SPEC_7_6 = {
     # T-1041 (approve-to-track AT-7): not a MASTER-SPEC 7.6 row; a quiet ACTION when a tracked idea's buy is linked
     "entry_detected": {"kinds": ("ENTRY_DETECTED",),
                        "producer": "IdeaStore link to ENTERED -> service.report_entry_detected_in"},
+    # T-1040 (approve-to-track AT-6): not a MASTER-SPEC 7.6 row; one CRITICAL re-fire for a tracked trade still open
+    # N minutes after its plan ended
+    "plan_exit_overdue": {"kinds": ("PLAN_EXIT_OVERDUE",),
+                          "producer": "monitor worker pass (ideas/monitor.report_overdue) -> service.report_plan_exit_overdue_in"},
 }
 
 

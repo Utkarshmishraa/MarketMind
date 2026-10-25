@@ -4741,6 +4741,7 @@ settings:
       - PLAN_EXIT_REACHED
       - TIME_EXIT
       - EXPIRY_EXIT
+      - PLAN_EXIT_OVERDUE
     action:
       events:
       - TARGET_1_HIT
@@ -4938,6 +4939,7 @@ settings:
       critical: 259200
       action: session_end
       info: 1800
+    plan_exit_overdue_minutes: 10
     ttl_by_kind:
       STOP_NEAR: 1800
       PLAN_EXIT_NEAR: 1800
@@ -6724,6 +6726,8 @@ code_constants:
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: mia/orchestrator/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,
      meaning: "fallback approach thresholds (stop/target fractions) when alerts.yaml is unreadable"}
+  - {file: mia/orchestrator/alerts/config.py, name: SAFE_OVERDUE_MINUTES, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
+     meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
   - {file: mia/orchestrator/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
   - {file: mia/orchestrator/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
