@@ -6,40 +6,61 @@
 // only while TEST is on. The cap (GET /ui-prefs/alert-cap, the Alerts/day choice saved for every device) folds today's
 // later new ideas into one line (desk-model.js capFold). Same query layer and keys family as useDeskReads.js; /test-mode
 // is the app's one shared read (hooks/useTestMode).
+// T-1392: a finished Test-a-day run (Review › Test a day › Show on the desk) replaces the recorded queue: the Desk reads
+// GET /test-day/runs/{id}/desk?at= at the TEST time slider's instant (every minute of the run's window; it starts at the
+// window's start), so moving the slider changes the queue. Off again with Live, or when the gate closes.
 import {useCallback, useEffect, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {refreshTestMode, useTestMode} from '@/hooks/useTestMode';
-import {M, F, deskSource} from './desk-core';
+import {M, F, REVIEW, deskApi, deskSource} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 
 const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: () => getJson(deskSource(name)), enabled,
   refetchInterval: M.SOURCES[name].ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
   staleTime: Math.min(M.SOURCES[name].ms, 15_000)});
 
-/** {on, set(on), gate, mode, queue, loading, error, cap, capOpen, toggleCap, opts}: `opts` goes into desk-model buildDesk. */
+/** {on, set(on), gate, mode, queue, loading, error, cap, capOpen, toggleCap, opts, run, at, steps, pick(run), setAt(ms)}:
+ *  `opts` goes into desk-model buildDesk. */
 export function useDeskTest() {
   const [want, setWant] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
   const {status, gate} = useTestMode();   // the app's one shared /test-mode read and THE gate (a failed read closes it)
   const on = Boolean(want && gate.available);   // 8 Oct: never during the live session; off again when the gate closes
-  useEffect(() => { if (want && !gate.available) setWant(false); }, [want, gate.available]);
-  const tq = useQuery(read('testQueue', on));
+  const [run, setRun] = useState(null);   // T-1392: the Test-a-day run on the desk ({id, session, window}) or null
+  const [at, setAt] = useState(null);
+  useEffect(() => { if (want && !gate.available) { setWant(false); setRun(null); } }, [want, gate.available]);
+  const steps = run ? REVIEW.testDaySteps(run.window) : [];
+  const atIso = run && at != null ? new Date(at).toISOString() : null;
+  const tq = useQuery(read('testQueue', on && !run));
+  const dq = useQuery({queryKey: [DESK_KEY, 'testDay', run?.id || '', atIso], enabled: Boolean(on && run && atIso), retry: false,
+    refetchOnWindowFocus: false, staleTime: Infinity,   // a finished run never changes
+    queryFn: () => getJson(`${deskApi()}/test-day/runs/${encodeURIComponent(run.id)}/desk?at=${encodeURIComponent(atIso)}`)});
   const capQ = useQuery(read('alertCap'));
   const v = capQ.data?.value;
   const cap = Number.isInteger(v) && v > 0 ? v : null;
-  const queue = on && tq.data ? F.testQueueRows(tq.data, F.todayIst()) : null;   // FT-07: today's rows, else the latest replay day
-  const error = on && !tq.data && tq.error ? tq.error.message || 'unavailable' : null;
-  const loading = Boolean(on && !tq.data && !tq.error);
+  const src = run ? dq : tq;
+  // FT-07: today's rows, else the latest replay day; a Test-a-day run: its own day at the slider time
+  const queue = on && src.data ? F.testQueueRows(src.data, run ? run.session : F.todayIst()) : null;
+  const error = on && !src.data && src.error ? src.error.message || 'unavailable' : null;
+  const loading = Boolean(on && !src.data && !src.error);
   const client = useQueryClient();
   // A toggle re-reads the gate (and the replay queue) at once: off-market both poll slowly (lib/poll-cadence).
   const set = useCallback(next => {
     setWant(Boolean(next));
+    if (!next) setRun(null);
     refreshTestMode(client);
     if (next) client.invalidateQueries({queryKey: [DESK_KEY, 'testQueue']});
+  }, [client]);
+  const pick = useCallback(r => {   // T-1392: a finished Test-a-day run on the desk, from its window's start
+    const first = REVIEW.testDaySteps(r?.window)[0];
+    if (first == null) return;
+    setRun({id: r.id, session: r.session, window: r.window}); setAt(first); setWant(true);
+    refreshTestMode(client);
   }, [client]);
   const toggleCap = useCallback(() => setCapOpen(o => !o), []);
   const capAnswered = Boolean(capQ.dataUpdatedAt || capQ.errorUpdatedAt);   // T-1607: the phone boot hold waits for it
   return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap, capAnswered,
+    run: on ? run : null, at, steps, pick, setAt,
     opts: {test: on, alertCap: cap, capOpen, testLoading: loading, testError: error}};
 }

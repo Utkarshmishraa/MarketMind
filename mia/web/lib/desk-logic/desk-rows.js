@@ -492,6 +492,7 @@
     return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
       side: side.label, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
+      ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
       sub: `${side.label} · ${when}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
@@ -1069,7 +1070,7 @@
       if (def.id === 'decide' && o.test) {
         if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → TEST runs).';
+        else if (src.testQueue && !src.testQueue.day) empty = 'No TEST rows: no replay has been run yet (Review → Test a day).';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
         else if (tq?.day) title = `${def.title} · TEST of today`;

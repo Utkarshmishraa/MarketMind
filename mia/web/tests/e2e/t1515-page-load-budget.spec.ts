@@ -42,7 +42,7 @@ async function mockAll(page: Page) {
   });
   await page.route('**/api/orchestrator/paper-ledger*', route => route.fulfill({json: {items: [], day: {}, status: 'SIMULATED'}}));
   await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
-  await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill({json: {running: false, days: []}}));
+  await page.route('**/api/orchestrator/test-day/runs*', route => route.fulfill({json: {runs: [], days: []}}));
   await page.route('**/api/news*', route => route.fulfill({json: {fetchedAt: AT, items: [], total: 0, page: {hasMore: false}}}));
   // T-1561: Trades › Today draws its cards for the selected trade; with no Tracker reads answered it has no trade and so no
   // card, and "first content" could never be seen (the page itself was fine). The SIMULATED Tracker payloads of the Trades specs.

@@ -3,7 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import {accountsView, cashLine, freshness, jobRow, overviewView, readStamp, settingsGroups} from '../components/system/model.js';
 import {
-  activeLimitReached, chartLink, exampleRows, familiesView, publishLine, replayView, resultView, runList, runMetrics, runRequest,
+  activeLimitReached, chartLink, exampleRows, familiesView, publishLine, resultView, testDayCardView, runList, runMetrics, runRequest,
   savedRun, strategyRuns,
 } from '../components/backtesting/model.js';
 
@@ -100,23 +100,13 @@ describe('Backtest mapper', () => {
     expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/chart\?symbol=TCS&kind=stock/);
   });
 
-  it('the replay card: progress capped at 95 %, the summary in words and the rows mapped', () => {
-    const view = replayView({days: ['2026-10-16'], seconds_per_day: 211, running: {session: '2026-10-16', elapsed_s: 42, expected_s: 211},
-      last: {sessions: ['2026-10-16'], result: 'FAIL', failing: 1, ideas: 4, raised: 1, expected: 2, state_checks: {ok: 1, total: 2}, elapsed_s: 211.4, quiet_rows: 1,
-        outcomes: {target: 1, stopped: 0, open_at_end: 0, other: 0},
-        rows: [{time: '2026-10-16 14:00:00 IST', symbol: 'INFY', event: 'STOP_HIT', verdict: 'MISSING', expected: 'FIRED', expected_tier: 'critical', raised: 'NOT_ALERT', differences: ['a', 'b']}],
-        idea_list: [{idea_id: 'i3', symbol: 'APOLLO', family: 'BREAKOUT', side: 'BUY', fired_at: '2026-10-16 14:00:00 IST', outcome: 'OPEN_AT_END', alerted: false, held_out: 'min_score'}]}});
-    expect(view.minutesPerDay).toBe(3.5);
-    expect(view.firstDay).toBe('2026-10-16');
-    expect(view.running.text).toMatch(/· 42 s of about 3 min 31 s$/);
-    expect(view.running.progress).toBe(20);
-    expect(replayView({running: {elapsed_s: 500, expected_s: 211}}).running.progress).toBe(95);
-    expect(view.last.verdict).toBe('1 problem found');
-    expect(view.last.summary).toBe('4 ideas · the alert service raised 1 alert, the rules expected 2 · end-of-day states 1/2 right · took 3 min 31 s');
-    expect(view.last.quiet).toBe('1 other alert-queue row correctly raised no alert.');
-    expect(view.last.rows[0]).toMatchObject({time: '14:00', expected: 'Alert · critical', raised: 'No alert', verdictText: 'Missing alert', bad: true, differences: 'a; b'});
-    expect(view.last.ideas[0]).toMatchObject({ended: 'Still open when the day ended (result unknown)', alerted: 'no (min score)', levels: 'unknown'});
-    expect(replayView(null)).toMatchObject({days: [], running: null, last: null, firstDay: '', freeze: false});
+  it('T-1392 the Test-a-day card: the newest run in one line, the read error in words, a link to the one runner', () => {
+    const done = testDayCardView({runs: [{run_id: '2026-10-22_x', session: '2026-10-22', state: 'DONE', summary: {alerts: 3, watch_only: 1}}, {session: '2026-10-21', state: 'DONE'}]});
+    expect(done.line).toBe('2026-10-22 · finished · 3 alerts · 1 watch only');
+    expect(done.link).toBe('/orchestrator');
+    expect(testDayCardView({runs: [{session: '2026-10-22', state: 'FAILED', error: 'no recorded market data'}]}).line).toBe('2026-10-22 · failed · no recorded market data');
+    expect(testDayCardView({runs: []}).line).toBe('No day tested yet.');
+    expect(testDayCardView(null, 'Test a day unavailable: MARKET_SESSION_LIVE').line).toBe('Test a day is unavailable now: Test a day unavailable: MARKET_SESSION_LIVE');
   });
 
   it('daily-engine runs: fraction or legacy percent win rate, unknowns say Unavailable', () => {

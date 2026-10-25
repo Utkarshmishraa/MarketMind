@@ -1,0 +1,296 @@
+"""T-1392 (Test a day 7/8): the ONE Test-a-day runner, through a jobs spool, and the read side the TEST API serves.
+
+    python -m replay_lab.sandbox.day_runs work      (the jobs loop starts it while a request waits; one run at a time)
+
+Flow (each service writes only its own store, T-1640):
+
+1. ``submit`` (decisions, POST /api/orchestrator/test-day/runs) writes one request file ``<requests>/<run_id>.json`` in
+   the decisions-owned volume (MIA_TEST_DAY_REQUESTS_DIR). It refuses inside the change freeze
+   (market_schedule.change_freeze: deploy/ops.conf FREEZE_START / FREEZE_END on a trading day), a day without recorded
+   data, and a second run while one waits or runs.
+2. The jobs loop (batch_scheduler.loop) sees a waiting request (read-only mount of that volume) and starts ``work``,
+   which runs the day in two child processes in the run folder ``<runs>/<run_id>`` of the jobs-owned volume
+   (MIA_TEST_DAY_RUNS_DIR): ``replay_lab.sandbox.run_day`` (the live idea lanes on a simulated clock, fenced by the
+   sandbox guard, address space capped) then ``replay_lab.sandbox.report`` (REPORT.md + report.json). ``status.json``
+   in the run folder says QUEUED -> RUNNING -> DONE / FAILED / REFUSED.
+3. The read side (decisions, read-only mount of the jobs volume): ``runs``, ``report`` and ``desk_at`` (the queue the
+   Desk would have shown at a simulated instant, from the run's sandbox store, for the Desk TEST time slider).
+
+Every answer is labelled SIMULATED / TEST. Sandbox only: temporary stores in the run folder, never the live store
+(opened read-only to be copied), never Kite. Nothing here places, modifies or cancels an order.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+LABEL = "TEST / HISTORICAL REPLAY (SIMULATED)"
+REQUESTS_ENV, RUNS_ENV = "MIA_TEST_DAY_REQUESTS_DIR", "MIA_TEST_DAY_RUNS_DIR"
+STATUS_FILE = "status.json"
+QUEUED, RUNNING, DONE, FAILED, REFUSED = "QUEUED", "RUNNING", "DONE", "FAILED", "REFUSED"
+OPEN_STATES = (QUEUED, RUNNING)
+MIA = Path(__file__).resolve().parents[2]
+MEMORY_CAP_MB = 2048   # address-space cap of a run (design review 22 Oct: RLIMIT ~2 GB; the jobs container has 6 GB)
+TIMEOUT_S = 3600       # one step (run or report) stops after this; a full day measured 24 min on 24 Oct (T-1595)
+
+
+class TestDayError(Exception):
+    """A refused request: ``status`` is the HTTP status the API answers with."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _dir(env: str) -> Path | None:
+    value = os.getenv(env, "").strip()
+    return Path(value) if value else None
+
+
+def requests_dir() -> Path | None:
+    return _dir(REQUESTS_ENV)
+
+
+def runs_dir() -> Path | None:
+    return _dir(RUNS_ENV)
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_json(path: Path, body: dict) -> None:
+    """Atomic: a reader never sees half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(body, indent=1, sort_keys=True, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def recorded_days(data_dir: Path | None = None, limit: int = 30) -> list[str]:
+    """The newest recorded sessions a run can use (the universe bars of the recorded data), newest first."""
+    from replay_lab.alert_check import available_sessions, default_data_root
+    root = data_dir or default_data_root()
+    try:
+        return sorted(available_sessions(root), reverse=True)[:limit]
+    except (OSError, ValueError):
+        return []
+
+
+def freeze(now: datetime) -> dict:
+    import market_schedule
+    f = market_schedule.change_freeze(now)
+    return {"held": f["held"], "start": f["start"], "end": f["end"], "day_state": f["state"], "note": f["note"]}
+
+
+def run_id_for(day: str, now: datetime) -> str:
+    return f"{day}_{now.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+
+
+def _valid_run_id(run_id: str) -> str:
+    day, _, stamp = str(run_id).partition("_")
+    try:
+        date.fromisoformat(day)
+        datetime.strptime(stamp, "%Y%m%dT%H%M%SZ")
+    except ValueError:
+        raise TestDayError(404, f"no Test-a-day run {run_id!r}") from None
+    return run_id
+
+
+def state_of(request: dict, runs: Path | None) -> dict:
+    """A request with its run folder's status.json (QUEUED while the jobs worker has not started it)."""
+    status = _read_json(runs / request["run_id"] / STATUS_FILE) if runs else None
+    out = {**request, **(status or {"state": QUEUED})}
+    manifest = _read_json(runs / request["run_id"] / "manifest.json") if runs and status else None
+    if manifest and isinstance(manifest.get("window"), dict):
+        out["window"] = manifest["window"]   # the simulated span (the Desk TEST slider's range)
+    return out
+
+
+def all_runs(requests: Path | None = None, runs: Path | None = None) -> list[dict]:
+    """Every request with its state, newest first."""
+    requests = requests or requests_dir()
+    runs = runs or runs_dir()
+    if requests is None or not requests.is_dir():
+        return []
+    rows = [r for p in requests.glob("*.json") if (r := _read_json(p)) and r.get("run_id")]
+    return sorted((state_of(r, runs) for r in rows), key=lambda r: r["run_id"], reverse=True)
+
+
+def waiting(requests: Path | None = None, runs: Path | None = None) -> list[dict]:
+    """Requests the worker has not started yet, oldest first."""
+    return sorted((r for r in all_runs(requests, runs) if r["state"] == QUEUED), key=lambda r: r["requested_at"])
+
+
+def submit(day: str, now: datetime, *, requests: Path | None = None, runs: Path | None = None,
+           days: list[str] | None = None) -> dict:
+    requests = requests or requests_dir()
+    if requests is None:
+        raise TestDayError(503, f"Test a day is not set up on this machine ({REQUESTS_ENV} unset)")
+    try:
+        day = date.fromisoformat(str(day)).isoformat()
+    except ValueError:
+        raise TestDayError(400, "session must be a date like 2026-10-22") from None
+    f = freeze(now)
+    if f["held"]:
+        raise TestDayError(423, f"Test a day runs outside {f['start']}-{f['end']} IST on trading days (the change "
+                                "freeze): a run is heavy and shares the machine with the live system.")
+    if day not in (days if days is not None else recorded_days()):
+        raise TestDayError(400, f"{day} is not a recorded day a run can use.")
+    busy = [r for r in all_runs(requests, runs) if r["state"] in OPEN_STATES]
+    if busy:
+        raise TestDayError(409, f"A run of {busy[0]['session']} is {busy[0]['state'].lower()}; one run at a time.")
+    request = {"run_id": run_id_for(day, now), "session": day, "requested_at": now.isoformat(), "label": LABEL}
+    _write_json(requests / f"{request['run_id']}.json", request)
+    return {**request, "state": QUEUED}
+
+
+def summary(run_id: str, runs: Path | None = None) -> dict | None:
+    """The short answer of a finished run (from its report.json): alerts, trades, diff counts, data gaps."""
+    runs = runs or runs_dir()
+    rep = _read_json(runs / run_id / "report.json") if runs else None
+    if rep is None:
+        return None
+    sim = rep.get("sim") or {}
+    return {"label": rep.get("label"), "status": (rep.get("run") or {}).get("status"),
+            "alerts": len(sim.get("alerts") or []), "watch_only": len(sim.get("watch_only") or []),
+            "diff": (rep.get("diff") or {}).get("counts"), "data_gaps": rep.get("data_gaps"),
+            "live_unavailable": rep.get("live_unavailable")}
+
+
+def report(run_id: str, runs: Path | None = None) -> dict:
+    runs = runs or runs_dir()
+    _valid_run_id(run_id)
+    rep = _read_json(runs / run_id / "report.json") if runs else None
+    if rep is None:
+        raise TestDayError(404, f"run {run_id} has no report yet")
+    return {**rep, "test": True, "label": rep.get("label") or LABEL}
+
+
+def _ro(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)   # read-only: never a write to a run
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _epoch(text) -> float | None:
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def status_at(row: dict, at: float) -> str:
+    """An inbox row's status at the instant ``at``: the last status transition (history) at or before it."""
+    status = "PENDING"
+    for step in row.get("history") or []:
+        when = _epoch(step.get("at"))
+        if when is not None and when <= at and step.get("to"):
+            status = step["to"]
+    return status
+
+
+def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
+    """The run's approval queue as the Desk would have shown it at the simulated instant ``at``: every inbox row
+    received by then, with its status at that instant (a row decided, lapsed or ended later is still PENDING then).
+    The same item shape as GET /inbox?mode=replay&view=queue, so the Desk's TEST rows read it unchanged."""
+    from orchestrator.inbox import Inbox
+    runs = runs or runs_dir()
+    _valid_run_id(run_id)
+    db = runs / run_id / "sandbox" / "orchestrator.sqlite3" if runs else None
+    status = _read_json(runs / run_id / STATUS_FILE) if runs else None
+    if db is None or not db.is_file() or (status or {}).get("state") != DONE:
+        raise TestDayError(404, f"run {run_id} has no finished sandbox store")
+    when = at.timestamp()
+    conn = _ro(db)
+    try:
+        rows = [Inbox._row(r) for r in conn.execute(
+            "SELECT * FROM notification_inbox ORDER BY received_at, event_id")]
+    finally:
+        conn.close()
+    items = []
+    for row in rows:
+        received = _epoch(row.get("received_at"))
+        if received is None or received > when:
+            continue
+        shown = status_at(row, when)
+        if shown != "PENDING":
+            continue
+        items.append({**row, "status": shown, "test": True})
+    return {"mode": "REPLAY", "test": True, "label": LABEL, "run_id": run_id, "session": status.get("session"),
+            "at": at.isoformat(), "items": items}
+
+
+# ----------------------------------------------------------------------------- the jobs worker
+
+def _child(cmd: list[str], timeout_s: int) -> str | None:
+    """Run one step as a low-priority child process; None when it finished, else the reason it did not."""
+    nice = (lambda: os.nice(10)) if hasattr(os, "nice") else None
+    try:
+        proc = subprocess.run(cmd, cwd=str(MIA), capture_output=True, text=True, timeout=timeout_s, preexec_fn=nice)
+    except subprocess.TimeoutExpired:
+        return f"stopped after {timeout_s // 60} minutes"
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or [f"exit {proc.returncode}"]
+        return tail[0][:300]
+    return None
+
+
+def work(now: datetime | None = None, *, requests: Path | None = None, runs: Path | None = None,
+         runner=None) -> dict | None:
+    """Run the oldest waiting request (one per call). ``runner(cmd, timeout_s)`` -> None | reason (tests)."""
+    now = now or datetime.now(timezone.utc)
+    runs = runs or runs_dir()
+    pending = waiting(requests, runs)
+    if not pending or runs is None:
+        return None
+    req = pending[0]
+    out = runs / req["run_id"]
+    base = {"run_id": req["run_id"], "session": req["session"], "label": LABEL}
+    f = freeze(now)
+    if f["held"]:
+        _write_json(out / STATUS_FILE, {**base, "state": REFUSED, "finished_at": now.isoformat(),
+                                        "error": f"refused inside the change freeze {f['start']}-{f['end']} IST"})
+        return _read_json(out / STATUS_FILE)
+    _write_json(out / STATUS_FILE, {**base, "state": RUNNING, "started_at": now.isoformat()})
+    runner = runner or _child
+    py = sys.executable
+    source = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
+    data = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    run_cmd = [py, "-m", "replay_lab.sandbox.run_day", "--date", req["session"], "--out", str(out),
+               "--memory-cap-mb", str(MEMORY_CAP_MB)]
+    if source:
+        run_cmd += ["--orchestrator-db", source]
+    if data:
+        run_cmd += ["--data-dir", data]
+    error = runner(run_cmd, TIMEOUT_S)
+    if error is None:
+        error = runner([py, "-m", "replay_lab.sandbox.report", "--run", str(out)], TIMEOUT_S)
+    finished = datetime.now(timezone.utc).isoformat()
+    _write_json(out / STATUS_FILE, {**base, "state": FAILED if error else DONE, "started_at": now.isoformat(),
+                                    "finished_at": finished, "error": error})
+    return _read_json(out / STATUS_FILE)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Test a day: the jobs-spool worker (SIMULATED; no Kite, no orders).")
+    parser.add_argument("command", choices=("work",))
+    parser.parse_args(argv)
+    result = work()
+    print(json.dumps(result or {"state": "NOTHING_WAITING"}), flush=True)
+    return 0 if not result or result.get("state") != FAILED else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

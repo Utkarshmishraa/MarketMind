@@ -95,7 +95,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await mockShell(page);
     await page.route('**/api/orchestrator/backtest/families*', r => r.fulfill(json(FAMILIES)));
     await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
-    await page.route('**/api/orchestrator/replay/alert-check*', r => r.fulfill(json({days: ['2026-10-21'], seconds_per_day: 211, label: 'TEST / HISTORICAL REPLAY'})));
+    await page.route('**/api/orchestrator/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
   ...['/system', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?view=storage', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),

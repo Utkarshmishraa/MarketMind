@@ -25,7 +25,9 @@ laptop and the Linux cloud VM):
   slots missed while the container was down run once on start;
 - recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on verified trading days only
   (G8 #20: never on a holiday or an UNKNOWN day), the window from the day's era (start CM_CAS.open-25m, stop the F&O
-  close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time.
+  close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time;
+- T-1392 Test a day: ``replay_lab.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
+  only here), outside the change freeze (market_schedule.change_freeze), one run at a time.
 
 Day rules (G8 #20, market_schedule only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
 served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
@@ -66,6 +68,7 @@ BATCH = ("batch", [sys.executable, "-m", "batch_scheduler.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
 AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "batch_scheduler.aiad_intake"])
+TEST_DAY = ("test_day", [sys.executable, "-m", "replay_lab.sandbox.day_runs", "work"])
 
 
 def recorder_command(day: date) -> list[str] | None:
@@ -147,10 +150,11 @@ def day_held(now: datetime) -> bool:
 
 
 def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None,
-                login: tuple[int | None, bool] = (None, False)) -> list[str]:
+                login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry_at`` is the
     earliest back-off retry recorded by the runner (T-930). ``login`` = (login file stamp, a job waits for a login):
-    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline."""
+    a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline.
+    ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     times = SCHEDULE.on(today)
@@ -203,7 +207,18 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         if start <= clock < stop and not state.recorder_running and starts < RECORDER_MAX_STARTS:
             actions.append("recorder")
             state.recorder_starts[today], state.recorder_running = starts + 1, True
+    if test_day_waiting and not market_schedule.change_freeze(now)["held"]:
+        actions.append("test_day")
     return actions
+
+
+def test_day_waiting() -> bool:
+    """T-1392: a Test-a-day request waits for the worker (read-only look at the spool; unreadable = no)."""
+    from replay_lab.sandbox import day_runs
+    try:
+        return bool(day_runs.waiting())
+    except OSError:
+        return False
 
 
 def aiad_intake_event(state: LoopState, code: int) -> tuple | None:
@@ -224,7 +239,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, TEST_DAY))
     running: dict[str, subprocess.Popen] = {}
     try:
         from batch_scheduler.jobs import load_settings
@@ -278,7 +293,7 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     now = datetime.now(IST)
     retry_at = earliest_retry(state_file) if state_file else None
     login = (login_stamp(), login_waiting(state_file, now) if state_file else False)
-    for name in due_actions(now, state, retry_at, login):
+    for name in due_actions(now, state, retry_at, login, test_day_waiting() if "test_day" not in running else False):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running")
             continue

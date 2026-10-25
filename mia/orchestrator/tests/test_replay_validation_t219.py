@@ -1,19 +1,10 @@
 """T-219 (committee findings F9-1, F9-3, F9-6, F9-7, F9-10): scoreboard notification counting and "no data",
-calibration sessions kept out of every holdout, and the named 409 for a replay without universe bars.
+calibration sessions kept out of every holdout.
 All data here is SIMULATED (tmp dirs); nothing reads the replay store or calls Kite."""
 from __future__ import annotations
 
-import json
 from datetime import date
-from types import SimpleNamespace
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from orchestrator import test_mode
-from orchestrator.ideas.router import build_router
-from orchestrator.ideas.store import IdeaStore
-from replay_lab import replay_ideas
 from replay_lab.backtest import stats
 from replay_lab.splits import calibration_sessions, chronological_split, embargoed_split, load_validation, walk_forward
 from replay_lab.tools import scoreboard as sb
@@ -108,64 +99,3 @@ def test_backtest_stats_split_is_global_and_excludes_calibration():
     assert holdout_n == 0
     assert out["split"]["scope"] == "global_calendar" and out["split"]["calibration_sessions"] == CALIBRATION
     assert out["split"]["embargo"]["sessions"] == 2 and out["split"]["holdout"]["sessions"] == 0
-
-
-# ── F9-6 / F9-7: POST /replay/ideas without universe bars → named 409, nothing overwritten ───────────────────
-
-def _replay_client(tmp_path, monkeypatch, catalogue=True, daily=False):
-    data, reports = tmp_path / "data", tmp_path / "reports"
-    (data / "catalogue").mkdir(parents=True)
-    if catalogue:
-        (data / "catalogue" / "nifty_total_market.json").write_text(json.dumps(
-            {"rows": [{"symbol": "AAA", "industry": "X", "company": "A"}]}), encoding="utf-8")
-    if daily:
-        (data / "universe" / "day").mkdir(parents=True)
-        (data / "universe" / "day" / "AAA.json").write_text(json.dumps(
-            {"candles": [["2026-09-28T00:00:00+0530", 100, 101, 99, 100, 1000]]}), encoding="utf-8")
-    gate = {"enabled": True, "active": True, "reason": "ENABLED", "label": "TEST / HISTORICAL REPLAY",
-            "database": str(tmp_path / "replay.sqlite3"), "settings_file": "test"}
-    monkeypatch.setattr(test_mode, "status", lambda *a, **k: gate)
-    monkeypatch.setattr(replay_ideas, "test_mode_status", lambda *a, **k: gate)
-    monkeypatch.setattr(replay_ideas, "DATA", data)
-    monkeypatch.setattr(replay_ideas, "UNIVERSE", data / "universe")
-    monkeypatch.setattr(replay_ideas, "REPORTS", reports)
-    monkeypatch.setattr(replay_ideas, "option_underlyings", lambda: set())
-
-    async def no_kite(*a, **k):
-        raise AssertionError("a replay without universe bars must not fetch from Kite")
-    monkeypatch.setattr(replay_ideas, "fetch_option_history", no_kite)
-
-    def no_clear(*a, **k):
-        raise AssertionError("stored replay ideas must not be cleared when the replay is refused")
-    monkeypatch.setattr(IdeaStore, "clear_replay", no_clear)
-    live = IdeaStore(tmp_path / "live.sqlite3", "LIVE")
-    live.initialize()
-    app = FastAPI()
-    app.include_router(build_router(SimpleNamespace(), SimpleNamespace(state={}), live))
-    return TestClient(app), reports
-
-
-def test_replay_409_when_catalogue_missing(tmp_path, monkeypatch):
-    client, reports = _replay_client(tmp_path, monkeypatch, catalogue=False)
-    res = client.post("/api/orchestrator/replay/ideas", json={"sessions": ["2026-09-30"]})
-    assert res.status_code == 409
-    assert "Replay data is not installed on this machine (nifty_total_market.json)" in res.json()["detail"]
-    assert not reports.exists()
-
-
-def test_replay_409_when_catalogue_present_but_no_universe_bars(tmp_path, monkeypatch):
-    client, reports = _replay_client(tmp_path, monkeypatch)
-    res = client.post("/api/orchestrator/replay/ideas", json={"sessions": ["2026-09-30"]})
-    assert res.status_code == 409
-    detail = res.json()["detail"]
-    assert "Replay data is not installed on this machine (universe day bars)" in detail
-    assert "fetch_universe" in detail
-    assert not reports.exists()                                       # report not overwritten
-
-
-def test_replay_409_when_requested_session_has_no_intraday_bars(tmp_path, monkeypatch):
-    client, reports = _replay_client(tmp_path, monkeypatch, daily=True)
-    res = client.post("/api/orchestrator/replay/ideas", json={"sessions": ["2026-09-30"]})
-    assert res.status_code == 409
-    assert "universe 15minute bars for 2026-09-30" in res.json()["detail"]
-    assert not reports.exists()

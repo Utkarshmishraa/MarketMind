@@ -138,7 +138,7 @@ IST_CONSTANT_KNOWN = {
     "mia/orchestrator/observed_signals.py",
     "mia/orchestrator/option_guide.py", "mia/orchestrator/personal_closed_router.py",
     "mia/orchestrator/personal_day_review.py", "mia/orchestrator/providers.py", "mia/orchestrator/replay.py",
-    "mia/orchestrator/replay_check.py", "mia/orchestrator/risk.py", "mia/orchestrator/session.py",
+    "mia/orchestrator/risk.py", "mia/orchestrator/session.py",
     "mia/orchestrator/settings_overview.py", "mia/orchestrator/storage_view.py", "mia/orchestrator/system_status.py",
 }
 

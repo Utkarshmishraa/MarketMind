@@ -1,7 +1,7 @@
 'use client';
 // T-1601: the Review sections of the old Desk (desk-review.js BUILDERS) in the React Desk, on the SAME views
 // (desk-review.js summaryView, outcomesView, quietView, flawsView, alertsView, watchingView, paperView, scannerView,
-// indicatorsView, engineView, mapView; T-1607: testRunsView, replay*, entryAlertsView, releaseView, serviceHealthView,
+// indicatorsView, engineView, mapView; T-1607: replay*; T-1392: testDayView, entryAlertsView, releaseView, serviceHealthView,
 // batchHealthView, servicePerfView, auditView) and the same reads and periods: a section reads only while it is shown (React
 // Query; a source the Desk already reads shares its query, so no URL is read twice). Read-only: nothing here approves,
 // orders or hides anything.
@@ -77,6 +77,44 @@ function Flaws() {
       <span role="status">{q.isFetching ? 'Loading…' : v ? v.status : ''}</span></div>
     {q.error ? <p className={styles.empty}>{`The alert review could not be read (${failText(q.error)}).`}</p> : v ? <ReviewBlocks blocks={v.blocks} /> : null}
   </>;
+}
+
+// T-1850: the alert candidates waiting for your decision (cards; Approve disabled with its reason; Reject with a reason).
+// The POST goes through the app's write proxy (service token server-side, T-1190), as every write of the Desk.
+function Candidates() {
+  const live = useDeskLive();
+  const q = useQuery({queryKey: [DESK_KEY, 'review', 'alert-candidates'], queryFn: () => getJson(`${deskApi()}/alert-review/candidates`), retry: false, refetchOnWindowFocus: false, staleTime: Infinity});
+  const [why, setWhy] = useState({});
+  const [said, setSaid] = useState({});
+  const v = q.data ? REVIEW.candidatesView(q.data) : null;
+  const decide = async (id, decision) => {
+    const reason = String(why[id] || '').trim();
+    if (!reason || live.readOnly) return;
+    try {
+      const r = await fetch(`${deskApi()}/alert-review/decisions`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({evaluation_id: id, decision, reason})});
+      let d = {}; try { d = await r.json(); } catch { /* empty */ }
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
+      setSaid(s => ({...s, [id]: REVIEW.CANDIDATE_TEXT.saved(decision)}));
+      q.refetch();
+    } catch (e) { setSaid(s => ({...s, [id]: REVIEW.CANDIDATE_TEXT.failed(e.message)})); }
+  };
+  return <div data-testid="alert-candidates">
+    <p className={styles.note}><span className="ui-chip" data-tone="info">{v ? v.status : 'REPLAY / SIMULATED'}</span></p>
+    {q.error ? <p className={styles.empty}>{`The candidates could not be read (${failText(q.error)}).`}</p> : null}
+    {v && v.empty ? <p className={styles.empty}>{v.empty}</p> : null}
+    {v ? v.cards.map(c => <article key={c.id} className="ui-card" data-testid="alert-candidate" data-id={c.id}>
+      <h4>{c.title}</h4>
+      <ReviewBlocks blocks={[{t: 'kv', rows: c.lines}]} />
+      <div className={styles.tools}>
+        <label>Why <input type="text" aria-label="Why" placeholder={REVIEW.CANDIDATE_TEXT.reason} value={why[c.id] || ''} onChange={e => setWhy(w => ({...w, [c.id]: e.target.value}))} /></label>
+        <button type="button" className="ui-btn" data-testid="candidate-approve" disabled={c.approve.disabled || live.readOnly} title={c.approve.title} onClick={() => decide(c.id, 'APPROVE')}>Approve</button>
+        <button type="button" className="ui-btn" data-testid="candidate-reject" disabled={live.readOnly || !String(why[c.id] || '').trim()} onClick={() => decide(c.id, 'REJECT')}>Reject</button>
+      </div>
+      {c.approve.disabled ? <p className={styles.note} data-testid="candidate-why-not">{`Approve: ${c.approve.title}`}</p> : null}
+      <Status text={said[c.id] || ''} />
+    </article>) : null}
+    {v && v.note ? <p className={styles.note}>{v.note}</p> : null}
+  </div>;
 }
 
 function Alerts() {
@@ -160,35 +198,46 @@ function Diagnostics() {
   </>;
 }
 
-// T-1607: TEST runs (the old Desk's BUILDERS.test): run the replay of the recorded sessions, its last report, and
-// "Show TEST data on the desk" (the Desk's own TEST switch; never in the live session: the one gate)
-function TestRuns() {
+// T-1392: Test a day (the one runner): pick a recorded day, run it (POST /test-day/runs: the jobs worker runs it in a
+// sandbox at speed), read the runs and their facts (GET /test-day/runs, re-read while one waits or runs), then show a
+// finished run on the desk, where the TEST time slider steps through its queue. Disabled with its reason while TEST is
+// off (the live session), inside the change freeze or while a run waits; never forwarded, never approvable.
+function TestADay() {
   const live = useDeskLive();
   const {status} = useTestMode();
+  const [picked, setPicked] = useState('');
   const [state, setState] = useState('');
   const [busy, setBusy] = useState(false);
-  const rep = useQuery({queryKey: [DESK_KEY, 'review', 'test-report'], retry: false, refetchOnWindowFocus: false,
-    queryFn: () => getJson(`${deskApi()}/replay/ideas/report`).catch(e => (e && e.status === 404 ? {missing: true} : {error: e.message || 'unavailable'}))});
-  const v = REVIEW.testRunsView(status ?? null, live.readOnly);
+  const runs = useQuery({queryKey: [DESK_KEY, 'review', 'test-day'], retry: false, refetchOnWindowFocus: false,
+    queryFn: () => getJson(`${deskApi()}/test-day/runs`),
+    refetchInterval: q => ((q.state.data?.runs || []).some(r => r.state === 'QUEUED' || r.state === 'RUNNING') ? 15000 : false)});
+  const v = REVIEW.testDayView(runs.data ?? null, status ?? null, live.readOnly);
+  const day = picked || v.days[0] || '';
   const run = async () => {
-    if (busy || v.run.disabled) return;
-    setBusy(true); setState(REVIEW.TEST_RUN_TEXT.running);
+    if (busy || v.run.disabled || !day) return;
+    setBusy(true); setState('');
     try {
-      const r = await fetch(`${deskApi()}/replay/ideas`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sessions: v.sessions})});
+      const r = await fetch(`${deskApi()}/test-day/runs`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({session: day})});
       let d = {}; try { d = await r.json(); } catch { /* empty */ }
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
-      setState(REVIEW.TEST_RUN_TEXT.done);
-      rep.refetch();
-    } catch (e) { setState(REVIEW.TEST_RUN_TEXT.failed(e.message)); } finally { setBusy(false); }
+      setState(REVIEW.TEST_DAY_TEXT.queued);
+      runs.refetch();
+    } catch (e) { setState(REVIEW.TEST_DAY_TEXT.failed(e.message)); } finally { setBusy(false); }
   };
   return <>
     <ReviewBlocks blocks={v.blocks} />
+    {runs.error ? <Status text={REVIEW.TEST_DAY_TEXT.unavailable(failText(runs.error))} /> : null}
     <div className={styles.tools}>
-      <button type="button" className="ui-btn" data-testid="test-run" disabled={busy || v.run.disabled} title={v.run.title} onClick={run}>▶ Run test replay</button>
-      <button type="button" className="ui-btn" data-testid="test-show" disabled={v.show.disabled} title={v.show.title || undefined} onClick={() => live.setTest(true)}>Show TEST data on the desk</button>
+      <label>Recorded day <select aria-label="Recorded day" value={day} onChange={e => setPicked(e.target.value)} disabled={!v.days.length}>
+        {v.days.map(d => <option key={d} value={d}>{d}</option>)}</select></label>
+      <button type="button" className="ui-btn" data-testid="test-day-run" disabled={busy || v.run.disabled || !day} title={v.run.title} onClick={run}>▶ Run this day</button>
     </div>
+    {v.run.disabled && v.run.title ? <p className={styles.note} data-testid="test-day-why">{v.run.title}</p> : null}
     <Status text={state} />
-    <ReviewBlocks blocks={REVIEW.testReportView(rep.data ?? null)} />
+    {v.rows.length ? <ul className={styles.list} data-testid="test-day-runs">{v.rows.map(r => <li key={r.id} data-state={r.state}>
+      <span>{r.text}</span>{' '}
+      {r.canShow ? <button type="button" className="ui-btn" data-testid="test-day-show" onClick={() => live.showTestRun(r)}>Show on the desk</button> : null}
+    </li>)}</ul> : null}
   </>;
 }
 
@@ -303,4 +352,4 @@ function MapSection({onOpen}) {
 
 /** The Review sections by id (closed trades and the day review are ReviewDrawer's own). */
 export const PORTED = {summary: Summary, outcomes: Outcomes, quiet: Quiet, flaws: Flaws, alerts: Alerts, watching: Watching, paper: Paper, scanner: Scanner, diagnostics: Diagnostics, map: MapSection,
-  test: TestRuns, replay: DayReplay, markets: Markets, operations: Operations};   // T-1607: every Review section
+  candidates: Candidates, test: TestADay, replay: DayReplay, markets: Markets, operations: Operations};   // T-1607: every Review section

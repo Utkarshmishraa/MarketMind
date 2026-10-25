@@ -871,6 +871,99 @@ def settled_since(now: datetime, schedule: Schedule | None = None, *, day_bars: 
     return final if final is not None and final <= ist else None
 
 
+# ----------------------------------------------------------------------------- holds (the change freeze)
+# T-1392: THE hold rule (G9, owner 24 Oct 2026), moved here from scripts/mm_policy.py day_window so the in-app heavy
+# jobs (the Test-a-day runner, its jobs-spool worker) ask the same rule as the gate and deploy tools.
+FREEZE_FAIL_SAFE = ("00:00", "23:59")   # hold the whole day (hold more, never less)
+FREEZE_ENV = ("MIA_FREEZE_START", "MIA_FREEZE_END")   # deploy/ops.conf FREEZE_START / FREEZE_END, passed by the deploy
+_HHMM_TEXT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _hold_end(value: Any, day: date, schedule: Schedule) -> time | None:
+    """A window end: 'HH:MM' (a policy literal) or a schedule anchor ('CM_CAS.open-60m'); None when malformed or the
+    day's era cannot resolve it."""
+    text = str(value if value is not None else "").strip()
+    if not (_HHMM_TEXT.match(text) or is_anchor(text)):
+        return None
+    try:
+        return resolve_time(text, day, schedule)
+    except ValueError:      # ScheduleError is a ValueError
+        return None
+
+
+def hold_window(day: date, start: Any, end: Any, schedule: Schedule) -> dict:
+    """THE hold rule (the change freeze, the nightly-maintenance hold, the hourly safety copy, the watchdog's AI warm
+    window, the Test-a-day runner). ``start`` / ``end``: 'HH:MM' or schedule anchors, resolved for ``day``'s era.
+
+    {"state", "session", "verified", "start", "end", "note"}: ``session`` = the day is or may be a session (holds hold
+    on it: OPEN, a SPECIAL_PENDING day, an UNKNOWN weekday that is not a known closed day); ``verified`` = an OPEN day of
+    the verified calendar. On a served special session the window is widened to its whole span. Fail safe, hold more
+    never less: a malformed or unresolvable window, a start not before its end, or a special session whose timings are
+    pending holds the whole day (FREEZE_FAIL_SAFE)."""
+    state = schedule.day_state(day)
+    out = {"state": state, "session": False, "verified": state == OPEN, "start": None, "end": None, "note": ""}
+    if state == OPEN:
+        out["session"] = True
+    elif state == SPECIAL_PENDING:
+        out.update(session=True, start=FREEZE_FAIL_SAFE[0], end=FREEZE_FAIL_SAFE[1],
+                   note="special session with timings pending: the whole day is held")
+        return out
+    elif state == UNKNOWN:
+        out["session"] = bool(schedule.may_be_session(day))
+        out["note"] = "day not covered by the verified calendar (UNKNOWN): held as a session when it may be one"
+    if not out["session"]:
+        return out
+    a, b = _hold_end(start, day, schedule), _hold_end(end, day, schedule)
+    if a is None or b is None or a >= b:
+        out.update(start=FREEZE_FAIL_SAFE[0], end=FREEZE_FAIL_SAFE[1],
+                   note=(out["note"] + "; " if out["note"] else "")
+                   + f"no valid window ({start!r}-{end!r}): the whole trading day is held")
+        return out
+    span = schedule.session_span(day)
+    if span is not None:
+        a, b = min(a, span[0]), max(b, span[1])
+        name = getattr(schedule.special_session(day), "name", "") or "special session"
+        out["note"] = f"special session {span[0]:%H:%M}-{span[1]:%H:%M} ({name}, session_schedule.yaml)"
+    out.update(start=a.strftime("%H:%M"), end=b.strftime("%H:%M"))
+    return out
+
+
+def freeze_anchors(env: dict | None = None) -> tuple[str | None, str | None]:
+    """The change-freeze window ends: MIA_FREEZE_START / MIA_FREEZE_END (the deploy passes deploy/ops.conf FREEZE_START
+    / FREEZE_END to the containers, which hold no ops.conf), else ops.conf itself through its one parser
+    (scripts/mm_policy.py load_conf) when this checkout has it. (None, None) = unknown: the whole day is held."""
+    env = os.environ if env is None else env
+    start, end = ((env.get(k) or "").strip() or None for k in FREEZE_ENV)
+    if start and end:
+        return start, end
+    policy = Path(__file__).resolve().parents[1] / "scripts" / "mm_policy.py"
+    if not policy.is_file():
+        return None, None
+    import importlib.util
+    import sys
+    name = "_market_schedule_mm_policy"
+    mod = sys.modules.get(name)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(name, policy)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    conf = mod.load_conf()
+    return conf.get("FREEZE_START"), conf.get("FREEZE_END")
+
+
+def change_freeze(now: datetime, schedule: Schedule | None = None, anchors: tuple | None = None) -> dict:
+    """The change freeze at the instant ``now`` (aware): ``hold_window`` over ``freeze_anchors`` plus held / day / clock
+    (IST). Heavy in-app work (a Test-a-day run) refuses while ``held``."""
+    sched = schedule or load()
+    start, end = anchors if anchors is not None else freeze_anchors()
+    ist = now.astimezone(IST)
+    w = hold_window(ist.date(), start, end, sched)
+    clock = ist.strftime("%H:%M")
+    held = bool(w["session"]) and w["start"] is not None and w["start"] <= clock < w["end"]
+    return {**w, "held": held, "day": ist.date().isoformat(), "clock": clock}
+
+
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
     try:
         cal = json.loads(path.read_text(encoding="utf-8"))

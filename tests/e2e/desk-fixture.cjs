@@ -43,6 +43,12 @@ function sessionPlan() {
   if (sessionPlanState === 'UNAVAILABLE') return {bias, today: null, history, status: 'UNAVAILABLE', reason: 'no NIFTY plan recorded today yet (SIMULATED)'};
   return {bias, today: row(day, sessionPlanState), history, status: sessionPlanState, reason: null};
 }
+// T-1392: Test a day (SIMULATED). /__fixture/testday?freeze=1 holds the change freeze; a POST queues a run; the run of
+// 2026-10-22 is finished (window 09:15-09:45 IST); its desk?at= queue has TD1 from 09:20 and TD2 from 09:30.
+let testDayFreeze = false;
+const TEST_DAY_DONE = {run_id: '2026-10-22_20261022T130000Z', session: '2026-10-22', state: 'DONE', requested_at: '2026-10-22T18:30:00+05:30',
+  window: {start: '2026-10-22T09:15:00+05:30', end: '2026-10-22T09:45:00+05:30'}, summary: {alerts: 2, watch_only: 1, status: 'DATA_GAP', diff: {SAME: 1, TIMING: 1}}};
+let testDayRuns = [TEST_DAY_DONE];
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
@@ -350,8 +356,41 @@ function handle(req, res) {
     return json(res, {session_date: '2026-10-23', timeline: [bar(0, 25100), bar(5, 25102), bar(10, 25104), bar(15, 25106)],
       summary: {candles_replayed: 4, recorded_alerts: 1}, limitations: ['SIMULATED candles.']});
   }
-  if ((p === '/api/orchestrator/replay/ideas' || p === '/api/operations/batch') && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true, sessions: ['2026-10-05']}); }   // T-1607 (SIMULATED)
-  if (p === '/api/orchestrator/replay/ideas/report') return json(res, {sessions: ['2026-10-05'], symbols_with_data: 3, new_ideas_per_session: {'2026-10-05': 4}, outcomes: {T1: 2}, reference_comparison: [{reproduced: true}], validation: {}});
+  if (p === '/api/operations/batch' && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true}); }   // T-1607 (SIMULATED)
+  // T-1850: one OPEN alert candidate (REPLAY / SIMULATED) whose Approve is refused until the forward paper track exists;
+  // a decision POST is recorded in posts
+  if (p === '/api/orchestrator/alert-review/candidates') return json(res, {label: 'REPLAY / SIMULATED', decisions: [],
+    note: 'Approve records your decision only; the change then goes through a ticket, the gate and a deploy.',
+    candidates: [{evaluation_id: 'WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2@2026-10-25T02:00:00+00:00', candidate_id: 'WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2',
+      tag: 'WICK_ACTIVATION', param: 'activation_filters.close_beyond_range_bars', value: 2, evaluated_at: '2026-10-25T02:00:00+00:00', holdout_trades: 64,
+      result: {development: {current: {trades: 300, expectancy_rupees: -120}, candidate: {trades: 240, expectancy_rupees: 35}},
+        holdout: {current: {trades: 80, expectancy_rupees: -90}, candidate: {trades: 64, expectancy_rupees: 22}}},
+      approve_allowed: false, approve_blocked_reason: 'FORWARD_TRACK_MISSING: no forward paper track on live sessions yet (phase 3)'}]});
+  if (p === '/api/orchestrator/alert-review/decisions' && req.method === 'POST') {
+    let body = ''; req.on('data', c => { body += c; });
+    req.on('end', () => { const b = JSON.parse(body || '{}'); posts.push({path: p, ...b}); json(res, {ok: true, decision: {...b, decided_at: iso(0)}}); });
+    return;
+  }
+  if (p === '/__fixture/testday') { testDayFreeze = u.searchParams.get('freeze') === '1'; testDayRuns = [TEST_DAY_DONE]; return json(res, {testDayFreeze}); }
+  if (p === '/api/orchestrator/test-day/runs' && req.method === 'POST') {
+    let body = ''; req.on('data', c => { body += c; });
+    req.on('end', () => {
+      const session = JSON.parse(body || '{}').session;
+      posts.push({path: p, session});
+      const run = {run_id: `${session}_20261022T140000Z`, session, state: 'QUEUED', requested_at: iso(0), label: 'TEST / HISTORICAL REPLAY (SIMULATED)'};
+      testDayRuns = [run, ...testDayRuns];
+      json(res, run, 202);
+    });
+    return;
+  }
+  if (p === '/api/orchestrator/test-day/runs') return json(res, {label: 'TEST / HISTORICAL REPLAY (SIMULATED)', test: true, configured: true, runs: testDayRuns,
+    days: ['2026-10-22', '2026-10-21'], freeze: {held: testDayFreeze, start: '08:15', end: '15:45', day_state: 'OPEN', note: ''}});
+  if (p === `/api/orchestrator/test-day/runs/${TEST_DAY_DONE.run_id}/desk`) {
+    const at = Date.parse(u.searchParams.get('at') || '');
+    const row = (id, hm) => qItem(id, 0, {test: true, received_at: `2026-10-22T${hm}:00+05:30`, event_at: `2026-10-22T${hm}:00+05:30`});
+    const items = [at >= Date.parse('2026-10-22T09:20:00+05:30') ? row('TD1', '09:20') : null, at >= Date.parse('2026-10-22T09:30:00+05:30') ? row('TD2', '09:30') : null].filter(Boolean);
+    return json(res, {mode: 'REPLAY', test: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', run_id: TEST_DAY_DONE.run_id, session: '2026-10-22', at: u.searchParams.get('at'), items});
+  }
   if (p === '/api/orchestrator/signal-engine') return json(res, {health: {status: 'READY', last_tick_age_s: 1.2, symbols: {ticking: 50, subscribed: 50}, signals_today: {observed: 1, submitted: 0}, mode: 'observe'},
     signals: {mode: 'observe', signals: [{bar_open: iso(30), symbol: 'NIFTY', side: 'CE', status: 'observed', trigger_close: 25150, invalidation: 25100, signal_id: 's1', conditions: [{id: 'c1', label: 'SIMULATED condition', ok: true}]}]}});
   if (p === '/api/orchestrator/scanner') return json(res, {as_of: iso(0.1), session_open: true, ticking: 2, universe: 2, counts: {rising: 1, falling: 1}, thresholds: {min_move_pct: 1, strong_move_pct: 3, gap_min_pct: 0.5, orb_minutes: 15, top_n: 10},

@@ -63,7 +63,7 @@ warm-up sessions first so ideas already open at the window start are carried in,
 | Path | Purpose |
 |---|---|
 | `settings.yaml` | Central TEST-mode switch and replay defaults |
-| `replay_ideas.py` | Universe replay + validation report (also used by `POST /api/orchestrator/replay/ideas`) |
+| `replay_ideas.py` | Universe replay + validation report (the alert check, `alert_check.py`) |
 | `reference_alerts.json` | External production-app alerts used only as comparison targets |
 | `tools/fetch_universe.py` | Resumable read-only Kite download for the NIFTY Total Market universe |
 | `tools/fetch_history.py` | Read-only Kite download for named stocks, indices or one NFO option |

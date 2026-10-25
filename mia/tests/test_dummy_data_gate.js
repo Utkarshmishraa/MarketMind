@@ -38,10 +38,19 @@ test('fails closed: no status, a broken body or an older server that is merely e
   assert.equal(F.testGate({enabled: true, active: true}).available, true);   // older server: active is the flag
 });
 
-test('Review: the gate, never "enabled" alone', () => {
+test('Review › Test a day: the gate, never "enabled" alone; a finished run is shown on the desk only through it', () => {
   const R = require('../web/lib/desk-logic/desk-review.js');
-  assert.equal(R.testRunsView(LIVE, false).show.disabled, true);
-  assert.match(R.testRunsView(LIVE, false).show.title, /market session is live/);
-  assert.equal(R.testRunsView(CLOSED, false).show.disabled, false);
+  const body = {configured: true, days: ['2026-10-22'], freeze: {held: false, start: '08:15', end: '15:45'},
+    runs: [{run_id: 'r1', session: '2026-10-22', state: 'DONE', window: {start: '2026-10-22T09:15:00+05:30', end: '2026-10-22T09:17:00+05:30'}}]};
+  assert.equal(R.testDayView(body, LIVE, false).run.disabled, true);
+  assert.match(R.testDayView(body, LIVE, false).run.title, /market session is live/);
+  assert.equal(R.testDayView(body, LIVE, false).rows[0].canShow, false);
+  assert.equal(R.testDayView(body, CLOSED, false).run.disabled, false);
+  assert.equal(R.testDayView(body, CLOSED, false).rows[0].canShow, true);
+  assert.equal(R.testDayView({...body, freeze: {held: true, start: '08:15', end: '15:45'}}, CLOSED, false).run.disabled, true);
+  assert.equal(R.testDayView(body, CLOSED, true).run.title, 'Read-only here: run it on the desk PC');
+  assert.deepEqual(R.testDaySteps(body.runs[0].window).map(t => new Date(t).toISOString()),
+    ['2026-10-22T03:45:00.000Z', '2026-10-22T03:46:00.000Z', '2026-10-22T03:47:00.000Z']);
+  assert.deepEqual(R.testDaySteps(null), []);
 });
 

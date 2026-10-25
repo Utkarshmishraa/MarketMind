@@ -22,6 +22,8 @@ from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
+from orchestrator.ideas import idea_status as idea_status_mod
+from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService
 from orchestrator.ideas.ranking import idea_segment, top_view
@@ -32,8 +34,6 @@ from orchestrator.option_charts import chart_projection
 
 REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
 # T-915: reports live in the one configured home (writable data volume in Docker), the same one the writers use
-from replay_lab.paths import reports_dir as _reports_dir
-REPLAY_REPORTS = _reports_dir()
 # T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
 # cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so this only coalesces
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.
@@ -612,10 +612,6 @@ class ProcessNote(BaseModel):
     mood: str | None = Field(default=None, max_length=32)
 
 
-class ReplayRun(BaseModel):
-    sessions: list[date] = Field(min_length=1, max_length=10)
-
-
 def _candles(bars: list[Bar], minutes: int, interval: str) -> list[Candle]:
     out = []
     for bar in bars:
@@ -805,7 +801,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             _mon.drop_feed_reads()
 
     router = APIRouter(dependencies=[Depends(track_writes)])
-    replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
 
     def replay_store(require_active: bool = False) -> IdeaStore:
         gate = test_mode.status()
@@ -1723,11 +1718,21 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                                           or "t1").lower(), spread=spread,
                                                              costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
+                    if entry_card:   # T-1586: Skip / Paper / Eligible with its three facts (display only, never decides)
+                        stress = await once("bad_fill_stress", lambda: asyncio.to_thread(idea_status_mod.stress))
+                        item["idea_status"] = idea_status_mod.idea_status(payload.get("backtest_gate"),
+                                                                          item.get("sizing"), stress)
                     if pending and entry_card:
                         if sizing_budget:
                             t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
+                        # T-1591: a positional stock idea's dated red-flag facts (results, F&O ban), never a score
+                        flags = positional_flags.facts(symbol=(idea or {}).get("symbol") or payload.get("symbol"),
+                                                       kind=subject.get("kind"), horizon=(idea or {}).get("horizon"),
+                                                       event_check=item.get("event_check"), ban=context.get("ban"))
+                        if flags is not None:
+                            item["red_flags"] = flags
                         guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
                             t = time.monotonic()
@@ -2074,33 +2079,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return idea_id, _json(contract.model_dump(mode="json"))
         except Exception as exc:
             _log.warning("equity_handoff_failed idea_id=%s error=%s", payload.get("idea_id"), exc)
-
-    @router.post("/api/orchestrator/replay/ideas")
-    async def run_replay(body: ReplayRun):
-        replay_store(require_active=True)
-        if replay_tasks["running"]:
-            raise HTTPException(409, "A replay is already running")
-        from replay_lab.replay_ideas import run
-        replay_tasks["running"] = True
-        try:
-            report = await asyncio.to_thread(lambda: asyncio.run(run(sorted(body.sessions))))
-        except SystemExit as exc:
-            raise HTTPException(403, str(exc)) from exc
-        except FileNotFoundError as exc:   # T-201: replay data is per machine (gitignored), never a 500
-            raise HTTPException(409, f"Replay data is not installed on this machine ({Path(exc.filename or '').name or exc}). "
-                                     "Build it with: python -m replay_lab.tools.catalogue, then "
-                                     "python -m replay_lab.tools.fetch_universe (after the close).") from exc
-        finally:
-            replay_tasks["running"] = False
-        return {k: v for k, v in report.items() if k != "event_counts"}
-
-    @router.get("/api/orchestrator/replay/ideas/report")
-    async def replay_report():
-        replay_store(require_active=True)
-        reports = sorted(REPLAY_REPORTS.glob("replay_*.json"), key=lambda p: p.stat().st_mtime)
-        if not reports:
-            raise HTTPException(404, "No replay report yet")
-        return json.loads(reports[-1].read_text(encoding="utf-8"))
 
     @router.get("/api/orchestrator/ideas/config")
     async def ideas_config():
