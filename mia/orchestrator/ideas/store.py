@@ -1679,6 +1679,7 @@ class IdeaStore:
         except sqlite3.IntegrityError as exc:
             raise ValueError("That position or idea was linked by another request") from exc
         self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+        self._report_entry(conn, link_id)
         log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "adopted after entry")
 
     def alerted_entry_cards(self, start_utc: str, end_utc: str, tradingsymbols: set[str]) -> list[dict]:
@@ -1728,6 +1729,7 @@ class IdeaStore:
             except sqlite3.IntegrityError:
                 return None
             self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+            self._report_entry(conn, link_id)
             log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "linked automatically (alert match)")
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
@@ -1801,8 +1803,19 @@ class IdeaStore:
                     raise ValueError("That position is already linked to another idea")
                 raise ValueError(f"Link is {now['state']} (changed while this request ran)")
             self._note(conn, "idea_state_changed", [row["idea_id"]], link_state=to)
+            if to == "ENTERED":
+                self._report_entry(conn, link_id)
             log_monitoring(row["idea_id"], row["tradingsymbol"], row["state"], to, reason)
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
+
+    def _report_entry(self, conn: sqlite3.Connection, link_id: str) -> None:
+        """T-1041 (AT-7): every move of a link to ENTERED (auto-link, alert match, "I took this", adoption) reports the
+        ENTRY_DETECTED fact to the one alert service, in the same transaction as the link (as inbox rows do)."""
+        from orchestrator.alerts import service as alert_service
+        if self.mode != "LIVE" or not alert_service.has_tables(conn):
+            return
+        row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
+        alert_service.report_entry_detected_in(conn, dict(row), bus=self.change_bus)
 
     def set_link_attribution(self, link_id: str, state: str, *, expected_position_id: str,
                              at: str, note: str = "") -> dict:

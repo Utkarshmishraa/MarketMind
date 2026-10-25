@@ -684,6 +684,24 @@ def report_monitoring_in(conn: sqlite3.Connection, causes: list[str], now: datet
     return out
 
 
+LINKS, ENTRY_DETECTED = "LINKS", "ENTRY_DETECTED"
+
+
+def report_entry_detected_in(conn: sqlite3.Connection, link: dict, now: datetime | None = None, bus=None) -> dict:
+    """T-1041 (approve-to-track AT-7): a position was linked to an MIA idea (auto-link on the exact contract, the
+    alert-match link, or the user's "I took this" / adoption). One quiet ACTION alert per entry of the link (subject
+    ``link:<link_id>``; alerts.yaml action tier: visible, no sound). It reports a fact and changes no other alert."""
+    now = now or _now()
+    symbol = link.get("tradingsymbol")
+    fact = Fact(kind=ENTRY_DETECTED, subject=f"link:{link['link_id']}", severity="action", producer=LINKS,
+                producer_ref=f"link:{link['link_id']}:entered:{link.get('entered_at')}", at=now,
+                title=f"Entry found: your buy of {symbol} is now tracked with the idea's plan",
+                category=link.get("category"), position_id=link.get("position_id"), idea_id=link.get("idea_id"),
+                tradingsymbol=symbol, symbol=link.get("underlying"),
+                detail={"link_id": link["link_id"], "basis": link.get("link_basis")})
+    return report_in(conn, fact, now, bus)
+
+
 def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None) -> list[dict]:
     """GET path: the Desk-check alerts that hold now, with the ids, acknowledgement and cooldown the service gives
     them (nothing written)."""

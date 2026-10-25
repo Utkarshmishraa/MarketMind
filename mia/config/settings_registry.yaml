@@ -4755,6 +4755,7 @@ settings:
       - EARLY_EXIT_WARNING
       - PLAN_EXIT_NEAR
       - WATCH_LOST
+      - ENTRY_DETECTED
     idea_action:
       categories:
       - OPTION_IDEA

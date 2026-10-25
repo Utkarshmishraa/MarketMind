@@ -74,3 +74,12 @@ test('STOP_TO_COST (action tier) is a quiet profit-protected effect with its own
   assert.equal(e.banner, false);
   assert.match(e.text, /Stop moved to cost/);
 });
+
+test('T-1041 ENTRY_DETECTED (action tier) is shown quietly: no sound, no banner', () => {
+  const a = {event_id: 'E-ENT', event_type: 'ENTRY_DETECTED', position_id: 'P1', idea_id: 'IDEA-1', category: 'OPTION_IDEA',
+    name: 'SIMULATED X', event_at: new Date(NOW - 5000).toISOString()};
+  const [e] = fx.plan(fx.classify({now: NOW, alerts: [a], active: []}), ctx());
+  assert.ok(e, 'ENTRY_DETECTED has an effect');
+  assert.deepEqual([Boolean(e.sound), e.banner], [false, false]);
+  assert.match(e.text, /Entry found/);
+});
