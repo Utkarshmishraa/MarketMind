@@ -587,7 +587,7 @@
   const ENTRY_EVENT = /^(IDEA|ACTIVATED|NEW_IDEA)$/;
   const EXIT_LABEL = [[/^TARGET_(\d)_HIT$/, m => `T${m[1]} ✓`], [/^TARGET_HIT$/, () => 'TARGET ✓'], [/^TRAILING_STOP_HIT$/, () => 'TRAIL STOP'], [/^STOP_HIT$/, () => 'STOPPED'],
     [/^TIME_EXIT$/, () => 'TIME EXIT'], [/^EXPIRY_EXIT$/, () => 'EXPIRY EXIT'], [/^PLAN_EXIT$/, () => 'PLAN EXIT'], [/^CONVERTED$/, () => 'CONVERTED'], [/^IDEA_EXPIRED$/, () => 'EXPIRED'],
-    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED']];
+    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED'], [/^TRACKING_ENDED$/, () => 'NO LONGER TRACKED']];   // T-1886
   const exitOf = events => {
     for (const e of (Array.isArray(events) ? events : []).slice().reverse()) {
       const t = String(e && e.type || '').toUpperCase();
