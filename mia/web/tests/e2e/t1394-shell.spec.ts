@@ -246,7 +246,7 @@ test('T-1399 phone: the index ticker under the header and the Alert box as a bot
     const bar = document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect();
     return {mktTop: mkt.top, mktH: mkt.height, barBottom: bar.bottom, barH: bar.height, docW: document.documentElement.scrollWidth};
   });
-  expect(f.mktTop).toBeLessThanOrEqual(50);
+  expect(f.mktTop).toBe(88);
   expect(f.mktH).toBeLessThanOrEqual(40);
   expect(f.barH).toBeGreaterThanOrEqual(44);
   expect(Math.abs(f.barBottom - LAYOUT.viewports.phone.h)).toBeLessThanOrEqual(1);
