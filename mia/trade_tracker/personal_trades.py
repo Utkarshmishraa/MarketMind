@@ -651,7 +651,7 @@ def peak_give_back(items: list[dict]) -> dict:
     `closed_at`. Unknown realised or charges on any closed leg make every figure None with the reason (never a partial
     figure presented as the day's). T-887: rupees and percent of the peak only, no R against a personal 1R."""
     out = {"peak_realised_net": None, "peak_realised_net_at": None, "realised_net_closed": None,
-           "given_back_from_peak": None, "given_back_pct_of_peak": None,
+           "given_back_from_peak": None, "given_back_pct_of_peak": None, "entries_since_peak": None,
            "give_back_basis": GIVE_BACK_BASIS, "give_back_reason": None}
     closed = [i for i in items if i.get("status") == "CLOSED"]
     if any(_num(i.get("realised")) is None for i in closed):
@@ -669,9 +669,73 @@ def peak_give_back(items: list[dict]) -> dict:
         if running > peak + 1e-9:
             peak, peak_at = running, leg["closed_at"]
     given = round(peak - running, 2)
-    out.update(peak_realised_net=round(peak, 2), peak_realised_net_at=_iso(_parse(peak_at)) if peak_at else None,
+    peak_time = _parse(peak_at) if peak_at else None
+    # T-993 (1): the trades opened after the day's best point (a carried-in leg is not an entry of today)
+    since = (sum(1 for i in items if not i.get("carried") and (_opened(i) or peak_time) > peak_time)
+             if peak_time else None)
+    out.update(peak_realised_net=round(peak, 2), peak_realised_net_at=_iso(peak_time),
                realised_net_closed=round(running, 2), given_back_from_peak=given,
-               given_back_pct_of_peak=round(given / peak * 100, 1) if peak > 0 else None)
+               given_back_pct_of_peak=round(given / peak * 100, 1) if peak > 0 else None, entries_since_peak=since)
+    return out
+
+
+def _opened(rec: dict) -> datetime | None:
+    return _parse(rec.get("opened_at")) or _parse(rec.get("first_seen"))
+
+
+def _net(rec: dict) -> float | None:
+    """A CLOSED leg's net (realised - charges); None when either is unknown."""
+    realised, costs = _num(rec.get("realised")), _num(rec.get("costs"))
+    return None if realised is None or costs is None else realised - costs
+
+
+# T-993 (owner 17 Oct, T-981: quick re-entries lose): the "just exited" card's window. A display window for a fact
+# about his own trades, never a gate or a limit (D-006); the owner named 5 minutes.
+REENTRY_WINDOW_MINUTES = 5
+REENTRY_BASIS = ("your stored legs: a re-entry is a leg opened within the window after another leg's exit on the same "
+                 "session day (any contract); won = closed with net > 0 after charges (costs.yaml); open re-entries "
+                 "are not counted and legs with unknown P&L are left out and counted")
+GAVE_BACK_DAYS_SHOWN = 30   # T-993 (7): the most recent session days in the per-day gave-back record (display)
+
+
+def reentry_record(records_by_day: dict[str, list[dict]], window_minutes: int = REENTRY_WINDOW_MINUTES) -> dict | None:
+    """T-993 (2): his own re-entry record, e.g. "re-entries within 5 min of an exit: 1 of 7 won". A fact about his
+    trades, never advice or a block (D-006). None when no closed re-entry has a known net (omitted, never guessed)."""
+    window = timedelta(minutes=window_minutes)
+    n = won = unknown = 0
+    days: list[str] = []
+    for day, recs in records_by_day.items():
+        exits = [at for at in (_parse(r.get("closed_at")) for r in recs if r.get("status") == "CLOSED") if at]
+        for rec in recs:
+            opened = _opened(rec)
+            if opened is None or rec.get("status") != "CLOSED" \
+                    or not any(timedelta(0) <= opened - at <= window for at in exits):
+                continue
+            net = _net(rec)
+            if net is None:
+                unknown += 1
+                continue
+            n, won = n + 1, won + (net > 0)
+            if day not in days:
+                days.append(day)
+    if not n:
+        return None
+    text = (f"re-entries within {window_minutes} min of an exit: {won} of {n} won"
+            + (f" ({unknown} with unknown P&L left out)" if unknown else ""))
+    return {"window_minutes": window_minutes, "reentries": n, "won": won, "unknown": unknown, "days": sorted(days),
+            "text": text, "basis": REENTRY_BASIS}
+
+
+def gave_back_days(records_by_day: dict[str, list[dict]], limit: int = GAVE_BACK_DAYS_SHOWN) -> list[dict]:
+    """T-993 (7): per session day, the day's best running realised net and how much was given back by the close of
+    the last leg (``peak_give_back`` on that day's legs), newest first, so any future threshold comes from his own
+    history. A day with an unknown figure keeps its reason."""
+    out = []
+    for day in sorted(records_by_day, reverse=True)[:limit]:
+        fact = peak_give_back(records_by_day[day])
+        out.append({"day": day, "peak": fact["peak_realised_net"], "peak_at": fact["peak_realised_net_at"],
+                    "end": fact["realised_net_closed"], "given_back": fact["given_back_from_peak"],
+                    "given_back_pct": fact["given_back_pct_of_peak"], "reason": fact["give_back_reason"]})
     return out
 
 
@@ -2511,27 +2575,38 @@ class PersonalTracker(LivePriceMixin):
                   and _num(r.get("realised")) is not None and r["realised"] < 0 and r.get("closed_at")]
         last = max(losses) if losses else None
         out["last_loss_closed_at"] = _iso(last)
-        out["minutes_since_last_loss"] = (round((datetime.now(timezone.utc) - last).total_seconds() / 60, 1)
-                                          if last else None)
+        now = datetime.now(timezone.utc)
+        out["minutes_since_last_loss"] = round((now - last).total_seconds() / 60, 1) if last else None
+        # T-993 (2): the last exit of the day, for the "just exited" card (shown for REENTRY_WINDOW_MINUTES)
+        exits = [at for at in (_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED") if at]
+        last_exit = max(exits) if exits else None
+        out["last_exit_closed_at"] = _iso(last_exit)
+        out["minutes_since_last_exit"] = round((now - last_exit).total_seconds() / 60, 1) if last_exit else None
         # user 8 Oct 2026 (second risk opinion): give-back from today's peak (rupees, % of the peak) + the trade count
         out.update(peak_give_back(items))
         if PersonalTracker._adv_limits is None:
             PersonalTracker._adv_limits = advisory_limits()
         adv = PersonalTracker._adv_limits
         per_day = adv.get("trades_per_day")
-        history = self._entries_history(per_day, costs_cfg) if per_day else None
+        by_day = self._history_by_day(costs_cfg)
+        history = entries_history(by_day, per_day) if per_day and by_day is not None else None
         out["entries_advisory"] = entries_advisory(out.get("entries_today"), per_day, history,
                                                    bool(adv.get("guardrails_enabled")))
+        # T-993 (2, 7): facts about his own history (advisory only, D-006): re-entry record, per-day gave-back
+        out["reentry_record"] = reentry_record(by_day) if by_day is not None else None
+        out["gave_back_days"] = gave_back_days(by_day) if by_day is not None else None
         return out
 
     _hist_cache: tuple | None = None
 
-    def _entries_history(self, limit: int, costs_cfg) -> dict | None:
-        """entries_history() over every stored session (read-only; cached until a stored leg changes)."""
+    def _history_by_day(self, costs_cfg) -> dict[str, list[dict]] | None:
+        """Every stored session's legs (session day -> legs with their since-entry charges), for the own-history facts
+        (entries_history, reentry_record, gave_back_days). Read-only; cached until a stored leg changes; None when the
+        store cannot be read (the facts are then omitted)."""
         try:
             with self.repo.connect() as conn:
                 stamp = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM personal_positions").fetchone()
-                key = (limit, tuple(stamp))
+                key = tuple(stamp)
                 if self._hist_cache and self._hist_cache[0] == key:
                     return self._hist_cache[1]
                 rows = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in
@@ -2546,9 +2621,8 @@ class PersonalTracker(LivePriceMixin):
             ch = (self._contract(pos, costs_cfg, False)["charges_since_entry"]
                   if pos["status"] == "CLOSED" and costs_cfg is not None else None)
             by_day.setdefault(self._session_day(pos), []).append({**pos, "costs": ch})
-        result = entries_history(by_day, limit)
-        self._hist_cache = (key, result)
-        return result
+        self._hist_cache = (key, by_day)
+        return by_day
 
     @staticmethod
     def _costs_cfg():
