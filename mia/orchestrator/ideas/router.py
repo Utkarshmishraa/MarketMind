@@ -288,13 +288,18 @@ def desk_trim(item: dict) -> dict:
 def desk_row(item: dict) -> dict:
     """T-602: the /monitor?view=desk form of an entry card: DESK_DETAIL_KEYS left out (on the detail read).
     T-566: and DESK_LIST_TRIM, which no desk reader uses. T-1359: plus the compact plain-language block (`plain`,
-    plain_facts.compact), computed from the full row before the trim, on the gate's own thresholds."""
+    plain_facts.compact), computed from the full row before the trim, on the gate's own thresholds. T-1586: an entry
+    card's status word and reason (idea_status.for_list); its three facts are on the detail read."""
     from orchestrator.ideas import monitor as _plain_mon, plain_facts
     out = desk_trim({k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS})
     cfg = _ANNOT_CONFIG.get("value")
     plain = plain_facts.list_form(item, plain_facts.limits(cfg[0][0], cfg[1]) if cfg else None, _plain_mon.clock())
     if plain is not None:
         out["plain"] = plain
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    gate = (cfg[0][0].get("idea_gate") if cfg and isinstance(cfg[0][0].get("idea_gate"), dict) else None) or {}
+    if pay.get("event_type") in set(gate.get("entry_events") or []):   # T-1586: the card's word and its reason
+        out["idea_status"] = idea_status_mod.for_list(pay.get("backtest_gate"))
     return out
 
 
@@ -1697,7 +1702,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                                           or "t1").lower(), spread=spread,
                                                              costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
-                    if entry_card:   # T-1586: Skip / Paper / Eligible with its three facts (display only, never decides)
+                    # T-1586: Skip / Paper / Eligible with its three facts (display only, never decides), on the detail
+                    # read only; a list row's word and reason come from desk_row (idea_status.for_list), T-566 budget
+                    if entry_card and not use_cache:
                         stress = await once("bad_fill_stress", lambda: asyncio.to_thread(idea_status_mod.stress))
                         item["idea_status"] = idea_status_mod.idea_status(payload.get("backtest_gate"),
                                                                           item.get("sizing"), stress)

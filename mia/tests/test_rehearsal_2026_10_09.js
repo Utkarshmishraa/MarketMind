@@ -49,19 +49,19 @@ test('TEST rows: today\'s replay rows; with none today, the latest replay day wi
   assert.deepEqual(F.testQueueRows({items: []}, '2026-10-09'), {items: [], watch: [], blocked: [], held: [], day: null, today: false});
 });
 
-test('TEST lane: "Loading test data…" while the queue loads, the replay date in the title, never "Nothing to approve" then', () => {
+test('TEST lane: "Loading the Test-a-day run…" while the queue loads, the replay date in the title, never "Nothing to approve" then', () => {
   const NOW = Date.parse('2026-10-09T14:00:00Z');
   const base = {monitor: {version: 'v1', config: {}, active: [], waiting: [], queue: {items: [], blocked: [], held: [], watch: []}, alerts: [], closed_today: {count: 0, items: []}},
     session: {mode: 'CLOSED', label: 'Closed', calendar_verified: true}, limits: {}};
   const lane = (desk) => desk.lanes.find(l => l.id === 'decide');   // T-1401: the TEST rows are ideas to decide
   const loading = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testLoading: true}));
-  assert.match(loading.empty, /^Loading test data…/);
+  assert.match(loading.empty, /^Loading the Test-a-day run…/);   // T-1851: TEST shows Test-a-day runs only
   const failed = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testError: 'HTTP 503'}));
   assert.match(failed.empty, /^TEST data unavailable: HTTP 503/);
   const tq = F.testQueueRows({items: [REPLAY('b', '2026-10-08T05:00:00Z')]}, '2026-10-09');
   const shown = lane(M.buildDesk({...base, testQueue: tq}, {now: NOW, test: true}));
   assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
   const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
-  assert.match(none.empty, /no replay has been run yet/);
+  assert.match(none.empty, /^No TEST rows in this run at this time\./);   // T-1851: a Test-a-day run with no rows
   assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Ready to take', 'live title unchanged');   // T-1580
 });

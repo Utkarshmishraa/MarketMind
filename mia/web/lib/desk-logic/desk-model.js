@@ -572,9 +572,10 @@
       // T-1578: a held card says what approving it needs (row.approval, heldApproval), never a fixed "not approvable"
       const heldTag = row.approvable ? 'approve needs a written reason' : 'not approvable';
       // T-1586: Skip / Paper / Eligible and its three facts (server-built, display only; the gate line follows)
-      const st = item.idea_status && Array.isArray(item.idea_status.lines) ? item.idea_status : null;
+      // The list row carries the word and reason; the three facts come with the case file's detail read (CASE_DETAIL_KEYS)
+      const st = item.idea_status && typeof item.idea_status.word === 'string' ? item.idea_status : null;
       if (st) {
-        st.lines.forEach(l => lines.push({...kv(l.k, l.v, l.k === 'Status' && st.status !== 'ELIGIBLE' ? 'act' : ''), whole: true}));   // never cut
+        (Array.isArray(st.lines) ? st.lines : []).forEach(l => lines.push({...kv(l.k, l.v, l.k === 'Status' && st.status !== 'ELIGIBLE' ? 'act' : ''), whole: true}));   // never cut
         hl.push(kv('Status', st.word, st.status === 'ELIGIBLE' ? '' : 'act'));
       }
       // T-1591: a positional stock idea's dated red-flag facts (results, F&O ban; what is unknown or not collected), never a score
@@ -1523,7 +1524,7 @@
     // R-101 (T-1601: the React Desk reads it too): the daily new-idea alert cap (alert-acks.js polls the same url)
     alertCap: {url: `${API_BASE}/ui-prefs/alert-cap`, ms: 60000},
   });
-  const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest']);
+  const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest', 'idea_status']);   // idea_status: the list row has its word only (T-1586)
   function caseDetailNeeded(row, monitorView) {
     const s = row && row.kind === 'idea' ? row.src : null;
     return Boolean(s && s.event_id && monitorView === 'desk' && !CASE_DETAIL_KEYS.some(k => k in s));

@@ -52,7 +52,9 @@ let testDayRuns = [TEST_DAY_DONE];
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
-  const strip = i => Object.fromEntries(Object.entries(i).filter(([k]) => !DESK_DETAIL_KEYS.includes(k)));
+  // T-1586 (router.desk_row): a list row's idea_status is its word and reason only; the facts are on the detail read
+  const listStatus = s => s && typeof s === 'object' ? {status: s.status, word: s.word, reason: s.reason} : s;
+  const strip = i => Object.fromEntries(Object.entries(i).filter(([k]) => !DESK_DETAIL_KEYS.includes(k)).map(([k, v]) => [k, k === 'idea_status' ? listStatus(v) : v]));
   const q = {...body.queue};
   for (const lane of ['items', 'blocked', 'held']) q[lane] = (q[lane] || []).map(strip);
   return {...body, queue: q, view: 'desk'};

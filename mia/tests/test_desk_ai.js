@@ -188,10 +188,12 @@ test('approve / sizing / order wording is withheld on the client too', async () 
 
 test('Ask sends the open row as focus; Debrief calls its route', async () => {
   const h = harness(ok);
-  const r = await h.core.ask('Which risk checks applied?', AI.subjectOf(ideaRow('7', {test: true})));
+  // T-1851: there is no TEST store, so a TEST row has no AI subject; an idea is asked about on the live store
+  assert.equal(AI.subjectOf(ideaRow('7', {test: true})), null);
+  const r = await h.core.ask('Which risk checks applied?', AI.subjectOf(ideaRow('7')));
   assert.equal(r.status, 'ok');
   assert.equal(h.calls[0].url, '/api/orchestrator/desk/ai/ask');
-  assert.deepEqual(JSON.parse(h.calls[0].init.body), {question: 'Which risk checks applied?', mode: 'replay', idea_id: 'i-7'});
+  assert.deepEqual(JSON.parse(h.calls[0].init.body), {question: 'Which risk checks applied?', mode: 'live', idea_id: 'i-7'});
   assert.equal((await h.core.ask('x', null)).status, 'unavailable');
   await h.core.debrief();
   assert.equal(h.calls.at(-1).url, '/api/orchestrator/desk/ai/debrief');

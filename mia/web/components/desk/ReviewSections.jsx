@@ -23,6 +23,7 @@ import {useDeskChartOpen} from './DeskChart';
 import {DESK_KEY} from './useDeskReads';
 import {useDeskLive} from './DeskLive';
 import ReviewBlocks from './ReviewBlocks';
+import {plainText} from '@/lib/ui-core/plain-words.js';
 import styles from './Review.module.css';
 
 // the overlays a pane draws (paneDrawing skips volume and Supertrend), with the catalogue's default on / off
@@ -103,14 +104,14 @@ function Candidates() {
     {q.error ? <p className={styles.empty}>{`The candidates could not be read (${failText(q.error)}).`}</p> : null}
     {v && v.empty ? <p className={styles.empty}>{v.empty}</p> : null}
     {v ? v.cards.map(c => <article key={c.id} className="ui-card" data-testid="alert-candidate" data-id={c.id}>
-      <h4>{c.title}</h4>
+      <h4 title={plainText(c.title) !== c.title ? c.title : undefined}>{plainText(c.title)}</h4>   {/* T-1850: the parameter in words, the raw name in the tooltip */}
       <ReviewBlocks blocks={[{t: 'kv', rows: c.lines}]} />
       <div className={styles.tools}>
         <label>Why <input type="text" aria-label="Why" placeholder={REVIEW.CANDIDATE_TEXT.reason} value={why[c.id] || ''} onChange={e => setWhy(w => ({...w, [c.id]: e.target.value}))} /></label>
-        <button type="button" className="ui-btn" data-testid="candidate-approve" disabled={c.approve.disabled || live.readOnly} title={c.approve.title} onClick={() => decide(c.id, 'APPROVE')}>Approve</button>
+        <button type="button" className="ui-btn" data-testid="candidate-approve" disabled={c.approve.disabled || live.readOnly} title={plainText(c.approve.title)} onClick={() => decide(c.id, 'APPROVE')}>Approve</button>
         <button type="button" className="ui-btn" data-testid="candidate-reject" disabled={live.readOnly || !String(why[c.id] || '').trim()} onClick={() => decide(c.id, 'REJECT')}>Reject</button>
       </div>
-      {c.approve.disabled ? <p className={styles.note} data-testid="candidate-why-not">{`Approve: ${c.approve.title}`}</p> : null}
+      {c.approve.disabled ? <p className={styles.note} data-testid="candidate-why-not" title={c.approve.title}>{`Approve: ${plainText(c.approve.title)}`}</p> : null}
       <Status text={said[c.id] || ''} />
     </article>) : null}
     {v && v.note ? <p className={styles.note}>{v.note}</p> : null}

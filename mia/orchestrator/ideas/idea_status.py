@@ -2,7 +2,8 @@
 
 The word comes from the backtest gate's frozen verdict on the card (``payload.backtest_gate``, backtest_gate.evaluate),
 never from a score of its own, and it changes nothing: no gate, routing, approval, alert or sound reads it (D-006,
-D-008, D-009). The cards and the case file show it.
+D-008, D-009). The Desk list rows carry the word and reason (for_list, /monitor?view=desk); the case file's detail
+read carries the full block with the three facts.
 
 * ELIGIBLE  the gate's verdict is ELIGIBLE (a regime-matched cell that meets every minimum: expectancy after costs,
             its interval, stressed expectancy, fresh cache, real evidence for options).
@@ -95,14 +96,22 @@ def win_fact(verdict: dict | None) -> str:
     return f"break-even needs {_rate(be):.0%} wins; this cell wins {_rate(t1):.0%}"
 
 
-def idea_status(verdict: dict | None, sizing: dict | None, stress: float | None) -> dict:
-    """The display block of one card: {status, word, reason, lines: [{k, v}], basis}."""
+def for_list(verdict: dict | None) -> dict:
+    """What a Desk list row shows: the word and its reason (the tooltip). The three facts are the case file's, on the
+    detail read (GET /inbox/{event_id}); a list body carrying them per card broke the /monitor size budget (T-566)."""
     status, reason = status_of(verdict)
+    return {"status": status, "word": WORDS[status], "reason": reason}
+
+
+def idea_status(verdict: dict | None, sizing: dict | None, stress: float | None) -> dict:
+    """The display block of one card (the detail read): {status, word, reason, lines: [{k, v}], basis}."""
+    head = for_list(verdict)
+    status, reason = head["status"], head["reason"]
     lines = [{"k": "Status", "v": WORDS[status] + (f": {reason}" if reason else "")},
              {"k": "Expected after costs", "v": expected_fact(verdict)},
              {"k": "At the stop", "v": stop_fact(sizing, stress)},
              {"k": "Wins vs break-even", "v": win_fact(verdict)}]
-    return {"status": status, "word": WORDS[status], "reason": reason, "lines": lines,
+    return {**head, "lines": lines,
             "basis": "DISPLAY ONLY: the backtest gate's verdict on this card; changes no gate, alert or approval"}
 
 
