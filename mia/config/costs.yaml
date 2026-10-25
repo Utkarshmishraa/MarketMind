@@ -25,6 +25,31 @@ as_of: "2026-10-09"            # date the rates below were read from the sources
 broker: ZERODHA
 segment: NSE_FO_OPTIONS
 
+# T-1157 (owner approved 25 Oct 2026): fee schedules by trade date, resolved by option_charges.schedule_for. The
+# top-level rates below are `current`; `history` holds earlier schedules as overrides of the rates that changed
+# (until = the next schedule's effective_from, exclusive). A trade before the earliest documented date is priced
+# with the current rates and labelled SCENARIO_CURRENT_FEES (never shown as historical net P&L).
+# Not added (could not be re-checked from the primary circular on 25 Oct 2026, so left out): the NSE transaction
+# charge / IPFT split before 1 Mar 2026 (NSE/FA/73061 and the 1 Oct 2024 revision) and every rate before that.
+schedules:
+  current: {id: fees-2026-04-01, effective_from: "2026-04-01"}
+  history:
+    - id: fees-2026-03-01
+      effective_from: "2026-03-01"   # NSE/FA/73061: today's NSE transaction charge and IPFT, from 1 Mar 2026 [NTX]
+      until: "2026-04-01"
+      # STT before the Finance Act 2026: option sale 0.10 %, exercised option 0.125 %, futures sale 0.02 %
+      # ("upto March 31, 2026"), the new rates apply to contracts entered into on or after 1 Apr 2026.
+      overrides:
+        stt: {sell_side_pct_of_premium: 0.10, exercised_pct_of_intrinsic: 0.125}
+        futures: {stt_sell_pct: 0.02}
+      sources:
+        - {url: "https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf",
+           title: "NSE/FATAX/73524 (31 Mar 2026), Changes in relation to rate of Securities Transaction Tax",
+           retrieved: "2026-10-25"}
+        - {url: "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf",
+           title: "NSE/FA/73061 (27 Feb 2026), revision in transaction charges, effective 1 Mar 2026",
+           retrieved: "2026-10-09"}
+
 # All percentages are in percent (0.15 means 0.15 %). Turnover = premium x quantity.
 brokerage:
   per_executed_order_rupees: 20   # zerodha.com/charges: "Flat Rs. 20 per executed order" (F&O options)

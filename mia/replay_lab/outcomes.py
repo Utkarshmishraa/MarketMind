@@ -176,8 +176,13 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
         mfe = min(mfe, t1 - entry)
     qty = int(lot_size) * int(lots)
     gross = (exit_price - entry) * qty
-    cost = costs_for(entry, exit_price, lot_size, lots, costs, (rules or {}).get("spread"),
+    import option_charges
+    from market_contracts.session_date import ist_today
+    # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario)
+    dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
+    cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
                      (rules or {}).get("exchange"), (rules or {}).get("symbol"))
+    cost["fee_schedule"] = schedule
     net = gross - cost["total"] if cost["total"] is not None else None   # T-955: unknown charges stay unknown
     minutes = round((at - entry_at).total_seconds() / 60.0, 1) if first == "t1" else None
     return {"outcome": outcome, "first_touch_at": at.isoformat() if at else None, "ambiguous": ambiguous,
