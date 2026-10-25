@@ -790,7 +790,7 @@ describe('T-607 collapsible summary band', () => {
     const strip = stripFigures({ day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
     const kpis = tradesKpis({day: DAY, strip, lanes, ctx: ctxFor({strip})});
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="T3" viewed={new Set()} errors={{}}
-      strip={strip} ctx={ctxFor({ strip })} />);
+      strip={strip} ctx={ctxFor({ strip })} tradeFile={{TradeFileHead: TradeHead, TradeFileCards: ({row, ctx: tradeCtx}) => tradeCards(row, {...tradeCtx, gridCols: 3})}} />);
     expect(html).not.toMatch(/data-testid="band-toggle"/);
     expect(html).toMatch(/data-kpi="net"[\s\S]*data-kpi="streak"/);
     const head = html.slice(html.indexOf('data-testid="pt-status"'), html.indexOf('data-testid="lane-open"'));
