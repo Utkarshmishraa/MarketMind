@@ -18,31 +18,40 @@ const STATUS = {status: 'SKIP', word: 'Skip', reason: 'loses ₹350 per lot afte
     {k: 'At the stop', v: 'you lose ₹2,475 for 1 lot (costs and slippage in); with a bad fill ₹2,650 (slippage x2, UNCALIBRATED)'},
     {k: 'Wins vs break-even', v: 'break-even needs 65% wins; this cell wins 56%'}]};
 
-test('a card shows its status word with the reason; its case file shows the three facts', async ({page}) => {
+test('Skip, Paper and Eligible show their word and reason on the list and three facts only in the case file', async ({page}) => {
   const item = fx.snapshot.queue.items.find(i => i.event_id === '25150') as Record<string, unknown>;
-  item.idea_status = STATUS;
   try {
-    await openNew(page, fx);
-    await readyNew(page);
-    const row = page.locator('[data-testid="desk-row"][data-key="q:25150"]');
-    await expect(row.getByTestId('idea-status')).toHaveText('Skip');
-    await expect(row.getByTestId('idea-status')).toHaveAttribute('title', STATUS.reason);
-    await expect(page.locator('[data-testid="desk-row"][data-key="q:25100"]').getByTestId('idea-status')).toHaveCount(0);   // no block: no word
-    await selectNew(page, 'q:25150');
-    const evidence = await caseCard(page, 'evidence');
-    const head = Object.fromEntries(await evidence.locator('dl.ui-facts > .ui-fact').evaluateAll(ns => ns.map(n => [n.querySelector('dt')?.textContent || '', n.querySelector('dd')?.textContent || ''])));
-    expect(head.Status, JSON.stringify(head)).toBe('Skip');   // the headline says the word
-    const more = evidence.locator('[data-card-more], [data-card-details]');
-    if (await more.count()) await more.first().click();
-    const scope = (await page.locator('.ui-drawer[data-open="true"]').count()) ? page.locator('.ui-drawer[data-open="true"]') : evidence;
-    const full = scope.getByTestId('card-more-facts').first();
-    for (const line of STATUS.lines) {   // each fact whole on screen, in the app's fact words; the server text is its tooltip
-      const dd = full.locator('.ui-fact', {has: page.locator('dt', {hasText: line.k})}).first().locator('dd');
-      expect((await dd.getAttribute('title')) || (await dd.textContent())).toBe(line.v);
-      await expect(dd).not.toContainText('…');
+    let opened = false;
+    for (const status of [
+      {status: 'SKIP', word: 'Skip', reason: STATUS.reason},
+      {status: 'PAPER', word: 'Paper', reason: 'paper evidence is available for review: SIMULATED'},
+      {status: 'ELIGIBLE', word: 'Eligible', reason: 'meets every backtest minimum: SIMULATED'},
+    ]) {
+      item.idea_status = {...STATUS, ...status, lines: STATUS.lines.map(line => line.k === 'Status' ? {...line, v: `${status.word}: ${status.reason}`} : line)};
+      if (!opened) { await openNew(page, fx); opened = true; }
+      else await page.goto('/orchestrator');
+      await readyNew(page);
+      const row = page.locator('[data-testid="desk-row"][data-key="q:25150"]');
+      await expect(row.getByTestId('idea-status')).toHaveText(status.word);
+      await expect(row.getByTestId('idea-status')).toHaveAttribute('title', status.reason);
+      await expect(row).not.toContainText(/Expected after costs|At the stop|Wins vs break-even/);
+      await expect(page.locator('[data-testid="desk-row"][data-key="q:25100"]').getByTestId('idea-status')).toHaveCount(0);   // no status: no word
+      await selectNew(page, 'q:25150');
+      const evidence = await caseCard(page, 'evidence');
+      const head = Object.fromEntries(await evidence.locator('dl.ui-facts > .ui-fact').evaluateAll(ns => ns.map(n => [n.querySelector('dt')?.textContent || '', n.querySelector('dd')?.textContent || ''])));
+      expect(head.Status, JSON.stringify(head)).toBe(status.word);   // headline uses the same plain word
+      const more = evidence.locator('[data-card-more], [data-card-details]');
+      if (await more.count()) await more.first().click();
+      const scope = (await page.locator('.ui-drawer[data-open="true"]').count()) ? page.locator('.ui-drawer[data-open="true"]') : evidence;
+      const full = scope.getByTestId('card-more-facts').first();
+      for (const line of STATUS.lines.filter(line => line.k !== 'Status')) {   // the three facts stay in the case file
+        const dd = full.locator('.ui-fact', {has: page.locator('dt', {hasText: line.k})}).first().locator('dd');
+        expect((await dd.getAttribute('title')) || (await dd.textContent())).toBe(line.v);
+        await expect(dd).not.toContainText('…');
+      }
+      await expect(full).toContainText('29,000 past trades');
+      await expect(full).toContainText('with a bad fill ₹2,650');
     }
-    await expect(full).toContainText('29,000 past trades');
-    await expect(full).toContainText('with a bad fill ₹2,650');
   } finally {
     delete item.idea_status;
   }
