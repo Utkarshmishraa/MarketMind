@@ -180,7 +180,7 @@
   const FORECAST_WORDS = {NO_SETUP: 'no setup', WATCH_CE: 'watching the upside (context)', WATCH_PE: 'watching the downside (context)',
     ARMED_CE: 'near the upside level (context)', ARMED_PE: 'near the downside level (context)'};
   const BIAS_WORDS = {BULLISH: 'Trend up', BEARISH: 'Trend down', NEUTRAL: 'No clear direction'};
-  const ageAgoText = (seconds, now = deskNow ?? Date.now()) => {
+  const ageAgoText = (seconds, now) => {   // the Desk clock default lives in desk-rows ageText (setDeskNow); deskNow is not in scope here
     const label = ageText(seconds, now);
     return num(seconds) ? `${label}${seconds < 86400 ? ' ago' : ''}` : label;
   };
