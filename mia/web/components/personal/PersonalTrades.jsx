@@ -20,8 +20,6 @@ import {PageLayout, useGridCols} from '@/components/ui';
 import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../ui/use-now';
-import {useMonitorFeed} from '../alerts-global/monitor-feed';
-import {tradeAlertsView} from './trade-alerts';
 import {
   ageText, closedSummary, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
@@ -30,8 +28,7 @@ import {tradesKpis} from './trades-kpis';
 import {byUrgency, orderSections, urgencyOf} from '@/lib/urgency';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
-import {GLOSSARY} from './teaching';
-import {Tag, TradeHead, tradeCards} from './TradeFile';
+import Tag from './TradeTag';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
@@ -52,12 +49,26 @@ function useHistoryViews(active) {
   return {...views, onRetry: () => setViews(v => ({...v, error: '', retry: v.retry + 1}))};
 }
 
+function useTradeFile(active) {
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!active || file) return undefined;
+    let on = true;
+    import('./TradeFilePanel').then(mod => { if (on) { setFile(() => mod); setError(''); } }, e => {
+      if (on) setError(e?.message || 'download failed');
+    });
+    return () => { on = false; };
+  }, [active, file, retry]);
+  return {file, error, retry: () => { setError(''); setRetry(value => value + 1); }};
+}
+
 function HistoryView({views, children}) {
   if (views?.error) return <ErrorState title="This view could not be loaded" message={views.error}
     action={<button type="button" onClick={views.onRetry}>Retry</button>} />;
   return children || <Loading label="Loading this view" />;
 }
-import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
 
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 // the two red chips of the list (T-1361: the filter row keeps only these); "all" is no chip pressed
@@ -167,20 +178,22 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   </>;
 }
 
-/** T-1184: today's alerts on your own trades (moved off the Desk). The shell's one alerts feed; acknowledge in the Alert box. */
+/** T-1184: alerts stay available below the lanes and load on demand when their disclosure is opened. */
 function TradeAlerts({now}) {
-  const v = tradeAlertsView(useMonitorFeed(), now);
-  return <section className={styles.alerts} aria-label="Alerts on your trades today" data-testid="pt-alerts" data-state={v.state}>
-    <h3 className={styles.laneHead}>Alerts on your trades today</h3>
-    {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
-      : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: not available ({v.reason}). Never read this as "no alert".</p>
-        : !v.rows.length ? <p className={styles.dim} data-testid="pt-alerts-empty">No alert on your trades today.</p>
-          : <ul className={styles.alertList}>{v.rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone}>
-            <span className="num">{r.time}</span><strong>{r.name}</strong><span>{r.what}</span></li>)}</ul>}
-    {v.more ? <p className={styles.dim}>+{v.more} earlier today</p> : null}
-    {v.reason && v.state === 'ok' ? <p className={styles.dim}>{v.reason}</p> : null}
-    <p className={styles.dim}>Acknowledge in the Alert box at the top. Alerts about MIA&apos;s ideas stay on the Desk.</p>
-  </section>;
+  const [open, setOpen] = useState(false), [Panel, setPanel] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!open || Panel) return undefined;
+    let on = true;
+    import('./TradeAlertsPanel').then(mod => { if (on) { setPanel(() => mod.default); setError(''); } }, e => {
+      if (on) setError(e?.message || 'download failed');
+    });
+    return () => { on = false; };
+  }, [open, Panel, retry]);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Alerts on your trades today</summary>
+    {Panel ? <Panel now={now} /> : error ? <p className={styles.crit} role="alert">Trade alerts could not be loaded: {error} <button type="button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button></p>
+      : open ? <Loading label="Loading trade alerts" /> : null}
+  </details>;
 }
 
 /** The list column of Today or History. */
@@ -244,26 +257,28 @@ const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance
 
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
-  const {tab = 'today', lanes, selectedId, ctx, view = 'trade', onView, performance, onImport, onImported, historyViews = null} = props;
+  const {tab = 'today', lanes, selectedId, ctx, view = 'trade', onView, onLoadTradeFile, tradeFile = null, tradeFileError = '', onRetryTradeFile,
+    performance, onImport, onImported, historyViews = null} = props;
   const {Performance, JournalView} = historyViews || {};
   const rows = [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier];
   const selected = rows.find(r => r.id === selectedId) || null;
   // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
   const gridCols = useGridCols(true);
-  const cards = useMemo(() => tradeCards(selected, {...ctx, gridCols}), [selected, ctx, gridCols]);
-  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
-  const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
+  const cards = tradeFile?.TradeFileCards ? tradeFile.TradeFileCards({row: selected, ctx, gridCols}) : undefined;
   const showTrade = tab === 'today' || view === 'trade';
   const top = <>
     {tab === 'history' ? <div className={styles.viewTop} role="group" aria-label="History view" data-testid="history-views">
       {HISTORY_VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)}>{label}</button>)}
     </div> : null}
-    {showTrade ? <TradeHead key={selected?.id || 'none'} row={selected} ctx={ctx} /> : null}
+    {showTrade ? tradeFile?.TradeFileHead ? <tradeFile.TradeFileHead row={selected} ctx={ctx} /> : <div className={styles.viewTop}>
+      <p className={styles.dim} role={tradeFileError ? 'alert' : undefined}>{tradeFileError ? `Trade details could not be loaded: ${tradeFileError}` : 'Trade details load when you open a trade file.'}</p>
+      <button type="button" onClick={tradeFileError ? onRetryTradeFile : onLoadTradeFile}>{tradeFileError ? 'Retry' : 'Open selected trade details'}</button>
+    </div> : null}
   </>;
   return <main className={styles.scope} data-testid="pt-page" data-tab={tab} data-view={showTrade ? 'trades' : view}>
     <h1 className="ui-sr">Trades · {tab === 'today' ? 'Today' : 'History'}</h1>
     <PageLayout label={`Trades · ${tab === 'today' ? 'Today' : 'History'}`} kpis={props.kpis} list={<TradesList {...props} tab={tab} />} top={top}
-      cards={showTrade ? withGlossary : undefined}>
+      cards={showTrade ? cards : undefined}>
       {showTrade ? null : <div className={styles.viewBody} data-testid={`history-${view}`}>
         <HistoryView views={historyViews}>{view === 'performance' ? Performance && <Performance {...performance} ctx={ctx} />
           : JournalView && <JournalView onImport={onImport} onImported={onImported} schedule={ctx?.config?.schedule} />}</HistoryView>
@@ -286,6 +301,8 @@ export default function PersonalTrades({config}) {
   useEffect(() => setLearn(readLearn()), []);
   const [period, setPeriod] = useState('month');
   const [syncMsg, setSyncMsg] = useState('');
+  const [tradeFileActive, setTradeFileActive] = useState(false);
+  const tradeFile = useTradeFile(tradeFileActive);
   // risk-day feeds "Losses in a row"; analytics only on History › Performance
   const plan = {...readPlan({view: tab === 'history' && view === 'performance' ? 'performance' : 'trades'}), riskDay: true};
 
@@ -300,7 +317,7 @@ export default function PersonalTrades({config}) {
   // deep link ?trade=<position_id> opens that trade's cards (shared id with the Tracker)
   useEffect(() => {
     const id = params?.get('trade');
-    if (id) { setSelectedId(id); setPicked(true); }
+    if (id) { setSelectedId(id); setPicked(true); setTradeFileActive(true); }
   }, [params]);
   // F opens the selected trade's chart (a link to the Live chart page; nothing is requested here before that)
   useEffect(() => {
@@ -331,7 +348,8 @@ export default function PersonalTrades({config}) {
     const first = tab === 'today' ? riskFirst([...lanes.open, ...lanes.carried], ctx)[0] || lanes.closedToday[0] || null : lanes.closedToday[0] || lanes.earlier[0] || null;
     if (first && first.id !== selectedId) setSelectedId(first.id);
   }, [lanes, selectedId, picked, tab]);
-  const select = id => { setSelectedId(id); setPicked(true); setView('trade'); setViewed(v => new Set(v).add(id)); };
+  const select = id => { setSelectedId(id); setPicked(true); setView('trade'); setTradeFileActive(true); setViewed(v => new Set(v).add(id)); };
+  const chooseView = value => { setView(value); if (value === 'trade') setTradeFileActive(true); };
 
   async function sync() {
     setSyncMsg('');
@@ -342,7 +360,8 @@ export default function PersonalTrades({config}) {
   return <PersonalTradesView tab={tab} kpis={kpis}
     strip={screen.strip} now={now} loading={positions.loading || (trades.loading && !trades.error)}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
-    view={view} onView={setView} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
+    view={view} onView={chooseView} onLoadTradeFile={() => setTradeFileActive(true)} onRetryTradeFile={tradeFile.retry}
+    tradeFile={tradeFile.file} tradeFileError={tradeFile.error} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
     performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, schedule: config?.schedule || null}}
     onImport={acts.importTradebook}
     historyViews={historyViews}
