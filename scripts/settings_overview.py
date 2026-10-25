@@ -127,12 +127,86 @@ def render(data: dict, only_changed: bool) -> str:
     return "\n".join(lines)
 
 
+LIVE_READS = {"version": "/version", "overview": "/api/orchestrator/settings-overview", "status": "/api/orchestrator/status"}
+
+
+def fetch_live(base_url: str, timeout: float = 20.0) -> dict:
+    """T-1151: the running Orchestrator's own answers, GET only, through the web app's read proxy
+    (``<app>/mia-backend/orchestrator``). A read that fails is recorded as an error (the check then says UNVERIFIED)."""
+    import urllib.request
+    out: dict = {}
+    for key, path in LIVE_READS.items():
+        try:
+            with urllib.request.urlopen(base_url.rstrip("/") + path, timeout=timeout) as resp:   # noqa: S310 - GET only
+                out[key] = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001 - recorded, never hidden: the row becomes UNVERIFIED
+            out[key] = {"error": type(exc).__name__}
+    return out
+
+
+def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> dict:
+    """T-1151: compare the deployed EFFECTIVE policy with the repo source, read-only.
+
+    Checked: every SAFETY_LIMIT setting (live value must equal its documented default, else DIFFERS with the live origin
+    as the reason), every removed personal limit (NOT_ENFORCED with a null default must still be null), the trading mode
+    the Orchestrator reports, and the running commit. A missing read or row is UNVERIFIED. ``ok`` is False on any
+    DIFFERS or UNVERIFIED (fail closed). Secrets are never read: the overview reports them as set / not set only."""
+    rows: list[dict] = []
+    live_rows = {r["id"]: r for r in (live.get("overview") or {}).get("settings") or []}
+    for src in source.get("settings") or []:
+        safety = src.get("risk_class") == "SAFETY_LIMIT"
+        removed = src.get("enforcement") == "NOT_ENFORCED" and src.get("default") is None
+        if src.get("secret") or not (safety or removed):
+            continue
+        got = live_rows.get(src["id"])
+        if got is None:
+            rows.append({"id": src["id"], "result": "UNVERIFIED", "why": "not in the live settings overview"})
+            continue
+        expected = src.get("default")
+        if got.get("observable") is False or got.get("origin") == "missing from file":
+            rows.append({"id": src["id"], "result": "UNVERIFIED", "expected": expected, "live_origin": got.get("origin"),
+                         "why": "the Orchestrator cannot see this value (another service's environment or file)"})
+            continue
+        result = "OK" if got.get("value") == expected else "DIFFERS"
+        rows.append({"id": src["id"], "result": result, "unit": src.get("unit"), "where": src.get("where"),
+                     "source_value": src.get("value"), "expected": expected, "live": got.get("value"),
+                     "live_origin": got.get("origin"), "kind": "removed limit" if removed else "safety"})
+    mode = (live.get("status") or {}).get("mode")
+    mode_default = next((r.get("default") for r in source.get("settings") or [] if r["id"] == "rules.trading_mode"), None)
+    rows.append({"id": "status.mode", "result": "UNVERIFIED" if mode is None else "OK" if mode == mode_default else "DIFFERS",
+                 "expected": mode_default, "live": mode})
+    commit = (live.get("version") or {}).get("commit")
+    if commit is None:
+        sha_result = "UNVERIFIED"
+    elif expect_sha:
+        n = min(len(commit), len(expect_sha))
+        sha_result = "OK" if n >= 7 and commit[:n] == expect_sha[:n] else "DIFFERS"
+    else:
+        sha_result = "OK"
+    rows.append({"id": "running_commit", "result": sha_result, "expected": expect_sha, "live": commit})
+    return {"ok": all(r["result"] == "OK" for r in rows), "rows": rows,
+            "versions": (live.get("overview") or {}).get("versions"), "read_only": True}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="marketmind settings", description=__doc__.split("\n\n")[0])
     ap.add_argument("--group", choices=GROUPS)
     ap.add_argument("--changed", action="store_true", help="only settings changed since the last release (or differing from the default)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--verify-live", metavar="ORCHESTRATOR_READ_URL",
+                    help="T-1151: GET-only check of the deployed effective policy, e.g. http://127.0.0.1:4000/mia-backend/orchestrator")
+    ap.add_argument("--expect-sha", help="with --verify-live: the commit the live stack should run")
     args = ap.parse_args(argv)
+    if args.verify_live:
+        report = verify_policy(fetch_live(args.verify_live), overview(environ={}), args.expect_sha)
+        if args.json:
+            print(json.dumps(report, indent=1, default=str))
+        else:
+            for r in report["rows"]:
+                print(f"  {r['result']:<10} {r['id']:<34} live={r.get('live')!r} expected={r.get('expected')!r}"
+                      + (f" ({r['live_origin']})" if r.get("live_origin") else "") + (f" {r['why']}" if r.get("why") else ""))
+            print("POLICY OK" if report["ok"] else "POLICY NOT VERIFIED: see DIFFERS / UNVERIFIED rows")
+        return 0 if report["ok"] else 1
     data = overview(args.group, args.changed)
     if args.changed and not data["baseline"]["previous_snapshot_at"] and not data["changed_since_start"]:
         # no snapshot baseline on this machine yet: fall back to what differs from the documented default
