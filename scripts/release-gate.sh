@@ -343,10 +343,11 @@ link_modules() {   # per-entry links: tools write caches (node_modules/.vite) in
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
   mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
-client_e2e() {   # scripts/client-e2e.sh (the Playwright specs, every backend mocked) and its verdict line
+client_e2e() {   # [image]: scripts/client-e2e.sh (the Playwright specs, every backend mocked) and its verdict line
+  # T-1921: with an image (GATE_IMAGE_TAG, mm gate with GATE_BUILD_ONCE=1) the specs run against that built web image
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
-    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
+    CLIENT_E2E_IMAGE="${1:-}" CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
     ce_rc=$?
     cat "$ce_out"
     [ "$ce_rc" = 0 ] || fail "client-e2e-runner"
@@ -363,7 +364,9 @@ fi
 web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"
-  if [ -x "$CLIENT_NM/.bin/next" ]; then
+  # T-1921 (build once, test the artifact): with GATE_IMAGE_TAG the web image mm gate built is the build under test, so
+  # there is no second next build here; the client e2e runs against that image (scripts/client-e2e.sh CLIENT_E2E_IMAGE)
+  if [ -z "${GATE_IMAGE_TAG:-}" ] && [ -x "$CLIENT_NM/.bin/next" ]; then
     # owner 24 Oct 2026: one Next build cache shared by gate runs (next keeps .next/cache across builds), so a gate does
     # not recompile every page from nothing. Only the run holding its lock uses it (a precheck beside a gate builds
     # with its own cache); over GATE_NEXT_CACHE_MAX_MB it starts empty again.
@@ -393,7 +396,7 @@ else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W"
 [ "$PW_WORKERS" -gt 6 ] && PW_WORKERS=6
 # T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
 PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
-[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e
+[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e ${GATE_IMAGE_TAG:+"marketmind/web:$GATE_IMAGE_TAG"}
 pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
