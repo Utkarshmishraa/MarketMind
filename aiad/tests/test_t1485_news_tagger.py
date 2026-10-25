@@ -43,6 +43,23 @@ def test_the_longest_name_wins_its_words():
     assert _tags("Reliance Industries and Infosys lead; Mahindra flat", static) == ["RELIANCE", "INFY", "M&M"]
 
 
+def test_t1882_same_wording_about_different_companies_stays_two_stories():
+    """T-1882 (live 25 Oct: an ICICI Bank target story carried INFY): only reports of the same stock join one story."""
+    static = sources.STATIC_KEYWORD_MAP
+    icici = {"title": "JPMorgan raises ICICI Bank target to INR 1,800 for ICICI Bank stock"}
+    infy = {"title": "JPMorgan raises Infosys target to INR 1,800 for Infosys stock"}
+    icici2 = {"title": "JPMorgan raises ICICI Bank target to INR 1,800 on ICICI Bank stock"}
+    for r in (icici, infy, icici2):
+        r["tickers"] = _tags(r["title"], static)
+    assert icici["tickers"] == ["ICICIBANK"] and infy["tickers"] == ["INFY"]
+    clusters = collector.build_clusters([icici, infy, icici2])
+    assert [[r["title"] for r in c] for c in clusters] == [[icici["title"], icici2["title"]], [infy["title"]]]
+    assert collector.build_story([{**r, "sourceId": "s", "sourceEvidence": ["a"]} for r in clusters[0]])["symbols"] \
+        == ["ICICIBANK"]
+    untagged = {"title": icici["title"], "tickers": []}   # a report without stocks may still join by its wording
+    assert collector.title_match(icici, untagged)
+
+
 def test_the_universe_file_tags_a_feed_story(universe):
     raw = collector.parse_feed({"id": "bl-markets", "name": "Business Line Markets", "url": "https://example.test/rss",
                                 "region": "IN"},

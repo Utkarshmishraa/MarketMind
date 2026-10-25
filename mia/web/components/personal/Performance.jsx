@@ -69,11 +69,11 @@ export function FixList({fixes, findings}) {
   </div>;
 }
 
-export function TradingCalendar({months, holidays, cells}) {
-  if (!holidays) return <p className={styles.warn}>{unavailableText('the holiday calendar is not readable, so trading days and holidays cannot be marked')}</p>;
+export function TradingCalendar({months, schedule, cells}) {
+  if (!schedule?.session_days) return <p className={styles.warn}>{unavailableText('the session schedule is not readable, so trading days and holidays cannot be marked')}</p>;
   return <div className={styles.calendars}>
     {months.map(month => {
-      const weeks = tradingMonth(month, holidays, cells);
+      const weeks = tradingMonth(month, schedule, cells);
       const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', {month: 'short', year: 'numeric', timeZone: 'UTC'});
       return <table key={month} className={styles.cal} aria-label={`Net P&L by trading day, ${label}`} data-testid="calendar">
         <caption>{label}</caption>
@@ -82,18 +82,19 @@ export function TradingCalendar({months, holidays, cells}) {
           if (!c) return <td key={j} />;
           if (c.kind === 'weekend') return <td key={j} data-kind="weekend" title={`${c.date}: weekend`}>{c.day}{c.conflict ? <small>P&amp;L on a non-trading day: check the data</small> : null}</td>;
           if (c.kind === 'holiday') return <td key={j} data-kind="holiday" title={`${c.date}: NSE holiday (market_calendar.json)`}>{c.day}<small>HOLIDAY</small>{c.conflict ? <small>P&amp;L on a holiday: check the data</small> : null}</td>;
-          return <td key={j} data-kind="trading" data-tone={tone(c.net)} title={c.recorded ? `${c.date}: net ${fmtRupees(c.net)} · ${c.n} trade${c.n === 1 ? '' : 's'}${c.unknown ? ` (${c.unknown} unknown)` : ''}` : `${c.date}: no trades recorded (not a confirmed zero)`}>
-            {c.day}<small>{c.recorded ? (isNum(c.net) ? fmtRupees(Math.round(Number(c.net))).replace('.00', '') : DASH) : ''}</small></td>;
+          const note = c.kind === 'special' ? ' (special session)' : c.kind === 'unverified' ? ' (day not verified by the session schedule)' : '';
+          return <td key={j} data-kind={c.kind} data-tone={tone(c.net)} title={(c.recorded ? `${c.date}: net ${fmtRupees(c.net)} · ${c.n} trade${c.n === 1 ? '' : 's'}${c.unknown ? ` (${c.unknown} unknown)` : ''}` : `${c.date}: no trades recorded (not a confirmed zero)`) + note}>
+            {c.day}{c.kind === 'special' ? <small>SPECIAL</small> : null}<small>{c.recorded ? (isNum(c.net) ? fmtRupees(Math.round(Number(c.net))).replace('.00', '') : DASH) : ''}</small></td>;
         })}</tr>)}</tbody>
       </table>;
     })}
-    <p className={styles.dim}>Weekends and NSE holidays from market_calendar.json; an empty trading day is &quot;no trades recorded&quot;, not zero.</p>
+    <p className={styles.dim}>Trading days, weekends, NSE holidays and special sessions from the session schedule; an empty trading day is &quot;no trades recorded&quot;, not zero.</p>
   </div>;
 }
 
 const EQUITY_PREF = 'mia.pt.v2.equityChart';
 
-export default function Performance({data, error, period, onPeriod, trades = [], tradesRange, ctx = {}, holidays, initialCharts = {}, noCharts = false}) {
+export default function Performance({data, error, period, onPeriod, trades = [], tradesRange, ctx = {}, schedule, initialCharts = {}, noCharts = false}) {
   // User, 8 Oct: the equity and drawdown chart is kept open on Performance (it was behind "Open chart"); closing it is
   // remembered on this browser only. The R-buckets chart stays on demand.
   const [charts, setCharts] = useState({equity: true, buckets: false, ...initialCharts});
@@ -179,7 +180,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
           </table><p className={styles.dim}>Beyond −1 trade R = exits past the stop. Closed trades {tradesRange?.from || DASH} to {tradesRange?.to || DASH} (the list range).</p></details></section>
           <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Calendar (net P&amp;L by trading day)</h3>
             <p className={styles.dim}>{monthsBetween(data.period?.from, data.period?.to).length} months · empty days are not confirmed zeroes</p>
-            <details className={styles.performanceMore}><summary>Review trading calendar</summary><TradingCalendar months={monthsBetween(data.period?.from, data.period?.to)} holidays={holidays} cells={data.calendar} /></details>
+            <details className={styles.performanceMore}><summary>Review trading calendar</summary><TradingCalendar months={monthsBetween(data.period?.from, data.period?.to)} schedule={schedule} cells={data.calendar} /></details>
           </section>
         </div>
       </div>

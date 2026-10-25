@@ -109,6 +109,12 @@ def _canonical_tokens(title: str) -> set[str]:
 
 
 def title_match(a: dict, b: dict) -> bool:
+    """Two reports of one story. T-1882 (live 25 Oct: "JPMorgan raises ICICI Bank target to INR 1,800 for ICICI Bank
+    stock" carried INFY): headlines with the same wording about different companies looked alike, so they joined one
+    story and build_story merged their stocks. Reports that each name stocks, with none in common, are never joined."""
+    ka, kb = set(a.get("tickers") or []), set(b.get("tickers") or [])
+    if ka and kb and not ka & kb:
+        return False
     if _similarity(a.get("title", ""), b.get("title", "")) >= 0.66:
         return True
     ta, tb = _canonical_tokens(a.get("title", "")), _canonical_tokens(b.get("title", ""))

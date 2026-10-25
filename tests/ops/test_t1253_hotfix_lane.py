@@ -78,6 +78,26 @@ TESTS = {
 }
 
 
+def test_a_hotfix_of_a_backtest_input_warns_and_still_plans():
+    """T-1358: a hotfix that changes a backtest fingerprint file is planned as usual and carries one warning."""
+    files = {f"mia/{k}": v for k, v in TESTS.items()}
+    files[hp.GATE_STORE] = (ROOT / hp.GATE_STORE).read_text(encoding="utf-8")
+    files["mia/orchestrator/tests/test_lifecycle.py"] = "from orchestrator.ideas import lifecycle\n"
+    read = lambda p: files.get(p, "")   # noqa: E731
+    ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
+    inputs = hp.backtest_inputs(read)
+    assert "mia/orchestrator/ideas/lifecycle.py" in inputs and "mia/orchestrator/ideas/policy.py" not in inputs
+    res = hp.plan("decisions", ["mia/orchestrator/ideas/lifecycle.py"], read, ls, "")
+    assert "refused" not in res
+    assert len(res["warn"]) == 1 and "mia/orchestrator/ideas/lifecycle.py" in res["warn"][0]
+    assert hp.plan("decisions", ["mia/orchestrator/risk_gate.py"], read, ls, "")["warn"] == []
+
+
+def test_the_hotfix_check_prints_the_backtest_warning_and_never_stops_on_it():
+    line = next(ln for ln in CHECK.splitlines() if "(get WARN)" in ln)
+    assert 'say "[hotfix-check] WARNING: $w"' in line and "exit" not in line and "fail" not in line
+
+
 def test_python_selects_importing_tests_changed_tests_and_contract_tests():
     chosen, unc = hp.select_python("decisions", ["mia/orchestrator/risk_gate.py", "mia/orchestrator/picks.py"], TESTS)
     assert unc == []

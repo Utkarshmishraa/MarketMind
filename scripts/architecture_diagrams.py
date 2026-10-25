@@ -89,6 +89,7 @@ JOB_WORDS = {
     "backtest_fetch": "more Kite history for the backtest",
     "backtest_run": "backtest of the idea families + gate cache",
     "backtest_certify": "holdout certification of family cells",
+    "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "user_strategies_replay": "your own strategies, research only",
 }
 

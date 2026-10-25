@@ -1109,7 +1109,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 items = sorted(items + extra, key=lambda i: str(i.get("event_at") or i.get("received_at") or ""),
                                reverse=True)[:limit]
         full = view == "full"
-        await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
+        # T-1316 (live 22 Oct: annotate.quote_prefetch sat at the full GET_QUOTE_WAIT_S 0.80 s on every read): this GET
+        # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
+        # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
+        from orchestrator.ideas import liquidity as _liq
+        with _liq.build_read():
+            await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
         if not full:
             for item in items:
                 actionable = actionable_row(item)

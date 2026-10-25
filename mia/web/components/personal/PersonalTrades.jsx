@@ -343,7 +343,7 @@ export default function PersonalTrades({config}) {
     strip={screen.strip} now={now} loading={positions.loading || (trades.loading && !trades.error)}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
-    performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
+    performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, schedule: config?.schedule || null}}
     onImport={acts.importTradebook}
     historyViews={historyViews}
     execPattern={screen.execPattern}

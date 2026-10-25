@@ -94,7 +94,9 @@ def clean_cache(monkeypatch):
     monkeypatch.setenv("IDEAS_QUOTE_TTL_SECONDS", "10")
     monkeypatch.delenv("SIGNAL_ENGINE_URL", raising=False)
     # T-808: no test reaches a real signal engine; the WebSocket quote tests below pass their own fake client.
-    monkeypatch.setattr(ws_quotes, "fetch", lambda contracts, factory=None: _ws_fetch(contracts, factory or _no_engine))
+    # T-1316: the real signature (timeout / quiet), as the no-wait read passes them
+    monkeypatch.setattr(ws_quotes, "fetch", lambda contracts, factory=None, timeout=1.5, quiet=False:
+                        _ws_fetch(contracts, factory or _no_engine))
     yield
     liquidity.CACHE.clear()
 
@@ -326,17 +328,28 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
     # the DEFAULT client (no factory passed by the read path); T-1349: built by liquidity._client
     monkeypatch.setattr(liquidity, "_client", lambda timeout: RoutedClient(calls, None, quotes=quotes))
     with TestClient(create_app(settings)) as client:
+        def landed():   # T-1316: the GET does not wait for the batch; the test waits for it on the app's own loop
+            async def wait():
+                flight = liquidity._QSTATE.get("flight")
+                if flight is not None:
+                    await asyncio.wait_for(asyncio.shield(flight), 5)
+            client.portal.call(wait)
+
         items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
-        assert len(items) == 45 and len(calls) == 1                  # ONE request for 45 cards
+        # T-1316: a cold read answers without waiting; a card whose quote has not landed yet is not OK (fail closed)
+        assert len(items) == 45
+        landed()
+        assert len(calls) == 1                                       # ONE request for 45 cards
         assert sorted(calls[0].split("?ts=", 1)[1].split(",")) == sorted(symbols)
+        items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
         assert all(item["liquidity"]["verdict"] == "OK" for item in items), items[0]["liquidity"]
-        client.get("/api/orchestrator/inbox", params={"limit": 100})
         assert len(calls) == 1                                       # the next read within the TTL: no request
-        # a slow read whose TTL runs out while the queue is annotated (the live incident: inbox 24 s+): the cards still
-        # read this read's answers, never one request per card (the reverted code sent one 1-symbol batch per card)
+        # the TTL runs out between reads: each read starts ONE background batch, never one request per card (the
+        # reverted code sent one 1-symbol batch per card), and the cards read the cached answers meanwhile
         monkeypatch.setenv("IDEAS_QUOTE_TTL_SECONDS", "0")
         for n in (2, 3):
             items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
+            landed()
             assert len(calls) == n and all(item["liquidity"]["verdict"] == "OK" for item in items)
 
 

@@ -108,6 +108,28 @@ def test_a_change_hint_recomputes_the_named_row_only_and_detail_reads_stay_fresh
     assert slow.calls[entry_ids[1]] == 2, slow.calls
 
 
+def test_the_inbox_get_reads_card_quotes_without_waiting_and_the_detail_read_still_waits(realistic, monkeypatch):  # noqa: F811
+    """T-1316 (live 22 Oct: annotate.quote_prefetch sat at the full 0.80 s GET_QUOTE_WAIT_S on every read). Old code:
+    the /inbox GET awaited the option-quote batch outside liquidity.build_read (only /monitor builds read without
+    waiting), so a slow Insight batch cost every /inbox read the whole cap."""
+    from orchestrator.ideas import liquidity
+    c, store = realistic
+    entry_ids, _ = seed_desk(store, entry=2, watch=0)
+    reads: list[bool] = []
+    real = liquidity.prefetch_contract_quotes
+
+    async def recorded(*a, **k):
+        reads.append(liquidity._BUILD_READ.get())
+        return await real(*a, **k)
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", recorded)
+    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    assert c.get(INBOX).status_code == 200
+    assert reads and all(reads), reads                         # the GET: stream + cache, no REST wait
+    reads.clear()
+    assert c.get(f"{INBOX}/{entry_ids[0]}", params={"fresh": "true"}).status_code == 200
+    assert reads and not any(reads), reads                     # the case file still waits for a fresh quote
+
+
 def _feed_selects(monkeypatch) -> list:
     calls = []
     real = Inbox.select
