@@ -35,3 +35,14 @@ test('a candidate card: its numbers, Approve disabled with the reason, Reject on
   expect(fx.posts.filter(p => p.path === '/api/orchestrator/alert-review/decisions')).toEqual([{path: '/api/orchestrator/alert-review/decisions',
     evaluation_id: 'WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2@2026-10-25T02:00:00+00:00', decision: 'REJECT', reason: 'SIMULATED: fewer entries is not what I want'}]);
 });
+
+test('T-1923 alert flaws and tuning candidates also live in Backtest research', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  await page.goto('/backtesting?tab=alert-review');
+  await expect(page.getByTestId('backtest-alert-review')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Alert flaws & tuning'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Tuning candidates'})).toBeVisible();
+  await expect(page.getByTestId('alert-candidate')).toHaveCount(1);
+  await expect(page.getByTestId('alert-candidate').getByTestId('candidate-approve')).toBeDisabled();
+});

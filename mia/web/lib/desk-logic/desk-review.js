@@ -43,7 +43,7 @@
     summary: 'KEEP', outcomes: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
     closed: '/personal-trades', replay: '/backtesting', test: '/backtesting', paper: '/paper-ledger',
     scanner: '/insight', markets: '/chart', diagnostics: '/system', operations: '/system', map: 'DELETE',
-    dayreview: '/personal-trades', flaws: 'OPEN', candidates: 'OPEN', watching: 'OPEN',
+    dayreview: '/personal-trades', flaws: '/backtesting?tab=alert-review', candidates: '/backtesting?tab=alert-review', watching: 'OPEN',
   });
   // Old layout -> the Desk. `where` is a Review section id or 'desk' (list, case file, KPI strip, state lines, ? menu) or
   // 'shell' (the web app's header, Market & status panel and Alert box, T-1401: the Desk lives only inside the web shell).

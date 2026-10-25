@@ -22,11 +22,16 @@ describe('Desk Review homes (T-1281)', () => {
   it('every moved view points at a web page that exists', () => {
     const moved = Object.values(HOMES).filter(h => h.startsWith('/'));
     expect(moved.length).toBeGreaterThan(0);
-    for (const route of moved) expect(existsSync(join(APP, route.slice(1), 'page.jsx')), route).toBe(true);
+    for (const route of moved) expect(existsSync(join(APP, route.slice(1).split('?')[0], 'page.jsx')), route).toBe(true);
   });
 
   it('routes the day comparison to Trades performance', () => {
     expect(HOMES.dayreview).toBe('/personal-trades');
+  });
+
+  it('routes alert flaws and tuning candidates to Backtest research', () => {
+    expect(HOMES.flaws).toBe('/backtesting?tab=alert-review');
+    expect(HOMES.candidates).toBe('/backtesting?tab=alert-review');
   });
 
   it('uses only the known home kinds', () => {
