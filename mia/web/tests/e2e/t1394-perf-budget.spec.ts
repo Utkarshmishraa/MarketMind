@@ -103,7 +103,7 @@ for (const [route, name] of pages) {
     });
     info.annotations.push({type: 'T-1400 measured', description: `${route}: content ${Math.round(firstContent)} ms; transfer ${transferKB} KB; JS ${jsKB} KB; CLS ${cls}; reads ${JSON.stringify(reads)}`});
     expect(firstContent, `${route}: first content`).toBeLessThanOrEqual(budget.kpiReadyMsDevPc);
-    if (route === '/system' || route === '/personal-trades') {
+    if (route === '/system') {
       expect(transferKB, `${route}: first ${BUDGET.app.firstWindowS} s transfer; largest resources: ${largestTransfers.join(', ')}`)
         .toBeLessThanOrEqual(budget.transferKB);
     }

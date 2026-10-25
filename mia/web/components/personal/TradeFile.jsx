@@ -4,7 +4,6 @@
 // head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
 import Popover from '../ui/Popover';
-import TradeTag from './TradeTag';
 import {
   DASH, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
   kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
@@ -30,7 +29,9 @@ import styles from './PersonalTrades.module.css';
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
-export const Tag = TradeTag;
+export function Tag({tier, children}) {
+  return <span className={styles.tag} data-tier={tier}>{children}</span>;
+}
 
 function KV({items}) {
   return <dl className={styles.kv}>

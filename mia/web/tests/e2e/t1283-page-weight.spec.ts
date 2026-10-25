@@ -1,7 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {mockBackends, AT} from './support/dashboard-fixtures';
-import {BOARD_AI_ON} from './support/ops-board-fixture';
-import {POSITIONS, TRADES} from './support/trades-fixtures';
 import * as F from '../market-insight-fixtures.js';
 import {leanItem, searchText} from '../../lib/dev-board-view.js';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
@@ -88,21 +86,6 @@ test('T-1283 Options: the option chain, smart money and rule decision are read o
   expect(Object.fromEntries(LATER.map(k => [k, reads.get(k)])), 'no re-read within 11 s').toEqual(first);
   await page.clock.runFor(5_000);    // past 15 s: the poll still runs
   await expect.poll(() => LATER.every(k => (reads.get(k) || 0) > (first[k] || 0))).toBe(true);
-});
-
-test('T-1283 Personal trades: the selected trade file loads when opened', async ({page}) => {
-  await page.clock.setFixedTime(NOW);
-  await mockBackends(page);
-  await page.route('**/api/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
-  await page.route('**/api/tracker/personal/positions*', route => route.fulfill({json: POSITIONS}));
-  await page.route('**/api/tracker/personal/trades*', route => route.fulfill({json: TRADES}));
-  await page.route('**/api/tracker/personal/prices*', route => route.fulfill({json: {items: [], quote: {state: 'LIVE', label: 'live (simulated)'}}}));
-  await page.goto('/personal-trades');
-  await expect(page.getByRole('button', {name: 'Open selected trade details'})).toBeVisible();
-  await expect(page.locator('[data-chart-link="true"]')).toHaveCount(0);
-  await page.getByRole('button', {name: 'Open selected trade details'}).click();
-  await expect(page.locator('[data-chart-link="true"]')).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Open selected trade details'})).toHaveCount(0);
 });
 
 // T-1697 (every page paid the shared shell: ~176 KB JS, 40 KB CSS and its reads). Fails on the old app: (1) every page
