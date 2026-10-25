@@ -134,3 +134,56 @@ def test_t1151_missing_reads_rows_or_wrong_commit_are_never_ok():
     assert _result(report, "engine.mode") == "UNVERIFIED" and _result(report, "status.mode") == "UNVERIFIED"
     assert _result(report, "running_commit") == "DIFFERS" and report["ok"] is False
     assert cli.verify_policy({"overview": {"error": "URLError"}}, source)["ok"] is False
+
+
+# --- T-1915: the Tracker's own settings and the host ops.conf values are verified, not UNVERIFIED ----------------
+TRACKER_IDS = ("alerts.tracker_quote_age", "alerts.personal_quote_age", "alerts.personal_plan_exit")
+HOST_IDS = ("ops.owner_restart_budget", "ops.freeze_start", "ops.freeze_end")
+
+
+def _as_deployed(source, tracker=None):
+    """The live Orchestrator cannot see the Tracker's environment or deploy/ops.conf (what made these six UNVERIFIED)."""
+    hidden = {i: {"value": None, "origin": "not visible here", "observable": False} for i in TRACKER_IDS}
+    hidden.update({i: {"value": None, "origin": "missing from file"} for i in HOST_IDS})
+    live = _live_from(source, **hidden)
+    if tracker is not None:
+        live["tracker"] = {"service": "tracker", "settings": tracker}
+    return live
+
+
+def _tracker_defaults(source):
+    rows = {r["id"]: r for r in source["settings"]}
+    return {i: {"value": str(rows[i]["default"]), "origin": "environment"} for i in TRACKER_IDS}
+
+
+def test_t1915_tracker_answer_and_host_file_make_the_six_rows_verifiable():
+    source = cli.overview(environ={})
+    before = cli.verify_policy(_as_deployed(source), source)
+    assert {_result(before, i) for i in TRACKER_IDS} == {"UNVERIFIED"} and before["ok"] is False   # no Tracker read
+    assert {_result(before, i) for i in HOST_IDS} == {"OK"}          # the host file is read here, not in a container
+    report = cli.verify_policy(_as_deployed(source, _tracker_defaults(source)), source)
+    assert all(_result(report, i) == "OK" for i in TRACKER_IDS + HOST_IDS), report["rows"]
+    assert report["ok"] is True
+    origins = {r["id"]: r.get("live_origin") for r in report["rows"]}
+    assert origins["alerts.tracker_quote_age"].startswith("tracker:")
+    assert origins["ops.freeze_start"].startswith("host deploy/ops.conf")
+
+
+def test_t1915_a_tracker_value_off_its_default_differs():
+    source = cli.overview(environ={})
+    tracker = _tracker_defaults(source)
+    tracker["alerts.personal_plan_exit"] = {"value": "false", "origin": "environment"}
+    report = cli.verify_policy(_as_deployed(source, tracker), source)
+    assert _result(report, "alerts.personal_plan_exit") == "DIFFERS" and report["ok"] is False
+
+
+def test_t1915_the_live_check_reads_the_tracker_through_the_web_proxy(monkeypatch):
+    import contextlib
+    import io
+    import urllib.request
+    seen = []
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda url, timeout=0: seen.append(url) or contextlib.nullcontext(io.BytesIO(b"{}")))
+    out = cli.fetch_live("http://127.0.0.1:4000")
+    assert "http://127.0.0.1:4000/mia-backend/tracker/api/tracker/settings-effective" in seen
+    assert "http://127.0.0.1:4000/mia-backend/orchestrator/version" in seen and set(out) == set(cli.LIVE_READS)

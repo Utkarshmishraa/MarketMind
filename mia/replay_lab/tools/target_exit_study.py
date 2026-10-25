@@ -812,6 +812,37 @@ def study_config() -> tuple[dict, dict, str]:
     return loaded["staged"], load_costs(), loaded["config_version"]
 
 
+def extract_candidates(layer: str, out: Path, since: date | None = None, symbols: list[str] | None = None,
+                       workers: int = 1) -> dict:
+    """Stream every activated candidate of ``layer`` (REAL_OPTION / MODELLED) since ``since`` into ``out`` (gzip JSONL);
+    returns ``scan(out)``. Used by ``extract`` and by the nightly forward paper trial (T-1922)."""
+    from replay_lab.backtest import data_root, load_config
+    from replay_lab.backtest.data import Cache
+    config = load_config()
+    universe = symbols or Cache(Path(data_root(config)), config).underlyings()
+    jobs = [(layer, u, since) for u in universe]
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with gzip.open(out, "wt", encoding="utf-8") as handle:   # streamed: one candidate per line
+        def write(got: list[dict]) -> None:
+            nonlocal count
+            for row in got:
+                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+            count += len(got)
+        if workers > 1:
+            from multiprocessing import Pool
+            with Pool(workers, maxtasksperchild=10) as pool:
+                for i, got in enumerate(pool.imap_unordered(extract_symbol, jobs), 1):
+                    write(got)
+                    if i % 20 == 0:
+                        print(f"{i}/{len(jobs)} symbols, {count} candidates", flush=True)
+        else:
+            for job in jobs:
+                write(extract_symbol(job))
+    return scan(out)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -827,31 +858,8 @@ def main() -> None:
     ev.add_argument("--markdown", type=Path)
     args = parser.parse_args()
     if args.command == "extract":
-        from replay_lab.backtest import data_root, load_config
-        from replay_lab.backtest.data import Cache
-        config = load_config()
         layer = "REAL_OPTION" if args.layer == "real" else "MODELLED"
-        universe = args.symbols or Cache(Path(data_root(config)), config).underlyings()
-        jobs = [(layer, u, args.since) for u in universe]
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        count = 0
-        with gzip.open(args.out, "wt", encoding="utf-8") as handle:   # streamed: one candidate per line
-            def write(got: list[dict]) -> None:
-                nonlocal count
-                for row in got:
-                    handle.write(json.dumps(row, separators=(",", ":")) + "\n")
-                count += len(got)
-            if args.workers > 1:
-                from multiprocessing import Pool
-                with Pool(args.workers, maxtasksperchild=10) as pool:
-                    for i, got in enumerate(pool.imap_unordered(extract_symbol, jobs), 1):
-                        write(got)
-                        if i % 20 == 0:
-                            print(f"{i}/{len(jobs)} symbols, {count} candidates", flush=True)
-            else:
-                for job in jobs:
-                    write(extract_symbol(job))
-        info = scan(args.out)
+        info = extract_candidates(layer, args.out, args.since, args.symbols, args.workers)
         print(f"{layer}: {info['n']} activated ideas, {len(info['sessions'])} sessions, "
               f"{len(info['symbols'])} underlyings -> {args.out}")
         return

@@ -127,11 +127,17 @@ def render(data: dict, only_changed: bool) -> str:
     return "\n".join(lines)
 
 
-LIVE_READS = {"version": "/version", "overview": "/api/orchestrator/settings-overview", "status": "/api/orchestrator/status"}
+# web app read-proxy paths (mia/web/lib/front-door-routes.json); T-1915: the Tracker's own effective settings
+LIVE_READS = {"version": "/mia-backend/orchestrator/version",
+              "overview": "/mia-backend/orchestrator/api/orchestrator/settings-overview",
+              "status": "/mia-backend/orchestrator/api/orchestrator/status",
+              "tracker": "/mia-backend/tracker/api/tracker/settings-effective"}
+HOST_FILE = "deploy/ops.conf"   # T-1915: read by the host scripts (freeze, restart budget), not by any container
 
 
 def fetch_live(base_url: str, timeout: float = 20.0) -> dict:
-    """T-1151: the running Orchestrator's own answers, GET only, through the web app's read proxy. A read that fails is recorded as an error (the check then says UNVERIFIED)."""
+    """T-1151: the running services' own answers, GET only, through the web app's read proxy (``base_url`` = the web
+    app). A read that fails is recorded as an error (the check then says UNVERIFIED)."""
     import urllib.request
     out: dict = {}
     for key, path in LIVE_READS.items():
@@ -152,6 +158,15 @@ def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> di
     DIFFERS or UNVERIFIED (fail closed). Secrets are never read: the overview reports them as set / not set only."""
     rows: list[dict] = []
     live_rows = {r["id"]: r for r in (live.get("overview") or {}).get("settings") or []}
+    tracker = (live.get("tracker") or {}).get("settings") or {}
+    for sid, got in tracker.items():   # T-1915: the Tracker answers for its own environment
+        if sid in live_rows and isinstance(got, dict):
+            live_rows[sid] = {**live_rows[sid], "value": got.get("value"), "observable": True,
+                              "origin": f"tracker: {got.get('origin')}"}
+    for src in source.get("settings") or []:   # T-1915: host file settings are read on the host (this machine)
+        if str(src.get("where") or "").startswith(HOST_FILE) and src["id"] in live_rows:
+            live_rows[src["id"]] = {**live_rows[src["id"]], "value": src.get("value"), "observable": True,
+                                    "origin": f"host {HOST_FILE}: {src.get('origin')}"}
     for src in source.get("settings") or []:
         safety = src.get("risk_class") == "SAFETY_LIMIT"
         removed = src.get("enforcement") == "NOT_ENFORCED" and src.get("default") is None
@@ -166,7 +181,7 @@ def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> di
             rows.append({"id": src["id"], "result": "UNVERIFIED", "expected": expected, "live_origin": got.get("origin"),
                          "why": "the Orchestrator cannot see this value (another service's environment or file)"})
             continue
-        result = "OK" if got.get("value") == expected else "DIFFERS"
+        result = "OK" if so._norm(got.get("value")) == so._norm(expected) else "DIFFERS"
         rows.append({"id": src["id"], "result": result, "unit": src.get("unit"), "where": src.get("where"),
                      "source_value": src.get("value"), "expected": expected, "live": got.get("value"),
                      "live_origin": got.get("origin"), "kind": "removed limit" if removed else "safety"})
@@ -198,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.verify_live:
         envs = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]
-        base = envs[args.verify_live]["url"].rstrip("/") + "/mia-backend/orchestrator"   # the web app's read proxy
+        base = envs[args.verify_live]["url"].rstrip("/")   # the web app; its read proxy reaches each service
         report = verify_policy(fetch_live(base), overview(environ={}), args.expect_sha)
         if args.json:
             print(json.dumps(report, indent=1, default=str))
