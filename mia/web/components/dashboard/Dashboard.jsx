@@ -19,6 +19,9 @@ import {
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {orderedSections, pageOrder} from '@/lib/urgency';
+import {useShellSession} from '@/lib/shell-session';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '@/lib/last-session';
 import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
@@ -158,15 +161,16 @@ function GlossaryLink() {
   return <button type="button" className="ui-btn" onClick={() => drawer.open({id: 'glossary', title: 'Glossary · this page', body: <GlossaryBody />})}>Glossary</button>;
 }
 
-// The side cards' reading order while the heatmap is centred (act-now, then watch, then info): To approve (ideas waiting
-// on the Desk) or the pre-open brief lead, above the heatmap's first row; then the day's NIFTY plan (T-1448), NIFTY 50
-// today and the Sectors and Biggest moves cards (T-552: the visuals stay on the first screen); NIFTY BANK, Breadth (its
-// count is the KPI Stocks up / down), Levels to watch and Market news come after, so a full grid lists them under More.
-// On four columns Sectors goes before NIFTY 50: first fit then puts Sectors and Biggest moves (often cut) in the right
-// column and More under the uncut NIFTY 50 card, so no cut card sits above the More slot (t1394-card-scroll, 1707x898).
-const LEAD = ['approve', 'brief', 'pre', 'niftyplan', 'recap'];
-const TAIL = ['bank', 'breadth', 'plan', 'news'];
-const CENTRED_ORDER = {default: [...LEAD, 'n50', 'sectors', 'moves', ...TAIL], 4: [...LEAD, 'sectors', 'n50', 'moves', ...TAIL]};
+// The heatmap remains centred at its configured slot. At four columns Sectors precedes NIFTY 50 so the More card sits
+// below the uncut index card (the ordering is still sourced from order.json, with this documented layout exception).
+function dashboardPageOrder(phase, cols) {
+  const order = pageOrder('dashboard', phase);
+  if (cols !== 4) return order;
+  const a = order.indexOf('n50'), b = order.indexOf('sectors');
+  if (a < 0 || b < 0) return order;
+  [order[a], order[b]] = [order[b], order[a]];
+  return order;
+}
 
 /**
  * T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): where the heatmap goes
@@ -200,7 +204,7 @@ function useDrawnGridCols(ref) {
  * The cards of this page in reading order (the template places them; at most LAYOUT.maxCards, the rest under More).
  * With the heatmap centred (heatPlacement(cols)) the side cards follow CENTRED_ORDER and the heatmap is the second card.
  */
-export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null}) {
+export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session'}) {
   const {phase} = view;
   const stale = view.staleSeconds ?? undefined;
   const closed = view.closed;
@@ -252,7 +256,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       body: <NewsBody news={view.news} mine={view.news.symbols} />, detail: <NewsBody news={view.news} limit={20} mine={view.news.symbols} />},
   );
   // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
-  const heat = {id: 'heat', title: `${picked} heatmap`, w: where.w, h: where.h,
+  const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info', w: where.w, h: where.h,
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} colMin={where.colMin} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
@@ -261,21 +265,25 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   // a card that is empty for the whole session is not shown (spec 3.3): To approve only while ideas wait on the Desk
   if (view.desk?.top?.length) cards.push({id: 'approve', title: 'To approve on the Desk', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <ToApproveBody desk={view.desk} />, footer: <a href="/orchestrator">Open the desk</a>});
-  if (where.slot === null) return [...cards, heat];
-  // T-1765: beside the centred heatmap the side cards follow CENTRED_ORDER, one column wide, at their sideRows height
-  const order = CENTRED_ORDER[cols] || CENTRED_ORDER.default;
-  const rank = id => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+  const pageCards = cards.map(card => ({...card,
+    urgency: card.id === 'approve' ? 'act' : card.id === 'pre' ? 'watch' : 'info'}));
+  const order = dashboardPageOrder(pagePhase, cols);
+  if (where.slot === null) return orderedSections('dashboard', pagePhase, [...pageCards, heat], card => card.urgency, order);
+  // T-1765: beside the centred heatmap the side cards follow order.json, one column wide, at their sideRows height.
   const rows = LAYOUT.dashboardHeat.sideRows;
-  const side = cards.map(c => ({...c, w: 1, ...(rows[c.id] ? {h: rows[c.id]} : {})})).sort((a, b) => rank(a.id) - rank(b.id));
+  const side = orderedSections('dashboard', pagePhase, pageCards, card => card.urgency, order)
+    .map(c => ({...c, w: 1, ...(rows[c.id] ? {h: rows[c.id]} : {})}));
   return [...side.slice(0, where.slot), heat, ...side.slice(where.slot)];
 }
 
 export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   const kpis = dashboardKpis(view).map(k => (k.id === 'day' ? {...k, detail: <MyDayDetail yourDay={view.yourDay} />} : k));
+  const phaseId = view.phase?.id;
+  const pagePhase = phaseId === 'PREOPEN' || phaseId === 'EARLY' ? 'preopen' : ['CLOSED', 'HOLIDAY', 'WEEKEND'].includes(phaseId) ? 'closed' : 'session';
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
   const mainRef = useRef(null);
   const cols = useDrawnGridCols(mainRef);
-  const cards = view.cardsPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols});
+  const cards = view.cardsPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase});
   return (
     <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Dashboard</h1>

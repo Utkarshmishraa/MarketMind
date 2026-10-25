@@ -21,6 +21,9 @@ import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {orderedSections} from '@/lib/urgency';
+import {useShellSession} from '@/lib/shell-session';
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
 const panelLoading = () => <Loading label="Loading this view" />;
@@ -253,7 +256,10 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       detail: <p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p> },
   ];
 
-  return { ctx, kpis, cards, demoView };
+  const urgencyCards = cards.map(card => ({...card, urgency:
+    card.id === 'ref' && (cfg?.problems?.length || cfg === null && data.config && !data.config.loading) ? 'act'
+      : card.id === 'ladder' && frozen.frozen ? 'act' : 'info'}));
+  return { ctx, kpis, cards: urgencyCards, demoView };
 }
 
 /** Pure render of the page from the polled queries. */
@@ -261,6 +267,8 @@ export function InsightScreenView(props) {
   const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const { ctx, kpis, cards, demoView } = optionsScreen(props);
+  const pagePhase = layoutPhase(useShellSession());
+  const orderedCards = orderedSections('options', pagePhase, cards, card => card.urgency);
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Options · {symbol}</h1>
@@ -268,7 +276,7 @@ export function InsightScreenView(props) {
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
-      <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={cards} drawers={Object.keys(DRAWERS).map(id => (
+      <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>

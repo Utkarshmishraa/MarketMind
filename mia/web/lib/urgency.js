@@ -7,6 +7,8 @@ import ORDER from '../../config/ui/order.json';
 
 export const URGENCY = Object.freeze(['act', 'watch', 'info']);
 export const URGENCY_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: ''});
+const isUrgency = value => URGENCY.includes(String(value || '').toLowerCase());
+const urgencyLevel = value => (value === true ? 'act' : isUrgency(value) ? String(value).toLowerCase() : urgencyOf(value));
 
 // the tiers the pages already set (Trades chips, Desk rows, Alert box items) on the one scale
 const FROM_TIER = Object.freeze({critical: 'act', crit: 'act', action: 'watch', act: 'watch', decide: 'watch', watch: 'watch'});
@@ -28,15 +30,15 @@ export function pageOrder(page, phase) {
 }
 
 /** The sections ordered for the phase: ids holding an act item first, then the phase order. */
-export function orderSections(page, phase, levelOfSection) {
-  return byUrgency(pageOrder(page, phase), id => (levelOfSection(id) === 'act' ? 'act' : 'info'));
+export function orderSections(page, phase, levelOfSection, configuredOrder = pageOrder(page, phase)) {
+  return byUrgency(configuredOrder, id => urgencyLevel(levelOfSection(id)));
 }
 
 /** The page's sections (objects with an `id`) ordered by orderSections; a section the config does not name keeps its
  *  place after them (never a lost section). `isAct(section)` says whether it holds an act item. */
-export function orderedSections(page, phase, sections, isAct) {
+export function orderedSections(page, phase, sections, levelOfSection, configuredOrder = pageOrder(page, phase)) {
   const byId = new Map((sections || []).map(s => [s.id, s]));
-  const order = orderSections(page, phase, id => (isAct(byId.get(id) || {}) ? 'act' : 'info')).filter(id => byId.has(id));
+  const order = orderSections(page, phase, id => levelOfSection(byId.get(id) || {}), configuredOrder).filter(id => byId.has(id));
   return [...order.map(id => byId.get(id)), ...(sections || []).filter(s => !order.includes(s.id))];
 }
 

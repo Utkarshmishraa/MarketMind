@@ -1,13 +1,175 @@
 {
-  "_about": "T-1474 (owner 23 Oct: every page shows what needs action first, then what is useful now, then reference): the ONE order of each page's sections per market phase (design review 23 Oct section 8). Phases are the session the header reads (lib/poll-cadence.js layoutPhase: preopen = PRE_OPEN, session = LIVE / CLOSING or not read yet, closed = CLOSED / HOLIDAY). A section holding an act item moves ahead of this order (lib/urgency.js); within a level this order applies. Pages read it through lib/urgency.js pageOrder, and so do their tests (never a literal list). A display rule, not a trading value.",
+  "_about": "T-1474: one display order per page and market phase; urgent sections lead, with phase order within a level.",
   "trades": {
-    "preopen": ["open", "carried", "closedToday"],
-    "session": ["open", "carried", "closedToday"],
-    "closed": ["closedToday", "open", "carried"]
+    "preopen": [
+      "open",
+      "carried",
+      "closedToday"
+    ],
+    "session": [
+      "open",
+      "carried",
+      "closedToday"
+    ],
+    "closed": [
+      "closedToday",
+      "open",
+      "carried"
+    ]
   },
   "desk": {
-    "preopen": ["active", "entry", "decide", "care", "watch", "done"],
-    "session": ["active", "decide", "care", "entry", "watch", "done"],
-    "closed": ["active", "done", "decide", "care", "entry", "watch"]
+    "preopen": [
+      "active",
+      "entry",
+      "decide",
+      "care",
+      "watch",
+      "done"
+    ],
+    "session": [
+      "active",
+      "decide",
+      "care",
+      "entry",
+      "watch",
+      "done"
+    ],
+    "closed": [
+      "active",
+      "done",
+      "decide",
+      "care",
+      "entry",
+      "watch"
+    ]
+  },
+  "dashboard": {
+    "preopen": [
+      "approve",
+      "brief",
+      "pre",
+      "niftyplan",
+      "recap",
+      "n50",
+      "sectors",
+      "moves",
+      "bank",
+      "breadth",
+      "plan",
+      "news",
+      "heat"
+    ],
+    "session": [
+      "approve",
+      "niftyplan",
+      "n50",
+      "sectors",
+      "moves",
+      "bank",
+      "breadth",
+      "plan",
+      "news",
+      "heat",
+      "recap",
+      "brief",
+      "pre"
+    ],
+    "closed": [
+      "approve",
+      "recap",
+      "niftyplan",
+      "n50",
+      "sectors",
+      "moves",
+      "bank",
+      "breadth",
+      "plan",
+      "news",
+      "heat",
+      "brief",
+      "pre"
+    ]
+  },
+  "options": {
+    "preopen": [
+      "ladder",
+      "pain",
+      "change",
+      "means",
+      "atm",
+      "move",
+      "liquidity",
+      "ref",
+      "tools",
+      "nolive"
+    ],
+    "session": [
+      "ladder",
+      "change",
+      "means",
+      "atm",
+      "liquidity",
+      "pain",
+      "move",
+      "tools",
+      "ref",
+      "nolive"
+    ],
+    "closed": [
+      "move",
+      "ladder",
+      "change",
+      "means",
+      "pain",
+      "atm",
+      "liquidity",
+      "ref",
+      "tools",
+      "nolive"
+    ]
+  },
+  "system": {
+    "preopen": [
+      "kite",
+      "slow",
+      "jobs",
+      "svc-decisions",
+      "svc-live-signals",
+      "svc-market-data",
+      "svc-server",
+      "svc-trades",
+      "svc-jobs",
+      "svc-web",
+      "services",
+      "settings"
+    ],
+    "session": [
+      "kite",
+      "jobs",
+      "slow",
+      "svc-decisions",
+      "svc-live-signals",
+      "svc-market-data",
+      "svc-server",
+      "svc-trades",
+      "svc-jobs",
+      "svc-web",
+      "services",
+      "settings"
+    ],
+    "closed": [
+      "jobs",
+      "kite",
+      "slow",
+      "svc-decisions",
+      "svc-live-signals",
+      "svc-market-data",
+      "svc-server",
+      "svc-trades",
+      "svc-jobs",
+      "svc-web",
+      "services",
+      "settings"
+    ]
   }
 }

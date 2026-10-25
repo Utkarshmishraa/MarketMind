@@ -28,6 +28,8 @@ export interface GridCard {
   footer?: ReactNode;
   /** a chip shown right of the title (state word); the age chip is drawn from asOf */
   chip?: ReactNode;
+  /** the page's shared urgency level for reading order and its cue */
+  urgency?: 'act' | 'watch' | 'info';
   asOf?: string | number | null;
   staleAfterS?: number;
   closed?: boolean;
@@ -113,7 +115,7 @@ function CardView({p, now, grown, onMore, plainH, tight, clipped, store}: {p: {c
   // T-1513: content cut by the card's slot is one click away in the drawer ("more" already offers it when it is shown)
   const details = clipped && !list && !(c.full && !tall);
   return (
-    <article className="ui-card" data-card={c.id} data-state={state} data-tight={tight || undefined} data-scroll={list ? 'list' : 'clip'} data-clipped={details || undefined} data-rows={p.h} data-cols={p.w} style={style}>
+    <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-tight={tight || undefined} data-scroll={list ? 'list' : 'clip'} data-clipped={details || undefined} data-rows={p.h} data-cols={p.w} style={style}>
       <header className="ui-card-head">
         <button type="button" className="ui-card-title" onClick={open} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}

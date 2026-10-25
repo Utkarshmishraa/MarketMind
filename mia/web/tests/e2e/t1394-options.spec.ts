@@ -1,6 +1,7 @@
 import {test, expect, type Page, type Request} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {LAYOUT} from '../../lib/ui-layout.js';
+import {orderSections} from '../../lib/urgency.js';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
@@ -16,8 +17,8 @@ const json = (body: unknown) => ({status: 200, contentType: 'application/json', 
 const BANK_OI = {...F.OI, symbol: 'BANKNIFTY', atm_strike: 54900, spot_price: 54925.7, max_pain: 55000,
   walls: {...F.OI.walls, support_strike: 54500, resistance_strike: 55500}};
 
-async function mockOptions(page: Page, onRequest?: (r: Request) => void) {
-  await mockShell(page, {onRequest});
+async function mockOptions(page: Page, onRequest?: (r: Request) => void, session?: Record<string, unknown>) {
+  await mockShell(page, {onRequest, ...(session ? {session} : {})});
   await mockInsightContext(page, F.CONTEXT_CONFIG);
   await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(new URL(r.request().url()).pathname.endsWith('/BANKNIFTY') ? BANK_OI : F.OI)));
@@ -31,6 +32,20 @@ async function openOptions(page: Page, path = '/market-insight', w = 1366, h = 7
   await page.setViewportSize({width: w, height: h});
   await page.goto(path);
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
+}
+
+for (const [phase, session] of [['preopen', {mode: 'PRE_OPEN'}], ['session', {mode: 'LIVE'}], ['closed', {mode: 'CLOSED'}]] as const) {
+  test(`T-1876 Options follows ${phase} order.json and marks every card on the shared urgency scale`, async ({page}) => {
+    await page.clock.install({time: new Date(F.NOW)});
+    await mockOptions(page, undefined, session);
+    await openOptions(page);
+    const grid = page.locator('.ui-grid');
+    const rows = await grid.locator(':scope > .ui-card:not([data-card="more"])').evaluateAll(els => els.map(el => ({id: el.getAttribute('data-card'), urgency: el.getAttribute('data-urgency')})));
+    const ids = rows.map(row => row.id);
+    const levels = Object.fromEntries(rows.map(row => [row.id, row.urgency]));
+    expect(ids).toEqual(orderSections('options', phase, id => levels[id]).filter(id => ids.includes(id)));
+    expect(rows.every(row => ['act', 'watch', 'info'].includes(row.urgency || ''))).toBe(true);
+  });
 }
 
 for (const [w, h, bp] of SIZES) {
