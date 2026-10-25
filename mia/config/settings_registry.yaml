@@ -3341,6 +3341,38 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next release gate reads it.
+- id: ops.gate_build_once
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_BUILD_ONCE
+  default: '0'
+  label: Release gate builds the release images once
+  meaning: 1 = mm gate builds the commit's Docker images (tagged by tree), runs the client e2e against the built web image and records the image ids; the deploy then reuses exactly those images. 0 = the gate and deploy as before.
+  unit: flag (0/1)
+  range: 0-1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf after a measured full gate with it on; the next mm gate reads it.
+- id: ops.gate_image_web_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: GATE_IMAGE_WEB_MB
+  default: '768'
+  label: Memory cap of the gate's web container
+  meaning: With GATE_BUILD_ONCE=1 the client e2e runs against the built web image in a container capped at this many MB; the gate's systemd scope limits are lowered by the same amount so the total stays inside GATE_MEMORY_MAX. UNCALIBRATED until a measured run.
+  unit: MB
+  range: 256-2048
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
 - id: ops.perf_capture_enabled
   group: ops
   source:
