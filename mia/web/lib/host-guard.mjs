@@ -27,7 +27,7 @@ export function hostRefusal(hostHeader, env = process.env) {
 }
 
 /** T-1917 (owner 25 Oct): the owner's Tailscale logins, from the machine-only env MIA_OWNER_TAILSCALE_LOGINS (comma list,
- *  case-insensitive; never in git: deploy/docker/compose.yaml reads it from the untracked web-access.env). null = unset. */
+ *  case-insensitive; never in git: deploy/docker/compose.yaml passes it from the deploying shell). null = unset. */
 export function ownerLogins(env = process.env) {
   const logins = String(env.MIA_OWNER_TAILSCALE_LOGINS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
   return logins.length ? new Set(logins) : null;

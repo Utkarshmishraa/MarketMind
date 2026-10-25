@@ -146,12 +146,10 @@ services:
     group_add: ["10001"]
     restart: unless-stopped
     networks: [backend, host-ingress]
-    # T-1917: machine-only web settings (MIA_OWNER_TAILSCALE_LOGINS), in the untracked data root, never in git;
-    # a missing file = unset (docs/OPERATIONS.md "Private access from another device")
-    env_file:
-      - path: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/web-access.env
-        required: false
     environment:
+      # T-1917: the owner's Tailscale logins, a machine-only value from the deploying shell's environment (never in git;
+      # unset = every signed-in login is the owner). docs/OPERATIONS.md "Private access from another device"
+      MIA_OWNER_TAILSCALE_LOGINS: ${MIA_OWNER_TAILSCALE_LOGINS:-}
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"

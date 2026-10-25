@@ -747,9 +747,10 @@ Windows Tailscale Serve exposes the local Docker app only to the owner's tailnet
 and stop commands. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
 
 **Owner vs testers (T-1917).** `MIA_OWNER_TAILSCALE_LOGINS` is a comma list (case-insensitive) of the owner's Tailscale
-logins. It is machine-only: put the line `MIA_OWNER_TAILSCALE_LOGINS=<login>[,<login>...]` in the untracked
-`local-data/docker/web-access.env` (the web container's `env_file`, `deploy/docker/compose.yaml`; never commit the
-value), then recreate the web container. Roles (`mia/web/lib/host-guard.mjs` `accessRole`, from the request headers):
+logins. It is machine-only (never commit the value): set it once as a Windows user environment variable,
+`[Environment]::SetEnvironmentVariable('MIA_OWNER_TAILSCALE_LOGINS', '<login>[,<login>...]', 'User')`, open a new
+terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
+container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`mia/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
 - **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and System › AI
   only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
