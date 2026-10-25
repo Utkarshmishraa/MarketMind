@@ -49,6 +49,13 @@ export function groupCards(body) {
 
 const STATE_TONE = {approved: 'ok', skipped: 'info', pending: 'act', expired: 'act', held: 'crit', take_with_care: 'act', watch_only: 'info'};
 const BASIS = {ALERT_QUOTE: 'live ask when shown', TAPE: 'recorded quote', FALLBACK: "card's entry + slippage", CANDLE: 'candle price', CARD: "card's entry"};
+const BAR_SOURCE = {
+  KITE: 'Kite exchange history',
+  KITE_RESAMPLED_1M: 'Kite 1-minute archive, resampled',
+  KITE_EVENING_CACHE: 'Kite evening 15-minute cache',
+  RECORDED_LIVE: "MarketMind's own recording from a live session · not Kite exchange history",
+  MISSING: 'No bars are available for this session',
+};
 
 /** One card's row: what it was, what happened, in words. */
 export function cardRow(c) {
@@ -70,9 +77,10 @@ const price = v => (num(v) === null ? NO_VALUE : Number(v).toFixed(2));
 const r = v => (num(v) === null ? 'not measured' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)} R`);
 
 /** The drawer's facts, in words. */
-export function cardDetail(c) {
+export function cardDetail(c, barSources = null) {
   const o = c?.outcome || {};
   const pts = v => (num(v) === null ? '' : ` (${v > 0 ? '+' : ''}${Number(v).toFixed(2)} pts)`);
+  const source = BAR_SOURCE[c?.bar_source || barSources?.symbols?.[c?.symbol]?.source];
   return {
     facts: [
       ['Contract', `${c.contract || c.symbol} · ${c.direction}`],
@@ -80,6 +88,7 @@ export function cardDetail(c) {
       ['Time (IST)', istDateTime(c.time) || 'not stored'],
       ['On the Desk', c.state_words],
       ['Card levels', `entry ${price(c.levels?.entry)} · stop ${price(c.levels?.stop)} · targets ${list(c.levels?.targets).map(price).join(' / ') || NO_VALUE}`],
+      ...(source ? [['Session price data', source]] : []),
     ],
     outcome: [
       ['What happened', o.words || NO_VALUE],
