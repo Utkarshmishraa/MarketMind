@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import math
 import os
 import re
@@ -20,6 +22,8 @@ from insight_data.kite import QUOTE_CACHE_TTL, KiteClient, KiteError
 from insight_data.options import IST, IV_BASIS, analytics, option_side
 from market_contracts.strikes import atm_strike
 from quote_tape import QuoteTape
+
+log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
@@ -114,6 +118,26 @@ def serve_window(built: datetime | None, in_session: float, since: datetime | No
     served whatever its age (math.inf). In session, pre-open, on an unverified day, or for an answer made before that
     close: ``in_session``. The one rule of the chain, the index list and /quotes (T-1716)."""
     return math.inf if built is not None and since is not None and built >= since else in_session
+
+
+REST_QUOTES_FILE = "rest_quotes_quiet.json"   # T-1928: /quotes REST bodies of the current quiet spell (insight cache dir)
+
+
+def quiet_rows(rows: dict, since: datetime | None) -> dict:
+    """T-1928: the kept /quotes REST rows ({name: {"wall": ISO IST, "body": {...}}}) still served whatever their age:
+    fetched at or after ``since`` (market_schedule.quiet_since: the close that began this quiet spell; serve_window's
+    rule). None (in session, pre-open, an unverified day) keeps nothing."""
+    if since is None or not isinstance(rows, dict):
+        return {}
+    out = {}
+    for name, row in rows.items():
+        try:
+            wall = datetime.fromisoformat(row["wall"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if wall.tzinfo is not None and wall >= since and isinstance(row.get("body"), dict):
+            out[name] = row
+    return out
 
 
 def build_is_final(built: datetime | None, settled: datetime | None) -> bool:
@@ -367,6 +391,12 @@ class InsightData:
         self._rest_bodies: dict[str, tuple[float, dict]] = {}
         self._rest_wall: dict[str, datetime] = {}   # T-1716: IST wall time each held REST body was fetched
         self._rest_flight: tuple[frozenset, asyncio.Future] | None = None
+        # T-1928 (live 25 Oct: the first Dashboard /quotes after each restart waited 1.3-1.4 s on Kite off-market): the
+        # bodies fetched after the close that began the current quiet spell are kept on disk and reloaded on the first
+        # read, so a restart off-market answers from them; in session nothing is written or reloaded
+        cache_dir = getattr(kite, "cache_dir", None)
+        self._rest_file = Path(cache_dir) / REST_QUOTES_FILE if cache_dir else None
+        self._rest_loaded = self._rest_file is None
         self._nse_index_src: object = None
         self._nse_index: dict[str, int] = {}
         self.quote_counts = {"stream_live": 0, "stream_quiet": 0, "rest": 0, "pending": 0}   # /health: who answered
@@ -1004,6 +1034,9 @@ class InsightData:
         rule), so off-market no reader waits for Kite. ``cache_age_seconds`` on each body says how old the read is; the
         body keeps Kite's own timestamp, so readers still judge it as old. The background refresh is unchanged."""
         loop, now, since = asyncio.get_running_loop(), time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
+        if not self._rest_loaded:
+            self._rest_loaded = True
+            await asyncio.to_thread(self._load_rest_bodies, since, now)
 
         def held_body(n: str, at: float):
             hit = self._rest_bodies.get(n)
@@ -1035,6 +1068,31 @@ class InsightData:
                 out[n] = {**hit[1], "feed": FEED_REST, "cache_age_seconds": round(at - hit[0], 1)}
         return out
 
+    def _load_rest_bodies(self, since: datetime | None, mono_now: float) -> None:
+        """T-1928: reload the kept quiet-spell bodies (only while the market is quiet; a body already held wins)."""
+        try:
+            rows = quiet_rows(json.loads(self._rest_file.read_text(encoding="utf-8")), since)
+        except (OSError, ValueError):
+            return   # no file yet, or a torn one: the first read asks Kite as before
+        wall_now = datetime.now(IST)
+        for name, row in rows.items():
+            if name not in self._rest_bodies:
+                wall = datetime.fromisoformat(row["wall"])
+                self._rest_bodies[name] = (mono_now - max(0.0, (wall_now - wall).total_seconds()), row["body"])
+                self._rest_wall[name] = wall
+
+    def _keep_rest_bodies(self, since: datetime) -> None:
+        """T-1928: write the bodies of this quiet spell (atomic replace; at most the 2 000 held)."""
+        rows = quiet_rows({n: {"wall": self._rest_wall[n].isoformat(), "body": hit[1]}
+                           for n, hit in self._rest_bodies.items() if n in self._rest_wall}, since)
+        try:
+            self._rest_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._rest_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, self._rest_file)
+        except OSError as exc:
+            log.warning("quiet quote bodies not kept: %s", exc)
+
     async def _fetch_rest(self, names: list[str]) -> None:
         raw = await self.kite.quote(names)
         stored, wall = time.monotonic(), datetime.now(IST)
@@ -1042,6 +1100,9 @@ class InsightData:
             if isinstance(raw.get(n), dict):
                 self._rest_bodies[n] = (stored, raw[n])
                 self._rest_wall[n] = wall
+        since = market_schedule.quiet_since(wall)
+        if self._rest_file is not None and since is not None and wall >= since:
+            await asyncio.to_thread(self._keep_rest_bodies, since)
         if len(self._rest_bodies) > 2_000:   # bounded: callers asking for a changing set of instruments
             since = market_schedule.quiet_since(datetime.now(IST))
             self._rest_bodies = {n: hit for n, hit in self._rest_bodies.items()
