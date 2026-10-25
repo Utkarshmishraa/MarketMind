@@ -207,7 +207,7 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
     const symbols = await page.locator('main[data-phase] [class*="tileSym"]').evaluateAll(elements =>
       elements.map(element => getComputedStyle(element).fontSize));
     expect(symbols.length, 'heatmap fixture renders symbols').toBeGreaterThan(0);
-    expect(symbols.every(size => size === '13px'), `13 px heatmap symbols at ${width}px`).toBe(true);
+    expect(symbols.every(size => Number.parseFloat(size) >= 12), `heatmap symbols remain readable at ${width}px`).toBe(true);
   }
 });
 

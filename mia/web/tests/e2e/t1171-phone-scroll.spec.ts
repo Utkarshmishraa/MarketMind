@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {LAYOUT} from '../../lib/ui-layout.js';
 
 // T-1171, owner 21 Oct 2026: "on mobile in chrome browser, the UI was only looking good when i zoom out 50%". Root cause:
 // phones and short landscape screens kept the desktop fixed-height box with a pinned 49 px bar and a pinned 131-175 px
@@ -28,10 +29,10 @@ for (const [width, height] of SIZES) {
       const header = page.getByTestId('shell-header');
       await expect(header).toBeVisible();
       await expect(page.getByTestId('alert-box')).toBeAttached();   // T-1655: the live box (its rules come after the first paint)
-      const m = await page.evaluate(() => {
+      const m = await page.evaluate((phoneMaxWidth: number) => {
         const bar = document.querySelector('[data-testid="shell-header"]')!.getBoundingClientRect();
         const content = document.querySelector('[data-shell="app"] .app-content') as HTMLElement;
-        const phone = matchMedia('(max-width: 779px)').matches;
+        const phone = innerWidth <= phoneMaxWidth;
         // on the phone the ticker (Market panel) and the Alert bottom bar are the other two fixed zones
         const ticker = phone ? document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect().height : 0;
         const alertBar = phone ? document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect().height : 0;
@@ -39,7 +40,7 @@ for (const [width, height] of SIZES) {
         return {bar: bar.height + ticker, alertBar, content: content.getBoundingClientRect().height,
           footers: document.querySelectorAll('[data-shell="app"] > footer, [data-shell="app"] > div > footer').length,
           docW: document.documentElement.scrollWidth, helpBottom: help ? help.bottom : 0};
-      });
+      }, LAYOUT.bp.phone.maxWidth);
       if (m.content < height - m.bar - m.alertBar - 1) problems.push(`${path}: page gets ${Math.round(m.content)} px of a ${height - m.bar - m.alertBar} px screen under the bar`);
       if (m.footers) problems.push(`${path}: a footer is back`);
       if (m.docW > width + 1) problems.push(`${path}: page ${m.docW} px wide in ${width} px`);
