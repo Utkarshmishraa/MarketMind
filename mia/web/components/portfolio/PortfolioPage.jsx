@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo, useDeferredValue } from 'react';
 import dynamic from 'next/dynamic';
 import {useDataset} from '@/hooks/query-core';
 import { randomId } from '@/lib/uuid';
@@ -745,7 +745,9 @@ export default function PortfolioPage() {
     setSortDir(next.dir);
   };
 
-  const {sorted, summary, best: bestFact, worst: worstFact, topThree, concentration, concentrationRisk, winRate, health} = mapPortfolioView({rows, filter, viewMode, sortBy, sortDir});
+  // T-1405 (e): the holdings filter input stays instant; the table follows at lower priority (useDeferredValue)
+  const shownFilter = useDeferredValue(filter);
+  const {sorted, summary, best: bestFact, worst: worstFact, topThree, concentration, concentrationRisk, winRate, health} = mapPortfolioView({rows, filter: shownFilter, viewMode, sortBy, sortDir});
 
   const openAnalysis = useCallback((row) => {
     setAnalysisTarget({ symbol: row.instrument, row });

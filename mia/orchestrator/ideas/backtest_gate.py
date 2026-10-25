@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from orchestrator.ideas.series import IST
-from replay_lab.backtest.gate_rules import finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
+from replay_lab.backtest.gate_rules import ALL_MARKETS, finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
 from orchestrator import clock as clk
 
 SCHEMA = 1
@@ -74,9 +74,10 @@ TEXT = {
     "CONFIG_VERSION_MISMATCH": "cache built for another config version",
     "CACHE_AFTER_DECISION": "cache covers the decision session (look-ahead)",
     "STALE": "cache older than max_stats_age_sessions",
-    "NOT_CERTIFIED": "family x regime has no holdout certification",
-    "CERTIFICATION_FAILED": "family x regime failed its holdout certification",
+    "NOT_CERTIFIED": "family x side has no holdout certification",
+    "CERTIFICATION_FAILED": "family x side failed its holdout certification",
     "NOT_APPROVED": "certified, but no owner approval reference is recorded for this certification",
+    "DEMOTED": "certified and approved, but its forward paper results decayed: demoted to PAPER (T-1589)",
     "NO_CELL": "no regime-matched backtest cell (own or peer)",
     "INSUFFICIENT_TRADES": "too few regime-matched trades",
     "SYMBOL_CONTRADICTS": "symbol's own trades lose money in this regime",
@@ -228,7 +229,7 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
         else:
             cache_ok = True
 
-    # 3. family x market regime certified (one-time holdout, replay_lab/backtest/certify.py)
+    # 3. family x side certified (one-time holdout over every eligible market type, replay_lab/backtest/certify.py)
     cert = cache_row.get("certification")
     if cache_ok:
         if not cert:
@@ -240,9 +241,16 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
             # owner's approval reference recorded next to the certification (certify approve, manual only)
             hold("NOT_APPROVED", f"{who['family']} {who['side']} {market} {layer} is CERTIFIED without an owner "
                                  "approval reference")
+        elif demoted_after(cache_row.get("demotion"), cert):
+            # T-1589: an automatic demotion newer than the owner's approval holds (tighten fast); only a new
+            # certification and a new owner approval releases it again (loosen slowly). The approval row is untouched.
+            hold("DEMOTED", f"{who['family']} {who['side']} demoted {cache_row['demotion'].get('session')}: "
+                            f"{cache_row['demotion'].get('reason')}")
     out["certification"] = ({k: cert.get(k) for k in ("verdict", "evaluated_at", "market_regime", "layer",
                                                        "approval_ref")}
                             if cert else None)
+    demotion = cache_row.get("demotion")
+    out["demotion"] = ({k: demotion.get(k) for k in ("demoted_at", "session", "reason")} if demotion else None)
 
     # 4. regime-matched cell meets every minimum (own cell, else shrunk peer)
     own, peer, real = cache_row.get("own"), cache_row.get("peer"), cache_row.get("real_option")
@@ -456,10 +464,19 @@ def age_sessions(covered: str | None, session: date, calendar=None) -> int | Non
     return 1 + gap
 
 
+def demoted_after(demotion: dict | None, cert: dict | None) -> bool:
+    """T-1589: does this demotion apply to this approved certification? Yes when it is newer than the approval, or
+    when the approval time is unknown (fail closed)."""
+    if not demotion:
+        return False
+    approved_at = str((cert or {}).get("approved_at") or "")
+    return not approved_at or str(demotion.get("demoted_at") or "") > approved_at
+
+
 def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_version: str | None, who: dict,
                  regime: dict, layer: str | None, gate: dict, peer_cfg: dict, sector: str | None,
                  certification: Callable[..., dict | None], session: date, calendar=None,
-                 real_layer: str | None = None) -> dict:
+                 real_layer: str | None = None, demotion: Callable[..., dict | None] | None = None) -> dict:
     """Own cell, peer cell (sector with >= min_peers symbols, else the volatility bucket), real-option cell and the
     certification for one idea. ``lookup(symbol, family, side, regime_key, layer)`` reads one cell of the live
     config version; nothing is computed here."""
@@ -483,7 +500,8 @@ def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_vers
             bundle.update(peer=row, peer_kind="bucket", peer_name=regime["vol_bucket"])
     if who["kind"] == "OPTION" and real_layer:
         bundle["real_option"] = lookup(who["symbol"], fam, side, key, real_layer)
-    bundle["certification"] = certification(fam, side, market, layer)
+    bundle["certification"] = certification(fam, side, ALL_MARKETS, layer)   # T-1584: one per family x side
+    bundle["demotion"] = demotion(fam, side) if demotion else None            # T-1589: the family ladder
     return bundle
 
 
@@ -621,7 +639,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                 sector = sectors.get(who["daily_symbol"]) or sectors.get(who["symbol"])
                 bundle = cache_bundle(lookup, run, live_version, who, regime, layer, gate,
                                       config["peer"], sector, certification, session, calendar,
-                                      gate.get("real_option_layer"))
+                                      gate.get("real_option_layer"), reader.latest_demotion)
                 built_for = (run or {}).get("config_version")
                 if built_for and built_for != live_version:
                     # T-1358: the same cells of the last complete run, read at the version it was built for

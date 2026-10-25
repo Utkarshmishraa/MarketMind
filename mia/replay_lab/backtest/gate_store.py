@@ -44,6 +44,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
     "insight_data/gateway_client.py",        # HTTP client of the fetch step; the backtest reads the cached files
     "market_observability/",                 # logging
     "batch_scheduler/",                      # the job result line
+    "replay_lab/trial_ledger.py",            # T-1585: trial counts feed the report-only DSR / PBO / budget, no verdict
     "strategy_lab/__init__.py",              # the package import loads the research-lab strategies (spec.py,
                                              # strategies.py); certify calls only strategy_lab/stats.py
 )
@@ -109,6 +110,13 @@ CREATE TABLE IF NOT EXISTS sample_trades (
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, config_version TEXT NOT NULL, as_of TEXT,
     trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT, inputs_json TEXT);
+CREATE TABLE IF NOT EXISTS family_demotions (
+    family TEXT NOT NULL, side TEXT NOT NULL, demoted_at TEXT NOT NULL, session TEXT NOT NULL, reason TEXT NOT NULL,
+    approval_ref TEXT, evidence_json TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS family_demotions_no_update BEFORE UPDATE ON family_demotions
+    BEGIN SELECT RAISE(ABORT, 'family_demotions is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS family_demotions_no_delete BEFORE DELETE ON family_demotions
+    BEGIN SELECT RAISE(ABORT, 'family_demotions is append-only'); END;
 """
 
 
@@ -452,10 +460,16 @@ class GateStore:
         """T-1155: which of ``sessions`` this cell's holdout has already spent, across EVERY config version and repeat
         (the holdout is keyed on the sessions it looked at, not on the configuration). A row that stored its exact
         sessions spends those; an older row spends every session inside its recorded ``sessions_range``; a row with
-        neither spends all of ``sessions`` (fail closed)."""
+        neither spends all of ``sessions`` (fail closed). T-1584: a pooled (ALL_MARKETS) cell also counts the sessions
+        spent by the older per-market-type certifications of the same family x side x layer."""
+        from replay_lab.backtest.gate_rules import ALL_MARKETS
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
-                                "AND layer = ?", (family, side, market_regime, layer)).fetchall()
+            if market_regime == ALL_MARKETS:
+                rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND layer = ?",
+                                    (family, side, layer)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
+                                    "AND layer = ?", (family, side, market_regime, layer)).fetchall()
         wanted, spent = set(sessions), set()
         for row in map(dict, rows):
             if row.get("holdout_sessions"):
@@ -503,6 +517,29 @@ class GateStore:
         except sqlite3.OperationalError:   # no such table (older cache, read-only)
             return []
         return [{"family": r[0], "side": r[1], "kind": r[2], "rank": r[3], **json.loads(r[4])} for r in rows]
+
+    def record_demotion(self, row: dict) -> dict:
+        """T-1589: append one automatic demotion of a family x side (orchestrator/family_ladder.py). Append-only (the
+        table's triggers refuse UPDATE / DELETE); it never reads or changes a certification or its owner approval:
+        the gate HOLDs a family whose latest demotion is newer than its approval (DEMOTED)."""
+        record = {"family": row["family"], "side": row["side"], "demoted_at": row["demoted_at"],
+                  "session": row["session"], "reason": row["reason"], "approval_ref": row.get("approval_ref"),
+                  "evidence_json": json.dumps(row.get("evidence") or {}, sort_keys=True, default=str)}
+        with self.connect() as conn:
+            conn.execute("INSERT INTO family_demotions (family, side, demoted_at, session, reason, approval_ref, "
+                         "evidence_json) VALUES (:family, :side, :demoted_at, :session, :reason, :approval_ref, "
+                         ":evidence_json)", record)
+        return record
+
+    def latest_demotion(self, family: str, side: str) -> dict | None:
+        """T-1589: the newest demotion of one family x side, or None (also for an older cache without the table)."""
+        try:
+            with self.connect() as conn:
+                row = conn.execute("SELECT * FROM family_demotions WHERE family = ? AND side = ? "
+                                   "ORDER BY demoted_at DESC LIMIT 1", (family, side)).fetchone()
+        except sqlite3.OperationalError:   # no such table (older cache, read-only)
+            return None
+        return dict(row) if row else None
 
     def certifications(self, config_version: str | None = None) -> list[dict]:
         with self.connect() as conn:

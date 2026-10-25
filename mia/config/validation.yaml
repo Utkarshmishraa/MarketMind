@@ -70,6 +70,14 @@ backtest_gate:
   # backtest length of Bailey, Borwein, Lopez de Prado, Zhu 2014 ("Pseudo-mathematics and financial charlatanism",
   # Notices of the AMS 61(5)). UNCALIBRATED.
   trial_budget_per_family_year: 15
+  # T-1584: certification is per family x side x deciding layer over every eligible market type pooled; the market
+  # type is a sign-consistency check. A market type with at least min_sessions development sessions fails the cell
+  # when its mean session R is significantly below zero (one-sided session-clustered t, Holm across market types at
+  # alpha; Holm 1979, "A simple sequentially rejective multiple test procedure", Scand. J. Statist. 6(2)). Quant
+  # review 24 Oct 2026 #4. UNCALIBRATED.
+  regime_consistency:
+    min_sessions: 20
+    alpha: 0.05
 
 # T-293 reporting baseline (replay_lab/baseline.py). Reporting only: nothing here changes how ideas are generated
 # or gated. Every T1 / hit rate shown to a user carries n, the no-skill baseline and an interval; below min_n the

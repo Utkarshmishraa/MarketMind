@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 620" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 656" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
 <title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>
 <defs><marker id="arch-batches-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <text class="mm-t mm-strong" x="10" y="18" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">One weekday (IST)</text>
@@ -105,35 +105,44 @@
 <text class="mm-t mm-small mm-muted" x="252" y="436" text-anchor="start" font-size="12" fill="currentColor">replay of the candidate rule versions</text>
 <text class="mm-t mm-small mm-muted" x="14" y="454" text-anchor="start" font-size="12" fill="currentColor">16</text>
 <text class="mm-t mm-small" x="34" y="454" text-anchor="start" font-size="12" fill="currentColor">16:45</text>
-<text class="mm-t mm-small mm-strong" x="76" y="454" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_review</text>
-<text class="mm-t mm-small mm-muted" x="252" y="454" text-anchor="start" font-size="12" fill="currentColor">flaw tags per entered idea</text>
+<text class="mm-t mm-small mm-strong" x="76" y="454" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">family_ladder</text>
+<text class="mm-t mm-small mm-muted" x="252" y="454" text-anchor="start" font-size="12" fill="currentColor">demotes a family whose paper results fall</text>
 <text class="mm-t mm-small mm-muted" x="14" y="472" text-anchor="start" font-size="12" fill="currentColor">17</text>
 <text class="mm-t mm-small" x="34" y="472" text-anchor="start" font-size="12" fill="currentColor">16:45</text>
-<text class="mm-t mm-small mm-strong" x="76" y="472" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">budget_report</text>
-<text class="mm-t mm-small mm-muted" x="252" y="472" text-anchor="start" font-size="12" fill="currentColor">how fast each service answered vs its budget</text>
+<text class="mm-t mm-small mm-strong" x="76" y="472" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_review</text>
+<text class="mm-t mm-small mm-muted" x="252" y="472" text-anchor="start" font-size="12" fill="currentColor">flaw tags per entered idea</text>
 <text class="mm-t mm-small mm-muted" x="14" y="490" text-anchor="start" font-size="12" fill="currentColor">18</text>
 <text class="mm-t mm-small" x="34" y="490" text-anchor="start" font-size="12" fill="currentColor">16:45</text>
-<text class="mm-t mm-small mm-strong" x="76" y="490" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">kite_archive</text>
-<text class="mm-t mm-small mm-muted" x="252" y="490" text-anchor="start" font-size="12" fill="currentColor">the day&#x27;s Kite data as Parquet + checksums</text>
-<text class="mm-t mm-strong" x="10" y="518" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">Night (for the previous session), in run order</text>
-<text class="mm-t mm-small mm-muted" x="14" y="544" text-anchor="start" font-size="12" fill="currentColor">19</text>
-<text class="mm-t mm-small" x="34" y="544" text-anchor="start" font-size="12" fill="currentColor">01:30</text>
-<text class="mm-t mm-small mm-strong" x="76" y="544" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_fetch</text>
-<text class="mm-t mm-small mm-muted" x="252" y="544" text-anchor="start" font-size="12" fill="currentColor">more Kite history for the backtest</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="544" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-strong" x="76" y="490" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">budget_report</text>
+<text class="mm-t mm-small mm-muted" x="252" y="490" text-anchor="start" font-size="12" fill="currentColor">how fast each service answered vs its budget</text>
+<text class="mm-t mm-small mm-muted" x="14" y="508" text-anchor="start" font-size="12" fill="currentColor">19</text>
+<text class="mm-t mm-small" x="34" y="508" text-anchor="start" font-size="12" fill="currentColor">16:45</text>
+<text class="mm-t mm-small mm-strong" x="76" y="508" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">kite_archive</text>
+<text class="mm-t mm-small mm-muted" x="252" y="508" text-anchor="start" font-size="12" fill="currentColor">the day&#x27;s Kite data as Parquet + checksums</text>
+<text class="mm-t mm-strong" x="10" y="536" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">Night (for the previous session), in run order</text>
 <text class="mm-t mm-small mm-muted" x="14" y="562" text-anchor="start" font-size="12" fill="currentColor">20</text>
-<text class="mm-t mm-small" x="34" y="562" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="562" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_run</text>
-<text class="mm-t mm-small mm-muted" x="252" y="562" text-anchor="start" font-size="12" fill="currentColor">backtest of the idea families + gate cache</text>
+<text class="mm-t mm-small" x="34" y="562" text-anchor="start" font-size="12" fill="currentColor">01:30</text>
+<text class="mm-t mm-small mm-strong" x="76" y="562" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_fetch</text>
+<text class="mm-t mm-small mm-muted" x="252" y="562" text-anchor="start" font-size="12" fill="currentColor">more Kite history for the backtest</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="562" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="580" text-anchor="start" font-size="12" fill="currentColor">21</text>
 <text class="mm-t mm-small" x="34" y="580" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="580" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_certify</text>
-<text class="mm-t mm-small mm-muted" x="252" y="580" text-anchor="start" font-size="12" fill="currentColor">holdout certification of family cells</text>
+<text class="mm-t mm-small mm-strong" x="76" y="580" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_run</text>
+<text class="mm-t mm-small mm-muted" x="252" y="580" text-anchor="start" font-size="12" fill="currentColor">backtest of the idea families + gate cache</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="580" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="598" text-anchor="start" font-size="12" fill="currentColor">22</text>
 <text class="mm-t mm-small" x="34" y="598" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="598" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
-<text class="mm-t mm-small mm-muted" x="252" y="598" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
+<text class="mm-t mm-small mm-strong" x="76" y="598" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">alert_candidates</text>
+<text class="mm-t mm-small mm-muted" x="252" y="598" text-anchor="start" font-size="12" fill="currentColor">replays one-change alert candidates at night</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="598" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-muted" x="14" y="616" text-anchor="start" font-size="12" fill="currentColor">23</text>
+<text class="mm-t mm-small" x="34" y="616" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="616" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">backtest_certify</text>
+<text class="mm-t mm-small mm-muted" x="252" y="616" text-anchor="start" font-size="12" fill="currentColor">holdout certification of family cells</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="616" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-muted" x="14" y="634" text-anchor="start" font-size="12" fill="currentColor">24</text>
+<text class="mm-t mm-small" x="34" y="634" text-anchor="start" font-size="12" fill="currentColor">02:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="634" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">user_strategies_replay</text>
+<text class="mm-t mm-small mm-muted" x="252" y="634" text-anchor="start" font-size="12" fill="currentColor">your own strategies, research only</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="634" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 </svg>

@@ -10,9 +10,9 @@ import asyncio
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
-from orchestrator import alert_review, day_review
+from orchestrator import alert_review, day_review, tuning_decisions
 from orchestrator.paper_ledger import PaperLedger, ledger_path
 
 _log = logging.getLogger(__name__)
@@ -30,5 +30,26 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
         except Exception as exc:
             _log.warning("alert_review_board_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Alert review unavailable; check Operations.") from exc
+
+    # T-1346 phase 2: OPEN alert candidates of the nightly search and the owner's append-only decisions. The POST is
+    # behind the service token (install_service_token_guard, T-1190) like every write of this service.
+    @router.get("/api/orchestrator/alert-review/candidates")
+    async def alert_review_candidates():
+        try:
+            return await asyncio.to_thread(tuning_decisions.candidates_view, trading_db, store)
+        except Exception as exc:
+            _log.warning("alert_review_candidates_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Alert candidates unavailable; check Operations.") from exc
+
+    @router.post("/api/orchestrator/alert-review/decisions")
+    async def alert_review_decision(body: dict = Body(...)):
+        try:
+            saved = await asyncio.to_thread(tuning_decisions.decide, trading_db, store, body)
+        except tuning_decisions.DecisionError as exc:
+            raise HTTPException(exc.status, exc.problem) from exc
+        except Exception as exc:
+            _log.warning("alert_review_decision_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Decision could not be saved; check Operations.") from exc
+        return {"ok": True, "decision": saved}
 
     return router
