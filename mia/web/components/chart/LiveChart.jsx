@@ -182,6 +182,7 @@ export default function LiveChart({ config }) {
   }, [view, selection?.ideaId]);
   // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
   const deskMonitor = liveResult(useDataset('monitorDesk'));
+  const tickerUniverse = useDataset('tickerUniverse');
   // T-1698: today's decided entries (GET /inbox, ~110 KB gzip) feed only the folded Finished lane: read once it is opened
   // (an answer already in the cache, e.g. from the Desk, is used at once)
   const [historyWanted, setHistoryWanted] = useState(false);
@@ -620,7 +621,9 @@ export default function LiveChart({ config }) {
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}
-      stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)} currentWatchItem={currentWatchItem}
+      stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)} stockChoices={tickerUniverse.data?.items || []}
+      stockListLoading={tickerUniverse.isLoading} stockListError={tickerUniverse.error ? 'Stock list unavailable.' : ''}
+      onStockPick={sym => { setStock(sym); setSelection({kind: 'stock', symbol: sym}); }} currentWatchItem={currentWatchItem}
       manualWatchMessage={manualWatchMessage} onAddCurrentToWatch={addCurrentToWatch} onRemoveFromWatch={removeFromWatch}
       onStockSubmit={e => {
         e.preventDefault();
