@@ -137,7 +137,8 @@ test('T-1601 NIFTY side drawer: today\'s NIFTY plan and the last sessions (desk-
     await page.reload();
     await readyNew(page);
     box = await plan();
-    await expect(box).toContainText('UNAVAILABLE (no NIFTY plan recorded today yet (SIMULATED))');
+    await expect(box).toContainText('Not available: no NIFTY plan recorded today yet (SIMULATED)');
+    await expect(box).not.toContainText('UNAVAILABLE');
   } finally { await state('PENDING'); }
 });
 
