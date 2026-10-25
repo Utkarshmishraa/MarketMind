@@ -192,6 +192,7 @@
   .grid { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: row; overflow-x: auto; gap: 12px; }
   .railSection, .stockForm { flex: none; min-width: 200px; }
+  .watchTools { flex: none; min-width: 200px; }
   .railSection[data-rail^='desk-'][open] { flex: 0 0 220px; width: 220px; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }
   .context { grid-template-columns: minmax(0, 1fr); }
