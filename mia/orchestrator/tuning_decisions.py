@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from market_observability.sqlite_pool import pooled_connection
+from orchestrator import clock as clk
 from orchestrator.side_stores import SideStore, side_path
 
 KIND = "tuning-decisions"
@@ -120,7 +121,7 @@ def decide(trading_db: "str | Path", ledger, body: dict, validation: dict | None
     if decision == APPROVE and (block := approve_block(row, validation)):
         raise DecisionError(409, block)
     record = {"decision_id": uuid.uuid4().hex, "evaluation_id": evaluation_id, "candidate_id": row["candidate_id"],
-              "decision": decision, "reason": reason, "decided_at": (now or datetime.now(timezone.utc)).isoformat(),
+              "decision": decision, "reason": reason, "decided_at": (now or clk.now()).isoformat(),
               "evidence_json": json.dumps({"holdout_trades": row["holdout_trades"], "verdict": row["verdict"]},
                                           sort_keys=True)}
     with SideStore(path_of(trading_db), SCHEMA).connect() as conn:

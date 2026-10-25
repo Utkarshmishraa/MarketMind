@@ -35,10 +35,11 @@ import json
 import logging
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from orchestrator import clock as clk
 from orchestrator.alert_review import CONFIG_FILE, TAGS
 from orchestrator.paper_ledger import EXIT_CONFIG_ERROR, PaperLedger, ledger_path   # the jobs' one config exit code
 
@@ -130,7 +131,7 @@ def search(sessions: list[str], ledger_of: Callable[[dict], list[dict]], base_pa
     from replay_lab.baseline import holm
     from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split
     from replay_lab.tools.promote import deep_merge
-    stamp = (now or datetime.now(timezone.utc)).isoformat()
+    stamp = (now or clk.now()).isoformat()
     split, minimum = validation["split"], validation["minimum_sample"]
     parts = embargoed_split(sorted(sessions), float(split["holdout_fraction"]), calibration_sessions(validation),
                             embargo_sessions(validation))

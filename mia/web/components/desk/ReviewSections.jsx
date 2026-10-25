@@ -79,6 +79,44 @@ function Flaws() {
   </>;
 }
 
+// T-1850: the alert candidates waiting for your decision (cards; Approve disabled with its reason; Reject with a reason).
+// The POST goes through the app's write proxy (service token server-side, T-1190), as every write of the Desk.
+function Candidates() {
+  const live = useDeskLive();
+  const q = useQuery({queryKey: [DESK_KEY, 'review', 'alert-candidates'], queryFn: () => getJson(`${deskApi()}/alert-review/candidates`), retry: false, refetchOnWindowFocus: false, staleTime: Infinity});
+  const [why, setWhy] = useState({});
+  const [said, setSaid] = useState({});
+  const v = q.data ? REVIEW.candidatesView(q.data) : null;
+  const decide = async (id, decision) => {
+    const reason = String(why[id] || '').trim();
+    if (!reason || live.readOnly) return;
+    try {
+      const r = await fetch(`${deskApi()}/alert-review/decisions`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({evaluation_id: id, decision, reason})});
+      let d = {}; try { d = await r.json(); } catch { /* empty */ }
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
+      setSaid(s => ({...s, [id]: REVIEW.CANDIDATE_TEXT.saved(decision)}));
+      q.refetch();
+    } catch (e) { setSaid(s => ({...s, [id]: REVIEW.CANDIDATE_TEXT.failed(e.message)})); }
+  };
+  return <div data-testid="alert-candidates">
+    <p className={styles.note}><span className="ui-chip" data-tone="info">{v ? v.status : 'REPLAY / SIMULATED'}</span></p>
+    {q.error ? <p className={styles.empty}>{`The candidates could not be read (${failText(q.error)}).`}</p> : null}
+    {v && v.empty ? <p className={styles.empty}>{v.empty}</p> : null}
+    {v ? v.cards.map(c => <article key={c.id} className="ui-card" data-testid="alert-candidate" data-id={c.id}>
+      <h4>{c.title}</h4>
+      <ReviewBlocks blocks={[{t: 'kv', rows: c.lines}]} />
+      <div className={styles.tools}>
+        <label>Why <input type="text" aria-label="Why" placeholder={REVIEW.CANDIDATE_TEXT.reason} value={why[c.id] || ''} onChange={e => setWhy(w => ({...w, [c.id]: e.target.value}))} /></label>
+        <button type="button" className="ui-btn" data-testid="candidate-approve" disabled={c.approve.disabled || live.readOnly} title={c.approve.title} onClick={() => decide(c.id, 'APPROVE')}>Approve</button>
+        <button type="button" className="ui-btn" data-testid="candidate-reject" disabled={live.readOnly || !String(why[c.id] || '').trim()} onClick={() => decide(c.id, 'REJECT')}>Reject</button>
+      </div>
+      {c.approve.disabled ? <p className={styles.note} data-testid="candidate-why-not">{`Approve: ${c.approve.title}`}</p> : null}
+      <Status text={said[c.id] || ''} />
+    </article>) : null}
+    {v && v.note ? <p className={styles.note}>{v.note}</p> : null}
+  </div>;
+}
+
 function Alerts() {
   const day = F.todayIst();
   const q = useQuery(poll('alerts', `${deskApi()}/alerts/history?date=${encodeURIComponent(day)}`, 60000));
@@ -314,4 +352,4 @@ function MapSection({onOpen}) {
 
 /** The Review sections by id (closed trades and the day review are ReviewDrawer's own). */
 export const PORTED = {summary: Summary, outcomes: Outcomes, quiet: Quiet, flaws: Flaws, alerts: Alerts, watching: Watching, paper: Paper, scanner: Scanner, diagnostics: Diagnostics, map: MapSection,
-  test: TestADay, replay: DayReplay, markets: Markets, operations: Operations};   // T-1607: every Review section
+  candidates: Candidates, test: TestADay, replay: DayReplay, markets: Markets, operations: Operations};   // T-1607: every Review section

@@ -23,6 +23,7 @@
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
     {id: 'dayreview', title: 'Your day vs MIA', blurb: "Evening review: your trades (wins, losses, net after costs, weak entries, flips) next to MIA's paper ideas the same day. Facts, not advice; MIA's figures are simulated (paper)."},
     {id: 'flaws', title: 'Alert flaws & tuning', blurb: 'Nightly alert review: which flaws MIA\'s alerts had this week (wick entries, premium-only triggers, levels out of scale, repeats, late entries or exits, chased fills) and how those alerts ended on paper. Review labels only: nothing changes a rule until you approve a change.'},
+    {id: 'candidates', title: 'Tuning candidates', blurb: 'Parameter sets the nightly search found better than the current rules on recorded days (REPLAY / SIMULATED). You decide: Approve stays off until the evidence is enough; a decision is recorded only, nothing live changes.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
     {id: 'test', title: 'Test a day', blurb: 'Run a recorded day through the live idea lanes in a sandbox, at speed (SIMULATED), read its report, then step through it on the desk with the TEST time slider. Never forwarded, never approvable.'},
@@ -434,6 +435,30 @@
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
     return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${F.signedMoney(c.net_rupees_1_lot)} (1 lot, paper)`}`;
   }
+  // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
+  // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
+  // Approve is disabled with the server's reason until the evidence bar is met (approve_allowed); Reject needs a
+  // written reason. A decision is recorded only: nothing live changes (a ticket, the gate and a deploy follow).
+  const CANDIDATE_TEXT = Object.freeze({none: 'No candidate waiting: the nightly search has found no parameter set that beat the current rules on the holdout.',
+    saved: d => `Recorded: ${d === 'REJECT' ? 'rejected' : 'approved'}. Nothing live changed.`, failed: m => `Not recorded: ${m}`,
+    reason: 'Write why (at least a few words)'});
+  const periodText = p => {
+    if (!p || !p.current || !p.candidate) return 'not scored';
+    const e = v => F.signedMoney(v);   // "—" when not a number
+    return `${p.candidate.trades} trades · expectancy ${e(p.candidate.expectancy_rupees)} vs ${e(p.current.expectancy_rupees)} now (per trade, after costs)`;
+  };
+  /** d = the candidates body (or null) -> {status, note, cards: [{id, title, lines: [{k, v}], approve: {disabled, title}}]}. */
+  function candidatesView(d) {
+    const list = Array.isArray(d?.candidates) ? d.candidates : [];
+    return {status: d?.label || 'REPLAY / SIMULATED', note: d?.note || '', empty: list.length ? '' : CANDIDATE_TEXT.none,
+      cards: list.map(c => {
+        const r = c.result || {};
+        return {id: c.evaluation_id, title: `${FLAW_TITLES[c.tag] || F.words(c.tag)}: ${c.param} → ${JSON.stringify(c.value)}`,
+          lines: [{k: 'Development', v: periodText(r.development)}, {k: 'Holdout (scored once)', v: periodText(r.holdout)},
+            {k: 'Holdout trades', v: String(c.holdout_trades ?? '—')}, {k: 'Forward paper track', v: (r.forward ? `${r.forward.sessions} sessions · ${r.forward.trades} trades` : 'not started')}],
+          approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
+      })};
+  }
   function flawsView(d) {
     if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
     const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
@@ -735,7 +760,7 @@
     })};
   }
 
-  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
+  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
     watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle,
     testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
