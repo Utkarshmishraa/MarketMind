@@ -78,7 +78,6 @@ for (const [w, h, bp] of sizes) {
     expect(facts.outside, 'no card leaves the grid').toEqual([]);
     expect(facts.small, 'no text under 12 px').toEqual([]);
     expect(facts.pageFits && !facts.pageScroll, 'nothing scrolls the page').toBe(true);
-    await page.waitForTimeout(0);
     expect(await page.evaluate(() => (window as any).__cls), 'no layout shift').toBeLessThanOrEqual(0.001);
   });
 }
