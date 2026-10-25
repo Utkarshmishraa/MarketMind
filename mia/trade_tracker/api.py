@@ -60,6 +60,30 @@ def _age_seconds(iso: str | None, now: datetime) -> float | None:
         return None
 
 
+def _setting_text(value: Any) -> str:
+    """The text form the settings registry documents (60.0 -> "60", True -> "true")."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def effective_settings() -> dict[str, Any]:
+    """T-1915: registry id -> the value this Tracker process acts on and where it came from (environment or the
+    code's default). Safety settings only; no secret, path or account value."""
+    from trade_tracker.lifecycle import quote_max_age_seconds
+    from trade_tracker.personal_trades import PersonalConfig
+    personal = PersonalConfig()
+    rows = {"alerts.tracker_quote_age": ("TRACKER_QUOTE_MAX_AGE_SECONDS", quote_max_age_seconds()),
+            "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds),
+            "alerts.personal_plan_exit": ("PERSONAL_PLAN_EXIT_ALERTS", personal.plan_exit_alerts)}
+    return {"service": "tracker", "settings": {
+        sid: {"name": name, "value": _setting_text(value),
+              "origin": "environment" if (os.environ.get(name) or "").strip() else "code default (not set)"}
+        for sid, (name, value) in rows.items()}}
+
+
 def create_app(repo: TradeRepository | None = None) -> FastAPI:
     _repo = repo or TradeRepository(
         Path(os.getenv("TRACKER_DB_PATH", str(_DEFAULT_DB))).expanduser()
@@ -272,6 +296,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         """T-261 readiness: 200 when ready, 503 naming the failing loops / database error otherwise."""
         body = await asyncio.to_thread(readiness)
         return JSONResponse(status_code=200 if body["ready"] else 503, content=body)
+
+    @app.get("/api/tracker/settings-effective")
+    async def settings_effective() -> dict[str, Any]:
+        """T-1915: the Tracker's own effective safety settings (read-only), so the live policy check
+        (scripts/settings_overview.py --verify-live) can verify what only this process can see."""
+        return effective_settings()
 
     @app.get("/api/tracker/status")
     async def status() -> dict[str, Any]:

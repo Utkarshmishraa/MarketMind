@@ -232,6 +232,11 @@ docker ps --format "{{.Names}} {{.Status}}"
 .\.venv-win\Scripts\python.exe scripts\go_no_go.py
 # Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
 powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
+# T-1151 / T-1915: live safety-settings check (GET only, through the web app's read proxy): every safety setting as the
+# running services act on it vs its documented default, the trading mode and the running commit. The Tracker answers
+# for its own settings (/mia-backend/tracker/api/tracker/settings-effective); freeze window and restart budget are read
+# from this machine's deploy\ops.conf (host scripts read it). Exit 0 POLICY OK, 1 on any DIFFERS / UNVERIFIED row.
+.\.venv-win\Scripts\python.exe scripts\settings_overview.py --verify-live --expect-sha <sha>
 # T-1419: Docker Scout CVE scan of the local marketmind/*:prod images (read-only; local:// images, no registry lookup).
 # Report: local-data\image-scan\<date>\ (summary.txt, summary.json, <service>.gitlab.json, <service>.txt) and one line per
 # image (critical/high/medium/low) in local-data\image-scan\scans.jsonl. Skips market hours and a running gate (-Force runs
