@@ -95,7 +95,8 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         </div>
       </form>
       <div className={styles.watchTools} data-testid="manual-watch-tools">
-        {currentWatchItem ? <button type="button" className={styles.btn} onClick={onAddCurrentToWatch}>Add current chart to manual watch</button> : null}
+        {/* drawn from the first paint (disabled until a chart is chosen) so its arrival never moves the rail (T-1648) */}
+        <button type="button" className={styles.btn} onClick={onAddCurrentToWatch} disabled={!currentWatchItem}>Add current chart to manual watch</button>
         <span className={styles.dim}>Saved on this browser · watch only; never approval.</span>
         {manualWatchMessage ? <span className={styles.dim} role="status">{manualWatchMessage}</span> : null}
       </div>
