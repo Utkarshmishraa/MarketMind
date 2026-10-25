@@ -19,9 +19,7 @@ import {
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
-import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections, pageOrder} from '@/lib/urgency';
-import {useShellSession} from '@/lib/shell-session';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '@/lib/last-session';
 import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
@@ -161,10 +159,20 @@ function GlossaryLink() {
   return <button type="button" className="ui-btn" onClick={() => drawer.open({id: 'glossary', title: 'Glossary · this page', body: <GlossaryBody />})}>Glossary</button>;
 }
 
-// The heatmap remains centred at its configured slot. At four columns Sectors precedes NIFTY 50 so the More card sits
-// below the uncut index card (the ordering is still sourced from order.json, with this documented layout exception).
-function dashboardPageOrder(phase, cols) {
+// The reading order is order.json's (page + market phase), with two documented layout exceptions:
+// - heatmap centred, four columns: Sectors precedes NIFTY 50 so the More card sits below the uncut index card;
+// - heatmap not centred (narrow grid, T-1895): Sectors and Biggest moves follow the heatmap's side cards (they read the
+//   heatmap's index), so they go after Levels to watch, just before Market news; on two columns NIFTY BANK, Breadth and
+//   Levels to watch are drawn and the heatmap's companions are one click away under More (t1643, t1077).
+function dashboardPageOrder(phase, cols, centred) {
   const order = pageOrder('dashboard', phase);
+  if (!centred) {
+    const companions = ['sectors', 'moves'].filter(id => order.includes(id));
+    const rest = order.filter(id => !companions.includes(id));
+    const at = rest.indexOf('news');
+    rest.splice(at < 0 ? rest.length : at, 0, ...companions);
+    return rest;
+  }
   if (cols !== 4) return order;
   const a = order.indexOf('n50'), b = order.indexOf('sectors');
   if (a < 0 || b < 0) return order;
@@ -267,7 +275,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     body: <ToApproveBody desk={view.desk} />, footer: <a href="/orchestrator">Open the desk</a>});
   const pageCards = cards.map(card => ({...card,
     urgency: card.id === 'approve' ? 'act' : card.id === 'pre' ? 'watch' : 'info'}));
-  const order = dashboardPageOrder(pagePhase, cols);
+  const order = dashboardPageOrder(pagePhase, cols, where.slot !== null);
   if (where.slot === null) return orderedSections('dashboard', pagePhase, [...pageCards, heat], card => card.urgency, order);
   // T-1765: beside the centred heatmap the side cards follow order.json, one column wide, at their sideRows height.
   const rows = LAYOUT.dashboardHeat.sideRows;
