@@ -205,7 +205,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     <span key="src" className="ui-chip" data-testid="market-insight-source" title={PROVIDER_NOTE}>{source ? (closed && /LIVE/i.test(String(source)) ? 'RECORDED DATA' : String(source).replace(/_/g, ' ')) : 'source not read'}</span>,   // honest label: a closed market is recorded data, never LIVE
   ].filter(Boolean);
   const notices = <>
-    {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">STALE LIMIT NOT LOADED: {data.config.error || 'the config route answered nothing'}; ages are shown, nothing is called LIVE.</p> : null}
+    {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">Could not load the quote freshness limit; ages are still shown, and no data is labelled live.</p> : null}
     {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>CONFIG: {cfg.problems.length} problem{cfg.problems.length === 1 ? '' : 's'}: {cfg.problems.join('; ')}</p> : null}
     {frozen.frozen ? <p className="ui-state" data-kind="stale">Index spot is frozen {frozen.since ? `from ${frozen.since}` : '(closing auction)'}: {frozen.text} {symbol} futures are not available as a live proxy in the Insight feed.</p> : null}
     {expiry.isExpiryDay ? <p className="ui-state">EXPIRY DAY: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series.</p> : null}
