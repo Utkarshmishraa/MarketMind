@@ -57,3 +57,7 @@ P1
 - T-1568 | decisions event_loop metrics | lag_over_2000ms count for the session | near 0
 - T-1581 | /backtesting (after the rebuild finishes) | stock cells | scored over 10 (Flash) / 63 (Short Term) sessions
 - T-1881 | /system jobs | aiad-knowledge-intake | OK with a run after the deploy
+
+## Real phone (Samsung M11 over adb, added 25 Oct)
+- 08:30-09:15: `adb devices` lists the phone; open https://utkarsh-1.tailfa041a.ts.net in its Chrome (tester login misharamanju635@ -> only Dashboard, Desk, Trades, Options, Charts, Backtest, AI; writes refused). Inspect from chrome://inspect on the PC: no console errors, pages usable by touch.
+- During the session: Desk and Trades on the phone with the owner login (full access): alert ack and approve work by touch; note any slowness.
