@@ -222,7 +222,7 @@ function Risk({p, ctx, open}) {
 }
 
 const NA_STEPS = (open, learn) => [
-  `Alert · none, you took it yourself (${unavailableText('the Tracker sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
+  `Alert · none: this is your trade, not a MarketMind alert (${unavailableText('the Tracker sends no alert or idea link for personal legs')}). ${learn.alert || ''}`,
   `Evidence · not an MIA idea. ${learn.evidence || ''}`,
   `Approval · your own trade. ${learn.approval || ''}`,
   ...(open ? [`Outcome · written when it closes. ${learn.outcome || ''}`] : []),

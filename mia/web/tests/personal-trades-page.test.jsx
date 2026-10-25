@@ -621,7 +621,7 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(html).not.toMatch(/<details[^>]* open/);   // closed by default
     const details = html.match(/<details[\s\S]*?<\/details>/g) || [];
     expect(details.length).toBeGreaterThanOrEqual(2);
-    expect(html).toMatch(/Alert · none, you took it yourself \(Not available: the Tracker sends no alert or idea link for personal legs\)/);   // the reason is kept, the ticket id is not (T-1506)
+    expect(html).toMatch(/Alert · none: this is your trade, not a MarketMind alert \(Not available: the Tracker sends no alert or idea link for personal legs\)/);   // the reason is kept, the ticket id is not (T-1506)
     expect(details.join(' ')).toMatch(/Kite fills table: Not available/);
     const t3 = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
     const outside = t3.replace(/<details[\s\S]*?<\/details>/g, '');
@@ -857,7 +857,7 @@ describe('T-855 trade file layout', () => {
   it('an open personal trade: the steps that do not apply are one line each in the money card, never a box', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
     const chips = (html.match(/data-testid="na-steps"[\s\S]*?<\/ul>/) || [''])[0];
-    expect(text(chips)).toMatch(/Alert · none, you took it yourself.*Evidence · not an MIA idea.*Approval · your own trade.*Outcome · written when it closes/s);
+    expect(text(chips)).toMatch(/Alert · none: this is your trade, not a MarketMind alert.*Evidence · not an MIA idea.*Approval · your own trade.*Outcome · written when it closes/s);
     expect(html).not.toMatch(/data-state="na"/);
     expect(html).toMatch(/data-testid="trade-events"/);
     expect(html).not.toMatch(/<aside/);
