@@ -5,6 +5,7 @@ import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fix
 import {mockTrades} from './support/trades-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
 import * as F from '../market-insight-fixtures.js';
+import {afterLayoutPaint} from './support/layout-relations';
 
 // Owner 23 Oct 2026 (live, :3300 at 1707x898): "few UI cards on the center parts have a scrollbar, and small cards have a
 // scrollbar despite having space - not looking good". The rule under test (CardGrid + lib/ui-core/layout-cards.js): a
@@ -55,7 +56,7 @@ async function wasted(page: Page) {
 
 async function check(page: Page, w: number, h: number, label: string) {
   await expect(page.locator('.ui-grid article.ui-card').first()).toBeVisible({timeout: 40_000});
-  await page.waitForTimeout(600);   // the measuring pass and the re-pack settle in two animation frames
+  await afterLayoutPaint(page);   // the measuring pass and the re-pack settle in two animation frames
   const res = await wasted(page);
   console.log(`${label} ${w}x${h}: ${res.seen.join(' ')}`);
   expect(res.out, `${label} at ${w}x${h}; cards: ${res.seen.join(' ')}`).toEqual([]);

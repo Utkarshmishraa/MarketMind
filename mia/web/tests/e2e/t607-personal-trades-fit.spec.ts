@@ -2,7 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
-import {boxOf, expectSameSize} from './support/layout-relations';
+import {afterLayoutPaint, boxOf, expectSameSize} from './support/layout-relations';
 
 // T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades at
 // the live laptop's 125%-scaled viewport (1536x730), 1366x768, 1673x908 and 1280x720: the trade list and the trade file
@@ -147,7 +147,7 @@ for (const [width, height] of SIZES) {
     await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,931');   // T-1478: signed, as on the Dashboard
     await expect(page.locator('[data-card="now"]')).toContainText('−₹165.00');
     await page.mouse.move(0, 0);
-    await page.waitForTimeout(400);
+    await afterLayoutPaint(page);
     const f = await facts(page);
     expect(f.scrollWidth, `document never wider than the viewport (${f.widest})`).toBe(f.vw);
     expect(f.docScroll, 'no page-level vertical scroll').toBe(false);
@@ -197,7 +197,7 @@ test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page})
   await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
-    await page.waitForTimeout(60);
+    await afterLayoutPaint(page);
     const f = await facts(page);
     expect(f.scrollWidth, `width ${width}: ${f.widest}`).toBe(f.vw);
     expect(f.header, `width ${width}: header one row`).toBeLessThanOrEqual(64);
@@ -213,7 +213,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
   await expect(page.locator('[data-chip="data"]')).toHaveText(/^(Data|No feed)/);   // T-1166: no source name, one provider
   for (const width of [1280, 1360, 1440, 1536, 1600]) {
     await page.setViewportSize({width, height: 720});
-    await page.waitForTimeout(80);
+    await afterLayoutPaint(page);
     for (const chip of ['phase', 'kite', 'data', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`), `${chip} at ${width}`).toBeInViewport({ratio: 1});
     await expect(page.locator('[data-control="menu"]'), `? menu at ${width}`).toBeInViewport({ratio: 1});
     expect((await facts(page)).header, `header one row at ${width}`).toBeLessThanOrEqual(64);

@@ -65,7 +65,7 @@ test('T-1616 the rail does not move across load and three polls (index numbers, 
   }
   // the Checked age walks through one- and two-digit seconds between polls
   for (const s of [3, 9]) { elapsed += s * 1000; await page.clock.runFor(s * 1000); xs.push(Math.round((await about.boundingBox())!.x)); }
-  await page.waitForTimeout(200);   // let the last frame's layout-shift entries reach the observer
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   expect.soft(new Set(xs).size, `"About this page" x across polls: ${xs.join(', ')}`).toBe(1);
   const shifts = await page.evaluate(() => (window as unknown as {__railShifts: string[]}).__railShifts);
   expect(shifts, 'layout-shift entries attributed to the rail').toEqual([]);

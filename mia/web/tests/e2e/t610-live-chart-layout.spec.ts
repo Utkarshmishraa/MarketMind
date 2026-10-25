@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
-import {boxOf, expectAligned, expectBelow, expectInside, expectSamePlace, viewport} from './support/layout-relations';
+import {afterLayoutPaint, boxOf, expectAligned, expectBelow, expectInside, expectSamePlace, viewport} from './support/layout-relations';
 
 // T-610 (user 9 Oct ~19:05): on the Live chart (chart v2) the left and right side panels are wider, the chart a little
 // smaller, and the text that sat above the chart (timeframe reasons, legend, freeze line, notes) is below it, so the
@@ -279,7 +279,7 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
-    await page.waitForTimeout(600);
+    await afterLayoutPaint(page);
     const f = await layout(page);
     console.log(`T-610 ${width}x${height}`, JSON.stringify({rail: Math.round(f.rail.width), context: Math.round(f.context.width), chart: Math.round(f.frame.width),
       chartH: Math.round(f.frame.height), gap: Math.round(f.frame.top - f.toolbar.bottom), grid: Math.round(f.grid.width), scrollers: f.scrollers, minFont: f.minFont}));

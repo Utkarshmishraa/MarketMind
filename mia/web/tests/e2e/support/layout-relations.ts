@@ -6,6 +6,11 @@ import {expect, type Locator, type Page} from '@playwright/test';
 // One helper for every spec; the only number here is the measuring tolerance (sub-pixel rounding of boxes).
 export const TOLERANCE_PX = 1;
 
+/** Let layout, ResizeObserver and layout-shift observers process two browser paints without sleeping for a guessed time. */
+export async function afterLayoutPaint(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 export type Box = {x: number; y: number; width: number; height: number};
 type Target = Locator | Box;
 type Axis = 'x' | 'y' | 'both';

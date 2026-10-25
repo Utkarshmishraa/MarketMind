@@ -3,6 +3,7 @@ import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
 import {INSIGHT_ROOT, emptyAreaRatio} from './support/empty-area';
 import * as F from '../market-insight-fixtures.js';
+import {afterLayoutPaint} from './support/layout-relations';
 
 // T-608 + current follow-up: one Insight layout, full OI strike-table visibility, and the OI visual uses its panel height.
 // SIMULATED payloads only (tests/market-insight-fixtures.js): every backend request is answered here and anything
@@ -120,7 +121,7 @@ for (const [width, height] of SIZES) {
     for (const q of QUESTIONS.filter(x => x !== 'q1')) {
       await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
       await expect(page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`), `${q} full view in its drawer`).toBeVisible();
-      await page.waitForTimeout(300);
+      await afterLayoutPaint(page);
       const d = await sideways(page);
       expect(d.out, `${q} drawer: elements scrolling sideways`).toEqual([]);
       expect(d.docWide, `${q} drawer: document wider than the viewport`).toBe(false);
@@ -132,7 +133,7 @@ for (const [width, height] of SIZES) {
     expect(s.pageTall, 'cards: page-level vertical scroll').toBe(false);
     await page.locator('[data-card="means"] .ui-card-title').click();
     await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeVisible();
-    await page.waitForTimeout(300);
+    await afterLayoutPaint(page);
     s = await sideways(page);
     expect(s.out, 'q1: elements scrolling sideways').toEqual([]);
     expect(s.docWide, 'q1: document wider than the viewport').toBe(false);

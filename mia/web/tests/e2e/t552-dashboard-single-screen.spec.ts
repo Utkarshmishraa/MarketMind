@@ -2,7 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {mockConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {emptyAreaRatio} from './support/empty-area';
-import {expectAtMostFraction} from './support/layout-relations';
+import {afterLayoutPaint, expectAtMostFraction} from './support/layout-relations';
 import {ALL_CARDS_VIEWPORT, AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, expectInMore, idx, mockBackends, option} from './support/dashboard-fixtures';
 
 const NEWS = {fetchedAt: AT, items: [
@@ -319,7 +319,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     await expect(page.locator('[data-kpi="stocks"] .ui-kpi-value')).toHaveText('31 / 18');
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
-    await page.waitForTimeout(400);
+    await afterLayoutPaint(page);
     const facts = await layoutFacts(page);
     expect(facts.scrollers, 'no page-level vertical scroll').toEqual([]);
     expect(facts.hScroll, 'no horizontal scroll').toBe(false);

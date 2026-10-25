@@ -36,7 +36,6 @@ async function recordShifts(page: Page) {
 }
 async function settledShifts(page: Page) {
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await page.waitForTimeout(300);   // the chart's ResizeObserver repaint and the last frame's entries reach the observer
   return page.evaluate(() => (window as unknown as {__t1648: {cls: number; shifts: string[]}}).__t1648);
 }
 function held() {

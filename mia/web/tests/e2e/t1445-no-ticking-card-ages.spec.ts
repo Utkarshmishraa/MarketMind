@@ -56,7 +56,6 @@ test('T-1445 nothing counts up: 45 s later every card and KPI age reads the same
   await open(page, 1366, 768, 3000, {install: true});
   const before = {cards: (await cardAges(page)).map((c) => c.age), kpis: await kpiAges(page)};
   await page.clock.fastForward(45_000);
-  await page.waitForTimeout(300);
   const after = {cards: (await cardAges(page)).map((c) => c.age), kpis: await kpiAges(page)};
   expect(after.cards.filter(Boolean).every((a) => !/\d+ s\b/.test(a as string))).toBe(true);
   expect(after.kpis.every((a) => !/^\d+ s$/.test(a))).toBe(true);
