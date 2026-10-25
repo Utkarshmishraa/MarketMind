@@ -199,7 +199,8 @@ none of which exist in Docker. A session's record now comes from the Docker jobs
 
 The supported remote path for this Windows Docker deployment is Tailscale Serve; access is controlled by the
 Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). The retired Wi-Fi gateway,
-phone passcode, and legacy `/login` routes are removed. Tailscale users receive the same owner app as localhost.
+phone passcode, and legacy `/login` routes are removed. The owner's Tailscale logins get the same app as localhost;
+other logins get the tester view (T-1917, "Private access from another device").
 
 ## Keeping logs and the session record (Docker runtime; T-1205)
 
@@ -744,6 +745,16 @@ Their numbers are separate evidence sets; neither approves a trade.
 Windows Tailscale Serve exposes the local Docker app only to the owner's tailnet. Check the HTTPS name with
 `tailscale serve status`; open it from a device signed into the authorized tailnet. `docs/DOCKER-LOCAL.md` has setup
 and stop commands. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
+
+**Owner vs testers (T-1917).** `MIA_OWNER_TAILSCALE_LOGINS` is a comma list (case-insensitive) of the owner's Tailscale
+logins. It is machine-only: put the line `MIA_OWNER_TAILSCALE_LOGINS=<login>[,<login>...]` in the untracked
+`local-data/docker/web-access.env` (the web container's `env_file`, `deploy/docker/compose.yaml`; never commit the
+value), then recreate the web container. Roles (`mia/web/lib/host-guard.mjs` `accessRole`, from the request headers):
+- **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
+- **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and System › AI
+  only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
+  Development board and Kite login APIs are refused, and every write is refused (view only).
+- Unset or empty: every signed-in Tailscale login is the owner (the behaviour before T-1917).
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 

@@ -26,17 +26,27 @@ export function hostRefusal(hostHeader, env = process.env) {
   return `host ${name || '(none)'} not allowed`;
 }
 
-/**
- * T-1768 (lead decision 24 Oct, owner delegated): only the PC itself writes. A request is from this PC when its Host is
- * loopback (live :4000, local :3000) and it did not come through Tailscale Serve (which adds Tailscale-User-Login).
- * The phone / tailnet host is view only.
- */
-/** T-1768, owner 25 Oct ("i would be using the same link on this machine ... so i cant approve"): who may write -
- *  this PC itself, or the owner's tailnet through Tailscale Serve (a ts.net Host that carries the signed-in
- *  Tailscale-User-Login header Serve adds). Anything else that reaches the app is view-only. */
-export function trustedWriter(headers) {
-  const host = hostname(headers.get('host'));
-  const login = String(headers.get('tailscale-user-login') || '').trim();
-  if (isLoopbackHostname(host)) return !login;
-  return isTailnetHostname(host) && Boolean(login);
+/** T-1917 (owner 25 Oct): the owner's Tailscale logins, from the machine-only env MIA_OWNER_TAILSCALE_LOGINS (comma list,
+ *  case-insensitive; never in git: deploy/docker/compose.yaml reads it from the untracked web-access.env). null = unset. */
+export function ownerLogins(env = process.env) {
+  const logins = String(env.MIA_OWNER_TAILSCALE_LOGINS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  return logins.length ? new Set(logins) : null;
 }
+
+/** T-1768 / T-1917: who is asking, from the request headers only (never a browser value).
+ *  owner  = this PC itself (a loopback Host that did not come through Tailscale Serve, which adds Tailscale-User-Login),
+ *           or a ts.net Host whose signed-in login is in MIA_OWNER_TAILSCALE_LOGINS (list unset: any signed-in login,
+ *           the 25 Oct behaviour: "i would be using the same link on this machine ... so i cant approve");
+ *  tester = a ts.net Host with a signed-in login that is not in the list: seven pages, view only;
+ *  viewer = anything else the host guard let in: view only. */
+export function accessRole(headers, env = process.env) {
+  const host = hostname(headers.get('host'));
+  const login = String(headers.get('tailscale-user-login') || '').trim().toLowerCase();
+  if (isLoopbackHostname(host)) return login ? 'viewer' : 'owner';
+  if (!isTailnetHostname(host) || !login) return 'viewer';
+  const owners = ownerLogins(env);
+  return !owners || owners.has(login) ? 'owner' : 'tester';
+}
+
+/** Only the owner writes (T-1768). */
+export const trustedWriter = (headers, env = process.env) => accessRole(headers, env) === 'owner';

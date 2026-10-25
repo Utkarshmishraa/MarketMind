@@ -44,6 +44,29 @@ export const PAGE_TABS = Object.freeze({
 const routeOf = (href) => String(href || '').split(/[?#]/)[0];
 const queryOf = (href) => { const i = String(href || '').indexOf('?'); return i < 0 ? '' : String(href).slice(i + 1); };
 
+// T-1917 (owner 25 Oct): a tester (a Tailscale login that is not the owner's; lib/host-guard.mjs accessRole) sees seven
+// pages: Dashboard, Desk, Trades, Options, Charts, Backtest and AI (System › AI). Holdings and every other page are
+// refused by middleware.js; the header shows only these.
+const TESTER_PAGE_IDS = ['dashboard', 'desk', 'trades', 'options', 'charts', 'backtest'];
+const TESTER_HIDDEN_ROUTES = ['/portfolio'];
+export const TESTER_AI = Object.freeze({id: 'ai', href: '/system?tab=ai', label: 'AI', key: 'a', match: []});
+const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMap((p) => p.match)
+  .filter((r) => !TESTER_HIDDEN_ROUTES.includes(r));
+
+/** True when a tester may open this page (`search` = the query string, else the href's own; System only as its AI tab). */
+export function testerPageAllowed(pathname, search = '') {
+  const route = routeOf(pathname) || '/';
+  if (route === '/system') {
+    const params = new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, ''));
+    return params.get('tab') === 'ai';
+  }
+  return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
+}
+
+/** The header pages for a role: everything for the owner, the seven for a tester. */
+export const pagesFor = (role) => (role === 'tester'
+  ? [...PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)), TESTER_AI] : PAGES);
+
 /** The page a route belongs to (null for a route outside the eight, e.g. /ui-fixture). */
 export function pageFor(pathname) {
   const route = routeOf(pathname);

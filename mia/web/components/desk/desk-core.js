@@ -52,8 +52,9 @@ export function ackState(body, now) {
 /** The Desk's read-only rule: a screen that is neither this PC nor the owner's Tailscale link acts on nothing. Owner
  *  25 Oct: approves through https://utkarsh-1.tailfa041a.ts.net, also from the phone when away. The server decides for
  *  real (lib/host-guard.mjs trustedWriter: this PC, or Tailscale Serve's signed-in login); this only hides buttons that
- *  would be refused. */
-export function deskReadOnly(win) {
-  if (!win) return true;
+ *  would be refused. T-1917: also read-only when this web server says so for this request (/api/shell/machine
+ *  readOnly, e.g. a tester's Tailscale login). */
+export function deskReadOnly(win, machine = null) {
+  if (!win || machine?.readOnly === true) return true;
   return !isTrustedAppHostname(win.location?.hostname);
 }
