@@ -20,7 +20,7 @@ function TradeFile({ row, ctx }) {
 import { positionPriceStatus } from '../components/personal/live-prices.js';
 import { istEventTime } from '../lib/ist-format.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal/plain.js';
-import Performance from '../components/personal/Performance.jsx';
+import Performance, { TradingCalendar } from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
 import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
@@ -311,13 +311,25 @@ describe('stops, time and the closed-trade review', () => {
   });
 });
 
-describe('calendar from market_calendar.json', () => {
+describe('calendar from the served session schedule', () => {
   it('1 Oct 2026 is a Thursday, 2 Oct an NSE holiday, 3 Oct a Saturday; P&L there is flagged, not drawn', () => {
-    const weeks = tradingMonth('2026-10', config.calendar.holidays, [{ date: '2026-10-01', net_pnl: 500, n_trades: 1 }, { date: '2026-10-03', net_pnl: 100, n_trades: 1 }]);
+    const weeks = tradingMonth('2026-10', config.schedule, [{ date: '2026-10-01', net_pnl: 500, n_trades: 1 }, { date: '2026-10-03', net_pnl: 100, n_trades: 1 }]);
     expect(weeks[0].slice(0, 3)).toEqual([null, null, null]);
     expect(weeks[0][3]).toMatchObject({ date: '2026-10-01', kind: 'trading', net: 500 });
     expect(weeks[0][4]).toMatchObject({ date: '2026-10-02', kind: 'holiday' });
     expect(weeks[0][5]).toMatchObject({ date: '2026-10-03', kind: 'weekend', conflict: true });
+  });
+  it('T-1664: Muhurat Sun 8 Nov 2026 is a special trading session, not a weekend data problem', () => {
+    const weeks = tradingMonth('2026-11', config.schedule, [{ date: '2026-11-08', net_pnl: 250, n_trades: 1 }]);
+    const day = weeks.flat().find(c => c?.date === '2026-11-08');
+    expect(day).toMatchObject({ kind: 'special', net: 250, conflict: false });
+    expect(weeks.flat().find(c => c?.date === '2026-11-07')).toMatchObject({ kind: 'weekend' });
+    // a day the schedule reader cannot answer is unverified, never guessed from the weekday
+    const unread = { ...config.schedule, session_days: { days: {}, special: {} } };
+    expect(tradingMonth('2026-11', unread, []).flat().find(c => c?.date === '2026-11-09')).toMatchObject({ kind: 'unverified' });
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} cells={[{ date: '2026-11-08', net_pnl: 250, n_trades: 1 }]} />);
+    expect(html).toContain('data-kind="special"');
+    expect(html).not.toContain('P&amp;L on a non-trading day');
   });
 });
 
@@ -367,19 +379,19 @@ describe('charts open on demand only', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
   it('Performance opens the equity and drawdown chart by default (user 8 Oct); R buckets stay on demand; closable', () => {
-    const first = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} holidays={config.calendar.holidays} ctx={ctxFor()} />);
+    const first = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} schedule={config.schedule} ctx={ctxFor()} />);
     expect((first.match(/<svg/g) || []).length).toBe(1);
     expect(text(first)).toMatch(/Equity and drawdown\s*Close chart/);
     expect(text(first)).toMatch(/Trade R buckets \(net\)\s*Open chart/);
-    const closed = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: false }} />);
+    const closed = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} schedule={config.schedule} ctx={ctxFor()} initialCharts={{ equity: false }} />);
     expect(closed).not.toMatch(/<svg/);
     expect(text(closed)).toMatch(/Open chart/);
     expect(closed).toMatch(/data-testid="equity-table"/);
     expect(text(closed)).toMatch(/Drawdown ₹/);
     expect(text(closed)).not.toMatch(/R \(acct\)|1R/);   // T-885: drawdown in rupees only
-    const open = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true, buckets: true }} />);
+    const open = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1, C2]} schedule={config.schedule} ctx={ctxFor()} initialCharts={{ equity: true, buckets: true }} />);
     expect((open.match(/<svg/g) || []).length).toBe(2);
-    const phone = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true }} noCharts />);
+    const phone = renderToStaticMarkup(<Performance data={ANALYTICS} period="month" trades={[C1]} schedule={config.schedule} ctx={ctxFor()} initialCharts={{ equity: true }} noCharts />);
     expect(phone).not.toMatch(/<svg/);
     expect(text(phone)).not.toMatch(/Open chart/);
   });
