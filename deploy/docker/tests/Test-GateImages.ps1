@@ -4,16 +4,20 @@
 # built, tagged or removed and Docker Desktop is never needed.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-GateImages.ps1
 $dockerDir = Split-Path $PSScriptRoot -Parent
-. (Join-Path $dockerDir 'DeployImages.ps1')
+. (Join-Path $dockerDir 'DeployImages.ps1')   # with DeployEvidence.ps1 (Resolve-MmTree, Resolve-MmFullSha)
 . (Join-Path $dockerDir 'GateImages.ps1')
 . (Join-Path $dockerDir 'MarketHoursHold.ps1')   # Read-MmOpsConf
 $global:ImageIds = @{}   # image ref -> content id
+$global:DockerCalls = New-Object System.Collections.Generic.List[string]
 function docker {
+    $global:DockerCalls.Add(($args -join ' '))
     $global:LASTEXITCODE = 0
     if ($args[0] -eq 'version') { return 'linux/amd64' }
-    if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') {
+    if ($args[0] -eq 'image' -and $args[1] -in @('inspect', 'ls')) {
         $id = $global:ImageIds["$($args[-1])"]; if (-not $id) { $global:LASTEXITCODE = 1; return }; return $id
     }
+    if ($args[0] -eq 'image' -and $args[1] -eq 'rm') { $global:ImageIds.Remove("$($args[2])"); return }
+    if ($args[0] -eq 'tag') { $global:ImageIds["$($args[2])"] = $global:ImageIds["$($args[1])"]; return }
     $global:LASTEXITCODE = 1
 }
 $bad = 0
@@ -65,7 +69,38 @@ try {
     Check 'deploy: a missing image = mismatch' ($m.State -eq 'mismatch' -and $m.Detail -match 'web is missing')
 } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 
-# 5. Run-Docker -ImageTag: a full production build only, with a gate tag; refused before any lock, build or docker call
+# 5. the build-once flow: build, gate, then (only on a pass with unchanged images) the record and the :<sha8> tags;
+#    the gate tag is removed in every case. HEAD of the checkout this test runs in (the gate runs it in a one-commit copy).
+$repo = (Resolve-Path (Join-Path $dockerDir '..\..')).Path
+$head8 = Get-MmSha8 (Resolve-MmFullSha -Repo $repo -Ref 'HEAD')
+$gateTag = Get-MmGateImageTag -Tree (Resolve-MmTree -Repo $repo -Ref 'HEAD')
+$svcs = @('web', 'decisions')
+$quiet = { param($m) }
+function Invoke-Flow([scriptblock]$Build, [scriptblock]$Gate) {
+    $global:DockerCalls.Clear(); $script:gateRan = $false
+    $root = Join-Path ([IO.Path]::GetTempPath()) ("mm-t1921-" + [guid]::NewGuid().ToString('N'))
+    $rc = Invoke-MmGateBuildOnce -Repo $repo -LocalData $root -Services $svcs -Build $Build -RunGate $Gate -Say $quiet
+    $rec = Read-MmGateImageRecord -Path (Join-Path $root "gate-logs\$head8\images.txt")
+    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    return @{ Rc = $rc; Record = $rec; GateTagsLeft = @($svcs | Where-Object { $global:ImageIds.ContainsKey("marketmind/${_}:$gateTag") }).Count;
+              ShaTags = @($svcs | Where-Object { $global:ImageIds.ContainsKey("marketmind/${_}:$head8") }).Count }
+}
+$built = { param($full, $tag) foreach ($s in $svcs) { $global:ImageIds["marketmind/${s}:$tag"] = "sha256:$s-built" }; 0 }
+$global:ImageIds.Clear()
+$r = Invoke-Flow { param($full, $tag) 1 } { param($tag) $script:gateRan = $true; 0 }
+Check 'flow: a failed build runs no gate, records nothing, tags nothing' ($r.Rc -eq 1 -and -not $script:gateRan -and $null -eq $r.Record -and $r.ShaTags -eq 0)
+$global:ImageIds.Clear()
+$r = Invoke-Flow $built { param($tag) 1 }
+Check 'flow: a failed gate records nothing, tags nothing for the deploy and removes the gate tag' ($r.Rc -eq 1 -and $null -eq $r.Record -and $r.ShaTags -eq 0 -and $r.GateTagsLeft -eq 0)
+$global:ImageIds.Clear()
+$r = Invoke-Flow $built { param($tag) $global:ImageIds["marketmind/decisions:$tag"] = 'sha256:rebuilt'; 0 }
+Check 'flow: an image changed while the gate ran: not recorded, not tagged (the deploy rebuilds)' ($r.Rc -eq 1 -and $null -eq $r.Record -and $r.ShaTags -eq 0 -and $r.GateTagsLeft -eq 0)
+$global:ImageIds.Clear()
+$r = Invoke-Flow $built { param($tag) if ($tag -ne $gateTag) { return 9 }; 0 }
+Check "flow: a passed gate records the tested ids and tags them :$head8; the gate tag is gone" ($r.Rc -eq 0 -and $r.Record.Tag -eq $gateTag -and $r.Record.Ids['decisions'] -eq 'sha256:decisions-built' -and $r.ShaTags -eq 2 -and $r.GateTagsLeft -eq 0 -and $global:ImageIds["marketmind/web:$head8"] -eq 'sha256:web-built')
+Check 'flow: the gate tag is untagged with docker image rm (never a prune or :prod)' (-not ($global:DockerCalls | Where-Object { $_ -match 'prune|:prod' }))
+
+# 6. Run-Docker -ImageTag: a full production build only, with a gate tag; refused before any lock, build or docker call
 foreach ($case in @(@{ A = @{ Action = 'up'; ImageTag = 'gate-0123456789ab' }; Want = "full '-Action build'" },
                     @{ A = @{ Action = 'build'; Service = @('web'); ImageTag = 'gate-0123456789ab' }; Want = "full '-Action build'" },
                     @{ A = @{ Action = 'build'; ImageTag = 'prod' }; Want = 'gate-<12 hex' })) {

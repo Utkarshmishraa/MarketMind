@@ -164,13 +164,21 @@ def _image_code(tmp_path: Path, change=None) -> subprocess.CompletedProcess:
     commit (tests left out, as the Dockerfiles do); ``change(images)`` then edits one image."""
     work = fake_repo(tmp_path, real=("scripts/gate-image-code.sh", "deploy/docker/services.json"), stubs={
         "mia/orchestrator/engine.py": "X = 1\n", "mia/server/app.py": "Y = 2\n", "mia/orchestrator/tests/test_x.py": "",
-        "aiad/src/ai/core.py": "Z = 3\n"})
+        "aiad/src/aiad/core.py": "Z = 3\n"})
     images = tmp_path / "images"
     for svc in __import__("json").loads((work / "deploy/docker/services.json").read_text(encoding="utf-8"))["services"]:
         if svc["name"] == "web":
             continue
         app = "aiad" if any(o.startswith("aiad/") for o in svc.get("owns", [])) else "mia"
         shutil.copytree(work / app, images / svc["name"] / "opt" / app, ignore=shutil.ignore_patterns("tests"))
+        if app == "aiad":   # pip's copy in site-packages, and setuptools' build/ scratch (not compared)
+            shutil.copytree(work / "aiad" / "src" / "aiad", images / svc["name"] / "site" / "aiad")
+            (images / svc["name"] / "opt" / "aiad" / "build").mkdir()
+            (images / svc["name"] / "opt" / "aiad" / "build" / "old.py").write_text("stale = 1\n")
+    fake_python = tmp_path / "fake-python"   # the image's python: where pip installed aiad
+    fake_python.mkdir()
+    (fake_python / "python").write_text(f'#!/bin/sh\necho "{images}/$MM_SVC/site/aiad"\n', encoding="utf-8")
+    (fake_python / "python").chmod(0o755)
     if change:
         change(images)
     stub = tmp_path / "docker"
@@ -178,6 +186,7 @@ def _image_code(tmp_path: Path, change=None) -> subprocess.CompletedProcess:
 img=""; while [ $# -gt 0 ]; do case "$1" in --entrypoint) shift 2; img="$1"; shift; break ;; *) shift ;; esac; done
 svc="${{img#marketmind/}}"; svc="${{svc%%:*}}"
 [ -d "{images}/$svc" ] || {{ echo "Unable to find image '$img'" >&2; exit 125; }}
+export MM_SVC="$svc" PATH="{fake_python}:$PATH"
 shift; exec sh -c "${{1//\\/opt\\//{images}/$svc/opt/}}"
 """, encoding="utf-8")
     stub.chmod(0o755)
@@ -193,9 +202,13 @@ def test_images_with_the_commits_python_files_pass(tmp_path):
 
 @linux
 def test_an_image_whose_python_differs_from_the_commit_fails(tmp_path):
-    out = _image_code(tmp_path, lambda images: (images / "trades" / "opt" / "mia" / "server" / "app.py").write_text("Y = 9\n"))
-    assert out.returncode == 1 and "[FAIL] built images ship this commit's code — 1 image(s)" in out.stdout
-    assert "trades: marketmind/trades:gate-0123456789ab differs" in out.stdout and "app.py: FAILED" in out.stdout
+    def change(images):
+        (images / "trades" / "opt" / "mia" / "server" / "app.py").write_text("Y = 9\n")
+        (images / "ai" / "site" / "aiad" / "core.py").write_text("Z = 0\n")   # the installed package, not the copy
+    out = _image_code(tmp_path, change)
+    assert out.returncode == 1 and "[FAIL] built images ship this commit's code — 2 image(s)" in out.stdout, out.stdout
+    assert "trades: marketmind/trades:gate-0123456789ab differs" in out.stdout and "server/app.py: FAILED" in out.stdout
+    assert "ai: marketmind/ai:gate-0123456789ab differs" in out.stdout and "src/aiad/core.py: FAILED" in out.stdout
 
 
 @linux

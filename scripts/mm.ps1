@@ -249,40 +249,24 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
 
 . (Join-Path $repo 'deploy\docker\GateImages.ps1')   # T-1921: build once, test the artifact
 function GateBuildOnce {
-    # T-1921: build the release images of HEAD once (marketmind/<service>:gate-<tree12>, :prod untouched), run the full
-    # gate with its client e2e against the built web image, and only after a passed gate tag them :<sha8> (the tag the
-    # deploy reuses) with their ids in local-data\gate-logs\<sha8>\images.txt. The gate tag is removed in every case.
-    $full = Resolve-MmFullSha -Repo $repo -Ref 'HEAD'
-    $tree = if ($full) { Resolve-MmTree -Repo $repo -Ref $full } else { '' }
-    if (-not $tree) { Say 'T-1921: cannot read the commit and tree of HEAD'; return 2 }
-    $sha8 = Get-MmSha8 $full
-    $tag = Get-MmGateImageTag -Tree $tree
-    Say "T-1921 build once: building the release images of $sha8 as marketmind/<service>:$tag (:prod is not touched)"
-    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'build', '-Ref', $full, '-ImageTag', $tag)
-    $started = Get-Date
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Error|error:|refus|Could not|FAIL|Exception|T-1921' } | ForEach-Object { Write-Host "  $_" }
-    $buildExit = $LASTEXITCODE
-    try {
-        if ($buildExit -ne 0) { Say "T-1921: the image build of $sha8 FAILED (Run-Docker exit $buildExit): no gate run, nothing to deploy"; return 1 }
-        $ids = Get-MmGateImageIds -Services $KnownServices -Tag $tag
-        Say "T-1921: images built in $([int]((Get-Date) - $started).TotalSeconds) s; the gate tests marketmind/web:$tag"
+    # T-1921: the build, the WSL gate and the docker client handed to the one flow in GateImages.ps1 (Invoke-MmGateBuildOnce)
+    $runDocker = Join-Path $repo 'deploy\docker\Run-Docker.ps1'
+    $build = {
+        param($full, $tag)
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $runDocker, '-Action', 'build', '-Ref', $full, '-ImageTag', $tag)
+        & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Error|error:|refus|Could not|FAIL|Exception|T-1921' } | ForEach-Object { Write-Host "  $_" }
+        return $LASTEXITCODE
+    }
+    $gate = {
+        param($tag)
         $env:GATE_IMAGE_TAG = $tag
         $env:GATE_DOCKER = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
-        $wslEnvBefore = $env:WSLENV
+        $before = $env:WSLENV
         $env:WSLENV = (@(@("$env:WSLENV" -split ':' | Where-Object { $_ }) + @('GATE_IMAGE_TAG', 'GATE_DOCKER/p')) -join ':')
-        try { $rc = InWsl 'scripts/run-gate.sh' }
-        finally { $env:WSLENV = $wslEnvBefore; Remove-Item Env:GATE_IMAGE_TAG, Env:GATE_DOCKER -ErrorAction SilentlyContinue }
-        if ($rc -ne 0) { return $rc }
-        $after = Get-MmGateImageIds -Services $KnownServices -Tag $tag
-        $changed = @($ids.Keys | Where-Object { $after[$_] -ne $ids[$_] })
-        if ($changed) { Say "T-1921: images changed while the gate ran ($($changed -join ', ')); not tagged for the deploy (it rebuilds)"; return 1 }
-        Write-MmGateImageRecord -Path (Join-Path $localData "gate-logs\$sha8\images.txt") -Tree $tree -Tag $tag -Ids $ids
-        Save-MmShaTags -Services $KnownServices -Sha8 $sha8 -Tag $tag
-        Say "T-1921: gate passed on the built images; mm deploy $sha8 reuses them (ids in local-data\gate-logs\$sha8\images.txt)"
-        return 0
-    } finally {
-        foreach ($svc in $KnownServices) { & docker image rm "marketmind/${svc}:$tag" 2>&1 | Out-Null }   # only the gate tag; :<sha8> keeps a passed gate's images
+        try { return (InWsl 'scripts/run-gate.sh') }
+        finally { $env:WSLENV = $before; Remove-Item Env:GATE_IMAGE_TAG, Env:GATE_DOCKER -ErrorAction SilentlyContinue }
     }
+    return (Invoke-MmGateBuildOnce -Repo $repo -LocalData $localData -Services $KnownServices -Build $build -RunGate $gate -Say ${function:Say})
 }
 
 switch ($Command) {

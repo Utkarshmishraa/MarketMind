@@ -6,7 +6,8 @@
   deploy reuses, T-1416 / T-1707) with their ids written to local-data\gate-logs\<sha8>\images.txt. The deploy then
   reuses an image only while its id still matches that record; a mismatch rebuilds as before. GATE_BUILD_ONCE=0 (or a
   missing record) leaves the gate and the deploy exactly as they were.
-  Functions only; DeployImages.ps1 (Get-MmImageContentId) must be loaded first.
+  Functions only; DeployImages.ps1 (Get-MmImageContentId, Save-MmShaTags) and DeployEvidence.ps1 (Resolve-MmTree)
+  must be loaded first.
 #>
 
 function Test-MmGateBuildOnce {
@@ -76,4 +77,39 @@ function Test-MmGateImageRecord {
     }
     if ($bad) { return @{ State = 'mismatch'; Detail = ($bad -join '; ') } }
     return @{ State = 'match'; Detail = '' }
+}
+
+function Invoke-MmGateBuildOnce {
+    # T-1921: the one build-once gate flow (scripts\mm.ps1 gate with GATE_BUILD_ONCE=1). Build HEAD's release images as
+    # marketmind/<service>:gate-<tree12> (-Build: param($full, $tag) -> exit code), run the full gate on them (-RunGate:
+    # param($tag) -> exit code), and only after a passed gate whose images did not change meanwhile write their ids to
+    # local-data\gate-logs\<sha8>\images.txt and tag them :<sha8> (what the deploy reuses). The gate tag is removed in
+    # every case, so a failed build or gate leaves no tag behind. Returns the exit code for mm gate.
+    param([Parameter(Mandatory)] [string]$Repo, [Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string[]]$Services,
+        [Parameter(Mandatory)] [scriptblock]$Build, [Parameter(Mandatory)] [scriptblock]$RunGate, [scriptblock]$Say = { param($m) Write-Host "[mm] $m" })
+    $full = Resolve-MmFullSha -Repo $Repo -Ref 'HEAD'
+    $tree = if ($full) { Resolve-MmTree -Repo $Repo -Ref $full } else { '' }
+    if (-not $tree) { & $Say 'T-1921: cannot read the commit and tree of HEAD'; return 2 }
+    $sha8 = Get-MmSha8 $full
+    $tag = Get-MmGateImageTag -Tree $tree
+    & $Say "T-1921 build once: building the release images of $sha8 as marketmind/<service>:$tag (:prod is not touched)"
+    $started = Get-Date
+    try {
+        $buildExit = & $Build $full $tag
+        if ("$buildExit" -ne '0') { & $Say "T-1921: the image build of $sha8 FAILED (exit $buildExit): no gate run, nothing to deploy"; return 1 }
+        $ids = Get-MmGateImageIds -Services $Services -Tag $tag
+        & $Say "T-1921: images built in $([int]((Get-Date) - $started).TotalSeconds) s; the gate tests marketmind/web:$tag"
+        $rc = & $RunGate $tag
+        if ("$rc" -ne '0') { return [int]"$rc" }
+        $after = Get-MmGateImageIds -Services $Services -Tag $tag
+        $changed = @($ids.Keys | Where-Object { $after[$_] -ne $ids[$_] })
+        if ($changed) { & $Say "T-1921: images changed while the gate ran ($($changed -join ', ')); not tagged for the deploy (it rebuilds)"; return 1 }
+        Write-MmGateImageRecord -Path (Join-Path $LocalData "gate-logs\$sha8\images.txt") -Tree $tree -Tag $tag -Ids $ids
+        Save-MmShaTags -Services $Services -Sha8 $sha8 -Tag $tag
+        & $Say "T-1921: gate passed on the built images; mm deploy $sha8 reuses them (ids in local-data\gate-logs\$sha8\images.txt)"
+        return 0
+    } finally {
+        # only the gate tag: :<sha8> keeps a passed gate's images, and an image no tag holds any more is left for the cleanup
+        foreach ($svc in $Services) { & docker image rm "marketmind/${svc}:$tag" 2>&1 | Out-Null }
+    }
 }
