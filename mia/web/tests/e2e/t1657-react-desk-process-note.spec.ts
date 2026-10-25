@@ -69,6 +69,52 @@ test.describe('desk PC', () => {
     await expect(card.getByTestId('process-saved')).toHaveCount(1);
     await expect(card.getByTestId('process-saved')).toContainText('SIMULATED waited for a second candle');
   });
+
+  test('an ended linked trade shows its projected close kind and records one lesson once', async ({page}) => {
+    const id = 'i-ended-lesson';
+    const override = (u: URL) => {
+      if (u.pathname.endsWith('/api/orchestrator/ideas')) return {items: [{idea_id: id, status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION',
+        entry_at: '2026-10-25T05:00:00Z', events: [{type: 'NEW_IDEA', at: '2026-10-25T05:01:00Z'}],
+        approval: {approved: true, inbox_status: 'APPROVED', link_state: 'CLOSED', close_kind: 'PLAN_STOP'}}]};
+      if (u.pathname.endsWith('/api/orchestrator/inbox') && u.searchParams.get('view') !== 'queue') return {items: [{event_id: 'ended-event', status: 'APPROVED', category: 'OPTION_IDEA', segment: 'FNO',
+        title: 'NIFTY', event_at: '2026-10-25T05:01:00Z', decided_at: '2026-10-25T05:02:00Z', payload: {idea_id: id}}]};
+      return undefined;
+    };
+    await openNew(page, fx, {override});
+    await readyNew(page);
+    await selectNew(page, `end:${id}`);
+    const card = await caseCard(page, 'process');
+    await expect(card.getByTestId('close-kind')).toHaveText('Trade result: Plan stop');
+    await card.getByRole('button', {name: 'I followed the plan'}).click();
+    await expect(card.getByTestId('lesson-recorded')).toHaveText('Lesson recorded once.');
+    await expect(card.getByTestId('process-saved')).toContainText('Followed the plan');
+    await expect(card.getByRole('button', {name: 'I followed the plan'})).toHaveCount(0);
+    const sent = fx.posts.filter(p => p.path === `/api/orchestrator/ideas/${id}/process`);
+    expect(sent).toEqual([{path: `/api/orchestrator/ideas/${id}/process`, followed_plan: true}]);
+  });
+
+  test('the no lesson action requires the server accepted rule reason before saving', async ({page}) => {
+    const id = 'i-ended-lesson-no';
+    const override = (u: URL) => {
+      if (u.pathname.endsWith('/api/orchestrator/ideas')) return {items: [{idea_id: id, status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION', entry_at: '2026-10-25T05:00:00Z',
+        events: [{type: 'NEW_IDEA', at: '2026-10-25T05:01:00Z'}], approval: {approved: true, inbox_status: 'APPROVED', link_state: 'CLOSED', close_kind: 'EARLY_EXIT'}}]};
+      if (u.pathname.endsWith('/api/orchestrator/inbox') && u.searchParams.get('view') !== 'queue') return {items: [{event_id: 'ended-event-no', status: 'APPROVED', category: 'OPTION_IDEA', segment: 'FNO', title: 'NIFTY',
+        event_at: '2026-10-25T05:01:00Z', decided_at: '2026-10-25T05:02:00Z', payload: {idea_id: id}}]};
+      return undefined;
+    };
+    await openNew(page, fx, {override});
+    await readyNew(page);
+    await selectNew(page, `end:${id}`);
+    const card = await caseCard(page, 'process');
+    await card.getByRole('button', {name: 'I did not follow it'}).click();
+    await expect(card.getByRole('button', {name: 'Save lesson'})).toBeDisabled();
+    await card.getByLabel('Which rule did you break?').fill('entered after the cut-off');
+    await card.getByRole('button', {name: 'Save lesson'}).click();
+    await expect(card.getByTestId('lesson-recorded')).toHaveText('Lesson recorded once.');
+    await expect(card.getByTestId('process-saved')).toContainText('Did not follow the plan; rule broken: entered after the cut-off');
+    expect(fx.posts.filter(p => p.path === `/api/orchestrator/ideas/${id}/process`)).toEqual([
+      {path: `/api/orchestrator/ideas/${id}/process`, followed_plan: false, rule_broken: 'entered after the cut-off'}]);
+  });
 });
 
 test.describe('phone', () => {
