@@ -71,5 +71,43 @@
       "brief",
       "pre"
     ]
+  },
+  "options": {
+    "preopen": [
+      "ladder",
+      "pain",
+      "change",
+      "means",
+      "atm",
+      "move",
+      "liquidity",
+      "ref",
+      "tools",
+      "nolive"
+    ],
+    "session": [
+      "ladder",
+      "change",
+      "means",
+      "atm",
+      "liquidity",
+      "pain",
+      "move",
+      "tools",
+      "ref",
+      "nolive"
+    ],
+    "closed": [
+      "move",
+      "ladder",
+      "change",
+      "means",
+      "pain",
+      "atm",
+      "liquidity",
+      "ref",
+      "tools",
+      "nolive"
+    ]
   }
 }
