@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 26 Oct 2026 16:42 IST (after `223e4858`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 26 Oct 2026 16:46 IST (after `ff7fa62d`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 8 | 240 | 17 | 152 | 591 |
+| Claude | 8 | 240 | 17 | 151 | 592 |
 | Codex | 1 | 134 |  | 17 | 173 |
 | User |  |  |  | 4 | 6 |
-| **All (1349)** | **9** | **374** | **17** | **173** | **770** |
+| **All (1349)** | **9** | **374** | **17** | **172** | **771** |
 
 **In Progress:** T-1172 (Claude), T-1184 (Claude), T-1250 (Claude), T-1394 (Claude), T-1929 (Codex), T-1520 (Claude), T-1645 (Claude), T-1401 (Claude), T-1402 (Claude)
 
@@ -807,7 +807,7 @@ history. MIA's **Development** page reads this file.
 | T-2035 | [perf] read family-evidence over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read family-evidence 735.0 ms against its budget 500.0 ms (in-app timing, over budget for 15 min, 26 Oct 15:14 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2036 | [perf] read day-policy over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read day-policy 599.0 ms against its budget 500.0 ms (in-app timing, over budget for 15 min, 26 Oct 15:14 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2037 | P1 Alerts: auto-clear on position close, snooze, dismiss and quiet-until-new | Claude | IN REVIEW; 4e3f84a0 | Owner 26 Oct: alerts pile up after a position closes (only DESK_CHECK alerts resolve on close, alerts/service.py ~L610; personal STOP_HIT / PLAN_EXIT_NEAR / EARLY_EXIT_WARNING stay FIRING up to their TTL, 72 h for critical). Build: (1) close resolves every open alert of that position and its linked idea (POSITION_CLOSED); (2) snooze on screen (existing /alerts/snooze 5/15 min + until session end for info; critical on an open position never snoozable); (3) dismiss (hidden, kept in history; Clear all per section); (4) quiet-until-new: a dismissed subject+kind never re-fires; only a different event raises a fresh alert. Ships with the Desk release. Test: `pytest mia/orchestrator/tests -k 'alert and (close or dismiss or snooze)'`. Branch worktree-agent-a87f7b2f5f644c3b3: 860a353a close clears a position's alerts + linked idea (PERSONAL_CLOSED, plus positions-read backstop after alerts.yaml alert_clear.absent_grace_seconds 120, UNCALIBRATED); 514c331d snooze minutes 'session_end' (market_schedule, refused off-market); b1a1a50c POST /api/orchestrator/alerts/dismiss (DISMISSED = stored RESOLVED+reason, history keeps who/when; critical on a position acked instead); a11666e6 quiet until new (dismissed kind+subject+session never re-fires; escalation still fires); 704ad009+e583358a Alert box Snooze 5/15/to close, Dismiss, Clear all per section, Snoozed fold. Tests: pytest -k 'alert and (close or dismiss or snooze)' 38 passed; 28 alert/monitor files 350 passed; vitest t2037 + alert files passed; Playwright t2037 spec passed. GUARDS PASSED 4e3f84a0. Open: a click on a list button as the page's first gesture is lost (audio unlock re-render, T-1298 class) - needs its own ticket; the Desk must call the alerts-global model helpers. |
-| T-2038 | P1 Replay-test three option idea rules before any code: premium floor Rs 10, side follows NIFTY vs its session open, premium holds entry 3 min after trigger | Claude | TODO | 26 Oct counterfactual: floor +37.6k/+7.9R, side +44.2k/+9.6R, hold-3min halves alerts; reuse R-111 study engine, pre-registered, holdout once. Source: docs/reviews/2026-10-26-alert-outcomes.md (one day, in-sample). |
+| T-2038 | P1 Replay-test three option idea rules before any code: premium floor Rs 10, side follows NIFTY vs its session open, premium holds entry 3 min after trigger | Claude | DONE | 26 Oct counterfactual: floor +37.6k/+7.9R, side +44.2k/+9.6R, hold-3min halves alerts; reuse R-111 study engine, pre-registered, holdout once. Source: docs/reviews/2026-10-26-alert-outcomes.md (one day, in-sample). Research, nothing implemented. Holdout F1 (Rs 10 floor) REAL -331/lot [-925,696] n214; NIFTY-side and 3-min hold worse over 154 sessions. Doc docs/research/2026-10-26-t2038-option-rules.md. |
 | T-2039 | P1 Owner-side card warnings: 'not triggered - do not buy below X' on untriggered cards; warn on a buy 10+ min late or below the idea entry | Claude | IN REVIEW | 26 Oct: 4 pre-trigger buys lost -3,064; IREDA bought 44 min late 12% below entry. Source: docs/reviews/2026-10-26-alert-outcomes.md (one day, in-sample). Merged (a3303c6f, cc105e35, 1ec78e67); Vitest 77, node 69, Playwright t2009 6/6. Ships in the 17:00 release. |
 | T-2040 | P2 Record per-condition near misses for index staged ideas (which condition failed each pass) | Claude | TODO | Index ideas: 6 in 7 sessions; no record of which condition (15-min hold, 09:45 start, prev-day level) blocked them. Source: docs/reviews/2026-10-26-alert-outcomes.md (one day, in-sample). |
 | T-2041 | [perf] api decisions /api/orchestrator/batch-health over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read decisions /api/orchestrator/batch-health 741.798 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 26 Oct 15:24 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -2290,7 +2290,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2035 | 2026-10-26 |  |  |  |
 | T-2036 | 2026-10-26 |  |  |  |
 | T-2037 | 2026-10-26 | 2026-10-26 | 2026-10-26 |  |
-| T-2038 | 2026-10-26 |  |  |  |
+| T-2038 | 2026-10-26 |  |  | 2026-10-26 |
 | T-2039 | 2026-10-26 |  | 2026-10-26 |  |
 | T-2040 | 2026-10-26 |  |  |  |
 | T-2041 | 2026-10-26 |  |  |  |
