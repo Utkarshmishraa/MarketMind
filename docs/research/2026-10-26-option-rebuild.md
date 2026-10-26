@@ -76,3 +76,105 @@ T-1590 / T-1224 / T-1228. Every threshold below is **UNCALIBRATED ("to calibrate
   its holdout expectancy 95 % lower bound is > 0 on the primary layer (REAL_OPTION when its holdout has >= 100 trades,
   else MODELLED); expectancy > 0 with the lower bound <= 0 is reported as "positive but not proven". If it does not
   qualify, nothing is implemented.
+
+## 2. Results (run 26 Oct 2026 after the pre-registration commit 8db9bbb5)
+
+Run offline in throwaway `--network none` containers from the decisions image (nice 19, 1-2 CPUs, under 1 GB each),
+the replay data volume mounted read-only and this branch's `mia/` mounted read-only; Kite never contacted. Candidates:
+`target_exit_study extract` (config 0e14fcb20360): REAL_OPTION 404 activated ideas over 29 sessions; MODELLED 19,302
+over 200 sessions (from 1 Jan 2026), the same counts as T-1224. Costs `config/costs.yaml` (aedff726567a) plus the
+measured slippage. Scoring: `mia/replay_lab/tools/option_rebuild_study.py`. The 22 trials (11 variants x 2 layers) are
+in `mia/replay_lab/research_trials.jsonl`.
+
+### 2a. Measured slippage (6 recorded sessions, 16-26 Oct, 595 contracts, bid / ask from Kite)
+
+Median half-spread per side, % of the mid: stock options 0.87-1.35 % in every premium bucket (< 5 Rs 1.26 %, 5-20 Rs
+1.04 %, 20-50 Rs 0.99 %, 50-100 Rs 1.13 %, 100-250 Rs 0.87 %, >= 250 Rs 1.35 %); index options 0.12-0.24 %. The 0.5 %
+fallback is **about half** the real stock-option cost. Only 27 of 210 recorded underlyings pass OI >= 500 lots and
+spread <= 1.5 % (median underlying: spread 2.3 %, OI 140 lots). With measured slippage the live rules go from -4 to
+**-182 Rs per lot** on MODELLED (cost per trade 352 -> 530 Rs).
+
+### 2b. Development (no holdout touched)
+
+**REAL_OPTION, development 2026-08-21..2026-10-12 (21 sessions; 8 held out, not run)**
+
+| Variant | n | Net Rs/lot [session 95 %] | Hit | Cost Rs | Worst day Rs | p(exp>0) Holm | vs B0 Rs/idea |
+|---|---|---|---|---|---|---|---|
+| B0 live rules | 88 | -323 [-1,328 to 531] | 35.2 % | 634 | -22,573 (2026-09-30) | - | - |
+| V1 L + live exits | 12 | 160 [-507 to 1,000] | 50.0 % | 495 | -1,156 (2026-10-05) | 1.000 | +345 |
+| V2 L + T1 1.0R / stop / 15:15 | 12 | 623 [-314 to 1,563] | 58.3 % | 500 | -1,156 (2026-10-05) | 1.000 | +408 |
+| V3 L + T1 1.5R / stop / 15:15 | 12 | 1,227 [-115 to 2,496] | 58.3 % | 508 | -1,156 (2026-10-05) | 0.396 | +490 |
+| V4 L + stop or 15:15 | 12 | 990 [-881 to 3,297] | 58.3 % | 506 | -2,808 (2026-10-07) | 1.000 | +458 |
+| V5 V3 + one bet | 6 | 998 [-1,184 to 2,898] | 50.0 % | 596 | -1,828 (2026-10-05) | 1.000 | +391 |
+| V6 V2 + one bet | 6 | 576 [-1,184 to 1,949] | 50.0 % | 590 | -1,828 (2026-10-05) | 1.000 | +362 |
+| V7 V4 + one bet | 6 | 1,884 [-1,184 to 4,893] | 50.0 % | 607 | -1,828 (2026-10-05) | 1.000 | +452 |
+| V8 V5 + 5m confirmation | 5 | 641 [-1,286 to 1,925] | 60.0 % | 504 | -1,588 (2026-10-05) | 1.000 | +360 |
+| V9 V5 + 15m confirmation | 3 | -732 [-1,588 to 376] | 33.3 % | 445 | -1,588 (2026-10-05) | 1.000 | +298 |
+| V10 V5 + near-expiry 25% stop | 6 | 998 [-1,184 to 2,898] | 50.0 % | 596 | -1,828 (2026-10-05) | 1.000 | +391 |
+| V11 T1 1.5R + one bet, no L | 44 | 4 [-1,305 to 1,283] | 45.5 % | 683 | -12,592 (2026-09-30) | 1.000 | +325 |
+| B0 at the old flat 0.5 % slippage | 88 | -158 [-1,163 to 709] | 39.8 % | 469 | -21,579 (2026-09-30) | - | - |
+
+**MODELLED, development 2026-01-01..2026-10-09 (154 sessions; 46 held out, not run)**
+
+| Variant | n | Net Rs/lot [session 95 %] | Hit | Cost Rs | Worst day Rs | p(exp>0) Holm | vs B0 Rs/idea |
+|---|---|---|---|---|---|---|---|
+| B0 live rules | 15039 | -182 [-363 to 7] | 38.0 % | 530 | -396,627 (2026-04-02) | - | - |
+| V1 L + live exits | 1923 | -77 [-286 to 134] | 39.2 % | 452 | -51,178 (2026-04-02) | 1.000 | +172 |
+| V2 L + T1 1.0R / stop / 15:15 | 1923 | -249 [-445 to -48] | 46.7 % | 450 | -61,427 (2026-04-02) | 1.000 | +150 |
+| V3 L + T1 1.5R / stop / 15:15 | 1923 | -181 [-401 to 39] | 43.8 % | 451 | -61,427 (2026-04-02) | 1.000 | +159 |
+| V4 L + stop or 15:15 | 1923 | -180 [-445 to 91] | 42.2 % | 451 | -61,427 (2026-04-02) | 1.000 | +159 |
+| V5 V3 + one bet | 654 | -179 [-438 to 91] | 43.4 % | 435 | -17,428 (2026-01-05) | 1.000 | +174 |
+| V6 V2 + one bet | 710 | -280 [-505 to -51] | 46.2 % | 435 | -17,428 (2026-01-05) | 1.000 | +169 |
+| V7 V4 + one bet | 581 | -147 [-476 to 216] | 41.8 % | 441 | -17,428 (2026-01-05) | 1.000 | +176 |
+| V8 V5 + 5m confirmation | 610 | -355 [-597 to -96] | 41.6 % | 437 | -17,305 (2026-05-18) | 1.000 | +168 |
+| V9 V5 + 15m confirmation | 594 | -358 [-610 to -104] | 40.7 % | 445 | -19,869 (2026-04-29) | 1.000 | +168 |
+| V10 V5 + near-expiry 25% stop | 654 | -179 [-438 to 91] | 43.4 % | 435 | -17,428 (2026-01-05) | 1.000 | +174 |
+| V11 T1 1.5R + one bet, no L | 1058 | -280 [-531 to -31] | 42.5 % | 498 | -31,698 (2026-08-03) | 1.000 | +162 |
+| B0 at the old flat 0.5 % slippage | 15039 | -4 [-184 to 184] | 39.6 % | 352 | -368,465 (2026-04-02) | - | - |
+
+"p(exp>0) Holm" is the one-sided session-bootstrap p that the expectancy is above 0, Holm-adjusted across V1-V11 per
+layer: **no variant is significantly positive on either layer** (the best is V3 on REAL, 0.396, on 12 trades). "vs B0"
+is per baseline idea with a skipped idea counted as 0, so most of that "improvement" is simply not trading.
+
+Selection rule result: **V1 (liquidity first, live exits)**: MODELLED -77 Rs per lot on 1,923 trades, the highest of
+the variants with >= 300 trades; REAL +160 on 12, not below B0's -323.
+
+### 2c. Holdout, scored once, V1 only
+
+| Layer | Held-out sessions | n | Net Rs/lot [session 95 %] | Hit | Cost Rs | Worst day Rs | p(exp>0) |
+|---|---|---|---|---|---|---|---|
+| REAL_OPTION | 2026-10-13..2026-10-23 (8) | 42 | -102 [-761 to 702] | 35.7 % | 407 | -8,143 (2026-10-23) | 0.626 |
+| MODELLED | 2026-08-12..2026-10-23 (46) | 509 | -127 [-434 to 166] | 38.3 % | 389 | -20,586 (2026-09-02) | 0.833 |
+
+The primary layer is MODELLED (the REAL holdout has 42 trades, fewer than 100). **V1 does not qualify**: holdout
+expectancy -127 Rs per lot (95 % interval -434 to +166); on REAL -102 (-761 to +702).
+
+## 3. Verdict
+
+**No rebuilt rule set has a positive expectancy after realistic costs on data it was not tuned on. Nothing was
+implemented** in `mia/orchestrator/ideas`: the pre-registered rule allowed code only for a qualifying variant.
+
+In plain words:
+
+1. Real trading costs decide the sign. Stock-option spreads are about 2 % wide, so a round trip costs about 2 % of the
+   premium in slippage alone, plus charges: about 450-530 Rs per lot per trade. The idea's typical move does not pay
+   for that.
+2. Liquidity first is the only lever that consistently reduced the loss (MODELLED development: B0 -182 -> V1 -77),
+   mostly by skipping 87 % of the ideas. It still loses on the holdout.
+3. Wider targets (1.0-1.5 R) and stop-or-15:15 raise the hit rate but not the expectancy on MODELLED. The REAL
+   positives (V2-V8) rest on 3-12 trades and are not significant after Holm.
+4. Confirmation entries (5- and 15-minute closes, no chase) are clearly worse on MODELLED (-355 / -358 Rs, intervals
+   below 0), as T-1228 found for hourly closes.
+5. The one-bet cap with the NIFTY direction filter cuts the worst day sharply (MODELLED -61,427 -> -17,428 Rs) but
+   does not change the sign.
+6. The near-expiry stop (V10) never applied: the live chooser already skips contracts with fewer than 3 sessions to
+   expiry, so V10 equals V5. The owner's NIFTY near-expiry losses were personal trades, not replayed ideas.
+
+Recommendation (owner decision, not applied): treat every staged option idea family as "measured, not recommended"
+(review section 4 #1), and replace the 0.5 % slippage fallback with the measured half-spread table (review #8) so the
+gate shows these losses honestly.
+
+Limits: liquidity is a per-underlying class from 6 recent recorded sessions applied to all of 2026 (no point-in-time
+quotes exist earlier); slippage uses the entry premium's bucket on both sides; MODELLED premiums use a constant IV;
+REAL development has only 88 ideas; the candidates come from the live staged trigger and contract choice, so a
+different trigger or contract (ATM / ITM, next expiry) needs a new extraction and is not tested here.
