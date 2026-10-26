@@ -148,7 +148,10 @@ def test_a_repeat_while_open_updates_the_alert_never_a_second_one(store):
         out = service.report_in(conn, _fact(ref="b"), T0 + timedelta(seconds=60), cfg=CFG)
     assert out["decision"] == "REFRESHED"
     (row,) = _alerts(store)
-    assert row["reports"] == 2 and row["fire_no"] == 1 and row["producer_ref"] == "b"
+    # T-2006: the firing keeps its first evidence ref (its event_id in every reader); the repeat's ref "b" is in alert_refs
+    assert row["reports"] == 2 and row["fire_no"] == 1 and row["producer_ref"] == "a"
+    with store.connect() as conn:
+        assert service.resolve_keys(conn, ["b"]) == {"b": row["alert_id"]}
 
 
 # ── (3) freshness and expiry ───────────────────────────────────────────────────────────────────────────────────────
