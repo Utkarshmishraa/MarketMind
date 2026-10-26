@@ -23,13 +23,17 @@ const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contra
  * last good read; isAcked(id): local or server acknowledgement; now: ms; firstSeen: Map id -> ms (the caller keeps it,
  * so an idea without an event time is aged from when this browser first saw it).
  */
-export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map()}) {
-  const live = [], seen = [], info = [];
+export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map(),
+  snoozedUntil = () => null, isDismissed = () => false}) {
+  const live = [], seen = [], info = [], snoozed = [];
   const put = (item) => {
+    if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
     if (!firstSeen.has(item.id)) firstSeen.set(item.id, Number.isFinite(item.at) ? item.at : now);
     const at = Number.isFinite(item.at) ? item.at : firstSeen.get(item.id);
     const full = {...item, at};
-    if (item.tier === 'info') info.push(full);
+    const until = item.severity === 'critical' ? null : snoozedUntil(item.id);   // a CRITICAL alert is never snoozed
+    if (Number.isFinite(until) && until > now) snoozed.push({...full, snoozedUntil: until});
+    else if (item.tier === 'info') info.push(full);
     else if (isAcked(item.id)) seen.push(full);
     else live.push(full);
   };
@@ -67,6 +71,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
   const items = [...crit, ...rest];
   return {
     items, seen: seen.sort(newest), info: info.sort(newest),
+    snoozed: snoozed.sort((a, b) => a.snoozedUntil - b.snoozedUntil),   // T-2037: back in the list when the snooze ends
     needYou: items.length,   // every unacknowledged item in the list needs a look (INFO is folded, Seen is done)
     critical: crit.length,
     checkedAt: feedAt, state: error ? (monitor ? 'stale' : 'unreadable') : monitor ? 'ok' : 'loading',
