@@ -25,3 +25,25 @@ test('T-1917 the owner keeps every page and the Holdings tab', async ({page}) =>
   await expect(navLabels(page)).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System'], {timeout: 30_000});
   await expect(tabLabels(page)).toHaveText(['Today', 'History', 'Holdings']);
 });
+
+// T-1953: the machine answer is held back; before it arrives the menu shows only the tester pages (no owner-only flash),
+// then a tester keeps seven pages and an owner gets all eight.
+for (const access of ['tester', 'owner'] as const) {
+  test(`T-1953 no owner-only page before the role arrives (${access})`, async ({page}) => {
+    await page.clock.setFixedTime(SHELL_NOW);
+    await mockShell(page);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/shell/machine', async (route) => {
+      await held;
+      await route.fulfill({status: 200, contentType: 'application/json',
+        body: JSON.stringify({role: 'live', source: 'e2e fixture', access, readOnly: access !== 'owner'})});
+    });
+    await page.goto('/personal-trades');
+    await expect(navLabels(page)).toHaveText(TESTER, {timeout: 30_000});
+    await expect(page.locator('[data-testid="shell-header"] a[href="/news"], [data-testid="shell-header"] a[href="/system"]')).toHaveCount(0);
+    release();
+    await expect(navLabels(page)).toHaveText(access === 'tester' ? TESTER
+      : ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
+  });
+}
