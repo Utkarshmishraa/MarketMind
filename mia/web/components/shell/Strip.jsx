@@ -68,7 +68,7 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
   density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu}) {
   const pagesNav = useRef(null);
-  // the current page and the list (T-1953: the tester list until the role arrives, then the owner's longer list)
+  // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
   const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
   // T-1940: on a phone the scrolling page tabs bring the current page into view. Only the nav's own scrollLeft moves:
   // scrollIntoView also moved Chrome's sequential focus start to that link, so the first Tab skipped "Skip to content".
@@ -90,8 +90,10 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
     <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined}>
       <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
       <nav ref={pagesNav} className={styles.nav} aria-label="Pages">
-        {pages.map((p) => (
-          <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
+        {pages.map((p) => (p.held
+          // T-1953: an owner-only page while the role is unknown: its space is kept, nothing shows, nothing to click
+          ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.label}</span>
+          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
         ))}
       </nav>
       <PageBar tabs={tabs} control={control} label="This page's tabs" />

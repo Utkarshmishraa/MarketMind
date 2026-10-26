@@ -70,16 +70,20 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
   // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages.
-  // T-1953: until that answer arrives the role is unknown and the shell draws the tester list, so owner-only links never
-  // flash for a tester; the owner's full list appears once the server says owner (routes stay guarded by middleware).
+  // T-1953: until that answer arrives no owner-only link is shown. gate 26 Oct: nor does the header move when it arrives: the
+  // owner's list is drawn with its owner-only pages and tabs held (their space kept, invisible, not links), so the owner
+  // sees them appear in place and nothing shifts; a tester's answer drops them (routes stay guarded by middleware).
   const access = status?.machine?.access;
-  const tester = access == null || access === 'tester';
-  const pages = pagesFor(tester ? 'tester' : 'owner').map((p) => ({href: p.href, label: p.label,
+  const roleKnown = access != null;
+  const tester = access === 'tester';
+  const hold = (items) => (roleKnown ? items : items.map((x) => (testerPageAllowed(x.href) ? x : {...x, held: true})));
+  const pages = (tester ? pagesFor('tester') : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held,
     active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
   const allTabs = pageTabs(pathname, search, local !== false && !tester);
-  const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : allTabs;
-  const menuItems = pageMenuItems(local === true && !tester).filter((item) => !tester || testerPageAllowed(item.href));
+  const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : hold(allTabs);
+  const owner = roleKnown && !tester;
+  const menuItems = pageMenuItems(local === true && owner).filter((item) => owner || testerPageAllowed(item.href));
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);
   useEffect(() => {

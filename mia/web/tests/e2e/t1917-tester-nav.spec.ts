@@ -26,10 +26,15 @@ test('T-1917 the owner keeps every page and the Holdings tab', async ({page}) =>
   await expect(tabLabels(page)).toHaveText(['Today', 'History', 'Holdings']);
 });
 
-// T-1953: the machine answer is held back; before it arrives the menu shows only the tester pages (no owner-only flash),
-// then a tester keeps seven pages and an owner gets all eight.
+// T-1953: the machine answer is held back; before it arrives no owner-only page or tab is a link or visible (no flash).
+// Gate 26 Oct: their space is held, so when the owner's answer arrives they appear in place and nothing in the header
+// moves; a tester's answer leaves the seven pages.
+const OWNER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System'];
+const headerBoxes = (page: Page) => page.locator('[data-testid="shell-header"] a').evaluateAll((links) =>
+  Object.fromEntries(links.map((a) => { const r = a.getBoundingClientRect(); return [a.getAttribute('href'), [Math.round(r.x), Math.round(r.y), Math.round(r.width)]]; })));
 for (const access of ['tester', 'owner'] as const) {
   test(`T-1953 no owner-only page before the role arrives (${access})`, async ({page}) => {
+    await page.setViewportSize({width: 1366, height: 768});
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
     let release!: () => void;
@@ -40,10 +45,21 @@ for (const access of ['tester', 'owner'] as const) {
         body: JSON.stringify({role: 'live', source: 'e2e fixture', access, readOnly: access !== 'owner'})});
     });
     await page.goto('/personal-trades');
-    await expect(navLabels(page)).toHaveText(TESTER, {timeout: 30_000});
-    await expect(page.locator('[data-testid="shell-header"] a[href="/news"], [data-testid="shell-header"] a[href="/system"]')).toHaveCount(0);
+    await expect(navLabels(page)).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest'], {timeout: 30_000});
+    await expect(tabLabels(page)).toHaveText(['Today', 'History']);
+    await expect(page.locator('[data-testid="shell-header"] a[href="/news"], [data-testid="shell-header"] a[href="/system"], [data-testid="shell-header"] a[href="/portfolio"]')).toHaveCount(0);
+    await expect(page.getByTestId('shell-header').getByText('News', {exact: true})).toBeHidden();
+    await expect(page.getByTestId('shell-header').getByText('Holdings', {exact: true})).toBeHidden();
+    const before = await headerBoxes(page);
     release();
-    await expect(navLabels(page)).toHaveText(access === 'tester' ? TESTER
-      : ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
+    if (access === 'tester') {
+      await expect(navLabels(page)).toHaveText(TESTER);
+      await expect(tabLabels(page)).toHaveText(['Today', 'History']);
+      return;
+    }
+    await expect(navLabels(page)).toHaveText(OWNER);
+    await expect(tabLabels(page)).toHaveText(['Today', 'History', 'Holdings']);
+    const after = await headerBoxes(page);
+    for (const [href, box] of Object.entries(before)) expect(after[href as string], `${href} moved`).toEqual(box);
   });
 }
