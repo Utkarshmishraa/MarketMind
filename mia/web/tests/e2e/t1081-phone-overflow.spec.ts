@@ -148,7 +148,8 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await expect(decide.locator(':scope > summary')).toContainText('Ready to take');   // T-1580: the Desk's lane title
   await decide.scrollIntoViewIfNeeded();
   await expectInViewport(page, '[data-rail="desk-decide"] > summary', 'Chart Decide now lane');
-  await expectScrollableBox(page, '[data-side="rail"]', 'Chart Desk list');
+  const rail = await page.locator('[data-side="rail"]').evaluate(el => ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));
+  expect(rail.scrollWidth, 'the vertically stacked Chart Desk rail fits without horizontal scrolling').toBeLessThanOrEqual(rail.clientWidth + 1);
   await expect(decide.locator('button').first()).toBeVisible();
   await expectInViewport(page, '[data-rail="desk-decide"] button > small:last-of-type', 'Chart idea row details');
   await expectNoDocumentOverflow(page, 'Charts');
