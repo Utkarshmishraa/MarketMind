@@ -189,6 +189,24 @@ def test_t2058_a_symbol_kite_does_not_list_is_named_never_a_silent_failure(tmp_p
     assert "1 not in Kite's instrument list (DUMMYHEG)" in capsys.readouterr().out
 
 
+def test_t2059_the_tail_result_measures_the_backlog_not_its_own_provisional_session(tmp_path, monkeypatch):
+    """Live 26 Oct 16:42 IST: a complete tail reported 'backfill 0% of 1744 series complete' (the 01:30 night fetch
+    had said 68.8%): progress was measured at the clock while the tail records its session only to the open. Old
+    code: AAA (covered through the tail) counted as incomplete, 0 of 3."""
+    root, _ = _root(tmp_path)
+    summary = _fetch(root, ist(FRI, 16, 10), Market(), tail=FRI, stop_at=ist(FRI, 17, 0))
+    out = tmp_path / "result.json"
+    monkeypatch.setenv(job_result.ENV, str(out))
+    monkeypatch.setattr(cli, "_root", lambda config: root)
+    args = Namespace(tail=True, session=FRI.isoformat(), symbols=None, only=None, budget_minutes=None)
+    assert cli._report_fetch(summary, _config(), args) == 0
+    progress = summary["progress"]
+    # AAA: covered to the tail's provisional open = complete; BBB: its 400-day backfill gap remains; CCC: nothing
+    assert (progress["series_total"], progress["series_complete"]) == (3, 1)
+    detail = job_result.read(out)["detail"]
+    assert "33.3% of 3 series complete" in detail and "2026-10-23 provisional" in detail
+
+
 # ── the batch job ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_evening_tail_job_is_due_at_day_bar_finality_and_stops_at_17():
