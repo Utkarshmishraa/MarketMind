@@ -80,6 +80,9 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
         return None
     if acfg is not None and kind in acfg["retired_events"]:
         return None
+    from orchestrator.ideas import paper_only
+    if paper_only.applies(item):   # owner 26 Oct 2026: option ideas are paper only (tracked, never alerted)
+        return None
     entry = acfg is not None and kind in acfg["entry_events"] and category not in ("TRADE", "PERSONAL_TRADE")
     if entry and status != "PENDING_APPROVAL":
         return None

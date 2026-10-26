@@ -1300,6 +1300,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         override: list[str] = []
         if pay.get("idea_id"):
             event_type = pay.get("event_type")
+            from orchestrator.ideas import paper_only
+            if paper_only.stamp(item).get("paper_only"):   # owner 26 Oct 2026: no option idea is approvable
+                never.append(paper_only.REASON)
             if not config_ok:
                 never.append("risk.yaml is unreadable, so no gate can run: approvals are refused until it is fixed")
             if event_type in set(gate.get("not_approvable_events") or []):
