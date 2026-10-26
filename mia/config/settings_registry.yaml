@@ -4809,6 +4809,7 @@ settings:
       - TIME_EXIT
       - EXPIRY_EXIT
       - PLAN_EXIT_OVERDUE
+      - ENTRY_AGAINST_EVIDENCE
     action:
       events:
       - TARGET_1_HIT
