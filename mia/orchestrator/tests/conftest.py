@@ -17,6 +17,13 @@ def no_machine_signal_mode_override(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def option_paper_only_off(monkeypatch):
+    """Owner 26 Oct 2026: OPTION_PAPER_ONLY is ON by default in the service; the older suites test option approvals and
+    alerts with it off. test_option_paper_only.py runs the default (ON)."""
+    monkeypatch.setenv("OPTION_PAPER_ONLY", "false")
+
+
+@pytest.fixture(autouse=True)
 def no_background_idea_scans(monkeypatch):
     """Test apps use fake credentials; the live idea worker must never reach real data sources."""
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
