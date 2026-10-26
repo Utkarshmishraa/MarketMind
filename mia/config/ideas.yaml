@@ -218,6 +218,20 @@ side_cap:
   enabled: true
   max_open_same_side: 3
 
+# T-2013 (expert review 26 Oct 2026 #3: SONACOMS 780CE OI 86 lots, IREDA spread 2.48 %, IDEA 11PE premium 0.46 whose
+# costs were about its whole loss): the live staged chooser takes only a strike whose live quote passes risk.yaml
+# option_quality tightened to open interest >= min_oi_lots, spread <= max_spread_pct and a premium of at least
+# min_premium_ticks ticks (100 = one tick is at most 1 % of the premium). It tries the strike rule's strike, then the
+# next strikes nearest the spot (toward ATM), at most max_strikes; none passes = no new idea (NO_LIQUID_STRIKE in the
+# pass state). The expiry is unchanged: staged.*_min_sessions_to_expiry (3) already moves an expiry with 2 or fewer
+# sessions left to the next one. Replay and backtest have no quotes and keep the strike rule alone. UNCALIBRATED.
+strike_liquidity:
+  enabled: true
+  max_strikes: 3
+  min_oi_lots: 500
+  max_spread_pct: 1.5
+  min_premium_ticks: 100
+
 relative_volume:
   sessions: 5
   min_sessions: 3

@@ -872,6 +872,28 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Risk reduction from the 26 Oct 2026 expert review (#6: 10 PE then 21 CE ideas within two hours were one market bet). House value, not a market rule; no exchange source applies; not replay-calibrated.'
+- id: rules.strike_liquidity
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: strike_liquidity
+  default:
+    enabled: true
+    max_strikes: 3
+    min_oi_lots: 500
+    max_spread_pct: 1.5
+    min_premium_ticks: 100
+  label: Liquid strike before a staged option idea
+  meaning: 'T-2013. The live staged chooser takes only a strike whose live quote has open interest of at least min_oi_lots lots, a bid-ask spread of at most max_spread_pct % and a premium of at least min_premium_ticks ticks (100 = one tick is at most 1 % of the premium), plus the option-quality volume check. It tries the rule''s strike, then the next strikes nearest the spot, at most max_strikes. None passes, or no live quote = no new idea (NO_LIQUID_STRIKE, recorded with the strikes tried). A side with a stored idea keeps its contract.'
+  unit: block
+  range: 'enabled true | false; every value > 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Risk reduction from the 26 Oct 2026 expert review (#3). House values, not market rules: OI 500 lots is the pre-24 Oct option_quality minimum, 1.5 % spread and the 100-tick premium floor are the review''s; none is replay-calibrated (T-496).'
 - id: rules.option_idea_levels
   group: rules
   source:
