@@ -336,6 +336,11 @@
    "page": "Desk",
    "desk": true,
    "path": "/orchestrator",
+   "steps": [
+    {
+     "click": "[data-testid=\"desk-list\"] [data-asset=\"option\"] section[data-lane=\"care\"] > button[aria-expanded=\"false\"]"
+    }
+   ],
    "items": [
     {
      "id": "DESK-01",

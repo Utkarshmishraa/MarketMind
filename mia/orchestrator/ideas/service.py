@@ -990,7 +990,7 @@ class IdeasService:
         # G7 #21: an exits-only pass visits the symbols of open ideas only (their exits); nothing else can be saved
         watch_set = ((set() if mode == "exits" else set(scan.get("watchlist") or [])) | active) & set(tokens)
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
-        option_lane = None
+        option_lane = first_lane = None
         try:
             # alert-flow audit 9 Oct 2026: symbols trading at / beyond a setup trigger go right after the active ones (live
             # 8 Oct: equity NEW_IDEA p50 2 h after its bar close, max 5.7 h, because the least recently seen symbol went
@@ -1017,22 +1017,52 @@ class IdeasService:
             # request rate, same pass budget). The sweep still stops at ``equity_deadline`` so the option lane keeps
             # its reserved tail (T-1249).
             head = [s for s in watch if s in active_equity or s in triggered]   # a prefix of ``watch`` (by_age)
-            created = await self._equity_sweep(head, tokens, start, now, equity_deadline, params, sectors) if head else 0
             option_began = clk.monotonic()
-            candidates = await self._option_candidates(today, tokens, contracts, active_options, stop_first)
+            entries_due: set[str] = set()
+            candidates = await self._option_candidates(today, tokens, contracts, active_options, stop_first,
+                                                       entries_due)
             if mode == "exits":
                 candidates = [c for c in candidates if c[0] in active_options]
+            # T-2029 fix 2 (alert timeliness review 26 Oct, C1: intraday option exits 84-150 s after their 5-minute
+            # close): the open intraday option ideas (their exits; stop-watch crossed first) and then the candidates
+            # priced at / beyond their entry level (the pending entries) are served FIRST, before any equity symbol,
+            # and every other caller, the fast pass included, yields the shared history queue to them for at most
+            # ``first_yield_s`` (limiter.first). The rest of the lane runs beside the equity sweep as before (T-1312).
+            due = [c for c in candidates if c[0] in held_contracts]
+            due += [c for c in candidates if c[0] in entries_due and c[0] not in held_contracts]
+            due_symbols = {c[0] for c in due}
+            rest = [c for c in candidates if c[0] not in due_symbols]
+            candidates = due + rest
+            first_seconds: list[float] = []
+
+            async def due_lane() -> tuple[int, list[bool], dict]:
+                # the equity head below starts at once but its requests wait while this lane is due (the bound)
+                with self.limiter.first(self.tuning.first_yield_s):
+                    try:
+                        return await self._option_lane(due, tokens, contracts, five_start, now, deadline, params,
+                                                       sectors, held_contracts, carry)
+                    finally:
+                        first_seconds.append(clk.monotonic() - option_began)
+            first_lane = asyncio.ensure_future(due_lane()) if due else None
+            await asyncio.sleep(0)   # the first lane's first requests are queued before the equity head's
+            created = await self._equity_sweep(head, tokens, start, now, equity_deadline, params, sectors) if head else 0
             option_lane = asyncio.ensure_future(
-                self._option_lane(candidates, tokens, contracts, five_start, now, deadline, params, sectors,
+                self._option_lane(rest, tokens, contracts, five_start, now, deadline, params, sectors,
                                   held_contracts, carry))
             created += await self._equity_sweep(watch[len(head):], tokens, start, now, equity_deadline, params,
                                                 sectors)
-            option_created, done, saved = await option_lane
+            option_created, done, rest_saved = await option_lane
+            first_created, first_done, saved = (await first_lane if first_lane is not None
+                                                else (0, [], {"entries": [], "late": []}))
         finally:
-            if option_lane is not None and not option_lane.done():
-                option_lane.cancel()
-        created += option_created
+            for lane_task in (first_lane, option_lane):
+                if lane_task is not None and not lane_task.done():
+                    lane_task.cancel()
+        created += first_created + option_created
+        done = first_done + done
+        saved = {key: saved[key] + rest_saved[key] for key in ("entries", "late")}
         lane = self._option_lane_summary(candidates, done, saved, clk.monotonic() - option_began)
+        lane.update(first=len(due), first_seconds=round(first_seconds[0], 1) if first_seconds else None)
         # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
         await self._persist_bars(today)
@@ -1051,7 +1081,8 @@ class IdeasService:
 
     async def _option_candidates(self, today: date, tokens: dict[str, int], contracts: dict[str, list[Contract]],
                                  active_options: set[str],
-                                 stop_first: set[str] | frozenset[str] = frozenset()) -> list[tuple[str, list[Bar]]]:
+                                 stop_first: set[str] | frozenset[str] = frozenset(),
+                                 entries_due: set[str] | None = None) -> list[tuple[str, list[Bar]]]:
         """(symbol, daily bars) of the intraday option lane, in processing order. Who is a candidate is unchanged
         (an active option idea, or no ban block and a daily bias). T-1312 order: the active ones; then the ones the
         slow pass's equity quote screen prices at / within ``hot_atr`` ATR of their bias-side prior-day level, nearest
@@ -1088,6 +1119,8 @@ class IdeasService:
                                           0 if item[0] in active_options else 3 if item[0] in opened
                                           else 1 if item[0] in near else 2, near.get(item[0], 0.0),
                                           seen.get(item[0] + ":opt", 0.0), item[0]))
+        if entries_due is not None:   # T-2029 fix 2: priced AT / beyond their entry level and can still enter today
+            entries_due.update(s for s, d in near.items() if d <= 0.0 and s not in opened)
         return candidates
 
     async def _option_lane(self, candidates: list[tuple[str, list[Bar]]], tokens: dict[str, int],
@@ -1769,6 +1802,8 @@ class IdeasService:
                     lane_ideas += fresh
             return lane_ideas
 
+        # T-2029 fix 2: the hold keeps the slow sweep out, but while the slow pass's open intraday option lane runs
+        # (limiter.first, after each 5-minute close) this lane's requests wait for it, at most tuning.first_yield_s
         with self.limiter.hold():
             armed_ideas = await run_lane(lane_armed, True, deadline, True, head)
         armed_seconds = clk.monotonic() - began

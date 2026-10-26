@@ -1,6 +1,7 @@
 'use client';
-// T-1574: the Desk's list column in React: My trades, Ready to take, Take with care, Waiting for entry price, Watch
-// only, then the footer section Finished (folded by default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
+// T-1574: the Desk's list column in React, in two sections, Options then Stocks (equity) (T-2009), each with My trades,
+// Ready to take, Waiting for entry price, Watch only, then the footer sections Finished and Take with care (folded by
+// default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
@@ -86,6 +87,7 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
       <span className={styles.rsub}>
         <span title={v.subTitle} data-field="line2">{v.line2}</span>
         {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
+        {v.notTriggered ? <span className={styles.rwait} data-testid="not-triggered">{v.notTriggered}</span> : null}
       </span>
       <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>
       <span className={styles.rchips}>
@@ -104,13 +106,31 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
 
 /** The footer sections' folds ({laneId: folded}), folded by default (desk-model.js FOLDED_BY_DEFAULT); owned by DeskApp so
  * the keys g then 1-6 can open a folded section (T-1607). */
+// T-2009 (owner 26 Oct): Take with care's open or folded state is remembered per viewer (a preference only: a blocked
+// store leaves it folded)
+export const FOLD_PREF = 'mia-desk-folds';
+const REMEMBERED_FOLDS = Object.freeze(['care']);
+function readFoldPref() {
+  try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
 export function useDeskFolds() {
-  const [folds, setFolds] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
+  const [folds, setFoldsState] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
+  useEffect(() => {   // after the first paint, so the server-drawn list and the first client one agree
+    const saved = readFoldPref();
+    const own = Object.fromEntries(REMEMBERED_FOLDS.filter(id => typeof saved[id] === 'boolean').map(id => [id, saved[id]]));
+    if (Object.keys(own).length) setFoldsState(f => ({...f, ...own}));
+  }, []);
+  const setFolds = update => setFoldsState(prev => {
+    const next = typeof update === 'function' ? update(prev) : update;
+    try { localStorage.setItem(FOLD_PREF, JSON.stringify(Object.fromEntries(REMEMBERED_FOLDS.map(id => [id, Boolean(next[id])])))); } catch { /* preference only */ }
+    return next;
+  });
   return [folds, setFolds];
 }
 
-/** {laneId: rows below the list's visible edge} for the idea sections (desk-view.js BELOW_LANES), kept current on scroll
- * and resize: the line under a section says how many wait below, so a card out of view is never taken for a lost one. */
+/** {"asset:laneId": rows below the list's visible edge} for the idea sections (desk-view.js BELOW_LANES) of the Options
+ * and Stocks sections, kept current on scroll and resize: the line under a section says how many wait below, so a card
+ * out of view is never taken for a lost one. */
 function useBelowCounts(ref, sig) {
   const [counts, setCounts] = useState({});
   useEffect(() => {
@@ -127,7 +147,7 @@ function useBelowCounts(ref, sig) {
       host.querySelectorAll('section[data-lane]').forEach(sec => {
         const id = sec.getAttribute('data-lane');
         if (!V.BELOW_LANES.includes(id)) return;
-        next[id] = [...sec.querySelectorAll('[data-testid="desk-row"]')].filter(n => n.getBoundingClientRect().top >= bottom).length;
+        next[`${sec.closest('[data-asset]')?.getAttribute('data-asset')}:${id}`] = [...sec.querySelectorAll('[data-testid="desk-row"]')].filter(n => n.getBoundingClientRect().top >= bottom).length;
       });
       setCounts(c => (JSON.stringify(c) === JSON.stringify(next) ? c : next));
     };
@@ -153,47 +173,47 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   const [entryAll, setEntryAll] = useState(false);
   const phase = layoutPhase(useShellSession());
   const below = useBelowCounts(host, desk.lanes.map(l => `${l.id}:${l.rows.length}`).join('|') + `|${JSON.stringify(folds)}|${entryAll}`);
+  // T-2009 (owner 26 Oct): two top-level sections, Options then Stocks (equity) (desk-rows.js assetSections), each with the
+  // same lanes in the same order (urgency order set once from the whole list, lib/urgency.js) and its own counts. Lane-wide
+  // lines (the Finished summary, older rows, the cap line) are drawn once, in the first section.
+  const lanes = orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act'));
+  const drawLane = (sec, first) => lane => {
+    const folded = Boolean(lane.footer && folds[lane.id]);
+    let rows = lane.rows;
+    const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
+    if (ev) rows = rows.slice(0, ev.shown);
+    const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
+    const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
+    const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
+    const head = <><span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span></>;
+    const nBelow = below[`${sec.id}:${lane.id}`];
+    return (
+      // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
+      <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>
+        {lane.footer ? <button type="button" className={styles.lanehead} aria-expanded={!folded} onClick={() => setFolds(f => ({...f, [lane.id]: !folded}))}>{head}</button>
+          : <div className={styles.lanehead}>{head}</div>}
+        {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
+        {folded ? null : <>
+          {first && lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
+          {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
+          {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
+          {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={`${sec.title} · ${lane.title}`}>
+            {rows.map(r => <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
+          {first && lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
+          {nBelow ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - nBelow, rows.length, nBelow)}</p> : null}
+          {first && laneFoot ? laneFoot(lanes.find(l => l.id === lane.id)) : null}
+        </>}
+      </section>
+    );
+  };
   return (
-    // T-1645 (axe aria-required-children, found once /orchestrator was the React Desk): one listbox per section holding only
-    // its row options; the section heads, fold buttons and notes sit outside it
     <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}>
-      {orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act')).map(lane => {
-        const folded = Boolean(lane.footer && folds[lane.id]);
-        let rows = lane.rows;
-        const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
-        if (ev) rows = rows.slice(0, ev.shown);
-        const shownKeys = new Set(rows.map(r => r.key));
-        const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
-        const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
-        const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
-        const head = <><span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span></>;
-        return (
-          <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={lane.title}>
-            {lane.footer ? <button type="button" className={styles.lanehead} aria-expanded={!folded} onClick={() => setFolds(f => ({...f, [lane.id]: !folded}))}>{head}</button>
-              : <div className={styles.lanehead}>{head}</div>}
-            {folded ? null : <>
-              {lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
-              {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
-              {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
-              {/* T-2009: Options, then Stocks (desk-rows.js groupByAsset); a group with no row says so in one line */}
-              {lane.rows.length ? (lane.groups || []).map(g => {
-                const shown = g.rows.filter(r => shownKeys.has(r.key));
-                return (
-                  <div key={g.id} className={styles.assetgroup} data-asset={g.id} data-testid="desk-asset-group">
-                    <h3 className={styles.assethead}><span>{g.title}</span> <span className={styles.count} data-field="asset-count">{g.total}</span></h3>
-                    {!g.total ? <p className={styles.laneempty}>{g.empty}</p> : null}
-                    {shown.length ? <div className={styles.lanerows} role="listbox" aria-label={`${lane.title} · ${g.title}`}>
-                      {shown.map(r => <DeskRow key={r.key} row={r} asset={g.label} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
-                  </div>
-                );
-              }) : null}
-              {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
-              {below[lane.id] ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - below[lane.id], rows.length, below[lane.id])}</p> : null}
-              {laneFoot ? laneFoot(lane) : null}
-            </>}
-          </section>
-        );
-      })}
+      {M.assetSections(lanes).map((sec, i) => (
+        <section key={sec.id} className={styles.asset} data-asset={sec.id} data-testid="desk-asset-section" aria-label={sec.title}>
+          <h2 className={styles.assethead}><span>{sec.title}</span> <span className={styles.count} data-field="asset-count">{sec.total}</span></h2>
+          {sec.lanes.map(drawLane(sec, i === 0))}
+        </section>
+      ))}
     </div>
   );
 }
