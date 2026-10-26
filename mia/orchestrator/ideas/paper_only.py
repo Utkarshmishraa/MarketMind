@@ -28,8 +28,10 @@ def is_option_idea(item: dict) -> bool:
     if not isinstance(item, dict) or item.get("category") in ("TRADE", "PERSONAL_TRADE"):
         return False
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
-    return item.get("category") == "OPTION_IDEA" or (str(pay.get("kind") or "").upper() == "OPTION"
-                                                     and bool(pay.get("idea_id")))
+    if item.get("category") == "OPTION_IDEA":
+        return True
+    # an inbox row carries the idea in its payload; an idea row (GET /api/orchestrator/ideas) is the idea itself
+    return any(str(row.get("kind") or "").upper() == "OPTION" and bool(row.get("idea_id")) for row in (pay, item))
 
 
 def applies(item: dict) -> bool:
@@ -42,3 +44,11 @@ def stamp(item: dict) -> dict:
     if applies(item):
         item["paper_only"] = {"label": LABEL, "reason": REASON}
     return item
+
+
+def stamp_all(items: list) -> list:
+    """Label every paper-only row of a list read (the Desk's ideas, inbox and history reads), so no option idea shows
+    in Ready to take / Take with care on any read; returns ``items``."""
+    for item in items:
+        stamp(item)
+    return items

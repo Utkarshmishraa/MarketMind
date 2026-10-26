@@ -226,6 +226,7 @@ HISTORY_VIEW: dict = {
                          "segment", "title", "symbol", "message", "reward_risk", "rr_used", "lot_size", "contract",
                          "tradingsymbol", "side", "underlying", "idea_id", "decision_id", "family", "source", "test",
                          "provenance")},
+    "paper_only": {k: True for k in ("label", "reason")},   # T-2018
     "liquidity": {k: True for k in ("ask", "ltp", "bid", "as_of", "lot_size")},
     "quote_display": {k: True for k in ("state", "ltp", "ask", "bid", "as_of", "reason")},
     "risk_gate": {"checks": [{k: True for k in ("name", "limit", "status")}]},
@@ -965,6 +966,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                      or ended_in_session(i, day)]   # T-1752: ended in this session: kept, as on the undated list
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
+        from orchestrator.ideas import paper_only
+        paper_only.stamp_all(items)   # T-2018: every option idea row says PAPER ONLY on the Desk's ideas read
         return json_body({"mode": mode.upper(), "items": items, "offset": offset,   # T-1515
                           "events": events,
                           "disclaimer": DISCLAIMER})
@@ -1128,6 +1131,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 list_row(item, actionable=actionable, keep_message=actionable or desk_lists_message(item))
                 if item.get(HELD_WINDOW):   # T-1731: the hold's figures stay on the case-file read
                     compact_hold(item)
+        from orchestrator.ideas import paper_only
+        paper_only.stamp_all(items)   # T-2018: every option idea row says PAPER ONLY (the approval read alone missed rows)
         if view == "history":   # T-1723: the Desk / Charts history lanes' fields only
             items = [project(item, HISTORY_VIEW) for item in items]
         steps.lap("shape")

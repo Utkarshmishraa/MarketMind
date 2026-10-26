@@ -83,3 +83,21 @@ def test_option_idea_stored_tracked_and_approve_refused(tmp_path, cells, monkeyp
                               json={"override_reason": "SIMULATED: trying to take a paper-only option idea"})
         assert refused.status_code >= 400 and paper_only.REASON in refused.text, refused.text
         assert store.inbox.get(good["event_id"])["status"] == "PENDING_APPROVAL"
+
+
+def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, monkeypatch):   # noqa: F811
+    """Live 26 Oct 14:15: the Desk's history and ideas reads carried no paper_only, so 67 option ideas sat in Take with
+    care (only the approval read stamped it). Every list read the Desk uses now labels every option idea row."""
+    from orchestrator.ideas import monitor
+    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
+    set_mode(monkeypatch, "shadow")
+    store = negative_store(tmp_path / "live.sqlite3")
+    store.save_ideas(scenario())
+    with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
+        for params in ({"mode": "live", "limit": 200, "view": "history"}, {"mode": "live", "limit": 200}):
+            rows = [i for i in client.get("/api/orchestrator/inbox", params=params).json()["items"]
+                    if i.get("category") == "OPTION_IDEA"]
+            assert rows and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in rows), params
+        ideas = [i for i in client.get("/api/orchestrator/ideas", params={"mode": "live", "limit": 400}).json()["items"]
+                 if i.get("kind") == "OPTION"]
+        assert ideas and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in ideas)
