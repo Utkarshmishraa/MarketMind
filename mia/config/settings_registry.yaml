@@ -6370,6 +6370,27 @@ settings:
   note: 'T-1335 (owner 22 Oct 2026: watch hard-to-exit contracts for liquidity). Presentation bookkeeping, not a market
     rule: a first guess with no fitted data; re-check against the evening Alert load report. Nothing is blocked or
     approved by it; the limits themselves are risk.yaml option_quality (T-496, PROVISIONAL).'
+- id: alerts.alert_clear
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: alert_clear
+  default:
+    absent_grace_seconds: 120
+  label: 'Closed position: clear its alerts'
+  meaning: 'When a position closes, its open alerts and its linked idea''s move to history. Besides the close event,
+    the monitor also clears them once your positions no longer show the position open, for alerts raised at least this
+    many seconds before that check, so an alert of a position you just opened is never cleared by an older read.'
+  unit: seconds
+  range: 1-3600 (invalid or missing = only the close event clears)
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2037 (owner 26 Oct 2026: alerts piled up after a position closed). Bookkeeping, not a market rule: a first
+    guess of about two monitor passes with no fitted data. Nothing is blocked or approved by it.'
 - id: alerts.approach_hysteresis
   group: alerts
   source:
@@ -6975,7 +6996,7 @@ code_constants:
      meaning: "ATR length (Wilder's 14, a convention)"}
   - {file: mia/orchestrator/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_FIELD"],
+  - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}

@@ -219,6 +219,8 @@ export function freezeNote(phase) {
 // ── my day (the Tracker's own day summary through the desk monitor) ─────────────────────────────────────────────
 /** Your day from the Tracker's own day summary (fills basis); nothing is recomputed. */
 export function yourDayView(monitor, monitorError = '') {
+  // T-1981: the front door stripped the owner's trades from this read (not the owner): one plain line, no figures
+  if (monitor?.private_to_owner) return {main: 'Private', sub: monitor.private_to_owner, private: true, contractItems: []};
   const day = monitor?.closed_today?.day;
   const contractItems = Array.isArray(monitor?.closed_today?.items) ? monitor.closed_today.items : [];
   if (!monitor) return {main: NOT_AVAILABLE, sub: monitorError || 'desk monitor unreadable'};

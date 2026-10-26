@@ -113,5 +113,54 @@ export const unacked = (items, isAcked) => (items || []).filter((i) => !isAcked(
 export const ackBody = (item) => ({key: item.id, symbol: item.symbol || '', kind: item.event,
   tier: item.severity === 'critical' ? 'critical' : 'action', source: 'web-shell'});
 
+// ── T-2037: snooze, dismiss and Clear all (the one place these rules live; the Desk imports them from here) ─────────
+export const SNOOZE_PATH = '/api/orchestrator/alerts/snooze';
+export const DISMISS_PATH = '/api/orchestrator/alerts/dismiss';
+export const SESSION_END = 'session_end';   // POST /alerts/snooze minutes: until today's session end (server: market_schedule)
+
+/** An alert the one alert service holds (an id it can snooze / dismiss), not a browser-only check or a data notice. */
+export const isServerAlert = (item) => Boolean(item && item.id) && (item.source === 'alert'
+  || (item.source === 'derived' && !String(item.id).startsWith('d:')));
+const isCritical = (item) => item?.severity === 'critical' || item?.tier === 'crit';
+const onPosition = (item) => Boolean(item?.positionId || item?.quick?.positionId);
+
+/** Snooze: a writable session, a server alert, never a CRITICAL one (the server refuses it too). */
+export const canSnooze = (item, readOnly) => canAcknowledge(readOnly) && isServerAlert(item) && !isCritical(item);
+/** Dismiss: a writable session, a server alert, never a CRITICAL one on a position (that one is acknowledged only). */
+export const canDismiss = (item, readOnly) => canAcknowledge(readOnly) && isServerAlert(item) && !(isCritical(item) && onPosition(item));
+
+/** The snooze lengths offered now: the server's minutes, plus "until the session ends" while the server offers it. */
+export function snoozeChoices(acks, now) {
+  const minutes = Array.isArray(acks?.snooze_minutes) && acks.snooze_minutes.length ? acks.snooze_minutes : [5, 15];
+  const out = minutes.map((m) => ({minutes: Number(m), label: `${Number(m)} min`}));
+  const end = Date.parse(acks?.snooze_session_end || '');
+  if (Number.isFinite(end) && end > now) out.push({minutes: SESSION_END, label: 'Until close'});
+  return out;
+}
+
+export const snoozeBody = (item, minutes) => ({...ackBody(item), minutes});
+export const dismissBody = (ids, source = 'web-shell') => ({alert_ids: [...new Set((ids || []).map(String))], source});
+
+/** "Clear all" for one listed section: dismiss what may be dismissed, acknowledge a CRITICAL alert on a position. */
+export function clearAllPlan(items, readOnly) {
+  const plan = {dismiss: [], ack: []};
+  if (!canAcknowledge(readOnly)) return plan;
+  for (const item of items || []) {
+    if (canDismiss(item, false)) plan.dismiss.push(item.id);
+    else if (isServerAlert(item)) plan.ack.push(item);
+  }
+  return plan;
+}
+
+/** The ack read's snoozes still running: id -> snooze end (ms). */
+export function activeSnoozes(acks, now) {
+  const out = new Map();
+  for (const a of acks?.acks || []) {
+    const until = Date.parse(a?.snooze_until || '');
+    if (a && a.snoozed !== false && Number.isFinite(until) && until > now) out.set(String(a.key), until);
+  }
+  return out;
+}
+
 /** The sounds the owner tab plays for this evaluation: new effects with a siren / coins sound (alerts-fx decided mute etc.). */
 export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && SHELL_SOUNDS.includes(e.sound));

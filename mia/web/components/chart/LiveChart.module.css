@@ -147,7 +147,6 @@
 .side .whyWrap { position: static; }
 .side .whyText { left: 8px; right: 8px; width: auto; top: auto; margin-top: 30px; }
 
-@media (pointer: coarse) { .why { min-height: 44px; } }
 
 .tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -195,10 +194,8 @@
   .railSection, .stockForm { flex: none; min-width: 200px; }
   .railSection[data-rail^='desk-'][open] { flex: 0 0 220px; width: 220px; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }
-  .btn, .railItem, .chip { min-height: 44px; }
   .context { grid-template-columns: minmax(0, 1fr); }
 }
-@media (pointer: coarse) { .moreBtn, .morePanel button { min-height: 44px; } }
 
 
 /* T-1020 (owner 18 Oct): "too old-fashioned, controls and indicators take too much space, the chart shows a scroll bar".
@@ -273,5 +270,4 @@
 .quick button[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
 .quick button[aria-disabled='true'] { border-style: dashed; color: var(--dim); cursor: not-allowed; }
 .toolPanel > .card { padding: 8px 10px; }
-@media (pointer: coarse) { .quick button { min-height: 44px; } }
 @media (max-width: 1180px) { .quick { flex-wrap: wrap; flex: 1 1 100%; min-width: 0; } }   /* a narrow screen wraps the switches, never past the edge */

@@ -14,6 +14,8 @@
   "drawerWidePct": 80,
   "kpiMax": 6,
   "cardMinW": 250,
+  "touchTarget": 44,
+  "_touchTarget": "T-1951: the smallest tap target on a touch screen (pointer: coarse), px, both ways (WCAG 2.5.5 target size 44 x 44 CSS px, https://www.w3.org/WAI/WCAG21/Understanding/target-size.html, retrieved 26 Oct 2026). One rule draws it for every control: lib/ui-core/ui.css.",
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
     "gap": 8,
