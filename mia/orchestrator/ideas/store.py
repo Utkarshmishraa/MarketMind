@@ -1880,7 +1880,7 @@ class IdeaStore:
         if settings is None or not backtest_gate.enforce_mode(settings):
             return backtest_gate.Screen(False, verdicts)
         known, stored = self._stored_gate(ideas)
-        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, set(settings["entry_events"]),
+        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, backtest_gate.gated_events(settings),
                                               str(settings["gate"].get("mode") or "enforce"))   # T-1357
         return backtest_gate.Screen(True, verdicts, holds, held)
 

@@ -581,6 +581,19 @@ def load_settings() -> dict:
 _last_entry_events: tuple[str, ...] = ("NEW_IDEA", "IDEA", "ACTIVATED", "WATCHLIST")
 
 
+# T-2011 (P0, expert review 26 Oct: 25 APPROACHING notices went out as PENDING_APPROVAL, 5 for ideas whose entry was
+# held later): the pre-entry notices get the same verdict and hold as an entry, so a held idea's notice is quiet
+# information (HELD_BACKTEST), never an alert. WATCHLIST is also in risk.yaml idea_gate.entry_events today; naming it
+# here keeps it gated whatever that list says (fail closed).
+PRE_ENTRY_NOTICES = frozenset({"APPROACHING", "WATCHLIST"})
+
+
+def gated_events(settings: dict) -> set[str]:
+    """The one set of event types the gate evaluates and may hold: risk.yaml idea_gate.entry_events plus the
+    pre-entry notices (T-2011). Used by verdicts_for and by the store's holds_for call."""
+    return {str(e) for e in settings.get("entry_events") or []} | PRE_ENTRY_NOTICES
+
+
 def fallback_settings() -> dict:
     """T-889: the settings a fail-closed caller uses when risk.yaml is unreadable and enforce_mode() says enforce:
     every listed type is held unless it has an ELIGIBLE verdict (holds_for gives HOLD EVALUATION_ERROR to new entry
@@ -601,7 +614,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
     mode = gate.get("mode", "off")
     if not gate or mode == "off":
         return {}
-    entry = set(settings["entry_events"])
+    entry = gated_events(settings)
     wanted = [(i, e) for i, e in items if e.type in entry]
     if not wanted:
         return {}
