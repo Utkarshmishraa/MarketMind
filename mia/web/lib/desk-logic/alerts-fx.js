@@ -76,6 +76,9 @@
       APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},
       // T-1041 (approve-to-track AT-7): your buy of a tracked idea was linked. Quiet ACTION: shown, no sound, no banner.
       ENTRY_DETECTED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Entry found: your buy is now tracked with the plan'},
+      // T-2001 (P0, owner 26 Oct): your buy of an idea the backtest holds, or of a contract that was thin when shown:
+      // one CRITICAL warning (banner until acknowledged); the server title says why in plain words.
+      ENTRY_AGAINST_EVIDENCE: {severity: 'critical', sound: 'siren', banner: true, hold: true, stopRelated: true, label: 'You bought into an idea the evidence is against: read why'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -88,7 +91,7 @@
       // T-905: every alerts.yaml critical / action type has an effect (tests/test_t905_alert_types.js)
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
-      ENTRY_DETECTED: 'ENTRY_DETECTED',
+      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
@@ -186,7 +189,7 @@
         positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: trail ? `${trailLabel} · ${trail}` : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        detail: trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
     }

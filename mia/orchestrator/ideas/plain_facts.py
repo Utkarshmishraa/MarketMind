@@ -139,9 +139,10 @@ def q_made_money(item: dict, lim: dict) -> dict:
     if c is None:
         hold = (item.get("payload") or {}).get("backtest_hold") if isinstance(item.get("payload"), dict) else None
         if isinstance(hold, dict) and hold:
+            from orchestrator.ideas.backtest_gate import hold_plain_line
             why = str(hold.get("reason") or hold.get("code") or "held by the backtest check")
             return _answer("made_money", RED if "NEGATIVE" in str(hold.get("code") or "").upper() else AMBER,
-                           "Held back by the past-results check", f"backtest hold: {why}")
+                           hold_plain_line(hold), f"backtest hold: {why}")
         return _unknown("made_money", "past results not read for this card",
                         "the backtest expectancy check did not run on this card")
     value = _num(c.get("value"))
@@ -320,8 +321,9 @@ def next_text(item: dict, f: dict, live: dict) -> str:
         return f"Approved{' at ' + decided if decided else ''}; the Tracker follows it from here."
     if f["status"] == "REJECTED":
         return f"Rejected{' at ' + decided if decided else ''}; nothing more happens with it."
-    if f["status"] == "HELD_BACKTEST":
-        return "Held back: its past results did not pass the backtest check."
+    if f["status"] == "HELD_BACKTEST":   # T-2000: watch only; the alert service raises no alert for it (alerts/facts.py)
+        from orchestrator.ideas.backtest_gate import hold_plain_line
+        return f"{hold_plain_line(f['pay'].get('backtest_hold'))}. Watch only: this idea raises no alert."
     price, stop, buy = live["price"], f["stop"], f["side"] == "BUY"
     if price is not None and stop is not None and (price <= stop if buy else price >= stop):
         return "The price is now below the stop; this idea no longer holds." if buy else \

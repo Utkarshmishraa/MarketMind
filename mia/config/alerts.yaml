@@ -22,7 +22,10 @@ tiers:
     # it (an ENTERED idea <-> position link at the event time); the Tracker emits no time / expiry exit of its own.
     # T-1040 (approve-to-track AT-6, UX table "Still holding N min later": one re-fire, then silence): PLAN_EXIT_OVERDUE,
     # a tracked trade (ENTERED link) still open service.plan_exit_overdue_minutes after its plan ended. Once per link.
-    events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT, PLAN_EXIT_OVERDUE]
+    # T-2001 (P0, owner 26 Oct): ENTRY_AGAINST_EVIDENCE, your buy of an idea the backtest gate held or whose contract
+    # was thin when shown (orchestrator/alerts/service.report_entry_detected_in): one warning in plain words.
+    events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT, PLAN_EXIT_OVERDUE,
+             ENTRY_AGAINST_EVIDENCE]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
     events: [TARGET_1_HIT, TARGET_2_HIT, TARGET_3_HIT, TARGET_HIT, TARGET_REACHED, TRAIL_MOVED, STOP_TRAILED,
              STOP_TO_COST, STOP_NEAR,   # T-905: LIMIT_STOP_ADVISED (retired R-083) moved to `retired` below
@@ -165,8 +168,13 @@ approach_hysteresis:
 # card's IMPROVED needs the same. A spread sitting on the limit therefore raises one alert, not one per poll.
 # Presentation bookkeeping, no market rule: UNCALIBRATED first guess, ADVISORY (nothing is blocked or approved by it).
 # An invalid value uses 0 (clears at the limit itself, never keeps an alert open).
+# T-2002 (live 26 Oct: 60 of 92 shown alerts were LIQUIDITY_WORSENED, IREDA 10x on a spread flapping around the 2%
+# limit): refire_step = a leg whose thin read you were already told (an earlier firing that cleared, or the thin quote
+# its idea was shown with, said in the buy's ENTRY_AGAINST_EVIDENCE) re-opens only when its spread rose by this share
+# of that read (0.5 = +50%), its bid vanished or another limit is past. UNCALIBRATED first guess, ADVISORY. Invalid = 0.
 liquidity_hysteresis:
   clear_margin: 0.1
+  refire_step: 0.5
 
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
 # NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
