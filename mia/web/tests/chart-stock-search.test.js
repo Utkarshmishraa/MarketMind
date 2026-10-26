@@ -1,10 +1,14 @@
 import {describe, expect, it} from 'vitest';
 import {stockChoices} from '../components/chart/stock-search.js';
-import {DATASETS} from '../hooks/query-core';
+import {DATASETS, datasetUrl} from '../hooks/query-core';
 
 describe('Charts stock search', () => {
   it('uses the existing read-only server universe read', () => {
-    expect(DATASETS.tickerUniverse).toMatchObject({base: 'server', path: '/api/tickers/universe'});
+    expect(DATASETS.tickerUniverse).toMatchObject({base: 'server', path: '/tickers/universe'});
+  });
+  it('T-1941: reads the server route /tickers/universe (server ticker_controller; the /api prefix 404s through /mia-backend/server)', () => {
+    expect(datasetUrl('tickerUniverse')).toMatch(/\/tickers\/universe$/);
+    expect(datasetUrl('tickerUniverse')).not.toContain('/api/');
   });
   const body = {items: [
     {symbol: 'TCS', companyName: 'Tata Consultancy Services'},
