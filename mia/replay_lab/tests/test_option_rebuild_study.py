@@ -109,3 +109,49 @@ def test_holm_selection_rule_needs_enough_modelled_trades_and_real_not_below_b0(
     layers = {"MODELLED": {"variants": {"B0 live rules": v(-5), "V2 a": v(30), "V3 b": v(50, 100), "V4 c": v(40)}},
               "REAL_OPTION": {"variants": {"B0 live rules": v(-100), "V2 a": v(-50), "V3 b": v(10), "V4 c": v(-150)}}}
     assert orb.select(layers) == "V2 a"
+
+
+# ── T-2038: premium floor Rs 10, side follows NIFTY vs its open, premium holds the entry 3 minutes ────────────
+
+def test_t2038_floor_skips_premiums_under_rs_10_and_side_follows_nifty(monkeypatch):
+    params, costs_cfg, _ = tes.study_config()
+    v = orb.T2038_VARIANTS
+    c = cand(bars("10:31", [20.0, 21.0, 23.0]))
+    cheap = tes.Candidate(**{**c.__dict__, "entry": 9.95, "stop": 8.0, "targets": [11.0, 12.0, 13.0]})
+    assert orb.variant_trade(cheap, v["F1 premium floor Rs 10"], params, costs_cfg, SPREADS) \
+        == "premium below the Rs 10 floor"
+    assert isinstance(orb.variant_trade(c, v["F1 premium floor Rs 10"], params, costs_cfg, SPREADS), dict)
+    seen = []
+    monkeypatch.setattr(orb, "nifty_side", lambda session, when: seen.append(when) or "PE")
+    assert orb.variant_trade(c, v["F2 side follows NIFTY vs open"], params, costs_cfg, SPREADS) \
+        == "against or no NIFTY side"                                              # a CE while NIFTY is below its open
+    assert seen == [at("10:31")]                                                    # read at the trigger minute
+    monkeypatch.setattr(orb, "nifty_side", lambda session, when: None)
+    assert orb.variant_trade(c, v["F4 F1 + F2"], params, costs_cfg, SPREADS) == "against or no NIFTY side"
+    monkeypatch.setattr(orb, "nifty_side", lambda session, when: "CE")
+    assert isinstance(orb.variant_trade(c, v["F5 F1 + F2 + L"], params, costs_cfg, SPREADS), dict)
+
+
+def test_t2038_hold_enters_at_the_3_minute_mark_only_when_the_premium_is_at_or_above_the_entry():
+    held = orb.held_entry(cand(bars("10:31", [19.0, 19.5, 20.4, 21.0, 22.0])), 3)
+    assert held.activated_at == at("10:34") and held.entry == 20.4 and held.premium[0].ts == at("10:34")
+    assert orb.held_entry(cand(bars("10:31", [21.0, 20.5, 19.9, 22.0])), 3) == "premium below the entry at the hold mark"
+    assert orb.held_entry(cand(bars("10:31", [21.0, 21.0, 21.0])), 3) == "no premium after the hold mark"
+    params, costs_cfg, _ = tes.study_config()
+    got = orb.variant_trade(cand(bars("10:31", [19.0, 19.5, 20.4, 21.0, 22.0])),
+                            orb.T2038_VARIANTS["F3 premium holds entry 3 min"], params, costs_cfg, SPREADS)
+    assert got["entry_at"] == at("10:34").isoformat()
+
+
+def test_t2038_selection_and_holm_use_the_f_rules_only_and_the_in_sample_day_is_excluded(monkeypatch):
+    v = lambda e, n=400: {"exp_net": e, "n": n}  # noqa: E731
+    layers = {"MODELLED": {"variants": {"B0 live rules": v(-5), "V1 L + live exits": v(99), "F1 a": v(30),
+                                        "F2 b": v(20)}},
+              "REAL_OPTION": {"variants": {"B0 live rules": v(-100), "V1 L + live exits": v(500), "F1 a": v(-50),
+                                           "F2 b": v(10)}}}
+    assert orb.select(layers, "t2038") == "F1 a"                                     # V1 is a baseline, never picked
+    assert orb.tested("t2038") == ["F1 premium floor Rs 10", "F2 side follows NIFTY vs open",
+                                   "F3 premium holds entry 3 min", "F4 F1 + F2", "F5 F1 + F2 + L"]
+    monkeypatch.setattr(orb, "scan", lambda path: {"sessions": [f"2026-10-{d:02d}" for d in range(12, 27)]})
+    _info, dev, hold = orb.layer_split("x", {"2026-10-26"})
+    assert "2026-10-26" not in dev + hold and len(dev) + len(hold) == 14
