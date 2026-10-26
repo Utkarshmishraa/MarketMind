@@ -27,6 +27,8 @@ import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from orchestrator.ideas.lifecycle import STAGED_FAMILIES
+from replay_lab.backtest.engine import EQUITY_FAMILIES
 from replay_lab.tools import option_rebuild_study as orb
 from replay_lab.tools import study_common
 from replay_lab.tools.target_exit_study import max_drawdown, net_per_lot, split_for, study_config
@@ -41,9 +43,8 @@ MAX_IDEAS_PER_DAY = 3.0
 SIG = 0.05
 STUDY = "replay_lab.tools.high_conviction_study"
 PRIOR_HOLDOUT_TESTS = 2          # R-111 V1, R-112 N8 (same families, same late sessions)
-FAMILIES = {"SO": ("STAGED_BREAKOUT", "STAGED_BREAKDOWN"), "NO": ("STAGED_BREAKOUT", "STAGED_BREAKDOWN"),
-            "SC": ("BREAKOUT", "PULLBACK")}
-LEDGER_FAMILIES = {"STAGED", "STAGED_BREAKOUT", "STAGED_BREAKDOWN", "BREAKOUT", "PULLBACK", "EQUITY"}
+FAMILIES = {"SO": tuple(sorted(STAGED_FAMILIES)), "NO": tuple(sorted(STAGED_FAMILIES)), "SC": tuple(EQUITY_FAMILIES)}
+LEDGER_FAMILIES = {"STAGED", "EQUITY", *STAGED_FAMILIES, *EQUITY_FAMILIES}
 LEDGER_FAMILY = {"SO": "STAGED", "NO": "STAGED", "SC": "EQUITY"}   # EQUITY = the cash BREAKOUT + PULLBACK ideas
 PRIMARY = {"SO": ("MODELLED", "5minute"), "NO": ("MODELLED", "5minute"), "SC": ("EQUITY", "15minute")}
 SECONDARY = {"SO": (("REAL_OPTION", "minute"), ("MODELLED", "minute")),
@@ -244,18 +245,6 @@ def describe(rows: list[dict], skipped: dict, days: list[str]) -> dict:
     return s
 
 
-def holm_with_prior(pvalues: dict[str, float | None], prior: int) -> dict[str, float | None]:
-    """Holm over our p-values plus ``prior`` earlier trials whose p-values are unknown and ranked after ours."""
-    known = sorted((p, k) for k, p in pvalues.items() if p is not None)
-    m = len(known) + prior
-    out: dict[str, float | None] = {k: None for k in pvalues}
-    running = 0.0
-    for i, (p, k) in enumerate(known):
-        running = max(running, min(1.0, (m - i) * p))
-        out[k] = round(running, 4)
-    return out
-
-
 def prior_trials(ledger: Path | None) -> int:
     from replay_lab import trial_ledger
     rows = trial_ledger.read_rows(trial_ledger.STUDY_REGISTER)
@@ -291,7 +280,7 @@ def evaluate(data: dict, prior: int) -> dict:
             if n != baseline(cls):
                 pvals[n] = s.get("p_gt0")
         report["classes"][cls] = entry
-    adj = holm_with_prior(pvals, prior)
+    adj = study_common.holm(pvals, prior)
     for cls, entry in report["classes"].items():
         prim = entry["layers"].get("|".join(PRIMARY[cls]), {}).get("variants", {})
         for n, p in adj.items():
@@ -334,7 +323,7 @@ def holdout(data: dict, names: list[str]) -> dict:
             if key == PRIMARY[cls]:
                 pvals[name] = s.get("p_gt0")
         report["classes"][cls] = entry
-    adj = holm_with_prior(pvals, PRIOR_HOLDOUT_TESTS)
+    adj = study_common.holm(pvals, PRIOR_HOLDOUT_TESTS)
     for cls, entry in report["classes"].items():
         prim = entry["layers"].get("|".join(PRIMARY[cls]), {}).get("summary")
         if prim is None:

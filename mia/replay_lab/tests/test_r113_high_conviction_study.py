@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timedelta
 
 from orchestrator.ideas.series import IST, Bar
 from replay_lab.tools import high_conviction_study as hcs
+from replay_lab.tools import study_common
 from replay_lab.tools import target_exit_study as tes
 
 DAY = "2026-10-21"
@@ -71,9 +72,9 @@ def test_session_side_uses_only_closed_bars_against_the_first_open():
 
 
 def test_holm_counts_earlier_trials_ranked_after_ours():
-    got = hcs.holm_with_prior({"a": 0.001, "b": 0.02, "c": None}, prior=97)
+    got = study_common.holm({"a": 0.001, "b": 0.02, "c": None}, prior=97)
     assert got == {"a": 0.099, "b": 1.0, "c": None}                                 # m = 2 + 97 = 99
-    assert hcs.holm_with_prior({"a": 0.001}, prior=0) == {"a": 0.001}
+    assert study_common.holm({"a": 0.001, "b": 0.02}) == {"a": 0.002, "b": 0.02}    # no prior: unchanged rule
 
 
 def test_selection_needs_trades_few_ideas_and_takes_the_best_lower_bound():

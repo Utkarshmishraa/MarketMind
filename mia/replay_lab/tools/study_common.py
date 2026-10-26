@@ -51,11 +51,12 @@ def _paired_bootstrap(diffs: dict[str, list[float]], samples: int = BOOTSTRAP, s
     return round(mean, 2), (round(means[int(0.025 * samples)], 2), round(means[int(0.975 * samples) - 1], 2)), round(p, 4)
 
 
-def holm(pvalues: dict[str, float | None]) -> dict[str, float | None]:
-    """Holm step-down adjusted p-values (None stays None)."""
+def holm(pvalues: dict[str, float | None], prior: int = 0) -> dict[str, float | None]:
+    """Holm step-down adjusted p-values (None stays None). ``prior`` (R-113): earlier trials of the same families whose
+    p-values are not stored; they count in m and rank after these (none of them was significant)."""
     known = sorted((p, k) for k, p in pvalues.items() if p is not None)
     out: dict[str, float | None] = {k: None for k in pvalues}
-    running, m = 0.0, len(known)
+    running, m = 0.0, len(known) + prior
     for i, (p, k) in enumerate(known):
         running = max(running, min(1.0, (m - i) * p))
         out[k] = round(running, 4)
