@@ -532,10 +532,20 @@ class IdeasService:
                 out.append(f"{b.session.isoformat()} {old:g}->{b.close:g}")
         return out
 
+    @staticmethod
+    def close_corrected_only(moved: list[str], last: date) -> bool:
+        """T-2053: True when the ONLY overlap session that moved is the newest one we stored. A corporate action makes
+        Kite re-adjust every bar before the ex-date, so the whole overlap moves; one moved newest bar is that day's
+        close being corrected after we stored it (e.g. a bar stored before the official close was final: 16-23 Oct
+        the 15:35 scan stored a provisional close and the next scan refetched ~710 whole series, 1,460 history calls
+        in 12 min on 26 Oct). Upserting the overlap fixes that bar; no 450-day refetch."""
+        return len(moved) == 1 and moved[0].split(" ", 1)[0] == last.isoformat()
+
     async def refresh_daily(self, symbols: list[str], tokens: dict[str, int], target: date) -> None:
         self.state.update(phase="DAILY_BARS", done=0, total=len(symbols))
         end = session_close_at(target)          # T-360: schedule-driven (official close known)
         readjusted: dict[str, str] = {}
+        corrected: dict[str, str] = {}
         for symbol in symbols:
             last = await asyncio.to_thread(self.store.last_daily_session, symbol)   # T-564: off the loop
             if not last or last < target:
@@ -548,7 +558,9 @@ class IdeasService:
                     bars = []
                 bars = [b for b in bars if b.session <= target]
                 moved = self.readjusted(await asyncio.to_thread(self.store.daily_bars, symbol), bars) if last else []
-                if moved:
+                if moved and self.close_corrected_only(moved, last):
+                    corrected[symbol] = moved[0]   # the upsert below replaces that one bar
+                elif moved:
                     try:
                         full = await self._history(tokens[symbol], "day", market_schedule.fetch_start(
                             target - timedelta(days=self.DAILY_HISTORY_DAYS)), end)
@@ -566,6 +578,11 @@ class IdeasService:
                 await asyncio.to_thread(self.store.upsert_daily_bars, symbol, bars)
             self.state["done"] += 1
         self.state["daily_readjusted"] = {"session": target.isoformat(), "symbols": readjusted}
+        self.state["daily_close_corrected"] = {"session": target.isoformat(), "count": len(corrected),
+                                               "sample": dict(sorted(corrected.items())[:5])}
+        if corrected:
+            _log.info("idea_daily_close_corrected symbols=%d session=%s", len(corrected),
+                      next(iter(corrected.values())).split(" ", 1)[0])
 
     async def scan(self) -> dict:
         async with self.lock:
