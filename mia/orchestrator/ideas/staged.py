@@ -233,6 +233,13 @@ def index_min_sessions(params: dict) -> int:
     return int(params["index_min_sessions_to_expiry"])
 
 
+def expiry_floor(params: dict, index: bool) -> int:
+    """The staged expiry floor in NSE trading sessions: index ``index_min_sessions`` or stock
+    ``staged.stock_min_sessions_to_expiry``. A contract with fewer sessions left is outside the staged levels' horizon
+    (T-2003: personal levels switch to same-day premium levels there)."""
+    return index_min_sessions(params) if index else int(params["stock_min_sessions_to_expiry"])
+
+
 def expiry_eligible(contracts: list[Contract], side: str, session: date, params: dict,
                     index: bool) -> tuple[list[Contract], int]:
     """Contracts of ``side`` far enough from expiry, and the minimum applied.
@@ -248,7 +255,7 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     options four trading days before expiry, so a card inside that window says so (``stock_card_notices``). A missing
     key fails (no code default).
     """
-    minimum = index_min_sessions(params) if index else int(params["stock_min_sessions_to_expiry"])
+    minimum = expiry_floor(params, index)
     return session_eligible(contracts, side, session, minimum), minimum   # T-1610: the one floor helper (options.py)
 
 

@@ -803,8 +803,35 @@ def entries_advisory(entries_today: int | None, limit: int | None, history: dict
     return out
 
 
-LEVEL_RULE = ("SL and targets are MIA's own rule levels (with its trail); your GTT triggers and your own stop are "
-              "yours, shown beside them for reference, never as SL")
+LEVEL_RULE = ("One stop per position, by precedence (owner 26 Oct, T-2003): your own plan stop, else your broker GTT stop, "
+              "else MIA's rule stop (with its trail); `in_force` names the one in force and its source. MIA's own levels "
+              "stay beside it for reference")
+STOP_PRECEDENCE = ("USER_PLAN", "BROKER_GTT", "MIA_RULE")
+STOP_SOURCE_LABEL = {"USER_PLAN": "your plan stop", "BROKER_GTT": "your broker GTT stop", "MIA_RULE": "MIA rule stop"}
+
+
+def _gtt_level(pos: dict, label: str) -> float | None:
+    """The one broker GTT trigger of ``label`` that covers the whole open quantity; two DIFFERENT covering triggers
+    give no single level (code review 23 Oct #8: two equal ones, a duplicate left by a modify, are one level)."""
+    broker = pos.get("broker_gtt") or {}
+    triggers = (broker.get("triggers") or []) if broker.get("status") == "AVAILABLE" else []
+    values = {_num(t.get("trigger")) for t in triggers if t.get("label") == label and t.get("covers_position")}
+    values.discard(None)
+    return values.pop() if len(values) == 1 else None
+
+
+def stop_in_force(pos: dict) -> dict:
+    """T-2003 (26 Oct: the open NIFTY 22700PE showed 133.4 on the Tracker, 89.6 as the GTT risk stop and "no plan" on
+    the monitor): THE stop of an open leg, read by the Tracker (risk, day facts), the monitor and the Desk through
+    ``level_sources.in_force`` / ``risk_now``. Precedence (owner): the owner's own plan stop > the broker GTT stop
+    (covering the whole quantity) > MIA's rule stop with its trail. {stop, source, label}; all None when none exists."""
+    levels = pos.get("levels") or {}
+    rule = _num(pos.get("current_stop")) if levels.get("status") == "AVAILABLE" or levels.get("status") is None else None
+    found = {"USER_PLAN": _num((pos.get("user_plan") or {}).get("stop")), "BROKER_GTT": _gtt_level(pos, "STOP_TRIGGER"),
+             "MIA_RULE": rule}
+    source = next((s for s in STOP_PRECEDENCE if found[s] is not None), None)
+    return {"stop": found[source] if source else None, "source": source,
+            "label": STOP_SOURCE_LABEL.get(source) if source else None}
 
 
 def level_sources(pos: dict) -> dict:
@@ -817,22 +844,14 @@ def level_sources(pos: dict) -> dict:
     available = levels.get("status") == "AVAILABLE"
     initial, current = (_num(levels.get("stop")), _num(pos.get("current_stop"))) if available else (None, None)
     broker = pos.get("broker_gtt") or {}
-    triggers = (broker.get("triggers") or []) if broker.get("status") == "AVAILABLE" else []
-
-    def gtt(label: str) -> float | None:
-        values = [_num(t.get("trigger")) for t in triggers if t.get("label") == label and t.get("covers_position")]
-        distinct = {v for v in values if v is not None}
-        # two DIFFERENT covering triggers: no single GTT level; code review 23 Oct #8: two equal ones (a duplicate
-        # left by a modify) are one level
-        return distinct.pop() if len(distinct) == 1 else None
     user = pos.get("user_plan") or {}
-    return {"rule": LEVEL_RULE,
+    return {"rule": LEVEL_RULE, "in_force": stop_in_force(pos),
             "mia": {"source": "MIA_RULE", "status": levels.get("status"), "basis": levels.get("basis"),
                     "method": levels.get("method"), "stop": current, "initial_stop": initial,
                     "trailed": None not in (current, initial) and current != initial,
                     "targets": list(levels.get("targets") or []) if available else []},
             "yours": {"source": "BROKER_GTT", "gtt_status": broker.get("status"), "gtt_as_of": broker.get("as_of"),
-                      "gtt_stop": gtt("STOP_TRIGGER"), "gtt_target": gtt("TARGET_TRIGGER"),
+                      "gtt_stop": _gtt_level(pos, "STOP_TRIGGER"), "gtt_target": _gtt_level(pos, "TARGET_TRIGGER"),
                       "own_stop": _num(user.get("stop")), "own_stop_source": "USER_PLAN" if _num(user.get("stop")) is not None else None}}
 
 
@@ -875,23 +894,6 @@ def own_plan(pos: dict) -> dict | None:
     if _num(plan.get("stop")) is None or (pos.get("levels") or {}).get("basis") in PLAN_BASES:
         return None
     return plan
-
-
-def stop_for_risk(pos: dict) -> tuple[float | None, str | None]:
-    """The stop that defines the money at risk on an OPEN leg: the farther from price of the MIA rule stop (with its
-    trail) and the user's own current stop (conservative); (None, None) when neither exists."""
-    side = 1 if pos.get("side") == "BUY" else -1
-    rule = _num(pos.get("current_stop"))
-    user = _num((pos.get("user_plan") or {}).get("stop"))
-    known = [(s, src) for s, src in ((rule, "MIA_RULE"), (user, "USER")) if s is not None]
-    broker = pos.get("broker_gtt") or {}
-    if broker.get("status") == "AVAILABLE":
-        known.extend(((min(float(t["trigger"]), float(t["price"])) if side > 0 else max(float(t["trigger"]), float(t["price"]))), "BROKER_GTT") for t in broker.get("triggers", [])
-                     if t.get("label") == "STOP_TRIGGER" and t.get("covers_position")
-                     and (_num(t.get("trigger")) or 0) > 0 and (_num(t.get("price")) or 0) > 0)
-    if not known:
-        return None, None
-    return min(known, key=lambda x: side * x[0])
 
 
 def _local(base: str) -> None:
@@ -1195,7 +1197,9 @@ class PersonalTracker(LivePriceMixin):
             return unavailable("Signal Engine underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
-                "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)}}
+                "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
+                # T-2005: the last CLOSED bar's close per timeframe (the engine's indicators are closed-bar values)
+                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)}}
 
     async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None,
                       plan_check: bool = False) -> dict:
@@ -1873,11 +1877,16 @@ class PersonalTracker(LivePriceMixin):
                 stop_hit = True
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
-                              f"{name}: {near['symbol']} {near['spot']:,.2f} is at or through the underlying "
-                              f"invalidation {near['level']:,.2f} before the premium stop {stop}.{loss} No SL-M on "
-                              f"options: exit with a limit order."):
+                              f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
+                              f"through the underlying invalidation {near['level']:,.2f}, before the premium stop "
+                              f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
+            elif not stop_hit and near and near.get("touched"):
+                self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
+                           f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
+                           f"{ltp} is above the stop {stop}. Watch it: a close through is your stop.{loss}")
             elif not stop_hit and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
@@ -1969,10 +1978,17 @@ class PersonalTracker(LivePriceMixin):
         entry_spot = _num((levels.get("inputs") or {}).get("spot"))
         initial_distance = None if entry_spot is None else direction * (entry_spot - level)
         suppressed = initial_distance is not None and initial_distance < k * atr   # the card said TOO_TIGHT
+        # T-2005 (26 Oct IREDA 105CE: a critical STOP_HIT on a 0.02-point LTP touch of the invalidation while the
+        # premium 1.55 was far above its stop 1.23): the invalidation is BROKEN only when a closed bar of the setup
+        # timeframe closes through it, the rule the idea engine exits on (lifecycle.manage_exits "exits at a bar
+        # close": underlying.close beyond underlying_invalidation; config/ideas.yaml exits.underlying_invalidation).
+        # A last-trade touch without that close is a warning (STOP_NEAR), never the critical stop hit.
+        close = _num((data.get("close") or {}).get(str(timeframe)))
+        broken = close is not None and direction * (close - level) <= 0
         return {"path": "UNDERLYING", "symbol": pos.get("underlying"), "spot": spot, "level": level,
                 "timeframe": timeframe, "atr": atr, "distance": distance, "distance_atr": distance / atr,
-                "broken": distance <= 0, "near": 0 < distance <= k * atr and not suppressed,
-                "suppressed": suppressed}
+                "bar_close": close, "broken": broken, "touched": distance <= 0 and not broken,
+                "near": 0 < distance <= k * atr and not suppressed, "suppressed": suppressed}
 
     def _costs(self):
         return self._costs_cfg()
@@ -2014,7 +2030,8 @@ class PersonalTracker(LivePriceMixin):
                     "charges_basis": c["charges_since_entry_basis"], "charges_reason": charges_reason,
                     "charges_source": "MIA estimate: config/costs.yaml rates (zerodha.com/charges) on the leg's "
                                       "order values; not the broker contract note", **extra}
-        stop, source = stop_for_risk(pos)
+        force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > MIA rule)
+        stop, source = force["stop"], force["source"]
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
@@ -2046,6 +2063,9 @@ class PersonalTracker(LivePriceMixin):
         T-887: rupees only (no R against a personal 1R)."""
         from orchestrator import daily_budget
         inputs = self._risk_inputs({**pos, "current_stop": stop, "user_plan": None}, self._costs())
+        # T-2004 (26 Oct NIFTY 22600CE leg 3: the message named the trailing stop 150.6 but said Rs 7,009.76, the loss
+        # at the broker GTT stop 120, the farther stop the risk read then picked): the loss is at THIS stop only
+        inputs["current_stop"] = _num(stop)
         at = daily_budget.leg_at_stop(inputs, self._costs())
         if at["pnl_at_stop"] is None:
             return ""
@@ -2233,7 +2253,7 @@ class PersonalTracker(LivePriceMixin):
         r_at_add = (round(side * (price - entry) / abs(entry - initial), 2)
                     if None not in (price, entry, initial) and entry != initial else None)
         lots_added = added / lot
-        stop, _ = stop_for_risk(pos)
+        stop = stop_in_force(pos)["stop"]
         loss = self._loss_text(pos, stop).replace(" Loss if the stop fills now:", " Open risk now")
         text = (f"Added {lots_added:g} lot{'s' if lots_added != 1 else ''}"
                 + (f" at {price:,.2f}" if price is not None else "")

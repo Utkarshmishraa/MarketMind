@@ -469,7 +469,8 @@ def test_underlying_invalidation_is_checked_every_pass_without_an_account_read(t
             await tracker.session_pass(clock.now())
         before = upstream.count("/broker/kite/positions")
         clock.t = upstream.t = 21.0
-        upstream.underlying = {"ltp": 2180.0, "atr": {"5m": 10.0}}  # through the invalidation 2178 (long PE)
+        upstream.underlying = {"ltp": 2180.0, "atr": {"5m": 10.0},   # through the invalidation 2178 (long PE)
+                               "close": {"5m": 2179.0}}             # T-2005: on a closed 5m bar
         tracker.feed.apply({"ws": {"connected": True}, "ticks": {"101": {
             "ltp": 52.0, "exchange_ts": clock.now().astimezone(UTC).isoformat(),
             "recv_ts": clock.now().astimezone(UTC).isoformat(), "recv_epoch": 21.0}}})

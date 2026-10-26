@@ -178,7 +178,11 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
     elif decision == REFRESH:
         stretch = expires_at(fact.kind, existing["severity"], now, cfg, _session_close)
         keep = max(parse_time(existing["expires_at"]) or now, stretch) if existing["state"] in OPEN_STATES else stretch
-        conn.execute("UPDATE alerts SET last_seen_at=?, reports=reports+1, producer=?, producer_ref=COALESCE(?, producer_ref),"
+        # T-2006 / T-2002 (RECURRING duplicates, live 26 Oct): the firing keeps its FIRST evidence ref. It is the alert's
+        # event_id in every reader (read(), the feed's service-only rows, alert_history's one row per event_id), so a
+        # repeat (the idea copy of a linked position's TARGET_1_HIT, a liquidity re-check every minute) is one firing,
+        # one history row; every repeat's own ref is still in alert_refs and alert_events.
+        conn.execute("UPDATE alerts SET last_seen_at=?, reports=reports+1, producer=?, producer_ref=COALESCE(producer_ref, ?),"
                      " expires_at=? WHERE alert_id=?",
                      (_iso(now), fact.producer, fact.producer_ref or None, _iso(keep), aid))
         kind = shown_kind(existing.get("kind"), fact.kind)
@@ -623,6 +627,34 @@ def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
     return frozenset(str(r[0]) for r in rows)
 
 
+def _known_liquidity(conn: sqlite3.Connection, rows: list[dict], open_ids, subjects: list[dict] | None) -> dict:
+    """T-2002: {position subject: the thin read the user was already told}: the last firing of this session's
+    LIQUIDITY_WORSENED that is no longer open, else the THIN quote its linked idea was shown with (the buy's
+    ENTRY_AGAINST_EVIDENCE said it, T-2001). liquidity_watch re-opens such a leg only on a material step."""
+    from orchestrator.alerts.facts import LIQUIDITY_WORSENED
+    out: dict[str, dict] = {}
+    for row in sorted(rows, key=lambda r: str(r.get("fired_at") or "")):
+        if row["kind"] == LIQUIDITY_WORSENED and row["alert_id"] not in open_ids and row["subject"].startswith("pos:"):
+            try:
+                out[row["subject"]] = json.loads(row.get("detail_json") or "{}") or {}
+            except (TypeError, ValueError):
+                continue
+    legs = {s["subject"][4:] for s in subjects or [] if str(s.get("subject") or "").startswith("pos:")
+            and s["subject"] not in out}
+    if not legs or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
+        return out
+    marks = ",".join("?" * len(legs))
+    try:
+        for pos, spread in conn.execute(
+                f"SELECT l.position_id, s.spread_pct FROM idea_position_links l JOIN idea_alert_snapshots s ON"
+                f" s.idea_id=l.idea_id AND s.quote_verdict='THIN' WHERE l.state='ENTERED' AND l.position_id IN ({marks})"
+                f" ORDER BY s.first_shown_at DESC", tuple(legs)):
+            out[f"pos:{pos}"] = {"spread_pct": spread, "bid": None, "reasons": None, "basis": "THIN_WHEN_SHOWN"}
+    except sqlite3.Error:   # no links table: nothing was said at the entry
+        pass
+    return out
+
+
 def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, now: datetime | None = None,
                         bus=None) -> dict:
     """T-1335 worker pass: the liquidity watch (alerts.facts.liquidity_watch) of the Desk checks. Unlike the price
@@ -639,7 +671,7 @@ def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, n
     open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
     ideas = {str(s.get("idea_id")) for s in subjects or [] if s.get("idea_id")}
     facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, frozenset(r["alert_id"] for r in rows),
-                                        _thin_ideas(conn, ideas))
+                                        _thin_ideas(conn, ideas), _known_liquidity(conn, rows, open_ids, subjects))
     counts: dict[str, int] = {}
     bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
     for aid in clears:
@@ -684,21 +716,74 @@ def report_monitoring_in(conn: sqlite3.Connection, causes: list[str], now: datet
     return out
 
 
-LINKS, ENTRY_DETECTED = "LINKS", "ENTRY_DETECTED"
+LINKS, ENTRY_DETECTED, ENTRY_AGAINST_EVIDENCE = "LINKS", "ENTRY_DETECTED", "ENTRY_AGAINST_EVIDENCE"
+
+
+def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
+    """The backtest hold record (payload.backtest_hold) of this idea's newest HELD_BACKTEST inbox row; None when the
+    backtest gate did not hold it. Fails CLOSED: an unreadable inbox counts as held (the warning names the read)."""
+    if not idea_id:
+        return None
+    try:
+        row = conn.execute("SELECT payload_json FROM notification_inbox WHERE status='HELD_BACKTEST' AND"
+                           " json_extract(payload_json, '$.idea_id')=? ORDER BY received_at DESC LIMIT 1",
+                           (idea_id,)).fetchone()
+    except sqlite3.Error:
+        return {"code": "UNREADABLE", "reason": "the backtest hold could not be read"}
+    if row is None:
+        return None
+    try:
+        hold = (json.loads(row[0]) or {}).get("backtest_hold")
+    except (TypeError, ValueError):
+        hold = None
+    return hold if isinstance(hold, dict) and hold else {"code": "HELD_BACKTEST", "reason": "held by the backtest check"}
+
+
+def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
+    """The idea's first shown quote when it was THIN (idea_alert_snapshots, the same rule as _thin_ideas)."""
+    if not idea_id or not _thin_ideas(conn, {str(idea_id)}):
+        return None
+    row = conn.execute("SELECT spread_pct, quote_as_of FROM idea_alert_snapshots WHERE idea_id=? AND quote_verdict='THIN'"
+                       " ORDER BY first_shown_at LIMIT 1", (idea_id,)).fetchone()
+    return {"spread_pct": row[0], "as_of": row[1]} if row else {"spread_pct": None, "as_of": None}
+
+
+def entry_warnings(conn: sqlite3.Connection, idea_id: str | None) -> tuple[list[str], dict]:
+    """T-2001 (P0, owner 26 Oct: the user must not lose money because of us): the plain-words warnings for a buy of
+    this idea (held by the backtest gate; thin contract when the idea was shown), and their evidence."""
+    from orchestrator.ideas.backtest_gate import hold_plain_line
+    lines, evidence = [], {}
+    hold = _held_hold(conn, idea_id)
+    if hold is not None:
+        lines.append(f"you bought into an idea the backtest holds ({hold_plain_line(hold)})")
+        evidence["backtest_hold"] = {k: hold.get(k) for k in ("code", "reason", "figures") if hold.get(k) is not None}
+    thin = _thin_quote(conn, idea_id)
+    if thin is not None:
+        spread = thin.get("spread_pct")
+        lines.append("this contract was thin when the idea was shown"
+                     + (f" (bid-ask spread {float(spread):.2f}%)" if isinstance(spread, (int, float)) else "")
+                     + ": exits may be costly")
+        evidence["thin_at_show"] = thin
+    return lines, evidence
 
 
 def report_entry_detected_in(conn: sqlite3.Connection, link: dict, now: datetime | None = None, bus=None) -> dict:
     """T-1041 (approve-to-track AT-7): a position was linked to an MIA idea (auto-link on the exact contract, the
     alert-match link, or the user's "I took this" / adoption). One quiet ACTION alert per entry of the link (subject
-    ``link:<link_id>``; alerts.yaml action tier: visible, no sound). It reports a fact and changes no other alert."""
+    ``link:<link_id>``; alerts.yaml action tier: visible, no sound). It reports a fact and changes no other alert.
+    T-2001: a buy of an idea the backtest gate held, or whose contract was thin when shown, is instead ONE CRITICAL
+    ENTRY_AGAINST_EVIDENCE alert (same subject) whose title says why in plain words."""
     now = now or _now()
     symbol = link.get("tradingsymbol")
-    fact = Fact(kind=ENTRY_DETECTED, subject=f"link:{link['link_id']}", severity="action", producer=LINKS,
-                producer_ref=f"link:{link['link_id']}:entered:{link.get('entered_at')}", at=now,
-                title=f"Entry found: your buy of {symbol} is now tracked with the idea's plan",
+    warnings, evidence = entry_warnings(conn, link.get("idea_id"))
+    kind, severity = (ENTRY_AGAINST_EVIDENCE, "critical") if warnings else (ENTRY_DETECTED, "action")
+    title = (f"Your buy of {symbol}: " + "; ".join(warnings) + ". The Tracker follows it with the idea's plan"
+             if warnings else f"Entry found: your buy of {symbol} is now tracked with the idea's plan")
+    fact = Fact(kind=kind, subject=f"link:{link['link_id']}", severity=severity, producer=LINKS,
+                producer_ref=f"link:{link['link_id']}:entered:{link.get('entered_at')}", at=now, title=title,
                 category=link.get("category"), position_id=link.get("position_id"), idea_id=link.get("idea_id"),
                 tradingsymbol=symbol, symbol=link.get("underlying"),
-                detail={"link_id": link["link_id"], "basis": link.get("link_basis")})
+                detail={"link_id": link["link_id"], "basis": link.get("link_basis"), **evidence})
     return report_in(conn, fact, now, bus)
 
 
