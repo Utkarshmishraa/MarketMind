@@ -12,7 +12,8 @@
     const src = row.src || {};
     return {symbol: text(row.symbol, 40), exchange: text(row.exchange, 8), positionId: text(row.positionId, 120), ideaId: text(row.ideaId, 120),
       label: text(src.display_name || src.name || src.contract_display || row.symbol, 120), underlying: text(src.underlying || (row.idea && row.idea.symbol), 40),
-      kind: row.segment === 'STOCK' ? 'EQUITY' : row.segment === 'FNO' ? 'OPTION' : null};
+      kind: row.segment === 'STOCK' ? 'EQUITY' : row.segment === 'FNO' ? 'OPTION' : null,
+      note: text(row.paperOnly && row.paperOnly.reason, 240)};   // T-2018: a paper-only idea's reason, one plain line
   }
 
   module.exports = {contractOf};
