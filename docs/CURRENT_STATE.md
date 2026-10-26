@@ -186,7 +186,9 @@ These run the trading day: web, server, decisions, tracker, insight-data and sig
 
 ### Tier 2: scheduled — the jobs container (nightly batch, backtests, snapshots)
 
-- It runs its work in the night window (about 01:30–04:30) and stays idle during market hours.
+- It runs its work in one after-close chain (T-2063, owner 26 Oct 2026: from 16:00, the heavy jobs straight after the
+  evening jobs), then the host stops the stack for the night (`scripts/mm.ps1 rest`; morning: `scripts/mm.ps1 start`);
+  it stays idle during market hours.
 - It already stops heavy rebuilds at the open. The design adds a hard rule: a job that would overlap 08:15–15:45 waits
   for the next night.
 - Keep the 6 GB / 4 CPU limit.
