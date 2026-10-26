@@ -1,6 +1,6 @@
 """Synthetic broker exit triggers; no live broker calls."""
 from copy import deepcopy
-from trade_tracker.personal_trades import broker_gtt_for, stop_for_risk
+from trade_tracker.personal_trades import broker_gtt_for, stop_in_force
 
 
 def fixture():
@@ -55,10 +55,11 @@ def test_separate_single_exit_gtts_are_classified_against_known_position_average
                   for index, leg in enumerate(s['items'][0]['legs'])]
     out = broker_gtt_for(p, s)
     assert [t['label'] for t in out['triggers']] == ['STOP_TRIGGER', 'TARGET_TRIGGER']
-    assert stop_for_risk(dict(side='BUY', broker_gtt=out)) == (7.9, 'BROKER_GTT')
+    force = stop_in_force(dict(side='BUY', broker_gtt=out))   # T-2003: the GTT trigger the owner set
+    assert (force['stop'], force['source']) == (8, 'BROKER_GTT')
 
 
 def test_partial_broker_stop_cannot_define_full_position_risk():
     p, s = fixture()
     s['items'][0]['legs'][0]['quantity'] = 1
-    assert stop_for_risk(dict(side='BUY', broker_gtt=broker_gtt_for(p, s))) == (None, None)
+    assert stop_in_force(dict(side='BUY', broker_gtt=broker_gtt_for(p, s)))['stop'] is None
