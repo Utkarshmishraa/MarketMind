@@ -153,6 +153,16 @@
   // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
   // T-1524: limitS = the monitor answer's quote stale limit (config.quote_stale_seconds, ideas.yaml); no copy of it here.
   // Unknown limit: only the server's own STALE state shows an age.
+  // T-2039 (owner 26 Oct): a card whose entry has not been reached says so in one plain line, on the card's own entry: its
+  // live option premium (a stock: its last price, equity_quote) is still below the entry. A notice (no entry yet), a stock
+  // card on the sell side or a card with no live price gets no line (nothing is inferred).
+  function notTriggeredLine(item, lv, prem, notice, side) {
+    if (notice || !num(lv.entry) || lv.entry <= 0) return '';
+    const live = lv.c ? prem.live : (num(item?.equity_quote?.ltp) ? item.equity_quote.ltp : null);
+    const stockSell = !lv.c && /SELL|SHORT/i.test(String(item?.payload?.side || side?.label || ''));
+    if (stockSell || !num(live) || live >= lv.entry) return '';
+    return `Not triggered — do not buy below ${price(lv.entry)} (${lv.c ? 'option premium' : 'share price'})`;
+  }
   function premiumFacts(item, now, limitS) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
     // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
@@ -294,7 +304,7 @@
   }
   const baseRow = (o) => {
     const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
-      dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], triggerAt: null, ...o};
+      dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], triggerAt: null, notTriggered: '', ...o};
     const paper = paperOnlyOf(row.src);
     row.paperOnly = paper;
     if (paper && row.chip?.text !== paper.label && !row.flags.includes(paper.label)) row.flags = [paper.label, ...row.flags];
@@ -539,7 +549,8 @@
     const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
-    return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
+    const notTriggered = test ? '' : notTriggeredLine(item, lv, prem, notice, side);
+    return baseRow({soundNote, notTriggered, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
       side: side.label, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)

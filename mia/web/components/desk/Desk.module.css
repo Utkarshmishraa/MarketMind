@@ -36,6 +36,7 @@ button.lanehead { cursor: pointer; }
 .rsub { grid-area: sub; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--muted); }
 .rdist[data-tone="crit"] { color: var(--crit); }
 .rdist[data-tone="near"] { color: var(--act); }
+.rwait { flex-basis: 100%; color: var(--act); font-weight: 600; }   /* T-2039: the entry is not reached yet: one line of its own */
 .rlvl { grid-area: lvl; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
 .rchips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dots { display: inline-flex; gap: 2px; }
