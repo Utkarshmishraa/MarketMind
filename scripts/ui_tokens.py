@@ -52,7 +52,8 @@ def render_css(tokens: dict, layout: dict) -> str:
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),
              ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"), ("grid-rows", str(layout["rows"])),
              ("max-cards", str(layout["maxCards"])), ("kpi-max", str(layout["kpiMax"])),
-             ("card-min-w", _px(layout["cardMinW"]))]   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
+             ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
+             ("touch-target", _px(layout["touchTarget"]))]   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
     bps = layout["bp"]
     widths = sorted(int(k) for k in bps if k.isdigit())
     base += _bp_decls(bps[str(widths[0])])

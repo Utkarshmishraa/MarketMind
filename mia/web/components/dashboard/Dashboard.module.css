@@ -248,7 +248,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .phoneTabs { display: none; }
 /* The shell's Comfort density gives every button a 36 px minimum (globals.css); compact in-panel controls opt out so the
    page fits one screen. Font sizes are untouched (T-509). */
-:is(.root, .scope) .why, :is(.root, .scope) .seg button, :is(.root, .scope) .select, :is(.root, .scope) .linkBtn, :is(.root, .scope) .tile, :is(.root, .scope) .btn, :is(.root, .scope) .idxTile { min-height: 0 !important; }
+:is(.root, .scope) .why, :is(.root, .scope) .seg button, :is(.root, .scope) .select, :is(.root, .scope) .linkBtn, :is(.root, .scope) .tile, :is(.root, .scope) .btn, :is(.root, .scope) .idxTile { min-height: var(--tap-min) !important; }   /* T-1951: 0 with a mouse, the touch floor on a touch screen (ui.css) */
 
 /* ── T-552 one screen (PC): strip, market line, board and footer fill the content area under the shell header ── */
 @media (min-width: 1181px) {

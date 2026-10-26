@@ -170,6 +170,22 @@
 [data-held="role"] { visibility: hidden; pointer-events: none; }
 .ui-tabs-ctl { margin-left: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); }
 
+/* T-1951: the ONE touch-target floor. On a touch screen (pointer: coarse) every control is at least --touch-target
+   (layout.json touchTarget, 44 px) both ways. Root cause of the misses on real phones (26 Oct): there was no shared rule,
+   only per-module copies, and each lost to a stronger selector: the comfort density floor in globals.css (36 px, a long
+   :not() chain) beat the Charts chips, and the header page tabs (ui-tab, 26 px) had no touch rule at all. :where() keeps
+   the selector at zero specificity and !important lets the floor win over any module or density size on touch only;
+   a mouse layout never changes. Inline text links ignore min-height (inline boxes), so prose does not grow.
+   --tap-min is the floor in force (0 with a mouse): a fixed-height row that holds a control grows to it with
+   max(<its height>, var(--tap-min)) instead of a second coarse-pointer rule (the phone index ticker, Shell.module.css). */
+:root { --tap-min: 0px; }
+@media (pointer: coarse) {
+  :root { --tap-min: var(--touch-target); }
+  :where(a[href], button, summary, select, input:not([type='hidden'], [type='checkbox'], [type='radio']), [role='button'], [role='tab'],
+    [role='switch'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) {
+    min-height: var(--tap-min) !important; min-width: var(--tap-min) !important; }
+}
+
 /* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */
 @media (max-width: 779px) {
   /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
