@@ -2219,7 +2219,22 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 status=ALERT_ONLY))
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+        from orchestrator.ideas import monitor
+        if event.get("event_type") in monitor.LINK_ON_EVENTS and getattr(live, "mode", "LIVE") == "LIVE":
+            # T-2030: link the new position to its idea now, in the background (the Tracker's delivery of its next
+            # event is not held for it); the 30 s early-exit worker pass stays the safety net
+            task = asyncio.ensure_future(monitor.link_on_open(live, getattr(config, "trade_tracker_url", None)))
+            link_tasks.add(task)
+            task.add_done_callback(link_done)
         return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
+
+    link_tasks: set[asyncio.Future] = set()   # T-2030: open-event links, referenced until done
+
+    def link_done(task: asyncio.Future) -> None:
+        link_tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logging.getLogger(__name__).warning("link_on_open_failed error=%s (the early-exit worker pass links it)",
+                                                type(task.exception()).__name__)
 
     # -- T-229 monitoring focus: one read model and the user's own link bookkeeping (no orders, no approvals) --
 
