@@ -246,6 +246,34 @@ class TickerPort(Protocol):
     def stop(self) -> None: ...
 
 
+class _OwnCloseFilter(logging.Filter):
+    """T-2065 (live 26 Oct 15:40 IST): pykiteconnect's ``KiteTicker._on_close`` always logs ERROR "Connection closed:
+    <code> - <reason>", so our own close at the market-quiet stop reached Operations as the day's only live-signals
+    ERROR. Armed by ``KiteTickerAdapter.stop`` for that one close: the next such record is dropped (once) and the filter
+    disarms; ``start`` disarms it, so a close on a running connection keeps its ERROR line."""
+    LOGGER = "kiteconnect.ticker"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._armed = threading.Event()
+        logging.getLogger(self.LOGGER).addFilter(self)
+
+    def arm(self) -> None:
+        self._armed.set()
+
+    def disarm(self) -> None:
+        self._armed.clear()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self._armed.is_set() and str(record.msg).startswith("Connection closed"):
+            self._armed.clear()
+            return False
+        return True
+
+
+_QUIET_CLOSE = _OwnCloseFilter()
+
+
 # States a port may report through on_state(state, detail):
 #   connected | disconnected (library will retry itself) | reconnecting | noreconnect (library gave up)
 #   | session_invalid (403/token problem) | error
@@ -274,6 +302,7 @@ class KiteTickerAdapter:
         self._on_order = listener
 
     def start(self, tokens, on_tick, on_state) -> None:
+        _QUIET_CLOSE.disarm()  # a close on the new connection is not ours: the library's ERROR line stays
         self._on_state = on_state
         api_key, token = self._credentials()
         if not api_key or not token:
@@ -374,6 +403,7 @@ class KiteTickerAdapter:
         kt, self._kt = self._kt, None
         if kt is None:
             return
+        _QUIET_CLOSE.arm()     # T-2065: our own close is not a library ERROR (ws_disconnected still says it, as INFO)
         try:
             kt.close()                                       # never reactor.stop(): it cannot be restarted
         except Exception as exc:                             # noqa: BLE001
