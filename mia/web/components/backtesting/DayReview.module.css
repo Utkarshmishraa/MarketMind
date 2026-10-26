@@ -19,10 +19,7 @@
 .mark, .tag { font: inherit; font-size: var(--f12); border: 1px solid var(--line); border-radius: var(--radius); background: transparent;
   color: var(--text); padding: 2px 8px; cursor: pointer; min-height: 0; height: auto; line-height: 1.4; }
 .tag { color: var(--muted); padding: 1px 6px; }
-/* T-1951: phone touch targets (verdict marks and why-tags measured 20-26 px on real phones). !important: the comfort
-   density floor in globals.css (min-height 36px, a long :not() chain) outranks any module selector, and the touch
-   floor must win over it on a touch screen only */
-@media (pointer: coarse) { .title, .mark, .tag { min-height: 44px !important; } .mark, .tag { min-width: 44px; } }
+/* T-1951: phone touch targets (marks and tags measured 20-26 px on real phones): the one touch floor in lib/ui-core/ui.css */
 .mark[aria-pressed='true'] { border-color: var(--focus); font-weight: 700; }
 .mark[data-verdict='worked'][aria-pressed='true'] { color: var(--ok); border-color: var(--ok); }
 .mark[data-verdict='did_not_work'][aria-pressed='true'] { color: var(--crit); border-color: var(--crit); }

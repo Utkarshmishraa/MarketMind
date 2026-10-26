@@ -21,8 +21,9 @@ import {datasetUrl, readDataset} from '@/hooks/query-core';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskInPage, onDeskInPage} from './desk-presence';
-import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY_PATH, FIRED_KEY, PREFS_KEY, ackBody, bannerItems,
-  bannerLine, criticalAlertKeys, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
+import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY_PATH, DISMISS_PATH, FIRED_KEY, PREFS_KEY,
+  SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
+  isServerAlert, readDaySet, readPrefs, snoozeBody, soundsToPlay, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 
 const POLICY_MS = 300000;
@@ -57,10 +58,18 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
   if (r.current === null) {
     r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
-      items: [], soundSequence: 0};
+      items: [], soundSequence: 0,
+      // T-2037: running snoozes (id -> end ms, from the ack read or a snooze answer), ids dismissed here (hidden until
+      // the next alerts read drops them), and the ack read's snooze offer (minutes, session end)
+      snoozes: new Map(), dismissed: new Set(), ackMeta: {snooze_minutes: null, snooze_session_end: null}};
   }
   const s = r.current;
   const soundReady = () => Boolean(s.audio && s.audio.state === 'running');
+  // T-2037: the ack state the Alert box reads (monitor-feed acks): acknowledged keys, running snoozes, ids dismissed here
+  const ackFeed = () => ({...s.ackMeta, dismissed: [...s.dismissed],
+    acks: [...[...s.serverAcked].map((key) => ({key, acked: true})),
+      ...[...s.snoozes].filter(([, until]) => until > Date.now()).map(([key, until]) => ({key, acked: false, snoozed: true,
+        snooze_until: new Date(until).toISOString()}))]});
 
   const show = useCallback((list) => {
     s.items = list;
@@ -94,7 +103,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     if (!monitor) return;
     const store = storage(), day = today(), now = Date.now();
     const fired = readDaySet(store, FIRED_KEY, day), ackedLocal = readDaySet(store, ACKED_KEY, day);
-    const acked = (id) => ackedLocal.has(id) || s.serverAcked.has(id);
+    const acked = (id) => ackedLocal.has(id) || s.serverAcked.has(id) || (s.snoozes.get(id) || 0) > now || s.dismissed.has(id);
     const prefs = readPrefs(store);
     const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady()});
     const plays = Boolean(s.coord && s.coord.shellPlays());
@@ -137,15 +146,24 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       // Server acknowledgements of the alerts that would show or sound (the desk may have acknowledged them), plus the
       // CRITICAL alert ids the Dashboard counts from its separate full monitor query.
       const pre = evaluate({monitor, now: Date.now(), fired: new Set(readDaySet(storage(), FIRED_KEY, today())), acked: () => false});
-      const ids = [...new Set([...pre.effects.filter((e) => e.source === 'alert' && e.visual !== 'none').map((e) => e.id),
+      const ids = [...new Set([...pre.effects.filter((e) => isServerAlert(e) && e.visual !== 'none').map((e) => e.id),
         ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
       let acksError = '';
       if (ids.length) {
         const body = await readOrNull(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS);
         if (!body) acksError = 'unavailable';
         (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
+        if (body) {   // T-2037: the server's running snoozes of these keys (added: a snooze only ends at its own time, so
+          // an ack read sent before this tab's snooze landed never shows the alert again), and what it offers now
+          activeSnoozes(body, Date.now()).forEach((until, key) => s.snoozes.set(key, Math.max(until, s.snoozes.get(key) || 0)));
+          for (const [key, until] of s.snoozes) if (until <= Date.now()) s.snoozes.delete(key);
+          s.ackMeta = {snooze_minutes: body.snooze_minutes ?? null, snooze_session_end: body.snooze_session_end ?? null};
+        }
       }
-      const acks = {acks: [...s.serverAcked].map((key) => ({key, acked: true}))};
+      // a dismissed id the alerts read no longer lists is gone for good: forget it
+      const listed = new Set(pre.effects.map((e) => e.id));
+      for (const id of s.dismissed) if (!listed.has(id)) s.dismissed.delete(id);
+      const acks = ackFeed();
       if (answer.unchanged) { publishMonitorUnchanged(); publishMonitorAcks({acks, acksError}); }
       else publishMonitor({data: monitor, at: Date.now(), acks, acksError});
       if (s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS) {
@@ -201,6 +219,42 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
         .then((res) => { if (res && res.ok) s.serverAcked.add(item.id); }).catch(() => {});
     }
   }, [s, show]);
+
+  // T-2037: Snooze (5 / 15 min, or until the session ends: the server reads market_schedule). Shown as snoozed once the
+  // server answered with its end time; a refusal (a CRITICAL alert, no session open) leaves the alert where it was.
+  const snooze = useCallback(async (item, minutes) => {
+    if (readOnly !== false || !isServerAlert(item)) return false;
+    try {
+      const res = await fetch(`${orchestratorBaseUrl()}${SNOOZE_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify(snoozeBody(item, minutes))});
+      const until = Date.parse((res && res.ok ? await res.json() : null)?.ack?.snooze_until || '');
+      if (!Number.isFinite(until)) return false;
+      s.snoozes.set(item.id, until); s.repeats.delete(item.id); s.pending.delete(item.id);
+      publishMonitorAcks({acks: ackFeed()});
+      return true;
+    } catch { return false; }
+  }, [s, readOnly]);
+
+  // T-2037: Dismiss / a section's "Clear all": hidden at once, kept in the server's history; a CRITICAL alert on a position
+  // is acknowledged instead (never dismissed). A failed request shows the alerts again (nothing is hidden silently).
+  const dismiss = useCallback(async (items) => {
+    const plan = clearAllPlan(items, readOnly);
+    plan.ack.forEach((item) => ack(item));
+    if (!plan.dismiss.length) return {dismissed: [], acked: plan.ack.map((i) => i.id)};
+    plan.dismiss.forEach((id) => { s.dismissed.add(id); s.repeats.delete(id); s.pending.delete(id); });
+    publishMonitorAcks({acks: ackFeed()});
+    let out = null;
+    try {
+      const res = await fetch(`${orchestratorBaseUrl()}${DISMISS_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify(dismissBody(plan.dismiss))});
+      out = res && res.ok ? await res.json() : null;
+    } catch { out = null; }
+    const done = new Set((out?.dismissed || []).map(String));
+    (out?.acked || []).forEach((id) => s.serverAcked.add(String(id)));
+    plan.dismiss.forEach((id) => { if (!done.has(id) && !(out?.skipped || []).includes(id)) s.dismissed.delete(id); });
+    publishMonitorAcks({acks: ackFeed(), acksError: out ? '' : 'dismiss failed'});
+    return {dismissed: [...done], acked: [...plan.ack.map((i) => i.id), ...(out?.acked || [])]};
+  }, [s, readOnly, ack]);
 
   // Mount: the coordinator, window listeners, the 1-second tick (heartbeat, polling schedule, repeats, title).
   useEffect(() => {
@@ -286,5 +340,5 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 
-  return {items, readOnly, soundBlocked, announce, ack, sounds};
+  return {items, readOnly, soundBlocked, announce, ack, snooze, dismiss, sounds};
 }

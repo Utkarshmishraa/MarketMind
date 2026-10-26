@@ -32,7 +32,13 @@ async function openDesk(page: Page, phase: string, quiet: boolean) {
   await expect(list).toHaveAttribute('data-phase', phase, {timeout: 30_000});
   return list;
 }
-const sectionIds = (page: Page) => page.locator('[data-testid="desk-list"] > section[data-lane]').evaluateAll(n => n.map(s => s.getAttribute('data-lane')));
+// T-2009: the lanes sit in the Options and Stocks (equity) sections, the same order in both
+const LANES_OF = (asset: string) => `[data-testid="desk-list"] > [data-asset="${asset}"] > section[data-lane]`;
+const sectionIds = async (page: Page) => {
+  const [opt, stk] = await Promise.all(['option', 'stock'].map(a => page.locator(LANES_OF(a)).evaluateAll(n => n.map(s => s.getAttribute('data-lane')))));
+  expect(stk).toEqual(opt);
+  return opt;
+};
 
 for (const phase of ['preopen', 'session', 'closed']) {
   test(`T-1829 ${phase}: the Desk sections follow order.json and nothing urgent reads info`, async ({page}) => {
@@ -41,7 +47,7 @@ for (const phase of ['preopen', 'session', 'closed']) {
     expect(shown.length).toBeGreaterThan(1);
     expect(shown).toEqual(pageOrder('desk', phase).filter(id => shown.includes(id)));
     await expect(page.locator('[data-testid="desk-row"][data-urgency="act"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="desk-list"] > section[data-urgency="act"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="desk-list"] > [data-asset] > section[data-urgency="act"]')).toHaveCount(0);
   });
 }
 
@@ -51,7 +57,7 @@ test(`T-1829 ${CLOCK[phase]}: an open trade with an unacknowledged stop alert is
   const act = page.locator('[data-testid="desk-row"][data-urgency="act"]');
   await expect(act).toHaveCount(1);
   await expect(act).toHaveAttribute('data-pos', 'p3');
-  const first = page.locator('[data-testid="desk-list"] > section[data-lane]').first();
+  const first = page.locator(LANES_OF('option')).first();   // p3 is an option position: the Options section's first lane
   await expect(first).toHaveAttribute('data-urgency', 'act');
   await expect(first.locator('[data-urgency="act"]')).toHaveCount(1);
 });

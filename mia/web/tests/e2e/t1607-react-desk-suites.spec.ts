@@ -324,15 +324,18 @@ async function openLeftColumn(page: Page) {
 }
 const laneRowKeys = (page: Page, lane: string) => page.locator(`[data-testid="desk-list"] section[data-lane="${lane}"] [data-testid="desk-row"]`).evaluateAll(ns => ns.map(n => n.getAttribute('data-key')));
 
-test('desk-left-column: the sections in order, Finished folded, Take with care never folded and holding the thin and held cards', async ({page}) => {
+test('desk-left-column: the sections in order, Finished and Take with care folded at the bottom, Take with care holding the thin and held cards', async ({page}) => {
   await openLeftColumn(page);
-  const lanes = page.locator('[data-testid="desk-list"] section[data-lane]');
-  expect(await lanes.evaluateAll(ns => ns.map(n => n.getAttribute('data-lane')))).toEqual(['active', 'decide', 'care', 'entry', 'watch', 'done']);
-  const titles = await lanes.evaluateAll(ns => ns.map(n => (n.querySelector('[class*="lanehead"] > span[title]')?.textContent || '')));
-  expect(titles, JSON.stringify(titles)).toEqual(
-    ['My trades', 'Ready to take', 'Take with care', 'Waiting for entry price', 'Watch only', 'Finished']);
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="done"]')).toHaveAttribute('data-folded', 'true');
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="care"] > button[aria-expanded]')).toHaveCount(0);   // no fold control
+  // T-2009: each section (Options, Stocks (equity)) holds the same lanes in the same order; Take with care is last and folded
+  for (const asset of ['option', 'stock']) {
+    const lanes = page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane]`);
+    expect(await lanes.evaluateAll(ns => ns.map(n => n.getAttribute('data-lane')))).toEqual(['active', 'decide', 'entry', 'watch', 'done', 'care']);
+    const titles = await lanes.evaluateAll(ns => ns.map(n => (n.querySelector('[class*="lanehead"] > span[title]')?.textContent || '')));
+    expect(titles, JSON.stringify(titles)).toEqual(
+      ['My trades', 'Ready to take', 'Waiting for entry price', 'Watch only', 'Finished', 'Take with care']);
+    for (const id of ['done', 'care']) await expect(page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane="${id}"]`)).toHaveAttribute('data-folded', 'true');
+  }
+  await page.locator('[data-testid="desk-list"] [data-asset="option"] > section[data-lane="care"] > button[aria-expanded]').click();
   const care = await laneRowKeys(page, 'care');
   expect(care).toEqual(expect.arrayContaining(['q:thin1348', 'q:held1348']));
   for (const lane of ['decide', 'entry']) expect((await laneRowKeys(page, lane)).filter(k => /thin1348|held1348/.test(String(k)))).toEqual([]);
@@ -379,17 +382,23 @@ test('desk-left-column: the Decide KPI drawer has the counts of today and points
 
 test('desk-left-column: plain words — four coloured answers on the card dots and the Four questions card; money in rupees', async ({page}) => {
   await openLeftColumn(page);
-  expect(await page.locator('[data-testid="desk-row"][data-key="q:25100"] [data-testid="plain-dots"] i').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.tone))).toEqual(['good', 'care', 'bad', 'unk']);
+  const dots = page.locator('[data-testid="desk-row"][data-key="q:25100"] [data-testid="plain-dots"] i');
+  expect(await dots.evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.tone))).toEqual(['ok', 'act', 'crit', 'unk']);
+  // T-2009 (owner 26 Oct: "none of the legends is showing green or orange"): green, orange and red are three colours, none
+  // the grey of an unknown answer (the old tone words matched no CSS rule: all four drew grey)
+  const fills = await dots.evaluateAll(ns => ns.map(n => getComputedStyle(n).backgroundColor));
+  expect(new Set(fills).size, JSON.stringify(fills)).toBe(4);
   await selectNew(page, 'q:25100');
   const card = page.locator('[data-testid="plain-card"]').first();
   await expect(card).toBeAttached();
-  expect(await card.locator('li[data-q]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.tone))).toEqual(['good', 'care', 'bad', 'unk']);
+  expect(await card.locator('li[data-q]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.tone))).toEqual(['ok', 'act', 'crit', 'unk']);
   expect(await (await caseCard(page, 'plain')).innerText()).toMatch(/Waiting for the option to reach Rs 112\.00/);
   expect(await (await caseCard(page, 'money')).innerText()).toMatch(/Lose at the stop\s+−₹1,433 per lot[\s\S]*your cash allows 3 lots/);
 });
 
 test('desk-left-column: Take with care cards show their chip; approving either needs the written reason, said in plain words', async ({page}) => {
   await openLeftColumn(page);
+  await page.locator('[data-testid="desk-list"] [data-asset="option"] > section[data-lane="care"] > button[aria-expanded]').click();   // T-2009: folded by default
   for (const [key, chipRx, why] of [['q:thin1348', /HARD TO EXIT/, /Approve needs a reason: hard to exit/],
     ['q:held1348', /BACKTEST SAYS THIS LOSES/, /Approve needs a reason: the backtest says this setup loses money after costs/]] as const) {
     const row = page.locator(`[data-testid="desk-list"] section[data-lane="care"] [data-testid="desk-row"][data-key="${key}"]`);
@@ -476,7 +485,9 @@ test('desk-reramp: option quotes unavailable and positions unknown are one line 
   await expect(quotes).toContainText('nothing is approved or ordered');
   const lines = await page.locator('[data-testid^="desk-state-"], [data-testid="desk-monitor-down"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-testid')));
   expect(lines).toEqual(['desk-state-tracker', 'desk-state-quotes']);
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="active"]')).toContainText('Never read this as "no positions"');
+  for (const asset of ['option', 'stock']) {   // T-2009: both sections say positions are unknown, never "no positions"
+    await expect(page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] section[data-lane="active"]`)).toContainText('Never read this as "no positions"');
+  }
 });
 
 test('desk-reramp R11: a decision is recorded only (Monitor this idea posts once); no P&L, R or budget; no order button; a acknowledges', async ({page}) => {

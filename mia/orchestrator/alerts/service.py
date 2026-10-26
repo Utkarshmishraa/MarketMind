@@ -24,8 +24,8 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from orchestrator.alerts import config as service_config
-from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
-                                       REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
+from orchestrator.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
+                                       REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
                                        IST)
 from orchestrator import clock as clk
@@ -199,6 +199,8 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
         _log.info("alert_not_raised decision=%s reason=%s kind=%s subject=%s alert_id=%s ref=%s", decision, reason,
                   fact.kind, fact.subject, aid, fact.producer_ref or "-")
     _resolve_idea_entries(conn, fact, now, cfg)
+    if fact.kind in POSITION_CLOSED_KINDS and fact.position_id:   # T-2037: the trade is over, so are its alerts
+        resolve_position_closed(conn, str(fact.position_id), now, fact.producer)
     _ref(conn, fact, decision, now, aid)
     row = get(conn, aid)
     return {"alert_id": aid, "alert_key": alert_key(aid, row["fire_no"]) if row else aid, "decision": decision,
@@ -230,6 +232,44 @@ def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, c
     for row in rows:
         if effective_state(row, now) in OPEN_STATES:
             _resolve(conn, row["alert_id"], now, "SUPERSEDED", f"by {fact.kind}")
+
+
+# T-2037 (owner 26 Oct: alerts piled up after a position closed; only the Desk checks resolved on close): the Tracker's
+# close event of a personal position. Its report resolves EVERY open alert of that position (its own close notice
+# included: the close is in the Desk's closed list and in history) and the open alerts of the idea linked to it that
+# are not about another position.
+POSITION_CLOSED_KINDS = ("PERSONAL_CLOSED",)
+POSITION_CLOSED = "POSITION_CLOSED"
+
+
+def _linked_ideas(conn: sqlite3.Connection, position_id: str) -> list[str]:
+    """The ideas linked to this position (any link state: the link may be CLOSED by now) and the ideas its alerts name."""
+    ideas = {str(r[0]) for r in conn.execute("SELECT DISTINCT idea_id FROM alerts WHERE position_id=? AND idea_id IS NOT"
+                                             " NULL", (position_id,))}
+    try:
+        ideas |= {str(r[0]) for r in conn.execute("SELECT DISTINCT idea_id FROM idea_position_links WHERE position_id=?"
+                                                  " AND idea_id IS NOT NULL", (position_id,))}
+    except sqlite3.Error:   # no links table (a store without the link schema): only the alerts' own idea ids
+        pass
+    return sorted(ideas)
+
+
+def resolve_position_closed(conn: sqlite3.Connection, position_id: str, now: datetime, by: str | None) -> list[str]:
+    """T-2037: every open alert of a closed position becomes history (RESOLVED, POSITION_CLOSED): its ``position_id``
+    or ``pos:`` subject, and its linked ideas' open alerts unless they are about another position. Returns the ids."""
+    ideas = _linked_ideas(conn, position_id)
+    clause, values = "position_id=? OR subject=?", [position_id, f"pos:{position_id}"]
+    if ideas:
+        clause += f" OR (idea_id IN ({','.join('?' * len(ideas))}) AND (position_id IS NULL OR position_id=?))"
+        values += [*ideas, position_id]
+    rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE state IN ('FIRING','ACKED') AND"
+                               f" ({clause})", values))
+    done = [r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES]
+    for aid in done:
+        _resolve(conn, aid, now, POSITION_CLOSED, by)
+    if done:
+        _log.info("alerts_cleared_on_close position_id=%s alerts=%d by=%s", position_id, len(done), by or "-")
+    return done
 
 
 def not_alert_in(conn: sqlite3.Connection, producer_ref: str, now: datetime | None = None) -> None:
@@ -408,6 +448,44 @@ def record_ack(conn: sqlite3.Connection, key: str, action: str, *, symbol: str =
     return {**row, "alert_id": aid, "key": key}
 
 
+def dismiss(conn: sqlite3.Connection, keys: Iterable[str], *, by: str = "operator", source: str = "dashboard",
+            now: datetime | None = None) -> dict:
+    """T-2037: the user clears alerts from the live list. Each open alert becomes history (stored RESOLVED with
+    resolve_reason DISMISSED, ``resolved_at`` = when, ``acked_by`` = who, plus a DISMISSED ``alert_events`` row); never a
+    delete. A CRITICAL alert about a position (open, or the close would have resolved it) is acknowledged instead: it
+    is never dismissed. Returns ``{dismissed, acked, skipped}`` (alert keys; skipped = unknown or no longer open).
+    The same (kind, subject) then stays quiet for the session (model.decide: a dismissed alert never re-fires)."""
+    now = now or _now()
+    keys = [str(k) for k in keys if str(k or "").strip()]
+    mapping = resolve_keys(conn, keys)
+    out = {"dismissed": [], "acked": [], "skipped": [k for k in keys if k not in mapping]}
+    rows, _ = _rows_and_refs(conn, set(mapping.values()))
+    done: set[str] = set()
+    for key in keys:
+        aid = mapping.get(key)
+        row = rows.get(aid) if aid else None
+        if row is None or aid in done:
+            continue
+        done.add(aid)
+        if effective_state(row, now) not in OPEN_STATES:
+            out["skipped"].append(key)
+        elif row["severity"] == "critical" and row.get("position_id"):
+            record_ack(conn, key, "ACK", symbol=row.get("symbol") or "", kind=row["kind"], by=by,
+                       source=f"{source} (clear all: critical on an open position is acknowledged, never dismissed)",
+                       now=now)
+            out["acked"].append(key)
+        else:
+            conn.execute("UPDATE alerts SET state='RESOLVED', resolved_at=?, resolve_reason=?, acked_at=COALESCE(acked_at, ?),"
+                         " acked_by=? WHERE alert_id=? AND state IN ('FIRING','ACKED')",
+                         (_iso(now), DISMISSED, _iso(now), by, aid))
+            _event(conn, aid, now, DISMISSED, None, f"{by} via {source}")
+            out["dismissed"].append(key)
+    if out["dismissed"]:
+        _log.info("alerts_dismissed count=%d acked_instead=%d source=%s", len(out["dismissed"]), len(out["acked"]),
+                  "_".join((source or "-").split()))
+    return out
+
+
 def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]:
     """alert id -> its current ``alert_key`` (``id`` for the first firing, ``id#n`` after a re-fire)."""
     rows, _ = _rows_and_refs(conn, {i for i in ids if i}) if has_tables(conn) else ({}, {})
@@ -499,6 +577,8 @@ def view(row: dict, now: datetime) -> dict:
                open=state in OPEN_STATES, detail=json.loads(row["detail_json"] or "{}"),
                age_s=round((now - fired).total_seconds(), 1) if fired else None,
                data_time_known=row["data_as_of"] is not None)
+    if state == DISMISSED:   # T-2037: history keeps who cleared it and when
+        out.update(dismissed_at=row["resolved_at"], dismissed_by=row["acked_by"])
     return out
 
 
@@ -614,7 +694,23 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
             reason = "CONDITION_CLEARED" if row.get("position_id") in still_open else "POSITION_CLOSED"
             _resolve(conn, row["alert_id"], now, reason, DESK_CHECK)
             counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    for position_id in _absent_positions(conn, still_open, now, cfg):   # T-2037: the positions read no longer holds it
+        counts[RESOLVE] = counts.get(RESOLVE, 0) + len(resolve_position_closed(conn, position_id, now, "POSITIONS_READ"))
     return counts
+
+
+def _absent_positions(conn: sqlite3.Connection, still_open: set[str], now: datetime, cfg: dict) -> list[str]:
+    """T-2037: positions with an open alert that the Tracker's positions read (the worker pass's ``active``) no longer
+    holds open, counting only alerts that fired ``alert_clear.absent_grace_seconds`` ago or earlier (an alert of a
+    position opened after the read is never cleared by it). Unset grace: none (only the close event clears)."""
+    from datetime import timedelta
+    grace = cfg.get("close_absent_grace_s")
+    if not grace:
+        return []
+    rows = conn.execute("SELECT DISTINCT position_id FROM alerts WHERE state IN ('FIRING','ACKED') AND position_id IS NOT"
+                        " NULL AND position_id != '' AND fired_at <= ?",
+                        (_iso(now - timedelta(seconds=grace)),)).fetchall()
+    return sorted(str(r[0]) for r in rows if str(r[0]) not in still_open)
 
 
 def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
@@ -835,6 +931,6 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
     return out
 
 
-__all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "ack_state", "ack_rows_for", "read", "by_refs",
+__all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "dismiss", "resolve_position_closed", "ack_state", "ack_rows_for", "read", "by_refs",
            "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]
