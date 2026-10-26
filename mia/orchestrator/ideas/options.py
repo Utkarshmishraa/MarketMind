@@ -239,6 +239,27 @@ class OptionLevels:
     potential_return_pct: float
 
 
+def r_targets(entry: float, stop: float, tick: float | None, opts: dict) -> tuple[float, ...]:
+    """Targets of the intraday option rule: ``options.targets_r`` multiples of the premium risk (entry - stop)."""
+    return tuple(round_premium(entry + k * (entry - stop), tick=tick) for k in opts["targets_r"])
+
+
+def premium_floor_levels(entry: float, contract: Contract, params: dict,
+                         nearer: float | None = None) -> tuple[float, tuple[float, ...]] | None:
+    """T-2003: same-day premium levels of the intraday option rule (``options`` block): the stop never further than the
+    rule's premium floor ``options.min_risk_pct`` below entry (a ``nearer`` stop below entry, e.g. the staged one, is
+    kept), targets ``options.targets_r`` x R. The levels ``premium_levels`` gives when the underlying invalidation is
+    nearer than that floor; used for a contract inside the staged expiry floor, where the staged 2-session ATR move
+    priced one session before expiry put the stop 42 % below entry. None when the stop is not below entry."""
+    opts = params["options"]
+    stop = round_premium(entry * (1 - opts["min_risk_pct"] / 100), round_down=True, tick=contract.tick_size)
+    if nearer is not None and stop < nearer < entry:
+        stop = nearer
+    if stop <= 0 or stop >= entry:
+        return None
+    return stop, r_targets(entry, stop, contract.tick_size, opts)
+
+
 def premium_levels(entry: float, spot: float, invalidation: float, contract: Contract, at: datetime,
                    params: dict) -> OptionLevels | None:
     """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples."""
@@ -254,8 +275,7 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
     stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)), round_down=True, tick=tick)
     if stop <= 0 or stop >= entry:
         return None
-    risk = entry - stop
-    targets = tuple(round_premium(entry + k * risk, tick=tick) for k in opts["targets_r"])
+    targets = r_targets(entry, stop, tick, opts)
     return OptionLevels(round(entry, 2), stop, targets, round(vol, 4),
                         round(bs_delta(spot, contract.strike, years, vol, rate, contract.option_type), 3),
                         round((targets[-1] - entry) / entry * 100, 1))

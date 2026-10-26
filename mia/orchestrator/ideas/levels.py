@@ -19,11 +19,11 @@ from orchestrator import reward_risk
 from orchestrator.ideas import risk_gate
 from orchestrator.ideas.equity import DailyContext, daily_contexts, flash_levels
 from orchestrator.ideas.lifecycle import Idea, manage_exits
-from orchestrator.ideas.options import Contract
+from orchestrator.ideas.options import Contract, premium_floor_levels, sessions_to_expiry
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import session_close_at
-from orchestrator.ideas.staged import staged_levels
+from orchestrator.ideas.staged import expiry_floor, staged_levels
 
 LABEL = "MIA rule levels — decision support, not advice"
 KINDS = {"OPTION", "FUTURE", "EQUITY"}
@@ -163,6 +163,19 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
                     "net + open risk from your tracked trades) are computed by the Tracker and the Orchestrator."}
 
 
+def _is_index(contract: Contract, params: dict) -> bool:
+    return contract.underlying.upper() in {str(u).upper() for u in params["staged"].get("index_targets") or []}
+
+
+def near_expiry(contract: Contract | None, at: datetime, params: dict) -> bool:
+    """T-2003: True when the option has fewer NSE trading sessions to expiry (from the trade's session) than the staged
+    expiry floor (staged.expiry_floor: 3, so E-2, E-1 and expiry day): the staged 2-session levels do not fit."""
+    if contract is None:
+        return False
+    floor = expiry_floor(params["staged"], _is_index(contract, params))
+    return sessions_to_expiry(at.astimezone(IST).date(), contract.expiry) < floor
+
+
 def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_source: str | None,
             params: dict | None = None, risk: tuple[dict, str | None] | None = None,
             now: datetime | None = None, one_r: float | None = None, one_r_reason: str | None = None,
@@ -188,7 +201,23 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
     if reasons:
         return base
     entry, at = norm["entry"], norm["opened_at"] or now
-    if norm["kind"] == "OPTION":
+    if norm["kind"] == "OPTION" and near_expiry(norm["contract"], at, params):
+        # T-2003 (26 Oct NIFTY 22700PE, expiry next day: the staged 2-session stop sat 42 % below entry, -4,374 Rs with
+        # no warning): a contract inside the staged expiry floor is outside the staged levels' horizon; it gets the
+        # intraday option rule's same-day premium levels instead (options.premium_floor_levels)
+        staged = staged_levels(entry, spot, norm["contract"], at, ctx.atr, params["staged"])
+        result = premium_floor_levels(entry, norm["contract"], params, staged[0] if staged else None)
+        if result is None:
+            reasons.append("same-day premium stop not below entry (options.premium_floor_levels)")
+            return base
+        stop, targets = result[0], list(result[1])
+        trailing = trailing_step(entry, stop, targets, params["staged"], norm["trail_state"], now)
+        base.update(stop=stop, targets=targets, underlying_invalidation=None, trailing=trailing, horizon="SAME_DAY",
+                    method="same-day premium levels (expiry inside the staged expiry floor of "
+                           f"{expiry_floor(params['staged'], _is_index(norm['contract'], params))} sessions): stop at most "
+                           "ideas.yaml options.min_risk_pct below entry (the staged stop when nearer), targets "
+                           "options.targets_r x R; trailing = exits.trailing (lifecycle.manage_exits)")
+    elif norm["kind"] == "OPTION":
         staged = params["staged"]
         result = staged_levels(entry, spot, norm["contract"], at, ctx.atr, staged)
         if result is None:
