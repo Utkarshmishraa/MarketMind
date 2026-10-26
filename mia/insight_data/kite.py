@@ -63,13 +63,14 @@ def caller_tag(value: str | None) -> str:
 
 
 def instrument_day(now: datetime) -> date:
-    """The session day whose Kite instrument list answers a read at ``now``: in a quiet spell
-    (market_schedule.quiet_since, the one quiet-market rule) the day of the close that began it, so a Saturday, a
-    holiday or a trading morning before the pre-open keeps the last session's list (it holds every contract that can
-    trade until the next pre-open); while prices can move, or on a day the schedule cannot verify (quiet_since fails closed), today IST."""
+    """The session day whose Kite instrument list answers a read at ``now`` (market_schedule.instrument_list_day, the one
+    rule, shared with decisions' contract facts): today on a trading day once Kite has published the day's list, else
+    the last session's (a Saturday, a holiday, a trading morning before the list exists). T-1950: before, the quiet-spell
+    day, so 08:35-09:00 served the previous session's list while decisions wanted today's. A day the schedule cannot
+    verify: today IST (as before)."""
     import market_schedule
-    since = market_schedule.quiet_since(now)
-    return since.date() if since is not None else now.astimezone(IST).date()
+    day = market_schedule.instrument_list_day(now)
+    return day if day is not None else now.astimezone(IST).date()
 
 
 def _read_dump(path: Path) -> str:
@@ -376,9 +377,12 @@ class KiteClient:
             if cached and cached[0] == day and (cached[2] == day or not self._instrument_retry_due(exchange)):
                 return cached[1]
             final = self.cache_dir / f"instruments-{exchange}-{day}.csv"
-            reason = None
+            reason, fetched_at = None, now
             if final.is_file():
                 text, served_day = final.read_text(encoding="utf-8"), day
+                # T-1950: a list read from disk was fetched when its file was written, not now (live 26 Oct: Friday's
+                # file read at 06:50 was reported as fetched 06:50, so contract facts looked like an early-morning list)
+                fetched_at = datetime.fromtimestamp(final.stat().st_mtime, IST)
             else:
                 try:
                     text, served_day = await self._get(f"/instruments/{exchange}", raw=True), day
@@ -392,7 +396,16 @@ class KiteClient:
                     if older is None:
                         raise
                     text, served_day, reason = _read_dump(older[1]), older[0], str(exc)
+                    fetched_at = datetime.fromtimestamp(older[1].stat().st_mtime, IST)
                 else:
+                    older = self._newest_dump(exchange, day)
+                    if older is not None and _read_dump(older[1]) == text:
+                        # T-1950: Kite still serves the previous session's list (today's is not generated yet): served
+                        # as THAT day's, never stored as today's, and Kite is asked again after INSTRUMENTS_RETRY_S
+                        self._instruments_retry_at[exchange] = time.monotonic() + INSTRUMENTS_RETRY_S
+                        served_day, reason = older[0], f"Kite still serves the {older[0]} list"
+                        fetched_at = datetime.fromtimestamp(older[1].stat().st_mtime, IST)   # never "fresh today"
+                if served_day == day:
                     self.cache_dir.mkdir(parents=True, exist_ok=True)
                     final.write_text(text, encoding="utf-8")
                     # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
@@ -401,7 +414,7 @@ class KiteClient:
             rows = list(csv.DictReader(io.StringIO(text)))
             if served_day == day:
                 await self._fold_into_master(exchange, date.fromisoformat(day), now, rows)
-            self.instruments_fetched_at = now.isoformat()
+            self.instruments_fetched_at = fetched_at.isoformat()
             self._instruments[exchange] = (day, rows, served_day)
             self.instruments_list[exchange] = {"day": served_day, "fallback_reason": reason}
             return rows
