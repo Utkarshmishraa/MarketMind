@@ -20,6 +20,7 @@ import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -184,7 +185,10 @@ def _get_once(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
     return response
 
 
-def _get_json(client: httpx.Client, path: str, headers: dict) -> dict:
+def _get_json(client: httpx.Client, path: str, headers: dict) -> Any:
+    """Kite's ``data`` as Kite returned it: an empty list stays a list (T-2057: ``data or {}`` turned a day with no
+    trades / orders yet into ``{}``, so the T-1830 shadow saw ``{}`` vs the gateway's ``[]``); only a missing
+    ``data`` is ``{}``."""
     response = _get(client, path, headers)
     try:
         body = response.json()
@@ -192,7 +196,8 @@ def _get_json(client: httpx.Client, path: str, headers: dict) -> dict:
         raise KiteUnavailable("Kite returned a non-JSON body") from exc
     if body.get("status") != "success":
         raise KiteUnavailable("Kite rejected the read")
-    return body.get("data") or {}
+    data = body.get("data")
+    return {} if data is None else data
 
 
 # ── instruments (lot size, expiry, strike) ───────────────────────────────────────────────────────────────────

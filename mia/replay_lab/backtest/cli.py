@@ -234,9 +234,19 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
     requests = int(summary.get("requests") or 0)
     complete, line = 0, f"{requests} requests this run"
     try:   # progress is advice: a failure to compute it never fails the night
-        from replay_lab.backtest.data import plan
-        progress = backfill_progress(plan(config, _root(config), symbols=args.symbols, only=args.only), budget)
+        from datetime import date, datetime, timezone
+
+        from replay_lab.backtest.data import coverage_end, plan
+        # T-2059: the tail records its session only to the session's open (provisional, the night re-reads it), so
+        # measured at the clock every series looked incomplete ("0% complete" after a full tail, 26 Oct). The backlog
+        # is measured as of the coverage the tail may record; the provisional session is the night's re-read.
+        tail = date.fromisoformat(args.session) if getattr(args, "tail", False) and args.session else None
+        as_of = coverage_end(datetime.now(timezone.utc), "day", tail) if tail else None
+        progress = backfill_progress(plan(config, _root(config), now=as_of, symbols=args.symbols, only=args.only),
+                                     budget)
         complete, line = progress["series_complete"], f"{requests} requests; {progress['line']}"
+        if tail:
+            line += f" (session {tail.isoformat()} provisional: the night fetch re-reads it)"
         summary["progress"] = progress
     except Exception as exc:  # noqa: BLE001
         line += f" (progress unavailable: {type(exc).__name__})"
