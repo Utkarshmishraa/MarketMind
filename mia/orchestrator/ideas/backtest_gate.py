@@ -121,6 +121,10 @@ def shrunk(n_own: int, own: float | None, n_peer_k: float, peer: float) -> float
     return round((n_own * own + n_peer_k * peer) / (n_own + n_peer_k), 2)
 
 
+# T-2010: the figures a PEER fallback shrinks toward the symbol's own cell (one rule for all four)
+SHRUNK_FIGURES = ("expectancy", "ci_low", "ci_high", "stressed_expectancy")
+
+
 def _cell_view(row: dict | None) -> dict | None:
     if not row:
         return None
@@ -281,7 +285,11 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
                 hold("THRESHOLD_MISSING", "backtest.yaml gate_cache.peer.shrinkage_k missing")
             else:
                 stats = dict(peer)
-                stats["expectancy"] = shrunk(n_own, finite((own or {}).get("expectancy")), k, float(peer["expectancy"]))
+                # T-2010: the interval and the stressed figure are shrunk by the same rule as the expectancy, so the
+                # verdict's figures describe one cell (before, only the expectancy moved and could leave its interval)
+                for key in SHRUNK_FIGURES:
+                    if finite(peer.get(key)) is not None:
+                        stats[key] = shrunk(n_own, finite((own or {}).get(key)), k, float(peer[key]))
                 stats["n"] = int(peer["n"])
                 out["cell"]["source"] = "PEER"
                 out["cell"]["peer_source"] = f"PEER:{cache_row.get('peer_kind')}={cache_row.get('peer_name')} (n {peer['n']})"
@@ -776,7 +784,13 @@ NEGATIVE_EXPECTANCY_HOLD = "NEGATIVE_EXPECTANCY_AFTER_COSTS"   # T-1357 hold cod
 # section shows them without any arithmetic in the browser. They are the verdict's own deciding statistics: the
 # symbol's cell, or the shrunk peer cell the verdict used (figures.source SYMBOL / PEER).
 HOLD_FIGURES = ("family", "symbol", "side", "kind", "layer", "evidence", "n", "sessions", "t1_rate",
-                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "run_id", "evaluated_at")
+                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "ci_high", "run_id", "evaluated_at")
+# T-2010 (expert review 26 Oct, SONACOMS 10:14: expectancy +17, interval -360..-86, stressed -365 went out as an
+# actionable alert): the figures that hold an entry in enforce_negative when any is below zero, in the order a hold
+# names them. Fail closed: a positive point estimate never outweighs a negative upper bound or stressed figure.
+NEGATIVE_FIGURES = (("expectancy", "backtest expectancy after costs"),
+                    ("ci_high", "backtest upper confidence bound of the expectancy after costs"),
+                    ("stressed_expectancy", "backtest stressed expectancy (costs x2)"))
 
 
 def negative_expectancy(verdict: dict | None) -> float | None:
@@ -786,6 +800,18 @@ def negative_expectancy(verdict: dict | None) -> float | None:
         return None
     value = finite(verdict.get("expectancy"))
     return value if value is not None and value < 0 else None
+
+
+def negative_figure(verdict: dict | None) -> tuple[str, float] | None:
+    """T-2010: the first of NEGATIVE_FIGURES (expectancy, upper bound, stressed) that is a number below zero, as
+    (label, value); None when none is (no evaluated cell, unknown, zero or positive figures)."""
+    if not isinstance(verdict, dict):
+        return None
+    for key, label in NEGATIVE_FIGURES:
+        value = finite(verdict.get(key))
+        if value is not None and value < 0:
+            return label, value
+    return None
 
 
 def hold_figures(verdict: dict) -> dict:
@@ -844,7 +870,8 @@ def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> di
     the figures are that run's, and the reason and ``older_version`` carry 'previous build <v> (as of <d>)'."""
     record = {"gate": "BACKTEST", "status": HELD_BACKTEST, "held_by_event_id": entry_event_id, "mode": mode,
               "code": verdict.get("code"), "reason": verdict.get("reason"), "figures": hold_figures(verdict)}
-    value, label = negative_expectancy(verdict), None
+    figure = negative_figure(verdict)
+    (what, value), label = figure or ("backtest expectancy after costs", None), None
     if mode == "enforce_negative" and value is None and older_negative_expectancy(verdict) is not None:
         older = verdict["older_version"]
         value, label = older_negative_expectancy(verdict), older.get("label") or older_version_label(older)
@@ -854,7 +881,7 @@ def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> di
     if mode == "enforce_negative" and value is not None:
         figures = record["figures"]
         record.update(code=NEGATIVE_EXPECTANCY_HOLD,
-                      reason=f"backtest expectancy after costs {value:,.0f} rupees per lot is negative "
+                      reason=f"{what} {value:,.0f} rupees per lot is negative "
                              f"(n {figures.get('n')}{_rate_text(figures)})" + (f"; {label}" if label else ""))
     return record
 
@@ -874,10 +901,11 @@ def hold_plain_line(hold: dict | None) -> str:
 
 def _holds_entry(verdict: dict, mode: str) -> bool:
     """Does this new entry event's verdict hold its idea? enforce: anything not ELIGIBLE / N/A. enforce_negative
-    (T-1357): only a negative expectancy after costs; unknown, zero or positive figures keep the shadow routing.
+    (T-1357): only a negative expectancy after costs, upper bound or stressed figure (T-2010, ``negative_figure``);
+    unknown, zero or positive figures keep the shadow routing.
     T-1358: on a version mismatch, also the older run's negative figure (the old figure never releases anything)."""
     if mode == "enforce_negative":
-        return negative_expectancy(verdict) is not None or older_negative_expectancy(verdict) is not None
+        return negative_figure(verdict) is not None or older_negative_expectancy(verdict) is not None
     return verdict.get("verdict") not in (ELIGIBLE, NOT_APPLICABLE)
 
 
