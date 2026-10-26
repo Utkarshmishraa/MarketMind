@@ -41,6 +41,7 @@ class Up:
         self.budget = {"one_r": 3000.0, "daily_limit_r": 3, "equity": 300000.0}
         self.spot: float | None = 25000.0
         self.atr = {"15m": 38.0}
+        self.bar_close: dict = {}                 # last CLOSED bar's close per timeframe (T-2005)
         self.inbox: list[dict] = []
         self.gtts: list[dict] | None = None      # /broker/kite/gtts items (None = endpoint absent, 404)
 
@@ -60,7 +61,8 @@ class Up:
             if self.spot is None:
                 return httpx.Response(404)
             return httpx.Response(200, json={"as_of": self.clock.isoformat(), "price": {"ltp": self.spot},
-                                             "tf": {tf: {"atr14": v} for tf, v in self.atr.items()}})
+                                             "tf": {tf: {"atr14": v, "close": self.bar_close.get(tf)}
+                                                    for tf, v in self.atr.items()}})
         if path == "/api/orchestrator/levels":
             return httpx.Response(200, json={
                 "status": "AVAILABLE", "label": "MIA rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
@@ -174,13 +176,30 @@ def test_stop_hit_fires_when_the_underlying_invalidation_breaks_before_the_premi
     tracker, up = env
     open_b(up, ltp=101.0)
     poll(tracker, up, NOW)
-    up.spot = 24935.0
+    up.spot, up.bar_close = 24935.0, {"15m": 24936.0}      # T-2005: a closed 15m bar through the invalidation
     poll(tracker, up, NOW + timedelta(minutes=1))
     hits = [e for e in up.inbox if e["event_type"] == "STOP_HIT"]
-    assert len(hits) == 1 and "underlying invalidation 24,940.00 before the premium stop 96.0" in hits[0]["message"]
+    assert len(hits) == 1 and "closed a 15m bar at 24,936.00, through the underlying invalidation 24,940.00, before " \
+                              "the premium stop 96.0" in hits[0]["message"]
     up.rows = [row(65, 95.5)]
     poll(tracker, up, NOW + timedelta(minutes=2))
     assert len([e for e in up.inbox if e["event_type"] == "STOP_HIT"]) == 1      # never twice per leg
+
+
+def test_underlying_invalidation_touch_without_a_closed_bar_is_stop_near_not_stop_hit(env):
+    """T-2005 (26 Oct IREDA 105CE: critical STOP_HIT on a 0.02-point LTP touch, premium 1.55 vs stop 1.23): an intrabar
+    touch with the last closed bar still above the level is a STOP_NEAR warning; the closed bar through is STOP_HIT."""
+    tracker, up = env
+    open_b(up, ltp=110.0)
+    poll(tracker, up, NOW)
+    up.spot, up.bar_close = 24939.98, {"15m": 24952.0}
+    poll(tracker, up, NOW + timedelta(minutes=1))
+    assert "STOP_HIT" not in up.types()
+    near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
+    assert len(near) == 1 and "touched the invalidation 24,940.00; no 15m bar has closed through it" in near[0]["message"]
+    up.bar_close = {"15m": 24938.0}
+    poll(tracker, up, NOW + timedelta(minutes=15))
+    assert [e for e in up.inbox if e["event_type"] == "STOP_HIT"]
 
 
 def test_premium_stop_hit_still_works_when_the_spot_is_unavailable(env):

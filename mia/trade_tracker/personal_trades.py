@@ -1195,7 +1195,9 @@ class PersonalTracker(LivePriceMixin):
             return unavailable("Signal Engine underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
-                "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)}}
+                "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
+                # T-2005: the last CLOSED bar's close per timeframe (the engine's indicators are closed-bar values)
+                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)}}
 
     async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None,
                       plan_check: bool = False) -> dict:
@@ -1873,11 +1875,16 @@ class PersonalTracker(LivePriceMixin):
                 stop_hit = True
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
-                              f"{name}: {near['symbol']} {near['spot']:,.2f} is at or through the underlying "
-                              f"invalidation {near['level']:,.2f} before the premium stop {stop}.{loss} No SL-M on "
-                              f"options: exit with a limit order."):
+                              f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
+                              f"through the underlying invalidation {near['level']:,.2f}, before the premium stop "
+                              f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
+            elif not stop_hit and near and near.get("touched"):
+                self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
+                           f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
+                           f"{ltp} is above the stop {stop}. Watch it: a close through is your stop.{loss}")
             elif not stop_hit and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
@@ -1969,10 +1976,17 @@ class PersonalTracker(LivePriceMixin):
         entry_spot = _num((levels.get("inputs") or {}).get("spot"))
         initial_distance = None if entry_spot is None else direction * (entry_spot - level)
         suppressed = initial_distance is not None and initial_distance < k * atr   # the card said TOO_TIGHT
+        # T-2005 (26 Oct IREDA 105CE: a critical STOP_HIT on a 0.02-point LTP touch of the invalidation while the
+        # premium 1.55 was far above its stop 1.23): the invalidation is BROKEN only when a closed bar of the setup
+        # timeframe closes through it, the rule the idea engine exits on (lifecycle.manage_exits "exits at a bar
+        # close": underlying.close beyond underlying_invalidation; config/ideas.yaml exits.underlying_invalidation).
+        # A last-trade touch without that close is a warning (STOP_NEAR), never the critical stop hit.
+        close = _num((data.get("close") or {}).get(str(timeframe)))
+        broken = close is not None and direction * (close - level) <= 0
         return {"path": "UNDERLYING", "symbol": pos.get("underlying"), "spot": spot, "level": level,
                 "timeframe": timeframe, "atr": atr, "distance": distance, "distance_atr": distance / atr,
-                "broken": distance <= 0, "near": 0 < distance <= k * atr and not suppressed,
-                "suppressed": suppressed}
+                "bar_close": close, "broken": broken, "touched": distance <= 0 and not broken,
+                "near": 0 < distance <= k * atr and not suppressed, "suppressed": suppressed}
 
     def _costs(self):
         return self._costs_cfg()

@@ -80,7 +80,8 @@ class Upstream:
                 return httpx.Response(404)
             as_of = (self.clock or datetime.now(timezone.utc)).astimezone(IST).isoformat()
             return httpx.Response(200, json={"as_of": as_of, "price": {"ltp": self.underlying["ltp"]},
-                                             "tf": {tf: {"atr14": v} for tf, v in self.underlying["atr"].items()}})
+                                             "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf)}
+                                                    for tf, v in self.underlying["atr"].items()}})
         if request.url.path == "/api/orchestrator/inbox/personal-events":
             self.inbox.append(body)
             return httpx.Response(200, json={"status": "accepted", "event_id": body["event_id"]})
