@@ -99,7 +99,7 @@ def session_side(bars: list, at: datetime) -> str | None:
     return "UP" if last > bars[0].open else "DOWN" if last < bars[0].open else None
 
 
-def trading_days(first: str, last: str) -> list[str]:
+def recorded_sessions_between(first: str, last: str) -> list[str]:
     return [s for s in sorted(_nifty_5m()) if first <= s <= last]
 
 
@@ -281,7 +281,7 @@ def evaluate(data: dict, prior: int) -> dict:
             if not rows:
                 continue
             kdev, _khold = split_sessions(rows)
-            days = trading_days(kdev[0], kdev[-1])
+            days = recorded_sessions_between(kdev[0], kdev[-1])
             entry["layers"]["|".join(key)] = {
                 "development": [kdev[0], kdev[-1], len(kdev)],
                 "variants": {n: describe(*apply(rows, spec, set(kdev)), days)
@@ -329,7 +329,7 @@ def holdout(data: dict, names: list[str]) -> dict:
             if not hold:
                 entry["layers"]["|".join(key)] = {"held_out": None}
                 continue
-            s = describe(*apply(rows, spec, set(hold)), trading_days(hold[0], hold[-1]))
+            s = describe(*apply(rows, spec, set(hold)), recorded_sessions_between(hold[0], hold[-1]))
             entry["layers"]["|".join(key)] = {"held_out": [hold[0], hold[-1], len(hold)], "summary": s}
             if key == PRIMARY[cls]:
                 pvals[name] = s.get("p_gt0")
