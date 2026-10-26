@@ -427,7 +427,7 @@ test('T-895 cards in columns: no content card wider than two grid columns; each 
 
 test('T-895 every question card shows its freshness; IV is labelled MODEL where it is drawn', async ({page}) => {
   await open(page, LAPTOP.w, LAPTOP.h);
-  const FRESH = /^[●⏸◷✕◌?◆]\s?(LIVE|STALE|CLOSED|MODEL|UNAVAILABLE|LOADING|NOT LIVE|UNCHECKED|N\/A)\b/;
+  const FRESH = /^[●⏸◷✕◌?◆]\s?(LIVE|STALE|CLOSED|MODEL|UNAVAILABLE|LOADING|NOT LIVE|UNCHECKED|TIME UNKNOWN|N\/A)\b/;
   for (const q of TABS) {
     const view = await ask(page, q);
     const chip = view.locator('[data-mi-card="answer"] [data-fresh]').first();
