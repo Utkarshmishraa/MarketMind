@@ -341,11 +341,11 @@ test('desk-left-column: the sections in order, Finished and Take with care folde
   for (const lane of ['decide', 'entry']) expect((await laneRowKeys(page, lane)).filter(k => /thin1348|held1348/.test(String(k)))).toEqual([]);
 });
 
-test('desk-left-column: a card already past its own stop says PAST SL in red and sorts after the cards to decide; every card says its phase', async ({page}) => {
+test('desk-left-column: a card past its stop says PAST SL in red; timed triggers sort before untimed ideas', async ({page}) => {
   await openLeftColumn(page);
   const keys = await laneRowKeys(page, 'decide');
-  expect(keys.indexOf('q:pastsl1348')).toBeGreaterThan(keys.indexOf('q:25100'));
   expect(keys.indexOf('q:25100')).toBeGreaterThanOrEqual(0);
+  expect(keys.indexOf('q:pastsl1348')).toBeLessThan(keys.indexOf('q:25100'));
   const past = page.locator('[data-testid="desk-row"][data-key="q:pastsl1348"]');
   const chipEl = past.locator('[data-field="chip"]', {hasText: 'PAST SL before entry'});
   await expect(chipEl).toHaveAttribute('data-tone', 'crit');
@@ -546,8 +546,11 @@ test('desk-v2 T-863: an approaching idea is ONE waiting row naming the level it 
   try {
     await openNew(page, fx);
     await readyNew(page);
-    const near = page.getByTestId('entry-near');
-    if (await near.count() && (await near.getAttribute('aria-expanded')) === 'false') await near.click();
+    const near = page.locator('[data-testid="desk-list"] section[data-lane="entry"] [data-testid="entry-near"]');
+    for (let i = 0; i < await near.count(); i++) {
+      const button = near.nth(i);
+      if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
+    }
     const rows = page.locator('[data-testid="desk-list"] section[data-lane="entry"] [data-testid="desk-row"][data-key*="approach"]');
     await expect(rows).toHaveCount(1);
     await expect(rows).toHaveAttribute('data-key', 'appr:i-approach');
