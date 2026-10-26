@@ -639,6 +639,17 @@ gate and changes no engine or trading value; the family stays UNPROVEN and obser
 
 Licences are as published by each project on PyPI at the verification date; re-check before adding a library.
 
+## Option ideas are paper only (owner 26 Oct 2026)
+
+One switch, `OPTION_PAPER_ONLY` (environment of the `decisions` service; code default ON in
+`mia/orchestrator/ideas/paper_only.py`, not shared config, so it can change in a one-service hotfix). While ON, every
+option idea family (STAGED_BREAKOUT / STAGED_BREAKDOWN, INTRADAY_BREAKOUT / INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK, any
+other) is still generated, stored and tracked as a paper outcome, but raises no alert (no sound, no banner), is never in
+Ready to take / Take with care, carries `paper_only: {label: "PAPER ONLY"}` and its approval is REFUSED with "Paper only:
+option ideas are being rebuilt; no option idea can be approved until a family proves itself". Stock ideas and your own
+position alerts (stop / target / trail / exit of a taken trade) are unchanged. Turn it off with `OPTION_PAPER_ONLY=false`
+on the decisions container (owner decision, once a family proves itself).
+
 ## Live liquidity quote at approval (T-278 / T-318, R-092)
 
 An option idea in the live inbox carries a `liquidity` block (spread %, bid/ask, volume and open interest in units and in

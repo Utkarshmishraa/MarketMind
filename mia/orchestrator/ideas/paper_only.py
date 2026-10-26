@@ -1,0 +1,44 @@
+"""Owner 26 Oct 2026 (in session): every OPTION idea family is paper only while option ideas are rebuilt.
+
+Option ideas (every family: STAGED_BREAKOUT / STAGED_BREAKDOWN, INTRADAY_BREAKOUT / INTRADAY_BREAKDOWN, BREAKOUT,
+PULLBACK, ...) are still generated, stored and tracked as paper outcomes, but they raise no alert (no sound, no banner),
+are never in Ready to take / Take with care and cannot be approved. Stock ideas and the user's own position alerts
+(stop / target / trail / exit of a taken trade) are unchanged.
+
+The switch is ``OPTION_PAPER_ONLY`` (environment of the decisions service), ON unless set to a false word. It lives in
+code, not shared config, so it can change in a one-service hotfix. docs/OPERATIONS.md says how to turn it off.
+"""
+from __future__ import annotations
+
+import os
+
+ENV = "OPTION_PAPER_ONLY"
+LABEL = "PAPER ONLY"
+REASON = "Paper only: option ideas are being rebuilt; no option idea can be approved until a family proves itself"
+_OFF = {"0", "false", "no", "off"}
+
+
+def enabled() -> bool:
+    """The switch, read on every call (ON by default; only an explicit false word turns it off)."""
+    return str(os.environ.get(ENV, "true")).strip().lower() not in _OFF
+
+
+def is_option_idea(item: dict) -> bool:
+    """An option IDEA row (category OPTION_IDEA, or an idea payload of kind OPTION); never a taken trade's row."""
+    if not isinstance(item, dict) or item.get("category") in ("TRADE", "PERSONAL_TRADE"):
+        return False
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    return item.get("category") == "OPTION_IDEA" or (str(pay.get("kind") or "").upper() == "OPTION"
+                                                     and bool(pay.get("idea_id")))
+
+
+def applies(item: dict) -> bool:
+    """True when this row is held to paper only now."""
+    return enabled() and is_option_idea(item)
+
+
+def stamp(item: dict) -> dict:
+    """Label a paper-only row in place (every list and detail read carries it); a no-op for other rows."""
+    if applies(item):
+        item["paper_only"] = {"label": LABEL, "reason": REASON}
+    return item
