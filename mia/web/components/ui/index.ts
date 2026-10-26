@@ -61,4 +61,4 @@ export type {PageTab} from './PageBar';
 export {UnavailableState, StaleState, EmptyLine, AgeChip, Chip} from './StateLine';
 // T-1445: the clock for ages is the minute clock (an age can change at most once a minute); useAgeNow is the same hook
 export {useAgeNow, useNow} from './use-now';
-export {default as Popover, useDismiss, placePanel} from './Popover';
+export {default as Popover, useDismiss, placePanel, holdsTypedText} from './Popover';

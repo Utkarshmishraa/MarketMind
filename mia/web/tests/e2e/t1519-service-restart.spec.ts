@@ -94,6 +94,26 @@ test('the confirm dialog names the cost and, in session, needs the explicit tick
   await expect(page.getByTestId('restart-open-decisions')).toHaveText('Restart · waiting');
 });
 
+// T-1942: a click on the dialog's backdrop closes it, but never loses a reason the user typed
+test('T-1942 a backdrop click closes the confirm dialog unless a reason was typed', async ({page}) => {
+  const posts = await setup(page, () => STATE);
+  const card = await openRestart(page, 'decisions');
+  const dialog = page.getByTestId('restart-dialog');
+  await card.getByRole('button', {name: 'Restart decisions…'}).click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator('h3').click();                                        // inside: stays
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(5, 5);                                              // the backdrop
+  await expect(dialog).toBeHidden();
+  await card.getByRole('button', {name: 'Restart decisions…'}).click();
+  await dialog.getByLabel('Why (kept in the incident log)').fill('Desk frozen since 10:52');
+  await page.mouse.click(5, 5);
+  await expect(dialog, 'a typed reason keeps the dialog open').toBeVisible();
+  await expect(dialog.getByLabel('Why (kept in the incident log)')).toHaveValue('Desk frozen since 10:52');
+  await expect(page.locator('[data-drawer="restart:decisions"]')).toBeVisible();
+  expect(posts).toEqual([]);
+});
+
 test('outside a guarded service the dialog asks without a tick; Cancel sends nothing', async ({page}) => {
   const posts = await setup(page, () => STATE);
   const web = await openRestart(page, 'web');                               // the fixture's web card is FAULT

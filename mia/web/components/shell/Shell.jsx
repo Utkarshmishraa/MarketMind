@@ -9,7 +9,7 @@
 // trusted location). The phone (< 780 px) shows the index ticker under the header and the Alert box as a bottom bar.
 import Link from 'next/link';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
-import {Suspense, useCallback, useEffect, useState} from 'react';
+import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
@@ -23,6 +23,7 @@ import {CLOSED_PHASES, openRiskView, sessionView} from './market-panel';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
 import {DrawerProvider} from '../ui/Drawer';
+import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs, pagesFor, testerPageAllowed} from './nav';
@@ -111,18 +112,12 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     return () => { live = false; cancelAnimationFrame(frame); };
   }, [pathname, perfCapture]);
 
-  // Esc closes the phone page menu / help / tour (focus returns to the trigger).
-  useEffect(() => {
-    if (!pageMenuOpen && !help && !tour) return undefined;
-    const onKey = (event) => {
-      if (event.key !== 'Escape') return;
-      const trigger = document.querySelector(pageMenuOpen ? '[data-page-menu]' : '[data-control="menu"]');
-      setPageMenuOpen(false); setHelp(false); setTour(false);
-      trigger?.focus?.();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [pageMenuOpen, help, tour]);
+  // Esc or a click outside closes the phone page menu / help / tour (T-1942: the shared useDismiss; Esc puts focus back
+  // on the trigger). The trigger of each counts as inside, so its own click toggles.
+  const pagesBox = useRef(null), helpBox = useRef(null), tourBox = useRef(null);
+  useDismiss(pageMenuOpen, () => setPageMenuOpen(false), [pagesBox, '[data-page-menu]'], '[data-page-menu]');
+  useDismiss(help, () => setHelp(false), [helpBox], '[data-control="menu"]');
+  useDismiss(tour, () => setTour(false), [tourBox], '[data-control="menu"]');
 
   // `g` + key go-to shortcuts and `?` help; ignored while typing or with a modifier key (review must-fix 7).
   useEffect(() => {
@@ -179,7 +174,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           help={(className) => <PageHelp pathname={pathname} className={className} />} />
       </div>
       {pageMenuOpen ? (
-        <div id="shell-pages" className={styles.pageMenu} role="dialog" aria-modal="true" aria-label="Pages">
+        <div id="shell-pages" ref={pagesBox} className={styles.pageMenu} role="dialog" aria-modal="true" aria-label="Pages">
           <div className={styles.sheetHead}>
             <strong>Pages</strong>
             <button type="button" className={styles.sheetClose} onClick={close}>Close</button>
@@ -190,7 +185,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         </div>
       ) : null}
       {help ? (
-        <div className={styles.help} role="dialog" aria-label="Keyboard shortcuts">
+        <div ref={helpBox} className={styles.help} role="dialog" aria-label="Keyboard shortcuts">
           <strong>Keyboard</strong>
           <dl>{HELP.map(([k, d]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{d}</dd></div>)}</dl>
           <p className={styles.dim}>Shortcuts are ignored while you type in a field. They do not reach inside the Desk frame.</p>
@@ -198,7 +193,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         </div>
       ) : null}
       {tour ? (
-        <div className={styles.help} role="dialog" aria-label="Tour of the screen">
+        <div ref={tourBox} className={styles.help} role="dialog" aria-label="Tour of the screen">
           <strong>Tour of the screen</strong>
           <ol className={styles.tour}>{TOUR.map(([h, text]) => <li key={h}><b>{h}.</b> {text}</li>)}</ol>
           <button type="button" className={styles.btn} onClick={() => setTour(false)}>Close</button>

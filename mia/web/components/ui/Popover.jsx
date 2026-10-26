@@ -10,19 +10,43 @@ import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from '
 const GAP = 6, EDGE = 8;
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-/** Esc (focus back to `returnTo`) and a press outside every element of `inside` close an open popover or menu. */
+// T-1942 (owner 26 Oct): typed text is never lost to a stray click. A text field the user typed into that still holds
+// text keeps its modal or drawer open on a click outside (Esc and the Close button still close it on purpose).
+const TEXT_INPUTS = new Set(['', 'text', 'number', 'email', 'url', 'tel']);
+const typed = typeof WeakSet === 'undefined' ? null : new WeakSet();
+if (typed && typeof document !== 'undefined') {
+  document.addEventListener('input', (event) => { if (event.target instanceof Element) typed.add(event.target); }, true);
+}
+/** True when `box` holds a text field the user typed into and that is not empty (a reason, a note). */
+export function holdsTypedText(box) {
+  if (!box || !typed) return false;
+  return [...box.querySelectorAll('textarea, input')].some((el) => typed.has(el)
+    && (el.tagName === 'TEXTAREA' || TEXT_INPUTS.has((el.getAttribute('type') || '').toLowerCase()))
+    && String(el.value || '').trim() !== '');
+}
+
+const elementOf = (item) => (typeof item === 'string' ? (typeof document === 'undefined' ? null : document.querySelector(item)) : item?.current || null);
+
+/**
+ * Esc (focus back to `returnTo`) and a press outside every element of `inside` close an open popover, menu or panel.
+ * `inside` / `returnTo`: refs, or CSS selectors of elements another component draws (a trigger in the Strip).
+ * A press outside does not close a panel that holds typed text (holdsTypedText); Esc does.
+ */
 export function useDismiss(open, onClose, inside, returnTo) {
   const latest = useRef(onClose);
   latest.current = onClose;
   useEffect(() => {
     if (!open) return undefined;
-    const within = (target) => target instanceof Node && inside.some((ref) => ref.current && ref.current.contains(target));
-    const onDown = (event) => { if (!within(event.target)) latest.current(); };
+    const within = (target) => target instanceof Node && inside.some((item) => elementOf(item)?.contains(target));
+    const onDown = (event) => {
+      if (within(event.target) || inside.some((item) => holdsTypedText(elementOf(item)))) return;
+      latest.current();
+    };
     const onKey = (event) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();   // Esc closes the popover only, not the drawer it sits in
       latest.current();
-      returnTo?.current?.focus({preventScroll: true});
+      elementOf(returnTo)?.focus({preventScroll: true});
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey, true);
