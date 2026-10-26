@@ -83,7 +83,7 @@ class Exec:
 
 def fetch_settings(tmp_path):
     return settings_for(tmp_path, [job("backtest_fetch", "replay_lab.backtest.cli", catch_up="latest", max_retries=0,
-                                       schedule={"at_ist": "01:30", "for": "previous_session"},
+                                       schedule={"after_close_minutes": 30, "hold": "night"},
                                        depends_on=["market-data"], config_error_exit_codes=[2])],
                         night_blackout_ist=BLACKOUT)
 

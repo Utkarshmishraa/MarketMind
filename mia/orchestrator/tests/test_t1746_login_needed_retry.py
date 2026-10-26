@@ -23,7 +23,7 @@ DEAD = (EXIT_KITE_SESSION, f"exit code {EXIT_KITE_SESSION}")
 
 
 def night_settings(tmp_path):
-    fetch = job("fetch", "mod.fetch", schedule={"at_ist": "01:30", "for": "previous_session"}, catch_up="latest",
+    fetch = job("fetch", "mod.fetch", schedule={"after_close_minutes": 30, "hold": "night"}, catch_up="latest",
                 kite_heavy=True)
     return settings_for(tmp_path, [fetch], night_blackout_ist=BLACKOUT)
 

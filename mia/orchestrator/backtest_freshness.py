@@ -1,16 +1,17 @@
 """T-978: are the backtest results (the gate cache the shadow backtest verdict reads) current?
 
-The backtest jobs moved to the night after each session (config/batches.yaml backtest_fetch 01:30, backtest_run and
-backtest_certify 02:00 IST, {for: previous_session}); the owner does not want a wake task (17 Oct 2026), so a laptop
-that slept through the night has OLD results in the morning. This module states that plainly instead of letting the
-Desk and the Operations page treat old results as current:
+The backtest jobs run in the after-close chain of each session (T-2063, config/batches.yaml: backtest_fetch,
+backtest_run and backtest_certify right after the evening jobs); a machine that was off after the close has OLD results
+in the morning. This module states that plainly instead of letting the Desk and the Operations page treat old results
+as current:
 
-- ``expected_session``: the newest trading session whose night run should have finished by now (backtest_run's due
-  time plus its time limit, e.g. 04:00 IST the morning after the session);
+- ``expected_session``: the newest trading session whose after-close run must have finished by now: by the next
+  market-day hold after backtest_run's due time (08:45 IST the next session morning; T-2063: the chain's length
+  varies, the morning is the deadline that matters), or its due time plus its time limit when no hold is near;
 - ``covered_through``: the last session the newest COMPLETE gate run can include
   (orchestrator.ideas.backtest_gate.covered_through, the same rule the gate verdict uses);
 - state CURRENT (covered_through >= expected_session), STALE (older, with the plain sentence "Backtest results are
-  from <date>; last night's run did not finish") or UNAVAILABLE (no gate cache / unreadable: never shown as current).
+  from <date>; the after-close run did not finish") or UNAVAILABLE (no gate cache / unreadable: never shown as current).
 
 T-1738 (audit 24 Oct, docs/designs/backtest-data-freshness.md P1): the run date alone said "current through Fri 23 Oct"
 while the index 5-minute bars and the option ladder stopped at Thu 22 Oct. The gate run now leaves a record of which
@@ -46,14 +47,16 @@ def expected_session(settings, now: datetime, is_trading_day: Callable[[date], b
     G7 (time-awareness audit F2): ``is_trading_day`` is the tri-state calendar answer (ExchangeCalendar.is_trading_day); a day
     the calendar cannot verify (None) counts as a possible session (fail closed: a missing run reads not current,
     never "no batch expected")."""
-    from batch_scheduler.jobs import IST
+    from batch_scheduler.jobs import IST, night_hold_starts
     job = next((j for j in settings.jobs if j.name == RUN_JOB), None)
     if job is None:
         return None
     day = now.astimezone(IST).date()
     for _ in range(30):
         if is_trading_day(day) is not False:
-            ready = job.due_at(day, settings.close_on(day)) + timedelta(seconds=job.timeout_seconds)
+            due = job.due_at(day, settings.close_on(day))
+            holds = night_hold_starts(settings, due, due + timedelta(days=5), is_trading_day)
+            ready = holds[0] if holds else due + timedelta(seconds=job.timeout_seconds)
             if ready <= now:
                 return day
         day -= timedelta(days=1)
@@ -177,7 +180,7 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
         message = (f"Backtest results hold data only to {day_text(date.fromisoformat(covered))}: the data for "
                    f"{day_text(expected)} did not reach the backtest" + (f" ({line})." if line else "."))
     else:
-        message = (f"Backtest results are from {day_text(date.fromisoformat(covered))}; last night's run did not finish "
+        message = (f"Backtest results are from {day_text(date.fromisoformat(covered))}; the after-close run did not finish "
                    f"(expected results through {day_text(expected)}).")
     if base.get("running_since"):
         message += " A backtest run is in progress now."

@@ -5,6 +5,24 @@
 # The loop starts `python -m batch_scheduler.cli run` at its slots plus once after it starts (recovery run). Every run looks back over the last `recovery_sessions` trading
 # sessions and runs any job that is due and has not SUCCEEDED for that session (missed-job recovery).
 # A job that succeeded for a session is never run again for it (unless `run --job NAME --force-session DATE`).
+#
+# T-2063 (owner 26 Oct 2026): ONE after-close chain. Every job below is due at the chain start (the first batch slot,
+# close + 30 min = 16:00 IST; Muhurat moves it) and one pass runs them in the listed order: the evening jobs, then the
+# heavy jobs that used to wait for 01:30 / 02:00, straight after them. Each job starts when the previous one ends, under
+# its own timeout; a failed job is recorded and the chain goes on. The last job (chain_summary) checks every result and
+# writes one summary; the host then stops the production stack and the local AI for the night (docs/OPERATIONS.md 1a).
+# A non-trading day has no session, so no chain. Why the old night times went (T-978's reasons, checked 26 Oct):
+#   - office use of the laptop 17:00-21:00 (owner 17 Oct): replaced by the owner's 26 Oct decision (run right after the
+#     close, then let the machine rest);
+#   - Kite history budget: the chain runs one job at a time and the live session is closed, so no two jobs share the
+#     3 requests/second historical limit (https://kite.trade/docs/connect/v3/exceptions/, retrieved 24 Oct 2026);
+#   - the Kite token: it expires at 6 AM the next day (https://kite.trade/docs/connect/v3/user/, retrieved 24 Oct 2026),
+#     so the evening, while the day's login is known to be good, is safer than 01:30 (23/24 Oct night fetch failures);
+#   - data finality: KEPT for the jobs that read day candles (not_before: day_bars_final = market_schedule.bars_final_at,
+#     the CM post-close end from the NSE session schedule + BAR_SETTLE_SECONDS); intraday bars are final at the F&O
+#     close + 5 min, before the chain starts. A late VIX close correction was seen once (22 Oct: 15.73 at 16:17, 15.76 at
+#     01:30, docs/designs/backtest-data-freshness.md); no Kite or NSE document says when it settles, so no wait is
+#     invented for it (UNCALIBRATED; follow-up: re-read the newest session's tail in the next chain).
 
 settings:
   # Per-job, per-session state. Relative paths resolve from the `mia/` folder; env BATCH_SCHEDULER_STATE overrides.
@@ -26,11 +44,14 @@ settings:
   retry_backoff_minutes: [15, 60]
   # T-1659: a job whose internal service was not running (DEPENDENCY_DOWN: `depends_on` below; e.g. market-data stopped
   # during a deploy) waits up to this many minutes inside the pass for it to come back, then tries again; while it
-  # stays down, later passes try every `dependency_retry_minutes` until the job's window ends (night job: the night
-  # hold; others: the next live session). Not counted against max_retries / the back-off; a WARNING until the window
-  # is missed, then an INCIDENT.
+  # stays down, later passes try every `dependency_retry_minutes` until the job's window ends (night-hold job: the
+  # night hold; others: the next live session). Not counted against max_retries / the back-off; a WARNING until the
+  # window is missed, then an INCIDENT.
   dependency_wait_minutes: 10
   dependency_retry_minutes: 15
+  # T-2063: inside the chain pass the runner waits at most this many minutes for a kept-later step (`not_before`), and
+  # the jobs after it wait with it; a longer wait is DEFERRED to a later pass. UNCALIBRATED (the day-bar wait is ~5 min).
+  chain_wait_max_minutes: 60
   # State entries older than this many days are pruned.
   state_retention_days: 120
   # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
@@ -39,28 +60,26 @@ settings:
   # Muhurat 14:05) to its F&O close, and all day on a day the calendar cannot verify (UNKNOWN fails closed).
   # T-360 (RV R-28): the F&O close of the day's schedule era (15:40 since 3 Aug 2026, 15:30 before), used in the reason.
   live_window_end_ist: "FO.close"
-  # T-978 (owner 17 Oct: heavy jobs at night, the laptop is used for office work 17:00-21:00; no wake task). NIGHT jobs
-  # (schedule {at_ist, for: previous_session}) never START inside the night hold and are stopped at its start
-  # (DEFERRED, not final). Hold = the Kite history blackout below (default: config/backtest.yaml fetch.blackout_ist,
-  # the window the fetch itself obeys: CM_CAS.open-30m to FO.close+5m = 08:45-15:45) plus these minutes before the
-  # continuous open (CM_CAS.open), on every day that is or may be a session (G8 #9: a trading day, a special session,
-  # or an UNKNOWN day). A laptop that slept through the night catches up on waking only inside the same night window
-  # (before the hold); otherwise the job waits for the next night window.
+  # T-978: night-hold jobs (schedule {..., hold: night}: the heavy backtest and research jobs) never START inside the
+  # night hold and are stopped at its start (DEFERRED, not final; the next chain runs them). Hold = the Kite history
+  # blackout below (default: config/backtest.yaml fetch.blackout_ist, the window the fetch itself obeys:
+  # CM_CAS.open-30m to FO.close+5m = 08:45-15:45) plus these minutes before the continuous open (CM_CAS.open), on
+  # every day that is or may be a session (G8 #9: a trading day, a special session, or an UNKNOWN day).
   night_blackout_ist: "config/backtest.yaml"
   night_hold_before_open_minutes: 30
 
 # T-1162: when the jobs container (batch_scheduler.loop, Asia/Kolkata) starts each action. Exact times kept from the
 # retired systemd timers (mia-batches, mia-ban-list, mia-recorder); invalid values refuse the container's startup.
-# The night passes are not listed: they are the night jobs' own at_ist times (schedule {at_ist, for: previous_session}).
 loop:
   # G8 #20 / item 3: times bound to the session are schedule anchors resolved in each day's era (Muhurat moves them);
   # "HH:MM" stays a fixed policy time. "Session day" = market_schedule.may_be_session (trading day, served special
   # session, or UNKNOWN weekday); a verified holiday has no slots and no hold.
-  # Session-day batch passes (the runner decides what is due): close+30m 16:00, +50m 16:20, +75m 16:45 (T-978: after
-  # paper_ledger is due, so the small labelling jobs finish before 17:00) and the 20:00 after-office pass (owner policy).
-  batch_slots_ist: ["CM_NONCAS.close+30m", "CM_NONCAS.close+50m", "CM_NONCAS.close+75m", "20:00"]
-  # T-978: session-day hold of the loop from here until the first batch slot: no on-start catch-up and no missed night
-  # pass in market hours (08:45 = the Kite blackout start = 30 min before the 09:15 open; Muhurat 13:50).
+  # T-2063: ONE session-day batch pass, close+30m (16:00): the after-close chain. The old 16:20 / 16:45 / 20:00 passes
+  # and the 01:30 / 02:00 night passes are gone (a failed job's back-off retry and a job waiting for a Kite login
+  # still start their own pass while the stack runs).
+  batch_slots_ist: ["CM_NONCAS.close+30m"]
+  # T-978: session-day hold of the loop from here until the first batch slot: no on-start catch-up in market hours
+  # (08:45 = the Kite blackout start = 30 min before the 09:15 open; Muhurat 13:50).
   day_hold_start_ist: "CM_CAS.open-30m"
   # T-930: no back-off retry pass from an hour before the open (08:15, the change-freeze start on a regular day) until
   # the first batch slot on a session day.
@@ -84,9 +103,10 @@ loop:
 #   name               unique id (state key)
 #   module             python -m entry point (missing module => SKIPPED with a reason, retried next run)
 #   args               argument list; "{session}" is replaced with the session date (YYYY-MM-DD)
-#   schedule           {after_close_minutes: N} or {at_ist: "HH:MM"}; {at_ist: "HH:MM", for: previous_session} = a
-#                      NIGHT job: due at the first HH:MM after the session's close (01:30 = the next morning) for that
-#                      session; a weekend / holiday night has no new session, so nothing runs twice (T-978)
+#   schedule           {after_close_minutes: N} or {at_ist: "HH:MM"}; T-2063: every job is {after_close_minutes: 30}
+#                      (the chain start); `hold: night` = a heavy job under the night hold (settings above, T-978)
+#   not_before         T-2063: a kept-later step: `day_bars_final` (market_schedule.bars_final_at, day candles) or a
+#                      schedule anchor / HH:MM; the chain waits for it (settings.chain_wait_max_minutes)
 #   trading_days_only  true => sessions come from the NSE holiday calendar; false => every calendar day
 #   catch_up           "each"   => run once per missed session (job takes {session})
 #                      "latest" => only the newest due session (job catches up on its own / is "as of now")
@@ -98,8 +118,8 @@ loop:
 #   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
 #   depends_on         internal services (Docker service names) the job calls; a connection failure to one is
 #                      DEPENDENCY_DOWN: waited for, not counted against the job (T-1659)
-# Jobs run in the order listed (oldest session first). Evidence first: archives, labels, THEN the long
-# backtest jobs.
+# Jobs run in the order listed (oldest session first): the chain. Evidence first: archives, labels, THEN the long
+# backtest jobs, then the chain summary.
 jobs:
   - name: replay_catalogue
     # T-201: index members (public NSE CSVs) + Kite NFO option catalogue, so a new machine builds its own
@@ -107,26 +127,35 @@ jobs:
     module: replay_lab.tools.catalogue
     depends_on: [market-data]
     args: []
-    schedule: {after_close_minutes: 25}      # 15:55 IST
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
     kite_heavy: true                          # T-374 (M-007): Kite NFO instrument download, never inside the live window
 
-
   - name: market_events
     # T-012: NSE results/board meetings, F&O ban list (pushed to the Orchestrator), RBI MPC, Kite expiries.
     module: market_events.cli
     depends_on: [decisions]
     args: ["download"]
-    schedule: {after_close_minutes: 30}      # 16:00 IST
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
     kite_heavy: true                          # T-374 (M-007): reads Kite expiries; deferred inside the live window
 
+  - name: insight_archive
+    # Snapshot archive of Kite-built Insight data (module being built by another agent).
+    module: insight_data.archive
+    args: ["--pending"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): Kite-built snapshots; deferred inside the live window
 
   - name: signal_outcomes
     # T-441 (audit L-MED, T-300): shadow outcomes of the signal engine's OBSERVED signals (stop / 1R / 1.5R / time
@@ -134,29 +163,27 @@ jobs:
     # so the 7 and 8 Oct session reports said the table did not exist. Local data only, no Kite call.
     module: signal_engine.outcomes
     args: ["--date", "{session}"]
-    schedule: {after_close_minutes: 40}      # 16:10 IST, after the collector's last bar of the session
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
 
-
   - name: backtest_tail
     # T-1740 (owner 24 Oct: "after market at 5 max"): the backtest's own Kite cache takes the newest session the same
-    # evening, while the day's Kite login is known to be good (the 01:30 night fetch can meet an expired token or a
-    # restarted stack, 23/24 Oct). Day, 5-minute, 1-minute and the option ladder, forward from each series' coverage
-    # only (no backfill). The job itself starts only once the session's day bars are final (market_schedule.bars_final_at:
-    # CM post-close end + the settle, ~16:05 IST; earlier = DEFERRED) and stops at --finish-by on the session's date;
-    # after it, it does nothing (the night fetch brings the session). The session is recorded as provisional, so the
-    # 01:30 backtest_fetch re-reads it (late corrections such as the VIX close) and fetches the rest.
-    # G8 (audit item 4): listed BEFORE minute_history (90 min) and session_options (60 min). Listed after them it ran
-    # behind up to 2.5 h of fetches in the 16:20 pass and reached its 17:00 finish time having fetched nothing; it
-    # stops itself at --finish-by, so they wait at most until 17:00.
+    # evening, while the day's Kite login is known to be good. Day, 5-minute, 1-minute and the option ladder, forward
+    # from each series' coverage only (no backfill). It starts only once the session's day bars are final
+    # (not_before below = market_schedule.bars_final_at: CM post-close end + the settle, ~16:05 IST; the job checks it
+    # again itself) and stops at --finish-by on the session's date. The session is recorded as provisional, so the
+    # chain's backtest_fetch re-reads it and fetches the rest. G8 (audit item 4): listed BEFORE minute_history and
+    # session_options, so a long catch-up of theirs never runs it into its 17:00 finish time; in the chain it waits for
+    # the day bars (~16:05) after the first small jobs, then they follow it.
     module: replay_lab.backtest.cli
     depends_on: [market-data]
     args: ["fetch", "--tail", "--session", "{session}", "--finish-by", "17:00"]
-    schedule: {after_close_minutes: 35}      # 16:05 IST = the day-bar finality of the CAS era; first pass 16:20
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final               # T-2063 kept later: the session's day candles are final (~16:05 IST)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600   # the finish time stops it first; the hard kill is a backstop
@@ -170,7 +197,7 @@ jobs:
     module: replay_lab.tools.fetch_minute_history
     depends_on: [market-data]
     args: ["--from", "{session}", "--to", "{session}"]
-    schedule: {after_close_minutes: 45}      # 16:15 IST, after Kite finalises the day's candles
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 5400
@@ -178,57 +205,13 @@ jobs:
     kite_heavy: true
     require_output: true                      # T-252
 
-
-  - name: live_reconcile
-    # DF-5 (T-780): the engine's live 1-minute bars versus Kite's historical candles for the session, after
-    # minute_history archived them. Report only (replay_lab/data/reconcile/<session>.json); nothing is replaced.
-    module: data_quality.reconcile_day
-    args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 60}      # 16:30 IST, after minute_history
-    trading_days_only: true
-    catch_up: latest                          # older sessions have no live bars on a fresh machine
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-
-
-  - name: settle_reconcile
-    # T-1774 (MM-08): market-data's held 1-minute bars versus the evening's Kite historical archive (minute_history),
-    # to calibrate market_schedule.BAR_SETTLE_SECONDS. Disk only: no Kite call; report only
-    # (replay_lab/data/reconcile/settle-<session>.json); nothing is replaced.
-    module: insight_data.settle_reconcile
-    args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 150}     # 18:00 IST, well after minute_history (close + 45, up to 90 min)
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    config_error_exit_codes: [2]              # an input is missing (the report says which)
-
-
-  - name: vix_history
-    # T-344: India VIX daily + 5-minute bars (append-only CSV under replay_lab/data/vix) so the variants study can
-    # test a volatility regime. Two small Kite historical requests; first back-fill: --days 400 (docs/designs/T-344).
-    module: replay_lab.tools.vix_history
-    depends_on: [market-data]
-    args: ["--from", "{session}", "--to", "{session}"]
-    schedule: {after_close_minutes: 47}      # 16:17 IST, right after minute_history
-    trading_days_only: true
-    catch_up: each
-    timeout_seconds: 300
-    max_retries: 1
-    kite_heavy: true                          # T-374 (M-007): it does call Kite historical
-    require_output: true
-
-
   - name: session_options
     # T-252: 1-minute premium bars of every option contract the live session's ideas used (read from the live idea
     # database), into the archive the scoreboard labels from. No job archived these before (0 of 67 ideas labelled
     # on 5 Oct). Runs right after minute_history so scoreboard can label the same evening.
     module: replay_lab.tools.fetch_session_options
     args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 50}      # 16:20 IST
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 3600
@@ -243,12 +226,53 @@ jobs:
     # No contract traded = success (expected 0); an unreadable tracker FAILS (retried).
     module: replay_lab.tools.fetch_traded_contracts
     args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 52}      # 16:22 IST, right after session_options
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 1800
     max_retries: 1
     kite_heavy: true
+    require_output: true
+
+  - name: live_reconcile
+    # DF-5 (T-780): the engine's live 1-minute bars versus Kite's historical candles for the session, after
+    # minute_history archived them. Report only (replay_lab/data/reconcile/<session>.json); nothing is replaced.
+    module: data_quality.reconcile_day
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest                          # older sessions have no live bars on a fresh machine
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+
+  - name: settle_reconcile
+    # T-1774 (MM-08): market-data's held 1-minute bars versus the evening's Kite historical archive (minute_history),
+    # to calibrate market_schedule.BAR_SETTLE_SECONDS. Disk only: no Kite call; report only
+    # (replay_lab/data/reconcile/settle-<session>.json); nothing is replaced.
+    module: insight_data.settle_reconcile
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    config_error_exit_codes: [2]              # an input is missing (the report says which)
+
+  - name: vix_history
+    # T-344: India VIX daily + 5-minute bars (append-only CSV under replay_lab/data/vix) so the variants study can
+    # test a volatility regime. Two small Kite historical requests; first back-fill: --days 400 (docs/designs/T-344).
+    module: replay_lab.tools.vix_history
+    depends_on: [market-data]
+    args: ["--from", "{session}", "--to", "{session}"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final               # T-2063 kept later: the session's day candles are final (~16:05 IST)
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): it does call Kite historical
     require_output: true
 
   - name: replay_universe
@@ -257,7 +281,8 @@ jobs:
     module: replay_lab.tools.fetch_universe
     depends_on: [market-data]
     args: ["--end-date", "{session}"]
-    schedule: {after_close_minutes: 55}      # 16:25 IST, after minute_history / session_options
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final               # T-2063 kept later: the session's day candles are final (~16:05 IST)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 5400
@@ -265,30 +290,16 @@ jobs:
     kite_heavy: true
     require_output: true                      # T-252: exit 0 with no files present is FAILED
 
-
-  - name: insight_archive
-    # Snapshot archive of Kite-built Insight data (module being built by another agent).
-    module: insight_data.archive
-    args: ["--pending"]
-    schedule: {after_close_minutes: 30}
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 1
-    kite_heavy: true                          # T-374 (M-007): Kite-built snapshots; deferred inside the live window
-
-
   - name: scoreboard
     # Daily outcome scoreboard for the live session (T-182): accuracy, net rupees after costs, vs Liquide.
     module: replay_lab.tools.scoreboard
     args: ["--sessions", "{session}", "--mode", "live"]
-    schedule: {after_close_minutes: 70}      # 16:40 IST, after the archives above (labels the session the same evening)
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 1
     require_output: true                      # T-252: 0 labelled of N entered ideas is FAILED
-
 
   - name: paper_ledger
     # T-829: PAPER / SIMULATED ledger of every entered idea of the session (1 lot at the card's entry / stop / targets,
@@ -297,7 +308,7 @@ jobs:
     # sessions whose rows were still OPEN. Scored by GET /api/orchestrator/paper-ledger (T-830).
     module: orchestrator.paper_ledger
     args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, after scoreboard
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300                      # local reads, seconds in practice
@@ -305,24 +316,6 @@ jobs:
     kite_heavy: false
     config_error_exit_codes: [2]              # T-930: idea database not found: not retried
     require_output: true                      # expected = entered ideas; a session with none is not a failure
-
-
-  - name: backtest_stale_rebuild
-    # T-1358 (live 23 Oct: in-session hotfixes changed the backtest version and every gate verdict stayed
-    # CONFIG_VERSION_MISMATCH, without a figure, until the 02:00 backtest_run): after the close, rebuild the gate cache
-    # when the code's version differs from the cached one (replay_lab.backtest.stale_check). A CURRENT cache exits 0 at
-    # once (one hash). One worker, outside the live window (stale_check refuses inside it), no Kite calls, no orders.
-    module: replay_lab.backtest.stale_check
-    args: ["--rebuild", "--workers", "1"]
-    schedule: {after_close_minutes: 30}      # 16:00 IST, the first session-day batch pass after the F&O close
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 5400                     # a full one-worker rebuild; the 02:00 backtest_run finishes it otherwise
-    max_retries: 0                            # the nightly backtest_run is the fallback
-    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
-    config_error_exit_codes: [2]              # no replay data root found
-    require_output: false                     # nothing to rebuild is the normal day
-
 
   - name: paper_replay
     # T-831: REPLAY / SIMULATED scoring of the pre-registered candidate rule versions over the session's recorded ideas
@@ -332,7 +325,7 @@ jobs:
     module: orchestrator.paper_replay
     args: ["--rule-version", "current", "--rule-version", "t857-cap2-15m", "--rule-version", "t857-cap4-15m",
            "--rule-version", "t857-nifty-agrees", "--sessions", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300                      # local reads, seconds in practice
@@ -347,7 +340,7 @@ jobs:
     # append-only family_demotions table only; never a promotion, an approval change, a rule change or an order.
     module: orchestrator.family_ladder
     args: []
-    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 300                      # local reads, seconds in practice
@@ -363,7 +356,7 @@ jobs:
     # call. Read by GET /api/orchestrator/alert-review/board (Desk Review "Alert flaws & tuning").
     module: orchestrator.alert_review
     args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300                      # local reads, seconds in practice
@@ -372,7 +365,6 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml unreadable
     require_output: true
 
-
   - name: budget_report
     # T-491: the evening budget report. Weighted p95 of each service's GET reads during the IST session day against
     # mia/config/ui/perf-budget.json apiP95Ms (the release gate's T-1515 numbers), from the Operations collector's
@@ -380,7 +372,7 @@ jobs:
     # retired WSL session bundle was to carry (P19). Local data only, no Kite call, never an order.
     module: orchestrator.budget_report
     args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, with the other local evening jobs
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300                      # one indexed scan of a day's request rows
@@ -388,14 +380,13 @@ jobs:
     kite_heavy: false
     config_error_exit_codes: [2]              # observability database or budget file missing: not retried
 
-
   - name: kite_archive
     # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a
     # manifest of row counts and SHA-256 checksums, in the archive outbox; deploy/docker/Mirror-Archive.ps1 copies it to
     # the external drive and verifies it. Read-only on every source. A trading day with no core market data FAILS.
     module: replay_lab.tools.kite_archive
     args: ["--date", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, last of the evening jobs (after minute_history, session_options, traded_contracts, replay_universe)
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: each
     timeout_seconds: 600                     # one day takes ~20 s (16 Oct: 16 datasets, 51 MB)
@@ -403,20 +394,20 @@ jobs:
     config_error_exit_codes: [3]             # exit 3: an expiring contract of an open idea is in no archive - lost for good, no retry (still an incident)
     require_output: true
 
-
   - name: backtest_fetch
     # T-190: incremental Kite history for the per-trade backtest (underlying day / 5-minute / 1-minute bars of
     # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout
     # (config/backtest.yaml fetch.blackout_ist) and stays below Kite's 3 requests/second.
     module: replay_lab.backtest.cli
     depends_on: [market-data]
-    # T-978: at night for the previous session (01:30-~02:50 IST at the 75-minute budget). The night's Kite token is
-    # valid until about 06:00 IST; an expired token (a morning catch-up) exits 77, one clear reason, retried later.
+    # T-2063: right after the evening jobs, with the day's login (measured 15-26 Oct: 10-83 min; the 75-minute budget
+    # caps it). A Kite token expires at about 06:00 IST; an expired token (a morning catch-up) exits 77, one clear
+    # reason, run again on the next login.
     # T-1739: the first Kite-login answer stops the run (exit 77) and market-data not reachable / not serving history
     # stops it too (exit 1, DEPENDENCY_DOWN via depends_on); never "complete" with every symbol failed. --session
     # records the session as missed (<data root>/backtest/fetch_progress.json); the next run fetches from the coverage.
     args: ["fetch", "--budget-minutes", "75", "--session", "{session}"]   # T-252: per-night budget below the timeout
-    schedule: {at_ist: "01:30", for: previous_session}   # T-978: was 16:50 IST (close + 80 min)
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 5400   # 90 min: 75 min of requests + the final writes and the progress line
@@ -425,16 +416,14 @@ jobs:
     config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
     require_output: true
 
-
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.
     # T-225 Batch 2: --gate also rebuilds the regime-matched gate cache (gate.sqlite3) the shadow verdict reads.
     module: replay_lab.backtest.cli
     args: ["run", "--gate"]
-    # T-978: due 02:00; it runs after backtest_fetch in the same chain (a pass re-plans when a job ends), so it starts
-    # when the fetch has finished (~02:50 at the budget). Ends by ~05:00 at the worst, before the 08:45 hold.
-    schedule: {at_ist: "02:00", for: previous_session}   # T-978: was 17:05 IST (close + 95 min)
+    # T-2063: listed after backtest_fetch, so it starts when the fetch has finished (measured 15-26 Oct: 9-55 min).
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 7200   # T-225: the gate cache over 10 years can exceed an hour
@@ -443,6 +432,38 @@ jobs:
     config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
     require_output: true
 
+  - name: backtest_certify
+    # T-225 Batch 2: one-time holdout certification of family x market-regime cells for the current config version
+    # (a recorded cell is never re-evaluated without an explicit --repeat), plus the gate report (eligible / held
+    # cells, as-of track record). Skips itself when the latest gate run is for another config version. No Kite calls.
+    module: replay_lab.backtest.certify
+    args: []
+    # listed right after backtest_run, so it certifies that run (measured: 1-3 min)
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true        # T-374 (M-007): CPU-heavy; never inside the live window
+    config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
+
+  - name: backtest_stale_rebuild
+    # T-1358 (live 23 Oct: in-session hotfixes changed the backtest version and every gate verdict stayed
+    # CONFIG_VERSION_MISMATCH, without a figure, until the 02:00 backtest_run): after the close, rebuild the gate cache
+    # when the code's version differs from the cached one (replay_lab.backtest.stale_check). A CURRENT cache exits 0 at
+    # once (one hash). One worker, outside the live window (stale_check refuses inside it), no Kite calls, no orders.
+    # T-2063: listed AFTER backtest_run --gate, which rebuilds the cache in the same chain, so it normally finds it
+    # CURRENT and only checks (measured 26 Oct: 0 min).
+    module: replay_lab.backtest.stale_check
+    args: ["--rebuild", "--workers", "1"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400                     # a full one-worker rebuild
+    max_retries: 0                            # the next chain's backtest_run is the fallback
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no replay data root found
+    require_output: false                     # nothing to rebuild is the normal day
 
   - name: alert_candidates
     # T-1346 phase 2: the nightly search of pre-registered one-parameter alert candidates (config/alert_review.yaml
@@ -451,7 +472,7 @@ jobs:
     # Appends to the paper-ledger file only; never a rule change, never an order. No Kite calls.
     module: orchestrator.alert_candidates
     args: []
-    schedule: {at_ist: "02:00", for: previous_session}
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600                     # one staged replay per candidate over the recorded days
@@ -463,12 +484,12 @@ jobs:
   - name: forward_paper_trial
     # T-1922 (T-1342 / T-1839): record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL /
     # SIMULATED, replay_lab.tools.forward_paper_trial nightly): T-1839 candidates extracted for the session, T-1342
-    # staged replay, one ledger row per trial x layer x variant, recorded once. A NIGHT job, so it runs only after the
-    # session's bars are final (minute_history / session_options archived them in the evening passes) and never inside
+    # staged replay, one ledger row per trial x layer x variant, recorded once. A night-hold job listed after
+    # minute_history / session_options, so the session's bars are archived when it runs; never inside
     # the night hold. Local replay data only, no Kite call, never a rule change or an order.
     module: replay_lab.tools.forward_paper_trial
     args: ["nightly", "--session", "{session}"]
-    schedule: {at_ist: "02:00", for: previous_session}      # the existing 02:00 night pass
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: each                            # each missed session is its own forward record
     timeout_seconds: 3600                     # candidate extraction over the universe for one session
@@ -476,6 +497,7 @@ jobs:
     kite_heavy: true                          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]              # no replay data root found
     require_output: false                     # a session with no activated idea records n=0 rows
+
   - name: sandbox_candidates
     # T-1393 / T-1858: each OPEN alert candidate of the search above run as a whole recorded day through the live idea
     # lanes (replay_lab.sandbox.candidates -> run_day --override; SIMULATED / TEST, own folders under
@@ -484,7 +506,7 @@ jobs:
     # (blackout / pre-open guard; the rest NOT_RUN_HOLD) and the runner stops it at the hold. No Kite, never an order.
     module: replay_lab.sandbox.candidates
     args: ["--sessions", "{session}", "--budget-minutes", "120"]
-    schedule: {at_ist: "02:00", for: previous_session}
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 9000                     # the 120-min budget plus one run's overrun
@@ -492,23 +514,6 @@ jobs:
     kite_heavy: true                          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]              # no runs folder configured
     require_output: false                     # no OPEN candidate is a normal night
-
-
-  - name: backtest_certify
-    # T-225 Batch 2: one-time holdout certification of family x market-regime cells for the current config version
-    # (a recorded cell is never re-evaluated without an explicit --repeat), plus the gate report (eligible / held
-    # cells, as-of track record). Skips itself when the latest gate run is for another config version. No Kite calls.
-    module: replay_lab.backtest.certify
-    args: []
-    # T-978: same due time as backtest_run and listed after it, so it runs right after the run in the same chain.
-    schedule: {at_ist: "02:00", for: previous_session}   # T-978: was 19:15 IST (close + 225 min)
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600
-    max_retries: 1
-    kite_heavy: true        # T-374 (M-007): CPU-heavy; never inside the live window
-    config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
-
 
   - name: user_strategies_replay
     # T-1243 (owner 22 Oct: the user's own strategies, research only): each ACTIVE user strategy (at most 5) replayed
@@ -518,10 +523,26 @@ jobs:
     # Local data only, no Kite call.
     module: strategy_lab.user_replay
     args: ["--night", "{session}"]
-    # after backtest_run / backtest_certify in the same night chain (listed after them)
-    schedule: {at_ist: "02:00", for: previous_session}
+    # after backtest_run / backtest_certify in the same chain (listed after them)
+    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 2400   # 40 min hard kill; the job's own budget is 30 min
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
+
+  - name: chain_summary
+    # T-2063 (owner 26 Oct): the chain's LAST job. Checks every job's recorded result for the session, writes ONE
+    # summary (state folder chain/<session>.json + latest.json: ok / failed / waiting / not run, when it ended, and "the
+    # machine can close at ~HH:MM" from the measured run times of the last 10 sessions). System > Jobs shows it
+    # (batch-health `chain`); the host watchdog then stops the stack for the night (deploy/docker/rest_cycle.py).
+    # Local files only, no Kite call, never an order.
+    module: batch_scheduler.chain
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # listed last: it starts when the job before it ends
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 120
+    max_retries: 0
+    kite_heavy: false
+    require_output: true

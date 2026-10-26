@@ -381,6 +381,10 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
                           ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
                           worker_events=worker_events, backtest_version=backtest_version)
     result["minute_history_data"] = history
+    # T-2063: the after-close chain's own summary (its last job writes it next to the scheduler state, read-only here):
+    # each job's result, when the chain ended and "the machine can close at ~HH:MM" from measured run times
+    from batch_scheduler import chain
+    result["chain"] = chain.read_latest(settings)
     return result
 
 

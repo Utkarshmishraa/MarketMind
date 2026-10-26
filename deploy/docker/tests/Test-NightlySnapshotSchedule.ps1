@@ -1,5 +1,6 @@
-# T-978: the nightly snapshot task runs AFTER the night backtest jobs (owner 17 Oct 2026: heavy jobs 01:30-04:30 IST),
-# so it backs up the fresh results. Registers nothing (-WhatIf in a child process).
+# T-978: the nightly snapshot task runs AFTER the backtest jobs, so it backs up the fresh results. T-2063 (owner 26 Oct
+# 2026): those jobs run in the after-close chain the same evening (no fixed night time any more), so 04:30 is after them.
+# Registers nothing (-WhatIf in a child process).
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-NightlySnapshotSchedule.ps1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -13,11 +14,11 @@ $param = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPa
 $default = if ($param) { $param.DefaultValue.Extent.Text.Trim("'`"") } else { $null }
 Check ($default -eq '04:30') "Install-NightlySnapshot.ps1 -At default is '$default', expected '04:30'"
 
-# 2. after every night job of mia/config/batches.yaml ({at_ist: "HH:MM", for: previous_session})
+# 2. the backtest jobs of mia/config/batches.yaml run in the after-close chain (hold: night), none at a fixed night time
 $batches = Get-Content -LiteralPath (Join-Path $root 'mia\config\batches.yaml') -Raw
-$night = @([regex]::Matches($batches, 'at_ist:\s*"(\d\d:\d\d)",\s*for:\s*previous_session') | ForEach-Object { $_.Groups[1].Value })
-Check ($night.Count -ge 3) "expected the three night backtest jobs in batches.yaml, found $($night.Count)"
-foreach ($t in $night) { Check ([TimeSpan]$default -gt [TimeSpan]$t) "snapshot $default is not after the night job at $t" }
+$heavy = @([regex]::Matches($batches, 'schedule:\s*\{after_close_minutes:\s*\d+,\s*hold:\s*night\}'))
+Check ($heavy.Count -ge 3) "expected the backtest jobs in the after-close chain (hold: night), found $($heavy.Count)"
+Check (-not ($batches -match 'schedule:\s*\{at_ist'))'a batch job has a fixed night time again (at_ist): the snapshot may run before it' 
 Check ([TimeSpan]$default -lt [TimeSpan]'08:45') "snapshot $default is not before the 08:45 market-day hold"
 
 # 3. -WhatIf shows the daily trigger at 04:30 and registers nothing

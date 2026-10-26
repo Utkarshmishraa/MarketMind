@@ -16,6 +16,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Need | Where |
 |---|---|
 | Deploy, smoke, hotfix, gate, dev stack, on-demand AI | `scripts/mm.ps1` ([docs/COMMANDS.md](COMMANDS.md)) |
+| Morning start / night rest (T-2063) | `scripts/mm.ps1 start` (the one morning command), `scripts/mm.ps1 rest` (the watchdog runs it after the after-close chain) |
 | Start/stop/rebuild the Docker app | `deploy/docker/Run-Docker.ps1` (through `scripts/mm.ps1`) |
 | Self-healing | `deploy/docker/watchdog.py` (scheduled task `deploy/docker/Install-DockerWatchdog.ps1`; thresholds in `deploy/ops.conf`) |
 | Nightly snapshot and daily cleanup | `deploy/docker/Install-NightlySnapshot.ps1`, `deploy/docker/Install-DailyCleanup.ps1` |
@@ -23,11 +24,44 @@ describe the retired WSL layout and are kept as history until each section is re
 
 ## 1. Every market morning (before 09:15 IST)
 
-1. MIA → **Settings → Connect Zerodha** (the Kite token expires every day). Everything uses this one session.
-2. `docker ps`: every `marketmind-prod-*` container `(healthy)`; then the read-only smoke (`scripts/mm.ps1 smoke`).
+1. Run **one command**: `.\scripts\mm.ps1 start` (or `morning`; T-2063). It starts the local AI (Ollama) and the
+   production stack from the last good release (no build), waits until every service is healthy, runs the readiness
+   checks (`settings_overview --verify-live`, the morning go/no-go), prints **NEXT: log in to Kite** with the link
+   (http://127.0.0.1:4000/system#kite) and waits for the login.
+2. Log in to Kite there (the token expires every day; everything uses this one session). That is your only step: once
+   Kite is connected the command waits for the instrument list and warm-up (contract facts FRESH), runs the go/no-go
+   again and prints the backtest state and last night's chain line. Jobs that need Kite (a catch-up of a missed chain)
+   wait for the login on their own (LOGIN_NEEDED) and run as soon as it changes. `-NoWait` stops after step 1.
 3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
-4. The morning go/no-go (`scripts/go_no_go.py`, T-1211) runs by itself Mon-Fri 08:30 IST (`deploy/docker/Install-MorningCheck.ps1`):
-   Docker health and every service through 127.0.0.1:4000; a NO-GO shows on the Desk pre-market checklist.
+4. The scheduled go/no-go (`scripts/go_no_go.py`, T-1211) still runs by itself Mon-Fri 08:30 IST
+   (`deploy/docker/Install-MorningCheck.ps1`); a NO-GO shows on the Desk pre-market checklist.
+
+## 1a. After the close: one chain, then the machine rests (T-2063, owner 26 Oct 2026)
+
+- **One chain.** At 16:00 IST (close + 30 min, `mia/config/batches.yaml`; Muhurat and other special sessions move it
+  with their own close) the jobs container runs every batch job in the listed order in ONE pass: the evening jobs, then
+  the heavy backtest and research jobs that used to wait for 01:30 / 02:00, then `chain_summary`. Each job starts when
+  the one before it ends, under its own timeout; a failed job is recorded and the chain goes on. A non-trading day has
+  no session, so no chain.
+- **What still waits.** Only the jobs that read the day's daily candles (`backtest_tail`, `vix_history`,
+  `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
+  The heavy jobs (`hold: night`) never start inside the 08:45-15:45 market-day hold. Why the night times went: see the
+  header of `mia/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
+  shared Kite history budget; the Kite token is safest the same evening).
+- **The summary.** `chain_summary` checks every job's result and writes one summary (System > Jobs: GET
+  `/mia-backend/orchestrator/api/orchestrator/batch-health` field `chain`; file `chain/latest.json` next to the
+  scheduler state): ok / failed / waiting / not run, when it ended, and "Machine can close at ~HH:MM IST (typical),
+  ~HH:MM at the worst" from the measured run times of the last 10 sessions.
+- **The rest.** The host watchdog (every minute) reads that summary from the jobs container; once the newest closed
+  session's chain is done it runs `scripts\mm.ps1 rest <session>` once: the production stack stops
+  (`Run-Docker.ps1 -Action down`: containers only, volumes and images stay) and the local AI (Ollama) stops. Never
+  inside the change freeze, never during a deploy, never for a session you started the machine for with `mm start` (a
+  morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
+  04:30 nightly snapshot still runs (it needs the Docker engine only). Off: `CHAIN_REST_ENABLED=0` in `deploy/ops.conf`.
+  Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
+- **Not done in the evening any more** (the stack is down): the 17:30 / 19:00 / 21:30 ban-list slots; the morning
+  slots (07:30-08:55) take the list once `mm start` ran. A failed job's 15 / 60-minute back-off retry runs only while
+  the stack is up; the next start's recovery pass catches the session up.
 
 ## 2. Everyday checks
 

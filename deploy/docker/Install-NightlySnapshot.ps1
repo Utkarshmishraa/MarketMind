@@ -3,7 +3,8 @@
 .SYNOPSIS
   Register the nightly data-root snapshot (T-814, owner approval 15 Oct 2026) as a Windows scheduled task for the
   current user: every day at -At IST (default 04:30; G9: converted to this PC's clock by ConvertTo-HostTriggerTime; T-978, owner 17 Oct 2026: after the night
-  backtest jobs of mia/config/batches.yaml, 01:30-~04:00, so the snapshot holds the fresh results) it runs
+  backtest jobs; T-2063: they now end with the after-close chain, so 04:30 still holds the fresh results, and the
+  snapshot needs only the Docker engine, so it also runs while the stack rests) it runs
   deploy/docker/Nightly-Snapshot.ps1 (consistent snapshot + restore drill, result in local-data\snapshots\nightly.jsonl).
   A missed run (PC asleep/off) starts when the PC is next available. -Remove unregisters it. -WhatIf shows the task only.
   T-907 (owner 17 Oct 2026: keep one backup copy): the task's SECOND action runs deploy/docker/Snapshot-Retention.ps1

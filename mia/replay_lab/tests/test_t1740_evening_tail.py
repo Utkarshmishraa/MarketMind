@@ -175,6 +175,38 @@ def test_the_tail_stops_at_its_finish_time(tmp_path):
     assert len(market.windows) == 1                                                # the next one would pass 17:00
 
 
+def test_t2058_a_symbol_kite_does_not_list_is_named_never_a_silent_failure(tmp_path, capsys):
+    """Live 26 Oct: every run counted 16 'failed' per interval with no log line: NSE index lists carry DUMMY* test
+    symbols, REITs and renamed names that Kite's instrument list does not have. Old code: failed 1, no name."""
+    root, _ = _root(tmp_path)
+    path = root / "catalogue" / "nfo_options.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
+    rows.append(dict(rows[0], tradingsymbol="DUMMYHEG26OCT100CE", instrument_token=99, name="DUMMYHEG"))
+    path.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    result = _fetch(root, ist(date(2026, 10, 24), 1, 30), Market())
+    assert result["status"] == "COMPLETE" and result["failed"]["day"] == 0
+    assert result["not_listed"] == {"day": ["DUMMYHEG"]} and result["written"]["day"] == 3
+    assert "1 not in Kite's instrument list (DUMMYHEG)" in capsys.readouterr().out
+
+
+def test_t2059_the_tail_result_measures_the_backlog_not_its_own_provisional_session(tmp_path, monkeypatch):
+    """Live 26 Oct 16:42 IST: a complete tail reported 'backfill 0% of 1744 series complete' (the 01:30 night fetch
+    had said 68.8%): progress was measured at the clock while the tail records its session only to the open. Old
+    code: AAA (covered through the tail) counted as incomplete, 0 of 3."""
+    root, _ = _root(tmp_path)
+    summary = _fetch(root, ist(FRI, 16, 10), Market(), tail=FRI, stop_at=ist(FRI, 17, 0))
+    out = tmp_path / "result.json"
+    monkeypatch.setenv(job_result.ENV, str(out))
+    monkeypatch.setattr(cli, "_root", lambda config: root)
+    args = Namespace(tail=True, session=FRI.isoformat(), symbols=None, only=None, budget_minutes=None)
+    assert cli._report_fetch(summary, _config(), args) == 0
+    progress = summary["progress"]
+    # AAA: covered to the tail's provisional open = complete; BBB: its 400-day backfill gap remains; CCC: nothing
+    assert (progress["series_total"], progress["series_complete"]) == (3, 1)
+    detail = job_result.read(out)["detail"]
+    assert "33.3% of 3 series complete" in detail and "2026-10-23 provisional" in detail
+
+
 # ── the batch job ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_evening_tail_job_is_due_at_day_bar_finality_and_stops_at_17():
@@ -183,9 +215,11 @@ def test_the_evening_tail_job_is_due_at_day_bar_finality_and_stops_at_17():
     tail = jobs["backtest_tail"]
     assert tail.module == "replay_lab.backtest.cli" and tail.kite_heavy and tail.require_output
     assert tail.argv(FRI) == ["fetch", "--tail", "--session", "2026-10-23", "--finish-by", "17:00"]
-    assert not tail.previous_session and tail.depends_on == ("market-data",)
-    # due when the schedule says the day bars are final (CAS era 16:05), not at a guessed clock time
-    assert tail.due_at(FRI, settings.close_on(FRI)) == market_schedule.bars_final_at(ist(FRI, 16, 30), day_bars=True)
+    assert not tail.night_hold and tail.depends_on == ("market-data",)
+    # T-2063: due at the chain start, and the chain waits until the schedule says the day bars are final (CAS era
+    # 16:05), not a guessed clock time
+    from batch_scheduler.jobs import not_before_at
+    assert not_before_at(settings, tail, FRI)[0] == market_schedule.bars_final_at(ist(FRI, 16, 30), day_bars=True)
     names = list(jobs)
     # G8 item 4: first of the evening Kite fetches (listed after them it reached 17:00 having fetched nothing)
     assert names.index("backtest_tail") < names.index("minute_history") < names.index("session_options") \
