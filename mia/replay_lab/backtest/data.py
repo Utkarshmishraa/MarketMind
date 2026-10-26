@@ -1074,7 +1074,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     progress_path = root / (config.get("data") or {}).get("progress_file", "backtest/fetch_progress.json")
     started = datetime.now(timezone.utc)
     summary: dict[str, Any] = {"status": "COMPLETE", "started_at": started.isoformat(), "written": {}, "skipped": {},
-                               "failed": {}, "requests": 0, "data_root": str(root),
+                               "failed": {}, "not_listed": {}, "requests": 0, "data_root": str(root),
                                "mode": "TAIL" if tail is not None else "FULL"}
     priority = priority_symbols(root, config)
     universe = cache.underlyings()
@@ -1141,7 +1141,10 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                 for symbol, underlying in kind_symbols(root, config, kind, ordered, symbols):
                     token = tokens.get(symbol)
                     if token is None:
-                        failed += 1
+                        # T-2058: not in Kite's NSE / INDICES instrument list (NSE index lists carry DUMMY* test
+                        # symbols, REITs and renamed names): nothing to request. Named in the summary, never a
+                        # silent "failed" (16 a night on 26 Oct while no request had failed).
+                        summary["not_listed"].setdefault(kind, []).append(symbol)
                         continue
                     if storage_format(config) == "gzip_yearly":
                         status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol,
@@ -1201,7 +1204,10 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                         _progress(progress_path, {"last_kind": kind, "last_symbol": symbol, "requests": pacer.requests,
                                                   "updated_at": datetime.now(timezone.utc).isoformat()})
                 summary["written"][kind], summary["skipped"][kind], summary["failed"][kind] = written, skipped, failed
-                print(f"{kind}: {written} written, {skipped} already complete, {failed} failed", flush=True)
+                absent = summary["not_listed"].get(kind) or []
+                print(f"{kind}: {written} written, {skipped} already complete, {failed} failed"
+                      + (f", {len(absent)} not in Kite's instrument list ({', '.join(absent)})" if absent else ""),
+                      flush=True)
     except BlackoutReached as exc:
         summary["status"], summary["detail"] = "STOPPED", str(exc)
     except SessionExpired as exc:

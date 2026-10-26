@@ -175,6 +175,20 @@ def test_the_tail_stops_at_its_finish_time(tmp_path):
     assert len(market.windows) == 1                                                # the next one would pass 17:00
 
 
+def test_t2058_a_symbol_kite_does_not_list_is_named_never_a_silent_failure(tmp_path, capsys):
+    """Live 26 Oct: every run counted 16 'failed' per interval with no log line: NSE index lists carry DUMMY* test
+    symbols, REITs and renamed names that Kite's instrument list does not have. Old code: failed 1, no name."""
+    root, _ = _root(tmp_path)
+    path = root / "catalogue" / "nfo_options.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
+    rows.append(dict(rows[0], tradingsymbol="DUMMYHEG26OCT100CE", instrument_token=99, name="DUMMYHEG"))
+    path.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    result = _fetch(root, ist(date(2026, 10, 24), 1, 30), Market())
+    assert result["status"] == "COMPLETE" and result["failed"]["day"] == 0
+    assert result["not_listed"] == {"day": ["DUMMYHEG"]} and result["written"]["day"] == 3
+    assert "1 not in Kite's instrument list (DUMMYHEG)" in capsys.readouterr().out
+
+
 # ── the batch job ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_evening_tail_job_is_due_at_day_bar_finality_and_stops_at_17():
