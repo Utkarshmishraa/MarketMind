@@ -153,9 +153,10 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
         const body = await readOrNull(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS);
         if (!body) acksError = 'unavailable';
         (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
-        if (body) {   // T-2037: the server's running snoozes of these keys, and what it offers now
-          ids.forEach((id) => s.snoozes.delete(id));
-          activeSnoozes(body, Date.now()).forEach((until, key) => s.snoozes.set(key, until));
+        if (body) {   // T-2037: the server's running snoozes of these keys (added: a snooze only ends at its own time, so
+          // an ack read sent before this tab's snooze landed never shows the alert again), and what it offers now
+          activeSnoozes(body, Date.now()).forEach((until, key) => s.snoozes.set(key, Math.max(until, s.snoozes.get(key) || 0)));
+          for (const [key, until] of s.snoozes) if (until <= Date.now()) s.snoozes.delete(key);
           s.ackMeta = {snooze_minutes: body.snooze_minutes ?? null, snooze_session_end: body.snooze_session_end ?? null};
         }
       }
