@@ -2291,6 +2291,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         t = time.monotonic()
         result = {**result, "quote_feed": await liquidity.quote_feed_state()}   # a copy: the computed body is shared
         _lap("quote_feed", t)
+        from orchestrator.ideas import paper_only
+        for rows in (result.get("queue") or {}).values():   # T-2018: the held, watch and notice rows say PAPER ONLY too
+            if isinstance(rows, list):
+                paper_only.stamp_all(rows)
         total = time.monotonic() - started
         if total > MONITOR_SLOW_SECONDS:
             import logging

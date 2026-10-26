@@ -101,3 +101,6 @@ def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, mo
         ideas = [i for i in client.get("/api/orchestrator/ideas", params={"mode": "live", "limit": 400}).json()["items"]
                  if i.get("kind") == "OPTION"]
         assert ideas and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in ideas)
+        queue = client.get("/api/orchestrator/monitor", params={"mode": "live", "view": "desk"}).json()["queue"]
+        held = [i for rows in queue.values() if isinstance(rows, list) for i in rows if paper_only.is_option_idea(i)]
+        assert held and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in held)
