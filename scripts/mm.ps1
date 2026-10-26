@@ -40,6 +40,13 @@
                               ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
                               unload the model in Ollama; status shows the container and whether a model is loaded (Run-Docker -Action ai-on|ai-off); off is a normal state. Any time.
                               off also stops the watchdog's market-hours reload for the rest of today (T-1271).
+    start (or morning)        T-2063: THE morning command. Starts the local AI (Ollama) and the production stack from the
+                              last good release (no build), waits until every service is healthy, runs the readiness
+                              checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in
+                              to Kite) and waits for that login; then the instrument list / warm-up, the go/no-go again
+                              and the backtest state follow by themselves. [-NoWait] stops after the readiness checks.
+    rest [session]            T-2063: stop the production stack and the local AI for the night (the watchdog runs it by
+                              itself once the after-close chain's summary is done; refused inside the change freeze).
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -411,6 +418,17 @@ switch ($Command) {
             Say "ai $act FAILED (exit $code)"; exit 1
         }
         exit (AiStatus)
+    }
+    { $_ -in @('start', 'morning', 'rest') } {
+        # T-2063: the night rest and the morning start (deploy/docker/rest_cycle.py: the steps and their checks); Windows
+        # Python, the same interpreter the watchdog and the morning go/no-go use
+        $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+        if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+        $a = @((Join-Path $repo 'deploy\docker\rest_cycle.py'))
+        if ($Command -eq 'rest') { $a += 'rest'; if ($Rest) { $a += $Rest[0] } }
+        else { $a += 'start'; if ($Rest -contains '-NoWait') { $a += '--no-wait' } }
+        & $py @a | Out-Host
+        exit $LASTEXITCODE
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
 }

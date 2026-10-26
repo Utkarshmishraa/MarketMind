@@ -3172,6 +3172,23 @@ settings:
   enforcement_evidence: mia/batch_scheduler/runner.py Runner.wait_for_step; mia/orchestrator/tests/test_t2063_after_close_chain.py
   decided_by: ARCHITECT
   how_to_change: Edit mia/config/batches.yaml settings outside the freeze window; ask Claude, the change is logged.
+- id: ops.chain_rest_enabled
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: CHAIN_REST_ENABLED
+  default: '1'
+  label: Stop the machine's stack after the after-close chain
+  meaning: T-2063 (owner 26 Oct). 1 = once the after-close chain's summary says done, the host watchdog stops the production Docker stack and the local AI (Ollama) for the night (scripts/mm.ps1 rest; never inside the change freeze, never during a deploy, never for a session the owner started the machine for with scripts/mm.ps1 start). 0 = the stack stays up. The morning command is scripts/mm.ps1 start.
+  unit: 0 or 1
+  range: 0-1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py rest_decision / rest_step (run by deploy/docker/watchdog.py); tests/ops/test_t2063_rest_and_morning_start.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
 - id: ops.batch_live_window
   group: ops
   source:
