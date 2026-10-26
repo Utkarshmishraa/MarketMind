@@ -42,6 +42,7 @@ class Up:
         self.spot: float | None = 25000.0
         self.atr = {"15m": 38.0}
         self.inbox: list[dict] = []
+        self.gtts: list[dict] | None = None      # /broker/kite/gtts items (None = endpoint absent, 404)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -67,6 +68,8 @@ class Up:
                 "method": "test", "config_version": "t", "entry_price": 120.0,
                 "trailing": {"mode": "off", "trailing_stop": 96.0, "moved": False, "state": {}},
                 "risk": {"rupees_to_stop": 1560.0, "reward_risk_t1": 1.25}})
+        if path == "/broker/kite/gtts" and self.gtts is not None:
+            return httpx.Response(200, json={"status": "AVAILABLE", "as_of": stamp, "items": self.gtts})
         if path == "/api/orchestrator/inbox/personal-events":
             self.inbox.append(json.loads(request.content))
             return httpx.Response(200, json={"status": "accepted"})
@@ -123,6 +126,27 @@ def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):
     assert "NIFTY 24,978.00 is 38 pts (1.0 ATR 15m) from the invalidation 24,940.00" in msg
     # review M1: the loss is measured from the ENTRY 120 with entry charges, not from the LTP (was 1,724.28)
     assert "Loss if the stop fills now: ₹1,653.90 net of charges and slippage." in msg   # T-887: no R vs a 1R
+
+
+def gtt_stop(trigger, price, qty=65, product="MIS"):
+    return {"id": 9, "status": "active", "type": "single", "exchange": "NFO", "tradingsymbol": SYMBOL,
+            "instrument_token": 7, "legs": [{"exchange": "NFO", "tradingsymbol": SYMBOL, "product": product,
+                                             "transaction_type": "SELL", "quantity": qty, "trigger": trigger,
+                                             "price": price}]}
+
+
+def test_loss_text_is_at_the_stop_the_alert_names_not_a_farther_gtt_stop(env):
+    """T-2004 (26 Oct NIFTY 22600CE leg 3: 'trailing stop 150.6' with Rs 7,009.76 = the loss at the GTT stop 120):
+    a broker GTT stop at 80 farther than the MIA stop 96 must not change the loss quoted for the stop 96."""
+    tracker, up = env
+    up.gtts = [gtt_stop(80.0, 80.0)]
+    open_b(up)
+    poll(tracker, up, NOW)
+    up.spot = 24978.0
+    poll(tracker, up, NOW + timedelta(minutes=1))
+    near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
+    assert len(near) == 1
+    assert "Loss if the stop fills now: ₹1,653.90 net of charges and slippage." in near[0]["message"]   # was 2,686.70 (GTT 80)
 
 
 def test_stop_near_is_suppressed_when_the_initial_distance_was_already_below_one_atr(env):

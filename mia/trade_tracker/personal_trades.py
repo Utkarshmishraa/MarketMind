@@ -2046,6 +2046,9 @@ class PersonalTracker(LivePriceMixin):
         T-887: rupees only (no R against a personal 1R)."""
         from orchestrator import daily_budget
         inputs = self._risk_inputs({**pos, "current_stop": stop, "user_plan": None}, self._costs())
+        # T-2004 (26 Oct NIFTY 22600CE leg 3: the message named the trailing stop 150.6 but said Rs 7,009.76, the loss
+        # at the broker GTT stop 120 that stop_for_risk picks as the farther stop): the loss is at THIS stop only
+        inputs["current_stop"] = _num(stop)
         at = daily_budget.leg_at_stop(inputs, self._costs())
         if at["pnl_at_stop"] is None:
             return ""
