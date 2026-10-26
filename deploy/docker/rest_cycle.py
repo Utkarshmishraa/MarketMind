@@ -356,6 +356,12 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.sleep(poll_seconds)
     host.say("Kite connected: waiting for the instrument list and warm-up (contract facts)")
     deadline = host.now() + timedelta(minutes=facts_wait_minutes)
+    ms = POLICY.market_schedule()
+    local = host.now().astimezone(ms.IST)
+    ready = datetime.combine(local.date(), ms.INSTRUMENT_LIST_READY, ms.IST)   # T-1950: the day's Kite list exists
+    if local < ready:
+        host.say(f"the day's Kite instrument list exists from {ready:%H:%M} IST: the warm-up waits for it")
+        deadline = ready + timedelta(minutes=facts_wait_minutes)
     while True:
         code, facts = host.http(f"{ORCH}/api/orchestrator/contract-facts", 10)
         state = (((facts or {}).get("symbols") or {}).get("NIFTY") or {}).get("state") if isinstance(facts, dict) else None

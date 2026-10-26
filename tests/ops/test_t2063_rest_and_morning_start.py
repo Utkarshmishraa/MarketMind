@@ -120,8 +120,9 @@ def test_the_summary_path_is_the_scheduler_state_folder_of_compose():
 # ── rest and start through a fake host ─────────────────────────────────────────────────────────────────────────
 
 class Host:
-    def __init__(self, now: datetime, *, down_exit=0, healthy_after=0, login_after=0, facts="FRESH", go_exit=0):
-        self.clock, self.lines, self.commands, self.started = now, [], [], []
+    def __init__(self, now: datetime, *, down_exit=0, healthy_after=0, login_after=0, facts="FRESH", go_exit=0,
+                 facts_from: datetime | None = None):
+        self.clock, self.lines, self.commands, self.started, self.facts_from = now, [], [], [], facts_from
         self.down_exit, self.healthy_after, self.login_after = down_exit, healthy_after, login_after
         self.facts, self.go_exit, self.ps_calls, self.health_calls = facts, go_exit, 0, 0
 
@@ -146,7 +147,8 @@ class Host:
             self.health_calls += 1
             return 200, {"zerodha": "connected" if self.health_calls > self.login_after else "disconnected"}
         if url.endswith("/contract-facts"):
-            return 200, {"symbols": {"NIFTY": {"state": self.facts}}}
+            early = self.facts_from is not None and self.clock < self.facts_from
+            return 200, {"symbols": {"NIFTY": {"state": "EARLY" if early else self.facts}}}
         if url.endswith("/batch-health"):
             return 200, {"backtest_results": {"message": "Backtest results are current (through Fri 16 Oct 2026)."},
                          "backtest_version": {"version_state": "CURRENT"},
@@ -216,6 +218,14 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert "http://127.0.0.1:4000/system#kite" in text and "contract facts: FRESH" in text
     assert "backtest results: Backtest results are current" in text and "last chain: After-close chain" in text
     assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 4)                  # 2 health waits + 2 login waits
+
+
+def test_a_login_before_the_instrument_list_exists_waits_for_it_and_says_so(morning):
+    # T-1950: the day's Kite instrument list exists from 08:35 IST (market_schedule.INSTRUMENT_LIST_READY)
+    host = Host(at(MON, 7, 50), facts_from=at(MON, 8, 35))
+    assert rc.do_start(host, state_dir=morning, poll_seconds=60, facts_wait_minutes=5) == 0
+    assert "instrument list exists from 08:35 IST" in host.text() and "contract facts: FRESH" in host.text()
+    assert at(MON, 8, 35) <= host.clock < at(MON, 8, 37)   # without the list rule: gave up at 07:55, 5 min after login
 
 
 def test_the_morning_start_without_waiting_stops_after_the_readiness_checks(morning):
