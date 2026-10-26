@@ -191,3 +191,72 @@ def test_alert_snooze_router_takes_session_end(tmp_path):
     assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "a", "minutes": "session_end"}).status_code == 200
     assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "b", "minutes": 15}).status_code == 200
     assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "c", "minutes": "later"}).status_code == 400
+
+
+# ── dismiss (DISMISSED: hidden, kept in history) and quiet until new ────────────────────────────────────────────────
+
+def test_alert_dismiss_hides_keeps_history_and_acks_critical_on_a_position(store):
+    with store.connect() as conn:
+        ids = _two_positions(conn)
+        at = T0 + timedelta(minutes=2)
+        out = service.dismiss(conn, [ids["near1"], ids["idea1"], ids["stop1"], "no-such-alert"], by="owner",
+                              source="web-shell", now=at)
+        assert out == {"dismissed": [ids["near1"], ids["idea1"]], "acked": [ids["stop1"]], "skipped": ["no-such-alert"]}
+        left = _open(conn, at)
+        assert ids["near1"] not in left and ids["idea1"] not in left
+        assert left[ids["stop1"]]["state"] == "ACKED"   # critical on an open position: acknowledged, never dismissed
+        history = {a["alert_id"]: a for a in service.read(conn, open_only=False, day="2026-10-19", now=at)}
+        row = history[ids["near1"]]
+        assert (row["state"], row["dismissed_by"], row["dismissed_at"]) == ("DISMISSED", "owner", at.isoformat())
+        events = [r[0] for r in conn.execute("SELECT action FROM alert_events WHERE alert_id=? ORDER BY id", (ids["near1"],))]
+        assert events[-1] == "DISMISSED"
+        # dismissing again changes nothing (no longer open)
+        assert service.dismiss(conn, [ids["near1"]], now=at)["skipped"] == [ids["near1"]]
+
+
+def test_alert_dismiss_router_and_acks(tmp_path, store, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from orchestrator.alert_acks import AlertAcks
+    from orchestrator.alert_acks_router import build_router
+    with store.connect() as conn:
+        ids = _two_positions(conn)
+    acks = AlertAcks(store, clock=_Clock(T0 + timedelta(minutes=1)), critical_events={"STOP_HIT"})
+    app = FastAPI()
+    app.include_router(build_router(acks))
+    c = TestClient(app)
+    res = c.post("/api/orchestrator/alerts/dismiss", json={"alert_ids": [ids["near2"], ids["stop2"]], "source": "web-shell"})
+    assert res.status_code == 200
+    assert res.json()["dismissed"] == [ids["near2"]] and res.json()["acked"] == [ids["stop2"]]
+    assert c.post("/api/orchestrator/alerts/dismiss", json={"alert_ids": []}).status_code == 422
+
+
+def test_alert_dismissed_never_refires_but_a_different_event_does(store):
+    with store.connect() as conn:
+        near = service.report_in(conn, _fact("PLAN_EXIT_NEAR", "pos:P-SIM-1", position_id="P-SIM-1"), T0, cfg=CFG)
+        liq = service.report_in(conn, _fact("LIQUIDITY_WORSENED", "pos:P-SIM-1", position_id="P-SIM-1"), T0, cfg=CFG)
+        service.dismiss(conn, [near["alert_id"], liq["alert_id"]], now=T0 + timedelta(minutes=1))
+        # long after the cooldown, the same kind on the same subject is quiet (the liquidity re-alert included)
+        later = T0 + timedelta(hours=2)
+        for kind in ("PLAN_EXIT_NEAR", "LIQUIDITY_WORSENED"):
+            out = service.report_in(conn, _fact(kind, "pos:P-SIM-1", at=later, ref=f"{kind}:again",
+                                                position_id="P-SIM-1"), later, cfg=CFG)
+            assert out["decision"] == "SUPPRESSED" and "dismissed" in out["reason"]
+            assert out["state"] == "DISMISSED"
+        assert service.preview(conn, _fact("PLAN_EXIT_NEAR", "pos:P-SIM-1", at=later), later, CFG) is None
+        # a different event on the subject, and a new position, raise a fresh alert
+        other = service.report_in(conn, _fact("TARGET_1_HIT", "pos:P-SIM-1", at=later, position_id="P-SIM-1"), later,
+                                  cfg=CFG)
+        new = service.report_in(conn, _fact("PLAN_EXIT_NEAR", "pos:P-SIM-9", at=later, position_id="P-SIM-9"), later,
+                                cfg=CFG)
+        assert other["decision"] == "FIRED" and new["decision"] == "FIRED"
+        assert set(_open(conn, later)) == {other["alert_id"], new["alert_id"]}
+
+
+def test_alert_dismissed_info_still_escalates():
+    """A rise in severity is a new event (money at risk is never kept quiet by an earlier dismissal)."""
+    from orchestrator.alerts.model import decide
+    row = {"state": "RESOLVED", "resolve_reason": "DISMISSED", "severity": "info", "expires_at": None,
+           "resolved_at": T0.isoformat()}
+    assert decide(row, _fact("STOP_HIT", "idea:I-1", "action"), T0 + timedelta(hours=1), CFG)[0] == "ESCALATED"
+    assert decide(row, _fact("STOP_HIT", "idea:I-1", "info"), T0 + timedelta(hours=1), CFG)[0] == "SUPPRESSED"

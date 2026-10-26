@@ -148,6 +148,8 @@ def decide(existing: dict | None, fact: Fact, now: datetime, cfg: dict) -> tuple
         return (ESCALATE, f"severity {existing.get('severity')} -> {fact.severity}") if rank_up else (REFRESH, "repeat")
     if rank_up:
         return ESCALATE, f"severity {existing.get('severity')} -> {fact.severity} (cooldown ignored)"
+    if state == DISMISSED:   # T-2037 quiet until new: a different kind, subject or session is a different alert
+        return SUPPRESS, "dismissed: quiet until a new event"
     if fact.severity == "critical":
         return REFIRE, "critical is never suppressed"
     until = ended_at(existing, now) + timedelta(seconds=cooldown_for(fact.kind, cfg))
