@@ -3121,11 +3121,21 @@ settings:
     file: mia/config/batches.yaml
     path: loop
   default:
-    batch_slots_ist: [CM_NONCAS.close+30m, CM_NONCAS.close+50m, CM_NONCAS.close+75m, '20:00']
+    batch_slots_ist:
+    - CM_NONCAS.close+30m
     day_hold_start_ist: CM_CAS.open-30m
     retry_hold_start_ist: CM_CAS.open-60m
     start_delay_minutes: 5
-    ban_list_slots_ist: ['07:30', '07:50', '08:05', '08:20', '08:40', '08:55', '17:30', '19:00', '21:30']
+    ban_list_slots_ist:
+    - 07:30
+    - 07:50
+    - 08:05
+    - 08:20
+    - 08:40
+    - 08:55
+    - '17:30'
+    - '19:00'
+    - '21:30'
     recorder:
       start_ist: CM_CAS.open-25m
       stop_ist: FO.close
@@ -3136,7 +3146,7 @@ settings:
       session_every_minutes: 2
       other_every_minutes: 30
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days 16:00, 16:20, 16:45; hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
@@ -3145,6 +3155,23 @@ settings:
   enforcement_evidence: mia/batch_scheduler/jobs.py load_loop_schedule() validates the loop section and mia/batch_scheduler/loop.py runs on it (T-1162, the one schedule); an invalid value stops the jobs container at start.
   decided_by: ARCHITECT
   how_to_change: Edit mia/config/batches.yaml loop outside the freeze window; ask Claude, the change is logged.
+- id: ops.chain_wait_max_minutes
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/batches.yaml
+    path: settings.chain_wait_max_minutes
+  default: 60
+  label: Longest wait inside the after-close chain
+  meaning: T-2063. A chain step that may not start before a later time (the day candles' finality, about 16:05 IST) is waited for inside the chain at most this long, and the jobs after it wait with it; a longer wait is left to a later pass. Not cited (the measured day-bar wait is about 5 minutes).
+  unit: minutes
+  range: 0-240
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: mia/batch_scheduler/runner.py Runner.wait_for_step; mia/orchestrator/tests/test_t2063_after_close_chain.py
+  decided_by: ARCHITECT
+  how_to_change: Edit mia/config/batches.yaml settings outside the freeze window; ask Claude, the change is logged.
 - id: ops.batch_live_window
   group: ops
   source:
@@ -3157,17 +3184,18 @@ settings:
     market_close_ist: CM_NONCAS.close
     recovery_sessions: 20
     retry_delay_seconds: 60
-    state_retention_days: 120
-    live_window_end_ist: FO.close
     retry_backoff_minutes:
     - 15
     - 60
-    night_blackout_ist: config/backtest.yaml
-    night_hold_before_open_minutes: 30
     dependency_wait_minutes: 10
     dependency_retry_minutes: 15
+    chain_wait_max_minutes: 60
+    state_retention_days: 120
+    live_window_end_ist: FO.close
+    night_blackout_ist: config/backtest.yaml
+    night_hold_before_open_minutes: 30
   label: Heavy Kite batch jobs wait for the close
-  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while prices can move (from the pre-open to the F&O close of a trading day, and all day on a day the calendar cannot verify), so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open on any day that is or may be a session, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
+  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while prices can move (from the pre-open to the F&O close of a trading day, and all day on a day the calendar cannot verify), so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night-hold jobs (the heavy backtest and research jobs of the after-close chain) never start inside the 08:45-15:45 Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open on any day that is or may be a session, and are stopped when that hold begins. T-2063, inside the chain a kept-later step is waited for at most chain_wait_max_minutes (60, UNCALIBRATED; the day-bar wait is about 5 minutes); a longer wait is left to a later pass.
   unit: IST time window
   range: market hours
   risk_class: OPERATIONS
@@ -3567,22 +3595,21 @@ settings:
     path: jobs
   default:
   - name: replay_catalogue
+    module: replay_lab.tools.catalogue
     depends_on:
     - market-data
-    kite_heavy: true
-    module: replay_lab.tools.catalogue
     args: []
     schedule:
-      after_close_minutes: 25
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
+    kite_heavy: true
   - name: market_events
+    module: market_events.cli
     depends_on:
     - decisions
-    kite_heavy: true
-    module: market_events.cli
     args:
     - download
     schedule:
@@ -3591,13 +3618,25 @@ settings:
     catch_up: latest
     timeout_seconds: 600
     max_retries: 2
+    kite_heavy: true
+  - name: insight_archive
+    module: insight_data.archive
+    args:
+    - --pending
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
   - name: signal_outcomes
     module: signal_engine.outcomes
     args:
     - --date
     - '{session}'
     schedule:
-      after_close_minutes: 40
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 900
@@ -3615,7 +3654,8 @@ settings:
     - --finish-by
     - '17:00'
     schedule:
-      after_close_minutes: 35
+      after_close_minutes: 30
+    not_before: day_bars_final
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600
@@ -3625,62 +3665,19 @@ settings:
     - 2
     require_output: true
   - name: minute_history
+    module: replay_lab.tools.fetch_minute_history
     depends_on:
     - market-data
-    module: replay_lab.tools.fetch_minute_history
     args:
     - --from
     - '{session}'
     - --to
     - '{session}'
     schedule:
-      after_close_minutes: 45
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 5400
-    max_retries: 1
-    kite_heavy: true
-    require_output: true
-  - name: live_reconcile
-    module: data_quality.reconcile_day
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 60
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-  - name: settle_reconcile
-    module: insight_data.settle_reconcile
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 150
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    config_error_exit_codes:
-    - 2
-  - name: vix_history
-    depends_on:
-    - market-data
-    module: replay_lab.tools.vix_history
-    args:
-    - --from
-    - '{session}'
-    - --to
-    - '{session}'
-    schedule:
-      after_close_minutes: 47
-    trading_days_only: true
-    catch_up: each
-    timeout_seconds: 300
     max_retries: 1
     kite_heavy: true
     require_output: true
@@ -3690,7 +3687,7 @@ settings:
     - --session
     - '{session}'
     schedule:
-      after_close_minutes: 50
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 3600
@@ -3703,39 +3700,73 @@ settings:
     - --session
     - '{session}'
     schedule:
-      after_close_minutes: 52
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 1800
     max_retries: 1
     kite_heavy: true
     require_output: true
-  - name: replay_universe
+  - name: live_reconcile
+    module: data_quality.reconcile_day
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+  - name: settle_reconcile
+    module: insight_data.settle_reconcile
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+  - name: vix_history
+    module: replay_lab.tools.vix_history
     depends_on:
     - market-data
+    args:
+    - --from
+    - '{session}'
+    - --to
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+  - name: replay_universe
     module: replay_lab.tools.fetch_universe
+    depends_on:
+    - market-data
     args:
     - --end-date
     - '{session}'
     schedule:
-      after_close_minutes: 55
+      after_close_minutes: 30
+    not_before: day_bars_final
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 5400
     max_retries: 1
     kite_heavy: true
     require_output: true
-  - name: insight_archive
-    kite_heavy: true
-    module: insight_data.archive
-    args:
-    - --pending
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 1
   - name: scoreboard
     module: replay_lab.tools.scoreboard
     args:
@@ -3744,46 +3775,28 @@ settings:
     - --mode
     - live
     schedule:
-      after_close_minutes: 70
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 1
     require_output: true
   - name: paper_ledger
-    config_error_exit_codes:
-    - 2
     module: orchestrator.paper_ledger
     args:
     - --session
     - '{session}'
     schedule:
-      after_close_minutes: 75
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
+    config_error_exit_codes:
+    - 2
     require_output: true
-  - name: backtest_stale_rebuild
-    config_error_exit_codes:
-    - 2
-    kite_heavy: true
-    module: replay_lab.backtest.stale_check
-    args:
-    - --rebuild
-    - --workers
-    - '1'
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 5400
-    max_retries: 0
-    require_output: false
   - name: paper_replay
-    config_error_exit_codes:
-    - 2
     module: orchestrator.paper_replay
     args:
     - --rule-version
@@ -3797,18 +3810,20 @@ settings:
     - --sessions
     - '{session}'
     schedule:
-      after_close_minutes: 75
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
+    config_error_exit_codes:
+    - 2
     require_output: true
   - name: family_ladder
     module: orchestrator.family_ladder
     args: []
     schedule:
-      after_close_minutes: 75
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 300
@@ -3818,19 +3833,19 @@ settings:
     - 2
     require_output: false
   - name: alert_review
-    config_error_exit_codes:
-    - 2
     module: orchestrator.alert_review
     args:
     - --session
     - '{session}'
     schedule:
-      after_close_minutes: 75
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
+    config_error_exit_codes:
+    - 2
     require_output: true
   - name: budget_report
     module: orchestrator.budget_report
@@ -3838,7 +3853,7 @@ settings:
     - --session
     - '{session}'
     schedule:
-      after_close_minutes: 75
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 300
@@ -3852,7 +3867,7 @@ settings:
     - --date
     - '{session}'
     schedule:
-      after_close_minutes: 75
+      after_close_minutes: 30
     trading_days_only: true
     catch_up: each
     timeout_seconds: 600
@@ -3861,11 +3876,9 @@ settings:
     - 3
     require_output: true
   - name: backtest_fetch
+    module: replay_lab.backtest.cli
     depends_on:
     - market-data
-    config_error_exit_codes:
-    - 2
-    module: replay_lab.backtest.cli
     args:
     - fetch
     - --budget-minutes
@@ -3873,36 +3886,67 @@ settings:
     - --session
     - '{session}'
     schedule:
-      at_ist: '01:30'
-      for: previous_session
+      after_close_minutes: 30
+      hold: night
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 5400
     max_retries: 0
     kite_heavy: true
-    require_output: true
-  - name: backtest_run
     config_error_exit_codes:
     - 2
-    kite_heavy: true
+    require_output: true
+  - name: backtest_run
     module: replay_lab.backtest.cli
     args:
     - run
     - --gate
     schedule:
-      at_ist: '02:00'
-      for: previous_session
+      after_close_minutes: 30
+      hold: night
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 7200
     max_retries: 1
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
     require_output: true
+  - name: backtest_certify
+    module: replay_lab.backtest.certify
+    args: []
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 1
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+  - name: backtest_stale_rebuild
+    module: replay_lab.backtest.stale_check
+    args:
+    - --rebuild
+    - --workers
+    - '1'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 5400
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: alert_candidates
     module: orchestrator.alert_candidates
     args: []
     schedule:
-      at_ist: '02:00'
-      for: previous_session
+      after_close_minutes: 30
+      hold: night
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600
@@ -3918,8 +3962,8 @@ settings:
     - --session
     - '{session}'
     schedule:
-      at_ist: '02:00'
-      for: previous_session
+      after_close_minutes: 30
+      hold: night
     trading_days_only: true
     catch_up: each
     timeout_seconds: 3600
@@ -3936,8 +3980,8 @@ settings:
     - --budget-minutes
     - '120'
     schedule:
-      at_ist: '02:00'
-      for: previous_session
+      after_close_minutes: 30
+      hold: night
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 9000
@@ -3946,34 +3990,34 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
-  - name: backtest_certify
-    config_error_exit_codes:
-    - 2
-    kite_heavy: true
-    module: replay_lab.backtest.certify
-    args: []
-    schedule:
-      at_ist: '02:00'
-      for: previous_session
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600
-    max_retries: 1
   - name: user_strategies_replay
     module: strategy_lab.user_replay
     args:
     - --night
     - '{session}'
     schedule:
-      at_ist: '02:00'
-      for: previous_session
+      after_close_minutes: 30
+      hold: night
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
-  label: After-close and night batch jobs
-  meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close. T-1740 (owner 24 Oct: after market, 17:00 at the latest): the backtest tail fetch takes the newest session the same evening once its day bars are final (~16:05 IST) and stops at 17:00; the night fetch re-reads that session.'
+  - name: chain_summary
+    module: batch_scheduler.chain
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 120
+    max_retries: 0
+    kite_heavy: false
+    require_output: true
+  label: After-close chain of batch jobs
+  meaning: 'The jobs that run after the close, in order, with their time limits. T-2063 (owner 26 Oct): ONE after-close chain: every job starts at the chain start (16:00 IST) in the listed order, each when the one before it ends; a failed job is recorded and the chain goes on. The jobs that read day candles wait for their finality (not_before: day_bars_final, ~16:05 IST); the heavy backtest and research jobs (hold: night) run straight after the evening jobs, never inside the market-day hold. The last job writes the chain summary; the host then stops the stack for the night.'
   unit: list
   range: job names
   risk_class: OPERATIONS

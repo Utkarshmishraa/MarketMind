@@ -41,9 +41,9 @@
 <rect class="mm-box" x="206" y="448" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="214" y="465" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">jobs (no port)</text>
 <text class="mm-t mm-small mm-muted" x="440" y="465" text-anchor="end" font-size="12" fill="currentColor">capture</text>
-<text class="mm-t mm-small mm-muted" x="214" y="482" text-anchor="start" font-size="12" fill="currentColor">after-close and night batches, the</text>
-<text class="mm-t mm-small mm-muted" x="214" y="497" text-anchor="start" font-size="12" fill="currentColor">ban-list download, the session</text>
-<text class="mm-t mm-small mm-muted" x="214" y="512" text-anchor="start" font-size="12" fill="currentColor">recorder</text>
+<text class="mm-t mm-small mm-muted" x="214" y="482" text-anchor="start" font-size="12" fill="currentColor">the one after-close chain of</text>
+<text class="mm-t mm-small mm-muted" x="214" y="497" text-anchor="start" font-size="12" fill="currentColor">batches, the ban-list download, the</text>
+<text class="mm-t mm-small mm-muted" x="214" y="512" text-anchor="start" font-size="12" fill="currentColor">session recorder</text>
 <rect class="mm-box mm-box-soft" x="206" y="528" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="214" y="545" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">ai :8766</text>
 <text class="mm-t mm-small mm-muted" x="440" y="545" text-anchor="end" font-size="12" fill="currentColor">on demand</text>

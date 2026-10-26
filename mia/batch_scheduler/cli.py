@@ -44,8 +44,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_CONFIG
     if args.command == "list":
         for job in settings.jobs:
-            when = (f"close+{job.after_close_minutes}m" if job.at_ist is None else job.at_ist.strftime("%H:%M IST")
-                    + (" next" if job.previous_session else ""))   # T-978: night job, the morning after its session
+            when = (f"close+{job.after_close_minutes}m" if job.at_ist is None else job.at_ist.strftime("%H:%M IST"))
+            when += (" night-hold" if job.night_hold else "") + (f" after {job.not_before}" if job.not_before else "")
             print(f"{job.name:18} {job.module:42} {when:14} catch_up={job.catch_up} timeout={job.timeout_seconds}s "
                   f"retries={job.max_retries} output_required={job.require_output}")
         return 0

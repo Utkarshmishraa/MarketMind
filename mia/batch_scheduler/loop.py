@@ -3,19 +3,16 @@
     python -m batch_scheduler.loop
 
 Every time it uses comes from the `loop:` section of config/batches.yaml (the only schedule, validated at start: an
-invalid schedule refuses startup); the night passes are the night jobs' own at_ist times. On any host (the Windows
-laptop and the Linux cloud VM):
+invalid schedule refuses startup). On any host (the Windows laptop and the Linux cloud VM):
 
-- batches: ``python -m batch_scheduler.cli run`` at the batch slots (session days), at the night slots (every day) and
-  once ``start_delay_minutes`` after the loop starts. The runner itself decides what is due, catches up missed
-  sessions, defers Kite-heavy jobs inside the live window and applies the T-978 night rules (night jobs never start in
-  the 08:45-15:45 weekday hold or just before the open; a missed night waits for the next night window); running it
-  only at these times keeps failed jobs from being retried every few minutes. On a session day a start inside the day hold
-  (day_hold_start_ist until the first batch slot) does NOT catch up at once, because a long catch-up would compete
-  with the live session for CPU and Kite limits; the first slot runs it. T-978: a start before the hold (the laptop
-  slept through the night) catches up after the delay, so the night jobs can still finish before the hold; evening and
-  weekend starts catch up as before. A night slot that passed while the machine slept is run on waking, except inside
-  the day hold (the runner would only defer the night jobs there);
+- batches: ``python -m batch_scheduler.cli run`` at the batch slots (session days) and once ``start_delay_minutes``
+  after the loop starts. T-2063 (owner 26 Oct): the first slot starts the ONE after-close chain (the evening jobs, then
+  the heavy night-hold jobs straight after them, in one pass; the runner decides what is due, catches up missed
+  sessions, defers Kite-heavy jobs inside the live window and keeps night-hold jobs out of the market-day hold);
+  running it only at these times keeps failed jobs from being retried every few minutes. On a session day a start
+  inside the day hold (day_hold_start_ist until the first batch slot) does NOT catch up at once, because a long
+  catch-up would compete with the live session for CPU and Kite limits; the first slot runs it. A start before the hold
+  (the machine was off after the close) catches up after the delay;
 - T-930 retries: a job that failed transiently records when it may run again (``next_attempt_at``, 15 min then
   60 min after the failure); the loop starts one batch pass when that time has passed, so the "will try again at"
   time on the Operations page is real. Not on a session day between retry_hold_start_ist and the first slot;
@@ -54,7 +51,6 @@ from batch_scheduler.jobs import load_loop_schedule
 IST = ZoneInfo("Asia/Kolkata")
 # T-1162: config/batches.yaml `loop:` is the only schedule (ConfigError here = the container refuses to start).
 SCHEDULE = load_loop_schedule()
-NIGHT_SLOTS = SCHEDULE.night_slots                # every day: the night jobs' at_ist (T-978)
 BATCH_START_DELAY_MINUTES = SCHEDULE.start_delay_minutes
 BAN_SLOTS = SCHEDULE.ban_slots                    # session days
 RECORDER_MAX_STARTS = SCHEDULE.recorder_max_starts
@@ -163,16 +159,9 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
     if state.started_at is None:
         state.started_at = now
         # Slots before the start are covered by the on-start run.
-        state.batch_slots_done.update((today, slot) for slot in times.batch_slots + NIGHT_SLOTS if slot <= clock)
+        state.batch_slots_done.update((today, slot) for slot in times.batch_slots if slot <= clock)
     batch_slots = [slot for slot in times.batch_slots if open_day and slot <= clock
                    and (today, slot) not in state.batch_slots_done]
-    night_slots = [slot for slot in NIGHT_SLOTS if slot <= clock and (today, slot) not in state.batch_slots_done]
-    if night_slots and day_held(now):
-        # T-978: slept through the night and woke inside the day hold: the runner would only defer the night jobs
-        # (they wait for the next night window), so no pass is started in market hours for them.
-        state.batch_slots_done.update((today, slot) for slot in night_slots)
-        night_slots = []
-    batch_slots += night_slots
     on_start = (not state.batch_on_start_done and not day_held(now)
                 and (now - state.started_at).total_seconds() >= BATCH_START_DELAY_MINUTES * 60)
     first = times.batch_slots[0] if times.batch_slots else None

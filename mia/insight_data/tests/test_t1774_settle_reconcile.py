@@ -78,4 +78,6 @@ def test_the_job_is_scheduled_off_market_and_report_only():
     jobs = yaml.safe_load((Path(sr.__file__).resolve().parents[1] / "config" / "batches.yaml").read_text(encoding="utf-8"))
     entry = next(j for j in jobs["jobs"] if j["name"] == "settle_reconcile")
     assert entry["module"] == "insight_data.settle_reconcile" and entry["kite_heavy"] is False
-    assert entry["schedule"]["after_close_minutes"] >= 120 and entry["trading_days_only"] is True
+    # T-2063: in the after-close chain, listed after minute_history (whose archive it reads)
+    names = [j["name"] for j in jobs["jobs"]]
+    assert names.index("minute_history") < names.index("settle_reconcile") and entry["trading_days_only"] is True

@@ -28,7 +28,7 @@ def ist(day: date, hh: int, mm: int) -> datetime:
 
 
 def night_job():
-    return job("fetch", "mod.fetch", schedule={"at_ist": "01:30", "for": "previous_session"}, catch_up="latest",
+    return job("fetch", "mod.fetch", schedule={"after_close_minutes": 30, "hold": "night"}, catch_up="latest",
                kite_heavy=True)
 
 
@@ -101,7 +101,6 @@ def test_one_blackout_rule_for_the_fetch_and_the_night_hold():
 def test_a_weekday_holiday_has_no_recorder_no_slots_and_no_day_hold():
     """Old: Mon-Fri rule: the recorder wrote a fake session log 08:50-15:35 and the day hold blocked catch-up."""
     state = loop.LoopState(started_at=ist(HOLIDAY, 7, 0), batch_on_start_done=True)
-    state.batch_slots_done.update((HOLIDAY, slot) for slot in loop.NIGHT_SLOTS)   # the night passes already ran
     actions = [a for m in range(9 * 60, 17 * 60) for a in loop.due_actions(ist(HOLIDAY, m // 60, m % 60), state)]
     assert "recorder" not in actions and "batch" not in actions and "ban_list" not in actions
     assert loop.day_held(ist(HOLIDAY, 10, 0)) is False
@@ -116,7 +115,7 @@ def test_an_unknown_weekday_keeps_the_hold_but_records_nothing():
 def test_muhurat_moves_the_hold_and_the_recorder_window_with_its_era():
     day = loop.SCHEDULE.on(MUHURAT)
     assert day.day_hold_start == time(13, 50) and day.recorder == (time(13, 55), time(15, 40))
-    assert day.batch_slots[:3] == (time(16, 0), time(16, 20), time(16, 45))
+    assert day.batch_slots == (time(16, 0),)                              # T-2063: the after-close chain
     state = loop.LoopState(started_at=ist(MUHURAT, 8, 0), batch_on_start_done=True)
     assert "recorder" not in loop.due_actions(ist(MUHURAT, 8, 50), state)   # old: started 5 h early
     assert "recorder" in loop.due_actions(ist(MUHURAT, 13, 55), state)
@@ -127,7 +126,7 @@ def test_muhurat_moves_the_hold_and_the_recorder_window_with_its_era():
 
 def test_a_login_while_a_job_waits_for_it_starts_one_pass():
     state = loop.LoopState(started_at=ist(TUE, 17, 0), batch_on_start_done=True)
-    state.batch_slots_done.update((TUE, slot) for slot in loop.SCHEDULE.on(TUE).batch_slots + loop.NIGHT_SLOTS)
+    state.batch_slots_done.update((TUE, slot) for slot in loop.SCHEDULE.on(TUE).batch_slots)
     assert "batch" not in loop.due_actions(ist(TUE, 20, 5), state, login=(1, True))   # first stamp = baseline
     assert "batch" in loop.due_actions(ist(TUE, 20, 6), state, login=(2, True))   # old: waited for 01:30
     assert "batch" not in loop.due_actions(ist(TUE, 20, 7), state, login=(2, True))
