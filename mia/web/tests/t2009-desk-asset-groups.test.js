@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 const R = require('../lib/desk-logic/desk-rows.js');
 const M = require('../lib/desk-logic/desk-model.js');
 const CSS = fs.readFileSync(path.resolve(__dirname, '../components/desk/Desk.module.css'), 'utf8');
+const SHARED_UI_CSS = fs.readFileSync(path.resolve(__dirname, '../lib/ui-core/ui.css'), 'utf8');
 
 export const NOW = Date.parse('2026-10-26T11:41:58+05:30');
 const at = hm => new Date(Date.parse(`2026-10-26T${hm}:00+05:30`)).toISOString();
@@ -157,9 +158,9 @@ describe('T-2009 the plain-answer dots and money lines draw green, orange and re
 });
 
 describe('T-1951 every Desk control is at least 44 px on a touch screen', () => {
-  it('Desk.module.css has a coarse-pointer rule over the Desk root\'s buttons and links', () => {
-    const block = CSS.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/);
-    expect(block).not.toBeNull();
-    expect(block[1]).toMatch(/\.root :is\(button, summary, \[role="button"\], a:global\(\.ui-btn\)\)[^{]*\{ min-height: 44px !important; min-width: 44px; \}/);
+  it('the shared rule supplies the floor while Desk keeps only ui-btn centring', () => {
+    expect(SHARED_UI_CSS).toMatch(/@media \(pointer: coarse\)[\s\S]*:where\([\s\S]*a\[href\][\s\S]*min-height: var\(--tap-min\) !important; min-width: var\(--tap-min\) !important;/);
+    expect(CSS).toContain('.root a:global(.ui-btn) { display: inline-flex; align-items: center; justify-content: center; }');
+    expect(CSS).not.toMatch(/@media \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
   });
 });
