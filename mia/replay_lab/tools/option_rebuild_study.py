@@ -14,6 +14,10 @@ confirmation entry (C). Every threshold is UNCALIBRATED ("to calibrate").
     # 3. ONCE, the single selected variant on the held-out sessions
     python -m replay_lab.tools.option_rebuild_study holdout cand_real.jsonl.gz cand_model.jsonl.gz \\
         --spreads spreads.json --variant "V5 ..." --json holdout.json
+
+T-2038 (docs/research/2026-10-26-t2038-option-rules.md): ``--set t2038`` scores the entry filters of the 26 Oct alert
+review (premium floor Rs 10, side follows NIFTY vs its session open, premium holds the entry 3 minutes after the
+trigger) with live exits, against B0 and V1; ``--exclude 2026-10-26`` keeps the in-sample day out of every set.
 """
 from __future__ import annotations
 
@@ -44,6 +48,8 @@ BUCKETS = (5, 20, 50, 100, 250)  # premium bucket edges (Rs) for the measured ha
 SELECT_MIN_TRADES = 300
 PRIMARY_REAL_MIN = 100
 NIFTY = "NIFTY"
+FLOOR_T2038 = 10.0              # T-2038 rule 1 (26 Oct alert review, to calibrate)
+HOLD_MINUTES = 3                # T-2038 rule 3 (26 Oct alert review, to calibrate)
 
 L, O = {"liquid": True}, {"one_bet": True}
 VARIANTS: dict[str, dict] = {
@@ -59,6 +65,21 @@ VARIANTS: dict[str, dict] = {
     "V9 V5 + 15m confirmation": {**L, **O, "rr": 1.5, "confirm": 15},
     "V10 V5 + near-expiry 25% stop": {**L, **O, "rr": 1.5, "near_expiry": True},
     "V11 T1 1.5R + one bet, no L": {**O, "rr": 1.5},
+}
+LIVE, F, S = {"manage": "live"}, {"floor": FLOOR_T2038}, {"nifty_side": True}
+T2038_VARIANTS: dict[str, dict] = {
+    "B0 live rules": LIVE,
+    "V1 L + live exits": {**L, **LIVE},
+    "F1 premium floor Rs 10": {**F, **LIVE},
+    "F2 side follows NIFTY vs open": {**S, **LIVE},
+    "F3 premium holds entry 3 min": {"hold": HOLD_MINUTES, **LIVE},
+    "F4 F1 + F2": {**F, **S, **LIVE},
+    "F5 F1 + F2 + L": {**F, **S, **L, **LIVE},
+}
+# variant set -> (variants, baselines); Holm and the selection use the non-baseline variants only
+VARIANT_SETS: dict[str, tuple[dict[str, dict], tuple[str, ...]]] = {
+    "r111": (VARIANTS, ("B0 live rules",)),
+    "t2038": (T2038_VARIANTS, ("B0 live rules", "V1 L + live exits")),
 }
 
 
@@ -205,6 +226,23 @@ def confirmed_entry(c, minutes: int):
     return replace(c, entry=entry, activated_at=at, premium=after)
 
 
+def held_entry(c, minutes: int):
+    """T-2038 rule 3: the candidate re-entered at the close of the last premium bar ending by trigger + ``minutes``
+    when that close is at or above the idea entry; the exit path starts after that bar. Skip reason otherwise."""
+    mark = c.activated_at + timedelta(minutes=minutes)
+    before = [b for b in c.premium if b.ts + timedelta(minutes=1) <= mark]
+    if not before:
+        return "no premium bar by the hold mark"
+    last = before[-1]
+    if last.close < c.entry:
+        return "premium below the entry at the hold mark"
+    end = last.ts + timedelta(minutes=1)
+    after = [b for b in c.premium if b.ts >= end]
+    if not after:
+        return "no premium after the hold mark"
+    return replace(c, entry=last.close, activated_at=end, premium=after)
+
+
 def sessions_to_expiry(c) -> int | None:
     import market_schedule
     try:
@@ -219,11 +257,19 @@ def variant_trade(c, spec: dict, params: dict, costs_cfg: dict, spreads: dict):
         return "no premium path"
     if not c.stop < c.entry:
         return "no valid ladder"
+    if spec.get("floor") and c.entry < spec["floor"]:
+        return "premium below the Rs 10 floor"
+    if spec.get("nifty_side") and nifty_side(c.session, c.activated_at) != c.contract.option_type:
+        return "against or no NIFTY side"
     if spec.get("liquid"):
         if not liquid(spreads, c.contract.underlying):
             return "illiquid underlying"
         if c.entry < MIN_PREMIUM:
             return "premium below floor"
+    if spec.get("hold"):
+        c = held_entry(c, spec["hold"])
+        if isinstance(c, str):
+            return c
     cfg = costs_with(costs_cfg, half_spread_pct(spreads, c.contract.underlying, c.entry))
     if spec.get("manage") == "live":
         row = trade_row(c, c.stop, list(c.targets), {"manage": "live"}, params, cfg)
@@ -320,7 +366,8 @@ def summarise(rows: list[dict], skipped: dict[str, int]) -> dict:
     return out
 
 
-def score(path: Path, names: list[str], sessions: set[str], spreads: dict, params: dict, costs_cfg: dict) -> dict:
+def score(path: Path, names: list[str], sessions: set[str], spreads: dict, params: dict, costs_cfg: dict,
+          variants: dict[str, dict] = VARIANTS) -> dict:
     rows = {n: [] for n in names}
     skipped = {n: {} for n in names}
     for c in iter_candidates(path):
@@ -328,7 +375,7 @@ def score(path: Path, names: list[str], sessions: set[str], spreads: dict, param
             continue
         key = f"{c.contract.tradingsymbol}|{c.activated_at.isoformat()}"
         for n in names:
-            got = variant_trade(c, VARIANTS[n], params, costs_cfg, spreads)
+            got = variant_trade(c, variants[n], params, costs_cfg, spreads)
             if isinstance(got, str):
                 skipped[n][got] = skipped[n].get(got, 0) + 1
             else:
@@ -336,7 +383,7 @@ def score(path: Path, names: list[str], sessions: set[str], spreads: dict, param
     out = {}
     for n in names:
         kept = rows[n]
-        if VARIANTS[n].get("one_bet"):
+        if variants[n].get("one_bet"):
             kept, extra = one_bet(kept)
             for k, v in extra.items():
                 skipped[n][k] = skipped[n].get(k, 0) + v
@@ -353,32 +400,51 @@ def paired(base: list[dict], mine: list[dict]):
     return study_common._paired_bootstrap(diffs)
 
 
-def evaluate_layer(path: Path, spreads: dict, params: dict, costs_cfg: dict) -> dict:
+def layer_split(path: Path, exclude: set[str] = frozenset()) -> tuple[dict, list[str], list[str]]:
+    """(scan, development, held out) with the ``exclude`` sessions (in-sample evidence days) out of both sets."""
     info = scan(path)
-    dev, hold = split_for(info["sessions"])
-    names = list(VARIANTS)
-    scored = score(path, names, set(dev), spreads, params, costs_cfg)
+    dev, hold = split_for([s for s in info["sessions"] if s not in exclude])
+    return info, dev, hold
+
+
+def tested(variant_set: str) -> list[str]:
+    """The variants Holm adjusts and the selection may pick (every non-baseline variant of the set)."""
+    variants, baselines = VARIANT_SETS[variant_set]
+    return [n for n in variants if n not in baselines]
+
+
+def evaluate_layer(path: Path, spreads: dict, params: dict, costs_cfg: dict, variant_set: str = "r111",
+                   exclude: set[str] = frozenset()) -> dict:
+    variants, baselines = VARIANT_SETS[variant_set]
+    info, dev, hold = layer_split(path, exclude)
+    names = list(variants)
+    scored = score(path, names, set(dev), spreads, params, costs_cfg, variants)
     base_rows = scored[names[0]][0]
+    v1_rows = scored[baselines[1]][0] if len(baselines) > 1 else None
     result = {"layer": info["layer"], "development": [dev[0], dev[-1], len(dev)], "held_out_sessions": len(hold),
-              "variants": {}}
+              "variant_set": variant_set, "excluded_sessions": sorted(exclude), "variants": {}}
     for n in names:
         s = summarise(*scored[n])
         if n != names[0]:
             mean, ci, p = paired(base_rows, scored[n][0])
             s.update(vs_b0=mean, vs_b0_ci=ci, vs_b0_p=p)
+        if v1_rows is not None and n not in baselines:
+            mean, ci, p = paired(v1_rows, scored[n][0])
+            s.update(vs_v1=mean, vs_v1_ci=ci, vs_v1_p=p)
         result["variants"][n] = s
-    adj = study_common.holm({n: result["variants"][n].get("p_gt0") for n in names[1:]})
+    adj = study_common.holm({n: result["variants"][n].get("p_gt0") for n in tested(variant_set)})
     for n, p in adj.items():
         result["variants"][n]["p_gt0_holm"] = p
-    # B0 at the old flat 0.5 % fallback, for the link to T-1590 / T-1224
-    old = [trade_row(c, c.stop, list(c.targets), {"manage": "live"}, params, costs_cfg) for c in iter_candidates(path)
-           if c.session.isoformat() in set(dev) and c.premium and c.stop < c.entry]
-    result["b0_flat_half_pct"] = summarise(old, {})
+    if variant_set == "r111":   # B0 at the old flat 0.5 % fallback, for the link to T-1590 / T-1224
+        old = [trade_row(c, c.stop, list(c.targets), {"manage": "live"}, params, costs_cfg)
+               for c in iter_candidates(path) if c.session.isoformat() in set(dev) and c.premium and c.stop < c.entry]
+        result["b0_flat_half_pct"] = summarise(old, {})
     return result
 
 
-def select(layers: dict) -> str | None:
-    """The pre-registered selection rule (doc section 1)."""
+def select(layers: dict, variant_set: str = "r111") -> str | None:
+    """The pre-registered selection rule (doc section 1; T-2038 applies the same rule to its non-baseline variants)."""
+    baselines = VARIANT_SETS[variant_set][1]
     model = next((v for k, v in layers.items() if k == "MODELLED"), None)
     real = next((v for k, v in layers.items() if k == "REAL_OPTION"), None)
     if model is None:
@@ -386,7 +452,7 @@ def select(layers: dict) -> str | None:
     b0_real = real["variants"]["B0 live rules"].get("exp_net") if real else None
     ok = []
     for n, s in model["variants"].items():
-        if n.startswith("B0") or s["n"] < SELECT_MIN_TRADES:
+        if n in baselines or s["n"] < SELECT_MIN_TRADES:
             continue
         r = real["variants"][n].get("exp_net") if real else None
         if b0_real is not None and (r is None or r < b0_real):
@@ -395,23 +461,27 @@ def select(layers: dict) -> str | None:
     return max(ok)[2] if ok else None
 
 
-def _row(name: str, s: dict) -> str:
+def _row(name: str, s: dict, with_v1: bool = False) -> str:
+    extra = (" - |" if s.get("vs_v1") is None else f" {s['vs_v1']:+,.0f} |") if with_v1 else ""
     if not s["n"]:
-        return f"| {name} | 0 | - | - | - | - | - | - |"
+        return f"| {name} | 0 | - | - | - | - | - | - |" + extra
     ci = f"{s['ci'][0]:,.0f} to {s['ci'][1]:,.0f}" if s.get("ci") else "n/a"
     vs = "-" if s.get("vs_b0") is None else f"{s['vs_b0']:+,.0f}"
     holm = "-" if s.get("p_gt0_holm") is None else f"{s['p_gt0_holm']:.3f}"
     return (f"| {name} | {s['n']} | {s['exp_net']:,.0f} [{ci}] | {s['hit'] * 100:.1f} % | {s['mean_cost']:,.0f} | "
-            f"{s['worst_day'][1]:,.0f} ({s['worst_day'][0]}) | {holm} | {vs} |")
+            f"{s['worst_day'][1]:,.0f} ({s['worst_day'][0]}) | {holm} | {vs} |" + extra)
 
 
 def markdown(result: dict) -> str:
     a, b, n = result["development"]
+    with_v1 = result.get("variant_set", "r111") != "r111"
+    head = "| Variant | n | Net Rs/lot [session 95 %] | Hit | Cost Rs | Worst day Rs | p(exp>0) Holm | vs B0 Rs/idea |"
     lines = [f"### {result['layer']}: development {a}..{b} ({n} sessions; {result['held_out_sessions']} held out, not run)",
-             "", "| Variant | n | Net Rs/lot [session 95 %] | Hit | Cost Rs | Worst day Rs | p(exp>0) Holm | vs B0 Rs/idea |",
-             "|---|---|---|---|---|---|---|---|"]
-    lines += [_row(k, v) for k, v in result["variants"].items()]
-    lines.append(_row("B0 at the old flat 0.5 % slippage", result["b0_flat_half_pct"]))
+             "", head + (" vs V1 Rs/idea |" if with_v1 else ""),
+             "|---|---|---|---|---|---|---|---|" + ("---|" if with_v1 else "")]
+    lines += [_row(k, v, with_v1) for k, v in result["variants"].items()]
+    if "b0_flat_half_pct" in result:
+        lines.append(_row("B0 at the old flat 0.5 % slippage", result["b0_flat_half_pct"]))
     return "\n".join(lines)
 
 
@@ -421,17 +491,21 @@ def main() -> None:
     sp = sub.add_parser("spreads")
     sp.add_argument("root", type=Path)
     sp.add_argument("--out", type=Path, required=True)
+    sp.add_argument("--exclude", nargs="*", default=[], help="recorded session folders left out (in-sample days)")
     for name in ("evaluate", "holdout"):
         p = sub.add_parser(name)
         p.add_argument("candidates", type=Path, nargs="+")
         p.add_argument("--spreads", type=Path, required=True)
+        p.add_argument("--set", dest="variant_set", choices=sorted(VARIANT_SETS), default="r111")
+        p.add_argument("--exclude", nargs="*", default=[], help="sessions kept out of every set (in-sample days)")
         p.add_argument("--json", type=Path)
         p.add_argument("--markdown", type=Path)
         if name == "holdout":
             p.add_argument("--variant", required=True)
     args = parser.parse_args()
     if args.command == "spreads":
-        got = measure_spreads(sorted(args.root.glob("*/option_quotes.ndjson")))
+        got = measure_spreads(sorted(p for p in args.root.glob("*/option_quotes.ndjson")
+                                     if p.parent.name not in set(args.exclude)))
         args.out.write_text(json.dumps(got, indent=1), encoding="utf-8")
         print(json.dumps(got["half_spread_pct"], indent=1))
         return
@@ -439,20 +513,22 @@ def main() -> None:
     spreads = json.loads(args.spreads.read_text(encoding="utf-8"))
     report: dict = {"config_version": config_version, "costs_version": costs_cfg["config_version"], "layers": {}}
     md = []
+    variants = VARIANT_SETS[args.variant_set][0]
+    exclude = set(args.exclude)
     if args.command == "evaluate":
         for path in args.candidates:
-            result = evaluate_layer(path, spreads, params, costs_cfg)
+            result = evaluate_layer(path, spreads, params, costs_cfg, args.variant_set, exclude)
             report["layers"][result["layer"]] = result
             md.append(markdown(result))
-        report["selected"] = select(report["layers"])
+        report["selected"] = select(report["layers"], args.variant_set)
         md.append(f"Selected by the pre-registered rule: **{report['selected']}**")
     else:
-        if args.variant not in VARIANTS:
+        if args.variant not in variants:
             raise SystemExit(f"unknown variant {args.variant!r}")
         for path in args.candidates:
-            info = scan(path)
-            _dev, hold = split_for(info["sessions"])
-            kept, skipped = score(path, [args.variant], set(hold), spreads, params, costs_cfg)[args.variant]
+            info, _dev, hold = layer_split(path, exclude)
+            kept, skipped = score(path, [args.variant], set(hold), spreads, params, costs_cfg,
+                                  variants)[args.variant]
             s = summarise(kept, skipped)
             report["layers"][info["layer"]] = {"held_out": [hold[0], hold[-1], len(hold)], args.variant: s}
             md.append(f"### HOLDOUT {info['layer']} {hold[0]}..{hold[-1]} ({len(hold)} sessions)\n\n"
