@@ -27,8 +27,7 @@ import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from orchestrator.ideas.lifecycle import STAGED_FAMILIES
-from replay_lab.backtest.engine import EQUITY_FAMILIES
+from replay_lab.backtest.engine import EQUITY_FAMILIES, STAGED
 from replay_lab.tools import option_rebuild_study as orb
 from replay_lab.tools import study_common
 from replay_lab.tools.target_exit_study import max_drawdown, net_per_lot, split_for, study_config
@@ -43,8 +42,8 @@ MAX_IDEAS_PER_DAY = 3.0
 SIG = 0.05
 STUDY = "replay_lab.tools.high_conviction_study"
 PRIOR_HOLDOUT_TESTS = 2          # R-111 V1, R-112 N8 (same families, same late sessions)
-FAMILIES = {"SO": tuple(sorted(STAGED_FAMILIES)), "NO": tuple(sorted(STAGED_FAMILIES)), "SC": tuple(EQUITY_FAMILIES)}
-LEDGER_FAMILIES = {"STAGED", "EQUITY", *STAGED_FAMILIES, *EQUITY_FAMILIES}
+FAMILIES = {"SO": tuple(STAGED.values()), "NO": tuple(STAGED.values()), "SC": tuple(EQUITY_FAMILIES)}  # engine's sets
+LEDGER_FAMILIES = {"STAGED", "EQUITY", *STAGED.values(), *EQUITY_FAMILIES}
 LEDGER_FAMILY = {"SO": "STAGED", "NO": "STAGED", "SC": "EQUITY"}   # EQUITY = the cash BREAKOUT + PULLBACK ideas
 PRIMARY = {"SO": ("MODELLED", "5minute"), "NO": ("MODELLED", "5minute"), "SC": ("EQUITY", "15minute")}
 SECONDARY = {"SO": (("REAL_OPTION", "minute"), ("MODELLED", "minute")),
