@@ -94,13 +94,13 @@ test('cap line: today\'s new ideas past the daily cap fold at the bottom of To a
   const s = src();
   const lane = d => { const l = d.lanes.find(x => x.id === 'decide'); return {...l, rows: l.rows.filter(r => r.lane === 'approve')}; };   // T-1401: Decide now
   const none = M.buildDesk(s, {now: NOW});
-  assert.equal(lane(none).capped, 0); assert.deepEqual(lane(none).rows.map(r => r.key), ['q:C', 'q:B', 'q:A']);   // owner 23 Oct: oldest first in a band
+  assert.equal(lane(none).capped, 0); assert.deepEqual(lane(none).rows.map(r => r.key), ['q:A', 'q:B', 'q:C']);   // T-2009: newest trigger first
   const capped = M.buildDesk(s, {now: NOW, alertCap: 2});
   assert.equal(lane(capped).capped, 1);                                   // the earliest two of today stay; the newest folds
-  assert.deepEqual(lane(capped).rows.map(r => r.key), ['q:C', 'q:B']);
+  assert.deepEqual(lane(capped).rows.map(r => r.key), ['q:B', 'q:C']);
   assert.deepEqual(lane(capped).cappedEvents, ['A']);
   const open = M.buildDesk(s, {now: NOW, alertCap: 2, capOpen: true});
-  assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:C', false], ['q:B', false], ['q:A', true]]);
+  assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:B', false], ['q:C', false], ['q:A', true]]);   // the capped card stays below
   assert.equal(lane(M.buildDesk(s, {now: NOW, alertCap: null})).capped, 0);
   assert.equal(lane(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1})).capped, 0);
   assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched

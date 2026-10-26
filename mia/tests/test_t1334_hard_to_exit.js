@@ -59,17 +59,17 @@ test('a hard-to-exit card sits in Take with care (never folded) with the HARD TO
   assert.deepEqual(lane('care').rows.map(r => r.key), ['q:H3']);
   assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'not in Ready to take');
   assert.equal(lane('decide').toDecide, 1, 'not in the to-decide count');
-  assert.equal(lane('care').title, 'Take with care');
-  assert.ok(!M.FOLDABLE_LANES.includes('care'), 'Take with care never folds');
+  assert.match(lane('care').title, /^Take with care · newest \d\d:\d\d$/);   // T-2009: a footer section's head says when the newest came
+  assert.ok(M.FOLDABLE_LANES.includes('care'), 'T-2009: Take with care folds (folded by default until calibrated)');
   assert.equal(M.dayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('T-1580 lanes: Ready to take, Take with care right below it (never folded), Waiting for entry price, Watch only, folded Finished', () => {
-  assert.deepEqual([...M.FOLDABLE_LANES], ['done']);
-  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
-  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'], ['care', 'Take with care'],
-    ['entry', 'Waiting for entry price'], ['watch', 'Watch only'], ['done', 'Finished']]);
-  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
+test('T-2009 lanes: Ready to take, Waiting for entry price, Watch only, then the folded Finished and Take with care (last, folded until calibrated)', () => {
+  assert.deepEqual([...M.FOLDABLE_LANES], ['done', 'care']);
+  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done', 'care']);
+  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'],
+    ['entry', 'Waiting for entry price'], ['watch', 'Watch only'], ['done', 'Finished'], ['care', 'Take with care']]);
+  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done', 'care']);
 });
 
 test('a skipped hard-to-exit card counts as failed a gate, never as alerted', () => {
