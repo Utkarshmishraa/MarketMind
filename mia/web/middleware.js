@@ -5,6 +5,7 @@ import { testerPageAllowed } from './components/shell/nav';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
+import { PRIVATE_LINE, privateReadRefused, privateStripPath, seesOwnerTrades } from './lib/owner-private.mjs';
 
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 
@@ -48,6 +49,22 @@ export async function middleware(request) {
   if (accessRole(request.headers) === 'tester') {
     const testerProblem = testerRefusal(request.method, pathname, request.nextUrl.search);
     if (testerProblem) return testerProblem;
+  }
+  // T-1981 (owner 26 Oct): the owner's trades and P&L only for the owner (an unknown role is not the owner: fail closed);
+  // a personal read is refused, a mixed decisions read is served stripped (lib/owner-private.mjs)
+  if (!seesOwnerTrades(accessRole(request.headers)) && SAFE_METHODS.has(String(request.method || 'GET').toUpperCase())) {
+    if (privateReadRefused(pathname)) {
+      return NextResponse.json({ detail: PRIVATE_LINE, private: true }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    }
+    const stripPath = privateStripPath(pathname);
+    if (stripPath) {
+      const target = request.nextUrl.clone();
+      target.pathname = stripPath;
+      const headers = new Headers(request.headers);
+      headers.delete(LOOPBACK_WRITE_HEADER);
+      headers.delete('x-marketmind-service-token');
+      return NextResponse.rewrite(target, { request: { headers } });
+    }
   }
   // T-1768: only the owner writes; any other screen is view only (the Desk's read-only rule, server-side)
   if (viewOnlyRefused(request.method, pathname) && !trustedWriter(request.headers)) {

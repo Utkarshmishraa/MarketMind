@@ -73,6 +73,8 @@ export function statusView(status, now, phase) {
 /** "Open 3 · risk ₹16,394 at stops" from /risk-day (never a P&L figure). */
 export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
   if (loading && !riskDay) return {text: 'Open risk …', tone: 'info', state: 'loading'};
+  // T-1981: the front door refused the owner's risk read (not the owner): private, not a fault
+  if (!riskDay && /private to the account owner/i.test(String(error?.message ?? error ?? ''))) return {text: 'Trades private', title: String(error?.message ?? error), tone: 'info', state: 'private'};
   if (!riskDay || typeof riskDay !== 'object') return {text: 'Open risk not known', title: error || 'risk-day unreadable', tone: 'act', state: 'unavailable'};
   const legs = Array.isArray(riskDay.legs) ? riskDay.legs.length : null;
   const risk = num(riskDay.open_risk);

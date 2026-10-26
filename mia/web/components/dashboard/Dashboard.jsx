@@ -141,6 +141,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
 
 /** My day's drawer: the closed legs' P&L contract (basis of every figure) and the open trades' gross. */
 function MyDayDetail({yourDay}) {
+  if (yourDay.private) return <div data-testid="dashboard-pnl-contract"><p className="ui-state" data-testid="owner-trades-private">{yourDay.sub}</p></div>;
   return <div data-testid="dashboard-pnl-contract">
     <p>Open trades (gross, before exit charges): {yourDay.openText ?? '—'}</p>
     {yourDay.contractItems?.length ? yourDay.contractItems.map((item, index) => <PnlContractFigures key={item.id || index} items={item} testid="pnl-contract" />)
