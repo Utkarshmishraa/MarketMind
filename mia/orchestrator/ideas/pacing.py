@@ -3,6 +3,7 @@ the pass timing knobs (T-1499: moved from ideas/service.py unchanged)."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -14,6 +15,10 @@ class LimiterDeadline(Exception):
     """A non-urgent history request was not granted before its pass deadline (not an error: retried next pass)."""
 
 
+# T-2029 fix 2: True inside RateLimiter.first() (the slow pass's open intraday option lane); tasks created there inherit it
+_FIRST = contextvars.ContextVar("ideas_limiter_first", default=False)
+
+
 class RateLimiter:
     """The one authority on Kite history request spacing: every request, from any task, waits here, so concurrency
     in the passes can only overlap round trips, never exceed ``per_second``. Non-urgent callers (the slow pass) yield
@@ -23,11 +28,23 @@ class RateLimiter:
         self.interval, self.next_at, self.lock = 1 / per_second, 0.0, asyncio.Lock()
         self.urgent = 0
         self.granted = 0
+        self.first_count = 0      # open first() lanes
+        self.first_until = 0.0    # monotonic end of the bounded yield the other callers give them
 
     async def wait(self, urgent: bool = True, deadline: float | None = None) -> None:
         """``deadline`` (monotonic): a non-urgent caller still yielding when it passes gives up with
         ``LimiterDeadline`` (T-267: a slow-pass request used to wait for the fast lane without bound, past its pass
-        budget, so the slow pass could run for many minutes and its 15-minute entries came hours late)."""
+        budget, so the slow pass could run for many minutes and its 15-minute entries came hours late).
+        T-2029 fix 2: until the bound ``first_until``, a caller inside ``first()`` counts as urgent and every other
+        caller (the fast pass included) waits while a first() lane is open; after it everyone has their own priority
+        again (the first lane's slow-pass requests yield to the fast pass as before)."""
+        if _FIRST.get():
+            urgent = urgent or clk.monotonic() < self.first_until
+        else:
+            while self.first_count and clk.monotonic() < self.first_until:
+                if not urgent and deadline is not None and clk.monotonic() > deadline:
+                    raise LimiterDeadline()
+                await clk.sleep(self.interval / 2)
         if urgent:
             self.urgent += 1
         else:
@@ -60,6 +77,25 @@ class RateLimiter:
             def __exit__(self, *exc):
                 limiter.urgent -= 1
         return _Hold()
+
+    def first(self, max_yield_s: float):
+        """T-2029 fix 2 (alert timeliness review 26 Oct, cause C1: intraday option exits 84-150 s after their 5-minute
+        close because the fast pass's armed lane held this queue): the requests made inside this block (and by tasks
+        created in it) go ahead of every other caller, the fast pass's hold included, for at most ``max_yield_s``
+        seconds from entry. After the bound every caller has its own priority again, exactly as before (no
+        starvation of the fast lane or of the slow pass's equity sweep)."""
+        limiter = self
+
+        class _First:
+            def __enter__(self):
+                self.token = _FIRST.set(True)
+                limiter.first_count += 1
+                limiter.first_until = max(limiter.first_until, clk.monotonic() + max(0.0, max_yield_s))
+
+            def __exit__(self, *exc):
+                limiter.first_count -= 1
+                _FIRST.reset(self.token)
+        return _First()
 
 
 def next_bar_close(now: datetime, minutes: int) -> datetime:
@@ -106,6 +142,10 @@ class PassTuning:
     hot_atr: float = 0.25             # a symbol this near (or beyond) the previous-day level gets 1-minute bars each pass
     cold_refresh_s: float = 900.0     # a cold symbol is still re-checked at least this often (safety net)
     quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
+    first_yield_s: float = 20.0       # T-2029 fix 2: longest the fast pass yields the history queue to the slow pass's
+                                      # open intraday option lane (exits, then near-trigger entries) after a 5m close.
+                                      # 20 s = 40 requests at 2/s; the fast budget is 75 s. Engineering margin, not
+                                      # from a document (UNCALIBRATED)
     stop_watch: bool = True           # T-939: one batch quote of the ACTIVE staged contracts per fast pass puts an
                                       # underlying whose fresh quote is at / through its stop first in the armed lane
     # P4 (23 Oct 13:27-14:06 incident): health only, never a trading value. The ideas worker reports DEGRADED after
@@ -135,6 +175,7 @@ class PassTuning:
                    hot_atr=number("IDEAS_HOT_ATR", cls.hot_atr, 0.1),
                    cold_refresh_s=number("IDEAS_COLD_REFRESH_SECONDS", cls.cold_refresh_s, 60),
                    quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"},
+                   first_yield_s=number("IDEAS_OPTION_FIRST_YIELD_SECONDS", cls.first_yield_s, 0),
                    stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"},
                    degraded_after=int(number("IDEAS_FAST_PASS_DEGRADED_AFTER", cls.degraded_after, 1)),
                    stall_s=number("IDEAS_FAST_PASS_STALL_SECONDS", cls.stall_s, 60))

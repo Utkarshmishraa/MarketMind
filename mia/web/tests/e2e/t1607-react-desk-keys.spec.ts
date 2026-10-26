@@ -31,12 +31,18 @@ test('keys: j / k walk the sections, g then 1-6 jumps to a section (a folded one
   await expect.poll(() => caseKey(page)).toBe(active[0]);
   await page.locator('body').press('g'); await page.locator('body').press('2');
   await expect.poll(() => caseKey(page)).toBe(decide[0]);
-  // g then 6 = Finished, folded by default: it opens and its first row is selected
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="done"]')).toHaveAttribute('data-folded', 'true');
-  await page.locator('body').press('g'); await page.locator('body').press('6');
-  await expect(page.locator('[data-testid="desk-list"] section[data-lane="done"]')).not.toHaveAttribute('data-folded', 'true');
-  const done = await laneKeys(page, 'done');
-  await expect.poll(() => caseKey(page)).toBe(done[0]);
+  // g then 5 = Finished, g then 6 = Take with care (T-2009: last), both folded by default: each opens (in both the Options
+  // and Stocks sections) and its first row is selected
+  for (const [n, id] of [['5', 'done'], ['6', 'care']] as const) {
+    const lanes = page.locator(`[data-testid="desk-list"] [data-asset] > section[data-lane="${id}"]`);
+    await expect(lanes).toHaveCount(2);
+    for (const l of await lanes.all()) await expect(l).toHaveAttribute('data-folded', 'true');
+    await page.locator('body').press('g'); await page.locator('body').press(n);
+    for (const l of await lanes.all()) await expect(l).not.toHaveAttribute('data-folded', 'true');
+    const keys = await laneKeys(page, id);
+    expect(keys.length, `${id} has rows in the fixture`).toBeGreaterThan(0);
+    await expect.poll(() => caseKey(page)).toBe(keys[0]);
+  }
   // Enter moves into the case file (its first action)
   await page.locator('body').press('g'); await page.locator('body').press('2');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

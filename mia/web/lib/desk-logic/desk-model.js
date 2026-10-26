@@ -20,8 +20,8 @@
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
     productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
   // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
-  // section folds (folded by default). T-1580: Take with care is never folded.
-  const FOLDABLE_LANES = Object.freeze(['done']);
+  // sections fold (folded by default). T-2009 (owner 26 Oct): Take with care, now the last section, folds too.
+  const FOLDABLE_LANES = Object.freeze(['done', 'care']);
   // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
   const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
@@ -224,7 +224,10 @@
   // (item.plain: four traffic-light answers, the next step, rupees per lot). Read defensively: list reads may carry a
   // compact form, and an older server none (then null: the card shows what it showed before). ONE colour language:
   // GREEN fine, AMBER careful, RED against you, GREY unknown. Never a score.
-  const PLAIN_TONE = Object.freeze({GREEN: 'good', AMBER: 'care', RED: 'bad', GREY: 'unk'});
+  // T-2009 (owner 26 Oct: "none of the legends is showing green or orange"): the tones are the Desk's one tone vocabulary
+  // (ok green, act orange, crit red: Desk.module.css .dot / .money, ui-core .ui-chip); the old words good / care / bad
+  // matched no rule of the React Desk, so every dot drew grey
+  const PLAIN_TONE = Object.freeze({GREEN: 'ok', AMBER: 'act', RED: 'crit', GREY: 'unk'});
   const PLAIN_QUESTIONS = Object.freeze({made_money: 'Has this kind of setup made money before?', gain_vs_loss: 'Is the possible gain bigger than the possible loss?',
     exit_easily: 'Can you get out easily?', on_time: 'Is it still on time?'});
   function plainOf(src, glossary) {
@@ -246,8 +249,8 @@
     const rs = v => (num(v) ? `${v < 0 ? '−' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}` : '—');
     const rupees = [num(r.at_stop) && `at the stop ${rs(r.at_stop)}`, num(r.at_t1) && `at T1 ${rs(r.at_t1)}`, num(r.at_t2) && `at T2 ${rs(r.at_t2)}`].filter(Boolean);
     // the Money card (T-1361 spec 2.1 card 2): one line per level, a loss in red, a gain in green
-    const rupeeLines = [[`Lose at the stop`, r.at_stop, 'bad'], ['Make at T1', r.at_t1, 'good'], ['Make at T2', r.at_t2, 'good']]
-      .filter(([, v]) => num(v)).map(([k, v]) => [k, `${rs(v)} per lot`, v < 0 ? 'bad' : 'good']);
+    const rupeeLines = [[`Lose at the stop`, r.at_stop], ['Make at T1', r.at_t1], ['Make at T2', r.at_t2]]
+      .filter(([, v]) => num(v)).map(([k, v]) => [k, `${rs(v)} per lot`, v < 0 ? PLAIN_TONE.RED : PLAIN_TONE.GREEN]);
     return {answers, next: String(p.next_text || p.next || ''), rupeeLines, per: r.per ? `Per ${r.per}` : '', rupees: rupees.length ? `${rupees.join(' · ')}${r.per ? ` (${r.per})` : ' per lot'}` : '',
       lots: Number.isInteger(r.lots_cash_allows) ? `your cash allows ${r.lots_cash_allows} lot${r.lots_cash_allows === 1 ? '' : 's'}` : '',
       label: String(p.label || 'Facts in plain words - not advice')};
@@ -314,7 +317,7 @@
   const unitOf = row => UNIT_WORDS[instrumentOf(row).kind] || 'unit unknown';
   // On load: first unacknowledged CRITICAL row, else the first open trade, else (pre-open) Today's plan, else the first row.
   function defaultSelection(desk) {
-    const flat = desk.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup');
+    const flat = viewRows(desk);
     const shown = new Set(flat.map(r => r.key));   // T-603: a CRITICAL row on another tab is not selected here (its banner shows on every tab)
     return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'active') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
   }
@@ -322,8 +325,11 @@
   // it the model's LANES order is used.
   const lanesInOrder = (desk, order) => (Array.isArray(order) && order.length
     ? order.map(id => desk.lanes.find(l => l.id === id)).filter(Boolean) : desk.lanes);
+  // T-2009: the rows in the list's on-screen order: the Options section's lanes, then the Stocks (equity) section's
+  // (desk-rows.js assetSections); T-541: the fold row is a toggle, not a case
+  const viewRows = (desk, order) => R.assetSections(lanesInOrder(desk, order)).flatMap(s => s.lanes.flatMap(l => l.rows)).filter(r => r.kind !== 'closedGroup');
   function neighbour(desk, key, step, order) {
-    const flat = lanesInOrder(desk, order).flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup').map(r => r.key);   // T-541: the fold row is a toggle, not a case
+    const flat = viewRows(desk, order).map(r => r.key);
     const i = flat.indexOf(key);
     if (i < 0) return flat[0] || null;
     return flat[Math.max(0, Math.min(flat.length - 1, i + step))];
@@ -1123,6 +1129,7 @@
       line3: row.lvl || row.holdLine || '',
       line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
       metric: row.metric, metricTone: row.metricTone || '', side: row.side || '',
+      notTriggered: row.notTriggered || '',   // T-2039: "Not triggered — do not buy below <entry>"
       // T-1586: the one status word (Skip / Paper / Eligible) with its reason as the tooltip; display only
       status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || 'meets every backtest minimum'} : null,
       glyph: row.tier === 'acked' ? 'acked' : row.tier || 'none',
@@ -1134,7 +1141,7 @@
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.notTriggered, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-1401: the Waiting-for-entry section: how many rows show (all on a phone or when opened; none at the 1366
@@ -1147,7 +1154,7 @@
     return {shown, head, hidden: !list.length || Boolean(phone && !first?.dist), expanded: shown === list.length};
   }
   // T-1401: a folded footer section's short title (its full title, with the newest time, is the tooltip)
-  const FOOTER_SHORT = Object.freeze({done: 'Finished'});   // T-1580 / T-1601: Finished is the one folded section
+  const FOOTER_SHORT = Object.freeze({done: 'Finished', care: 'Take with care'});   // T-1580 / T-1601 / T-2009: the folded sections
   // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
   function srcBundle(d) {
     const r = d || {};
@@ -1254,7 +1261,7 @@
       asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended'});
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
