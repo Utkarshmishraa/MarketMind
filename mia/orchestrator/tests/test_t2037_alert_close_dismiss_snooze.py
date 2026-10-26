@@ -1,0 +1,127 @@
+"""T-2037 (owner 26 Oct 2026): alerts of a closed position are history, snooze on screen, dismiss, quiet until new.
+Every test fails on the code before T-2037: only the Desk checks resolved on a close (a personal STOP_HIT stayed FIRING
+up to its 72 h TTL), there was no dismissal, no snooze to the session end, and a dismissed alert re-fired after its
+cooldown. Every position, idea and price is SIMULATED; no Kite, no network, no orders."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from orchestrator.alerts import config as service_config
+from orchestrator.alerts import service
+from orchestrator.alerts.model import Fact
+from orchestrator.ideas.store import IdeaStore
+
+UTC = timezone.utc
+T0 = datetime(2026, 10, 19, 4, 0, tzinfo=UTC)   # 09:30 IST, Monday 19 Oct 2026
+CFG = service_config.parse({"service": {
+    "ttl_seconds": {"critical": 259200, "action": 3600, "info": 1800},
+    "cooldown_seconds": {"default": 300, "by_kind": {}},
+    "derived": {"approach": {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}}},
+    "alert_clear": {"absent_grace_seconds": 120}})
+
+
+def _fact(kind, subject, severity="action", ref=None, at=T0, **kw) -> Fact:
+    return Fact(kind=kind, subject=subject, severity=severity, producer="TEST", producer_ref=ref or f"{kind}:{subject}:{at}",
+                at=at, **kw)
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "load_config", lambda: CFG)
+    s = IdeaStore(tmp_path / "orchestrator.sqlite3", "LIVE")
+    s.initialize()
+    return s
+
+
+def _open(conn, now) -> dict[str, dict]:
+    return {a["alert_id"]: a for a in service.read(conn, open_only=True, now=now)}
+
+
+def _two_positions(conn):
+    """P-SIM-1 (linked to idea I-1) and P-SIM-2 (its own trade), each with open alerts."""
+    ids = {}
+    for name, fact in {
+        "stop1": _fact("STOP_HIT", "pos:P-SIM-1", "critical", position_id="P-SIM-1", idea_id="I-1"),
+        "near1": _fact("PLAN_EXIT_NEAR", "pos:P-SIM-1", position_id="P-SIM-1"),
+        "early1": _fact("EARLY_EXIT_WARNING", "pos:P-SIM-1", position_id="P-SIM-1"),
+        "idea1": _fact("IDEA_WITHDRAWN", "idea:I-1", "info", idea_id="I-1"),
+        "stop2": _fact("STOP_HIT", "pos:P-SIM-2", "critical", position_id="P-SIM-2"),
+        "near2": _fact("PLAN_EXIT_NEAR", "pos:P-SIM-2", position_id="P-SIM-2"),
+    }.items():
+        ids[name] = service.report_in(conn, fact, T0, cfg=CFG)["alert_id"]
+    return ids
+
+
+def test_alert_close_event_resolves_every_open_alert_of_the_position_and_its_idea(store):
+    with store.connect() as conn:
+        ids = _two_positions(conn)
+        assert len(_open(conn, T0)) == 6
+        at = T0 + timedelta(minutes=5)
+        service.report_in(conn, _fact("PERSONAL_CLOSED", "pos:P-SIM-1", "info", at=at, position_id="P-SIM-1"), at, cfg=CFG)
+        left = _open(conn, at)
+        # the closed position leaves 0 open alerts (its own close notice included); the other position is untouched
+        assert not [a for a in left.values() if a["position_id"] == "P-SIM-1" or a["subject"] == "pos:P-SIM-1"]
+        assert ids["idea1"] not in left
+        assert set(left) == {ids["stop2"], ids["near2"]}
+        for key in ("stop1", "near1", "early1", "idea1"):
+            row = service.get(conn, ids[key])
+            assert (row["state"], row["resolve_reason"]) == ("RESOLVED", "POSITION_CLOSED")   # history, not deleted
+        history = {a["alert_id"] for a in service.read(conn, open_only=False, day="2026-10-19", now=at)}
+        assert {ids["stop1"], ids["near1"], ids["early1"], ids["idea1"]} <= history
+
+
+def test_alert_close_spares_the_idea_alert_of_another_position(store):
+    with store.connect() as conn:
+        mine = service.report_in(conn, _fact("PLAN_EXIT_NEAR", "pos:P-SIM-1", position_id="P-SIM-1", idea_id="I-9"), T0,
+                                 cfg=CFG)["alert_id"]
+        other = service.report_in(conn, _fact("PLAN_EXIT_NEAR", "pos:P-SIM-3", position_id="P-SIM-3", idea_id="I-9"), T0,
+                                  cfg=CFG)["alert_id"]
+        service.resolve_position_closed(conn, "P-SIM-1", T0 + timedelta(minutes=1), "TEST")
+        left = _open(conn, T0 + timedelta(minutes=1))
+        assert mine not in left and other in left
+
+
+def test_alert_close_via_the_inbox_close_event(store):
+    """The Tracker's PERSONAL_CLOSED inbox row (the real path) clears the position's STOP_HIT."""
+    def event(event_id, event_type):
+        return {"event_id": event_id, "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": event_type,
+                "position_id": "P-SIM-1", "tradingsymbol": "XSIM26OCT100CE",
+                "event_timestamp": datetime.now(UTC).isoformat(), "message": "SIMULATED"}
+    for event_id, kind in (("e-stop", "STOP_HIT"), ("e-closed", "PERSONAL_CLOSED")):
+        payload = event(event_id, kind)
+        store.inbox.accept(event_id=event_id, source="TRACKER", category="PERSONAL_TRADE", title=f"{kind} (SIMULATED)",
+                           message="SIMULATED", payload=payload, symbol="XSIM", event_at=payload["event_timestamp"],
+                           status="ALERT_ONLY")
+        if kind == "STOP_HIT":
+            with store.connect() as conn:
+                assert [a["kind"] for a in service.read(conn)] == ["STOP_HIT"]
+    with store.connect() as conn:
+        assert service.read(conn) == []
+        reasons = {r[0] for r in conn.execute("SELECT resolve_reason FROM alerts WHERE kind='STOP_HIT'")}
+        assert reasons == {"POSITION_CLOSED"}
+
+
+def test_alert_close_when_the_positions_read_no_longer_holds_it(store):
+    """Backstop: the worker pass's positions read (``active``) without P-SIM-1 clears its alerts that fired before the
+    grace; an alert of a position opened after the read (fired inside the grace) is never cleared by it."""
+    with store.connect() as conn:
+        ids = _two_positions(conn)
+        late = T0 + timedelta(minutes=10)
+        fresh = service.report_in(conn, _fact("PLAN_EXIT_NEAR", "pos:P-NEW", position_id="P-NEW", at=late), late,
+                                  cfg=CFG)["alert_id"]
+        active = [{"key": "P-SIM-2", "position_id": "P-SIM-2", "closing": False}]
+        service.report_derived_in(conn, active, late + timedelta(seconds=30))
+        left = _open(conn, late + timedelta(seconds=30))
+        assert set(left) == {ids["stop2"], ids["near2"], fresh}
+        assert service.get(conn, ids["stop1"])["resolve_reason"] == "POSITION_CLOSED"
+        assert service.report_derived_in(conn, None, late + timedelta(minutes=5)) == {}   # unreadable: nothing cleared
+        assert fresh in _open(conn, late + timedelta(minutes=5))
+
+
+def test_alert_close_grace_invalid_means_close_event_only():
+    assert service_config.close_absent_grace({"alert_clear": {"absent_grace_seconds": "x"}}) is None
+    assert service_config.close_absent_grace({}) is None
+    assert service_config.close_absent_grace({"alert_clear": {"absent_grace_seconds": 120}}) == 120.0
+    assert service_config.load()["close_absent_grace_s"] == 120.0   # config/alerts.yaml
