@@ -77,6 +77,46 @@ def test_logged_out_is_skipped_and_gateway_errors_are_counted(tmp_path):
     assert gs.record(tmp_path, "2026-10-26", row)["verdict"] == "DIFFERENT"
 
 
+def test_a_mismatch_is_read_again_and_only_a_lasting_one_is_different(tmp_path):
+    """Old behaviour: one pair per read, so a fill landing between the direct and the gateway read made the whole
+    session DIFFERENT. Now a DIFFERENT read is re-read once; both compares are kept."""
+    calls = {"trades": 0, "orders": 0}
+    lasting = [{"order_id": "O1", "status": "OPEN"}]
+
+    def gateway(name):
+        if name in calls:
+            calls[name] += 1
+            if name == "trades" and calls[name] == 1:       # the race: one more fill seen by the first gateway read
+                return [{"trade_id": "T1", "quantity": 1}, {"trade_id": "T2", "quantity": 1}]
+            if name == "orders":
+                return lasting                               # a real difference: still there on the re-read
+        return _reads()(name)
+    row = gs.sample(_reads(), gateway, datetime(2026, 10, 26, 9, 15, 20, tzinfo=IST))
+    trades, orders = row["reads"]["trades"], row["reads"]["orders"]
+    assert calls == {"trades": 2, "orders": 2}
+    assert trades["result"] == "EQUAL" and trades["settled_on_reread"] is True
+    assert trades["first_read"]["result"] == "DIFFERENT" and trades["first_read"]["unpaired_rows"] == 1
+    assert trades["reread"]["result"] == "EQUAL"
+    assert orders["result"] == "DIFFERENT" and orders["settled_on_reread"] is False
+    assert orders["first_read"]["fields_differing"] == orders["reread"]["fields_differing"] == ["status"]
+    assert row["reads"]["holdings"]["result"] == "EQUAL" and "reread" not in row["reads"]["holdings"]
+    report = gs.record(tmp_path, "2026-10-26", row)
+    assert report["totals"]["trades"] == {"equal": 1, "different": 0, "errors": 0, "settled_on_reread": 1,
+                                          "fields_differing": {}}
+    assert report["totals"]["orders"]["different"] == 1 and report["verdict"] == "DIFFERENT"
+
+
+def test_a_failed_reread_keeps_the_first_difference():
+    def gateway(name):
+        if name == "margins" and gateway.n:
+            raise TimeoutError()
+        gateway.n += name == "margins"
+        return {"available": {"cash": 1.0}} if name == "margins" else _reads()(name)
+    gateway.n = 0
+    got = gs.sample(_reads(), gateway, datetime(2026, 10, 26, 10, 0, tzinfo=IST))["reads"]["margins"]
+    assert got["result"] == "DIFFERENT" and got["reread"] == {"result": "REREAD_ERROR", "error_class": "TimeoutError"}
+
+
 def test_cadence_every_15_minutes_in_session_once_after_close_nothing_off_market(tmp_path, monkeypatch):
     phase = {"v": "session"}
     monkeypatch.setattr(mss, "scan_phase", lambda now=None: phase["v"])
