@@ -46,6 +46,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
           </li>
         ))}
       </ul>
+      {head.paperNote ? <p className={styles.note} role="status" data-testid="paper-only-note">{head.paperNote}</p> : null}
       {head.guardNote ? <p className={styles.note} role="status" data-testid="guard-note"><strong>⚠ </strong>{head.guardNote} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
       {head.chaseNote ? <p className={styles.note} role="status" data-testid="chase-note" data-tone={head.chaseNote.tone}>{head.chaseNote.tone === 'act' ? <strong>⚠ </strong> : null}{head.chaseNote.text} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
       <div className={styles.l2} data-testid="case-line2">

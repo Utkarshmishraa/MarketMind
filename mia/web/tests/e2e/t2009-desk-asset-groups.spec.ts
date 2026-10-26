@@ -25,8 +25,13 @@ const position = (id: string, stock: boolean) => ({key: id, position_id: id, sid
 const mixed = () => ({...fx.snapshot, alerts: [], waiting: [], active: [position('t2009-opt', false), position('t2009-stk', true)],
   queue: {...fx.snapshot.queue, items: [card('T2009-O', false), card('T2009-S', true)], blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}});
 
-async function open(page: Page) {
-  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? mixed() : undefined)});
+// T-2018: the decisions service stamps an option idea held to paper only (mia/orchestrator/ideas/paper_only.py)
+const PAPER_REASON = 'Paper only: option ideas are being rebuilt; no option idea can be approved until a family proves itself';
+const paperCard = () => ({...card('T2018-P', false), paper_only: {label: 'PAPER ONLY', reason: PAPER_REASON}, approval: {state: 'REFUSED', never: [PAPER_REASON]}});
+const withPaper = () => { const m = mixed(); return {...m, queue: {...m.queue, items: [...m.queue.items, paperCard()]}}; };
+
+async function open(page: Page, snapshot: () => unknown = mixed) {
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? snapshot() : undefined)});
   await readyNew(page);
 }
 async function expectGroups(page: Page, lane: string, option: number, stock: number) {
@@ -65,6 +70,16 @@ test.describe('desktop', () => {
       await expect(watch).toContainText('Nothing to watch only.');
     }
     await noSideScroll(page);
+  });
+  test('T-2018 a paper-only option idea is Watch only (not Ready to take) with a PAPER ONLY chip, says why in its case and has no approve button', async ({page}) => {
+    await open(page, withPaper);
+    await expectGroups(page, 'decide', 1, 1);
+    await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] [data-testid="desk-row"]', {hasText: 'PAPER ONLY'})).toHaveCount(0);
+    const row = page.locator('[data-testid="desk-list"] section[data-lane="watch"] [data-testid="desk-row"]', {hasText: 'PAPER ONLY'});
+    await expect(row).toHaveCount(1);
+    await row.click();
+    await expect(page.getByTestId('paper-only-note')).toHaveText(PAPER_REASON);
+    await expect(page.getByTestId('case-decision').getByRole('button', {name: 'Monitor this idea'})).toHaveCount(0);
   });
 });
 

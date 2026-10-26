@@ -36,6 +36,7 @@ export function quickContract(input) {
     underlying: clean(input.underlying, 40),
     strike: num(input.strike), optionType,
     expiry: /^\d{4}-\d{2}-\d{2}/.test(str(input.expiry)) ? str(input.expiry).slice(0, 10) : null,
+    note: clean(input.note, 240),   // T-2018: one plain line the opener adds (a paper-only idea's reason)
     facts: {
       ltp: num(facts.ltp), ltpAt: toMs(facts.ltpAt), ltpSource: clean(facts.ltpSource, 80),
       oi: num(facts.oi), iv: num(facts.iv), bid: num(facts.bid), ask: num(facts.ask), spreadPct: num(facts.spreadPct),
