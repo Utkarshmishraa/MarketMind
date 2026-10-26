@@ -103,7 +103,7 @@ The A04e was checked during the market session through 15:30 IST. Its quote/aler
 | P1 | Owner Charts manual-watch action collapses to a 68×131 px vertical button and overlaps its empty state at 698px | T-1939 (existing Codex-owned Charts ticket) |
 | P2 | Owner KPI values clip inside 126×26 px cards when text wraps beyond one line | T-2045 |
 | P2 | Owner tabs, drawer close buttons, and local controls often measure 20–36px high | T-2046 (shared/page-local touch-target follow-up; send to Claude where a shared rule is needed) |
-| P1 | Mobile Charts plot and Levels are unreachable on both phones because the chart page clips both axes; level crowding itself is not visually confirmed | T-2056 (new, Claude-owned) |
+| P1 | Mobile Charts plot and Levels are unreachable on both phones because the chart page clips both axes; level crowding itself is not visually confirmed | T-2074 (new, Claude-owned; T-2056 is already used by develop) |
 
 ## Coverage limits
 

@@ -265,6 +265,11 @@
 /* the app's content area makes its direct div children scroll (globals.css: .content-wrap > div { overflow: auto }); the
    chart page clips instead (its panes scroll inside), so the closed drawer never makes it a sideways scroller */
 :global(.viewport-layout .content-wrap) > .page { overflow: clip; }
+/* At phone/tablet widths the chart follows the stacked symbol rail, so it must be reachable by vertical page scroll.
+   Keep the translated drawer clipped sideways without clipping the chart below the rail. */
+@media (max-width: 1180px) {
+  :global(.viewport-layout .content-wrap) > .page { overflow-x: hidden; overflow-y: auto; }
+}
 /* T-1510: the switches a trader reads most, one row with the timeframe (the rest sit in More) */
 .quick { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; flex: none; }
 .quick button { border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
