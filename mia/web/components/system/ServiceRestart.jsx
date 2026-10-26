@@ -9,7 +9,7 @@ import {useEffect, useRef, useState} from 'react';
 import {copyPlainText} from '@/lib/clipboard';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {useRequestRestart, useRestartState} from '@/hooks/useServiceRestart';
-import {useDrawer} from '@/components/ui';
+import {holdsTypedText, useDrawer} from '@/components/ui';
 import {confirmText, restartPanel} from './restart-model';
 import {serviceCards} from './system-screens';
 import styles from './SystemScreens.module.css';
@@ -47,7 +47,13 @@ function ConfirmDialog({panel, onClose}) {
       {onSuccess: () => onClose()});
   };
   return <dialog ref={ref} className={styles.dialog} aria-labelledby={`restart-title-${panel.name}`} data-testid="restart-dialog"
-    onCancel={onClose} onClose={onClose}>
+    onCancel={onClose} onClose={onClose} onClick={event => {   // T-1942: a click on the backdrop closes, unless a reason was typed
+      const box = ref.current;
+      if (!box || event.target !== box) return;
+      const r = box.getBoundingClientRect();
+      const outside = event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
+      if (outside && !holdsTypedText(box)) onClose();
+    }}>
     <form method="dialog" onSubmit={submit}>
       <h3 id={`restart-title-${panel.name}`} className={styles.sub}>{words.title}</h3>
       <p className={styles.line} data-testid="restart-dialog-cost"><b>Cost: </b>{words.cost}</p>

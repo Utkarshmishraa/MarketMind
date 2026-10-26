@@ -172,3 +172,18 @@ test('T-1594 Backtest › Paper links to the Day review and back', async ({page}
   await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Paper', exact: true})).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('day-review-scores')).toHaveAttribute('href', '/paper-ledger');
 });
+
+// T-1951: on a phone (touch, 360x780) every control of a review card is a 44 px touch target inside the screen width.
+test.describe('T-1951 phone touch targets', () => {
+  test.use({hasTouch: true, isMobile: true});
+  test('T-1951 review card marks, tags and title are 44 px touch targets at 360x780', async ({page}) => {
+    await open(page, AFTER_CLOSE, {size: {w: 360, h: 780}});
+    const boxes = await page.locator('[data-review-card] button').evaluateAll(els => els.map(e => {
+      const r = e.getBoundingClientRect();
+      return {name: (e.textContent || '').trim().slice(0, 30), w: r.width, h: r.height, left: r.left, right: r.right};
+    }));
+    expect(boxes.length).toBeGreaterThan(CARDS.length * 3);
+    expect(boxes.filter(b => b.h < 44 || b.w < 44)).toEqual([]);
+    expect(boxes.filter(b => b.left < 0 || b.right > 360)).toEqual([]);
+  });
+});

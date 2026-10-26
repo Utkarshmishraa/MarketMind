@@ -5,7 +5,7 @@
 // Learn mode, Density, version). No status, no prices, no money here: those live only in the Market & status panel.
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
@@ -67,6 +67,18 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
  */
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
   density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu}) {
+  const pagesNav = useRef(null);
+  // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
+  const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
+  // T-1940: on a phone the scrolling page tabs bring the current page into view. Only the nav's own scrollLeft moves:
+  // scrollIntoView also moved Chrome's sequential focus start to that link, so the first Tab skipped "Skip to content".
+  useEffect(() => {
+    const nav = pagesNav.current, link = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !link) return;
+    const box = nav.getBoundingClientRect(), r = link.getBoundingClientRect();
+    if (r.left < box.left) nav.scrollLeft -= box.left - r.left;
+    else if (r.right > box.right) nav.scrollLeft += r.right - box.right;
+  }, [pagesKey]);
   const clock = clockView(now, refreshedAt, statusAt, pollMs);
   // The clock tooltip carries the last-read age; the top bar has no duplicate "Updated" stamp.
   // T-1561: a page with many tabs (System has seven since Storage) needs tighter padding at 1366.
@@ -77,9 +89,11 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   return (
     <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined}>
       <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
-      <nav className={styles.nav} aria-label="Pages">
-        {pages.map((p) => (
-          <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
+      <nav ref={pagesNav} className={styles.nav} aria-label="Pages">
+        {pages.map((p) => (p.held
+          // T-1953: an owner-only page while the role is unknown: its space is kept, nothing shows, nothing to click
+          ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.label}</span>
+          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
         ))}
       </nav>
       <PageBar tabs={tabs} control={control} label="This page's tabs" />

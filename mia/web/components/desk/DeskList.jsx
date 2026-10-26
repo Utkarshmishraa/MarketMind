@@ -5,6 +5,8 @@
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
 import {useDrawer} from '@/components/ui/Drawer';
+import {QUICK_VIEW_DRAWER_ID} from '@/components/chart/quick-view-context';
+import {DESK_CHART_DRAWER} from './DeskChart';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {orderedSections, topUrgency, urgencyOf} from '@/lib/urgency';
@@ -138,9 +140,12 @@ function useBelowCounts(ref, sig) {
   return counts;
 }
 
+const CHART_DRAWERS = `${QUICK_VIEW_DRAWER_ID} ${DESK_CHART_DRAWER}`;
+
 export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFolds, laneFoot = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
-  // old Desk's panel did; the chart drawer stays (it follows the selection)
+  // old Desk's panel did; the chart drawer stays (it follows the selection; data-drawer-keep exempts it from T-1942's
+  // click-outside close)
   const drawer = useDrawer();
   const host = useRef(null);
   const pick = key => { if (String(drawer.openId || '').startsWith('kpi:')) drawer.close(); onSelect(key); };
@@ -150,7 +155,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   return (
     // T-1645 (axe aria-required-children, found once /orchestrator was the React Desk): one listbox per section holding only
     // its row options; the section heads, fold buttons and notes sit outside it
-    <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase}>
+    <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}>
       {orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act')).map(lane => {
         const folded = Boolean(lane.footer && folds[lane.id]);
         let rows = lane.rows;

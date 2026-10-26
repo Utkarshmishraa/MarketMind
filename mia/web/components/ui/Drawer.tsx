@@ -9,6 +9,10 @@
 // Dashboard research, Development tasks, the Desk) goes on it. A drawer opened from INSIDE the open drawer replaces it
 // and keeps it on a short back stack: "‹ Back · Esc" returns to it with its state (it stays mounted) and its scroll.
 // Esc on the first drawer closes it. A drawer opened from the page (or the rail) clears the stack.
+// T-1942 (owner 26 Oct): a click outside the open drawer closes it (every drawer, the whole stack), unless that click
+// itself opened, replaced or toggled a drawer, or the drawer holds text the user typed (a reason): then it stays open.
+// A selection list that drives an open drawer marks itself `data-drawer-keep="<drawer ids>"`: a click there keeps those
+// drawers open so they follow the selection (the Desk chart, T-1607), every other drawer still closes.
 // Each DrawerProvider is also a place the drawer is drawn (the page's positioned box, so the page's own styles apply);
 // only the place of the drawer on top draws one, so the DOM never holds two `.ui-drawer`.
 //
@@ -19,6 +23,7 @@
 // Presentation only: the caller passes the title, the state chip and the body.
 import {createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
+import {holdsTypedText} from './Popover';
 
 export interface DrawerContent {
   title: ReactNode;
@@ -56,9 +61,15 @@ interface StackApi {
   closeAll: () => void;
   topId: () => string | null;
   fromInside: () => boolean;
+  closedByOutside: (id: string) => boolean;
   setAside: (place: string, el: HTMLElement | null) => void;
 }
 const StackApiContext = createContext<StackApi | null>(null);
+/** The click landed in a selection list that keeps drawer `id` open (its `data-drawer-keep` lists the id). */
+function keeps(target: Node, id: string): boolean {
+  const zone = (target instanceof Element ? target : target.parentElement)?.closest('[data-drawer-keep]');
+  return Boolean(zone && (zone.getAttribute('data-drawer-keep') || '').split(/\s+/).includes(id));
+}
 const StackContext = createContext<Entry[]>([]);
 const PlaceContext = createContext<string>('');
 
@@ -75,6 +86,7 @@ function DrawerStack({children}: {children: ReactNode}) {
   const asides = useRef(new Map<string, HTMLElement>());
   const last = useRef<{target: EventTarget | null; at: number}>({target: null, at: 0});
   const focus = useRef<{el: Element | null; reveal: Entry | null; push: boolean} | null>(null);
+  const outside = useRef<{id: string; target: EventTarget | null} | null>(null);
 
   const openAside = useCallback(() => { const top = ref.current[ref.current.length - 1]; return top ? asides.current.get(top.place) || null : null; }, []);
   const commit = useCallback((next: Entry[], dropped: Entry[]) => {
@@ -142,6 +154,10 @@ function DrawerStack({children}: {children: ReactNode}) {
     },
     topId: () => ref.current[ref.current.length - 1]?.id || null,
     fromInside: inside,
+    closedByOutside(id) {   // this very click closed drawer `id` from outside (its opener: a toggle)
+      const hit = outside.current;
+      return Boolean(hit && hit.id === id && hit.target === last.current.target);
+    },
     setAside(place, el) { if (el) asides.current.set(place, el); else asides.current.delete(place); },
   }), [commit, inside]);
 
@@ -169,6 +185,23 @@ function DrawerStack({children}: {children: ReactNode}) {
   }, [stack]);
 
   const open = stack.length > 0;
+  // a click outside the open drawer closes it, before the page's own handler runs (capture): a click on another
+  // opener then opens that one on a fresh stack, and a click on the opener of the drawer it closed is that drawer's
+  // toggle (DrawerScope.open asks closedByOutside and does not open it again)
+  useEffect(() => {
+    if (!open) return undefined;
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      const top = ref.current[ref.current.length - 1];
+      const box = top ? asides.current.get(top.place) : null;
+      if (!target || !top || !box || box.contains(target) || holdsTypedText(box) || keeps(target, top.id)) return;
+      outside.current = {id: top.id, target};
+      api.closeAll();
+      focus.current = null;   // focus stays where the click went (the shared useDismiss rule), not back on the opener
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [open, api]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -287,6 +320,7 @@ function DrawerScope({idle, children}: {idle: boolean; children: ReactNode}) {
   const seq = useRef(0);
   const open = useCallback((next: DrawerContent) => {
     // the same drawer again from the page closes it (a toggle); from inside the drawer it is redrawn in place
+    if (next.id && api.closedByOutside(next.id)) return;
     if (next.id && api.topId() === next.id && !api.fromInside()) { api.closeAll(); return; }
     seq.current += 1;
     const key = seq.current;

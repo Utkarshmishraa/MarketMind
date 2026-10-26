@@ -166,6 +166,8 @@
 .ui-tab { color: var(--muted); text-decoration: none; padding: 4px 6px; border-radius: var(--r-control); font-size: var(--f14); line-height: 18px; }
 .ui-tab:hover { color: var(--text); }
 .ui-tab[aria-current="page"] { background: var(--panel2); color: var(--text); }
+/* T-1953: a page link or tab held until the viewer's role is known: it keeps its space and shows nothing */
+[data-held="role"] { visibility: hidden; pointer-events: none; }
 .ui-tabs-ctl { margin-left: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); }
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */

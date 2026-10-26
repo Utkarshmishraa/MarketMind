@@ -146,6 +146,33 @@ def test_dashboard_quotes_are_the_close_at_night_and_live_only_in_session():
     assert dashboard_market._quote_row("NSE:A", old, session, None)["status"] == "STALE"
 
 
+def test_t1945_heatmap_moves_reset_at_todays_open():
+    """Old: from Monday's open a quote still stamped Friday kept Friday's move (change_pct vs Kite's ohlc.close), so the
+    heatmap showed the previous session's moves into the new day. Fixed clock across Mon 26 Oct 2026 09:15 IST."""
+    friday = {"last_price": 101.0, "ohlc": {"close": 100.0, "open": 99.0}, "timestamp": "2026-10-23T15:29:59+05:30"}
+
+    def row(at, raw=friday):
+        now = at.astimezone(timezone.utc)
+        return dashboard_market._quote_row("NSE:A", raw, now, dashboard_market._closed_session(now), dashboard_market._moves_day(now))
+
+    early = row(ist(2026, 10, 26, 8, 40))                  # before the pre-open: Friday's close, labelled
+    assert early["status"] == "VALID" and early["price_label"] == "close 23 Oct" and early["change_pct"] == 1.0
+    assert dashboard_market._moves_day(ist(2026, 10, 26, 9, 5)) is None   # pre-open: the page's last-close view holds
+    after = row(ist(2026, 10, 26, 9, 20))                  # from the open: Friday's move is not today's
+    assert after["status"] == "STALE" and after["change_pct"] is None and after["open"] is None
+    assert after["price_label"] == dashboard_market.PREVIOUS_SESSION_LABEL and after["last_price"] == 101.0
+    today = {**friday, "timestamp": "2026-10-26T09:19:50+05:30"}
+    live = row(ist(2026, 10, 26, 9, 20), today)
+    assert live["status"] == "VALID" and live["change_pct"] == 1.0 and live["price_label"] is None
+    assert dashboard_market._moves_day(ist(2026, 10, 25, 11)) is None     # Sunday: no session, the close holds
+    # a batch served from the held rows re-ages the same way: no Friday move after the open
+    dashboard_market._HELD.clear()
+    dashboard_market._HELD["NSE:A"] = (__import__("time").monotonic(), {**early, "timestamp": "2026-10-23T09:59:59+00:00"})
+    held = dashboard_market._held_rows(["NSE:A"], ist(2026, 10, 26, 9, 20).astimezone(timezone.utc))[0]
+    dashboard_market._HELD.clear()
+    assert held["status"] == "STALE" and held["change_pct"] is None and held["price_label"] == dashboard_market.PREVIOUS_SESSION_LABEL
+
+
 # ----------------------------------------------------------------------------- live price stream
 
 def test_price_stream_off_market_sends_one_snapshot_and_takes_no_lease(monkeypatch):
