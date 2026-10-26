@@ -374,6 +374,8 @@
       age:{text:T.age,state:T.ageState,title:T.ageTitle},symbol:F.kiteSymbolText(row.symbol)||'',exchange:row.exchange||'NFO',
       kite:Boolean(row.symbol&&(row.kind==='position'||isIdea||row.kind==='waiting')),
       why:why.text?{label:`Why am I seeing this: ${row.chip?row.chip.text:String(row.kind||'').replaceAll('_',' ')}`,text:`${why.text}${why.source?` Source: ${why.source}.`:''}`,term:why.term||null}:null,
+      // T-2018: a paper-only option idea says why in one plain line (the server refuses its approval)
+      paperNote:row.paperOnly?row.paperOnly.reason:'',
       measured,naChip,test:Boolean(T.test),gone:Boolean(T.gone||row.gone)};
   }
   // Owner 23 Oct: the Levels card (first, top-left of the case grid): the entry (or average), the stop (current / trailed)

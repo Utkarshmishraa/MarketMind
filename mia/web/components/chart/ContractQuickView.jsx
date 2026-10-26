@@ -81,6 +81,7 @@ export function ContractQuickView({contract}) {
             emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : chart.error ? `Chart unavailable: ${chart.error}` : 'No candles today yet.'}}} /> : null}
         <p className={styles.dim}>Today · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
       </div>
+      {contract.note ? <p className={styles.dim} data-testid="quick-view-note">{contract.note}</p> : null}
       <Levels levels={view.levels} />
       {view.facts.length ? (
         <dl className={styles.facts} data-testid="quick-view-facts">

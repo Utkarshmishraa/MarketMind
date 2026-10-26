@@ -129,6 +129,15 @@ CREATE TABLE IF NOT EXISTS idea_direction_conflicts (
 CREATE INDEX IF NOT EXISTS idea_direction_conflicts_other ON idea_direction_conflicts(other_idea_id, mode);
 CREATE INDEX IF NOT EXISTS idea_direction_conflicts_session ON idea_direction_conflicts(mode, session, symbol);
 """
+# T-2014: the same-side cap's decision, once per option idea at its first entry event (direction_arbiter.side_cap_*).
+# counted = 1: the idea was raised (approvable) and so takes one of the side's open slots while it stays live.
+_SIDE_CAP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_side_cap (
+  idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, direction INTEGER NOT NULL,
+  capped INTEGER NOT NULL, counted INTEGER NOT NULL, open_same_side INTEGER NOT NULL, max_open_same_side INTEGER NOT NULL,
+  recorded_at TEXT NOT NULL, PRIMARY KEY (idea_id, mode));
+CREATE INDEX IF NOT EXISTS idea_side_cap_session ON idea_side_cap(mode, session, direction);
+"""
 # T-1351 (live 22 Oct HDFCBANK 690 PE: stopped 10:37, a new idea 12:53 activated 13:26 with nothing saying so): a new
 # entry on a contract (same underlying, side and CE / PE; same stock and side) whose earlier idea of the same session
 # was stopped carries the fact, stamped once at detection in its entry evidence. A label only: nothing is suppressed
@@ -435,6 +444,7 @@ class IdeaStore:
             conn.executescript(_NOTIFY_LOG_SCHEMA)
             conn.executescript(_ATTACH_SCHEMA)
             conn.executescript(_DIRECTION_SCHEMA)   # T-1353
+            conn.executescript(_SIDE_CAP_SCHEMA)    # T-2014
             self._void_premature_expiries(conn)
             self._annotate_double_lifecycles(conn)
             if self.mode == "LIVE":
@@ -746,6 +756,7 @@ class IdeaStore:
         from orchestrator.ideas import direction_arbiter, intraday_regime
         if test:
             arbiter, regime_cfg = dict(direction_arbiter.DEFAULTS), dict(intraday_regime.DEFAULTS)
+            cap_cfg = {**direction_arbiter.SIDE_CAP_DEFAULTS, "enabled": False}
         else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
             try:
                 from orchestrator.ideas.params import load_params
@@ -753,6 +764,7 @@ class IdeaStore:
             except Exception:  # noqa: BLE001
                 params = {}
             arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
+            cap_cfg = direction_arbiter.side_cap_settings(params)   # T-2014: unreadable -> the cap stays on
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
         # side's post is not live at that post, whichever of the two this call writes first
@@ -833,6 +845,7 @@ class IdeaStore:
                         continue
                 reentry = self._UNSET   # T-1351: looked up once per idea, only when it has a new entry event
                 conflict = self._UNSET  # T-1353: the direction arbiter, once per idea, only on a new entry event
+                side_cap = self._UNSET  # T-2014: the same-side cap, once per idea, only on a new entry event
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -874,10 +887,17 @@ class IdeaStore:
                         # and the idea must read the same with the gate off or in shadow (T-225 parity)
                         regime_fact = intraday_regime.assess(idea.kind, idea.side, idea.contract, stamp.get("regime"),
                                                              detected, regime_cfg)
+                        if side_cap is self._UNSET:
+                            other_hold = (hold is not None or regime_fact["held"]
+                                          or bool(conflict and conflict.get("holds_newer")))
+                            side_cap = self._side_cap(conn, idea, cap_cfg, other_hold, now)
                         detail = {**detail, "evidence": {**(detail.get("evidence") or {}), **stamp,
                                                          REENTRY_KEY: reentry,
                                                          direction_arbiter.CONFLICT_KEY: conflict,
-                                                         intraday_regime.INTRADAY_KEY: regime_fact}}
+                                                         intraday_regime.INTRADAY_KEY: regime_fact,
+                                                         direction_arbiter.SIDE_CAP_KEY: side_cap}}
+                        if side_cap is not None and side_cap["capped"]:   # T-2014
+                            message = f"{side_cap['label']}\n{message}"
                         if reentry is not None:   # T-1351: the trader sees it on the alert itself
                             message = f"{reentry['label']}\n{message}"
                         if conflict is not None:   # T-1353
@@ -962,6 +982,10 @@ class IdeaStore:
                         note = f" · CONFLICT with {clash['other_word']}{note}"
                     if regime_fact is not None and regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
                         note = f" · AGAINST MARKET{' (held)' if regime_fact['held'] else ''}{note}"
+                    capped = (side_cap if event.type in self.EVIDENCE_EVENT_TYPES and side_cap is not self._UNSET
+                              and side_cap is not None and side_cap["capped"] else None)
+                    if capped is not None:   # T-2014
+                        note = f" · SIDE CAP{note}"
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
@@ -982,7 +1006,11 @@ class IdeaStore:
                     if regime_fact is not None:
                         payload[intraday_regime.INTRADAY_KEY] = regime_fact
                         if regime_fact["held"] and event.type in ENTRY_TYPES and "status" not in extra:
-                            extra["status"] = ALERT_ONLY   # T-1354 rule hold_against (default off): information only
+                            extra["status"] = ALERT_ONLY   # T-1354 rule hold_against: information only
+                    if capped is not None:
+                        payload[direction_arbiter.SIDE_CAP_KEY] = capped
+                        if event.type in ENTRY_TYPES and "status" not in extra:
+                            extra["status"] = ALERT_ONLY   # T-2014 same-side cap: information only
                     created.append(self.inbox.accept_in(
                         conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
                         category=category,
@@ -1376,6 +1404,34 @@ class IdeaStore:
                 "idea_at": top["idea_at"], "pairs": len(rows), "rule": top["rule"], "action": top["action"],
                 "holds_newer": holds_newer,
                 "label": da.fact(top["idea_side"], top["other_side"], top["other_label"], since, posted, shown)}
+
+    def _side_cap(self, conn: sqlite3.Connection, idea: Idea, cfg: dict, other_hold: bool, now: str) -> dict | None:
+        """T-2014: the same-side cap for an OPTION idea with a new entry event. Decided once (first entry event,
+        ``idea_side_cap``): capped when ``max_open_same_side`` raised ideas of the same direction (any underlying, this
+        session) are still live (direction_arbiter.LIVE_STATUSES). An idea held for another reason is not counted, so
+        it never takes a slot. Returns the fact, or None (cap off, not an option, direction unknown)."""
+        from orchestrator.ideas import direction_arbiter as da
+        dirn = da.direction(idea.kind, idea.side, idea.contract)
+        if not cfg.get("enabled") or idea.kind != "OPTION" or dirn is None:
+            return None
+        limit = int(cfg["max_open_same_side"])
+        row = conn.execute("SELECT capped, open_same_side, max_open_same_side FROM idea_side_cap WHERE idea_id=?"
+                           " AND mode=?", (idea.idea_id, self.mode)).fetchone()
+        if row is not None:
+            return da.side_cap_fact(bool(row["capped"]), row["open_same_side"], row["max_open_same_side"], dirn)
+        live = sorted(da.LIVE_STATUSES)
+        open_count = conn.execute(
+            f"SELECT COUNT(*) FROM idea_side_cap c JOIN ideas i ON i.idea_id = c.idea_id AND i.mode = c.mode"
+            f" WHERE c.mode=? AND c.session=? AND c.direction=? AND c.counted=1 AND c.idea_id<>?"
+            f" AND i.status IN ({','.join('?' * len(live))})",
+            (self.mode, idea.opened_session.isoformat(), dirn, idea.idea_id, *live)).fetchone()[0]
+        capped = open_count >= limit
+        conn.execute("INSERT INTO idea_side_cap VALUES (?,?,?,?,?,?,?,?,?)",
+                     (idea.idea_id, self.mode, idea.opened_session.isoformat(), dirn, int(capped),
+                      int(not capped and not other_hold), open_count, limit, now))
+        if capped:
+            self.last_save.setdefault("side_capped", []).append(idea.idea_id)
+        return da.side_cap_fact(capped, open_count, limit, dirn)
 
     def _record_conflicts(self, conn: sqlite3.Connection, idea: Idea, event, mine: int, rule: str,
                           detected: datetime, now: str, routable: bool) -> list[dict]:
@@ -1880,7 +1936,7 @@ class IdeaStore:
         if settings is None or not backtest_gate.enforce_mode(settings):
             return backtest_gate.Screen(False, verdicts)
         known, stored = self._stored_gate(ideas)
-        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, set(settings["entry_events"]),
+        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, backtest_gate.gated_events(settings),
                                               str(settings["gate"].get("mode") or "enforce"))   # T-1357
         return backtest_gate.Screen(True, verdicts, holds, held)
 

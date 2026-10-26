@@ -63,6 +63,18 @@ def liquidity_margin(raw: dict) -> float:
     return float(value)
 
 
+def liquidity_refire_step(raw: dict) -> float:
+    """T-2002: alerts.yaml ``liquidity_hysteresis.refire_step`` (UNCALIBRATED, ADVISORY): a position leg whose thin
+    read the user was already told (an earlier firing that cleared, or the thin quote its idea was shown with) re-opens
+    LIQUIDITY_WORSENED only when the spread rose by this share of that read (or the bid vanished, or another limit is
+    past). Missing or invalid = 0 (any thin read re-opens it: a config error never hides an alert)."""
+    block = raw.get("liquidity_hysteresis") if isinstance(raw, dict) else None
+    value = block.get("refire_step") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 10:
+        return 0.0
+    return float(value)
+
+
 def parse(raw: dict) -> dict:
     """Validate the ``service`` block. Raises AlertServiceConfigError."""
     block = raw.get("service") if isinstance(raw, dict) else None
@@ -92,7 +104,8 @@ def parse(raw: dict) -> dict:
         if kind in lower:
             raise AlertServiceConfigError(f"service.supersedes.{kind} lists itself")
     return {"ttl": ttl, "ttl_by_kind": by_kind, "cooldown": cooldown, "supersedes": supersedes,
-            "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw)}, "overdue_minutes": overdue,
+            "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw),
+                                                "refire_step": liquidity_refire_step(raw)}, "overdue_minutes": overdue,
             "error": None}
 
 
@@ -100,7 +113,7 @@ def safe(error: str) -> dict:
     """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
     return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
             "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": {**SAFE_APPROACH, "clear_margin": 0.0},
-            "liquidity": {"clear_margin": 0.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES, "error": error}
+            "liquidity": {"clear_margin": 0.0, "refire_step": 0.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES, "error": error}
 
 
 def load(path: Path | None = None) -> dict:

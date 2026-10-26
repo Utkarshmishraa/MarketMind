@@ -254,3 +254,38 @@ def test_risk_block_ignores_a_legacy_trading_block_and_shows_no_budget_without_o
     out = lv.risk_block(50.0, 42.0, [60.0], 350, 350, RISK[0], "v", one_r_reason="Kite margins not read yet today")
     assert out["max_trades_per_day"] is None and "size_flag" not in out and "budget" not in out   # T-887
     assert "daily_limit" not in out
+
+
+def test_personal_levels_and_expiry_next_day_option_gets_same_day_premium_stop():
+    """T-2003: 26 Oct NIFTY 22700PE (expiry 27 Oct = 1 session) bought 286: the staged 2-session levels put the stop
+    42 % below entry (166.7) and no warning ever fired. Inside the staged expiry floor the stop is the intraday option
+    rule's premium floor (options.min_risk_pct) and targets options.targets_r x R."""
+    opened = datetime(2026, 10, 26, 9, 22, tzinfo=IST)
+    req = option_req(tradingsymbol="NIFTY26O2722700PE", underlying="NIFTY", strike=22700, option_type="PE",
+                     expiry="2026-10-27", entry_price=286.0, quantity=130, lot_size=65, opened_at=opened.isoformat())
+    contract = Contract("NIFTY26O2722700PE", 0, "NIFTY", date(2026, 10, 27), 22700.0, "PE", 65)
+    opts = PARAMS["options"]
+    floor = 286.0 * (1 - opts["min_risk_pct"] / 100)
+    # wide day (ATR 420): the old staged stop is far below the premium floor -> the floor
+    out = lv.compute(req, ctx=ctx(symbol="NIFTY_50", close=22750, atr=420.0), spot=22520.0,
+                     spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY", risk=RISK, now=opened)
+    old = staged_levels(286.0, 22520.0, contract, opened, 420.0, PARAMS["staged"])
+    assert old is not None and old[0] < floor - 20          # the old answer: a stop far wider than the floor
+    assert out["status"] == "AVAILABLE" and out["horizon"] == "SAME_DAY"
+    assert out["stop"] == pytest.approx(floor, abs=0.05) and out["stop"] < 286.0
+    risk = 286.0 - out["stop"]
+    assert out["targets"] == [pytest.approx(286.0 + k * risk, abs=0.05) for k in opts["targets_r"]]
+    assert out["underlying_invalidation"] is None and "same-day premium levels" in out["method"]
+    # quiet day: a staged stop nearer than the floor is kept (never widened)
+    quiet = lv.compute(req, ctx=ctx(symbol="NIFTY_50", close=22750, atr=210.0), spot=22690.0,
+                       spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY", risk=RISK, now=opened)
+    near = staged_levels(286.0, 22690.0, contract, opened, 210.0, PARAMS["staged"])
+    assert near[0] > floor and quiet["stop"] == near[0]
+
+
+@pytest.mark.parametrize("expiry, same_day", [("2026-10-26", True), ("2026-10-28", True), ("2026-10-29", False)])
+def test_personal_levels_and_expiry_floor_is_the_staged_floor(expiry, same_day):
+    """T-2003: fewer sessions to expiry than staged.expiry_floor (3) -> same-day levels; at the floor -> staged."""
+    opened = datetime(2026, 10, 26, 10, 0, tzinfo=IST)
+    contract = Contract("X", 0, "NIFTY", date.fromisoformat(expiry), 22700.0, "PE", 65)
+    assert lv.near_expiry(contract, opened, PARAMS) is same_day

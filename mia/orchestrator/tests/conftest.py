@@ -17,6 +17,13 @@ def no_machine_signal_mode_override(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def option_paper_only_off(monkeypatch):
+    """Owner 26 Oct 2026: OPTION_PAPER_ONLY is ON by default in the service; the older suites test option approvals and
+    alerts with it off. test_option_paper_only.py runs the default (ON)."""
+    monkeypatch.setenv("OPTION_PAPER_ONLY", "false")
+
+
+@pytest.fixture(autouse=True)
 def no_background_idea_scans(monkeypatch):
     """Test apps use fake credentials; the live idea worker must never reach real data sources."""
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
@@ -51,6 +58,8 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
     async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
+    if not request.module.__name__.endswith("test_t2013_strike_liquidity"):   # T-2013: strike choice reads as liquid
+        monkeypatch.setattr(liquidity, "strike_liquidity_reason", lambda *a, **k: None)
 
 
 @pytest.fixture(autouse=True)

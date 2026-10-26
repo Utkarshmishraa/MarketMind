@@ -607,6 +607,46 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
     return answers
 
 
+STRIKE_LIQUIDITY_DEFAULTS = {"enabled": True, "max_strikes": 3, "min_oi_lots": 500, "max_spread_pct": 1.5,
+                             "min_premium_ticks": 100}
+
+
+def strike_liquidity_settings(params: dict | None) -> dict:
+    """T-2013: config/ideas.yaml ``strike_liquidity`` (UNCALIBRATED). Unreadable values keep the defaults: a check that
+    cuts risk stays on when its config cannot be read."""
+    block = (params or {}).get("strike_liquidity") or {}
+    out = dict(STRIKE_LIQUIDITY_DEFAULTS)
+    out["enabled"] = block.get("enabled", True) is not False
+    for key in ("max_strikes", "min_oi_lots", "max_spread_pct", "min_premium_ticks"):
+        value = _num(block.get(key))
+        if value is not None and value > 0:
+            out[key] = value
+    out["max_strikes"] = int(out["max_strikes"])
+    return out
+
+
+def strike_liquidity_reason(answer, contract: dict, limits: dict, cfg: dict, now: datetime | None = None) -> str | None:
+    """T-2013: None when the contract may be chosen, else why not. ``answer`` = (quote, reason) from
+    prefetch_contract_quotes; ``limits`` = risk.yaml option_quality, tightened by ``cfg`` (strike_liquidity_settings):
+    open interest >= min_oi_lots, spread <= max_spread_pct, and a premium of at least min_premium_ticks ticks (100 =
+    one tick is at most 1 % of the premium). Every build_quote check applies; no quote fails closed."""
+    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote read")
+    if not isinstance(quote, dict):
+        return f"no live quote ({why or 'unknown'})"
+    strict = {**limits, "min_option_oi": max(_num(limits.get("min_option_oi")) or 0, cfg["min_oi_lots"]),
+              "max_bid_ask_spread_percent": min(_num(limits.get("max_bid_ask_spread_percent")) or cfg["max_spread_pct"],
+                                                cfg["max_spread_pct"])}
+    judged = build_quote(chain_from_contract_quote(quote, str(contract.get("underlying") or "")), contract, strict, now)
+    if judged["verdict"] != OK:
+        return "; ".join(judged["reasons"]) or judged["verdict"]
+    premium = judged["ltp"] if judged["ltp"] and judged["ltp"] > 0 else (judged["bid"] + judged["ask"]) / 2
+    tick = _num(contract.get("tick_size")) or 0.05
+    floor = round(cfg["min_premium_ticks"] * tick, 2)
+    if premium < floor:
+        return f"premium {premium:g} below floor {floor:g} ({cfg['min_premium_ticks']:g} ticks of {tick:g})"
+    return None
+
+
 def chain_from_contract_quote(quote: dict, underlying: str) -> dict:
     """A one-row chain from a single-contract quote, so build_quote runs every check unchanged on real numbers."""
     side = str(quote.get("option_type") or "").upper()

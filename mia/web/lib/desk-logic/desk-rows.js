@@ -49,13 +49,32 @@
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is
   // listed in. T-1580: an approve row's section follows its approval (sectionOf).
   const SECTION_OF = Object.freeze({active: 'active', waiting: 'decide', approve: 'decide', entrywait: 'entry', ended: 'done', hardexit: 'care', held: 'care'});
+  // T-2018 (coordinator 26 Oct: the user reads Ready to take / Take with care as "enter now"): a paper-only idea is never
+  // listed there, whatever its phase (an approve, held, hard-to-exit or waiting row); it is Watch only. Your own trade and
+  // an ended idea keep their lane.
+  const PAPER_KEEPS = new Set(['active', 'ended']);
   function sectionOf(row) {
     if (!row) return null;
+    if (row.paperOnly && !PAPER_KEEPS.has(row.lane)) return 'watch';
     if (row.lane === 'approve' && !row.test) {
       if (row.approval?.mode === 'override') return 'care';
       if (row.approval?.mode === 'none') return 'watch';
     }
     return SECTION_OF[row.lane] || null;
+  }
+  // T-2009 (owner 26 Oct: stock and option buying ideas were mixed in one list; T-1348 removed the filters, so no tabs or
+  // chips come back): every lane lists its rows in two always-visible groups, Options first, then Stocks. A row's group is
+  // its segment (FNO = option, STOCK / EQUITY = stock; every row builder sets it), and the row says "Option" or "Stock".
+  const ASSET_GROUPS = Object.freeze([
+    Object.freeze({id: 'option', title: 'Options', label: 'Option', empty: 'No option rows here.'}),
+    Object.freeze({id: 'stock', title: 'Stocks', label: 'Stock', empty: 'No stock rows here.'}),
+  ]);
+  const assetOf = row => (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase()) ? 'stock' : 'option');
+  // lane rows -> {rows: Options then Stocks (each in the lane's own order), groups: [{id, title, label, empty, rows, total}]};
+  // `all` (the lane's every row, capped ones included) gives each group's count
+  function groupByAsset(visible, all) {
+    const groups = ASSET_GROUPS.map(g => ({...g, rows: visible.filter(r => assetOf(r) === g.id), total: (all || visible).filter(r => assetOf(r) === g.id).length}));
+    return {rows: groups.flatMap(g => g.rows), groups};
   }
   const FOLDED_BY_DEFAULT = Object.freeze(['done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
@@ -253,8 +272,22 @@
   }
   // T-531 D6 (audit 9 Oct: "My trades" rows showed no average, stop or target): one levels line per row, never cut
   const levelsLine = parts => parts.filter(Boolean).join(' · ');
-  const baseRow = (o) => ({lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
-    dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o});
+  // T-2018 (owner 26 Oct, mia/orchestrator/ideas/paper_only.py): the server stamps an option idea held to paper only with
+  // paper_only {label, reason} and refuses its approval. Every row built from such an item carries it: the row shows the
+  // label as a chip and its case header and quick view the reason; it is never approvable here.
+  function paperOnlyOf(src) {
+    const p = src && typeof src === 'object' ? src.paper_only : null;
+    if (!p || typeof p !== 'object' || typeof p.label !== 'string' || !p.label.trim()) return null;
+    return {label: p.label.trim(), reason: typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim() : 'Paper only: this idea cannot be approved.'};
+  }
+  const baseRow = (o) => {
+    const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
+      dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o};
+    const paper = paperOnlyOf(row.src);
+    row.paperOnly = paper;
+    if (paper && row.chip?.text !== paper.label && !row.flags.includes(paper.label)) row.flags = [paper.label, ...row.flags];
+    return row;
+  };
 
   // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): on the row SL and T1 are
   // MIA's own levels; the owner's GTT triggers ride along as "your GTT", never as SL / T1
@@ -316,7 +349,9 @@
   const isPersonalAlert = g => { const a = (g && g.latest) || {}; return String(a.category || '').toUpperCase() === 'PERSONAL_TRADE' || Boolean(a.position_id) || Boolean(a.held_link_id); };
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
-    return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
+    // T-2009: an approved stock idea is a Stock row (the default segment is FNO)
+    const stock = !ideaSideOf(w, idea).option && (String(idea.kind || '').toUpperCase() === 'EQUITY' || String(idea.segment || '').toUpperCase() === 'STOCK');
+    return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: stock ? 'NSE' : 'NFO', ideaId: w.idea_id, segment: stock ? 'STOCK' : 'FNO',
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
       // T-1184 (owner 24 Oct, spec 7.3): approving means "MarketMind monitors this alert", never "you bought it"
       sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · monitoring since ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: MONITORING, tone: 'dec'}, tier: 'info',
@@ -428,7 +463,9 @@
     // display only - the sound decision below still uses the raw verdict, alert rules are unchanged
     const entryAlert = ctx.thinShown ? ctx.thinShown(`q:${item.event_id}`, entryAlertRaw) : entryAlertRaw;
     let chip, approval;
+    const paper = paperOnlyOf(item);
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.', short: 'TEST data, never approvable'}; }
+    else if (paper) { chip = {text: paper.label, tone: 'info'}; approval = {mode: 'none', reason: paper.reason, short: 'paper only, not approvable'}; }
     else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
       const ev = String(item.payload?.event_type || 'NOTICE');
       chip = {text: ev === 'APPROACHING' ? 'APPROACHING' : 'NOTICE', tone: 'info'};   // T-1348: its row adds WAITING x% away (flags)
@@ -1080,7 +1117,8 @@
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
       const historyCapped = def.id === 'done' && histRows.length >= 200;
-      return {...def, title, summary, rows: visible, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
+      const byAsset = groupByAsset(visible, all);   // T-2009: Options, then Stocks
+      return {...def, title, summary, rows: byAsset.rows, groups: byAsset.groups, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
         toDecide: def.id === 'decide' ? all.filter(r => r.lane === 'approve' && r.approvable).length : 0,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
@@ -1205,7 +1243,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, ASSET_GROUPS, assetOf, groupByAsset, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,

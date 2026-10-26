@@ -80,7 +80,8 @@ class Upstream:
                 return httpx.Response(404)
             as_of = (self.clock or datetime.now(timezone.utc)).astimezone(IST).isoformat()
             return httpx.Response(200, json={"as_of": as_of, "price": {"ltp": self.underlying["ltp"]},
-                                             "tf": {tf: {"atr14": v} for tf, v in self.underlying["atr"].items()}})
+                                             "tf": {tf: {"atr14": v, "close": (self.underlying.get("close") or {}).get(tf)}
+                                                    for tf, v in self.underlying["atr"].items()}})
         if request.url.path == "/api/orchestrator/inbox/personal-events":
             self.inbox.append(body)
             return httpx.Response(200, json={"status": "accepted", "event_id": body["event_id"]})
@@ -359,7 +360,7 @@ def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
                             "stop": 4.6, "initial_stop": 4.05, "trailed": True, "targets": [8.7, 10.85, 13.3]}
     assert block["yours"]["source"] == "BROKER_GTT" and (block["yours"]["gtt_stop"], block["yours"]["gtt_target"]) == (5.0, 11.0)
     assert block["yours"]["gtt_as_of"] == "2026-10-22T06:30:00+00:00" and block["yours"]["own_stop"] is None
-    assert "never as SL" in block["rule"]
+    assert block["in_force"] == {"stop": 5.0, "source": "BROKER_GTT", "label": "your broker GTT stop"}
     no_gtt = level_sources({**pos, "broker_gtt": {"status": "NO_MATCHING_ACTIVE_EXIT", "triggers": []}})
     assert no_gtt["yours"]["gtt_stop"] is None and no_gtt["mia"]["stop"] == 4.6
     # code review 23 Oct #8: two covering triggers at the SAME level (a duplicate after a modify) are one GTT level;
@@ -369,6 +370,22 @@ def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
     assert dup["yours"]["gtt_stop"] == 5.0
     two = level_sources({**pos, "broker_gtt": {"status": "AVAILABLE", "triggers": [stop, {**stop, "trigger": 4.5}]}})
     assert two["yours"]["gtt_stop"] is None
+
+
+def test_t2003_one_stop_in_force_owner_plan_then_gtt_then_mia_rule():
+    """T-2003 (26 Oct open NIFTY 22700PE: Tracker 133.4, GTT 89.6 as the risk stop, monitor "no plan"): ONE stop by the
+    owner's precedence, the same figure in level_sources.in_force and in the risk read (risk_now / day facts)."""
+    from trade_tracker.personal_trades import level_sources, stop_in_force
+    gtt = {"status": "AVAILABLE", "triggers": [{"label": "STOP_TRIGGER", "trigger": 89.6, "price": 89.0,
+                                                "covers_position": True}]}
+    rule = {"side": "BUY", "levels": {"status": "AVAILABLE", "stop": 133.4, "targets": [200.0]}, "current_stop": 133.4}
+    assert stop_in_force(rule) == {"stop": 133.4, "source": "MIA_RULE", "label": "MIA rule stop"}
+    with_gtt = {**rule, "broker_gtt": gtt}
+    assert stop_in_force(with_gtt)["stop"] == 89.6 and stop_in_force(with_gtt)["source"] == "BROKER_GTT"
+    planned = {**with_gtt, "user_plan": {"stop": 120.0}}
+    assert stop_in_force(planned) == {"stop": 120.0, "source": "USER_PLAN", "label": "your plan stop"}
+    assert level_sources(planned)["in_force"] == stop_in_force(planned)
+    assert stop_in_force({"side": "BUY"}) == {"stop": None, "source": None, "label": None}
 
 
 def test_t1311_the_positions_view_carries_the_level_block(setup):

@@ -183,7 +183,7 @@ def test_direction_arbiter_unknown_rule_reads_as_off():
     assert direction_arbiter.settings({"direction_arbiter": {"rule": "withdraw_older"}}) == {"rule": "withdraw_older"}
     shipped = yaml.safe_load((Path(ideas_params.DEFAULT_PATH)).read_text(encoding="utf-8"))
     assert shipped["direction_arbiter"]["rule"] == "off"
-    assert shipped["intraday_regime"]["hold_against"] is False
+    assert shipped["intraday_regime"]["hold_against"] is True   # T-2014: the direction filter ships on
 
 
 # ── T-1354: the current intraday regime ─────────────────────────────────────────────────────────────────────────────

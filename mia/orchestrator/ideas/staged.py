@@ -233,6 +233,13 @@ def index_min_sessions(params: dict) -> int:
     return int(params["index_min_sessions_to_expiry"])
 
 
+def expiry_floor(params: dict, index: bool) -> int:
+    """The staged expiry floor in NSE trading sessions: index ``index_min_sessions`` or stock
+    ``staged.stock_min_sessions_to_expiry``. A contract with fewer sessions left is outside the staged levels' horizon
+    (T-2003: personal levels switch to same-day premium levels there)."""
+    return index_min_sessions(params) if index else int(params["stock_min_sessions_to_expiry"])
+
+
 def expiry_eligible(contracts: list[Contract], side: str, session: date, params: dict,
                     index: bool) -> tuple[list[Contract], int]:
     """Contracts of ``side`` far enough from expiry, and the minimum applied.
@@ -248,17 +255,54 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     options four trading days before expiry, so a card inside that window says so (``stock_card_notices``). A missing
     key fails (no code default).
     """
-    minimum = index_min_sessions(params) if index else int(params["stock_min_sessions_to_expiry"])
+    minimum = expiry_floor(params, index)
     return session_eligible(contracts, side, session, minimum), minimum   # T-1610: the one floor helper (options.py)
 
 
+NO_LIQUID_STRIKE = "NO_LIQUID_STRIKE"
+
+
+@dataclass
+class StrikeLiquidity:
+    """T-2013 (expert review 26 Oct 2026 #3: SONACOMS 780CE OI 86 lots, IREDA spread 2.48 %, IDEA 11PE premium 0.46
+    whose costs were about its whole loss): liquidity INSIDE the strike choice, before an idea exists. ``judge``
+    returns None when a contract passes (OI, spread, premium floor: ``liquidity.strike_liquidity_reason``) or the
+    reason it fails. The chooser tries the rule's strike, then the next strikes nearest the spot (toward ATM), at most
+    ``max_strikes``; none passes = no contract, recorded in ``refused`` as {"<underlying> <side>": {reason, tried}}."""
+    judge: Callable[[Contract], str | None]
+    max_strikes: int = 3
+    refused: dict = field(default_factory=dict)
+
+
 def choose_staged_contract(contracts: list[Contract], spot: float, side: str, session: date, atr: float,
-                           params: dict, index: bool) -> Contract | None:
+                           params: dict, index: bool, liquidity: StrikeLiquidity | None = None) -> Contract | None:
+    """The staged contract: nearest expiry with at least the expiry floor's sessions left (a nearer expiry with 2 or
+    fewer sessions moves to the next one, ``expiry_eligible``), the strike rule's strike. With ``liquidity`` (T-2013,
+    the live pass) only a strike that passes its judge; None when no strike of the nearest ones does."""
     eligible, _ = expiry_eligible(contracts, side, session, params, index)
     if not eligible:
         return None
     expiry = min(c.expiry for c in eligible)
     chain = sorted((c for c in eligible if c.expiry == expiry), key=lambda c: c.strike)
+    pick = _rule_strike(chain, spot, side, atr, params, index)
+    if pick is None or liquidity is None:
+        return pick
+    pool = [c for c in chain if c.strike % 100 == 0] if index else chain
+    nearest = sorted((c for c in pool if c is not pick), key=lambda c: (abs(c.strike - spot), c.strike))
+    tried = []
+    for candidate in [pick, *nearest][:max(1, int(liquidity.max_strikes))]:
+        reason = liquidity.judge(candidate)
+        if reason is None:
+            return candidate
+        tried.append({"tradingsymbol": candidate.tradingsymbol, "reason": reason})
+    liquidity.refused[f"{pick.underlying} {side}"] = {"reason": NO_LIQUID_STRIKE, "session": session.isoformat(),
+                                                      "spot": round(spot, 2), "tried": tried}
+    return None
+
+
+def _rule_strike(chain: list[Contract], spot: float, side: str, atr: float, params: dict,
+                 index: bool) -> Contract | None:
+    """The strike rule's contract on one expiry's chain (sorted by strike)."""
     if index:
         # T-876: config/ideas.yaml staged.index_strike_rule decides (was an ITM code literal while the only strike key,
         # strike_rule, said first_otm). first_itm: CE at or below spot, PE at or above; first_otm: CE above, PE below.
@@ -653,8 +697,12 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                     option_bars: Callable[[Contract], list[Bar]], params: dict,
                     future_option_bars: Callable[[Contract], list[Bar]] | None = None,
                     now: datetime | None = None, volume_profile: SlotProfile | None = None,
-                    stored_approaching: Mapping[str, datetime | None] | None = None) -> list[Idea]:
+                    stored_approaching: Mapping[str, datetime | None] | None = None,
+                    strike_liquidity: StrikeLiquidity | None = None) -> list[Idea]:
     """One session for one underlying. Returns ideas (pending, active or closed) with staged events.
+
+    T-2013: ``strike_liquidity`` (live pass): the contract chooser takes only a strike that passes it (None: replay,
+    backtest, no quotes: the strike rule alone, as before).
 
     T-1430: ``stored_approaching`` (live pass): {idea_id: time of its stored APPROACHING event, or None} for every
     staged idea already stored this session. A stored idea is re-derived with exactly the notice it was stored with
@@ -692,7 +740,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         if setup is None and at_signal is None:
             if approach is not None:
                 ideas += _approaching_only(root, side, prev, bars[0].session, approach, contracts, params, index,
-                                           clock_at=now or bars[-1].ts + timedelta(minutes=1), bars=bars)
+                                           clock_at=now or bars[-1].ts + timedelta(minutes=1), bars=bars,
+                                           strike_liquidity=strike_liquidity)
             continue
         watched = setup is not None
         if setup is None:
@@ -700,7 +749,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             setup.reasons = [f"{'above previous-day high' if side == 'CE' else 'below previous-day low'} {setup.level:,.2f}"]
         if not watched:
             setup.watch_at, setup.spot_at_watch = at_signal
-        contract = choose_staged_contract(contracts, setup.spot_at_watch, side, setup.session, prev.atr, params, index)
+        contract = choose_staged_contract(contracts, setup.spot_at_watch, side, setup.session, prev.atr, params, index,
+                                          strike_liquidity)
         if contract is None:
             continue
         if not index:
@@ -872,7 +922,7 @@ def moved_away_at(prev: DailyContext, bars: list[Bar], side: str, after: datetim
 
 def _approaching_only(root: str, side: str, prev: DailyContext, session: date, approach: tuple,
                       contracts: list[Contract], params: dict, index: bool, clock_at: datetime,
-                      bars: list[Bar] | None = None) -> list[Idea]:
+                      bars: list[Bar] | None = None, strike_liquidity: StrikeLiquidity | None = None) -> list[Idea]:
     """An APPROACHING notice whose break has not (yet) come: same idea id as cycle 1, so a later live pass
     that sees the break appends WATCHLIST / IDEA to it.
 
@@ -881,7 +931,7 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
     clock (``clock_at``: the live pass's ``now`` or the last closed bar) has passed it: status EXPIRED with an
     IDEA_EXPIRED that has no entry price. A terminal idea no longer holds its contract (T-1352) and is no longer live
     for the direction arbiter (T-1353). Before the cut-off it stays APPROACHING."""
-    contract = choose_staged_contract(contracts, approach[1], side, session, prev.atr, params, index)
+    contract = choose_staged_contract(contracts, approach[1], side, session, prev.atr, params, index, strike_liquidity)
     if contract is None:
         return []
     idea = Idea(idea_id=stable_id("STAGED", root, side, session, 1), kind="OPTION", symbol=root, side="BUY",

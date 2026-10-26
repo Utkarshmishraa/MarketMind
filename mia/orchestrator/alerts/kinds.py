@@ -29,7 +29,8 @@ SPEC_7_6 = {
     "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"),
                          "producer": "liquidity watch facts.liquidity_watch (monitor worker) -> service.report_liquidity_in"},
     # T-1041 (approve-to-track AT-7): not a MASTER-SPEC 7.6 row; a quiet ACTION when a tracked idea's buy is linked
-    "entry_detected": {"kinds": ("ENTRY_DETECTED",),
+    # T-2001: a buy of a held-by-backtest or thin-when-shown idea is one CRITICAL ENTRY_AGAINST_EVIDENCE instead
+    "entry_detected": {"kinds": ("ENTRY_DETECTED", "ENTRY_AGAINST_EVIDENCE"),
                        "producer": "IdeaStore link to ENTERED -> service.report_entry_detected_in"},
     # T-1040 (approve-to-track AT-6): not a MASTER-SPEC 7.6 row; one CRITICAL re-fire for a tracked trade still open
     # N minutes after its plan ended
