@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
+import {SHELL_MACHINE_PATH} from './support/config-context';
 
 // Independent expected names: do not import the production map into the regression.
 // T-1399 (T-1394 one layout): [path, title name, page heading, the header page that is current, the page tab]; Insight is
@@ -21,6 +22,10 @@ async function mockPages(page: Page) {
       return route.fulfill({contentType: 'text/html', body: '<main>SIMULATED Desk fixture</main>'});
     }
     if (url.origin === origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    // T-1953: the shell draws the tester page list until the server says owner, so the fixture says owner (all pages)
+    if (url.pathname === SHELL_MACHINE_PATH) {
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({role: 'live', source: 'SIMULATED fixture', access: 'owner'})});
+    }
     const body = {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: [], jobs: [], alerts: [], runs: [],
       observed_at: '2026-10-08T06:11:00Z', fetchedAt: '2026-10-08T06:11:00Z'};
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
@@ -41,19 +46,12 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
       expect(titles, `${path} title before hydration`).toEqual([`${name} · MarketMind`]);
       await expect(page).toHaveTitle(`${name} · MarketMind`);
       await expect(page.getByRole('heading', {name: heading, level: 1, exact: true})).toHaveCount(1);
-      if (width === 390) {
-        await page.getByRole('button', {name: 'Open page menu'}).click();
-        const menu = page.getByRole('dialog', {name: 'Pages'});
-        const menuName = name === 'System · Dev board' ? 'System · Dev board' : name;
-        await expect(menu.getByRole('link', {name: menuName, exact: true})).toHaveText(menuName);
-        await page.keyboard.press('Escape');
-        await expect(menu).toHaveCount(0);
-      } else {
-        const link = page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: current, exact: true});
-        await expect(link).toBeVisible();
-        await expect(link).toHaveAttribute('aria-current', 'page');
-        if (tab) await expect(page.getByTestId('page-tabs').getByRole('link', {name: tab, exact: true})).toHaveAttribute('aria-current', 'page');
-      }
+      // T-1940 (owner 25 Oct): the page tabs stay in the header on phones too (the page menu button is gone), so every
+      // width finds the current page in the Pages navigation
+      const link = page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: current, exact: true});
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      if (tab && width !== 390) await expect(page.getByTestId('page-tabs').getByRole('link', {name: tab, exact: true})).toHaveAttribute('aria-current', 'page');
     }
   });
 }

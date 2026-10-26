@@ -68,10 +68,17 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
   density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu}) {
   const pagesNav = useRef(null);
-  const activePage = pages.find((page) => page.active)?.href || '';
+  // the current page and the list (T-1953: the tester list until the role arrives, then the owner's longer list)
+  const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
+  // T-1940: on a phone the scrolling page tabs bring the current page into view. Only the nav's own scrollLeft moves:
+  // scrollIntoView also moved Chrome's sequential focus start to that link, so the first Tab skipped "Skip to content".
   useEffect(() => {
-    pagesNav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
-  }, [activePage]);
+    const nav = pagesNav.current, link = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !link) return;
+    const box = nav.getBoundingClientRect(), r = link.getBoundingClientRect();
+    if (r.left < box.left) nav.scrollLeft -= box.left - r.left;
+    else if (r.right > box.right) nav.scrollLeft += r.right - box.right;
+  }, [pagesKey]);
   const clock = clockView(now, refreshedAt, statusAt, pollMs);
   // The clock tooltip carries the last-read age; the top bar has no duplicate "Updated" stamp.
   // T-1561: a page with many tabs (System has seven since Storage) needs tighter padding at 1366.
