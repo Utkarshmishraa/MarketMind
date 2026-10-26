@@ -217,12 +217,35 @@ def liquidity_clear(q: dict, margin: float) -> bool:
     return spread <= mx * (1 - margin) and vol >= mv * (1 + margin) and oi >= mo * (1 + margin)
 
 
+def _reason_kinds(q: dict) -> frozenset[str]:
+    """The limits a judged quote is past ('Bid-ask spread', 'Open interest', ...), without their figures."""
+    return frozenset(str(r).split(":")[0].strip() for r in q.get("reasons") or [] if str(r).strip())
+
+
+def material_step(q: dict, before: dict, step: float) -> bool:
+    """T-2002: is this thin read materially worse than ``before`` (the last firing's read, or the quote the idea was
+    shown with)? No bid where there was one, a limit past that was not past, or the spread up by ``step`` of it."""
+    had_bid, bid = (_num(before.get("bid")) or 0) > 0, (_num(q.get("bid")) or 0) > 0
+    if had_bid and not bid:
+        return True
+    if before.get("reasons") is not None and not _reason_kinds(q) <= _reason_kinds(before):
+        return True
+    spread, was = _num(q.get("spread_pct")), _num(before.get("spread_pct"))
+    return spread is not None and (was is None or spread >= was * (1 + step))
+
+
 def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset(), fired_ids=frozenset(),
-                    thin_ideas=frozenset()) -> tuple[list[Fact], list[str]]:
+                    thin_ideas=frozenset(), known=None) -> tuple[list[Fact], list[str]]:
     """(facts that hold now, ids of open WORSENED alerts to clear). ``open_ids``: the open liquidity alerts; ``fired_ids``:
     every liquidity alert id of this session (an idea's IMPROVED fires once); ``thin_ideas``: idea ids whose first shown
-    quote was THIN (idea_alert_snapshots.quote_verdict)."""
+    quote was THIN (idea_alert_snapshots.quote_verdict).
+    T-2002 (live 26 Oct: 60 of 92 shown alerts LIQUIDITY_WORSENED, IREDA 10x on a 2.48% spread around the 2% limit):
+    ``known`` = {position subject: the read already told to the user}: the last firing of a WORSENED alert that has
+    since cleared, or the THIN quote the leg's idea was shown with (its buy raised ENTRY_AGAINST_EVIDENCE, T-2001).
+    Such a leg opens WORSENED again only on a material step (material_step, alerts.yaml liquidity_hysteresis.refire_step)."""
     margin = float((cfg.get("liquidity") or {}).get("clear_margin") or 0.0)
+    step = float((cfg.get("liquidity") or {}).get("refire_step") or 0.0)
+    known = known or {}
     session = now.astimezone(IST).date().isoformat()
     out: list[Fact] = []
     clears: list[str] = []
@@ -244,8 +267,11 @@ def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_
             continue
         detail = {"read": "FRESH", "age_s": s.get("age_s"), **_quote_facts(q)}
         if leg:
-            if liquidity_worse(q) or (worsened_id in open_ids and not liquidity_clear(q, margin)):
+            if worsened_id in open_ids and not liquidity_clear(q, margin):
                 out.append(Fact(kind=LIQUIDITY_WORSENED, detail=detail, **base))
+            elif worsened_id not in open_ids and liquidity_worse(q):
+                if subject not in known or material_step(q, known[subject], step):
+                    out.append(Fact(kind=LIQUIDITY_WORSENED, detail=detail, **base))
             elif worsened_id in open_ids:
                 clears.append(worsened_id)
                 out.append(Fact(kind=LIQUIDITY_IMPROVED, detail=detail, **base))

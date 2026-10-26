@@ -6311,11 +6311,14 @@ settings:
     path: liquidity_hysteresis
   default:
     clear_margin: 0.1
+    refire_step: 0.5
   label: 'Liquidity watch: clear buffer'
   meaning: 'An open "harder to exit" alert on an option position clears, and "easier to exit" fires, only when a fresh
     live quote beats every option_quality limit by this share of it (spread at most 90% of the maximum, volume and open
     interest at least 110% of the minimum at 0.1), so a spread sitting on the limit raises one alert instead of one per
-    poll. A thin idea card says "easier to exit" on the same rule.'
+    poll. A thin idea card says "easier to exit" on the same rule. refire_step (T-2002): a position whose thin read you
+    were already told (an earlier alert that cleared, or the thin quote its idea was shown with) alerts again only when
+    the spread rose by this share of that read (0.5 = +50%), the bid vanished or another limit is past.'
   unit: fraction of each option_quality limit
   range: 0 to under 1 (invalid or missing = 0, clears at the limit itself)
   risk_class: DISPLAY

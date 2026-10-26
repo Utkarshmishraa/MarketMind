@@ -627,6 +627,34 @@ def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
     return frozenset(str(r[0]) for r in rows)
 
 
+def _known_liquidity(conn: sqlite3.Connection, rows: list[dict], open_ids, subjects: list[dict] | None) -> dict:
+    """T-2002: {position subject: the thin read the user was already told}: the last firing of this session's
+    LIQUIDITY_WORSENED that is no longer open, else the THIN quote its linked idea was shown with (the buy's
+    ENTRY_AGAINST_EVIDENCE said it, T-2001). liquidity_watch re-opens such a leg only on a material step."""
+    from orchestrator.alerts.facts import LIQUIDITY_WORSENED
+    out: dict[str, dict] = {}
+    for row in sorted(rows, key=lambda r: str(r.get("fired_at") or "")):
+        if row["kind"] == LIQUIDITY_WORSENED and row["alert_id"] not in open_ids and row["subject"].startswith("pos:"):
+            try:
+                out[row["subject"]] = json.loads(row.get("detail_json") or "{}") or {}
+            except (TypeError, ValueError):
+                continue
+    legs = {s["subject"][4:] for s in subjects or [] if str(s.get("subject") or "").startswith("pos:")
+            and s["subject"] not in out}
+    if not legs or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
+        return out
+    marks = ",".join("?" * len(legs))
+    try:
+        for pos, spread in conn.execute(
+                f"SELECT l.position_id, s.spread_pct FROM idea_position_links l JOIN idea_alert_snapshots s ON"
+                f" s.idea_id=l.idea_id AND s.quote_verdict='THIN' WHERE l.state='ENTERED' AND l.position_id IN ({marks})"
+                f" ORDER BY s.first_shown_at DESC", tuple(legs)):
+            out[f"pos:{pos}"] = {"spread_pct": spread, "bid": None, "reasons": None, "basis": "THIN_WHEN_SHOWN"}
+    except sqlite3.Error:   # no links table: nothing was said at the entry
+        pass
+    return out
+
+
 def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, now: datetime | None = None,
                         bus=None) -> dict:
     """T-1335 worker pass: the liquidity watch (alerts.facts.liquidity_watch) of the Desk checks. Unlike the price
@@ -643,7 +671,7 @@ def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, n
     open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
     ideas = {str(s.get("idea_id")) for s in subjects or [] if s.get("idea_id")}
     facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, frozenset(r["alert_id"] for r in rows),
-                                        _thin_ideas(conn, ideas))
+                                        _thin_ideas(conn, ideas), _known_liquidity(conn, rows, open_ids, subjects))
     counts: dict[str, int] = {}
     bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
     for aid in clears:

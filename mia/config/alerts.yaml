@@ -168,8 +168,13 @@ approach_hysteresis:
 # card's IMPROVED needs the same. A spread sitting on the limit therefore raises one alert, not one per poll.
 # Presentation bookkeeping, no market rule: UNCALIBRATED first guess, ADVISORY (nothing is blocked or approved by it).
 # An invalid value uses 0 (clears at the limit itself, never keeps an alert open).
+# T-2002 (live 26 Oct: 60 of 92 shown alerts were LIQUIDITY_WORSENED, IREDA 10x on a spread flapping around the 2%
+# limit): refire_step = a leg whose thin read you were already told (an earlier firing that cleared, or the thin quote
+# its idea was shown with, said in the buy's ENTRY_AGAINST_EVIDENCE) re-opens only when its spread rose by this share
+# of that read (0.5 = +50%), its bid vanished or another limit is past. UNCALIBRATED first guess, ADVISORY. Invalid = 0.
 liquidity_hysteresis:
   clear_margin: 0.1
+  refire_step: 0.5
 
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
 # NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
