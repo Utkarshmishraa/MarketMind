@@ -226,19 +226,39 @@ def _is_quiet(raw):
     return isinstance(raw.get('stream'),dict) and raw['stream'].get('state')=='QUIET'
 
 
-def _status(age,observed,closed,quiet):
-    """VALID / STALE of a quote by the market's phase: in session at most QUOTE_LIVE_S old (or a QUIET stream answer);
-    off-market a quote stamped on or after the day of the session that ended is that session's last price (VALID,
-    'close <day>': no later session exists in a quiet spell), an older one STALE."""
-    if quiet:return 'VALID',None
+PREVIOUS_SESSION_LABEL='no trade today yet'
+
+
+def _moves_day(now):
+    """T-1945: the IST day whose moves the map shows once today's continuous open (market_schedule
+    ``session_open_at``, CM) has passed on a trading day; also when the calendar cannot say (fail closed: an older
+    quote never passes for today's move). None before today's open and on a non-trading day: the previous close
+    holds (labelled 'close <day>' off-market, the page's last-close view in the pre-open)."""
+    from src.services import market_state_service as ms
+    today=ms.ist_today(now)
+    trading=ms.is_trading_day(today)
+    if trading is False:return None
+    opens=ms.session_open_at(today)
+    if trading is True and opens is not None and ms.ist_now(now)<opens:return None
+    return today
+
+
+def _status(age,observed,closed,quiet,moves_day=None):
+    """(status, label, today) of a quote by the market's phase. Off-market (``closed``: the session whose last prices
+    hold) a quote stamped on or after that day is its last price (VALID, 'close <day>'), an older one STALE. While
+    prices can move (``closed`` None) and today's session has opened (``moves_day``, _moves_day) a quote stamped on an
+    earlier IST day is the previous session's (T-1945: its move is not today's move, so ``today`` is False and the
+    row carries no move); else in session at most QUOTE_LIVE_S old (or a QUIET stream answer)."""
+    from src.services import market_state_service as ms
     if closed is not None and observed is not None:
-        from src.services import market_state_service as ms
-        if ms.ist_today(observed)>=closed:return 'VALID',f"close {closed.strftime('%d %b')}"
-        return 'STALE',None
-    return ('VALID' if age is not None and 0<=age<=QUOTE_LIVE_S else 'STALE'),None
+        if ms.ist_today(observed)>=closed:return 'VALID',f"close {closed.strftime('%d %b')}",True
+        return 'STALE',None,True
+    if moves_day is not None and observed is not None and ms.ist_today(observed)<moves_day:return 'STALE',PREVIOUS_SESSION_LABEL,False
+    if quiet:return 'VALID',None,True
+    return ('VALID' if age is not None and 0<=age<=QUOTE_LIVE_S else 'STALE'),None,True
 
 
-def _quote_row(symbol,raw,now,closed=None):
+def _quote_row(symbol,raw,now,closed=None,moves_day=None):
     price=float(raw.get('last_price',0));stamp=raw.get('timestamp')
     observed=datetime.fromisoformat(str(stamp).replace('Z','+00:00')) if stamp else None
     if observed and observed.tzinfo is None:observed=observed.replace(tzinfo=ZoneInfo('Asia/Kolkata'))
@@ -250,11 +270,12 @@ def _quote_row(symbol,raw,now,closed=None):
     # T-1148: a stream answer with no update since (stream.state QUIET: connected, held) keeps its last price,
     # labelled "last trade HH:MM", never STALE (the T-1327 rule); its timestamp stays the last update's own
     quiet=_is_quiet(raw)
-    status,closed_label=_status(age,observed,closed,quiet)
-    return {'instrument':symbol,'last_price':price if valid else None,'open':day_open if valid else None,
-        'change_pct':round((price/close-1)*100,2) if valid and isinstance(close,(int,float)) and close>0 else None,
+    status,label,today=_status(age,observed,closed,quiet,moves_day)
+    move=valid and today and isinstance(close,(int,float)) and close>0
+    return {'instrument':symbol,'last_price':price if valid else None,'open':day_open if valid and today else None,
+        'change_pct':round((price/close-1)*100,2) if move else None,
         'status':'INVALID' if not valid else status,
-        'price_label':raw['stream'].get('label') if quiet else closed_label,
+        'price_label':raw['stream'].get('label') if quiet and today else label,
         'timestamp':observed.astimezone(timezone.utc).isoformat() if observed else None}
 
 
@@ -271,7 +292,7 @@ def _upstream_reason(error):
 def _held_rows(symbols,now):
     """A batch the service could not answer: each instrument's last row from here, re-aged by the same phase rule as
     a fresh answer (``_status``), else PENDING (the page asks again; never MISSING, which means Kite has no quote)."""
-    rows=[];closed=_closed_session(now)
+    rows=[];closed=_closed_session(now);moves_day=_moves_day(now)
     with _lock:hits={symbol:_HELD.get(symbol) for symbol in symbols}
     for symbol in symbols:
         hit=hits[symbol]
@@ -280,8 +301,9 @@ def _held_rows(symbols,now):
             observed=datetime.fromisoformat(stamp) if stamp else None
             age=(now-observed).total_seconds() if observed else None
             if row['status']=='VALID':
-                row['status'],label=_status(age,observed,closed,quiet)
-                if not quiet:row['price_label']=label
+                row['status'],label,today=_status(age,observed,closed,quiet,moves_day)
+                if not quiet or not today:row['price_label']=label
+                if not today:row['change_pct']=row['open']=None   # T-1945: the previous session's move is not today's
             rows.append(row)
         else:rows.append({'instrument':symbol,'status':'PENDING'})
     return rows
@@ -309,11 +331,11 @@ def quotes(symbols,client=None):
     finally:
         if owned:client.close()
     now=datetime.now(timezone.utc)   # after the answer: a body stamped during the call is not "from the future"
-    pending=set(payload.get('pending') or []);rows=[];stored=time.monotonic();closed=_closed_session(now)
+    pending=set(payload.get('pending') or []);rows=[];stored=time.monotonic();closed=_closed_session(now);moves_day=_moves_day(now)
     for symbol in symbols:
         raw=payload['quotes'].get(symbol)
         if not raw:rows.append({'instrument':symbol,'status':'PENDING' if symbol in pending else 'MISSING'});continue
-        row=_quote_row(symbol,raw,now,closed);rows.append(row)
+        row=_quote_row(symbol,raw,now,closed,moves_day);rows.append(row)
         if row['status']!='INVALID':
             with _lock:_HELD[symbol]=(stored,{**row,'_quiet':_is_quiet(raw)})
     with _lock:
