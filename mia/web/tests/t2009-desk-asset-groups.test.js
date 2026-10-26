@@ -160,6 +160,6 @@ describe('T-1951 every Desk control is at least 44 px on a touch screen', () => 
   it('Desk.module.css has a coarse-pointer rule over the Desk root\'s buttons and links', () => {
     const block = CSS.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/);
     expect(block).not.toBeNull();
-    expect(block[1]).toMatch(/\.root :is\(button, summary, \[role="button"\], a:global\(\.ui-btn\)\)[^{]*\{ min-height: 44px; min-width: 44px; \}/);
+    expect(block[1]).toMatch(/\.root :is\(button, summary, \[role="button"\], a:global\(\.ui-btn\)\)[^{]*\{ min-height: 44px !important; min-width: 44px; \}/);
   });
 });

@@ -64,7 +64,8 @@ export function useDeskKeys(ctx) {
         if (next) { c.select(next); requestAnimationFrame(() => rowEl(next)?.scrollIntoView({block: 'nearest'})); }
         ev.preventDefault();
       } else if (act.id === 'enter') {
-        if (!inList || !caseNode) return;
+        // T-2009: Enter on a list control that is not a row (a section's fold button) does what the control does
+        if (!inList || !caseNode || ev.target?.closest?.('button:not([data-testid="desk-row"]), a[href], summary')) return;
         const b = caseNode.querySelector('[data-testid="case-decision"] button:not([disabled])') || caseNode.querySelector('button:not([disabled]), a.ui-btn');
         if (b) { b.focus(); ev.preventDefault(); }
       } else if (act.id === 'ack' && row) {

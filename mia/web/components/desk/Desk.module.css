@@ -133,10 +133,13 @@ button.lanehead { cursor: pointer; }
   width: var(--gap); padding: 0; border: 0; background: transparent; cursor: col-resize; }
 .listgrip:hover, .listgrip:focus-visible { background: var(--line); }
 /* T-1951 (live 26 Oct 15:07, tester phone, coarse pointer: Review / Watching ~20 px, Live / TEST ~36 px): every control on
-   the Desk is at least 44 px on a touch screen. The other pages' coarse-pointer rules live in their own modules; the Desk
-   had none, and ui-core .ui-btn (line-height 18px, no padding) and DeskTools .seg buttons (2px padding) set the size. */
+   the Desk is at least 44 px on a touch screen. Root causes: the Desk had no coarse-pointer rule (ui-core .ui-btn is
+   line-height 18px with no padding: ~20 px), and the plain buttons (Live / TEST, the phone tabs) take globals.css's
+   comfort-density rule (html[data-density='comfort'] .viewport-layout :is(button, ...) min-height 36px), whose chain of
+   :not() classes outranks any module rule, DeskTools .tabs' own 44 px included. !important (as DayReview.module.css) is
+   the one way a module's touch floor wins over it; desktop sizes are untouched. */
 @media (pointer: coarse) {
-  .root :is(button, summary, [role="button"], a:global(.ui-btn)):not(.listgrip) { min-height: 44px; min-width: 44px; }
+  .root :is(button, summary, [role="button"], a:global(.ui-btn)):not(.listgrip) { min-height: 44px !important; min-width: 44px; }
   .root a:global(.ui-btn) { display: inline-flex; align-items: center; justify-content: center; }
 }
 .root > :global(.ui-page) { flex: 1 1 0; min-height: 0; }

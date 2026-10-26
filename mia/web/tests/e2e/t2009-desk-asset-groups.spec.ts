@@ -86,15 +86,20 @@ test.describe('desktop', () => {
   });
 
   test('T-2009 every lane lists the newest trigger first, and j walks the rows in the order on screen', async ({page}) => {
+    test.setTimeout(120_000);
     await open(page);
     const keys = await laneIn(page, 'option', 'decide').getByTestId('desk-row').evaluateAll(ns => ns.map(n => n.getAttribute('data-key')));
     expect(keys).toEqual(['q:E-T2009-PE', 'q:E-T2009-O']);   // 3 min ago above 12 min ago
     const onScreen = await page.locator('[data-testid="desk-list"] [data-testid="desk-row"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-key') || ''));
     await page.locator(`[data-testid="desk-row"][data-key="${onScreen[0]}"]`).click();
+    // j also steps through the folded sections' rows (Finished holds the fixture's history), so walk until j stops moving
     const walked = [onScreen[0]];
-    for (let i = 1; i < onScreen.length + 4; i++) {
+    for (let i = 0; i < 400 && !walked.includes(onScreen.at(-1)!); i++) {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.locator('body').press('j');
+      const prev = walked.at(-1);
+      const moved = await expect.poll(() => page.getByTestId('react-desk').getAttribute('data-case'), {timeout: 2_000}).not.toBe(prev).then(() => true, () => false);
+      if (!moved) break;   // the end of the list: j never wraps
       walked.push(await page.getByTestId('react-desk').getAttribute('data-case') || '');
     }
     expect([...new Set(walked)].filter(k => onScreen.includes(k))).toEqual(onScreen);
@@ -149,7 +154,7 @@ test.describe('touch phone 384 px (coarse pointer)', () => {
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
     const small = await page.locator('[data-testid="react-desk"]').evaluate(root => [...root.querySelectorAll('button, summary, [role="button"], a.ui-btn')]
       .filter(n => (n as HTMLElement).offsetParent && n.getAttribute('data-testid') !== 'desk-listgrip')
-      .map(n => { const b = n.getBoundingClientRect(); return {text: (n.textContent || n.getAttribute('aria-label') || '').trim().slice(0, 30), h: Math.round(b.height), w: Math.round(b.width)}; })
+      .map(n => { const b = n.getBoundingClientRect(); return {text: (n.textContent || n.getAttribute('aria-label') || '').trim().slice(0, 30), h: Math.round(b.height), w: Math.round(b.width), minH: getComputedStyle(n).minHeight}; })
       .filter(b => b.h < 44 || b.w < 44));
     expect(small, JSON.stringify(small)).toEqual([]);
     for (const id of ['desk-review-open', 'desk-watching-open']) {
