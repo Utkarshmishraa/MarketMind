@@ -58,6 +58,8 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
     async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
+    if not request.module.__name__.endswith("test_t2013_strike_liquidity"):   # T-2013: strike choice reads as liquid
+        monkeypatch.setattr(liquidity, "strike_liquidity_reason", lambda *a, **k: None)
 
 
 @pytest.fixture(autouse=True)

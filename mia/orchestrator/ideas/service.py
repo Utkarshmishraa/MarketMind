@@ -45,9 +45,10 @@ from orchestrator.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, 
 from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, max_entry_age_s, label_late_entries
 from orchestrator.ideas.ranking import bias_level_distance, equity_shortfall
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
-                                       index_levels, is_index_symbol, simulate_staged, special_session_skip)
+                                       index_levels, is_index_symbol, simulate_staged, special_session_skip,
+                                       StrikeLiquidity)
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.simulate import session_close_at, simulate_equity, simulate_options
+from orchestrator.ideas.simulate import contract_payload, session_close_at, simulate_equity, simulate_options
 from orchestrator.ideas.equity import set_instrument_ticks
 from orchestrator.watch_market import OPTION_EXCHANGES
 from orchestrator.ideas.rvol import PriorProfiles
@@ -1439,6 +1440,51 @@ class IdeasService:
             distances[symbol] = max(0.0, min(to_high, to_low))
         return distances
 
+    async def _strike_liquidity(self, plans: list, contracts: dict[str, list[Contract]], today: date, params: dict,
+                                ideas_today: list[dict], index_syms: frozenset) -> dict[str, StrikeLiquidity]:
+        """T-2013: {root: StrikeLiquidity} for this chunk's staged sides (config ideas.yaml strike_liquidity, default on).
+        The candidate strikes come from the chooser itself (a probe judge), their quotes from ONE option-quote read;
+        a missing or failed quote fails closed. A side that already has a stored staged idea today keeps the strike
+        rule alone, so a stored idea re-derives with its own contract. Refusals are recorded in
+        ``state.strike_liquidity.refused`` with the strikes tried and why each failed."""
+        cfg = liquidity.strike_liquidity_settings(params)
+        if not cfg["enabled"] or not plans:
+            return {}
+        stored: dict[str, set[str]] = defaultdict(set)
+        for item in ideas_today:
+            if item.get("family") in STAGED_FAMILIES and item.get("status") != WITHDRAWN:
+                stored[item.get("symbol")].add(str((item.get("contract") or {}).get("option_type") or "").upper())
+        candidates: dict[str, Contract] = {}
+
+        def probe(contract: Contract) -> str:
+            candidates[contract.tradingsymbol.upper()] = contract
+            return "probe"
+        for symbol, root, prev, _bars, spots, _profile in plans:
+            for side, spot in spots:
+                if side not in stored[root]:
+                    choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr, params["staged"],
+                                           symbol in index_syms, StrikeLiquidity(probe, cfg["max_strikes"]))
+        answers: dict = {}
+        if candidates:
+            try:
+                answers = await self._option_quotes([contract_payload(c) for c in candidates.values()]) or {}
+            except Exception as exc:  # noqa: BLE001 - no quote: no strike passes (fail closed)
+                _log.warning("idea_strike_liquidity_quotes_failed error=%s", type(exc).__name__)
+        from orchestrator.ideas.monitor import option_quality
+        limits = option_quality()
+        view = self.state.setdefault("strike_liquidity", {"refused": {}})
+        view.update(as_of=self.clock().isoformat(), settings=cfg)
+
+        def judge_for(root: str):
+            def judge(contract: Contract) -> str | None:
+                if contract.option_type in stored[root]:
+                    return None   # a stored idea's side: the strike rule alone (as before)
+                return liquidity.strike_liquidity_reason(answers.get(contract.tradingsymbol.upper()),
+                                                         contract_payload(contract), limits, cfg)
+            return judge
+        return {root: StrikeLiquidity(judge_for(root), cfg["max_strikes"], view["refused"])
+                for _symbol, root, *_rest in plans}
+
     async def _option_quotes(self, contracts: list[dict]) -> dict:
         """The live option quotes of ``contracts``: ONE read through the option gate's own path (engine WebSocket
         first, then one Insight option-quotes request; shared TTL cache, single flight, backoff; never Kite here)."""
@@ -1672,21 +1718,32 @@ class IdeasService:
                             self._card_failed(symbol, "index_plan", exc, today)
                     try:
                         profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
-                        picks = []
+                        spots = []
                         for side in ("CE", "PE"):
                             # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
                             setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
                             spot = setup.spot_at_watch if setup else signal[1] if signal else None
-                            if spot is None:
-                                continue
-                            pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
-                                                          params["staged"], symbol in index_syms)
-                            if pick:
-                                picks.append(pick)
+                            if spot is not None:
+                                spots.append((side, spot))
                     except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
                         self._card_failed(symbol, "stage", exc, today)
                         continue
-                    plans.append((symbol, root, prev, bars, picks, profile))
+                    plans.append((symbol, root, prev, bars, spots, profile))
+                # T-2013: one option-quote read for every candidate strike of this chunk; the chooser then takes only
+                # a liquid strike (none = no new idea, recorded NO_LIQUID_STRIKE in state.strike_liquidity)
+                strike_liq = await self._strike_liquidity(plans, contracts, today, params, ideas_today, index_syms)
+                picked = []
+                for symbol, root, prev, bars, spots, profile in plans:
+                    try:
+                        picks = [p for side, spot in spots
+                                 if (p := choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
+                                                                 params["staged"], symbol in index_syms,
+                                                                 strike_liq.get(root)))]
+                    except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
+                        self._card_failed(symbol, "stage", exc, today)
+                        continue
+                    picked.append((symbol, root, prev, bars, picks, profile))
+                plans = picked
                 await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
                                       for p in ps], at, urgent, lane_deadline)
                 derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
@@ -1695,7 +1752,7 @@ class IdeasService:
                         derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
                                                   lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
                                                   params["staged"], now=at, volume_profile=profile,
-                                                  stored_approaching=approached)
+                                                  stored_approaching=approached, strike_liquidity=strike_liq.get(root))
                         if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
                             derived = [i for i in derived if i.idea_id in stored_today]
                         vanished = [] if open_ids is not None else self._vanished_triggers(

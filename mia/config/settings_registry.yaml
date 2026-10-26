@@ -842,9 +842,9 @@ settings:
     path: intraday_regime
   default:
     max_age_minutes: 15
-    hold_against: false
-  label: Current market regime on ideas (hold off)
-  meaning: 'T-1354. Always on, a label: every entry alert and backtest verdict carries the live NIFTY regime snapshot with its age; older than max_age_minutes it is called stale and the previous close is named instead. hold_against (off): an entry that runs against a fresh current regime is shown as information, not approvable.'
+    hold_against: true
+  label: Current market regime on ideas (hold against on)
+  meaning: 'T-1354. Always on, a label: every entry alert and backtest verdict carries the live NIFTY regime snapshot with its age; older than max_age_minutes it is called stale and the previous close is named instead. hold_against (on since T-2014, owner 26 Oct 2026): an entry that runs against a fresh current regime is shown as information, not approvable; a stale or missing regime never holds.'
   unit: block
   range: 'max_age_minutes > 0; hold_against true | false'
   risk_class: TRADING_RULE
@@ -853,6 +853,47 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision after the replay comparison (docs/reviews/2026-10/t1354-intraday-regime.md): ask your developer or assistant to make the change.'
   note: 'max_age_minutes (15) is a house value with no primary source (the snapshot is rebuilt every 5-minute pass). Replay covers the staged lane only.'
+- id: rules.side_cap
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: side_cap
+  default:
+    enabled: true
+    max_open_same_side: 3
+  label: Open option ideas of one direction (cap)
+  meaning: 'T-2014. At most max_open_same_side option ideas of one direction (bullish CE / bearish PE) raised and live at a time across all stocks and indices. The next one is recorded with reason SIDE_CAP and shown as information, not approvable. Decided once per idea at its first entry alert.'
+  unit: block
+  range: 'enabled true | false; max_open_same_side >= 1'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Risk reduction from the 26 Oct 2026 expert review (#6: 10 PE then 21 CE ideas within two hours were one market bet). House value, not a market rule; no exchange source applies; not replay-calibrated.'
+- id: rules.strike_liquidity
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: strike_liquidity
+  default:
+    enabled: true
+    max_strikes: 3
+    min_oi_lots: 500
+    max_spread_pct: 1.5
+    min_premium_ticks: 100
+  label: Liquid strike before a staged option idea
+  meaning: 'T-2013. The live staged chooser takes only a strike whose live quote has open interest of at least min_oi_lots lots, a bid-ask spread of at most max_spread_pct % and a premium of at least min_premium_ticks ticks (100 = one tick is at most 1 % of the premium), plus the option-quality volume check. It tries the rule''s strike, then the next strikes nearest the spot, at most max_strikes. None passes, or no live quote = no new idea (NO_LIQUID_STRIKE, recorded with the strikes tried). A side with a stored idea keeps its contract.'
+  unit: block
+  range: 'enabled true | false; every value > 0'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Risk reduction from the 26 Oct 2026 expert review (#3). House values, not market rules: OI 500 lots is the pre-24 Oct option_quality minimum, 1.5 % spread and the 100-tick premium floor are the review''s; none is replay-calibrated (T-496).'
 - id: rules.option_idea_levels
   group: rules
   source:

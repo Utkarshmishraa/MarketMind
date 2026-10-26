@@ -1273,7 +1273,7 @@ _QUALITY: dict = {"at": 0.0, "limits": None}
 QUALITY_TTL_SECONDS = 30.0
 
 
-def _option_quality() -> dict:
+def option_quality() -> dict:
     """T-1335: risk.yaml option_quality (the gate's own spread / volume / OI limits), re-read at most every 30 s. The
     open legs' exit facts were judged with no limits ({}), so every leg read NO_QUOTE ("limit missing"); cards and
     positions now follow ONE rule. Unreadable: {} (the quote then says the limit is missing: fail closed, never OK)."""
@@ -1327,7 +1327,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
         failed = None
     except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
         answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
-    limits = _option_quality()
+    limits = option_quality()
     missing = failed or "no live quote came back for this contract in this read"
     for row in rows:
         answer = (answers or {}).get(str(row["tradingsymbol"]).upper())
