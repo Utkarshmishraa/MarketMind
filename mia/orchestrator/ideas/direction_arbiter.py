@@ -84,3 +84,37 @@ def older_fact(row: dict, hhmm: str | None) -> str:
              HELD_NEWER: " The newer idea is shown as information only (direction arbiter rule)."}
     return (f"CONFLICT: a {row['idea_side']} on the same stock ({row['idea_label']}) posted at {hhmm or '?'}; "
             f"the two disagree.{after.get(row['action'], '')}")
+
+
+# T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx, then 21 CE at 10:xx = one market bet copied across 40
+# names): at most ``side_cap.max_open_same_side`` OPTION ideas of one direction (bullish / bearish) raised and live at a
+# time across ALL underlyings. Decided once per idea at its first entry event (table ``idea_side_cap``); an idea over
+# the cap is recorded with reason SIDE_CAP and shown as information only, never approvable. UNCALIBRATED.
+SIDE_CAP_KEY = "side_cap"
+SIDE_CAP_REASON = "SIDE_CAP"
+SIDE_CAP_DEFAULTS = {"enabled": True, "max_open_same_side": 3}
+
+
+def side_cap_settings(params: dict | None = None) -> dict:
+    """``side_cap`` from config/ideas.yaml. A risk-reduction cap: unreadable config keeps the default (on, 3)."""
+    try:
+        if params is None:
+            from orchestrator.ideas.params import load_params
+            params = load_params()
+        block = params.get("side_cap") or {}
+        limit = int(block.get("max_open_same_side", SIDE_CAP_DEFAULTS["max_open_same_side"]))
+        if limit < 1:
+            raise ValueError(f"side_cap.max_open_same_side must be >= 1, got {limit}")
+        return {"enabled": block.get("enabled", True) is not False, "max_open_same_side": limit}
+    except Exception:  # noqa: BLE001 - a cap that cuts risk stays on when its config cannot be read
+        _log.warning("side_cap_config_unreadable", exc_info=True)
+        return dict(SIDE_CAP_DEFAULTS)
+
+
+def side_cap_fact(capped: bool, open_count: int, limit: int, dirn: int) -> dict:
+    """The plain fact an entry carries: whether this idea is over the same-side cap."""
+    word = WORD.get(dirn, "same-direction")
+    label = (f"SIDE CAP: {open_count} {word} option ideas already open (limit {limit}); this one is information only."
+             if capped else f"{open_count} {word} option ideas open before this one (limit {limit}).")
+    return {"capped": capped, "open_same_side": open_count, "max_open_same_side": limit, "direction": word,
+            "reason": SIDE_CAP_REASON if capped else None, "label": label}

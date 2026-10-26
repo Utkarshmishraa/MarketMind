@@ -141,6 +141,11 @@ def test_later_events_of_a_held_idea_are_held(tmp_path, cells, monkeypatch):
 
 def test_explicit_shadow_holds_nothing(tmp_path, cells, monkeypatch):
     set_mode(monkeypatch, "shadow")
+    # four live PE ideas: the T-2014 same-side cap (its own rule, test_t2014_side_cap_and_direction) is off here so
+    # this test sees only the backtest gate's shadow routing
+    from orchestrator.ideas import direction_arbiter
+    monkeypatch.setattr(direction_arbiter, "side_cap_settings",
+                        lambda params=None: {"enabled": False, "max_open_same_side": 3})
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario(stop=True)))
     assert {c["status"] for c in created.values()} == {"PENDING_APPROVAL"}

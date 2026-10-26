@@ -204,11 +204,19 @@ direction_arbiter:
 
 # T-1354 current intraday regime (orchestrator/ideas/intraday_regime.py). Always on, a label: entry events and gate
 # verdicts carry the live regime snapshot with its age; older than max_age_minutes (UNCALIBRATED) it is STALE and the
-# previous close is named instead. hold_against (OFF, owner's decision): an entry AGAINST a fresh current regime is
-# information only. Replay comparison: docs/reviews/2026-10/t1354-intraday-regime.md. Routing only (no cell / verdict).
+# previous close is named instead. hold_against: an entry AGAINST a fresh current regime is information only (never
+# approvable). ON since T-2014 (owner 26 Oct 2026, expert review #6: rebuild to stop losses; was off). A stale or missing
+# regime never holds. Replay comparison: docs/reviews/2026-10/t1354-intraday-regime.md. Routing only (no cell / verdict).
 intraday_regime:
   max_age_minutes: 15
-  hold_against: false
+  hold_against: true
+
+# T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx then 21 CE at 10:xx were one market bet): at most
+# max_open_same_side OPTION ideas of one direction raised and live at a time across all underlyings; the next one is
+# recorded with reason SIDE_CAP and shown as information only. UNCALIBRATED (risk reduction, no replay yet).
+side_cap:
+  enabled: true
+  max_open_same_side: 3
 
 relative_volume:
   sessions: 5
