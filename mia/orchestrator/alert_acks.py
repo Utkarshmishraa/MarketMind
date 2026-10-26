@@ -44,6 +44,23 @@ def snooze_minutes() -> tuple[int, ...]:
     return tuple(v for v in values if 0 < v <= 240) or DEFAULT_SNOOZE_MINUTES
 
 
+SESSION_END = "session_end"   # T-2037: snooze "until the session ends" (the end comes from mia/market_schedule.py)
+
+
+def session_end_at(now: datetime) -> datetime | None:
+    """T-2037: the end of today's trading session (market_schedule trading_window: continuous trading or the closing
+    auction, whichever ends last) while it is still ahead; None off-market, after the end, or on a day the schedule
+    cannot verify (fail closed: no open-ended snooze)."""
+    import market_schedule
+    schedule = market_schedule.load()
+    day = now.astimezone(market_schedule.IST).date()
+    if schedule.is_trading_day(day) is not True:
+        return None
+    window = schedule.trading_window(day)
+    end = schedule.at(day, window[1]) if window else None
+    return end.astimezone(timezone.utc) if end is not None and end > now else None
+
+
 def lookback_hours() -> int:
     try:
         return max(1, min(int(os.getenv("ALERT_ACK_LOOKBACK_HOURS", DEFAULT_LOOKBACK_HOURS)), 24 * 14))
@@ -132,13 +149,19 @@ class AlertAcks:
         key, kind = _clean(key, "key", True), _clean(kind, "kind")
         if self.is_critical(kind, tier) or self._critical_alert(key):
             raise CriticalSnoozeRefused("a CRITICAL alert can be acknowledged but never snoozed")
-        try:
-            minutes = int(minutes)
-        except (TypeError, ValueError):
-            raise AckError("minutes must be a whole number") from None
-        if minutes not in snooze_minutes():
-            raise AckError(f"minutes must be one of {list(snooze_minutes())}")
-        until = self._clock().astimezone(timezone.utc) + timedelta(minutes=minutes)
+        now = self._clock().astimezone(timezone.utc)
+        if minutes == SESSION_END:   # T-2037: until today's session end (the session owner, never a fixed time)
+            until = session_end_at(now)
+            if until is None:
+                raise AckError("no session is open now: snooze for minutes instead")
+        else:
+            try:
+                minutes = int(minutes)
+            except (TypeError, ValueError):
+                raise AckError(f"minutes must be a whole number or '{SESSION_END}'") from None
+            if minutes not in snooze_minutes():
+                raise AckError(f"minutes must be one of {list(snooze_minutes())} or '{SESSION_END}'")
+            until = now + timedelta(minutes=minutes)
         return self._insert(key, _clean(symbol, "symbol"), kind, "SNOOZE", until, _clean(by, "by", default="operator"),
                             _clean(source, "source", default="dashboard"))
 
@@ -189,7 +212,9 @@ class AlertAcks:
             s["snoozed"] = bool(s["snooze_until"] and s["snooze_until"] > now.isoformat() and not self.is_critical(s["kind"], None))
             if not s["snoozed"]:
                 s["snooze_until"] = None   # expired on its own
-        out = {"as_of": now.isoformat(), "snooze_minutes": list(snooze_minutes()), "acks": list(state.values())}
+        end = session_end_at(now)   # T-2037: offered as "until the session ends" only while a session is ahead
+        out = {"as_of": now.isoformat(), "snooze_minutes": list(snooze_minutes()),
+               "snooze_session_end": end.isoformat() if end else None, "acks": list(state.values())}
         if events:
             out["events"] = [r for r in rows if r["acked_at"] >= since][-max(1, min(limit, 2000)):]
         return out

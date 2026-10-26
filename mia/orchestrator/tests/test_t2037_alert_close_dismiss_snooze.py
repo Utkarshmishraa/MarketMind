@@ -125,3 +125,69 @@ def test_alert_close_grace_invalid_means_close_event_only():
     assert service_config.close_absent_grace({}) is None
     assert service_config.close_absent_grace({"alert_clear": {"absent_grace_seconds": 120}}) == 120.0
     assert service_config.load()["close_absent_grace_s"] == 120.0   # config/alerts.yaml
+
+
+# ── snooze on screen: 5 min, 15 min, until the session end (market_schedule) ───────────────────────────────────────
+
+class _Clock:
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def _acks(tmp_path, now):
+    from orchestrator.alert_acks import AlertAcks
+    from orchestrator.storage import Repository
+    clock = _Clock(now)
+    return AlertAcks(Repository(tmp_path / "acks.sqlite3"), clock=clock, critical_events={"STOP_HIT"}), clock
+
+
+def test_alert_snooze_until_session_end_reads_the_session_owner(tmp_path):
+    import market_schedule
+    acks, clock = _acks(tmp_path, T0)   # Monday 19 Oct 2026 09:30 IST, a verified session day
+    sched = market_schedule.load()
+    day = T0.astimezone(market_schedule.IST).date()
+    end = sched.at(day, sched.trading_window(day)[1]).astimezone(UTC)
+    row = acks.snooze("k-info", "session_end", kind="TARGET_1_HIT")
+    assert row["snooze_until"] == end.isoformat()
+    state = acks.current()
+    assert state["snooze_session_end"] == end.isoformat()
+    assert state["acks"][0]["snoozed"] is True and state["acks"][0]["snooze_until"] == end.isoformat()
+    clock.now = end + timedelta(seconds=1)   # the session ended: the snooze lapsed on its own, none is offered
+    state = acks.current()
+    assert state["snooze_session_end"] is None and not [a for a in state["acks"] if a["snoozed"]]
+
+
+@pytest.mark.parametrize("now", [T0 + timedelta(hours=8),                       # 17:30 IST, after the session
+                                 datetime(2026, 10, 18, 4, 0, tzinfo=UTC)])     # Sunday
+def test_alert_snooze_until_session_end_is_refused_off_market(tmp_path, now):
+    from orchestrator.alert_acks import AckError
+    acks, _ = _acks(tmp_path, now)
+    with pytest.raises(AckError, match="no session"):
+        acks.snooze("k", "session_end", kind="TARGET_1_HIT")
+    assert acks.current()["snooze_session_end"] is None
+
+
+def test_alert_snooze_critical_is_refused_but_ack_works(tmp_path):
+    from orchestrator.alert_acks import CriticalSnoozeRefused
+    acks, _ = _acks(tmp_path, T0)
+    for minutes in (5, 15, "session_end"):
+        with pytest.raises(CriticalSnoozeRefused):
+            acks.snooze("k-crit", minutes, kind="STOP_HIT", tier="critical")
+    assert acks.ack("k-crit", kind="STOP_HIT")["action"] == "ACK"
+
+
+def test_alert_snooze_router_takes_session_end(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from orchestrator.alert_acks_router import build_router
+    acks, _ = _acks(tmp_path, T0)
+    app = FastAPI()
+    app.include_router(build_router(acks))
+    c = TestClient(app)
+    body = {"kind": "TARGET_1_HIT"}
+    assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "a", "minutes": "session_end"}).status_code == 200
+    assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "b", "minutes": 15}).status_code == 200
+    assert c.post("/api/orchestrator/alerts/snooze", json={**body, "key": "c", "minutes": "later"}).status_code == 400

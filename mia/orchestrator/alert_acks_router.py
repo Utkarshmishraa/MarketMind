@@ -24,7 +24,7 @@ class AckBody(BaseModel):
 
 
 class SnoozeBody(AckBody):
-    minutes: int
+    minutes: int | str   # one of the allowed minutes, or "session_end" (T-2037: until today's session ends)
 
 
 def build_router(acks) -> APIRouter:
