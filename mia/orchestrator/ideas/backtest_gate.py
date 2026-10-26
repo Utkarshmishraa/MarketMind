@@ -859,6 +859,19 @@ def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> di
     return record
 
 
+def hold_plain_line(hold: dict | None) -> str:
+    """T-2000 (owner 26 Oct): the held card's backtest line in plain words, from its own payload.backtest_hold figures
+    (hold_record): "Backtest: this setup lost money - 604 past trades, -Rs 322 each on average". A missing figure is
+    left out, never invented; a hold without a negative figure says it was held and why."""
+    hold = hold if isinstance(hold, dict) else {}
+    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+    ex = finite(figures.get("expectancy"))
+    if hold.get("code") == NEGATIVE_EXPECTANCY_HOLD and ex is not None and ex < 0:
+        trades = f"{figures['n']} past trades, " if figures.get("n") is not None else ""
+        return f"Backtest: this setup lost money - {trades}-Rs {abs(ex):,.0f} each on average"
+    return f"Backtest: held back by the past-results check ({hold.get('reason') or hold.get('code') or 'no reason recorded'})"
+
+
 def _holds_entry(verdict: dict, mode: str) -> bool:
     """Does this new entry event's verdict hold its idea? enforce: anything not ELIGIBLE / N/A. enforce_negative
     (T-1357): only a negative expectancy after costs; unknown, zero or positive figures keep the shadow routing.
