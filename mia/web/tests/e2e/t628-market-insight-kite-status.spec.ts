@@ -73,3 +73,16 @@ for (const state of [
     }
   });
 }
+
+test('T-1992 a live breadth card without source age uses a neutral unknown-time state', async ({page}) => {
+  await page.setViewportSize({width: 384, height: 723});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page, true);
+  await page.route('**/api/market/indices*', route => route.fulfill({json: {...F.INDICES, source: 'KITE_LIVE'}}));
+  await page.goto('/market-insight');
+
+  const freshness = page.locator('[data-question-compact="q5"] [data-fresh]');
+  await expect(freshness).toHaveAttribute('data-state', 'UNCHECKED');
+  await expect(freshness).toContainText('TIME UNKNOWN');
+  await expect(freshness).not.toContainText('LIVE');
+});

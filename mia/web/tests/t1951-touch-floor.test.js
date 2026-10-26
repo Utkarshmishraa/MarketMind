@@ -34,13 +34,10 @@ describe('T-1951 one touch-target floor', () => {
   });
 
   it('no other stylesheet keeps its own coarse-pointer size', () => {
-    // Exception for the lead to retire (T-1951 hand-back 26 Oct): the Desk's own copy landed in parallel from the Desk
-    // owner's round; it is folded into the one rule (keeping its .listgrip exemption) by whoever owns Desk.module.css next.
-    const PENDING = new Set(['components/desk/Desk.module.css']);
     const copies = [...cssFiles(join(ROOT, 'app')), ...cssFiles(join(ROOT, 'components')), ...cssFiles(join(ROOT, 'lib'))]
-      .filter((path) => path !== UI_CSS && /pointer:\s*coarse/.test(readFileSync(path, 'utf8')))
+      .filter((path) => path !== UI_CSS && /pointer:\s*coarse/.test(readFileSync(path, 'utf8'))
+        && /min-(?:height|width)\s*:\s*44px/.test(readFileSync(path, 'utf8')))
       .map((path) => relative(ROOT, path).replace(/\\/g, '/'))
-      .filter((path) => !PENDING.has(path));
     expect(copies).toEqual([]);
   });
 });

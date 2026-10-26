@@ -193,7 +193,15 @@
      right (translateX), and clip (not hidden) is no scroll container, so a focus move never pans the page. One rule for every
      template page (the four page-level copies in Dashboard / Trades / Holdings / News are deleted). */
   .ui-page { height: auto; overflow: visible; overflow-x: clip; grid-template-rows: auto auto; align-content: start; }
-  .ui-kpis { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: var(--kpi-w); height: auto; overflow-x: auto; overflow-y: hidden; }
+  .ui-kpis { grid-template-columns: none; grid-template-rows: max-content; grid-auto-flow: column; grid-auto-columns: var(--kpi-w); grid-auto-rows: max-content; height: auto; overflow-x: auto; overflow-y: visible; }
+  .ui-kpi { height: auto; min-height: max-content; grid-template-rows: max-content max-content; align-content: start; }
+  .ui-kpi-l1, .ui-kpi-l2 { white-space: normal; }
+  .ui-kpi-l1 { flex-wrap: wrap; }
+  .ui-kpi-l2 { height: auto; min-height: 26px; overflow: visible; }
+  .ui-kpi-label, .ui-kpi-age { overflow: visible; text-overflow: clip; }
+  /* Page modules can set their own rows; the shared mobile rule wins so every KPI has room for wrapped copy. */
+  .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
+  .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
   .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
   .ui-list { border-right: 0; padding-right: 0; overflow: visible; }
   .ui-grid { display: flex; flex-direction: column; }
