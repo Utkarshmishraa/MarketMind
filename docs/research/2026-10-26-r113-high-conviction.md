@@ -259,5 +259,7 @@ cards; let any future setup earn its place through this same pre-registered hold
 - The daily cap is causal (first N of the day); a whole-day ranking was not tested because it would use later ideas.
 
 Reproduction (offline, read-only data): the commands in the docstring of `mia/replay_lab/tools/high_conviction_study.py`
-(`equity`, `evaluate`, `holdout`, `register`). The 25 trials (11 variants x the layers each was scored on) are in
+(`equity`, `evaluate`, `holdout`, `register`). The committed `equity` command re-created the cash trade file
+byte-identically, and after the guard fixes (family names imported from the engine, Holm through `study_common.holm`)
+`evaluate` re-created the development tables byte-identically; the holdout was not re-run. The 25 trials (11 variants x the layers each was scored on) are in
 `mia/replay_lab/research_trials.jsonl`, ticket R-113.
