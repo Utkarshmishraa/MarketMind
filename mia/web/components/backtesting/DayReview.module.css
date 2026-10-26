@@ -19,6 +19,8 @@
 .mark, .tag { font: inherit; font-size: var(--f12); border: 1px solid var(--line); border-radius: var(--radius); background: transparent;
   color: var(--text); padding: 2px 8px; cursor: pointer; min-height: 0; height: auto; line-height: 1.4; }
 .tag { color: var(--muted); padding: 1px 6px; }
+/* T-1951: phone touch targets (verdict marks and why-tags measured 20-26 px on real phones) */
+@media (pointer: coarse) { .title, .mark, .tag { min-height: 44px; } .mark, .tag { min-width: 44px; } }
 .mark[aria-pressed='true'] { border-color: var(--focus); font-weight: 700; }
 .mark[data-verdict='worked'][aria-pressed='true'] { color: var(--ok); border-color: var(--ok); }
 .mark[data-verdict='did_not_work'][aria-pressed='true'] { color: var(--crit); border-color: var(--crit); }

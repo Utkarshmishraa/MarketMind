@@ -6,7 +6,7 @@ test('T-1919 Charts browses and filters the existing ticker universe and opens t
   await page.clock.setFixedTime(new Date('2026-10-26T06:30:00Z'));
   await mockBackends(page);
   const universeReads: string[] = [];
-  await page.route('**/mia-backend/server/api/tickers/universe*', async route => {
+  await page.route('**/mia-backend/server/tickers/universe*', async route => {
     universeReads.push(route.request().method());
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items: [
       {symbol: 'RELIANCE', companyName: 'Reliance Industries'},

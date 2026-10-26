@@ -69,8 +69,11 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [refreshedAt, setRefreshedAt] = useState(null);
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
-  // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages
-  const tester = status?.machine?.access === 'tester';
+  // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages.
+  // T-1953: until that answer arrives the role is unknown and the shell draws the tester list, so owner-only links never
+  // flash for a tester; the owner's full list appears once the server says owner (routes stay guarded by middleware).
+  const access = status?.machine?.access;
+  const tester = access == null || access === 'tester';
   const pages = pagesFor(tester ? 'tester' : 'owner').map((p) => ({href: p.href, label: p.label,
     active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
