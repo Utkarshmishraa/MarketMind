@@ -74,11 +74,11 @@ export function Chip({text, tone, title, testid, ...rest}) {
 // (desk-rows.js: critical = a stop reached = act; action / decide = watch; acked or none = info)
 const rowUrgency = row => urgencyOf(row.tier);
 
-export function DeskRow({row, selected, glossary, onSelect}) {
+export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
   const v = M.rowView(row, glossary, selected);
   return (
     <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-pos={row.kind === 'position' ? row.positionId : undefined}
-      aria-selected={selected} aria-label={v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
+      aria-selected={selected} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
       <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
@@ -91,6 +91,7 @@ export function DeskRow({row, selected, glossary, onSelect}) {
       <span className={styles.rchips}>
         {v.dots.length ? <span className={styles.dots} data-testid="plain-dots" title={v.dotsTitle} aria-label={v.dotsLabel}>
           {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
+        {asset ? <Chip text={asset} tone="mute" testid="row-asset" /> : null}
         {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
         {v.evidence ? <Chip text={`Evidence · ${v.evidence.word}`} tone="info" title={v.evidence.title} testid="trade-evidence" /> : null}
         {v.status ? <Chip text={v.status.word} tone={v.status.tone} title={v.status.title} testid="idea-status" /> : null}
@@ -161,6 +162,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
         let rows = lane.rows;
         const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
         if (ev) rows = rows.slice(0, ev.shown);
+        const shownKeys = new Set(rows.map(r => r.key));
         const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
         const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
         const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
@@ -173,8 +175,18 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
               {lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
               {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
               {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
-              {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={lane.title}>
-                {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
+              {/* T-2009: Options, then Stocks (desk-rows.js groupByAsset); a group with no row says so in one line */}
+              {lane.rows.length ? (lane.groups || []).map(g => {
+                const shown = g.rows.filter(r => shownKeys.has(r.key));
+                return (
+                  <div key={g.id} className={styles.assetgroup} data-asset={g.id} data-testid="desk-asset-group">
+                    <h3 className={styles.assethead}><span>{g.title}</span> <span className={styles.count} data-field="asset-count">{g.total}</span></h3>
+                    {!g.total ? <p className={styles.laneempty}>{g.empty}</p> : null}
+                    {shown.length ? <div className={styles.lanerows} role="listbox" aria-label={`${lane.title} · ${g.title}`}>
+                      {shown.map(r => <DeskRow key={r.key} row={r} asset={g.label} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
+                  </div>
+                );
+              }) : null}
               {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
               {below[lane.id] ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - below[lane.id], rows.length, below[lane.id])}</p> : null}
               {laneFoot ? laneFoot(lane) : null}

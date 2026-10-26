@@ -57,6 +57,20 @@
     }
     return SECTION_OF[row.lane] || null;
   }
+  // T-2009 (owner 26 Oct: stock and option buying ideas were mixed in one list; T-1348 removed the filters, so no tabs or
+  // chips come back): every lane lists its rows in two always-visible groups, Options first, then Stocks. A row's group is
+  // its segment (FNO = option, STOCK / EQUITY = stock; every row builder sets it), and the row says "Option" or "Stock".
+  const ASSET_GROUPS = Object.freeze([
+    Object.freeze({id: 'option', title: 'Options', label: 'Option', empty: 'No option rows here.'}),
+    Object.freeze({id: 'stock', title: 'Stocks', label: 'Stock', empty: 'No stock rows here.'}),
+  ]);
+  const assetOf = row => (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase()) ? 'stock' : 'option');
+  // lane rows -> {rows: Options then Stocks (each in the lane's own order), groups: [{id, title, label, empty, rows, total}]};
+  // `all` (the lane's every row, capped ones included) gives each group's count
+  function groupByAsset(visible, all) {
+    const groups = ASSET_GROUPS.map(g => ({...g, rows: visible.filter(r => assetOf(r) === g.id), total: (all || visible).filter(r => assetOf(r) === g.id).length}));
+    return {rows: groups.flatMap(g => g.rows), groups};
+  }
   const FOLDED_BY_DEFAULT = Object.freeze(['done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
@@ -316,7 +330,9 @@
   const isPersonalAlert = g => { const a = (g && g.latest) || {}; return String(a.category || '').toUpperCase() === 'PERSONAL_TRADE' || Boolean(a.position_id) || Boolean(a.held_link_id); };
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
-    return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
+    // T-2009: an approved stock idea is a Stock row (the default segment is FNO)
+    const stock = !ideaSideOf(w, idea).option && (String(idea.kind || '').toUpperCase() === 'EQUITY' || String(idea.segment || '').toUpperCase() === 'STOCK');
+    return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: stock ? 'NSE' : 'NFO', ideaId: w.idea_id, segment: stock ? 'STOCK' : 'FNO',
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
       // T-1184 (owner 24 Oct, spec 7.3): approving means "MarketMind monitors this alert", never "you bought it"
       sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · monitoring since ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: MONITORING, tone: 'dec'}, tier: 'info',
@@ -1080,7 +1096,8 @@
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
       const historyCapped = def.id === 'done' && histRows.length >= 200;
-      return {...def, title, summary, rows: visible, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
+      const byAsset = groupByAsset(visible, all);   // T-2009: Options, then Stocks
+      return {...def, title, summary, rows: byAsset.rows, groups: byAsset.groups, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
         toDecide: def.id === 'decide' ? all.filter(r => r.lane === 'approve' && r.approvable).length : 0,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
@@ -1205,7 +1222,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, SETTINGS, LANES, SECTION_OF, sectionOf, ASSET_GROUPS, assetOf, groupByAsset, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
