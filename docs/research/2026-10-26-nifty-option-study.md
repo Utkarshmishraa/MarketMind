@@ -183,6 +183,9 @@ rarely has two ideas at once), so N5 = N2 and N7 = N6; the window removed 4 of 9
 |---|---|---|---|---|---|---|---|---|
 | N8 live exits + one open + window | 47 | -1,135 [-1,829 to -470] | 23.4 % | 173 | -8,737 (2026-10-22) | 1.000 | - (0) | -1,135 (47) |
 
+(Reproduction note: after the guard review the entry window was re-expressed as `market_schedule` anchors, FO.open+15m
+and FO.open+315m, with no rule change; development and holdout were re-run once to confirm byte-identical tables.)
+
 The primary layer is MODELLED (REAL holdout: 1 trade). **N8 does not qualify**: holdout expectancy +266 Rs per lot,
 95 % interval -509 to +1,164 (p = 0.269), on 26 trades: "positive but not proven". The secondary BANKNIFTY / FINNIFTY
 holdout of the same rule loses clearly (-1,135, interval -1,829 to -470).

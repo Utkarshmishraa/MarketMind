@@ -20,16 +20,16 @@ import argparse
 import functools
 import json
 import math
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from replay_lab.tools import option_rebuild_study as orb
 from replay_lab.tools import study_common
-from replay_lab.tools.target_exit_study import fo_session, iter_candidates, run_lifecycle, scan, split_for, study_config
+from replay_lab.tools.target_exit_study import iter_candidates, run_lifecycle, scan, split_for, study_config
 
 # Pre-registered thresholds (26 Oct 2026, all "to calibrate")
-WINDOW_SKIP_OPEN_MINUTES = 15       # no entry in the first 15 minutes of the F&O session
-WINDOW_LAST_ENTRY = time(14, 30)    # entry strictly before 14:30
+WINDOW_FROM = "FO.open+15m"         # no entry in the first 15 minutes of the F&O session (09:30 on a normal day)
+WINDOW_BEFORE = "FO.open+315m"      # entry strictly before 14:30 when the F&O open is 09:15 (schedule anchors, T-492)
 MAX_OPEN = 1                        # O1: at most one NIFTY idea open at a time
 SELECT_MIN_TRADES = 100
 SELECT_FALLBACK_MIN = 30
@@ -67,9 +67,12 @@ def expiry_day(underlying: str, session: date) -> bool:
 
 
 def in_window(session: date, entry_at: datetime) -> bool:
-    open_t, _close, _ = fo_session(session)
-    start = datetime.combine(session, open_t, entry_at.tzinfo) + timedelta(minutes=WINDOW_SKIP_OPEN_MINUTES)
-    return start <= entry_at < datetime.combine(session, WINDOW_LAST_ENTRY, entry_at.tzinfo)
+    import market_schedule
+    start, before = (market_schedule.resolve_time(v, session) for v in (WINDOW_FROM, WINDOW_BEFORE))
+    if start is None or before is None:
+        return False                                                   # no schedule era: fail closed
+    return datetime.combine(session, start, entry_at.tzinfo) <= entry_at < datetime.combine(session, before,
+                                                                                            entry_at.tzinfo)
 
 
 def live_exit_at(c, params: dict) -> datetime:
