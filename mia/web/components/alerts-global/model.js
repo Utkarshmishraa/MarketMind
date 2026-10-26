@@ -121,7 +121,10 @@ export const SESSION_END = 'session_end';   // POST /alerts/snooze minutes: unti
 /** An alert the one alert service holds (an id it can snooze / dismiss), not a browser-only check or a data notice. */
 export const isServerAlert = (item) => Boolean(item && item.id) && (item.source === 'alert'
   || (item.source === 'derived' && !String(item.id).startsWith('d:')));
-const isCritical = (item) => item?.severity === 'critical' || item?.tier === 'crit';
+// T-2037: the server's snooze rule (alert_acks CriticalSnoozeRefused: a critical alert is acknowledged, never snoozed),
+// not the banner rule (that is alerts-fx.isBannerEffect, T-1181): one lookup of the two critical spellings on the wire.
+const CRITICAL_WIRE = new Set(['critical', 'crit']);
+const isCritical = (item) => CRITICAL_WIRE.has(item?.severity) || CRITICAL_WIRE.has(item?.tier);
 const onPosition = (item) => Boolean(item?.positionId || item?.quick?.positionId);
 
 /** Snooze: a writable session, a server alert, never a CRITICAL one (the server refuses it too). */
