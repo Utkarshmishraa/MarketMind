@@ -95,22 +95,22 @@ test('SAFETY (fails closed): a CRITICAL alert whose position closed, or that mat
   assert.equal(moved.critical.length, 3, 'the set was built from the groups, not from a lane');
 });
 
-test('Ended today: one row per idea, in the time order it FIRST fired (stable across polls), label + time + reason; paper result rides along, silent', () => {
+test('Ended today: one row per idea, newest trigger first (T-2009; stable across polls), label + time + reason; paper result rides along, silent', () => {
   const d = M.buildDesk(src(), {now: NOW});
   const ended = lane(d, 'ended').rows;
-  assert.deepEqual(ended.map(r => r.key), ['end:i-H1', 'end:i-H2', 'end:i-paper'], 'oldest fired first (12:00, 12:30, 13:15)');
-  assert.equal(ended[0].sub, 'LAPSED 12:30 · triggered 12:00 IST · approval window passed', 'trigger time is distinct from the decision time');
+  assert.deepEqual(ended.map(r => r.key), ['end:i-paper', 'end:i-H2', 'end:i-H1'], 'newest trigger first (13:15, 12:30, 12:00)');
+  assert.equal(ended[2].sub, 'LAPSED 12:30 · triggered 12:00 IST · approval window passed', 'trigger time is distinct from the decision time');
   assert.equal(ended[1].sub, 'REJECTED 12:35 · triggered 12:30 IST · too far from the level');
-  assert.match(ended[2].sub, /^LAPSED 13:45 · triggered 13:15 IST · end of window · paper: T1 ✓ 13:55$/);
-  assert.deepEqual(ended[2].flags, ['PAPER']);
+  assert.match(ended[0].sub, /^LAPSED 13:45 · triggered 13:15 IST · end of window · paper: T1 ✓ 13:55$/);
+  assert.deepEqual(ended[0].flags, ['PAPER']);
   assert.ok(ended.every(r => r.tier === 'info' && !r.alerts.length && !/₹/.test(r.metric)), 'silent, no P&L');
   assert.equal(lane(d, 'active').rows.some(r => r.ideaId === 'i-paper'), false, 'Q8: never Active');
   assert.equal(lane(d, 'done').summary, 'Ended today: 2 lapsed · 1 rejected');   // owner 19 Oct: counts on the results line (T-1401: Done today)
   for (let i = 0; i < 3; i += 1) {   // a poll that returns the history in another order never reorders the lane
     const s = src(); s.history = s.history.slice().reverse();
-    assert.deepEqual(lane(M.buildDesk(s, {now: NOW + i * 15000}), 'ended').rows.map(r => r.key), ['end:i-H1', 'end:i-H2', 'end:i-paper']);
+    assert.deepEqual(lane(M.buildDesk(s, {now: NOW + i * 15000}), 'ended').rows.map(r => r.key), ['end:i-paper', 'end:i-H2', 'end:i-H1']);
   }
-  const steps = M.caseSteps(ended[2], src(), {now: NOW});
+  const steps = M.caseSteps(ended[0], src(), {now: NOW});
   assert.equal(steps[0].title, 'Ended');
   assert.deepEqual(steps[0].headline.map(h => h.k), ['Ended', 'Reason', 'Paper', 'First fired']);
   assert.equal(steps.every(s2 => !s2.actions.some(a => ['approve', 'reject', 'override'].includes(a.id))), true, 'read-only');

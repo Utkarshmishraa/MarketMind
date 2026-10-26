@@ -176,6 +176,15 @@ liquidity_hysteresis:
   clear_margin: 0.1
   refire_step: 0.5
 
+# T-2037 (owner 26 Oct: alerts piled up after a position closed): a closed position's open alerts (and its linked idea's)
+# become history (POSITION_CLOSED) on the Tracker's PERSONAL_CLOSED event; as a backstop the monitor worker pass also
+# resolves them when the Tracker's positions read no longer holds the position open, for alerts that fired at least
+# absent_grace_seconds before the pass (an alert of a position opened after the read is never cleared by it).
+# Bookkeeping, no market rule: UNCALIBRATED first guess (about two monitor passes), ADVISORY. Invalid or missing = only
+# the close event clears.
+alert_clear:
+  absent_grace_seconds: 120
+
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
 # NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
 # preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the

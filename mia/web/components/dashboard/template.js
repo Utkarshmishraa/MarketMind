@@ -74,6 +74,7 @@ export function dashboardKpis(view) {
 
   const day = view.yourDay || {};
   const myDay = day.loading ? {value: null, loading: true}
+    : day.private ? {value: 'Private', change: 'owner only', state: 'info'}
     : isNum(day.net) ? {value: kpiMoney(day.net, {sign: true}), change: isNum(day.trades) ? fit(`${day.wins ?? '?'} of ${day.trades} won`) : '',
       changeValue: day.net, changeKind: 'money', numeric: day.net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}]}
       : unavailable(day.contractReason ? `net not known: ${day.contractReason}` : withoutUnavailable(day.sub || 'Trade Tracker day summary not available'));

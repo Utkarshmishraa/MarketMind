@@ -38,7 +38,7 @@
 .jobTable thead th { color: var(--muted); font-size: 12px; }
 .jobTable tbody th { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .jobTable tr[aria-current] { background: var(--surface-soft); }
-.jobTable .jobBtn { min-height: 0 !important; line-height: 1.3; }
+.jobTable .jobBtn { min-height: var(--tap-min) !important; line-height: 1.3; }
 .jobBtn { background: none !important; border: 0 !important; padding: 2px 0 !important; text-align: left; color: var(--text); font-weight: 600 !important; }
 .jobBtn[aria-pressed=true] { text-decoration: underline; }
 .ticketStatus[data-tone='crit'] { color: var(--danger); border-color: var(--danger); }

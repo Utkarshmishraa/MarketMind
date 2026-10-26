@@ -25,6 +25,7 @@
     {"path": "/api/broker/kite/login", "services": ["server"], "why": "redirects to Kite with a login URL the server builds; the browser never sees the key"},
     {"path": "/api/development/board", "services": ["server"], "why": "T-1283: the Development page's board read with lean rows (the tickets' details only per ticket or for a search), from the server's local-only GET /development/board"},
     {"path": "/api/market-insight/[...path]", "services": ["insightData"], "why": "an allow-list of market-data's read paths (components/market-insight/lib/relay-paths.js)"},
+    {"path": "/api/private-read/[...path]", "services": ["orchestrator"], "why": "T-1981: a mixed decisions read (monitor, inbox, alerts, outcomes, day review) for anyone who is not the owner, with the owner's positions, personal alerts and P&L stripped (lib/owner-private.mjs; middleware.js sends it here)"},
     {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not mia/config)"},
     {"path": "/api/shell/health", "services": ["orchestrator"], "why": "T-1697: the System pill's lean view of decisions' operations board (overall, incidents today, computed at) on every page"},
     {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"}

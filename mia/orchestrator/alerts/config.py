@@ -75,6 +75,18 @@ def liquidity_refire_step(raw: dict) -> float:
     return float(value)
 
 
+def close_absent_grace(raw: dict) -> float | None:
+    """T-2037: alerts.yaml ``alert_clear.absent_grace_seconds`` (UNCALIBRATED, ADVISORY): an open alert of a position the
+    Tracker's positions read no longer holds is resolved (POSITION_CLOSED) once it fired at least this long ago, so an
+    alert of a position opened after that read is never cleared by it. Missing or invalid = None: only the Tracker's
+    own close event clears (a config error never hides an alert)."""
+    block = raw.get("alert_clear") if isinstance(raw, dict) else None
+    value = block.get("absent_grace_seconds") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 3600:
+        return None
+    return float(value)
+
+
 def parse(raw: dict) -> dict:
     """Validate the ``service`` block. Raises AlertServiceConfigError."""
     block = raw.get("service") if isinstance(raw, dict) else None
@@ -106,14 +118,15 @@ def parse(raw: dict) -> dict:
     return {"ttl": ttl, "ttl_by_kind": by_kind, "cooldown": cooldown, "supersedes": supersedes,
             "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw),
                                                 "refire_step": liquidity_refire_step(raw)}, "overdue_minutes": overdue,
-            "error": None}
+            "close_absent_grace_s": close_absent_grace(raw), "error": None}
 
 
 def safe(error: str) -> dict:
     """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
     return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
             "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": {**SAFE_APPROACH, "clear_margin": 0.0},
-            "liquidity": {"clear_margin": 0.0, "refire_step": 0.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES, "error": error}
+            "liquidity": {"clear_margin": 0.0, "refire_step": 0.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES,
+            "close_absent_grace_s": None, "error": error}
 
 
 def load(path: Path | None = None) -> dict:

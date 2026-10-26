@@ -81,7 +81,6 @@
 .why { background: transparent; border: 1px solid var(--line2); color: var(--mu); border-radius: 999px; font-size: 12px; padding: 0 8px; min-height: 24px; cursor: pointer; font-weight: 400; }
 .whytext { margin: 0; flex-basis: 100%; font-size: 13.5px; font-weight: 400; color: var(--tx); background: var(--decBg); border: 1px solid var(--decL); border-radius: 6px; padding: 7px 10px; }
 
-@media (pointer: coarse) { .why { min-height: 44px; } }
 .learnline { margin: 0; font-size: 13.5px; color: var(--learn); background: var(--learnBg); border: 1px solid var(--learnL); border-radius: 6px; padding: 6px 10px; }
 .tour { margin: 0; display: flex; flex-direction: column; gap: 4px; background: var(--decBg); border: 1px solid var(--decL); border-radius: 8px; padding: 8px 12px 8px 28px; font-size: 14px; }
 

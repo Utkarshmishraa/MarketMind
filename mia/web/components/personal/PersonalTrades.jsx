@@ -36,6 +36,8 @@ import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
 import ErrorState from '@/components/ui/ErrorState';
+import {useOwnerTradesAccess} from '@/lib/use-shell-status';
+import {PRIVATE_LINE} from '@/lib/owner-private.mjs';
 
 // T-1655: History's Performance and Journal views are downloaded when the History tab opens, not with Today (the default
 // tab). Fetched as soon as History shows (not on the view button), so a view button draws its view at once, as before.
@@ -272,7 +274,17 @@ export function PersonalTradesView(props) {
   </main>;
 }
 
-export default function PersonalTrades({config}) {
+/** T-1981 (owner 26 Oct): anyone but the owner sees one plain line here, never the owner's trades or money (the server
+ *  refuses those reads for them anyway: middleware.js, lib/owner-private.mjs). */
+export default function PersonalTrades(props) {
+  const access = useOwnerTradesAccess();
+  if (access === 'owner') return <OwnerPersonalTrades {...props} />;
+  return <main className={styles.scope} data-testid="personal-trades-private">
+    {access === 'pending' ? <Loading label="Loading Trades" /> : <p className="ui-state" data-testid="owner-trades-private">{PRIVATE_LINE}</p>}
+  </main>;
+}
+
+function OwnerPersonalTrades({config}) {
   const params = useSearchParams();
   const tab = params?.get('tab') === 'history' ? 'history' : 'today';
   const now = useNow() ?? Date.now();
