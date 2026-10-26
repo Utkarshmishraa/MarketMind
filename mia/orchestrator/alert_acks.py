@@ -24,6 +24,7 @@ from typing import Any
 DEFAULT_SNOOZE_MINUTES = (5, 15)
 DEFAULT_LOOKBACK_HOURS = 36
 MAX_FIELD = 200
+MAX_DISMISS = 200   # T-2037: alert ids per dismiss request (one section's "Clear all")
 _log = logging.getLogger(__name__)
 
 
@@ -164,6 +165,26 @@ class AlertAcks:
             until = now + timedelta(minutes=minutes)
         return self._insert(key, _clean(symbol, "symbol"), kind, "SNOOZE", until, _clean(by, "by", default="operator"),
                             _clean(source, "source", default="dashboard"))
+
+    def dismiss(self, alert_ids, by="", source="") -> dict:
+        """T-2037: clear alerts from the live list (history keeps them with who and when; never a delete). A critical
+        alert on a position is acknowledged instead. Bookkeeping only: nothing is approved, sent or ordered."""
+        from orchestrator.alerts import service as alert_service
+        if not isinstance(alert_ids, (list, tuple)) or not alert_ids:
+            raise AckError("alert_ids must be a non-empty list")
+        if len(alert_ids) > MAX_DISMISS:
+            raise AckError(f"at most {MAX_DISMISS} alerts per request")
+        keys = [_clean(k, "alert_id", True) for k in alert_ids]
+        by, source = _clean(by, "by", default="operator"), _clean(source, "source", default="dashboard")
+        self.ensure()
+        now = self._clock().astimezone(timezone.utc)
+        with self.repo.connect() as c:
+            out = alert_service.dismiss(c, keys, by=by, source=source, now=now)
+        # the alert list changed (dismissed rows leave the feed); an acknowledgement instead is an ack
+        for type_, ids, action in (("alert_raised", out["dismissed"], "DISMISS"), ("alert_acked", out["acked"], "ACK")):
+            if ids:
+                alert_service.announce(self.change_bus, type_, ids, action=action)
+        return out
 
     def _critical_alert(self, key: str) -> bool:
         """T-911: the alert the key names is CRITICAL in the alert service (whatever kind the client sent)."""

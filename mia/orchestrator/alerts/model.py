@@ -18,7 +18,8 @@ from orchestrator.alerts.config import SESSION_END, cooldown_for
 IST = timezone(timedelta(hours=5, minutes=30))
 RANK = {"info": 1, "action": 2, "critical": 3}
 OPEN_STATES = ("FIRING", "ACKED")
-STATES = ("FIRING", "ACKED", "RESOLVED", "EXPIRED")
+DISMISSED = "DISMISSED"   # T-2037: shown state (stored RESOLVED + resolve_reason DISMISSED: no schema change)
+STATES = ("FIRING", "ACKED", "RESOLVED", "EXPIRED", DISMISSED)
 
 # decisions
 FIRE, REFIRE, ESCALATE, REFRESH, SUPPRESS, RESOLVE, NOOP, DUPLICATE, NOT_ALERT = (
@@ -117,11 +118,14 @@ def parse_time(value) -> datetime | None:
 
 
 def effective_state(row: dict, now: datetime) -> str:
-    """The stored state, with an open alert past its expiry read as EXPIRED (the sweep writes it later)."""
+    """The stored state, with an open alert past its expiry read as EXPIRED (the sweep writes it later). T-2037: an
+    alert the user dismissed is stored RESOLVED with resolve_reason DISMISSED and reads as DISMISSED (terminal)."""
     state = row["state"]
     expires = parse_time(row.get("expires_at"))
     if state in OPEN_STATES and expires is not None and expires <= now:
         return "EXPIRED"
+    if state == "RESOLVED" and row.get("resolve_reason") == DISMISSED:
+        return DISMISSED
     return state
 
 

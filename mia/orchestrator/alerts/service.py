@@ -24,8 +24,8 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from orchestrator.alerts import config as service_config
-from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
-                                       REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
+from orchestrator.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
+                                       REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
                                        IST)
 from orchestrator import clock as clk
@@ -448,6 +448,44 @@ def record_ack(conn: sqlite3.Connection, key: str, action: str, *, symbol: str =
     return {**row, "alert_id": aid, "key": key}
 
 
+def dismiss(conn: sqlite3.Connection, keys: Iterable[str], *, by: str = "operator", source: str = "dashboard",
+            now: datetime | None = None) -> dict:
+    """T-2037: the user clears alerts from the live list. Each open alert becomes history (stored RESOLVED with
+    resolve_reason DISMISSED, ``resolved_at`` = when, ``acked_by`` = who, plus a DISMISSED ``alert_events`` row); never a
+    delete. A CRITICAL alert about a position (open, or the close would have resolved it) is acknowledged instead: it
+    is never dismissed. Returns ``{dismissed, acked, skipped}`` (alert keys; skipped = unknown or no longer open).
+    The same (kind, subject) then stays quiet for the session (model.decide: a dismissed alert never re-fires)."""
+    now = now or _now()
+    keys = [str(k) for k in keys if str(k or "").strip()]
+    mapping = resolve_keys(conn, keys)
+    out = {"dismissed": [], "acked": [], "skipped": [k for k in keys if k not in mapping]}
+    rows, _ = _rows_and_refs(conn, set(mapping.values()))
+    done: set[str] = set()
+    for key in keys:
+        aid = mapping.get(key)
+        row = rows.get(aid) if aid else None
+        if row is None or aid in done:
+            continue
+        done.add(aid)
+        if effective_state(row, now) not in OPEN_STATES:
+            out["skipped"].append(key)
+        elif row["severity"] == "critical" and row.get("position_id"):
+            record_ack(conn, key, "ACK", symbol=row.get("symbol") or "", kind=row["kind"], by=by,
+                       source=f"{source} (clear all: critical on an open position is acknowledged, never dismissed)",
+                       now=now)
+            out["acked"].append(key)
+        else:
+            conn.execute("UPDATE alerts SET state='RESOLVED', resolved_at=?, resolve_reason=?, acked_at=COALESCE(acked_at, ?),"
+                         " acked_by=? WHERE alert_id=? AND state IN ('FIRING','ACKED')",
+                         (_iso(now), DISMISSED, _iso(now), by, aid))
+            _event(conn, aid, now, DISMISSED, None, f"{by} via {source}")
+            out["dismissed"].append(key)
+    if out["dismissed"]:
+        _log.info("alerts_dismissed count=%d acked_instead=%d source=%s", len(out["dismissed"]), len(out["acked"]),
+                  "_".join((source or "-").split()))
+    return out
+
+
 def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]:
     """alert id -> its current ``alert_key`` (``id`` for the first firing, ``id#n`` after a re-fire)."""
     rows, _ = _rows_and_refs(conn, {i for i in ids if i}) if has_tables(conn) else ({}, {})
@@ -539,6 +577,8 @@ def view(row: dict, now: datetime) -> dict:
                open=state in OPEN_STATES, detail=json.loads(row["detail_json"] or "{}"),
                age_s=round((now - fired).total_seconds(), 1) if fired else None,
                data_time_known=row["data_as_of"] is not None)
+    if state == DISMISSED:   # T-2037: history keeps who cleared it and when
+        out.update(dismissed_at=row["resolved_at"], dismissed_by=row["acked_by"])
     return out
 
 
@@ -891,6 +931,6 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
     return out
 
 
-__all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "ack_state", "ack_rows_for", "read", "by_refs",
+__all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "dismiss", "resolve_position_closed", "ack_state", "ack_rows_for", "read", "by_refs",
            "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]
