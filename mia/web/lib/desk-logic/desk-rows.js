@@ -267,8 +267,22 @@
   }
   // T-531 D6 (audit 9 Oct: "My trades" rows showed no average, stop or target): one levels line per row, never cut
   const levelsLine = parts => parts.filter(Boolean).join(' · ');
-  const baseRow = (o) => ({lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
-    dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o});
+  // T-2018 (owner 26 Oct, mia/orchestrator/ideas/paper_only.py): the server stamps an option idea held to paper only with
+  // paper_only {label, reason} and refuses its approval. Every row built from such an item carries it: the row shows the
+  // label as a chip and its case header and quick view the reason; it is never approvable here.
+  function paperOnlyOf(src) {
+    const p = src && typeof src === 'object' ? src.paper_only : null;
+    if (!p || typeof p !== 'object' || typeof p.label !== 'string' || !p.label.trim()) return null;
+    return {label: p.label.trim(), reason: typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim() : 'Paper only: this idea cannot be approved.'};
+  }
+  const baseRow = (o) => {
+    const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
+      dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o};
+    const paper = paperOnlyOf(row.src);
+    row.paperOnly = paper;
+    if (paper && row.chip?.text !== paper.label && !row.flags.includes(paper.label)) row.flags = [paper.label, ...row.flags];
+    return row;
+  };
 
   // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): on the row SL and T1 are
   // MIA's own levels; the owner's GTT triggers ride along as "your GTT", never as SL / T1
@@ -444,7 +458,9 @@
     // display only - the sound decision below still uses the raw verdict, alert rules are unchanged
     const entryAlert = ctx.thinShown ? ctx.thinShown(`q:${item.event_id}`, entryAlertRaw) : entryAlertRaw;
     let chip, approval;
+    const paper = paperOnlyOf(item);
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.', short: 'TEST data, never approvable'}; }
+    else if (paper) { chip = {text: paper.label, tone: 'info'}; approval = {mode: 'none', reason: paper.reason, short: 'paper only, not approvable'}; }
     else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
       const ev = String(item.payload?.event_type || 'NOTICE');
       chip = {text: ev === 'APPROACHING' ? 'APPROACHING' : 'NOTICE', tone: 'info'};   // T-1348: its row adds WAITING x% away (flags)
@@ -1222,7 +1238,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, SETTINGS, LANES, SECTION_OF, sectionOf, ASSET_GROUPS, assetOf, groupByAsset, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, ASSET_GROUPS, assetOf, groupByAsset, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
