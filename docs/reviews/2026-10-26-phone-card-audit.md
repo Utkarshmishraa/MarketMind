@@ -145,3 +145,19 @@ Across both themes, 210 rendered safe KPI/card/detail triggers were opened indep
 
 Both phones independently confirm the Charts mobile page clipping issue; it prevents reaching the chart plot and Levels on either device. The user's level-crowding report remains unverified visually because neither phone can scroll to the chart. A04e still has a confirmed tester privacy leak (T-1981); this audit did not modify code. The re-audit does not claim every action was exercised: unsafe/write controls were intentionally untouched, and the A04e limitations above remain explicit. Screenshots listed here were saved in the local temporary folder, not in the repository.
 
+## Fix and regression-test handoff (26 Oct)
+
+The small, in-scope presentation fixes are on `codex/phone-card-fixes`; develop was merged before these changes. T-2047 and the tester privacy leak remain with Claude because Trades / T-1981 is protected. The chart-scroll fix makes Charts reachable but does not verify the level crowding itself; that still needs a visual pass now that the plot is scrollable.
+
+| Ticket | Fix / evidence | Commit |
+|---|---|---|
+| T-1949 | Morning Brief calendar source time uses readable IST wording; fixed-clock calendar spec passes. | `78a89a66` |
+| T-1992 | Breadth without a source age no longer claims LIVE; fixed-clock Market Insight status spec passes. | `62e67a12` |
+| T-2044 | Phone Charts search stacks so Go stays in the viewport; chart-search spec passes. | `1e3de864` |
+| T-2045 | Phone KPI cards can grow to show their full values; KPI spec and touch-target suite pass. | `7a45543e` |
+| T-2048 | Phone Charts freshness text wraps instead of hiding the as-of time; freshness spec passes. | `6c458f8f` |
+| T-2074 | Charts page scrolls vertically on phones; plot and Levels become reachable at 384×723 and 698×616. | `11bf8acc` |
+| T-2075 | Desk Watching Value and State columns remain on one line and fit their cells at 384×723; all table rows are asserted in the regression. | `48a9b06f` |
+
+Verification after the merge: 109/109 tests passed across the eight requested Desk rebuild suites and seven phone specs; 23/23 passed for T-1949, T-1992 and T-895; 74/74 passed across `t617-route-coverage` and `t1394-shell`. These are mocked Playwright runs in the disposable Linux checkout. The previously intermittent T-1933/T-1934 failures did not reproduce in that run, so no speculative timing change was made. The exact-SHA client precheck result will be reported in the handoff message.
+
