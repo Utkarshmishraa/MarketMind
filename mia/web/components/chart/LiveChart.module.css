@@ -189,6 +189,7 @@
 /* phone: symbol tabs on top, the chart full width */
 @media (max-width: 760px) {
   .root { padding: 8px 16px 14px; --chartH: 300px; }
+  .pill[data-testid='live-chart-last-price'] { flex: 0 1 auto; width: auto; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: column; overflow: visible; gap: 12px; }
   .railSection, .stockForm, .watchTools { flex: none; min-width: 0; width: 100%; }
