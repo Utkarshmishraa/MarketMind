@@ -40,7 +40,13 @@ MARKET_QUIET = "MARKET_QUIET"             # reason while the ticker is off: no p
 KITE_INSTRUMENTS_PER_CONNECTION = 3000
 # T-1314: the watch cap (leased contracts on top of the pinned universe) is config ws.watch_max, clamped in the
 # collector to 3000 - |universe| so the connection is never asked for more than Kite documents.
-WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
+# A watched token is dropped this long after its last reader renewed it. T-1967 (live 26 Oct 2026): it was 30 s, but
+# its readers come back once a minute (decisions' liquidity check through market-data /option-quotes) or once per 5-minute
+# pass (the Desk's contract reads, ~300 contracts): every lease lapsed before the next read, so each read re-subscribed a
+# contract that had no tick yet and fell to Kite REST (3,688 subscribe/unsubscribe changes in the session; 2,664 REST
+# /quote calls for 2,673 option-quotes reads, p50 1.65 s). 330 s = the 5-minute pass + 30 s margin (a load control inside
+# ws.watch_max, no trading value; UNCALIBRATED).
+WATCH_LEASE_S = 330.0
 STREAM_LEAD_S = 900.0                     # the ticker starts this long before the next session's earliest pre-open
 _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
 # T-1552 / T-1553 (stage 3): a BAR lease puts an option contract on the same connection AND into the spool (tick tape) and
@@ -240,6 +246,34 @@ class TickerPort(Protocol):
     def stop(self) -> None: ...
 
 
+class _OwnCloseFilter(logging.Filter):
+    """T-2065 (live 26 Oct 15:40 IST): pykiteconnect's ``KiteTicker._on_close`` always logs ERROR "Connection closed:
+    <code> - <reason>", so our own close at the market-quiet stop reached Operations as the day's only live-signals
+    ERROR. Armed by ``KiteTickerAdapter.stop`` for that one close: the next such record is dropped (once) and the filter
+    disarms; ``start`` disarms it, so a close on a running connection keeps its ERROR line."""
+    LOGGER = "kiteconnect.ticker"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._armed = threading.Event()
+        logging.getLogger(self.LOGGER).addFilter(self)
+
+    def arm(self) -> None:
+        self._armed.set()
+
+    def disarm(self) -> None:
+        self._armed.clear()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self._armed.is_set() and str(record.msg).startswith("Connection closed"):
+            self._armed.clear()
+            return False
+        return True
+
+
+_QUIET_CLOSE = _OwnCloseFilter()
+
+
 # States a port may report through on_state(state, detail):
 #   connected | disconnected (library will retry itself) | reconnecting | noreconnect (library gave up)
 #   | session_invalid (403/token problem) | error
@@ -268,6 +302,7 @@ class KiteTickerAdapter:
         self._on_order = listener
 
     def start(self, tokens, on_tick, on_state) -> None:
+        _QUIET_CLOSE.disarm()  # a close on the new connection is not ours: the library's ERROR line stays
         self._on_state = on_state
         api_key, token = self._credentials()
         if not api_key or not token:
@@ -368,6 +403,7 @@ class KiteTickerAdapter:
         kt, self._kt = self._kt, None
         if kt is None:
             return
+        _QUIET_CLOSE.arm()     # T-2065: our own close is not a library ERROR (ws_disconnected still says it, as INFO)
         try:
             kt.close()                                       # never reactor.stop(): it cannot be restarted
         except Exception as exc:                             # noqa: BLE001

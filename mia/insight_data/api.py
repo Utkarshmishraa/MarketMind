@@ -130,7 +130,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     telemetry = configure("INSIGHT_DATA")
     data.kite.request_observer = lambda **fields: telemetry.emit(
         "kite_market_request", endpoint_family=fields["family"], status=fields["status"],
-        duration_ms=fields["duration_ms"], caller=fields.get("caller", "unknown"))   # T-1313: who used the budget
+        duration_ms=fields["duration_ms"], caller=fields.get("caller", "unknown"),   # T-1313: who used the budget
+        **({"error_type": fields["error_type"]} if fields.get("error_type") else {}))   # T-2064: which Kite refusal
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}

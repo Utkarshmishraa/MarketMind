@@ -40,6 +40,13 @@ REJECTED_FILE = "kite_rejected_token.json"   # G3 #6: the rejection survives a r
 # wrong reading).
 REJECTED_TOKEN_RECHECK_S = float(os.getenv("KITE_REJECTED_TOKEN_RECHECK_SECONDS", "") or 300)
 SESSION_EXPIRED = "Kite session expired: log in again from MIA Settings"
+# Live 26 Oct 2026 11:28-15:37 IST: 29 single Kite /quote calls answered HTTP 403 while the session was valid (the calls
+# right before and after each answered 200 with the same token). Each was reported as SESSION_EXPIRED / TOKEN_EXPIRED, so
+# 17 option-quotes and 5 quotes reads answered 503 + Retry-After "log in again" to decisions' liquidity check. Only a
+# 403 TokenException is the session ("session expiry, invalidation", https://kite.trade/docs/connect/v3/exceptions/,
+# read 2026-10-23); any other 403 (PermissionException, InputException, ...) is one request's refusal: REFUSED, an
+# ordinary upstream error (HTTP 502) carrying Kite's error type and message. An unreadable 403 body stays TOKEN_EXPIRED.
+REFUSED = "REFUSED"
 
 # T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
 # CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
@@ -56,13 +63,14 @@ def caller_tag(value: str | None) -> str:
 
 
 def instrument_day(now: datetime) -> date:
-    """The session day whose Kite instrument list answers a read at ``now``: in a quiet spell
-    (market_schedule.quiet_since, the one quiet-market rule) the day of the close that began it, so a Saturday, a
-    holiday or a trading morning before the pre-open keeps the last session's list (it holds every contract that can
-    trade until the next pre-open); while prices can move, or on a day the schedule cannot verify (quiet_since fails closed), today IST."""
+    """The session day whose Kite instrument list answers a read at ``now`` (market_schedule.instrument_list_day, the one
+    rule, shared with decisions' contract facts): today on a trading day once Kite has published the day's list, else
+    the last session's (a Saturday, a holiday, a trading morning before the list exists). T-1950: before, the quiet-spell
+    day, so 08:35-09:00 served the previous session's list while decisions wanted today's. A day the schedule cannot
+    verify: today IST (as before)."""
     import market_schedule
-    since = market_schedule.quiet_since(now)
-    return since.date() if since is not None else now.astimezone(IST).date()
+    day = market_schedule.instrument_list_day(now)
+    return day if day is not None else now.astimezone(IST).date()
 
 
 def _read_dump(path: Path) -> str:
@@ -76,9 +84,19 @@ def _error_type(response) -> str | None:
     """Kite's ``error_type`` of an error answer (TokenException, PermissionException, ...), None when unreadable."""
     try:
         body = response.json()
-    except ValueError:
+    except (ValueError, AttributeError, TypeError):
         return None
     return body.get("error_type") if isinstance(body, dict) else None
+
+
+def _error_message(response) -> str:
+    """Kite's ``message`` of an error answer, redacted and bounded."""
+    try:
+        body = response.json()
+    except (ValueError, AttributeError, TypeError):
+        return ""
+    from market_observability.redact import redact_text
+    return redact_text(str(body.get("message") or ""), 160) if isinstance(body, dict) else ""
 
 
 class KiteError(RuntimeError):
@@ -147,12 +165,13 @@ class KiteClient:
         # Optional, deliberately metadata-only observer installed by the service app.
         self.request_observer = None
 
-    def _observe_request(self, family: str, status: int, duration_ms: float) -> None:
+    def _observe_request(self, family: str, status: int, duration_ms: float, error_type: str | None = None) -> None:
         observer = self.request_observer
         if observer is None:
             return
+        extra = {"error_type": error_type} if error_type else {}   # 26 Oct: which Kite refusal an error answer was
         try:
-            observer(family=family, status=status, duration_ms=round(duration_ms, 2), caller=CALLER.get())
+            observer(family=family, status=status, duration_ms=round(duration_ms, 2), caller=CALLER.get(), **extra)
         except Exception:
             # Telemetry must never make a read-only market-data request fail.
             pass
@@ -215,14 +234,19 @@ class KiteClient:
             self._observe_request(family, 0, (time.perf_counter() - started) * 1000)
             self.last_error = f"Kite request failed: {type(exc).__name__}"
             raise KiteError(self.last_error, "DISCONNECTED") from exc
-        self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000)
+        self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000,
+                              _error_type(r) if r.status_code != 200 else None)
         return r, fingerprint
 
     async def _get(self, path: str, params=None, *, raw: bool = False):
         r, fingerprint = await self._send(path, params)
         if r.status_code == 403:
+            kind = _error_type(r)
+            if kind not in (None, "TokenException"):   # one request's refusal, not the session (see REFUSED)
+                self.last_error = f"Kite refused the request (HTTP 403 {kind}: {_error_message(r)})"
+                raise KiteError(self.last_error, REFUSED)
             self.last_error = SESSION_EXPIRED
-            if _error_type(r) == "TokenException":   # the token itself (a PermissionException is one endpoint's refusal)
+            if kind == "TokenException":   # the token itself
                 self._set_rejected((fingerprint, time.monotonic()))
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
         if r.status_code != 200:
@@ -353,9 +377,12 @@ class KiteClient:
             if cached and cached[0] == day and (cached[2] == day or not self._instrument_retry_due(exchange)):
                 return cached[1]
             final = self.cache_dir / f"instruments-{exchange}-{day}.csv"
-            reason = None
+            reason, fetched_at = None, now
             if final.is_file():
                 text, served_day = final.read_text(encoding="utf-8"), day
+                # T-1950: a list read from disk was fetched when its file was written, not now (live 26 Oct: Friday's
+                # file read at 06:50 was reported as fetched 06:50, so contract facts looked like an early-morning list)
+                fetched_at = datetime.fromtimestamp(final.stat().st_mtime, IST)
             else:
                 try:
                     text, served_day = await self._get(f"/instruments/{exchange}", raw=True), day
@@ -369,7 +396,16 @@ class KiteClient:
                     if older is None:
                         raise
                     text, served_day, reason = _read_dump(older[1]), older[0], str(exc)
+                    fetched_at = datetime.fromtimestamp(older[1].stat().st_mtime, IST)
                 else:
+                    older = self._newest_dump(exchange, day)
+                    if older is not None and _read_dump(older[1]) == text:
+                        # T-1950: Kite still serves the previous session's list (today's is not generated yet): served
+                        # as THAT day's, never stored as today's, and Kite is asked again after INSTRUMENTS_RETRY_S
+                        self._instruments_retry_at[exchange] = time.monotonic() + INSTRUMENTS_RETRY_S
+                        served_day, reason = older[0], f"Kite still serves the {older[0]} list"
+                        fetched_at = datetime.fromtimestamp(older[1].stat().st_mtime, IST)   # never "fresh today"
+                if served_day == day:
                     self.cache_dir.mkdir(parents=True, exist_ok=True)
                     final.write_text(text, encoding="utf-8")
                     # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
@@ -378,7 +414,7 @@ class KiteClient:
             rows = list(csv.DictReader(io.StringIO(text)))
             if served_day == day:
                 await self._fold_into_master(exchange, date.fromisoformat(day), now, rows)
-            self.instruments_fetched_at = now.isoformat()
+            self.instruments_fetched_at = fetched_at.isoformat()
             self._instruments[exchange] = (day, rows, served_day)
             self.instruments_list[exchange] = {"day": served_day, "fallback_reason": reason}
             return rows
