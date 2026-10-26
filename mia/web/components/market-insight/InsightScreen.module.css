@@ -123,7 +123,6 @@
 .whyBtn:hover { color: var(--tx); }
 .whyBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
 
-@media (pointer: coarse) { .whyBtn { min-height: 44px; } }
 .bandValue { font: 600 var(--fs-value)/26px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 0; }
 .win { font: 600 var(--fs-meta)/16px var(--mono); color: var(--dim); }
 .bandSub { display: flex; align-items: center; gap: 6px; font-size: var(--fs-meta); line-height: 16px; color: var(--mu); white-space: nowrap; min-width: 0; }
@@ -410,7 +409,7 @@
   .qBtn[aria-selected='true'] { background: var(--s3); color: var(--tx); border-color: var(--decL); box-shadow: inset 0 -3px 0 var(--dec); }
   .qBtn[aria-selected='true'] .qTitle { font-weight: 700; }
   .qTitle { font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .screen .qBtn { min-height: 32px !important; }
+  .screen .qBtn { min-height: max(32px, var(--tap-min)) !important; }
   @container (max-width: 560px) { .rail { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .qSub { display: none; }
   .view { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: thin; }

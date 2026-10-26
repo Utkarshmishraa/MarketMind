@@ -72,6 +72,9 @@ def test_layout_values_the_spec_relies_on():
     assert css["top-h"] == f"{layout['topH']}px" and css["grid-rows"] == str(layout["rows"])
     assert css["rail-w"] == f"{bp['1366']['box']}px" and css["kpis"] == str(bp["1366"]["kpis"])
     assert f"@media (max-width: {bp['phone']['maxWidth']}px)" in _text(ui_tokens.WEB_CSS)
+    # T-1951: the one coarse-pointer tap floor (WCAG 2.5.5: 44 x 44 CSS px) is a token, and the one rule in ui.css reads it
+    assert layout["touchTarget"] >= 44 and css["touch-target"] == f"{layout['touchTarget']}px"
+    assert "var(--touch-target)" in _text("mia/web/lib/ui-core/ui.css")
     # owner 22 Oct 19:05: the IST clock stays in the header (right end with Refresh and the ? menu holding Help, Learn,
     # Density and version from the old footer); the Market panel has no second clock
     header = layout["header"]

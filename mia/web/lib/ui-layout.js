@@ -17,6 +17,7 @@ export const LAYOUT = deepFreeze({
   "drawerWidePct": 80,
   "kpiMax": 6,
   "cardMinW": 250,
+  "touchTarget": 44,
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
     "gap": 8,
