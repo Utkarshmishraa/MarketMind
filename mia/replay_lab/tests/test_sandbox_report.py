@@ -135,10 +135,15 @@ def files_outside(root: Path, run: Path) -> dict:
 @pytest.fixture(scope="module")
 def made(tmp_path_factory):
     """One CLI run (its own process: the report installs the sandbox guard on the run folder)."""
-    fx = build_fixture(tmp_path_factory.mktemp("sandbox_report"))
+    from orchestrator.ideas import direction_arbiter
+    with pytest.MonkeyPatch.context() as mp:   # five same-side fixture ideas: the T-2014 side cap (its own tests) is off
+        mp.setattr(direction_arbiter, "side_cap_settings", lambda params=None: {"enabled": False, "max_open_same_side": 3})
+        mp.setenv("OPTION_PAPER_ONLY", "false")   # the fixture's option alerts: the T-2018 switch (its own tests) is off
+        fx = build_fixture(tmp_path_factory.mktemp("sandbox_report"))
     before = files_outside(fx["root"], fx["run"])
     live_bytes = fx["live_db"].read_bytes()
-    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1"}
+    # the fixture's alerts are option ideas: the T-2018 paper-only switch (its own tests) is off for this report
+    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     done = subprocess.run([sys.executable, "-m", "replay_lab.sandbox.report", "--run", str(fx["run"])],
                           cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr[-3000:]

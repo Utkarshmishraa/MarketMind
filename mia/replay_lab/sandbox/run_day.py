@@ -602,6 +602,10 @@ def run(args) -> dict:
     ban = BanListStore(db)
     ban.initialize()
     service = IdeasService(None, _Manager(), WatchMarket(_Manager()), store, ban_list=ban)
+    if tape is None:   # T-2013: no recorded option quotes, so strike liquidity cannot be judged: the strike rule alone
+        async def _strike_rule_only(*_args, **_kwargs):   # (as backtest), reported below as a DATA_GAP
+            return {}
+        service._strike_liquidity = _strike_rule_only
     grid = pass_grid(start, end, service.tuning.bar_settle_s, max(1, round(service.tuning.slow_interval_s / 60)))
 
     passes_file = (out / "passes.jsonl").open("w", encoding="utf-8")
@@ -632,7 +636,7 @@ def run(args) -> dict:
                    **{f"quotes:{k}": v for k, v in quotes.gaps.items()},
                    **catalogue.gaps}.items())
     if tape is None:
-        gaps.append(("quotes:tape", f"no quote tape recorded for {session}"))
+        gaps.append(("quotes:tape", f"no quote tape recorded for {session}: strike liquidity (T-2013) not judged"))
     sim = counts(events)
     sim.update(sim_counts_by_family(db, session))
     manifest = {
