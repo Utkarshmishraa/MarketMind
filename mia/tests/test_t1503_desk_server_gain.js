@@ -18,8 +18,8 @@ const card = gain => ({
 const gainOf = src => M.plainOf(src, null).answers.find(a => a.id === 'gain_vs_loss');
 
 test("the server's gain answer is shown verbatim, whatever its colour", () => {
-  for (const [colour, text, tone] of [['AMBER', 'Risk Rs 3,025 to make Rs 3,975 (second target)', 'care'],
-    ['RED', 'No: risk Rs 3,025 to make Rs 2,075 (first target)', 'bad'],
+  for (const [colour, text, tone] of [['AMBER', 'Risk Rs 3,025 to make Rs 3,975 (second target)', 'act'],   // T-2009: the Desk's tone words
+    ['RED', 'No: risk Rs 3,025 to make Rs 2,075 (first target)', 'crit'],
     ['GREY', 'Unknown: levels missing', 'unk']]) {
     const a = gainOf(card([colour, text]));
     assert.equal(a.text, text); assert.equal(a.colour, colour); assert.equal(a.tone, tone);

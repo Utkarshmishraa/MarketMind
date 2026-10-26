@@ -1,6 +1,7 @@
 // Owner 23 Oct 09:55 ("Desk cards are still shuffling and disappearing"): the Ideas list was sorted by the LIVE distance
-// to the entry, so every quote re-ordered it. Cards now sit in distance bands (within 1 %, within 3 %, further), newest
-// first inside a band... revised the same day: OLDEST first inside a band, so a new card lands below the ones you read.
+// to the entry, so every quote re-ordered it. T-2009 (owner 26 Oct: "the latest alert is always on top"): every lane lists
+// its cards by the trigger / alert time the card shows, NEWEST first; a card with no trigger time after the timed ones
+// (newest idea time first). Nothing live is read, so a quote never moves a card (the distance bands are retired).
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
@@ -9,34 +10,31 @@ const dash = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
 
-const row = (key, distPct, sortAt, lane = 'entrywait') => ({key, distPct, sortAt, lane});
-// T-1401: the ideas waiting for their entry are their own section (Waiting for entry); Decide now ranks first, then bands
+const row = (key, distPct, triggerAt, sortAt = triggerAt || 0, lane = 'entrywait') => ({key, distPct, triggerAt, sortAt, lane});
 const keys = (rows, lane = 'entry') => M.orderLane(lane, rows).map(r => r.key);
 
-test('a price move inside a band keeps the order (old code re-sorted on every quote)', () => {
+test('a price move never changes the order (old code re-sorted on every quote)', () => {
   const before = keys([row('A', 2.9, 100), row('B', 1.2, 300), row('C', 2.0, 200)]);
-  const after = keys([row('A', 1.3, 100), row('B', 2.8, 300), row('C', 2.1, 200)]);   // the same three, new quotes
-  assert.deepEqual(before, ['A', 'C', 'B']);   // all within 3 %: oldest first, so a new card lands below
+  const after = keys([row('A', 0.3, 100), row('B', 7.8, 300), row('C', null, 200)]);   // the same three, new quotes
+  assert.deepEqual(before, ['B', 'C', 'A']);   // newest trigger first
   assert.deepEqual(after, before);
 });
 
-test('crossing a band edge moves the card; nearer bands lead; unknown distance last', () => {
-  assert.deepEqual(keys([row('far', 5, 300), row('near', 0.5, 100), row('mid', 2, 200), row('unk', null, 400)]),
-    ['near', 'mid', 'far', 'unk']);
+test('a card with no trigger time comes after the timed ones, newest idea time first', () => {
+  assert.deepEqual(keys([row('old', 1, null, 50), row('t1', 5, 100), row('new', 1, null, 400), row('t2', 0.5, 300)]), ['t2', 't1', 'new', 'old']);
 });
 
-test('lane rank still leads: waiting-for-your-buy before decide (Decide now), and Decide now before Waiting for entry', () => {
-  assert.deepEqual(keys([row('a', 4, 1, 'approve'), row('w', 9, 1, 'waiting')], 'decide'), ['w', 'a']);
-  assert.deepEqual(keys([row('a', 2.9, 100, 'approve'), row('b', 1.2, 300, 'approve'), row('c', 0.4, 200, 'approve')], 'decide'), ['c', 'a', 'b'], 'bands, oldest first inside a band');
-  const ids = M.LANES.map(l => l.id);
-  assert.ok(ids.indexOf('decide') < ids.indexOf('entry'));
+test('every lane uses the one rule (Ready to take too: no waiting-first or past-stop-last rank)', () => {
+  assert.deepEqual(keys([row('a', 4, 200, 200, 'approve'), row('w', 9, 100, 100, 'waiting')], 'decide'), ['a', 'w']);
+  assert.deepEqual(keys([row('x', 1, 10), row('y', 1, 20)], 'done'), ['y', 'x']);
+  assert.deepEqual(keys([row('x', 1, 10), row('y', 1, 20)], 'care'), ['y', 'x']);
 });
 
-test('a newly arrived card lands below the cards already in its band', () => {
+test('a newly arrived alert lands on top and the cards below keep their order', () => {
   const before = keys([row('A', 2.0, 100), row('B', 2.5, 200)]);
   const after = keys([row('A', 2.0, 100), row('B', 2.5, 200), row('NEW', 2.2, 300)]);
-  assert.deepEqual(after.slice(0, before.length), before);
-  assert.equal(after.at(-1), 'NEW');
+  assert.deepEqual(after.slice(1), before);
+  assert.equal(after[0], 'NEW');
 });
 
 test('Hard to exit placement is sticky: the opposite verdict must hold for 2 refreshes', () => {

@@ -40,11 +40,13 @@
     // chip says why: HARD TO EXIT, BACKTEST SAYS THIS LOSES or GATE BLOCK); Waiting for entry price = notices before the
     // break, contracts waiting for their trigger and the index plan levels; Watch only = entry cards you cannot approve
     // (blocked, TEST aside, or an update of an idea you already approved); Finished = the ideas that ended today (expired, target or stop). Thin and held cards still never chime (T-1348, T-1357).
+    // T-2009 (owner 26 Oct): Take with care moved to the bottom of each section, folded by default, with its one line.
     {id: 'decide', title: 'Ready to take', empty: 'Nothing is ready to take now.'},
-    {id: 'care', title: 'Take with care', empty: 'No card needs a written reason now.'},
     {id: 'entry', title: 'Waiting for entry price', empty: 'No idea is waiting for its entry price.'},
     {id: 'watch', title: 'Watch only', empty: 'Nothing to watch only.'},
     {id: 'done', title: 'Finished', empty: 'No idea has ended today.', footer: true},
+    {id: 'care', title: 'Take with care', empty: 'No card needs a written reason now.', footer: true,
+      note: 'Not calibrated yet — shown folded until these ideas are calibrated.'},
   ]);
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is
   // listed in. T-1580: an approve row's section follows its approval (sectionOf).
@@ -62,21 +64,31 @@
     }
     return SECTION_OF[row.lane] || null;
   }
-  // T-2009 (owner 26 Oct: stock and option buying ideas were mixed in one list; T-1348 removed the filters, so no tabs or
-  // chips come back): every lane lists its rows in two always-visible groups, Options first, then Stocks. A row's group is
-  // its segment (FNO = option, STOCK / EQUITY = stock; every row builder sets it), and the row says "Option" or "Stock".
-  const ASSET_GROUPS = Object.freeze([
+  // T-2009 (owner 26 Oct: "option buying and selling option should come under option and we have another section for
+  // stock equity"): the Desk list is two top-level sections, Options first, then Stocks (equity), each holding the same
+  // lanes in the same order with its own counts (T-1348 removed the filters, so no tabs or chips come back). A row's section
+  // is its segment (FNO = option, CE or PE, buy or sell side; STOCK / EQUITY = stock; every row builder sets it), and the
+  // row says "Option" or "Stock".
+  const ASSET_SECTIONS = Object.freeze([
     Object.freeze({id: 'option', title: 'Options', label: 'Option', empty: 'No option rows here.'}),
-    Object.freeze({id: 'stock', title: 'Stocks', label: 'Stock', empty: 'No stock rows here.'}),
+    Object.freeze({id: 'stock', title: 'Stocks (equity)', label: 'Stock', empty: 'No stock rows here.'}),
   ]);
   const assetOf = row => (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase()) ? 'stock' : 'option');
-  // lane rows -> {rows: Options then Stocks (each in the lane's own order), groups: [{id, title, label, empty, rows, total}]};
-  // `all` (the lane's every row, capped ones included) gives each group's count
-  function groupByAsset(visible, all) {
-    const groups = ASSET_GROUPS.map(g => ({...g, rows: visible.filter(r => assetOf(r) === g.id), total: (all || visible).filter(r => assetOf(r) === g.id).length}));
-    return {rows: groups.flatMap(g => g.rows), groups};
+  // rows -> Options then Stocks, each in the given order: a lane's rows[0] is its first row on screen (g then 1-6)
+  const byAssetOrder = rows => ASSET_SECTIONS.flatMap(s => (rows || []).filter(r => assetOf(r) === s.id));
+  // lanes (in display order) -> [{id, title, label, total, lanes}]: every section has every lane, each with only that
+  // section's rows and count (lane.assetTotals, capped rows included); a lane empty in one section says so in one line,
+  // the lane's own empty line when the whole lane is empty
+  function assetSections(lanes) {
+    return ASSET_SECTIONS.map(s => {
+      const own = (lanes || []).map(l => {
+        const rows = (l.rows || []).filter(r => assetOf(r) === s.id);
+        return {...l, rows, total: l.assetTotals ? l.assetTotals[s.id] || 0 : rows.length, empty: (l.rows || []).length ? s.empty : l.empty};
+      });
+      return {...s, lanes: own, total: own.reduce((n, l) => n + l.total, 0)};
+    });
   }
-  const FOLDED_BY_DEFAULT = Object.freeze(['done']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['done', 'care']);   // T-2009: Take with care folds until its ideas are calibrated
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
   const tierOfAlert = a => {
@@ -282,7 +294,7 @@
   }
   const baseRow = (o) => {
     const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
-      dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o};
+      dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], triggerAt: null, ...o};
     const paper = paperOnlyOf(row.src);
     row.paperOnly = paper;
     if (paper && row.chip?.text !== paper.label && !row.flags.includes(paper.label)) row.flags = [paper.label, ...row.flags];
@@ -352,7 +364,7 @@
     // T-2009: an approved stock idea is a Stock row (the default segment is FNO)
     const stock = !ideaSideOf(w, idea).option && (String(idea.kind || '').toUpperCase() === 'EQUITY' || String(idea.segment || '').toUpperCase() === 'STOCK');
     return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: stock ? 'NSE' : 'NFO', ideaId: w.idea_id, segment: stock ? 'STOCK' : 'FNO',
-      token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
+      token: idea.instrument_token, sortAt: tsOf(w.approved_at), triggerAt: triggerAtOf(ideaTime(idea, 'ACTIVE')), name: idea.name || w.tradingsymbol || w.idea_id,
       // T-1184 (owner 24 Oct, spec 7.3): approving means "MarketMind monitors this alert", never "you bought it"
       sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · monitoring since ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: MONITORING, tone: 'dec'}, tier: 'info',
       lvl: levelsLine([num(idea.entry) && `E ${price(idea.entry)}`, num(idea.stop) && `SL ${price(idea.stop)}`, num((idea.targets || [])[0]) && `T1 ${price(idea.targets[0])}`]) || 'levels —'});
@@ -524,13 +536,15 @@
     else if (!notice && !prem.chase && num(prem.vsEntry)) flags.unshift(prem.vsEntry < 0 ? `WAITING ${distText(Math.abs(prem.vsEntry))}% away` : 'ENTRY REACHED');
     const side = ideaSideOf(item, idea);
     const held = kind === 'held';
-    const when = idea ? ideaTimeLabel(idea, String(item.payload?.event_type || idea.status).toUpperCase()) : ideaTimeText(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
+    const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
+      : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
+    const when = ideaTimeText(whenAt.label, whenAt.at);
     return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
       side: side.label, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
-      sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
+      sortAt: tsOf(itemTimeIso(item)), triggerAt: triggerAtOf(whenAt), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
       sub: `${side.label} · ${when}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
       lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
@@ -676,21 +690,27 @@
     const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => re.test(String(e?.type || '').toUpperCase()) && e.at);
     return (last ? events.at(-1) : events[0])?.at || null;
   };
+  // A card's time line is {label, at}: ideaTimeText draws it ("triggered 14:10 IST"); triggerAtOf is the trigger / alert
+  // time the lanes sort by (orderLane), null for any other label or an unknown time
+  const timeOf = (label, at) => ({label, at: at || null});
   const ideaTimeText = (label, at) => `${label} ${at ? `${stamp(at)} IST` : 'time unavailable'}`;
-  function ideaTimeLabel(idea, status = '') {
+  const TRIGGER_LABELS = new Set(['triggered', 'trigger set', 'entry detected']);
+  const triggerAtOf = t => (t && TRIGGER_LABELS.has(t.label) && tsOf(t.at)) || null;
+  function ideaTime(idea, status = '') {
     const st = String(status || idea?.status || '').toUpperCase();
     const detectedAt = eventAt(idea, /^ENTRY_DETECTED$/);
-    if (st === 'ENTRY_DETECTED' || detectedAt) return ideaTimeText('entry detected', detectedAt || idea?.entry_detected_at || null);
+    if (st === 'ENTRY_DETECTED' || detectedAt) return timeOf('entry detected', detectedAt || idea?.entry_detected_at);
     const firedAt = eventAt(idea, /^(ACTIVATED|NEW_IDEA)$/) || (st === 'ACTIVE' || st === 'ENDED' || /^(T1|T2|T3|STOP|EXPIRED|INVALID)/.test(st) ? idea?.entry_at : null);
-    if (firedAt) return ideaTimeText('triggered', firedAt);
-    if (st === 'ACTIVE' || st === 'WAITING_ENTRY' || st === 'ENDED' || /^(T1|T2|T3|STOP|TIME_EXIT|EXPIRY_EXIT|TRAILING_STOP|INVALIDATED)$/.test(st)) return ideaTimeText('triggered', null);
-    if (st === 'APPROACHING') return ideaTimeText('approaching since', eventAt(idea, /^APPROACHING$/, true) || idea?.approaching_at || null);
+    if (firedAt) return timeOf('triggered', firedAt);
+    if (st === 'ACTIVE' || st === 'WAITING_ENTRY' || st === 'ENDED' || /^(T1|T2|T3|STOP|TIME_EXIT|EXPIRY_EXIT|TRAILING_STOP|INVALIDATED)$/.test(st)) return timeOf('triggered', null);
+    if (st === 'APPROACHING') return timeOf('approaching since', eventAt(idea, /^APPROACHING$/, true) || idea?.approaching_at);
     if (['WATCHLIST', 'WATCH', 'WATCH_ONLY', 'PLAN'].includes(st)) {
-      return ideaTimeText('watching since', eventAt(idea, /^(WATCHLIST|WATCH|WATCH_ONLY|PLAN)$/) || idea?.first_seen || idea?.created_at || null);
+      return timeOf('watching since', eventAt(idea, /^(WATCHLIST|WATCH|WATCH_ONLY|PLAN)$/) || idea?.first_seen || idea?.created_at);
     }
-    if (st === 'PENDING' || eventAt(idea, /^IDEA$/)) return ideaTimeText('trigger set', eventAt(idea, /^IDEA$/));
-    return ideaTimeText('trigger time', null);
+    if (st === 'PENDING' || eventAt(idea, /^IDEA$/)) return timeOf('trigger set', eventAt(idea, /^IDEA$/));
+    return timeOf('trigger time', null);
   }
+  const ideaTimeLabel = (idea, status = '') => { const t = ideaTime(idea, status); return ideaTimeText(t.label, t.at); };
   const ENDED_TONE = l => (STOPPED_LABELS.has(l) ? 'act' : /✓/.test(l) ? 'info' : 'mute');
   // T-612.4 (= T-592, user D-05): the ideas that fired today and ended, one row per idea (keyed by idea_id), in the time
   // order they FIRST fired; label + time + reason ("LAPSED 11:55 · approval window passed"); a paper result rides along
@@ -735,10 +755,11 @@
     }
     return [...out.entries()].map(([key, r]) => {
       const s = r.stage, lv = levelsOfItem(r.item, r.idea);
-      const triggerTime = r.idea ? ideaTimeLabel(r.idea) : ENTRY_EVENT.test(String(r.item?.payload?.event_type || ''))
-        ? ideaTimeText('triggered', r.item.event_at || itemTimeIso(r.item)) : ideaTimeText('trigger time', null);
+      const t = r.idea ? ideaTime(r.idea) : ENTRY_EVENT.test(String(r.item?.payload?.event_type || ''))
+        ? timeOf('triggered', r.item.event_at || itemTimeIso(r.item)) : timeOf('trigger time', null);
+      const triggerTime = ideaTimeText(t.label, t.at);
       return baseRow({key, lane: 'ended', kind: 'ended', src: r.item, idea: r.idea, ideaId: r.ideaId, symbol: lv.c?.tradingsymbol || null, segment: r.item.segment || 'FNO',
-        sortAt: Number.isFinite(r.sortAt) ? r.sortAt : 0, name: displayName(lv.c, r.item.title || r.item.symbol || r.ideaId),
+        sortAt: Number.isFinite(r.sortAt) ? r.sortAt : 0, triggerAt: triggerAtOf(t), name: displayName(lv.c, r.item.title || r.item.symbol || r.ideaId),
         sub: `${s.label}${s.at ? ` ${hhmm(s.at)}` : ''} · ${triggerTime}${s.reason ? ` · ${s.reason}` : ''}${s.paperText ? ` · ${s.paperText}` : ''}`,
         lvl: [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ') || 'levels —',
         metric: '', chip: {text: `ENDED · ${s.label}${s.at ? ` ${hhmm(s.at)}` : ''}`, tone: ENDED_TONE(s.label)}, tier: 'info', dim: true, stage: s, flags: s.paper ? ['PAPER'] : []});
@@ -782,24 +803,16 @@
     if (types.some(t => /TIME_EXIT|EXPIRY_EXIT/.test(t))) row.flags.push(types.find(t => /TIME_EXIT|EXPIRY_EXIT/.test(t)).replace('_', ' '));
   }
 
-  // Order: an immutable key, newest first; My trades: dated entries first, then carried (by first_seen).
+  // T-2009 (owner 26 Oct: "the latest alert is always on top"): every lane lists its cards by the trigger / alert time the
+  // card shows ("triggered 14:10 IST", "trigger set", "entry detected"; row.triggerAt), NEWEST FIRST; a card with no
+  // trigger time comes after the timed ones, newest idea time (sortAt) first; the immutable key breaks ties. Nothing live
+  // (price, distance) is read, so a card never moves on a price refresh, only when a newer alert lands above it (owner
+  // 23 Oct "Desk cards are still shuffling"). My trades: dated entries first, then carried (by first_seen).
   const byNewest = (a, b) => (b.sortAt - a.sortAt) || String(a.key).localeCompare(String(b.key));
+  const byTrigger = (a, b) => ((a.triggerAt ? 0 : 1) - (b.triggerAt ? 0 : 1)) || ((b.triggerAt || 0) - (a.triggerAt || 0)) || byNewest(a, b);
   function orderLane(id, rows) {
-    if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byNewest(a, b));
-    // D-05 / T-592: ended ideas (Done today) in the time order they first fired, oldest first, stable across polls
-    // T-1401: Decide now: tracked ideas waiting for your buy first, then the approvable cards, a card already past its own
-    // stop last; Waiting for entry. Owner 23 Oct ("Desk cards are still shuffling"): sorting by the LIVE distance re-ordered
-    // the list on every quote. Distance bands instead (within 1 %, within 3 %, further, unknown), oldest first inside a band:
-    // a card moves only when its price crosses a band edge, a new card lands below, the cards you read stay put.
-    const band = r => { const d = num(r.distPct) ? Math.abs(r.distPct) : null; return d === null ? 3 : d <= 1 ? 0 : d <= 3 ? 1 : 2; };
-    const oldest = (a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key));
-    if (id === 'decide') {
-      const rank = r => (r.lane === 'waiting' ? 0 : r.pastSl ? 2 : 1);
-      return rows.slice().sort((a, b) => rank(a) - rank(b) || band(a) - band(b) || oldest(a, b));
-    }
-    if (id === 'entry' || id === 'watch') return rows.slice().sort((a, b) => band(a) - band(b) || oldest(a, b));
-    if (id === 'done') return rows.slice().sort(oldest);
-    return rows.slice().sort(byNewest);
+    if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byTrigger(a, b));
+    return rows.slice().sort(byTrigger);
   }
 
   // ── T-603 desk tabs (user 9 Oct ~18:40: "options buying ideas and equity buying ideas are getting mixed up"; ~18:50: a
@@ -1117,8 +1130,8 @@
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
       const historyCapped = def.id === 'done' && histRows.length >= 200;
-      const byAsset = groupByAsset(visible, all);   // T-2009: Options, then Stocks
-      return {...def, title, summary, rows: byAsset.rows, groups: byAsset.groups, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
+      const assetTotals = Object.fromEntries(ASSET_SECTIONS.map(s => [s.id, all.filter(r => assetOf(r) === s.id).length]));   // T-2009
+      return {...def, title, summary, rows: byAssetOrder(visible), assetTotals, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
         toDecide: def.id === 'decide' ? all.filter(r => r.lane === 'approve' && r.approvable).length : 0,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
@@ -1243,7 +1256,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, ASSET_GROUPS, assetOf, groupByAsset, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
