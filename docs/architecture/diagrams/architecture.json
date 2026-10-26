@@ -266,7 +266,7 @@
   {
    "name": "jobs",
    "port": null,
-   "does": "after-close and night batches, the ban-list download, the session recorder",
+   "does": "the one after-close chain of batches, the ban-list download, the session recorder",
    "tier": 1,
    "capture": true,
    "on_demand": false,
@@ -750,7 +750,7 @@
    "name": "replay_catalogue",
    "words": "index members + the NFO option list",
    "module": "replay_lab.tools.catalogue",
-   "due_ist": "15:55",
+   "due_ist": "16:00",
    "when": "evening",
    "kite_heavy": true,
    "catch_up": "latest",
@@ -769,105 +769,6 @@
   },
   {
    "order": 3,
-   "name": "signal_outcomes",
-   "words": "how the observed signals played out",
-   "module": "signal_engine.outcomes",
-   "due_ist": "16:10",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "each",
-   "timeout_minutes": 15
-  },
-  {
-   "order": 4,
-   "name": "backtest_tail",
-   "words": "the day's session into the backtest history, by 17:00",
-   "module": "replay_lab.backtest.cli",
-   "due_ist": "16:05",
-   "when": "evening",
-   "kite_heavy": true,
-   "catch_up": "latest",
-   "timeout_minutes": 60
-  },
-  {
-   "order": 5,
-   "name": "minute_history",
-   "words": "the day's 1-minute candles (F&O universe)",
-   "module": "replay_lab.tools.fetch_minute_history",
-   "due_ist": "16:15",
-   "when": "evening",
-   "kite_heavy": true,
-   "catch_up": "each",
-   "timeout_minutes": 90
-  },
-  {
-   "order": 6,
-   "name": "live_reconcile",
-   "words": "live bars compared with Kite's candles",
-   "module": "data_quality.reconcile_day",
-   "due_ist": "16:30",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "latest",
-   "timeout_minutes": 15
-  },
-  {
-   "order": 7,
-   "name": "settle_reconcile",
-   "words": "held minute bars compared with Kite's later candles (settle check)",
-   "module": "insight_data.settle_reconcile",
-   "due_ist": "18:00",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "latest",
-   "timeout_minutes": 15
-  },
-  {
-   "order": 8,
-   "name": "vix_history",
-   "words": "India VIX day + 5-minute bars",
-   "module": "replay_lab.tools.vix_history",
-   "due_ist": "16:17",
-   "when": "evening",
-   "kite_heavy": true,
-   "catch_up": "each",
-   "timeout_minutes": 5
-  },
-  {
-   "order": 9,
-   "name": "session_options",
-   "words": "1-minute bars of the ideas' option contracts",
-   "module": "replay_lab.tools.fetch_session_options",
-   "due_ist": "16:20",
-   "when": "evening",
-   "kite_heavy": true,
-   "catch_up": "each",
-   "timeout_minutes": 60
-  },
-  {
-   "order": 10,
-   "name": "traded_contracts",
-   "words": "1-minute bars of contracts you traded",
-   "module": "replay_lab.tools.fetch_traded_contracts",
-   "due_ist": "16:22",
-   "when": "evening",
-   "kite_heavy": true,
-   "catch_up": "each",
-   "timeout_minutes": 30
-  },
-  {
-   "order": 11,
-   "name": "replay_universe",
-   "words": "day + 15-minute bars of the replay universe",
-   "module": "replay_lab.tools.fetch_universe",
-   "due_ist": "16:25",
-   "when": "evening",
-   "kite_heavy": true,
-   "catch_up": "latest",
-   "timeout_minutes": 90
-  },
-  {
-   "order": 12,
    "name": "insight_archive",
    "words": "archive of the day's market-data snapshots",
    "module": "insight_data.archive",
@@ -878,11 +779,110 @@
    "timeout_minutes": 30
   },
   {
+   "order": 4,
+   "name": "signal_outcomes",
+   "words": "how the observed signals played out",
+   "module": "signal_engine.outcomes",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 15
+  },
+  {
+   "order": 5,
+   "name": "backtest_tail",
+   "words": "the day's session into the backtest history, by 17:00",
+   "module": "replay_lab.backtest.cli",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 60
+  },
+  {
+   "order": 6,
+   "name": "minute_history",
+   "words": "the day's 1-minute candles (F&O universe)",
+   "module": "replay_lab.tools.fetch_minute_history",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 90
+  },
+  {
+   "order": 7,
+   "name": "session_options",
+   "words": "1-minute bars of the ideas' option contracts",
+   "module": "replay_lab.tools.fetch_session_options",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 60
+  },
+  {
+   "order": 8,
+   "name": "traded_contracts",
+   "words": "1-minute bars of contracts you traded",
+   "module": "replay_lab.tools.fetch_traded_contracts",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 30
+  },
+  {
+   "order": 9,
+   "name": "live_reconcile",
+   "words": "live bars compared with Kite's candles",
+   "module": "data_quality.reconcile_day",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "latest",
+   "timeout_minutes": 15
+  },
+  {
+   "order": 10,
+   "name": "settle_reconcile",
+   "words": "held minute bars compared with Kite's later candles (settle check)",
+   "module": "insight_data.settle_reconcile",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "latest",
+   "timeout_minutes": 15
+  },
+  {
+   "order": 11,
+   "name": "vix_history",
+   "words": "India VIX day + 5-minute bars",
+   "module": "replay_lab.tools.vix_history",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 12,
+   "name": "replay_universe",
+   "words": "day + 15-minute bars of the replay universe",
+   "module": "replay_lab.tools.fetch_universe",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 90
+  },
+  {
    "order": 13,
    "name": "scoreboard",
    "words": "the session's idea scoreboard",
    "module": "replay_lab.tools.scoreboard",
-   "due_ist": "16:40",
+   "due_ist": "16:00",
    "when": "evening",
    "kite_heavy": false,
    "catch_up": "latest",
@@ -893,7 +893,7 @@
    "name": "paper_ledger",
    "words": "paper results of every entered idea",
    "module": "orchestrator.paper_ledger",
-   "due_ist": "16:45",
+   "due_ist": "16:00",
    "when": "evening",
    "kite_heavy": false,
    "catch_up": "each",
@@ -901,6 +901,94 @@
   },
   {
    "order": 15,
+   "name": "paper_replay",
+   "words": "replay of the candidate rule versions",
+   "module": "orchestrator.paper_replay",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 16,
+   "name": "family_ladder",
+   "words": "demotes a family whose paper results fall",
+   "module": "orchestrator.family_ladder",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "latest",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 17,
+   "name": "alert_review",
+   "words": "flaw tags per entered idea",
+   "module": "orchestrator.alert_review",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 18,
+   "name": "budget_report",
+   "words": "how fast each service answered vs its budget",
+   "module": "orchestrator.budget_report",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 19,
+   "name": "kite_archive",
+   "words": "the day's Kite data as Parquet + checksums",
+   "module": "replay_lab.tools.kite_archive",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 10
+  },
+  {
+   "order": 20,
+   "name": "backtest_fetch",
+   "words": "more Kite history for the backtest",
+   "module": "replay_lab.backtest.cli",
+   "due_ist": "16:00",
+   "when": "heavy",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 90
+  },
+  {
+   "order": 21,
+   "name": "backtest_run",
+   "words": "backtest of the idea families + gate cache",
+   "module": "replay_lab.backtest.cli",
+   "due_ist": "16:00",
+   "when": "heavy",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 120
+  },
+  {
+   "order": 22,
+   "name": "backtest_certify",
+   "words": "holdout certification of family cells",
+   "module": "replay_lab.backtest.certify",
+   "due_ist": "16:00",
+   "when": "heavy",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 60
+  },
+  {
+   "order": 23,
    "name": "backtest_stale_rebuild",
    "words": "after-close gate cache rebuild when the code changed it",
    "module": "replay_lab.backtest.stale_check",
@@ -911,146 +999,66 @@
    "timeout_minutes": 90
   },
   {
-   "order": 16,
-   "name": "paper_replay",
-   "words": "replay of the candidate rule versions",
-   "module": "orchestrator.paper_replay",
-   "due_ist": "16:45",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "each",
-   "timeout_minutes": 5
-  },
-  {
-   "order": 17,
-   "name": "family_ladder",
-   "words": "demotes a family whose paper results fall",
-   "module": "orchestrator.family_ladder",
-   "due_ist": "16:45",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "latest",
-   "timeout_minutes": 5
-  },
-  {
-   "order": 18,
-   "name": "alert_review",
-   "words": "flaw tags per entered idea",
-   "module": "orchestrator.alert_review",
-   "due_ist": "16:45",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "each",
-   "timeout_minutes": 5
-  },
-  {
-   "order": 19,
-   "name": "budget_report",
-   "words": "how fast each service answered vs its budget",
-   "module": "orchestrator.budget_report",
-   "due_ist": "16:45",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "each",
-   "timeout_minutes": 5
-  },
-  {
-   "order": 20,
-   "name": "kite_archive",
-   "words": "the day's Kite data as Parquet + checksums",
-   "module": "replay_lab.tools.kite_archive",
-   "due_ist": "16:45",
-   "when": "evening",
-   "kite_heavy": false,
-   "catch_up": "each",
-   "timeout_minutes": 10
-  },
-  {
-   "order": 21,
-   "name": "backtest_fetch",
-   "words": "more Kite history for the backtest",
-   "module": "replay_lab.backtest.cli",
-   "due_ist": "01:30",
-   "when": "night",
-   "kite_heavy": true,
-   "catch_up": "latest",
-   "timeout_minutes": 90
-  },
-  {
-   "order": 22,
-   "name": "backtest_run",
-   "words": "backtest of the idea families + gate cache",
-   "module": "replay_lab.backtest.cli",
-   "due_ist": "02:00",
-   "when": "night",
-   "kite_heavy": true,
-   "catch_up": "latest",
-   "timeout_minutes": 120
-  },
-  {
-   "order": 23,
+   "order": 24,
    "name": "alert_candidates",
    "words": "replays one-change alert candidates at night",
    "module": "orchestrator.alert_candidates",
-   "due_ist": "02:00",
-   "when": "night",
+   "due_ist": "16:00",
+   "when": "heavy",
    "kite_heavy": true,
    "catch_up": "latest",
-   "timeout_minutes": 60
-  },
-  {
-   "order": 24,
-   "name": "forward_paper_trial",
-   "words": "records the session's forward paper trials (simulated) at night",
-   "module": "replay_lab.tools.forward_paper_trial",
-   "due_ist": "02:00",
-   "when": "night",
-   "kite_heavy": true,
-   "catch_up": "each",
    "timeout_minutes": 60
   },
   {
    "order": 25,
-   "name": "sandbox_candidates",
-   "words": "runs each open alert candidate as a whole test day at night",
-   "module": "replay_lab.sandbox.candidates",
-   "due_ist": "02:00",
-   "when": "night",
+   "name": "forward_paper_trial",
+   "words": "records the session's forward paper trials (simulated) at night",
+   "module": "replay_lab.tools.forward_paper_trial",
+   "due_ist": "16:00",
+   "when": "heavy",
    "kite_heavy": true,
-   "catch_up": "latest",
-   "timeout_minutes": 150
+   "catch_up": "each",
+   "timeout_minutes": 60
   },
   {
    "order": 26,
-   "name": "backtest_certify",
-   "words": "holdout certification of family cells",
-   "module": "replay_lab.backtest.certify",
-   "due_ist": "02:00",
-   "when": "night",
+   "name": "sandbox_candidates",
+   "words": "runs each open alert candidate as a whole test day at night",
+   "module": "replay_lab.sandbox.candidates",
+   "due_ist": "16:00",
+   "when": "heavy",
    "kite_heavy": true,
    "catch_up": "latest",
-   "timeout_minutes": 60
+   "timeout_minutes": 150
   },
   {
    "order": 27,
    "name": "user_strategies_replay",
    "words": "your own strategies, research only",
    "module": "strategy_lab.user_replay",
-   "due_ist": "02:00",
-   "when": "night",
+   "due_ist": "16:00",
+   "when": "heavy",
    "kite_heavy": true,
    "catch_up": "latest",
    "timeout_minutes": 40
+  },
+  {
+   "order": 28,
+   "name": "chain_summary",
+   "words": "checks every job, writes the summary, then the host rests",
+   "module": "batch_scheduler.chain",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "latest",
+   "timeout_minutes": 2
   }
  ],
  "schedule": {
   "close_ist": "15:30",
   "close_anchor": "CM_NONCAS.close",
   "batch_slots_ist": [
-   "16:00",
-   "16:20",
-   "16:45",
-   "20:00"
+   "16:00"
   ],
   "ban_list_slots_ist": [
    "07:30",
@@ -1195,7 +1203,7 @@
     "Kite egress: server, decisions, market-data, live-signals, jobs; AI egress (Ollama): ai.",
     "Browser routes: /mia-backend/server, /mia-backend/orchestrator, /mia-backend/tracker (reads), /api/service-write/* (writes, token added by the web server)."
    ],
-   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 642\" role=\"img\" aria-label=\"Containers: only the web app publishes a port; every other service sits on the internal network.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Containers: only the web app publishes a port; every other service sits on the internal network.</title>\n<defs><marker id=\"arch-containers-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<rect class=\"mm-box mm-box-soft\" x=\"10\" y=\"20\" width=\"150\" height=\"56\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"85\" y=\"43\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Browser</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"61\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">PC, phone (Tailscale)</text>\n<line class=\"mm-edge\" x1=\"85\" y1=\"76\" x2=\"85\" y2=\"132\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"94\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">127.0.0.1</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"108\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">prod :4000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"121\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">dev :3000</text>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"136\" width=\"150\" height=\"100\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"85\" y=\"158\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">web :3000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"178\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">every page you open;</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"193\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">the only door in,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"208\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">adds the service</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"223\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">token to writes</text>\n<rect class=\"mm-zone\" x=\"196\" y=\"20\" width=\"262\" height=\"594\" rx=\"6\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"5 4\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"206\" y=\"36\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">internal network: no published port</text>\n<rect class=\"mm-box\" x=\"206\" y=\"48\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"65\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">server :8000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"82\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Kite login and your account reads</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"97\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">(positions, orders, margins), news,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"112\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">charts</text>\n<rect class=\"mm-box\" x=\"206\" y=\"128\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"145\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">decisions :8001</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"162\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">trade ideas, the risk and alert</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"177\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">gates, the approval inbox, the Desk</text>\n<rect class=\"mm-box\" x=\"206\" y=\"208\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"225\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">trades :8002</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"242\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your real positions and fills, stop</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"257\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">and target checks</text>\n<rect class=\"mm-box\" x=\"206\" y=\"288\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"305\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">market-data :8004</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"322\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one Kite REST owner: quotes,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"337\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">option chains, OI, candle history</text>\n<rect class=\"mm-box\" x=\"206\" y=\"368\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"385\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">live-signals :8005</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"385\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">capture</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"402\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one Kite WebSocket: ticks,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"417\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars, observe-only signals</text>\n<rect class=\"mm-box\" x=\"206\" y=\"448\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"465\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">jobs (no port)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"465\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">capture</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"482\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">after-close and night batches, the</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"497\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">ban-list download, the session</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"512\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">recorder</text>\n<rect class=\"mm-box mm-box-soft\" x=\"206\" y=\"528\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"545\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">ai :8766</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"545\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">on demand</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"562\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">local AI (Qwen via Ollama): news,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"577\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">explanations; never approves or</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"592\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">sizes a trade</text>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"72\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"152\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"232\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"312\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"392\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<rect class=\"mm-box mm-box-crit\" x=\"496\" y=\"48\" width=\"94\" height=\"448\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-title\" x=\"543\" y=\"70\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"600\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"543\" y=\"88\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">(Zerodha)</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"543\" y=\"112\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">reads only,</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"543\" y=\"128\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">no orders</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"72\" x2=\"494\" y2=\"72\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"152\" x2=\"494\" y2=\"152\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"312\" x2=\"494\" y2=\"312\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"392\" x2=\"494\" y2=\"392\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"472\" x2=\"494\" y2=\"472\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"496\" y=\"528\" width=\"94\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"543\" y=\"545\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Ollama</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"543\" y=\"562\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">on the PC :11434</text>\n<line class=\"mm-edge\" x1=\"448\" y1=\"552\" x2=\"494\" y2=\"552\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"470\" y=\"630\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">red = Kite egress network (kite-egress)</text>\n</svg>\n"
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 642\" role=\"img\" aria-label=\"Containers: only the web app publishes a port; every other service sits on the internal network.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Containers: only the web app publishes a port; every other service sits on the internal network.</title>\n<defs><marker id=\"arch-containers-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<rect class=\"mm-box mm-box-soft\" x=\"10\" y=\"20\" width=\"150\" height=\"56\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"85\" y=\"43\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Browser</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"61\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">PC, phone (Tailscale)</text>\n<line class=\"mm-edge\" x1=\"85\" y1=\"76\" x2=\"85\" y2=\"132\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"94\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">127.0.0.1</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"108\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">prod :4000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"121\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">dev :3000</text>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"136\" width=\"150\" height=\"100\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"85\" y=\"158\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">web :3000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"178\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">every page you open;</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"193\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">the only door in,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"208\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">adds the service</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"223\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">token to writes</text>\n<rect class=\"mm-zone\" x=\"196\" y=\"20\" width=\"262\" height=\"594\" rx=\"6\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"5 4\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"206\" y=\"36\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">internal network: no published port</text>\n<rect class=\"mm-box\" x=\"206\" y=\"48\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"65\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">server :8000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"82\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Kite login and your account reads</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"97\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">(positions, orders, margins), news,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"112\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">charts</text>\n<rect class=\"mm-box\" x=\"206\" y=\"128\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"145\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">decisions :8001</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"162\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">trade ideas, the risk and alert</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"177\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">gates, the approval inbox, the Desk</text>\n<rect class=\"mm-box\" x=\"206\" y=\"208\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"225\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">trades :8002</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"242\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your real positions and fills, stop</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"257\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">and target checks</text>\n<rect class=\"mm-box\" x=\"206\" y=\"288\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"305\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">market-data :8004</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"322\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one Kite REST owner: quotes,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"337\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">option chains, OI, candle history</text>\n<rect class=\"mm-box\" x=\"206\" y=\"368\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"385\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">live-signals :8005</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"385\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">capture</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"402\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one Kite WebSocket: ticks,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"417\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars, observe-only signals</text>\n<rect class=\"mm-box\" x=\"206\" y=\"448\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"465\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">jobs (no port)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"465\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">capture</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"482\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one after-close chain of</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"497\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">batches, the ban-list download, the</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"512\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">session recorder</text>\n<rect class=\"mm-box mm-box-soft\" x=\"206\" y=\"528\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"545\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">ai :8766</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"545\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">on demand</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"562\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">local AI (Qwen via Ollama): news,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"577\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">explanations; never approves or</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"592\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">sizes a trade</text>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"72\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"152\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"232\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"312\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"392\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<rect class=\"mm-box mm-box-crit\" x=\"496\" y=\"48\" width=\"94\" height=\"448\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-title\" x=\"543\" y=\"70\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"600\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"543\" y=\"88\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">(Zerodha)</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"543\" y=\"112\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">reads only,</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"543\" y=\"128\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">no orders</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"72\" x2=\"494\" y2=\"72\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"152\" x2=\"494\" y2=\"152\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"312\" x2=\"494\" y2=\"312\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"392\" x2=\"494\" y2=\"392\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"472\" x2=\"494\" y2=\"472\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"496\" y=\"528\" width=\"94\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"543\" y=\"545\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Ollama</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"543\" y=\"562\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">on the PC :11434</text>\n<line class=\"mm-edge\" x1=\"448\" y1=\"552\" x2=\"494\" y2=\"552\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"470\" y=\"630\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">red = Kite egress network (kite-egress)</text>\n</svg>\n"
   },
   {
    "id": "2-market-data-flow",
@@ -1224,15 +1232,15 @@
   },
   {
    "id": "4-batches",
-   "title": "After-close and night batches",
+   "title": "The after-close chain of batches",
    "claim": "Batches: the jobs container's day, the evening chain after the close and the night chain, in run order.",
    "file": "4-batches.svg",
    "legend": [
-    "A job runs at the first batch pass after it is due, in the order listed; a missed job is caught up for up to 20 past sessions.",
-    "'Kite' = Kite-heavy: never started inside the live window 09:00-15:40; night jobs never start in the morning hold.",
+    "One pass runs the jobs in the order listed, each when the one before it ends; a missed job is caught up for up to 20 past sessions.",
+    "'Kite' = Kite-heavy: never started inside the live window 09:00-15:40; heavy jobs never start in the morning hold.",
     "The F&O ban list is downloaded 9 times a weekday; the session recorder runs 08:50-15:40 (restarted at most 5 times)."
    ],
-   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 710\" role=\"img\" aria-label=\"Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>\n<defs><marker id=\"arch-batches-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"18\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">One weekday (IST)</text>\n<rect class=\"mm-box mm-box-crit\" x=\"224.2\" y=\"30\" width=\"163.3\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"305.85\" y=\"47\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">no heavy jobs</text>\n<rect class=\"mm-zone\" x=\"20\" y=\"30\" width=\"560\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"5 4\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"226.1\" y=\"61\" width=\"159.50000000000003\" height=\"16\" rx=\"3\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"305.85\" y=\"73\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">session recorder</text>\n<line class=\"mm-edge\" x1=\"195.0\" y1=\"80\" x2=\"195.0\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"202.8\" y1=\"80\" x2=\"202.8\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"208.6\" y1=\"80\" x2=\"208.6\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"214.4\" y1=\"80\" x2=\"214.4\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"222.2\" y1=\"80\" x2=\"222.2\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"228.1\" y1=\"80\" x2=\"228.1\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"428.3\" y1=\"80\" x2=\"428.3\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"463.3\" y1=\"80\" x2=\"463.3\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"521.7\" y1=\"80\" x2=\"521.7\" y2=\"90\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"191.0\" y=\"89\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">ban list x9</text>\n<line class=\"mm-edge-strong\" x1=\"393.3\" y1=\"26\" x2=\"393.3\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"401.1\" y1=\"26\" x2=\"401.1\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"410.8\" y1=\"26\" x2=\"410.8\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"486.7\" y1=\"26\" x2=\"486.7\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"55.0\" y1=\"26\" x2=\"55.0\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"66.7\" y1=\"26\" x2=\"66.7\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"20.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">00</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"90.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">03</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"160.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">06</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"230.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">09</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"300.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">12</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"370.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">15</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">18</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"510.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">21</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"580.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">24</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"10\" y=\"124\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">thick ticks: batch passes 16:00, 16:20, 16:45, 20:00; night 01:30, 02:00</text>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"158\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">After the close (15:30), in run order</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 1</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">15:55</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"184\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">replay_catalogue</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">index members + the NFO option list</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"184\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 2</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"202\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">market_events</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">results, expiries, F&amp;O ban list</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"202\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 3</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:10</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"220\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">signal_outcomes</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">how the observed signals played out</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 4</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:05</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"238\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_tail</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s session into the backtest history, by 17:00</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"238\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 5</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:15</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"256\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">minute_history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s 1-minute candles (F&amp;O universe)</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"256\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 6</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:30</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"274\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">live_reconcile</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">live bars compared with Kite&#x27;s candles</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 7</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">18:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"292\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">settle_reconcile</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">held minute bars compared with Kite&#x27;s later candles (settle check)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 8</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:17</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"310\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">vix_history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">India VIX day + 5-minute bars</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"310\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 9</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:20</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"328\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">session_options</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars of the ideas&#x27; option contracts</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"328\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">10</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:22</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"346\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">traded_contracts</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars of contracts you traded</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"346\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">11</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:25</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"364\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">replay_universe</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">day + 15-minute bars of the replay universe</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"364\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">12</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"382\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">insight_archive</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">archive of the day&#x27;s market-data snapshots</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"382\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">13</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:40</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"400\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">scoreboard</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the session&#x27;s idea scoreboard</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">14</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"418\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">paper_ledger</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">paper results of every entered idea</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">15</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"436\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_stale_rebuild</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">after-close gate cache rebuild when the code changed it</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"436\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"454\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"454\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"454\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">paper_replay</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"454\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">replay of the candidate rule versions</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"472\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">17</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"472\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"472\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">family_ladder</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"472\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">demotes a family whose paper results fall</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">18</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"490\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">alert_review</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">flaw tags per entered idea</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">19</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"508\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">budget_report</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">how fast each service answered vs its budget</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">20</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"526\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">kite_archive</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s Kite data as Parquet + checksums</text>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"554\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Night (for the previous session), in run order</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"580\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">21</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"580\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">01:30</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"580\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_fetch</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"580\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">more Kite history for the backtest</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"580\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"598\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">22</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"598\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"598\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_run</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"598\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">backtest of the idea families + gate cache</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"598\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"616\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">23</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"616\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"616\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">alert_candidates</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"616\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">replays one-change alert candidates at night</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"616\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"634\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">24</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"634\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"634\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">forward_paper_trial</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"634\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">records the session&#x27;s forward paper trials (simulated) at night</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"634\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"652\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">25</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"652\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"652\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">sandbox_candidates</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"652\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">runs each open alert candidate as a whole test day at night</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"652\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"670\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">26</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"670\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"670\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_certify</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"670\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">holdout certification of family cells</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"670\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"688\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">27</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"688\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"688\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">user_strategies_replay</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"688\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your own strategies, research only</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"688\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n</svg>\n"
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 692\" role=\"img\" aria-label=\"Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>\n<defs><marker id=\"arch-batches-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"18\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">One weekday (IST)</text>\n<rect class=\"mm-box mm-box-crit\" x=\"224.2\" y=\"30\" width=\"163.3\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"305.85\" y=\"47\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">no heavy jobs</text>\n<rect class=\"mm-zone\" x=\"20\" y=\"30\" width=\"560\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"5 4\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"226.1\" y=\"61\" width=\"159.50000000000003\" height=\"16\" rx=\"3\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"305.85\" y=\"73\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">session recorder</text>\n<line class=\"mm-edge\" x1=\"195.0\" y1=\"80\" x2=\"195.0\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"202.8\" y1=\"80\" x2=\"202.8\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"208.6\" y1=\"80\" x2=\"208.6\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"214.4\" y1=\"80\" x2=\"214.4\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"222.2\" y1=\"80\" x2=\"222.2\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"228.1\" y1=\"80\" x2=\"228.1\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"428.3\" y1=\"80\" x2=\"428.3\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"463.3\" y1=\"80\" x2=\"463.3\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"521.7\" y1=\"80\" x2=\"521.7\" y2=\"90\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"191.0\" y=\"89\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">ban list x9</text>\n<line class=\"mm-edge-strong\" x1=\"393.3\" y1=\"26\" x2=\"393.3\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"20.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">00</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"90.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">03</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"160.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">06</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"230.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">09</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"300.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">12</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"370.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">15</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">18</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"510.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">21</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"580.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">24</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"10\" y=\"124\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">thick tick: the after-close chain starts 16:00 (one pass, each job when the one before it ends)</text>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"158\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">The after-close chain (close 15:30), in run order</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 1</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"184\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">replay_catalogue</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">index members + the NFO option list</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"184\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 2</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"202\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">market_events</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">results, expiries, F&amp;O ban list</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"202\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 3</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"220\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">insight_archive</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">archive of the day&#x27;s market-data snapshots</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"220\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 4</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"238\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">signal_outcomes</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">how the observed signals played out</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 5</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"256\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_tail</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s session into the backtest history, by 17:00</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"256\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 6</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"274\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">minute_history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s 1-minute candles (F&amp;O universe)</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"274\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 7</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"292\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">session_options</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars of the ideas&#x27; option contracts</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"292\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 8</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"310\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">traded_contracts</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars of contracts you traded</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"310\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 9</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"328\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">live_reconcile</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">live bars compared with Kite&#x27;s candles</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">10</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"346\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">settle_reconcile</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">held minute bars compared with Kite&#x27;s later candles (settle check)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">11</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"364\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">vix_history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">India VIX day + 5-minute bars</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"364\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">12</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"382\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">replay_universe</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">day + 15-minute bars of the replay universe</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"382\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">13</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"400\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">scoreboard</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the session&#x27;s idea scoreboard</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">14</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"418\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">paper_ledger</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">paper results of every entered idea</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">15</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"436\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">paper_replay</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">replay of the candidate rule versions</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"454\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"454\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"454\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">family_ladder</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"454\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">demotes a family whose paper results fall</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"472\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">17</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"472\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"472\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">alert_review</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"472\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">flaw tags per entered idea</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">18</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"490\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">budget_report</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">how fast each service answered vs its budget</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">19</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"508\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">kite_archive</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s Kite data as Parquet + checksums</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">20</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"526\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_fetch</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">more Kite history for the backtest</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"526\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"526\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"544\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">21</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"544\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"544\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_run</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"544\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">backtest of the idea families + gate cache</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"544\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"544\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"562\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">22</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"562\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"562\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_certify</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"562\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">holdout certification of family cells</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"562\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"562\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"580\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">23</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"580\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"580\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_stale_rebuild</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"580\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">after-close gate cache rebuild when the code changed it</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"580\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"598\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">24</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"598\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"598\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">alert_candidates</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"598\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">replays one-change alert candidates at night</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"598\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"598\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"616\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">25</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"616\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"616\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">forward_paper_trial</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"616\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">records the session&#x27;s forward paper trials (simulated) at night</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"616\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"616\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"634\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">26</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"634\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"634\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">sandbox_candidates</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"634\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">runs each open alert candidate as a whole test day at night</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"634\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"634\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"652\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">27</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"652\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"652\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">user_strategies_replay</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"652\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your own strategies, research only</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"548\" y=\"652\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">heavy</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"652\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"670\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">28</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"670\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"670\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">chain_summary</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"670\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">checks every job, writes the summary, then the host rests</text>\n</svg>\n"
   },
   {
    "id": "5-environments",
@@ -1299,7 +1307,7 @@
   {
    "name": "jobs",
    "port": null,
-   "does": "after-close and night batches, the ban-list download, the session recorder",
+   "does": "the one after-close chain of batches, the ban-list download, the session recorder",
    "on_demand": false,
    "capture": true,
    "restart": "Capture service: the session recorder and any running batch job stop; what would have been recorded in those minutes is lost and a stopped job waits for its next slot."

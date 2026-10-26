@@ -22,25 +22,25 @@
       "active",
       "entry",
       "decide",
-      "care",
       "watch",
-      "done"
+      "done",
+      "care"
     ],
     "session": [
       "active",
       "decide",
-      "care",
       "entry",
       "watch",
-      "done"
+      "done",
+      "care"
     ],
     "closed": [
       "active",
       "done",
       "decide",
-      "care",
       "entry",
-      "watch"
+      "watch",
+      "care"
     ]
   },
   "dashboard": {

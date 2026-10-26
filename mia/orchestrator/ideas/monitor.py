@@ -684,6 +684,35 @@ def auto_link_alerted(store, positions: list[dict], now: datetime, cfg: dict) ->
         return found
 
 
+def link_positions(store, positions: list[dict], now: datetime, cfg: dict) -> tuple[dict[str, list[str]], dict]:
+    """The one automatic link step (the early-exit worker pass and the Tracker's open event, T-2030): approved links
+    first (auto_link, AUTO_SYMBOL), then a buy on the exact contract of an alerted, unapproved idea (T-1338,
+    auto_link_alerted, AUTO_ALERT). Returns (ambiguous, alerted) as those two return them. Never a GET (T-442)."""
+    ambiguous = auto_link(store, positions, now, cfg)
+    alerted = auto_link_alerted(store, [p for p in positions if p.get("id") not in ambiguous], now, cfg)
+    return ambiguous, alerted
+
+
+LINK_ON_EVENTS = frozenset({"PERSONAL_OPENED", "POSITION_ADDED"})   # Tracker events that can make a new link
+
+
+async def link_on_open(store, tracker_url: str | None, now: datetime | None = None) -> dict:
+    """T-2030 (alert timeliness review 26 Oct, C5: ENTRY_DETECTED a median 16.6 s, max 29.3 s after the fill, while the
+    same fill's PERSONAL_OPENED took 3-6 s): the link was made only by the 30 s early-exit worker pass. When the
+    Tracker's PERSONAL_OPENED / POSITION_ADDED reaches the decisions service, this runs the same link step at once on
+    one fresh Tracker read; the worker pass stays the safety net (an unreachable Tracker here only means it links
+    then). Returns what was linked or why nothing ran."""
+    cfg = await asyncio.to_thread(load_monitoring)
+    if not cfg["auto_link"]:
+        return {"skipped": "auto_link off"}
+    body, reason = await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+    if body is None:
+        _log.warning("link_on_open_skipped reason=%s (the early-exit worker pass links it)", reason)
+        return {"skipped": reason}
+    ambiguous, alerted = await asyncio.to_thread(link_positions, store, list(body["items"]), now or clock(), cfg)
+    return {"ambiguous": ambiguous, "alerted": alerted}
+
+
 def close_links(store, positions_by_id: dict[str, dict], now: datetime, cfg: dict) -> list[str]:
     """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED, with
     the close kind (T-1038)."""
@@ -1535,9 +1564,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
     ambiguous: dict[str, list[str]] = {}
     alerted: dict[str, dict] = {}
     if body is not None and writes:   # T-442: link writes belong to the worker pass, never to a GET
-        ambiguous = auto_link(store, positions, now, cfg)
-        # T-1338: after the approved links, a buy on the exact contract of an alerted (unapproved) idea links itself
-        alerted = auto_link_alerted(store, [p for p in positions if p.get("id") not in ambiguous], now, cfg)
+        ambiguous, alerted = link_positions(store, positions, now, cfg)
         close_links(store, by_id, now, cfg)
         report_overdue(store, by_id, now)
     elif body is not None and cfg["auto_link"]:   # a GET only shows what the worker pass will do

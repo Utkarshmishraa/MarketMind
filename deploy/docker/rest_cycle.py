@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""The machine's night rest and morning start (T-2063, owner 26 Oct 2026). Runs on the Windows HOST, standard library only.
+
+After the close the jobs container runs ONE after-close chain (mia/config/batches.yaml); its last job writes a summary
+(``chain/latest.json`` next to the scheduler state, in the jobs-state volume). A container cannot stop Docker, so the
+host does it:
+
+* the watchdog (deploy/docker/watchdog.py, every minute) calls ``rest_step``: once the summary of the newest closed
+  session says ``done``, it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
+  freeze, never during a deploy, never for a session the owner already started the machine for, ops.conf
+  CHAIN_REST_ENABLED=0 turns it off);
+* ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
+  stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
+  (Ollama on Windows; the AIAD container goes with the stack);
+* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack from
+  the last good release, waits until every service is healthy, runs the readiness checks (settings_overview
+  --verify-live, the morning go/no-go), says what to do next (log in to Kite) and then WAITS for the login: once Kite is
+  connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
+  go/no-go again and prints the backtest state. Jobs that need the login (LOGIN_NEEDED) run again on their own when the
+  login changes (batch_scheduler.loop).
+
+Never logs in to Kite, never reads or prints a secret, never places, modifies or cancels an order. Times come from the
+one session schedule (mia/market_schedule.py through scripts/mm_policy.py): a non-trading day has no chain, so nothing
+rests by itself on it.
+
+    python deploy/docker/rest_cycle.py rest [--session YYYY-MM-DD]
+    python deploy/docker/rest_cycle.py start [--no-wait] [--login-wait-minutes N]
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PROD = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
+PROJECT, WEB = PROD["name"], PROD["url"].rstrip("/")
+DATA_ROOT = ROOT / PROD["data_dir"]
+STATE_DIR = DATA_ROOT / "watchdog"
+RESTING_FILE, AWAKE_FILE, REST_LOG = "resting", "awake", "rest-log.jsonl"
+JOBS_CONTAINER = f"{PROJECT}-jobs"
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
+TIER1 = tuple(s["name"] for s in SERVICES if s["tier"] == 1)
+ORCH = f"{WEB}/mia-backend/orchestrator"
+KITE_LOGIN_PAGE = f"{WEB}/system#kite"
+OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _load_policy():
+    spec = importlib.util.spec_from_file_location("mm_policy_rest", ROOT / "scripts" / "mm_policy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+POLICY = _load_policy()
+
+
+def summary_path(compose: Path = ROOT / "deploy" / "docker" / "compose.yaml") -> str:
+    """The chain summary inside the jobs container: next to the scheduler state, whose one path is the compose anchor
+    x-batch-state-file (batch_scheduler.chain.chain_dir: <state folder>/chain/latest.json)."""
+    text = compose.read_text(encoding="utf-8")
+    found = re.search(r"^x-batch-state-file:\s*&batch-state-file\s+(\S+)", text, re.M)
+    if not found:
+        raise ValueError("compose.yaml has no x-batch-state-file anchor")
+    return found.group(1).rsplit("/", 1)[0] + "/chain/latest.json"
+
+
+def conf_flag(conf: dict, key: str, default: bool) -> bool:
+    raw = str(conf.get(key, "")).strip()
+    return default if raw == "" else raw == "1"
+
+
+# ── markers (host files under local-data/docker/watchdog) ───────────────────────────────────────────────────────────
+def read_marker(state_dir: Path, name: str) -> dict | None:
+    try:
+        body = json.loads((state_dir / name).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def write_marker(state_dir: Path, name: str, body: dict) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    tmp = state_dir / f"{name}.tmp"
+    tmp.write_text(json.dumps(body), encoding="utf-8")
+    os.replace(tmp, state_dir / name)
+
+
+def clear_marker(state_dir: Path, name: str) -> None:
+    try:
+        (state_dir / name).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def log_row(state_dir: Path, row: dict) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with (state_dir / REST_LOG).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row) + "\n")
+
+
+# ── the session rule (mia/market_schedule.py through scripts/mm_policy.py) ──────────────────────────────────────────
+def newest_closed_session(now: datetime, schedule, ms=None) -> date | None:
+    """The newest session whose F&O close has passed at ``now``: today after its close, else the session before.
+    A verified holiday or weekend is never one; None when the schedule cannot be read (nothing rests on a guess)."""
+    ms = ms or POLICY.market_schedule()
+    if schedule is None or ms is None:
+        return None
+    local = now.astimezone(ms.IST)
+    today = local.date()
+    if schedule.is_trading_day(today) is True:
+        fo = schedule.window(today, "FO")
+        if fo is not None and local.time().replace(tzinfo=None) >= fo[1]:
+            return today
+    day = ms.previous_session(today, schedule=schedule)
+    return day if schedule.is_trading_day(day) is True else None
+
+
+def rest_decision(summary: dict | None, *, session: date | None, rested: str | None,
+                  awake: str | None, enabled: bool, freeze_held: bool, maintenance: bool) -> dict:
+    """Pure: may the host stop the stack for the night now? {"action": "rest"|"none", "reason", "session"}."""
+    def no(why: str) -> dict:
+        return {"action": "none", "reason": why, "session": session.isoformat() if session else None}
+    if not enabled:
+        return no("automatic rest is off (deploy/ops.conf CHAIN_REST_ENABLED=0)")
+    if session is None:
+        return no("no closed trading session (or the session schedule is unreadable)")
+    key = session.isoformat()
+    if rested and rested >= key:
+        return no(f"already rested after the chain of {key}")
+    if awake and awake >= key:
+        return no(f"the owner started the machine after the chain of {key} (mm start): it stays up")
+    if freeze_held:
+        return no("inside the change freeze: the stack keeps running")
+    if maintenance:
+        return no("a deploy is running (maintenance flag)")
+    if not summary:
+        return no("no chain summary yet")
+    if summary.get("session") != key:
+        return no(f"the chain of {key} has not finished (newest summary: {summary.get('session')})")
+    if not summary.get("done"):
+        return no(f"the chain of {key} is still running")
+    return {"action": "rest", "session": key,
+            "reason": f"the after-close chain of {key} is done ({summary.get('verdict')}): stopping the stack for the night"}
+
+
+def read_summary(docker, path: str | None = None) -> dict | None:
+    """The chain summary from the jobs container (read-only `docker exec cat`; the file holds no secret)."""
+    try:
+        out = docker("exec", JOBS_CONTAINER, "cat", path or summary_path(), timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        body = json.loads(out.stdout)
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool, maintenance: bool,
+              freeze_held: bool, schedule, docker, launch, state_dir: Path = STATE_DIR) -> dict:
+    """The watchdog's part (every run): start ``mm rest <session>`` once when the newest closed session's chain is
+    done. The summary is read only when a rest could follow (cheap checks first). ``launch(argv)`` starts the rest in
+    the background; the session is recorded in the watchdog state before it, so it starts at most once."""
+    rest = dict(state.get("rest") or {})
+    when = datetime.fromtimestamp(now, timezone.utc)
+    session = newest_closed_session(when, schedule)
+    awake = (read_marker(state_dir, AWAKE_FILE) or {}).get("session")
+    pre = rest_decision({"session": session.isoformat() if session else None, "done": True},
+                        session=session, rested=rest.get("rested_session"), awake=awake,
+                        enabled=conf_flag(conf, "CHAIN_REST_ENABLED", True), freeze_held=freeze_held,
+                        maintenance=maintenance)
+    if pre["action"] != "rest":
+        new_state["rest"] = rest
+        return pre
+    decision = rest_decision(read_summary(docker), session=session,
+                             rested=rest.get("rested_session"), awake=awake, enabled=True, freeze_held=freeze_held,
+                             maintenance=maintenance)
+    if decision["action"] == "rest" and not dry_run:
+        rest["rested_session"] = decision["session"]
+        new_state["rest"] = rest
+        launch(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
+                "rest", decision["session"]])
+        decision["result"] = "rest started"
+    else:
+        new_state["rest"] = rest
+    return decision
+
+
+def launch_hidden(argv: list[str]) -> None:   # pragma: no cover - process start on Windows
+    subprocess.Popen(argv, cwd=ROOT, creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ── the commands (rest, start); Host is the one seam to the machine (tests pass a fake) ─────────────────────────────
+class Host:   # pragma: no cover - real processes and HTTP; the flows below are tested with a fake
+    def run(self, argv: list[str], timeout: float = 3600) -> tuple[int, str]:
+        try:
+            done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, check=False, creationflags=NO_WINDOW)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return 1, f"{type(exc).__name__}: {exc}"
+        return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+    def http(self, url: str, timeout: float = 10) -> tuple[int | None, object]:
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                raw = resp.read()
+                try:
+                    return resp.status, json.loads(raw)
+                except ValueError:
+                    return resp.status, None
+        except urllib.error.HTTPError as exc:
+            return exc.code, None
+        except (urllib.error.URLError, OSError, TimeoutError):
+            return None, None
+
+    def start(self, argv: list[str]) -> None:
+        subprocess.Popen(argv, cwd=ROOT, creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def say(self, line: str) -> None:
+        print(f"[mm] {line}", flush=True)
+
+
+def run_docker(action: str, *extra: str) -> list[str]:
+    """Known problem 3: Run-Docker.ps1 always as a child powershell.exe -File."""
+    return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            str(ROOT / "deploy" / "docker" / "Run-Docker.ps1"), "-Action", action, *extra]
+
+
+def ai_always(data_root: Path = DATA_ROOT) -> bool:
+    try:
+        return (data_root / "ai-mode").read_text(encoding="utf-8").strip().lower() == "always"
+    except OSError:
+        return False
+
+
+def last_good(root: Path = ROOT) -> str:
+    try:
+        return (root / "local-data" / "deploy-smoke" / "last-good.txt").read_text(encoding="utf-8").split()[0].strip()
+    except (OSError, IndexError):
+        return ""
+
+
+def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool) -> int:
+    """Stop the production stack and the local AI for the night (the watchdog starts it; the owner may run it too)."""
+    if freeze_held:
+        host.say("refused: the stack is never stopped inside the change freeze (market hours)")
+        return 2
+    write_marker(state_dir, RESTING_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm rest"})
+    host.say(f"resting after the after-close chain of {session}: stopping the production stack (volumes and images stay)")
+    code, out = host.run(run_docker("down"))
+    row = {"at": host.now().isoformat(), "event": "rest", "session": session, "docker_down_exit": code}
+    if code != 0:
+        clear_marker(state_dir, RESTING_FILE)   # the watchdog must see and report what still runs
+        row["detail"] = out.strip().splitlines()[-1][:200] if out.strip() else ""
+        log_row(state_dir, row)
+        host.say(f"stack stop FAILED (Run-Docker exit {code}); nothing else stopped")
+        return 1
+    stopped = []
+    for name in OLLAMA_PROCESSES:   # the local AI: Ollama on Windows (the AIAD container stopped with the stack)
+        c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
+        stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
+    row["ollama"] = stopped
+    log_row(state_dir, row)
+    host.say(f"stack stopped; local AI: {'; '.join(stopped)}. Morning: scripts\\mm.ps1 start")
+    return 0
+
+
+def _healthy(host) -> tuple[bool, list[str]]:
+    code, out = host.run(["docker", "ps", "--filter", f"label=com.docker.compose.project={PROJECT}",
+                          "--format", "{{.Label \"com.docker.compose.service\"}} {{.Status}}"], timeout=60)
+    status = {}
+    for line in out.splitlines() if code == 0 else []:
+        name, _, rest = line.strip().partition(" ")
+        if name:
+            status[name] = rest
+    missing = [s for s in TIER1 if "(healthy)" not in status.get(s, "")]
+    return not missing, missing
+
+
+def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
+             healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
+             poll_seconds: float = 15) -> int:
+    """The morning: everything up, ready, then the Kite login (the owner's only step) and what follows it."""
+    clear_marker(state_dir, RESTING_FILE)
+    if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
+        write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
+    if ai_always(state_dir.parent) and host.http(f"{OLLAMA_URL}/api/version", 5)[0] != 200:
+        app = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
+        host.say("starting the local AI (Ollama)")
+        host.start([str(app)])
+    sha = last_good()
+    if not sha:
+        host.say("no last good release recorded (local-data\\deploy-smoke\\last-good.txt): run a deploy first")
+        return 2
+    host.say(f"starting the production stack from the last good release {sha[:8]} (no build)")
+    code, out = host.run(run_docker("up", "-Ref", sha, "-ReuseImages", "-AllowInSession",
+                                    "-Reason", "mm start: the morning start of the stopped stack (same images)"))
+    if code != 0:
+        host.say(f"stack start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
+        return 1
+    deadline = host.now() + timedelta(minutes=healthy_wait_minutes)
+    ok, missing = _healthy(host)
+    while not ok and host.now() < deadline:
+        host.sleep(poll_seconds)
+        ok, missing = _healthy(host)
+    if not ok:
+        host.say(f"NOT HEALTHY after {healthy_wait_minutes:g} min: {', '.join(missing)} (scripts\\mm.ps1 smoke; docker logs)")
+        return 1
+    host.say("every service is healthy")
+    python = sys.executable
+    c, out = host.run([python, str(ROOT / "scripts" / "settings_overview.py"), "--verify-live", "--expect-sha", sha],
+                      timeout=300)
+    host.say("policy check: " + ("POLICY OK" if c == 0 else "POLICY NOT VERIFIED (see below)"))
+    if c != 0:
+        for line in out.strip().splitlines()[-12:]:
+            host.say(f"  {line}")
+    c, out = host.run([python, str(ROOT / "scripts" / "go_no_go.py"), "--no-log"], timeout=300)
+    host.say("morning readiness (before the Kite login, the Kite rows are expected to FAIL):")
+    for line in out.strip().splitlines()[:40]:
+        host.say(f"  {line}")
+    host.say(f"NEXT: log in to Kite: {KITE_LOGIN_PAGE} (Zerodha Kite login). That is the only step; "
+             "everything after it runs by itself.")
+    if not wait_login:
+        host.say("not waiting for the login (--no-wait): the jobs that need it run again on their own once you log in")
+        return 0
+    host.say(f"waiting for the Kite login (up to {login_wait_minutes:g} min)... jobs that need Kite wait for it too")
+    deadline = host.now() + timedelta(minutes=login_wait_minutes)
+    while True:
+        code, health = host.http(f"{ORCH}/api/orchestrator/health", 10)
+        if code == 200 and isinstance(health, dict) and health.get("zerodha") == "connected":
+            break
+        if host.now() >= deadline:
+            host.say("no Kite login yet: log in, then run scripts\\mm.ps1 start again (or wait: the jobs run on the login)")
+            return 1
+        host.sleep(poll_seconds)
+    host.say("Kite connected: waiting for the instrument list and warm-up (contract facts)")
+    deadline = host.now() + timedelta(minutes=facts_wait_minutes)
+    ms = POLICY.market_schedule()
+    local = host.now().astimezone(ms.IST)
+    ready = datetime.combine(local.date(), ms.INSTRUMENT_LIST_READY, ms.IST)   # T-1950: the day's Kite list exists
+    if local < ready:
+        host.say(f"the day's Kite instrument list exists from {ready:%H:%M} IST: the warm-up waits for it")
+        deadline = ready + timedelta(minutes=facts_wait_minutes)
+    while True:
+        code, facts = host.http(f"{ORCH}/api/orchestrator/contract-facts", 10)
+        state = (((facts or {}).get("symbols") or {}).get("NIFTY") or {}).get("state") if isinstance(facts, dict) else None
+        if state == "FRESH" or host.now() >= deadline:
+            host.say(f"contract facts: {state or 'not answering'}")
+            break
+        host.sleep(poll_seconds)
+    c, out = host.run([python, str(ROOT / "scripts" / "go_no_go.py")], timeout=300)
+    for line in out.strip().splitlines()[:40]:
+        host.say(f"  {line}")
+    code, bh = host.http(f"{ORCH}/api/orchestrator/batch-health", 20)
+    if code == 200 and isinstance(bh, dict):
+        results, version = bh.get("backtest_results") or {}, bh.get("backtest_version") or {}
+        host.say(f"backtest results: {results.get('message') or results.get('state') or 'unknown'}")
+        host.say(f"backtest version: {version.get('version_state') or 'unknown'}"
+                 + (f" ({version.get('plain_reason')})" if version.get("plain_reason") else ""))
+        chain = bh.get("chain") or {}
+        if chain.get("line"):
+            host.say(f"last chain: {chain['line']}")
+    host.say("GO" if c == 0 else "NO-GO: see the rows above (System > Health shows the same)")
+    return 0 if c == 0 else 1
+
+
+def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wiring
+    ap = argparse.ArgumentParser(description="T-2063: night rest and morning start of the production stack")
+    sub = ap.add_subparsers(dest="command", required=True)
+    r = sub.add_parser("rest")
+    r.add_argument("session", nargs="?")
+    s = sub.add_parser("start")
+    s.add_argument("--no-wait", action="store_true", help="do not wait for the Kite login")
+    s.add_argument("--login-wait-minutes", type=float, default=180)
+    args = ap.parse_args(argv)
+    conf = POLICY.load_conf()
+    now = datetime.now(timezone.utc)
+    held = POLICY.freeze_at(now, conf)["held"]
+    schedule = POLICY.session_reader(conf)
+    newest = newest_closed_session(now, schedule)
+    if args.command == "rest":
+        session = args.session or (newest.isoformat() if newest else now.date().isoformat())
+        return do_rest(Host(), session, freeze_held=held)
+    return do_start(Host(), wait_login=not args.no_wait, login_wait_minutes=args.login_wait_minutes,
+                    session=newest.isoformat() if newest else None)
+
+
+if __name__ == "__main__":   # pragma: no cover
+    sys.exit(main())

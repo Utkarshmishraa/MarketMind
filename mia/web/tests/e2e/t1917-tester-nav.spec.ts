@@ -1,5 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
+import {mockTrades} from './support/trades-fixtures';
 
 // T-1917 (owner 25 Oct): a tester (a Tailscale login not in MIA_OWNER_TAILSCALE_LOGINS; the server says so in
 // /api/shell/machine access) sees only Dashboard, Desk, Trades, Options, Charts, Backtest and AI in the header, and no
@@ -63,3 +65,67 @@ for (const access of ['tester', 'owner'] as const) {
     for (const [href, box] of Object.entries(before)) expect(after[href as string], `${href} moved`).toEqual(box);
   });
 }
+
+// T-1981 (owner 26 Oct): testers never see the owner's trades or P&L. The server refuses the personal reads (403 with the
+// plain reason) and serves the desk monitor stripped (lib/owner-private.mjs: no active / closed_today, private_to_owner);
+// these fixtures are those answers. A tester's Dashboard and Trades show one plain line and no owner money or trade row;
+// the owner's are unchanged. Phone size, coarse pointer, SIMULATED data, fixed clock.
+test.describe('T-1981 owner trades are private', () => {
+  test.use({viewport: {width: 384, height: 800}, hasTouch: true, isMobile: true});
+  const PRIVATE = 'Your trades are private to the account owner.';
+  const refused = {status: 403, contentType: 'application/json', body: JSON.stringify({detail: PRIVATE, private: true})};
+  const asTester = (page: Page) => page.route('**/api/shell/machine', (route) => route.fulfill({status: 200, contentType: 'application/json',
+    body: JSON.stringify({role: 'live', source: 'e2e fixture', access: 'tester', readOnly: true})}));
+  const refusePersonal = async (page: Page) => {
+    for (const glob of ['**/api/tracker/personal/**', '**/api/tracker/analytics*', '**/api/orchestrator/risk-day*', '**/api/orchestrator/risk-budget*']) {
+      await page.route(glob, (route) => route.fulfill(refused));
+    }
+  };
+  const OWNER_MONEY = /₹332|₹268|₹600|NIFTY 25200 CE/;
+  const strippedMonitor = () => {
+    const {active: _a, closed_today: _c, ...rest} = MONITOR as Record<string, unknown>;
+    return {...rest, active: [], counts: {...MONITOR.counts, active: null}, alerts: [], private_to_owner: PRIVATE};
+  };
+
+  test('a tester Dashboard says the trades are private and shows no owner money', async ({page}) => {
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page, strippedMonitor() as unknown as typeof MONITOR, PREMARKET_PLAN, AT);
+    await refusePersonal(page);
+    await asTester(page);
+    await page.goto('/dashboard');
+    const day = page.locator('[data-kpi="day"]');
+    await expect(day.locator('.ui-kpi-value')).toHaveText('Private', {timeout: 40_000});
+    await day.click();
+    await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('owner-trades-private')).toHaveText(PRIVATE);
+    await expect(page.locator('body')).not.toContainText(OWNER_MONEY);
+  });
+
+  test('the owner Dashboard keeps the My day money', async ({page}) => {
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
+    await page.goto('/dashboard');
+    await expect(page.locator('[data-kpi="day"] .ui-kpi-value')).toHaveText('−₹332', {timeout: 40_000});
+    await expect(page.getByTestId('owner-trades-private')).toHaveCount(0);
+  });
+
+  test('a tester Trades page shows one plain line and no owner trade row', async ({page}) => {
+    await page.clock.setFixedTime(SHELL_NOW);
+    await mockTrades(page);
+    await refusePersonal(page);
+    await asTester(page);
+    await page.goto('/personal-trades');
+    await expect(page.getByTestId('owner-trades-private')).toHaveText(PRIVATE, {timeout: 30_000});
+    await expect(page.getByTestId('pt-page')).toHaveCount(0);
+    await expect(page.getByTestId('personal-trades-private')).not.toContainText(/KALYANKJIL|AXISBANK|₹/);
+    await expect(page.locator('body')).not.toContainText(/KALYANKJIL|AXISBANK/);
+  });
+
+  test('the owner Trades page keeps the trade rows', async ({page}) => {
+    await page.clock.setFixedTime(SHELL_NOW);
+    await mockTrades(page);
+    await page.goto('/personal-trades');
+    await expect(page.getByTestId('pt-page')).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId('pt-page')).toContainText('KALYANKJIL');
+    await expect(page.getByTestId('owner-trades-private')).toHaveCount(0);
+  });
+});

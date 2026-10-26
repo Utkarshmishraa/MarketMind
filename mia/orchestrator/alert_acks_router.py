@@ -24,7 +24,13 @@ class AckBody(BaseModel):
 
 
 class SnoozeBody(AckBody):
-    minutes: int
+    minutes: int | str   # one of the allowed minutes, or "session_end" (T-2037: until today's session ends)
+
+
+class DismissBody(BaseModel):
+    alert_ids: list[str] = Field(min_length=1, max_length=200)
+    by: str = Field(default="", max_length=200)
+    source: str = Field(default="", max_length=200)
 
 
 def build_router(acks) -> APIRouter:
@@ -48,6 +54,11 @@ def build_router(acks) -> APIRouter:
     @router.post("/api/orchestrator/alerts/snooze")
     async def snooze(body: SnoozeBody):
         return {"ok": True, "ack": await run(acks.snooze, **body.model_dump())}
+
+    @router.post("/api/orchestrator/alerts/dismiss")
+    async def dismiss(body: DismissBody):
+        """T-2037: clear alerts from the live list (kept in history); a critical alert on a position is acknowledged."""
+        return {"ok": True, **await run(acks.dismiss, **body.model_dump())}
 
     @router.get("/api/orchestrator/alerts/acks")
     async def listing(events: bool = False, limit: int = 500, keys: str | None = None):

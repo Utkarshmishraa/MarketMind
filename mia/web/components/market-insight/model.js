@@ -197,7 +197,15 @@ export function freshChip(st, data, { staleAfter = null } = {}) {
   const title = st ? (st.title || [st.label, st.detail].filter(Boolean).join(' · ')) : '';
   const chip = (state, glyph, word, tail = '') => ({ state, title, text: `${glyph} ${word}${tail ? ` ${tail}` : ''}` });
   if (!st || st.kind === 'LOADING') return chip('LOADING', '◌', 'LOADING');
-  if (st.kind === 'LIVE') return { ...chip('LIVE', '●', 'LIVE', age || 'time n/a'), ageing: isNum(st.age) && isNum(staleAfter) && st.age > staleAfter / 2 };
+  if (st.kind === 'LIVE') {
+    if (!isNum(st.age)) {
+      // T-1992: only the indices answer that carries breadth must not label a missing breadth timestamp LIVE.
+      // Other question cards keep their source state: their data can be live even when this API has no age field.
+      if (data && typeof data === 'object' && data.breadth != null) return chip('UNCHECKED', '?', 'TIME UNKNOWN', '· source time not reported');
+      return chip('LIVE', '●', 'LIVE');
+    }
+    return { ...chip('LIVE', '●', 'LIVE', age), ageing: isNum(staleAfter) && st.age > staleAfter / 2 };
+  }
   if (st.kind === 'STALE') return chip('STALE', '⏸', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
   if (st.kind === 'CLOSED') {
     const clock = istClock(data?.snapshot_last || data?.timestamp);

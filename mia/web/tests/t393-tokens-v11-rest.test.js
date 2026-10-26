@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const read = (relative) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
 const tokens = JSON.parse(read('../../../docs/designs/design-system/tokens.json'));
+const sharedUi = read('../lib/ui-core/ui.css');
 const colorNames = {
   bg: 'bg', s1: 'surface1', s2: 'surface2', s3: 'surface3', plot: 'plot', line: 'line', line2: 'lineStrong',
   tx: 'text', mu: 'textMuted', dim: 'textDim', focus: 'focus', pri: 'primary', priL: 'primaryLine',
@@ -56,8 +57,11 @@ for (const [module, selector] of [
     it('has a 24 px minimum target', () => {
       expect(base).toMatch(/min-height:\s*(?:24px|(?:2[4-9]|[3-9]\d|\d{3,})px)\b/);
     });
-    it('has a 44 px coarse-pointer target', () => {
-      expect(css).toMatch(new RegExp(`@media\\s*\\(pointer:\\s*coarse\\)[^{]*\\{[^}]*\\.${selector}\\s*\\{[^}]*min-height:\\s*44px`));
-    });
   });
 }
+
+describe('shared coarse-pointer target floor', () => {
+  it('applies the shared touch token to every interactive control', () => {
+    expect(sharedUi).toMatch(/@media \(pointer:\s*coarse\)[\s\S]*:where\([\s\S]*button[\s\S]*\)[\s\S]*min-height:\s*var\(--tap-min\)\s*!important;\s*min-width:\s*var\(--tap-min\)\s*!important;/);
+  });
+});

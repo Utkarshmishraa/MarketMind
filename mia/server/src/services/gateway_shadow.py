@@ -10,7 +10,9 @@ calendar cannot verify; nothing while logged out. Read-only GETs: nothing orders
 Report: <server data dir>/reports/kite_gateway_shadow/<session>.json (host:
 local-data/docker/server-state/reports/kite_gateway_shadow/). Counts and FIELD NAMES only: no account value, symbol,
 id or amount is written or logged. Fields that move with the price between two reads seconds apart (PRICE_MOVING) are
-counted apart and do not make a read "different"."""
+counted apart and do not make a read "different". A read that differs is read once more both ways and is DIFFERENT
+only when the second pair still differs (a fill between the two reads is a race, not a difference); both compares are
+kept in the sample and ``settled_on_reread`` counts the races."""
 from __future__ import annotations
 
 import json
@@ -90,8 +92,20 @@ def compare(name: str, direct: Any, gateway: Any) -> dict:
             "price_moving_fields": moving}
 
 
+def _reread(name: str, first: dict, direct_read: Callable[[str], Any], gateway_read: Callable[[str], Any]) -> dict:
+    """T-1830: a DIFFERENT read is read once more both ways, so a fill landing between the direct and the gateway read
+    (a race) is told apart from a real difference. Both compares are kept; the read is DIFFERENT only when the
+    second pair still differs. A failed second read keeps the first answer and says so."""
+    try:
+        again = compare(name, direct_read(name), gateway_read(name))
+    except Exception as exc:  # noqa: BLE001 - recorded (class name only); the first DIFFERENT stands
+        return {**first, "first_read": dict(first), "reread": {"result": "REREAD_ERROR", "error_class": type(exc).__name__}}
+    return {**again, "first_read": dict(first), "reread": dict(again), "settled_on_reread": again["result"] == "EQUAL"}
+
+
 def sample(direct_read: Callable[[str], Any], gateway_read: Callable[[str], Any], now: datetime) -> dict:
-    """One sample of every read. A logged-out / unconfigured direct read stops the sample (SKIPPED_LOGGED_OUT)."""
+    """One sample of every read. A logged-out / unconfigured direct read stops the sample (SKIPPED_LOGGED_OUT). A read
+    that differs is re-read once (``_reread``)."""
     from src.services import broker_positions as bp
     reads: dict[str, dict] = {}
     for name in NAMES:
@@ -108,7 +122,8 @@ def sample(direct_read: Callable[[str], Any], gateway_read: Callable[[str], Any]
             reads[name] = {"result": "GATEWAY_ERROR", "error_class": type(exc).__name__,
                            "status": str(getattr(exc, "status", "") or "") or None}
             continue
-        reads[name] = compare(name, direct, gateway)
+        got = compare(name, direct, gateway)
+        reads[name] = _reread(name, got, direct_read, gateway_read) if got["result"] == "DIFFERENT" else got
     return {"at": now.isoformat(), "status": "SAMPLED", "reads": reads}
 
 
@@ -124,8 +139,10 @@ def record(report_dir: Path, session: str, row: dict) -> dict:
     totals: dict[str, dict] = {}
     for s in report["samples"]:
         for name, got in (s.get("reads") or {}).items():
-            t = totals.setdefault(name, {"equal": 0, "different": 0, "errors": 0, "fields_differing": {}})
+            t = totals.setdefault(name, {"equal": 0, "different": 0, "errors": 0, "settled_on_reread": 0,
+                                         "fields_differing": {}})
             t["equal" if got["result"] == "EQUAL" else "different" if got["result"] == "DIFFERENT" else "errors"] += 1
+            t["settled_on_reread"] += 1 if got.get("settled_on_reread") else 0
             for field in got.get("fields_differing") or []:
                 t["fields_differing"][field] = t["fields_differing"].get(field, 0) + 1
     report["totals"] = totals

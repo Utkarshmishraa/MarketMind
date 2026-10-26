@@ -9,7 +9,7 @@
 .muted { margin: 0; color: var(--muted); font-size: var(--f12); }
 .foot { margin: 4px 0 0; color: var(--muted); font-size: var(--f12); }
 /* min-height: the comfort density gives every plain button 36 px (globals.css); a row link stays one compact row */
-.name { display: inline; white-space: nowrap; min-height: 0 !important; line-height: 1.3; padding: 0; border: 0; background: transparent; color: var(--up); font: inherit; cursor: pointer; text-align: start; }
+.name { display: inline; white-space: nowrap; min-height: var(--tap-min) !important; line-height: 1.3; padding: 0; border: 0; background: transparent; color: var(--up); font: inherit; cursor: pointer; text-align: start; }
 .name:hover .label, .name:focus-visible .label { text-decoration: underline; }
 .word { font-size: var(--f12); font-weight: 700; white-space: nowrap; }
 .word[data-tone='crit'] { color: var(--crit); }

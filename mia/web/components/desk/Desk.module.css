@@ -4,10 +4,11 @@
 .lists { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; padding-right: 2px; }
 .lane { display: flex; flex-direction: column; gap: 4px; }
 .lanerows { display: flex; flex-direction: column; gap: 4px; }   /* T-1645: a section's row listbox, the same gap */
-/* T-2009: a lane's Options / Stocks group: a small sub-heading with its count, then its rows */
-.assetgroup { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.assethead { display: flex; align-items: baseline; gap: var(--space); margin: 0; padding: 2px 0 0; font-size: var(--f12); font-weight: 600; color: var(--muted); }
-.assethead .count { font-weight: 400; }
+/* T-2009: the list's two top-level sections, Options then Stocks (equity), stacked in one column; each holds the lanes */
+.asset { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.asset + .asset { border-top: 1px solid var(--line); padding-top: var(--gap); }
+.assethead { display: flex; align-items: baseline; gap: var(--space); margin: 0; padding: 2px 0 0; font-size: var(--f14); font-weight: 700; color: var(--text); }
+.assethead .count { font-weight: 400; color: var(--muted); }
 .lanehead { display: flex; align-items: baseline; gap: var(--space); width: 100%; background: none; border: 0; padding: 2px 0; color: var(--text);
   font: inherit; font-size: var(--f12); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; cursor: default; }
 button.lanehead { cursor: pointer; }
@@ -28,9 +29,14 @@ button.lanehead { cursor: pointer; }
 .glyph[data-tier="acked"] { border: 1px solid var(--muted); }
 .rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: anywhere; }
 .rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
+/* T-2009: the row metric's tone (desk-rows.js metricTone: R or P&L up = green, down = red, stale = muted) */
+.rmetric[data-tone="up"] { color: var(--ok); }
+.rmetric[data-tone="down"] { color: var(--crit); }
+.rmetric[data-tone="stale"] { color: var(--muted); }
 .rsub { grid-area: sub; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--muted); }
 .rdist[data-tone="crit"] { color: var(--crit); }
 .rdist[data-tone="near"] { color: var(--act); }
+.rwait { flex-basis: 100%; color: var(--act); font-weight: 600; }   /* T-2039: the entry is not reached yet: one line of its own */
 .rlvl { grid-area: lvl; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
 .rchips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dots { display: inline-flex; gap: 2px; }
@@ -126,6 +132,9 @@ button.lanehead { cursor: pointer; }
 .listgrip { position: absolute; z-index: 5; top: calc(var(--pad) + var(--kpi-h) + var(--gap)); bottom: var(--pad); left: calc(var(--pad) + var(--list-w));
   width: var(--gap); padding: 0; border: 0; background: transparent; cursor: col-resize; }
 .listgrip:hover, .listgrip:focus-visible { background: var(--line); }
+@media (pointer: coarse) {
+  .root a:global(.ui-btn) { display: inline-flex; align-items: center; justify-content: center; }
+}
 .root > :global(.ui-page) { flex: 1 1 0; min-height: 0; }
 .root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }
 /* T-1607: the Desk's state lines over the case (desk-view.js stateLines): one line each, the full sentence as the title */

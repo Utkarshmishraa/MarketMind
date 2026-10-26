@@ -814,6 +814,31 @@ def next_session(day: date, closed=None, schedule: Schedule | None = None) -> da
     return cursor
 
 
+# T-1950: when the day's Kite instrument list exists. A broker fact, not an exchange session time: Kite Connect generates
+# the instrument dump "once everyday" and advises fetching it "once a day (ideally at around 08:30 AM)"
+# (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 2026-10-26). 08:35 = that plus a 5-minute margin
+# (UNVALIDATED: the publish time itself is not documented). The one value for market-data's instrument list
+# (insight_data.kite.instrument_day) and decisions' contract-facts boundary (orchestrator.instruments).
+INSTRUMENT_LIST_READY = time(8, 35)
+
+
+def instrument_list_day(now: datetime, schedule: Schedule | None = None) -> date | None:
+    """T-1950: the session day whose Kite instrument list is the newest that can exist at ``now``: today on an OPEN day
+    from INSTRUMENT_LIST_READY, else the previous session (a weekend, a holiday, or a trading morning before the list is
+    published: contracts cannot change while nothing trades). None when today is not verified (UNKNOWN,
+    SPECIAL_PENDING): the caller fails closed. Before (T-1767): the quiet-spell day, so 08:35-09:00 still served the
+    previous session's list while decisions wanted today's (contract facts EARLY until the 09:00 pre-open)."""
+    sched = schedule or load()
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    today, t = ist.date(), ist.time().replace(tzinfo=None)
+    state = sched.day_state(today)
+    if state == OPEN:
+        return today if t >= INSTRUMENT_LIST_READY else previous_session(today, schedule=sched)
+    if state in (WEEKEND, HOLIDAY):
+        return previous_session(today, schedule=sched)
+    return None
+
+
 # A bar fetched less than this long after its end may still be corrected by Kite (late ticks): it is re-read after
 # this long (UNCALIBRATED: no Kite document says when a completed intraday bar is final; the T-1173 bound). The one
 # value for insight_data's day pieces (history_days.TODAY_TTL_SECONDS) and the server chart's closed-market tail.

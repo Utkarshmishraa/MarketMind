@@ -50,6 +50,7 @@
   --max-cards: 10;
   --kpi-max: 6;
   --card-min-w: 250px;
+  --touch-target: 44px;
   --rail-w: 280px;
   --list-w: 400px;
   --picker-w: 260px;

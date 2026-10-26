@@ -231,9 +231,8 @@ def test_batch_health_and_backtest_freshness_keep_unknown_days_unknown(tmp_path)
                                        is_trading_day=lambda d: None, today=tb.MONDAY, observed_at=tb.NOW)
     assert snap["ban_list"]["trading_day"] is None
     assert any(a["kind"] == "CALENDAR_UNVERIFIED" for a in snap["alerts"])
-    job = SimpleNamespace(name=backtest_freshness.RUN_JOB, timeout_seconds=60,
-                          due_at=lambda day, close: datetime.combine(day, close, IST))
-    settings = SimpleNamespace(jobs=[job], close_on=lambda day: datetime.min.time())
+    (tmp_path / "run").mkdir()
+    settings = tb.settings_for(tmp_path / "run", [tb.job(backtest_freshness.RUN_JOB, "m", timeout_seconds=60)])
     # Fri unknown, Thu a session: the newest expected run is Friday's (old: an unknown day was skipped)
     answer = {FRI: None, THU: True}
     got = backtest_freshness.expected_session(settings, at(SAT, 12), lambda d: answer.get(d, False))

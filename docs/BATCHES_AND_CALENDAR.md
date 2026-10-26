@@ -98,33 +98,34 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 <!-- batches-table: generated from mia/config/batches.yaml by scripts/batches_table.py; do not edit -->
 | Job | Module | When (IST) | Days | Catch-up | Timeout | Waits for |
 |---|---|---|---|---|---|---|
-| `replay_catalogue` | `replay_lab.tools.catalogue` | close + 25 min | trading days | latest | 10 min | market-data |
+| `replay_catalogue` | `replay_lab.tools.catalogue` | close + 30 min | trading days | latest | 10 min | market-data |
 | `market_events` | `market_events.cli` | close + 30 min | trading days | latest | 10 min | decisions |
-| `signal_outcomes` | `signal_engine.outcomes` | close + 40 min | trading days | each | 15 min | - |
-| `backtest_tail` | `replay_lab.backtest.cli` | close + 35 min | trading days | latest | 60 min | market-data |
-| `minute_history` | `replay_lab.tools.fetch_minute_history` | close + 45 min | trading days | each | 90 min | market-data |
-| `live_reconcile` | `data_quality.reconcile_day` | close + 60 min | trading days | latest | 15 min | - |
-| `settle_reconcile` | `insight_data.settle_reconcile` | close + 150 min | trading days | latest | 15 min | - |
-| `vix_history` | `replay_lab.tools.vix_history` | close + 47 min | trading days | each | 5 min | market-data |
-| `session_options` | `replay_lab.tools.fetch_session_options` | close + 50 min | trading days | each | 60 min | - |
-| `traded_contracts` | `replay_lab.tools.fetch_traded_contracts` | close + 52 min | trading days | each | 30 min | - |
-| `replay_universe` | `replay_lab.tools.fetch_universe` | close + 55 min | trading days | latest | 90 min | market-data |
 | `insight_archive` | `insight_data.archive` | close + 30 min | trading days | latest | 30 min | - |
-| `scoreboard` | `replay_lab.tools.scoreboard` | close + 70 min | trading days | latest | 30 min | - |
-| `paper_ledger` | `orchestrator.paper_ledger` | close + 75 min | trading days | each | 5 min | - |
+| `signal_outcomes` | `signal_engine.outcomes` | close + 30 min | trading days | each | 15 min | - |
+| `backtest_tail` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 60 min | market-data |
+| `minute_history` | `replay_lab.tools.fetch_minute_history` | close + 30 min | trading days | each | 90 min | market-data |
+| `session_options` | `replay_lab.tools.fetch_session_options` | close + 30 min | trading days | each | 60 min | - |
+| `traded_contracts` | `replay_lab.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |
+| `live_reconcile` | `data_quality.reconcile_day` | close + 30 min | trading days | latest | 15 min | - |
+| `settle_reconcile` | `insight_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
+| `vix_history` | `replay_lab.tools.vix_history` | close + 30 min | trading days | each | 5 min | market-data |
+| `replay_universe` | `replay_lab.tools.fetch_universe` | close + 30 min | trading days | latest | 90 min | market-data |
+| `scoreboard` | `replay_lab.tools.scoreboard` | close + 30 min | trading days | latest | 30 min | - |
+| `paper_ledger` | `orchestrator.paper_ledger` | close + 30 min | trading days | each | 5 min | - |
+| `paper_replay` | `orchestrator.paper_replay` | close + 30 min | trading days | each | 5 min | - |
+| `family_ladder` | `orchestrator.family_ladder` | close + 30 min | trading days | latest | 5 min | - |
+| `alert_review` | `orchestrator.alert_review` | close + 30 min | trading days | each | 5 min | - |
+| `budget_report` | `orchestrator.budget_report` | close + 30 min | trading days | each | 5 min | - |
+| `kite_archive` | `replay_lab.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
+| `backtest_fetch` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 90 min | market-data |
+| `backtest_run` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 120 min | - |
+| `backtest_certify` | `replay_lab.backtest.certify` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_stale_rebuild` | `replay_lab.backtest.stale_check` | close + 30 min | trading days | latest | 90 min | - |
-| `paper_replay` | `orchestrator.paper_replay` | close + 75 min | trading days | each | 5 min | - |
-| `family_ladder` | `orchestrator.family_ladder` | close + 75 min | trading days | latest | 5 min | - |
-| `alert_review` | `orchestrator.alert_review` | close + 75 min | trading days | each | 5 min | - |
-| `budget_report` | `orchestrator.budget_report` | close + 75 min | trading days | each | 5 min | - |
-| `kite_archive` | `replay_lab.tools.kite_archive` | close + 75 min | trading days | each | 10 min | - |
-| `backtest_fetch` | `replay_lab.backtest.cli` | 01:30 (for the previous session) | trading days | latest | 90 min | market-data |
-| `backtest_run` | `replay_lab.backtest.cli` | 02:00 (for the previous session) | trading days | latest | 120 min | - |
-| `alert_candidates` | `orchestrator.alert_candidates` | 02:00 (for the previous session) | trading days | latest | 60 min | - |
-| `forward_paper_trial` | `replay_lab.tools.forward_paper_trial` | 02:00 (for the previous session) | trading days | each | 60 min | - |
-| `sandbox_candidates` | `replay_lab.sandbox.candidates` | 02:00 (for the previous session) | trading days | latest | 150 min | - |
-| `backtest_certify` | `replay_lab.backtest.certify` | 02:00 (for the previous session) | trading days | latest | 60 min | - |
-| `user_strategies_replay` | `strategy_lab.user_replay` | 02:00 (for the previous session) | trading days | latest | 40 min | - |
+| `alert_candidates` | `orchestrator.alert_candidates` | close + 30 min | trading days | latest | 60 min | - |
+| `forward_paper_trial` | `replay_lab.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
+| `sandbox_candidates` | `replay_lab.sandbox.candidates` | close + 30 min | trading days | latest | 150 min | - |
+| `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
+| `chain_summary` | `batch_scheduler.chain` | close + 30 min | trading days | latest | 2 min | - |
 <!-- /batches-table -->
 
 ### Where it runs (Docker)

@@ -1,0 +1,23 @@
+import {expect, test} from './support/test';
+import {mockBackends} from './support/chart-fixtures';
+
+test.use({hasTouch: true, isMobile: true});
+
+for (const [width, height] of [[384, 723], [698, 616]] as const) test(`T-1939 the manual watch controls keep a readable width at ${width}px`, async ({page}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({width, height});
+  await page.clock.setFixedTime(new Date('2026-10-26T06:30:00Z'));
+  await mockBackends(page);
+  await page.goto('/chart');
+  await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
+
+  const tools = page.getByTestId('manual-watch-tools');
+  const button = tools.getByRole('button', {name: 'Add current chart to manual watch'});
+  await expect(button).toBeVisible();
+  const toolsBox = await tools.boundingBox();
+  const buttonBox = await button.boundingBox();
+  expect(toolsBox?.width, 'the manual watch rail keeps room for its content').toBeGreaterThanOrEqual(200);
+  expect(buttonBox?.height, 'the button text does not wrap vertically').toBeLessThan(100);
+  await expect(tools).toContainText('Saved on this browser');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});

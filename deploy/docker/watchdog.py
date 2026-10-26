@@ -24,6 +24,9 @@ container gets the Docker socket. Each run:
    processes in WSL (scripts/agent-scratch-cleanup.sh --processes). One plain line in status.json for System > Health.
    T-1279 (not dev tooling, always on): every 30 minutes while the WSL distro is up, the one reclaim step
    deploy/docker/wsl-cache-drop.sh (it drops only when the cache or stranded free memory is large).
+8. T-2063: the night rest. Once the after-close chain's summary says done (deploy/docker/rest_cycle.py rest_step), it
+   starts ``scripts/mm.ps1 rest`` once for that session; while the stack rests (the resting marker) it reports one
+   "resting" row instead of a stack that is not answering, and heals nothing until ``scripts/mm.ps1 start``.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -107,6 +110,25 @@ def _load_policy(path: Path = POLICY_MODULE):
 
 
 POLICY = _load_policy()
+
+
+def _load_rest(path: Path = ROOT / "deploy" / "docker" / "rest_cycle.py"):
+    """T-2063: the night rest / morning start rules (deploy/docker/rest_cycle.py), loaded by file like the policy."""
+    spec = importlib.util.spec_from_file_location("mm_rest_cycle_watchdog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+REST = _load_rest()
+RESTING_ACTION = "resting"   # T-2063: the stack is down for the night on purpose (never an incident row)
+
+
+def resting_action(marker: dict) -> dict:
+    """T-2063: the one row of a run while the stack rests (the resting marker written by scripts/mm.ps1 rest)."""
+    return {"service": "stack", "action": RESTING_ACTION,
+            "reason": f"stopped for the night after the after-close chain of {marker.get('session')} "
+                      f"(since {marker.get('since')}); morning: scripts\\mm.ps1 start"}
 WITHHELD = "[log capture withheld: the shared redaction (mia/market_observability/redact.py) could not be loaded]\n"
 
 
@@ -1232,8 +1254,14 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
     rows = containers(raw)
     ai_host = ai_host_mode(data_root)
     prev_ids = state.get("containers") or {}
-    stalled = stall_reason(raw, prev_ids)
-    if stalled:   # T-1497: one Docker problem, not a missing/exited row per service; the last seen stack is kept
+    resting = REST.read_marker(state_dir, REST.RESTING_FILE)
+    if resting and any(r["status"] == "running" for r in rows) and not dry_run:
+        REST.clear_marker(state_dir, REST.RESTING_FILE)   # started again without mm start: it is not resting any more
+        resting = None
+    stalled = "" if resting else stall_reason(raw, prev_ids)
+    if resting:   # T-2063: down for the night on purpose (mm rest): one plain row, nothing healed, no incident
+        actions, new_state = [resting_action(resting)], dict(state)
+    elif stalled:   # T-1497: one Docker problem, not a missing/exited row per service; the last seen stack is kept
         actions = [{"service": "docker", "action": "report", "reason": stalled}]
         new_state = dict(state)
     else:
@@ -1274,6 +1302,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         done.append(a)
     # T-1519: one owner restart request from System › Health, after the healing above (never the same service twice)
     blocked = (f"Docker is not answering ({stalled}); run the command by hand once it does" if stalled
+               else "the stack is resting for the night: scripts\\mm.ps1 start" if resting
                else "a deploy is running (maintenance flag): ask again after it" if paused else "")
     owner = owner_restart_step(rows, actions, conf, now, dry_run=dry_run, blocked=blocked, data_root=data_root)
     if owner["action"]:
@@ -1293,7 +1322,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         with sizes_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
-    model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused, data_root=data_root)
+    model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused or bool(resting),
+                           data_root=data_root)
     try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
         memory = memory_step(conf, state, new_state, now, dry_run=dry_run,
                              runner=wsl_script if os.name == "nt" and data_root == DATA_ROOT else None)
@@ -1301,16 +1331,29 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         memory = {"line": "Memory guard could not run this time.", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
-                                    allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
+                                    allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT)
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
         perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
-                                      dry_run=dry_run or data_root != DATA_ROOT, paused=bool(paused or stalled),
+                                      dry_run=dry_run or data_root != DATA_ROOT,
+                                      paused=bool(paused or stalled or resting),
                                       port=PUBLISHED["web"])
     except Exception as exc:   # noqa: BLE001
         perf_note = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
+        rest_note = {"action": "none", "reason": "resting" if resting else "docker not answering" if stalled
+                     else "not the production data root"}
+    else:
+        try:   # T-2063: never breaks a watchdog run
+            rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused),
+                                       freeze_held=freeze_now(datetime.now(timezone.utc), conf)["held"],
+                                       schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
+                                       state_dir=state_dir)
+        except Exception as exc:   # noqa: BLE001
+            rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+              "resting": bool(resting), "rest": rest_note,
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
@@ -1345,6 +1388,7 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
     return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,
             "required_failing": " ".join(failing), "maintenance": bool(report.get("maintenance")),
             "disk": (report.get("disk") or {}).get("level"),
+            "resting": bool(report.get("resting")),   # T-2063: the stack is down for the night on purpose
             "memory": (report.get("memory") or {}).get("line")}   # T-1665: one plain line for System > Health
 
 

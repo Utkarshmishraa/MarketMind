@@ -92,12 +92,13 @@ window starts mid-run; it paces requests at `rate_limit_per_second` (2/s; Kite a
 A Kite 403 (expired session) ends the run with exit 2. A full first fetch is about 220 symbols × (1 daily + 8
 five-minute + 1–2 one-minute requests) + up to 600 option contracts ≈ 3,000 requests ≈ 25–30 minutes.
 
-Nightly (`mia/config/batches.yaml`, T-978, owner 17 Oct 2026): at night for the previous session: `backtest_fetch`
-01:30 IST, then `backtest_run --gate` and `backtest_certify` (due 02:00, run in the same chain after the fetch). They
-never start inside the 08:45-15:45 weekday Kite blackout or in the 30 minutes before the open; a laptop that slept
-through the night catches up on waking only before 08:45, otherwise the next night. When the results are older than
-the last session's night run, the Desk status strip and the Operations page say "Backtest results are from <date>;
-last night's run did not finish" (`orchestrator/backtest_freshness.py`).
+After each session (`mia/config/batches.yaml`, T-2063, owner 26 Oct 2026; was 01:30 / 02:00 under T-978): in the one
+after-close chain, straight after the evening jobs: `backtest_fetch`, then `backtest_run --gate` and
+`backtest_certify`, each when the one before it ends. They never start inside the 08:45-15:45 market-day hold or in the
+30 minutes before the open (`hold: night`); a machine that was off after the close catches up at its next start
+before the hold, otherwise in the next chain. When the results are older than the last session's chain by the next
+morning hold, the Desk status strip and the Operations page say "Backtest results are from <date>; the after-close
+run did not finish" (`orchestrator/backtest_freshness.py`).
 
 **Compute (T-971, 17 Oct 2026).** `run` splits the work into one unit per F&O underlying and one per stock and runs
 them in a process pool (`--workers N`, env `MIA_BACKTEST_WORKERS`, else `parallel.workers` in backtest.yaml, else

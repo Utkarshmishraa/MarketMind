@@ -67,9 +67,17 @@ async function kpis(page: Page, scope: string) {
     return `${(n as HTMLElement).dataset.kpi} | ${t(n.querySelector('.ui-kpi-label'))} | ${t(n.querySelector('.ui-kpi-value'))} | ${t(n.querySelector('.ui-kpi-change'))}`;
   }), scope);
 }
+// T-2009 (owner 26 Oct): the list is two sections (the fixture is all options: the Options section), every lane newest
+// trigger first and Take with care folded at the bottom, so the lanes are compared in the old order, each lane's lines as
+// a set (the order of the cards is the owner's new rule, not a fact of a card)
+const LIST_LANES = ['active', 'decide', 'care', 'entry', 'watch'];
+const asSet = (line: string) => { const [lane, rows] = [line.slice(0, line.indexOf(': ')), line.slice(line.indexOf(': ') + 2)]; return `${lane}: ${rows.split(' ; ').sort().join(' ; ')}`; };
 async function listNew(page: Page) {
-  return page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="desk-list"] section[data-lane]')).filter(l => ['active', 'decide', 'care', 'entry', 'watch'].includes((l as HTMLElement).dataset.lane as string))
+  const folded = page.locator('[data-testid="desk-list"] [data-asset="option"] section[data-lane="care"][data-folded] > button');
+  if (await folded.count()) await folded.click();
+  const lines = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="desk-list"] [data-asset="option"] section[data-lane]'))
     .map(l => `${(l as HTMLElement).dataset.lane}: ${Array.from(l.querySelectorAll('[data-testid="desk-row"]')).map(r => [r.querySelector('[data-field="name"]'), r.querySelector('[data-field="line2"]'), r.querySelector('[data-field="line3"]')].map(x => (x?.textContent || '').replace(/\s+/g, ' ').trim()).join(' / ')).join(' ; ')}`));
+  return LIST_LANES.map(id => lines.find(l => l.startsWith(`${id}: `)) || `${id}: `).map(asSet);
 }
 
 // the rows a trader opens most: an open trade at its stop (the default selection), two ideas to decide, the tracked idea
@@ -86,7 +94,7 @@ test('T-1574 parity: the React Desk shows the old Desk\'s facts on every card, t
   const old = OLD as {kpis: string[]; list: string[]; cases: Record<string, Facts>};
   try {
     expect(await kpis(newPage, '[data-testid="react-desk"]'), 'KPI strip: same six facts').toEqual(old.kpis);
-    expect(await listNew(newPage), 'list: same lanes, rows and row lines').toEqual(old.list);
+    expect(await listNew(newPage), 'list: same lanes, rows and row lines').toEqual(old.list.map(asSet));
     for (const key of KEYS) {
       await selectNew(newPage, key);
       const [o, n] = [old.cases[key], await newCase(newPage)];

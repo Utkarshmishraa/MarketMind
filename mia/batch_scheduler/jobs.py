@@ -50,21 +50,21 @@ class Job:
     kite_heavy: bool = False       # R-095: Kite REST history job; DEFERRED while the live session is open
     # T-930: exit codes this job uses for "configuration / missing input" (a retry cannot fix them): stop at once.
     config_error_exit_codes: tuple[int, ...] = ()
-    # T-978 (owner 17 Oct): schedule {at_ist: "01:30", for: previous_session} = a NIGHT job: due at the first at_ist
-    # after the session's close (01:30 = the next calendar morning), for that session. A weekend / holiday night has no
-    # new session, so the last trading session is already done and nothing runs twice. Night jobs never start in the
-    # night hold (night_hold_reason) and, once a hold has begun since the night window opened, wait for the next one.
-    previous_session: bool = False
+    # T-978 / T-2063 (owner 26 Oct: one after-close chain): schedule {after_close_minutes: N, hold: night} = a heavy job
+    # under the night hold (night_hold_reason): it never starts inside the market-day hold (Kite blackout, minutes before
+    # the open) and is stopped when one begins. It runs in the after-close chain right after the evening jobs.
+    night_hold: bool = False
     # T-1659: the internal services (Docker service names, e.g. market-data) the job calls; a connection failure to one
     # of them is DEPENDENCY_DOWN (batch_scheduler.retry_policy): waited for, not counted against the job.
     depends_on: tuple[str, ...] = ()
+    # T-2063: a step of the chain that may not start before a later time of its session: NOT_BEFORE_DAY_BARS (the
+    # session's day candles are final, market_schedule.bars_final_at) or a schedule anchor / 'HH:MM'. Inside a pass the
+    # runner waits for it (at most settings.chain_wait_max_minutes); the jobs after it wait too (the chain keeps its order).
+    not_before: str | None = None
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
-            due = datetime.combine(session, self.at_ist, IST)
-            if self.previous_session and due <= datetime.combine(session, market_close, IST):
-                due += timedelta(days=1)
-            return due
+            return datetime.combine(session, self.at_ist, IST)
         close = datetime.combine(session, market_close, IST)
         return close + timedelta(minutes=self.after_close_minutes or 0)
 
@@ -85,12 +85,11 @@ class LoopDay:
 @dataclass(frozen=True)
 class LoopSchedule:
     """T-1162 (owner 21 Oct: one scheduler, one schedule): when the Docker jobs container (batch_scheduler.loop) wakes.
-    Read from the `loop:` section of config/batches.yaml, the only schedule; the loop has no clock literals. The night
-    passes are the night jobs' own at_ist times (jobs with {at_ist, for: previous_session}), so they cannot drift apart.
+    Read from the `loop:` section of config/batches.yaml, the only schedule; the loop has no clock literals. T-2063: the
+    first batch slot starts the one after-close chain (evening jobs, then the heavy night-hold jobs, in one pass).
     G8 (time-awareness audit #20, item 3): the session-bound times are schedule anchors ("CM_NONCAS.close+30m",
     "CM_CAS.open-30m", "FO.close") resolved per day (``on``), so a special session (Muhurat) moves them with it."""
     batch_slots: tuple[str, ...]           # session days: one batch pass each (the runner decides what is due)
-    night_slots: tuple[time, ...]          # every day: the night jobs' at_ist times (T-978)
     day_hold_start: str                    # session-day hold of the loop, until the first batch slot (T-978)
     retry_hold_start: str                  # T-930: no retry pass from here until the first batch slot on a session day
     start_delay_minutes: int               # the on-start catch-up runs this long after the loop starts
@@ -149,7 +148,7 @@ def _bounded(value, what: str, low: int, high: int) -> int:
     return number
 
 
-def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
+def _loop_schedule(raw) -> LoopSchedule | None:
     if raw is None:
         return None
     if not isinstance(raw, dict):
@@ -170,8 +169,7 @@ def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
                                                    "other_every_minutes"}:
         raise ConfigError("loop.aiad_intake: {session_from_ist, session_to_ist, session_every_minutes, "
                           "other_every_minutes}")
-    night = tuple(sorted({j.at_ist for j in jobs if j.previous_session and j.at_ist is not None}))
-    schedule = LoopSchedule(batch_slots=_spec_slots(raw["batch_slots_ist"], "batch_slots_ist"), night_slots=night,
+    schedule = LoopSchedule(batch_slots=_spec_slots(raw["batch_slots_ist"], "batch_slots_ist"),
                             day_hold_start=_spec(raw["day_hold_start_ist"], "loop.day_hold_start_ist"),
                             retry_hold_start=_spec(raw["retry_hold_start_ist"], "loop.retry_hold_start_ist"),
                             start_delay_minutes=_bounded(raw["start_delay_minutes"], "start_delay_minutes", 0, 120),
@@ -196,8 +194,6 @@ def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
         raise ConfigError("loop: retry_hold_start_ist <= day_hold_start_ist < the first batch slot")
     if today.recorder is None or not today.recorder[0] < today.recorder[1]:
         raise ConfigError("loop.recorder: start_ist before stop_ist")
-    if any(today.day_hold_start <= slot < batch[0] for slot in night):
-        raise ConfigError("loop: a night job's at_ist falls inside the session-day hold")
     return schedule
 
 
@@ -230,8 +226,8 @@ class Settings:
     # T-930: a TRANSIENT failure is tried again by at most len() later passes, one attempt each, not before these
     # minutes after the previous failure; then the round stops until the next session (batch_scheduler.retry_policy).
     retry_backoff_minutes: tuple[float, ...] = (15.0, 60.0)
-    # T-978: the night hold. Night jobs (Job.previous_session) never START inside it, and a catch-up waits for the next
-    # night window once a hold began after the job's night window opened. Hold = the Kite history blackout
+    # T-978: the night hold. Night-hold jobs (Job.night_hold) never START inside it and are stopped when it begins
+    # (DEFERRED, not final; the next after-close chain runs them). Hold = the Kite history blackout
     # (config/backtest.yaml fetch.blackout_ist: the one source the fetch itself obeys, batch_scheduler.blackout) plus the
     # `night_hold_before_open_minutes` before the continuous open (OPEN_SPEC). G8 #9: both apply on any day that is or
     # may be a session (market_schedule trading-day answer True or UNKNOWN): an unverified day keeps the holds on.
@@ -244,6 +240,9 @@ class Settings:
     # job's window is open, without using up the job's attempts.
     dependency_wait_minutes: float = 10.0
     dependency_retry_minutes: float = 15.0
+    # T-2063: inside one pass the runner waits at most this long for a chain step's not_before time (a kept-later step);
+    # a longer wait is DEFERRED to a later pass instead of holding the chain.
+    chain_wait_max_minutes: float = 60.0
 
     def close_on(self, day: date) -> time:
         if self.market_close_spec is None and self.market_close is not None:
@@ -303,32 +302,26 @@ def night_hold_starts(settings: Settings, start: datetime, end: datetime, is_tra
     return sorted(found)
 
 
-def night_start_decision(settings: Settings, job: Job, session: date, now: datetime, is_trading_day) -> str | None:
-    """T-978 catch-up rule for a night job due for ``session``: None = it may start now; else why it waits.
-
-    - never inside the night hold (weekday blackout / the minutes just before the open);
-    - inside its night window (from its due time until the next hold begins) it starts at once, so a laptop that slept
-      through 01:30 and wakes at 07:00 still catches up before the market;
-    - once a hold has begun since the latest night-window opening (the most recent ``at_ist`` at or before now, not
-      earlier than the job's due time), it waits for the next night window: a missed night is not made up at 16:00
-      or in the 17:00-21:00 office hours."""
-    if not job.previous_session or job.at_ist is None:
-        return None
-    held = night_hold_reason(settings, now, is_trading_day)
-    if held:
-        return held
-    local = now.astimezone(IST)
-    opened = datetime.combine(local.date(), job.at_ist, IST)
-    if opened > local:
-        opened -= timedelta(days=1)
-    due = job.due_at(session, settings.close_on(session))
-    if night_hold_starts(settings, max(opened, due), local, is_trading_day):
-        return "its night window was missed and a market-day hold has begun since"
-    return None
+# T-2063: Job.not_before value for "the session's day candles are final" (market_schedule.bars_final_at, day_bars=True:
+# the end of the CM post-close session plus BAR_SETTLE_SECONDS, 16:05 IST in the CAS era; Muhurat moves it).
+NOT_BEFORE_DAY_BARS = "day_bars_final"
 
 
-def night_resume_text(job: Job) -> str:
-    return f"it runs in the next night window (from {job.at_ist:%H:%M} IST)" if job.at_ist else "it runs later"
+def not_before_at(settings: Settings, job: Job, session: date) -> tuple[datetime | None, str | None]:
+    """T-2063: the earliest moment a kept-later chain step may start for ``session`` and why; (None, None) when it has no
+    such time. Day-bar finality is asked of market_schedule at the session's F&O close (the quiet spell's start); an
+    answer the schedule cannot give is (datetime.max, why), so the step is never started on a guess (fail closed)."""
+    if not job.not_before:
+        return None, None
+    if job.not_before == NOT_BEFORE_DAY_BARS:
+        final = market_schedule.bars_final_at(datetime.combine(session, settings.live_end_on(session), IST), day_bars=True)
+        if final is None:
+            return datetime.max.replace(tzinfo=IST), f"day bars of {session.isoformat()}: final time unknown (no schedule)"
+        return final.astimezone(IST), f"the day bars of {session.isoformat()} are final"
+    at = market_schedule.resolve_time(job.not_before, session)
+    if at is None:
+        return datetime.max.replace(tzinfo=IST), f"{job.not_before} has no schedule on {session.isoformat()}"
+    return datetime.combine(session, at, IST), f"{job.not_before} on {session.isoformat()}"
 
 
 def _resolve_on(spec: str | None, day: date, fixed: time) -> time:
@@ -362,12 +355,15 @@ def parse_config(raw: dict) -> Settings:
         schedule = entry.get("schedule") or {}
         if ("after_close_minutes" in schedule) == ("at_ist" in schedule):
             raise ConfigError(f"{name}: schedule needs exactly one of after_close_minutes / at_ist")
-        unknown = set(schedule) - {"after_close_minutes", "at_ist", "for"}
-        if unknown:
+        unknown = set(schedule) - {"after_close_minutes", "at_ist", "hold"}
+        if unknown:   # T-2063: {at_ist, for: previous_session} (the 01:30 / 02:00 night jobs) is retired
             raise ConfigError(f"{name}: unknown schedule key(s) {sorted(unknown)}")
-        target = schedule.get("for")
-        if target is not None and (target != "previous_session" or "at_ist" not in schedule):
-            raise ConfigError(f"{name}: schedule 'for' must be 'previous_session' and needs at_ist")
+        hold = schedule.get("hold")
+        if hold is not None and hold != "night":
+            raise ConfigError(f"{name}: schedule 'hold' must be 'night'")
+        not_before = entry.get("not_before")
+        if not_before is not None and not_before != NOT_BEFORE_DAY_BARS:
+            _spec(not_before, f"{name}.not_before")
         catch_up = str(entry.get("catch_up") or "latest")
         if catch_up not in ("each", "latest"):
             raise ConfigError(f"{name}: catch_up must be 'each' or 'latest'")
@@ -380,8 +376,9 @@ def parse_config(raw: dict) -> Settings:
                         require_output=bool(entry.get("require_output", False)),
                         kite_heavy=bool(entry.get("kite_heavy", False)),
                         config_error_exit_codes=_exit_codes(entry.get("config_error_exit_codes"), name),
-                        previous_session=target == "previous_session",
-                        depends_on=_names(entry.get("depends_on"), name)))
+                        night_hold=hold == "night",
+                        depends_on=_names(entry.get("depends_on"), name),
+                        not_before=str(not_before).strip() if not_before is not None else None))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")
@@ -399,8 +396,10 @@ def parse_config(raw: dict) -> Settings:
                                                              "dependency_wait_minutes"),
                     dependency_retry_minutes=_bounded_minutes(settings.get("dependency_retry_minutes", 15),
                                                               "dependency_retry_minutes"),
+                    chain_wait_max_minutes=_bounded_minutes(settings.get("chain_wait_max_minutes", 60),
+                                                            "chain_wait_max_minutes"),
                     **_night_blackout(settings.get("night_blackout_ist")),
-                    loop=_loop_schedule(raw.get("loop"), jobs),
+                    loop=_loop_schedule(raw.get("loop")),
                     jobs=tuple(jobs))
 
 

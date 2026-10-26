@@ -47,28 +47,29 @@ def test_recorded_once_labelled_and_reported_against_the_baseline(tmp_path):
 def test_t1922_nightly_job_is_a_night_job_after_bar_finality_and_mirrored():
     """T-1922: the recorder had no batch job, so no forward session was ever recorded. The job is a NIGHT job (after
     the session's bars are final, never in the night hold) and the settings registry mirrors it."""
-    from datetime import datetime, time
+    from datetime import datetime
     from pathlib import Path
 
     import yaml
-    from batch_scheduler.jobs import IST, load_settings, night_start_decision
+    from batch_scheduler.jobs import IST, load_settings, night_hold_reason
     settings = load_settings()
     job = next(j for j in settings.jobs if j.name == "forward_paper_trial")
-    assert job.module == "replay_lab.tools.forward_paper_trial" and job.previous_session and job.catch_up == "each"
+    assert job.module == "replay_lab.tools.forward_paper_trial" and job.night_hold and job.catch_up == "each"
     assert job.argv(date(2026, 10, 26)) == ["nightly", "--session", "2026-10-26"]
-    session = date(2026, 10, 26)
-    due = job.due_at(session, settings.close_on(session))
-    assert due.date() == date(2026, 10, 27)                     # after the evening archive passes, i.e. bars final
+    # T-2063: in the after-close chain, listed after the jobs that archive the session's bars
+    names = [j.name for j in settings.jobs]
+    assert names.index("minute_history") < names.index("forward_paper_trial")
+    assert names.index("session_options") < names.index("forward_paper_trial")
     trading = lambda d: True  # noqa: E731
-    assert night_start_decision(settings, job, session, datetime(2026, 10, 27, 2, 5, tzinfo=IST), trading) is None
-    assert night_start_decision(settings, job, session, datetime(2026, 10, 27, 8, 50, tzinfo=IST), trading)  # held
+    assert night_hold_reason(settings, datetime(2026, 10, 26, 18, 5, tzinfo=IST), trading) is None
+    assert night_hold_reason(settings, datetime(2026, 10, 27, 8, 50, tzinfo=IST), trading)  # held
     mia = Path(fpt.__file__).resolve().parents[2]
     reg = yaml.safe_load((mia / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     mirror = next(r for r in reg["settings"] if r["id"] == "ops.batch_jobs")["default"]
     raw = yaml.safe_load((mia / "config" / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
     assert next(j for j in mirror if j["name"] == "forward_paper_trial") == next(
         j for j in raw if j["name"] == "forward_paper_trial")
-    assert time(0, 0) < job.at_ist < time(8, 0)
+    assert job.at_ist is None
 
 
 def test_t1922_nightly_records_both_trials_once_and_skips_before_start(tmp_path):
