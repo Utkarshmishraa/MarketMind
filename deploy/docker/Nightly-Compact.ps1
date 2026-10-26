@@ -37,6 +37,15 @@ if ($hold.Held) {
 }
 if (-not $Image) {
     $Image = (& docker inspect --format '{{.Config.Image}}' "$Prefix-decisions" 2>$null)
+    if (-not $Image) {
+        # T-2063: while the stack rests after the after-close chain there is no decisions container; the stack's own
+        # decisions image (the one the next start runs) compacts the same volume
+        $stackEnv = @(Get-MmEnvironment prod) | Where-Object { $_.name -eq $Prefix }
+        if ($stackEnv) {
+            $tagged = "marketmind/decisions:$($stackEnv.image_tag)"
+            if (& docker image inspect --format '{{.Id}}' $tagged 2>$null) { $Image = $tagged }
+        }
+    }
     if (-not $Image) { Write-Output (@{ ok = $false; action = 'failed'; reason = "container $Prefix-decisions is not there: no image to compact with" } | ConvertTo-Json -Compress); exit 1 }
 }
 $mount = '/v'

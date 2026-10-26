@@ -12,11 +12,13 @@ Rules:
   a transient failure gets at most len(retry_backoff_minutes) later passes (one attempt each, after a growing
   back-off), a permanent one (read-only folder, missing module, config error) stops at once; a stopped round starts
   again only when a newer session is due (batch_scheduler.retry_policy). The failure stays FAILED / INCIDENT.
-- T-978: a NIGHT job (schedule {at_ist, for: previous_session}) is due the night after its session. It never starts in
-  the night hold (weekday Kite blackout, minutes before the open) and is stopped at the next hold (DEFERRED, not
-  final); a catch-up runs only inside the night window it belongs to, otherwise it waits for the next night window
-  (batch_scheduler.jobs.night_start_decision). A pass re-plans when it ends, so a job that became due while an
-  earlier one ran (backtest_run at 02:00 behind a 75-minute backtest_fetch) runs in the same chain, after it.
+- T-2063 (owner 26 Oct: one after-close chain): every job is due at the chain start of its session and one pass runs
+  them in config order, each starting when the previous one ends, each under its own timeout; a failed job is recorded
+  and the chain goes on. A kept-later step (``not_before``, e.g. the day bars' finality) is waited for inside the pass,
+  at most ``chain_wait_max_minutes`` (longer: DEFERRED to a later pass); the jobs after it wait with it. A pass
+  re-plans when its queue is empty, so a job that became due while the chain ran still runs in it.
+- T-978: a night-hold job (schedule {..., hold: night}) never starts in the market-day hold (Kite blackout, minutes
+  before the open) and is stopped when one begins (DEFERRED, not final; the next after-close chain runs it).
 - T-1659: a failure because an internal service the job depends on was not running (DEPENDENCY_DOWN: name not
   resolved / connection refused) waits inside the pass for the service to come back and then tries again; when it
   stays down, later passes try every `dependency_retry_minutes` while the job's window is open (a night job: until the
@@ -51,20 +53,24 @@ import market_schedule
 from batch_scheduler import result as job_result
 from batch_scheduler import retry_policy
 from batch_scheduler.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
-                                  night_hold_starts, night_resume_text, night_start_decision)
+                                  night_hold_starts, not_before_at)
 from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
 
 log = logging.getLogger("batch_scheduler")
 
 SUCCESS, FAILED, TIMEOUT, SKIPPED, DEFERRED = "SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED"
 # T-978: Kite access tokens expire at 6 AM the next day (Kite Connect v3 docs, "User / Login flow":
-# https://kite.trade/docs/connect/v3/user/ , read 17 Oct 2026), so a night job caught up after that needs a new login.
+# https://kite.trade/docs/connect/v3/user/ , read 17 Oct 2026), so a job caught up after that needs a new login.
 KITE_TOKEN_EXPIRY_IST = (6, 0)
 # T-216: severity of telemetry events. ERROR records reach the Operations collector as incidents, WARNING as
 # warnings; everything else stays INFO.
 EVENT_LEVELS = {"batch_job_failed": logging.ERROR, "batch_calendar_unverified": logging.WARNING,
                 "batch_state_corrupt": logging.WARNING}
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_BUSY = 0, 1, 2, 75
+
+
+# T-2063: where a deferred heavy job runs next (no night slot any more: the next after-close chain, or the recovery pass)
+NEXT_CHAIN = "it runs in the next after-close chain"
 
 
 class LockBusy(RuntimeError):
@@ -346,9 +352,9 @@ class Runner:
     MAX_DEPENDENCY_RETRIES = 2   # per pass: a service that is "back" but still fails the job is not waited for again
 
     def window_end(self, job: Job, now: datetime) -> datetime | None:
-        """T-1659: until when a DEPENDENCY_DOWN job may still be retried: a night job until the next night hold, any
+        """T-1659: until when a DEPENDENCY_DOWN job may still be retried: a night-hold job until the next night hold, any
         other job until the next live session opens (the one after today's while it is open now)."""
-        if job.previous_session:
+        if job.night_hold:
             ahead = self.seconds_to_night_hold(now)
         else:
             ahead = self.seconds_to_live_window(now)
@@ -408,12 +414,20 @@ class Runner:
                         "inbox p95 126 s). Add --allow-market-hours to run it anyway (logged)")
             return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
                            started.isoformat(), self.clock().isoformat(), **keep)
-        if guard_live and job.previous_session:
-            wait = night_start_decision(self.settings, job, session, started, self.calendar.is_trading_day)
-            if wait:
-                # T-978: catch-up rule; DEFERRED is not final and not an incident (the freshness check says it).
-                why = f"night job not started: {wait}; {night_resume_text(job)}"
+        if guard_live and job.night_hold:
+            held = night_hold_reason(self.settings, started, self.calendar.is_trading_day)
+            if held:
+                # T-978: DEFERRED is not final and not an incident (the freshness check says it).
+                why = f"heavy job not started: {held}; {NEXT_CHAIN}"
                 return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
+                               started.isoformat(), self.clock().isoformat(), **keep)
+        if guard_live:
+            wait_until, why_later = not_before_at(self.settings, job, session)
+            if wait_until is not None and started < wait_until:
+                # T-2063: a kept-later step whose time has not come (the pass waits for it when it is near, run())
+                when = "an unknown time" if wait_until.year == 9999 else f"{wait_until.astimezone(IST):%d %b %H:%M} IST"
+                return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
+                               f"waits until {when} ({why_later}); a later pass runs it",
                                started.isoformat(), self.clock().isoformat(), **keep)
         ok, reason = self.module_check(job.module)
         if not ok:
@@ -435,12 +449,12 @@ class Runner:
             previous_env = os.environ.get(job_result.ENV)
             os.environ[job_result.ENV] = str(result_file)
             timeout, capped, night_capped = float(job.timeout_seconds), False, False
-            if guard_live and job.previous_session:
-                # T-978: a night job yields at the next market-day hold (08:45 on a weekday), DEFERRED, never into it.
+            if guard_live and job.night_hold:
+                # T-978: a night-hold job yields at the next market-day hold (08:45 on a weekday), DEFERRED, never into it.
                 to_hold = self.seconds_to_night_hold(self.clock())
                 if to_hold is not None and to_hold < timeout:
                     if to_hold < 1:
-                        status, reason = DEFERRED, f"night job: market-day hold started; {night_resume_text(job)}"
+                        status, reason = DEFERRED, f"heavy job: market-day hold started; {NEXT_CHAIN}"
                         break
                     timeout, night_capped = to_hold, True
             if (guard_live or hold_heavy) and job.kite_heavy:
@@ -469,7 +483,7 @@ class Runner:
                 status, reason = DEFERRED, "stopped at the live-session open: Kite-heavy job resumes after the close"
                 break
             if night_capped and code is None and reason and reason.startswith("timed out"):
-                status, reason = DEFERRED, f"night job stopped at the market-day hold; {night_resume_text(job)}"
+                status, reason = DEFERRED, f"heavy job stopped at the market-day hold; {NEXT_CHAIN}"
                 break
             if code == 0:
                 verdict, why = job_result.judge(job_result.read(result_file), job.require_output)
@@ -486,10 +500,10 @@ class Runner:
                 # reason, and a retry cannot fix it, so the job is not retried in this run (no Kite hammering).
                 status, reason, failure_class = FAILED, KITE_SESSION_MESSAGE, retry_policy.LOGIN_NEEDED
                 local = self.clock().astimezone(IST)
-                if job.previous_session and (local.hour, local.minute) >= KITE_TOKEN_EXPIRY_IST and local.date() > session:
-                    # T-978: a night job caught up in the morning: the night's token expired at 06:00 IST.
-                    reason = (f"{KITE_SESSION_MESSAGE} (Kite tokens expire at about 06:00 IST, so this caught-up night "
-                              "job needs today's Kite login; it is tried again later)")
+                if (local.hour, local.minute) >= KITE_TOKEN_EXPIRY_IST and local.date() > session:
+                    # T-978: a job caught up the next morning: the evening's token expired at 06:00 IST.
+                    reason = (f"{KITE_SESSION_MESSAGE} (Kite tokens expire at about 06:00 IST, so this caught-up "
+                              "job needs today's Kite login; it runs again as soon as you log in)")
                 break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
             failure_class, permanent_why = retry_policy.classify(code, stderr_tail, job.config_error_exit_codes,
@@ -546,6 +560,17 @@ class Runner:
         return Outcome(job.name, session.isoformat(), status, total, code, reason,
                        started.isoformat(), finished.isoformat(), detail if status == SUCCESS else None, **retry)
 
+    def wait_for_step(self, job: Job, session: date) -> None:
+        """T-2063: before a kept-later chain step (``not_before``) sleep until its time when that is at most
+        ``chain_wait_max_minutes`` away, so the chain keeps its order; a longer wait is left to _run_one (DEFERRED)."""
+        until, why = not_before_at(self.settings, job, session)
+        if until is None:
+            return
+        gap = (until - self.clock()).total_seconds()
+        if 0 < gap <= self.settings.chain_wait_max_minutes * 60:
+            self.emit("batch_chain_wait", job=job.name, session=session.isoformat(), until=until.isoformat(), reason=why)
+            self.sleep(gap)
+
     def _prune(self, state: dict, today: date) -> None:
         cutoff = (today - timedelta(days=self.settings.state_retention_days)).isoformat()
         for sessions in state["jobs"].values():
@@ -576,6 +601,8 @@ class Runner:
                 while queue:
                     job, session = queue.pop(0)
                     attempted.add((job.name, session))
+                    if force_session is None:
+                        self.wait_for_step(job, session)   # T-2063: a kept-later step, waited for inside the chain
                     sessions = state["jobs"].setdefault(job.name, {})
                     due = self.due_sessions(job, self.clock()) if force_session is None else []
                     # code review 23 Oct #12: decided on the clock BEFORE the run, so a forced heavy job that starts

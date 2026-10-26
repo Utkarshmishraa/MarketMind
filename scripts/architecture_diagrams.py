@@ -59,7 +59,7 @@ ROLES = {
     "trades": "your real positions and fills, stop and target checks",
     "market-data": "the one Kite REST owner: quotes, option chains, OI, candle history",
     "live-signals": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
-    "jobs": "after-close and night batches, the ban-list download, the session recorder",
+    "jobs": "the one after-close chain of batches, the ban-list download, the session recorder",
     "ai": "local AI (Qwen via Ollama): news, explanations; never approves or sizes a trade",
 }
 
@@ -92,6 +92,7 @@ JOB_WORDS = {
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "user_strategies_replay": "your own strategies, research only",
+    "chain_summary": "checks every job, writes the summary, then the host rests",
 }
 
 SAFETY = [
@@ -220,9 +221,10 @@ def model() -> dict:
         sched = job["schedule"]
         if "after_close_minutes" in sched:
             due = _hhmm(_minutes(close) + sched["after_close_minutes"])
-            when = "evening"
+            # T-2063: one chain; the heavy night-hold jobs run straight after the evening jobs
+            when = "heavy" if sched.get("hold") == "night" else "evening"
         else:
-            due, when = sched["at_ist"], "night" if sched.get("for") == "previous_session" else "day"
+            due, when = sched["at_ist"], "day"
         out_jobs.append({"order": position, "name": job["name"], "words": JOB_WORDS[job["name"]], "module": job["module"],
                          "due_ist": due, "when": when, "kite_heavy": bool(job.get("kite_heavy")),
                          "catch_up": job.get("catch_up"), "timeout_minutes": round(job["timeout_seconds"] / 60)})
@@ -571,36 +573,33 @@ def draw_batches(m: dict) -> tuple[str, str, list[str]]:
     for t in sch["batch_slots_ist"]:
         s.parts.append(f'<line class="mm-edge-strong" x1="{X(t)}" y1="{y - 4}" x2="{X(t)}" y2="{y + 30}" '
                        f'stroke="currentColor" stroke-width="2"/>')
-    night = sorted({j["due_ist"] for j in m["jobs"] if j["when"] == "night"})
-    for t in night:
-        s.parts.append(f'<line class="mm-edge-strong" x1="{X(t)}" y1="{y - 4}" x2="{X(t)}" y2="{y + 30}" '
-                       f'stroke="currentColor" stroke-width="2"/>')
     for h in range(0, 25, 3):
         hx = round(x0 + h * 60 * px, 1)
         s.text(hx, y + 76, f"{h:02d}", "mm-t mm-small mm-muted", "middle")
-    s.text(10, y + 94, "thick ticks: batch passes " + ", ".join(sch["batch_slots_ist"]) + "; night "
-           + ", ".join(night), "mm-t mm-small mm-muted")
+    s.text(10, y + 94, "thick tick: the after-close chain starts " + ", ".join(sch["batch_slots_ist"])
+           + " (one pass, each job when the one before it ends)", "mm-t mm-small mm-muted")
     # run order lists
     y = 158
-    for when, title in (("evening", f"After the close ({sch['close_ist']}), in run order"),
-                        ("night", "Night (for the previous session), in run order")):
-        s.text(10, y, title, "mm-t mm-strong")
-        y += 8
-        for j in [j for j in m["jobs"] if j["when"] == when]:
-            y += 18
-            s.text(14, y, f"{j['order']:>2}", "mm-t mm-small mm-muted")
-            s.text(34, y, j["due_ist"], "mm-t mm-small")
-            s.text(76, y, j["name"], "mm-t mm-small mm-strong")
-            s.text(252, y, j["words"], "mm-t mm-small mm-muted")
-            if j["kite_heavy"]:
-                s.text(588, y, "Kite", "mm-t mm-small mm-crit-text", "end")
-        y += 28
+    # T-2063: one chain, one list in run order; 'heavy' = a night-hold job (never inside the morning hold)
+    s.text(10, y, f"The after-close chain (close {sch['close_ist']}), in run order", "mm-t mm-strong")
+    y += 8
+    for j in m["jobs"]:
+        y += 18
+        s.text(14, y, f"{j['order']:>2}", "mm-t mm-small mm-muted")
+        s.text(34, y, j["due_ist"], "mm-t mm-small")
+        s.text(76, y, j["name"], "mm-t mm-small mm-strong")
+        s.text(252, y, j["words"], "mm-t mm-small mm-muted")
+        if j["when"] == "heavy":
+            s.text(548, y, "heavy", "mm-t mm-small mm-muted", "end")
+        if j["kite_heavy"]:
+            s.text(588, y, "Kite", "mm-t mm-small mm-crit-text", "end")
+    y += 28
     height = y - 6
     legend = [
-        "A job runs at the first batch pass after it is due, in the order listed; a missed job is caught up for up to "
+        "One pass runs the jobs in the order listed, each when the one before it ends; a missed job is caught up for up to "
         f"{sch['recovery_sessions']} past sessions.",
         "'Kite' = Kite-heavy: never started inside the live window "
-        f"{sch['live_window_ist'][0]}-{sch['live_window_ist'][1]}; night jobs never start in the morning hold.",
+        f"{sch['live_window_ist'][0]}-{sch['live_window_ist'][1]}; heavy jobs never start in the morning hold.",
         f"The F&O ban list is downloaded {len(sch['ban_list_slots_ist'])} times a weekday; the session recorder runs "
         f"{rec['start_ist']}-{rec['stop_ist']} (restarted at most {rec['max_starts']} times).",
     ]
@@ -642,7 +641,7 @@ DIAGRAMS = (
     ("1-containers", "Containers and ports", draw_containers),
     ("2-market-data-flow", "Market-data flow", draw_flow),
     ("3-stores", "Stores and retention", draw_stores),
-    ("4-batches", "After-close and night batches", draw_batches),
+    ("4-batches", "The after-close chain of batches", draw_batches),
     ("5-environments", "The two environments", draw_environments),
 )
 

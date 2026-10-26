@@ -30,8 +30,8 @@ def test_evening_start_catches_up_after_the_delay_then_only_at_timer_slots():
         assert "batch" not in due_actions(at(THU, 20, minute), state)
     friday = THU + timedelta(days=1)
     assert "batch" in due_actions(at(friday, 16, 0), state)
-    assert "batch" not in due_actions(at(friday, 16, 1), state)
-    assert "batch" in due_actions(at(friday, 16, 20), state)
+    # T-2063: the 16:00 pass is the one after-close chain; no 16:20 / 16:45 / 20:00 / night passes after it
+    assert not [m for m in range(16 * 60 + 1, 24 * 60) if "batch" in due_actions(at(friday, m // 60, m % 60), state)]
 
 
 def test_trading_day_start_inside_the_day_hold_waits_for_the_first_slot():
@@ -51,12 +51,11 @@ def test_batches_yaml_is_the_only_schedule_and_keeps_the_timer_times():
     raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     day = loop.SCHEDULE.on(THU.date())      # G8: anchors resolved in the day's era keep the regular-day times
     assert list(loop.SCHEDULE.batch_slots) == raw["loop"]["batch_slots_ist"]
-    assert hhmm(day.batch_slots) == ["16:00", "16:20", "16:45", "20:00"]
+    assert hhmm(day.batch_slots) == ["16:00"]                              # T-2063: the after-close chain
     assert hhmm(BAN_SLOTS) == raw["loop"]["ban_list_slots_ist"] == [
         "07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
-    # T-978: the night passes are the night jobs' own at_ist times, not a second list
-    night_jobs = {j["schedule"]["at_ist"] for j in raw["jobs"] if j["schedule"].get("for") == "previous_session"}
-    assert hhmm(loop.NIGHT_SLOTS) == sorted(night_jobs) == ["01:30", "02:00"]
+    # T-2063: no night passes any more: no job has a fixed time of its own
+    assert not [j for j in raw["jobs"] if "at_ist" in j["schedule"]] and not hasattr(loop, "NIGHT_SLOTS")
     assert (day.day_hold_start, day.retry_hold_start) == (time(8, 45), time(8, 15))
     assert (day.recorder, loop.RECORDER_MAX_STARTS) == ((time(8, 50), time(15, 40)), 5)   # G8 #20: to the F&O close
     assert loop.BATCH_START_DELAY_MINUTES == 5
@@ -109,8 +108,8 @@ def test_a_config_without_a_loop_section_refuses_the_loop(tmp_path):
 def test_a_late_start_runs_one_catch_up_batch_not_one_per_missed_slot():
     state = LoopState()
     actions = [due_actions(at(THU, 18, minute), state).count("batch") for minute in range(0, 30)]
-    assert sum(actions) == 1                                               # 16:00, 16:20, 17:05 missed -> one run
-    assert "batch" in due_actions(at(THU, 20, 0), state)
+    assert sum(actions) == 1                                               # the 16:00 chain missed -> one run
+    assert "batch" in due_actions(at(THU + timedelta(days=1), 16, 0), state)   # then the next chain
 
 
 def test_no_timer_batches_on_weekends():

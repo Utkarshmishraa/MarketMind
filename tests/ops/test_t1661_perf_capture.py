@@ -131,7 +131,7 @@ def test_watchdog_runs_the_capture_once_per_run_and_tests_never_start_it():
     src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     assert src.count("_perf().perf_step(") == 1
     assert "dry_run=dry_run or data_root != DATA_ROOT" in src
-    assert "paused=bool(paused or stalled)" in src
+    assert "paused=bool(paused or stalled or resting)" in src   # T-2063: no probe while the stack rests
     # the watchdog never deletes (test_docker_watchdog): the probe trims its own folder (perf-probe.test.cjs)
     assert "unlink(" not in (ROOT / "deploy" / "docker" / "perf_capture.py").read_text(encoding="utf-8")
 

@@ -139,8 +139,11 @@ def test_the_night_job_is_scheduled_outside_market_hours():
     from pathlib import Path
     jobs = yaml.safe_load((Path(ur.__file__).resolve().parents[1] / "config" / "batches.yaml").read_text("utf-8"))
     job = next(j for j in jobs["jobs"] if j["name"] == "user_strategies_replay")
-    assert job["module"] == "strategy_lab.user_replay" and job["schedule"]["for"] == "previous_session"
-    assert job["kite_heavy"] is True and job["schedule"]["at_ist"] < "08:15"
+    # T-2063: in the after-close chain under the night hold (never inside the market-day hold), after the backtest
+    assert job["module"] == "strategy_lab.user_replay" and job["schedule"]["hold"] == "night"
+    assert job["kite_heavy"] is True and "at_ist" not in job["schedule"]
+    names = [j["name"] for j in jobs["jobs"]]
+    assert names.index("backtest_certify") < names.index("user_strategies_replay")
 
 
 def test_load_bars_reads_a_stored_kite_file_into_complete_bars(tmp_path):
