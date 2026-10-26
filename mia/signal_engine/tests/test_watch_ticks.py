@@ -92,6 +92,26 @@ def test_lease_expiry_unsubscribes_and_the_cap_refuses(tmp_path):
     assert port.unsubs == [[1]] and c.stats()["watch"]["subscribed"] == 1
 
 
+def test_t1967_a_contract_read_each_minute_or_each_five_minute_pass_stays_subscribed(tmp_path):
+    """Live 26 Oct: the 30 s lease lapsed between reads 60 s / 300 s apart, so every read re-subscribed a contract with no
+    tick yet and fell to Kite REST (3,688 watch changes, 2,664 REST quote calls for 2,673 option-quotes reads). A
+    contract read on those cadences is never unsubscribed between reads; one no longer read is still dropped."""
+    clock = [1000.0]
+    port = WatchTicker()
+    c, _, _ = make(tmp_path, port=port, clock=lambda: clock[0])
+    c.want([9011, 9022])
+    c._apply_watch()
+    for minute in range(1, 11):                     # 10 minutes: 9011 read every minute, 9022 every 5 minutes
+        clock[0] += 60.0
+        c._apply_watch()
+        c.want([9011] + ([9022] if minute % 5 == 0 else []))
+        c._apply_watch()
+    assert port.unsubs == [] and port.subs == [[9011, 9022]]   # old code: dropped and re-added every cycle
+    clock[0] += col.WATCH_LEASE_S + 1
+    c._apply_watch()
+    assert sorted(port.unsubs[0]) == [9011, 9022]
+
+
 def test_cap_stays_inside_kite_3000_per_connection(tmp_path):
     c, _, _ = make(tmp_path, cfg=make_cfg(watch_max=5000))
     assert c.watch_max == col.KITE_INSTRUMENTS_PER_CONNECTION - 4        # the test universe has 4 tokens

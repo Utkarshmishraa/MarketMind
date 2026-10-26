@@ -40,7 +40,13 @@ MARKET_QUIET = "MARKET_QUIET"             # reason while the ticker is off: no p
 KITE_INSTRUMENTS_PER_CONNECTION = 3000
 # T-1314: the watch cap (leased contracts on top of the pinned universe) is config ws.watch_max, clamped in the
 # collector to 3000 - |universe| so the connection is never asked for more than Kite documents.
-WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
+# A watched token is dropped this long after its last reader renewed it. T-1967 (live 26 Oct 2026): it was 30 s, but
+# its readers come back once a minute (decisions' liquidity check through market-data /option-quotes) or once per 5-minute
+# pass (the Desk's contract reads, ~300 contracts): every lease lapsed before the next read, so each read re-subscribed a
+# contract that had no tick yet and fell to Kite REST (3,688 subscribe/unsubscribe changes in the session; 2,664 REST
+# /quote calls for 2,673 option-quotes reads, p50 1.65 s). 330 s = the 5-minute pass + 30 s margin (a load control inside
+# ws.watch_max, no trading value; UNCALIBRATED).
+WATCH_LEASE_S = 330.0
 STREAM_LEAD_S = 900.0                     # the ticker starts this long before the next session's earliest pre-open
 _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
 # T-1552 / T-1553 (stage 3): a BAR lease puts an option contract on the same connection AND into the spool (tick tape) and
