@@ -697,10 +697,32 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
             out[event.event_id] = verdict
         except Exception as exc:
             out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)
-        log.info("backtest_gate_verdict", extra={"log_event": "backtest_gate_verdict", "log_fields": {
-            "event_id": event.event_id, "family": idea_d.get("family"), "verdict": out[event.event_id]["verdict"],
-            "code": out[event.event_id]["code"], "mode": mode}})
+        log_verdict(event.event_id, idea_d.get("family"), out[event.event_id]["verdict"],
+                    out[event.event_id]["code"], mode, now or clk.now())
     return out
+
+
+# T-2056: a HELD entry event is never saved, so every live pass re-derives it and asks for its verdict again (by
+# design: a rebuilt cache may release it). Live 26 Oct: 3,889 verdict log rows for ~290 events (one event 80 times,
+# every 5 minutes). The verdict is logged when it is new or changed for that event; the memo is per IST session.
+_verdict_log_lock = threading.Lock()
+_verdict_log: dict[str, Any] = {"session": None, "seen": {}}
+
+
+def log_verdict(event_id: str, family: str | None, verdict: str, code: str, mode: str, now: datetime) -> bool:
+    """Log one backtest_gate_verdict unless this event already logged the same (verdict, code, mode) this session.
+    Returns whether a line was written."""
+    session = now.astimezone(IST).date()
+    key = (verdict, code, mode)
+    with _verdict_log_lock:
+        if _verdict_log["session"] != session:
+            _verdict_log.update(session=session, seen={})
+        if _verdict_log["seen"].get(event_id) == key:
+            return False
+        _verdict_log["seen"][event_id] = key
+    log.info("backtest_gate_verdict", extra={"log_event": "backtest_gate_verdict", "log_fields": {
+        "event_id": event_id, "family": family, "verdict": verdict, "code": code, "mode": mode}})
+    return True
 
 
 def _intraday_inputs(store) -> tuple[dict | None, dict]:
