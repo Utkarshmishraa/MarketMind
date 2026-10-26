@@ -49,8 +49,13 @@
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is
   // listed in. T-1580: an approve row's section follows its approval (sectionOf).
   const SECTION_OF = Object.freeze({active: 'active', waiting: 'decide', approve: 'decide', entrywait: 'entry', ended: 'done', hardexit: 'care', held: 'care'});
+  // T-2018 (coordinator 26 Oct: the user reads Ready to take / Take with care as "enter now"): a paper-only idea is never
+  // listed there, whatever its phase (an approve, held, hard-to-exit or waiting row); it is Watch only. Your own trade and
+  // an ended idea keep their lane.
+  const PAPER_KEEPS = new Set(['active', 'ended']);
   function sectionOf(row) {
     if (!row) return null;
+    if (row.paperOnly && !PAPER_KEEPS.has(row.lane)) return 'watch';
     if (row.lane === 'approve' && !row.test) {
       if (row.approval?.mode === 'override') return 'care';
       if (row.approval?.mode === 'none') return 'watch';

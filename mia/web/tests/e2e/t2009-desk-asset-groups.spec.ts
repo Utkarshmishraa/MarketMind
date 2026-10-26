@@ -71,10 +71,11 @@ test.describe('desktop', () => {
     }
     await noSideScroll(page);
   });
-  test('T-2018 a paper-only option idea sits in Options with a PAPER ONLY chip, says why in its case and has no approve button', async ({page}) => {
+  test('T-2018 a paper-only option idea is Watch only (not Ready to take) with a PAPER ONLY chip, says why in its case and has no approve button', async ({page}) => {
     await open(page, withPaper);
-    await expectGroups(page, 'decide', 2, 1);
-    const row = page.locator('[data-testid="desk-list"] section[data-lane="decide"] [data-testid="desk-row"]', {hasText: 'PAPER ONLY'});
+    await expectGroups(page, 'decide', 1, 1);
+    await expect(page.locator('[data-testid="desk-list"] section[data-lane="decide"] [data-testid="desk-row"]', {hasText: 'PAPER ONLY'})).toHaveCount(0);
+    const row = page.locator('[data-testid="desk-list"] section[data-lane="watch"] [data-testid="desk-row"]', {hasText: 'PAPER ONLY'});
     await expect(row).toHaveCount(1);
     await row.click();
     await expect(page.getByTestId('paper-only-note')).toHaveText(PAPER_REASON);

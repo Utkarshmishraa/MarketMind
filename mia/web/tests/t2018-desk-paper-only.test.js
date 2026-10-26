@@ -35,6 +35,19 @@ describe('T-2018 a paper-only option idea on the Desk', () => {
     expect(M.rowView(plain, null, false).chips.map(c => c.text)).not.toContain('PAPER ONLY');
   });
 
+  it('is listed in Watch only, never in Ready to take or Take with care, whatever its phase', () => {
+    expect(M.sectionOf(paper)).toBe('watch');
+    const lanes = id => desk.lanes.find(l => l.id === id).rows.map(r => r.ideaId);
+    expect(lanes('watch')).toContain('I-P');
+    expect([...lanes('decide'), ...lanes('care')]).not.toContain('I-P');
+    expect(lanes('decide')).toContain('I-S');
+    for (const lane of ['approve', 'held', 'hardexit', 'waiting']) {
+      expect(M.sectionOf({...paper, lane, approval: {mode: 'override', reason: 'x'}})).toBe('watch');
+    }
+    expect(M.sectionOf({...paper, lane: 'active'})).toBe('active');
+    expect(M.sectionOf({...paper, lane: 'ended'})).toBe('done');
+  });
+
   it('is never approvable and its case offers no Approve button', () => {
     expect(paper.approvable).toBe(false);
     expect(paper.approval.mode).toBe('none');
