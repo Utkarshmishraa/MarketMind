@@ -101,6 +101,19 @@ def test_cadence_every_15_minutes_in_session_once_after_close_nothing_off_market
     assert report["verdict"] == "EQUAL" and report["totals"]["margins"]["equal"] == 3
 
 
+def test_t2057_an_empty_kite_list_stays_a_list_on_the_direct_read(monkeypatch):
+    """Live 26 Oct 09:15:20 IST, before the first fill: Kite answered data [] for trades and orders; the direct read
+    turned it into {} (``data or {}``), the gateway kept [], and the shadow recorded '(value)' DIFFERENT. Old code: {}."""
+    import httpx
+    bodies = {"/trades": {"status": "success", "data": []}, "/user/profile": {"status": "success"}}
+    monkeypatch.setattr(bp, "_get", lambda client, path, headers: httpx.Response(200, json=bodies[path]))
+    assert bp._get_json(None, "/trades", {}) == []
+    assert bp._get_json(None, "/user/profile", {}) == {}                # a missing data is still {}
+    direct = lambda name: bp._get_json(None, "/trades", {})              # noqa: E731
+    got = gs.compare("trades", direct("trades"), [])
+    assert got["result"] == "EQUAL" and got["direct_count"] == 0 and got["gateway_count"] == 0
+
+
 def test_never_samples_while_the_gateway_switch_is_on(tmp_path, monkeypatch):
     monkeypatch.setenv(gateway_reads.SWITCH, "1")
     monkeypatch.setattr(mss, "scan_phase", lambda now=None: "session")
