@@ -27,7 +27,7 @@ function Cell({c, ctx, inSummary}) {
 
 function Table({b, ctx}) {
   return (
-    <table className={styles.table} data-testid={b.testid}>
+    <table className={styles.table} data-testid={b.testid} data-kind={b.cls}>
       <thead><tr>{b.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
       <tbody>{b.rows.map((r, i) => {
         const data = Object.fromEntries(Object.entries((b.rowData || [])[i] || {}).map(([k, v]) => [`data-${k}`, v]));
