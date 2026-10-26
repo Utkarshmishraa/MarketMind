@@ -178,7 +178,11 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
     elif decision == REFRESH:
         stretch = expires_at(fact.kind, existing["severity"], now, cfg, _session_close)
         keep = max(parse_time(existing["expires_at"]) or now, stretch) if existing["state"] in OPEN_STATES else stretch
-        conn.execute("UPDATE alerts SET last_seen_at=?, reports=reports+1, producer=?, producer_ref=COALESCE(?, producer_ref),"
+        # T-2006 / T-2002 (RECURRING duplicates, live 26 Oct): the firing keeps its FIRST evidence ref. It is the alert's
+        # event_id in every reader (read(), the feed's service-only rows, alert_history's one row per event_id), so a
+        # repeat (the idea copy of a linked position's TARGET_1_HIT, a liquidity re-check every minute) is one firing,
+        # one history row; every repeat's own ref is still in alert_refs and alert_events.
+        conn.execute("UPDATE alerts SET last_seen_at=?, reports=reports+1, producer=?, producer_ref=COALESCE(producer_ref, ?),"
                      " expires_at=? WHERE alert_id=?",
                      (_iso(now), fact.producer, fact.producer_ref or None, _iso(keep), aid))
         kind = shown_kind(existing.get("kind"), fact.kind)
