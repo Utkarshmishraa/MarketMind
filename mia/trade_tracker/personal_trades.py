@@ -466,11 +466,94 @@ REVIEW_BASIS = ("your fills, the stop recorded at entry and the risk / exit-time
                 "advisory, never a gate (D-006)")
 
 
+# ── T-2031: THE anchor entry of a leg (the price its MIA rule levels are computed from), set in this one place ──
+ANCHOR_FILLS = "LEG_FIRST_FILL"                  # the first fill of THIS leg (fills_basis first_entry_price)
+ANCHOR_KITE = "KITE_AVERAGE_NO_EXIT_TODAY"       # Kite's net average, only while the contract had no exit today
+ANCHOR_WAIT_REASON = ("waiting for this leg's own fills: Kite's average price of this contract includes legs already "
+                      "closed today, so no MIA rule levels are asked for yet")
+ANCHOR_FIX_REASON = ("the levels were computed from Kite's average price of the contract, which included legs closed "
+                     "earlier today, not this leg's own entry")
+
+
+def set_leg_anchor(pos: dict, leg: dict | None, *, exits_today: int | None = None,
+                   now: datetime | None = None) -> bool:
+    """Set ``anchor_entry`` of a leg from that leg's own fills, never from an earlier closed leg (T-2031, live 26 Oct:
+    NIFTY26OCT22700PE leg 4 bought at 79.20 was anchored at Kite's blended 181.58 and got a stop of 149.80).
+
+    * a fills leg: its first fill (kept once set from fills). A non-first leg anchored on Kite's average (a re-opened
+      contract seen before its fills arrived, or a row stored before this rule) is corrected; levels computed from the
+      wrong anchor are moved to ``levels_wrong_anchor`` and cleared, so an open leg asks for its own levels again.
+    * no fills leg: Kite's net average only when the contract had no exit today (``exits_today`` = Kite's sold
+      quantity for a long, bought for a short); otherwise no anchor (fail closed: no levels) until the fills arrive.
+    Returns True when an anchor was corrected."""
+    old = _num(pos.get("anchor_entry"))
+    if leg is not None:
+        first = _num(leg.get("first_entry_price"))
+        if first is None:
+            return False
+        if old is None or old == first:
+            pos.update(anchor_entry=first, anchor_basis=ANCHOR_FILLS, anchor_reason=None)
+            return False
+        if pos.get("anchor_basis") == ANCHOR_FILLS or int(leg.get("leg_no") or 1) <= 1:
+            return False   # anchored to this leg's fills already / a first leg's Kite average is its own average
+        pos["anchor_corrected"] = {"from": old, "to": first, "at": _iso(now) if now else None,
+                                   "reason": ANCHOR_FIX_REASON}
+        pos.update(anchor_entry=first, anchor_basis=ANCHOR_FILLS, anchor_reason=None)
+        if pos.get("levels") or pos.get("levels_at_entry"):
+            pos["levels_wrong_anchor"] = {"anchor_entry": old, "levels_at_entry": pos.get("levels_at_entry"),
+                                          "stop": (pos.get("levels") or {}).get("stop"),
+                                          "current_stop": pos.get("current_stop")}
+            pos.update(levels=None, levels_at_entry=None, levels_requested_at=None, current_stop=None,
+                       trail_state=None, targets_hit=0, peak=None, events_seen=[])
+        return True
+    if old is not None:
+        return False
+    if exits_today:
+        pos.update(anchor_entry=None, anchor_basis=None, anchor_reason=ANCHOR_WAIT_REASON)
+        return False
+    avg = _num(pos.get("avg_price"))
+    pos.update(anchor_entry=avg, anchor_basis=ANCHOR_KITE if avg is not None else None,
+               anchor_reason=None if avg is not None else "no entry price for this leg yet")
+    return False
+
+
+def exits_today_of(row: dict | None, side: str | None) -> int | None:
+    """Kite's quantity on the exit side of a contract today (sold for a long, bought for a short); None = not sent."""
+    if not row:
+        return None
+    value = row.get("sell_quantity") if side == "BUY" else row.get("buy_quantity")
+    return abs(int(value)) if isinstance(value, (int, float)) else None
+
+
+def stop_side_problem(side: str | None, entry, stop) -> str | None:
+    """A stop must sit on the loss side of the entry (below it for a long, above it for a short). The plain reason when
+    it does not, so no wrong stop is ever shown or alerted (T-2031, fail closed); None when it is fine or unknown."""
+    entry, stop = _num(entry), _num(stop)
+    if entry is None or stop is None:
+        return None
+    long = side != "SELL"
+    if (entry - stop if long else stop - entry) > 0:
+        return None
+    return (f"the MIA rule stop {stop:g} is {'at or above' if long else 'at or below'} the entry {entry:g} of this "
+            f"{'long' if long else 'short'} leg (a stop must be {'below' if long else 'above'} the entry): no stop shown")
+
+
+def entry_stop_problem(pos: dict) -> str | None:
+    """Why the MIA rule stop recorded at entry is not this leg's own stop (anchor corrected from another leg's price,
+    or a stop on the wrong side of the leg's own entry); None when it is valid or there is none."""
+    at_entry = pos.get("levels_at_entry") or {}
+    if _num(at_entry.get("stop")) is None:
+        return ANCHOR_FIX_REASON if pos.get("anchor_corrected") and pos.get("levels_wrong_anchor") else None
+    entry = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price")
+    return stop_side_problem(pos.get("side"), entry, at_entry.get("stop"))
+
+
 def entry_stop_of(pos: dict) -> tuple[float | None, str | None, str | None]:
     """The stop trade R is measured from: the MIA rule stop recorded at entry, else the user's own stop as FIRST
-    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at)."""
+    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at). T-2031: a MIA rule
+    stop that is not this leg's own (``entry_stop_problem``) is never used."""
     at_entry = pos.get("levels_at_entry") or {}
-    if _num(at_entry.get("stop")) is not None:
+    if _num(at_entry.get("stop")) is not None and entry_stop_problem(pos) is None:
         return _num(at_entry.get("stop")), "MIA_RULE", pos.get("opened_at")
     plan = pos.get("user_plan") or {}
     first = _num(plan.get("initial_stop"))
@@ -482,7 +565,10 @@ def entry_stop_of(pos: dict) -> tuple[float | None, str | None, str | None]:
 
 def no_stop_reason_of(pos: dict) -> str:
     """Why a leg has no stop (6 Oct: the old NO_LEVELS hid WHY): it opened and closed between two reads, or its MIA rule
-    levels request failed. Nothing is invented after the fact."""
+    levels request failed. Nothing is invented after the fact. T-2031: a stop that was not this leg's own says why."""
+    problem = entry_stop_problem(pos)
+    if problem:
+        return problem
     if not pos.get("levels_requested_at"):
         return "opened and closed between two Tracker reads: no levels were requested"
     return "; ".join(str(r) for r in ((pos.get("levels") or {}).get("reasons") or [])[:2]) or "MIA rule levels were unavailable"
@@ -525,7 +611,10 @@ def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
     sign = 1 if pos.get("side") == "BUY" else -1
     exit_ = _num(pos.get("exit_price"))
     plan = pos.get("user_plan") or {}
-    last_stop = _num(pos.get("current_stop")) if pos.get("current_stop") is not None else _num(plan.get("stop"))
+    # T-2031: the MIA stop in force derives from the stop recorded at entry; when that was not this leg's own, only the
+    # user's own stop can be judged
+    mia_stop = None if entry_stop_problem(pos) else pos.get("current_stop")
+    last_stop = _num(mia_stop) if mia_stop is not None else _num(plan.get("stop"))
     if None in (last_stop, exit_, quantity) or sign * (exit_ - last_stop) >= 0 or not STOP_HIT_KINDS & set(event_types):
         return None
     slip_rs = round(abs(last_stop - exit_) * quantity, 2)
@@ -555,7 +644,11 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     entry_hm = opened.strftime("%H:%M") if opened else None
     exit_hm = closed.strftime("%H:%M") if closed else None
     # 1 stop recorded at entry
-    if stop is None:
+    problem = entry_stop_problem(pos)
+    if stop is None and problem:   # T-2031: the system's levels were not this leg's own: not the trader's rule break
+        checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "UNAVAILABLE",
+                       "detail": f"no valid MIA rule stop for this leg: {problem}"})
+    elif stop is None:
         checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "BROKEN",
                        "detail": f"no stop recorded: {no_stop_reason_of(pos)}; trade R is unknown"})
     else:
@@ -1205,7 +1298,7 @@ class PersonalTracker(LivePriceMixin):
                       plan_check: bool = False) -> dict:
         _local(self.cfg.orchestrator_base)
         request = {"kind": pos.get("kind"), "tradingsymbol": pos["tradingsymbol"], "underlying": pos.get("underlying"),
-                   "side": pos.get("side"), "entry_price": pos.get("anchor_entry") or pos.get("avg_price"),
+                   "side": pos.get("side"), "entry_price": pos.get("anchor_entry"),   # T-2031: this leg's own
                    "quantity": pos.get("quantity"), "lot_size": pos.get("lot_size"), "opened_at": pos.get("opened_at"), "expiry": pos.get("expiry"),
                    "strike": pos.get("strike"), "option_type": pos.get("option_type"),
                    "instrument_token": pos.get("instrument_token"),
@@ -1221,7 +1314,14 @@ class PersonalTracker(LivePriceMixin):
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             return {"status": "UNAVAILABLE", "reasons": [f"Orchestrator levels unreachable ({type(exc).__name__})"]}
-        return body if isinstance(body, dict) else {"status": "UNAVAILABLE", "reasons": ["invalid levels body"]}
+        if not isinstance(body, dict):
+            return {"status": "UNAVAILABLE", "reasons": ["invalid levels body"]}
+        problem = stop_side_problem(pos.get("side"), request["entry_price"], body.get("stop"))             if body.get("status") == "AVAILABLE" else None
+        if problem:   # T-2031: a stop on the wrong side of this leg's entry is never stored, shown or alerted
+            return {"status": "UNAVAILABLE", "reasons": [problem],
+                    "rejected": {"stop": body.get("stop"), "entry_price": request["entry_price"],
+                                 "method": body.get("method")}}
+        return body
 
     # ── one poll ──
     async def _fetch_gtts(self, client) -> dict:
@@ -1468,8 +1568,10 @@ class PersonalTracker(LivePriceMixin):
                             "closed_quantity": min(qty, int(leg.get("closed_qty") or 0)),
                             "reason": None if close is not None else "Kite close_price missing for this contract"}
 
-    def _overlay_leg(self, pos: dict, leg: dict | None, ltp: float | None, now: datetime | None = None) -> None:
-        """Set the per-leg figures from the single fills computation (or leave Kite's, flagged, when no leg)."""
+    def _overlay_leg(self, pos: dict, leg: dict | None, ltp: float | None, now: datetime | None = None,
+                     row: dict | None = None) -> None:
+        """Set the per-leg figures from the single fills computation (or leave Kite's, flagged, when no leg). The
+        anchor entry comes from ``set_leg_anchor`` only (T-2031); ``row`` is the Kite row (its exit quantity today)."""
         sign = 1 if pos.get("side") == "BUY" else -1
         qty = abs(pos.get("quantity") or 0)
         if leg is not None and now is not None:
@@ -1485,18 +1587,14 @@ class PersonalTracker(LivePriceMixin):
                        entry_value_today=leg.get("entry_value_today"),
                        exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
                        fill_list=leg.get("fill_list"))
-            if pos.get("anchor_entry") is None:
-                pos["anchor_entry"] = leg["first_entry_price"]
         else:
-            avg = pos.get("avg_price")
             # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
             # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
-            # the average is kept only as the stop/level anchor (review 5 Oct, trade analysis F2).
+            # the average is the level anchor only while the contract had no exit today (T-2031, set_leg_anchor).
             pos.update(realised=None, pnl_basis="KITE_NET_AVERAGE_NO_FILLS", unrealised=None,
                        entry_order_values=None, entry_value_today=None, exit_order_values=None, exit_value=None,
                        fill_list=None)
-            if pos.get("anchor_entry") is None:
-                pos["anchor_entry"] = avg
+        set_leg_anchor(pos, leg, exits_today=exits_today_of(row, pos.get("side")), now=now)
         pos["pnl"] = pos.get("unrealised")   # open P&L = (LTP - average) x quantity, the one formula
         pos["leg_pnl"] = (None if pos.get("realised") is None or pos.get("unrealised") is None
                           else round(pos["realised"] + pos["unrealised"], 2))
@@ -1690,8 +1788,7 @@ class PersonalTracker(LivePriceMixin):
                    order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
                    sell_value=leg.get("sell_value"), fill_list=leg.get("fill_list"))
         PersonalTracker._set_carry_day(pos, leg, now)
-        if pos.get("anchor_entry") is None:
-            pos["anchor_entry"] = leg["first_entry_price"]
+        set_leg_anchor(pos, leg, now=now)
 
     async def _apply(self, client: httpx.AsyncClient, body: dict, now: datetime, price_alerts: bool = True,
                      fills: list[dict] | None = None, quote_at: datetime | None = None) -> dict:
@@ -1751,7 +1848,7 @@ class PersonalTracker(LivePriceMixin):
                        "levels": None, "levels_at_entry": None, "levels_requested_at": None, "events_seen": [],
                        "targets_hit": 0, "peak": None, "trail_state": None, "current_stop": None,
                        "anchor_entry": None, **fresh}
-                self._overlay_leg(pos, leg, fresh["ltp"], now)
+                self._overlay_leg(pos, leg, fresh["ltp"], now, row)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
                     self._emit(conn, pos, "PERSONAL_OPENED", "", pos["ltp"], now,
@@ -1763,7 +1860,7 @@ class PersonalTracker(LivePriceMixin):
                 # leg's first entry (T-253, trade-analysis F5): no re-request, no moved stop or target.
                 old_qty, old_avg = abs(pos.get("quantity") or 0), _num(pos.get("avg_price"))
                 pos.update(fresh)
-                self._overlay_leg(pos, leg, fresh["ltp"], now)
+                self._overlay_leg(pos, leg, fresh["ltp"], now, row)
                 self._position_added(pos, old_qty, old_avg, now)
             await self._ensure_levels(client, pos, now)
             if pos.get("kind") == "OPTION":
@@ -1818,6 +1915,12 @@ class PersonalTracker(LivePriceMixin):
                 self._save(conn, pos, now)
             return
         if asked and (have or (now - asked).total_seconds() < self.cfg.levels_retry_seconds):
+            return
+        if _num(pos.get("anchor_entry")) is None and not have:
+            # T-2031: no entry price of this leg's own yet (a re-opened contract before its fills arrive): no levels
+            pos["levels"] = {"status": "UNAVAILABLE", "reasons": [pos.get("anchor_reason") or "no entry price for this leg yet"]}
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
             return
         levels = await self._levels(client, pos)
         pos["levels_requested_at"] = _iso(now)
