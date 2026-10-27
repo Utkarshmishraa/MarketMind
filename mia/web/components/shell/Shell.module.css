@@ -132,15 +132,15 @@
   .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
 }
 
-/* ---- narrow desktops / tablets: the page links move into the page menu (the header stays one line) ---- */
+/* Narrow screens keep the main navigation first, with page tabs below it. */
 @media (min-width: 780px) and (max-width: 1279px) {
-  .main { grid-template-rows: calc(var(--top-h) + 44px) minmax(0, 1fr); }
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--top-h) 44px; height: calc(var(--top-h) + 44px); gap: 0; }
+  .main { grid-template-rows: calc(max(var(--top-h), var(--touch-target)) + var(--touch-target)) minmax(0, 1fr); }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: max(var(--top-h), var(--touch-target)) var(--touch-target); height: calc(max(var(--top-h), var(--touch-target)) + var(--touch-target)); gap: 0; }
   .brand { display: none; }
-  .nav { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .link { flex: none; min-height: 44px; padding: 0 12px; }
-  .bar :global(.ui-tabs) { grid-column: 1; grid-row: 1; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .link { flex: none; min-height: var(--touch-target); padding: 0 12px; }
+  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
   .pageMenuButton { display: none; }
   .pageMenu { display: grid; gap: 10px; position: fixed; top: calc(var(--top-h) + 4px); right: calc(var(--rail-w) + 8px); z-index: 95; width: min(320px, calc(100vw - 16px));
@@ -152,18 +152,18 @@
 @media (max-width: 779px) {
   .root, .root:global(.viewport-layout) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; }
   .rail { order: -1; display: contents; }
-  .main { grid-row: 1; grid-template-rows: 88px minmax(0, 1fr); }
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px 44px; height: 88px; gap: 0; padding: 0 8px; }
+  .main { grid-row: 1; grid-template-rows: calc(2 * var(--touch-target)) minmax(0, 1fr); }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(2, var(--touch-target)); height: calc(2 * var(--touch-target)); gap: 0; padding: 0 8px; }
   .brand { display: none; }
-  .nav { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .link { flex: none; min-height: 44px; padding: 0 12px; }
-  .bar :global(.ui-tabs) { grid-column: 1; grid-row: 1; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .link { flex: none; min-height: var(--touch-target); padding: 0 12px; }
+  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
   .pageMenuButton { display: none; }
   .iconBtn { width: 40px; height: 40px; }
   /* the Market panel becomes one sideways ticker row under the header (session + indices) */
-  .mkt { grid-row: 1; position: fixed; top: 88px; left: 0; right: 0; z-index: 55; min-height: 0; height: max(28px, var(--tap-min)); padding: 0 8px; display: flex; gap: 12px;
+  .mkt { grid-row: 1; position: fixed; top: calc(2 * var(--touch-target)); left: 0; right: 0; z-index: 55; min-height: 0; height: max(28px, var(--tap-min)); padding: 0 8px; display: flex; gap: 12px;
     align-items: center; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
   .mktRisk, .mktWarn, .mktWhy { display: none; }
   .mktStatus { flex: none; padding-right: 0; } .mktStatus .why { display: none; }

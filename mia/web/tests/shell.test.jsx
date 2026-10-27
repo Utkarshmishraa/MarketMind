@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: 
 vi.mock('../components/CardGuide', () => ({ default: () => null, PageHelp: () => null }));
 
 import Shell from '../components/shell/Shell.jsx';
-import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
+import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
@@ -32,6 +32,17 @@ const config = {
 };
 const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
+
+describe('T-2076 navigation hierarchy', () => {
+  it('keeps global pages before the complete page-tab set in reading order', () => {
+    const html = renderToStaticMarkup(<Strip pages={[{href: '/dashboard', label: 'Dashboard'}, {href: '/personal-trades', label: 'Trades', active: true}]}
+      tabs={[{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', active: true}, {href: '/portfolio', label: 'Holdings'}]}
+      now={Date.parse('2026-10-26T15:00:00Z')} pollMs={1000} />);
+    expect(html.indexOf('aria-label="Pages"')).toBeLessThan(html.indexOf('data-testid="page-tabs"'));
+    for (const label of ['Today', 'History', 'Holdings']) expect(html).toContain(`>${label}</a>`);
+    expect(html).toMatch(/<a(?=[^>]*href="\/personal-trades\?tab=history")(?=[^>]*aria-current="page")[^>]*>History<\/a>/);
+  });
+});
 
 describe('T-931 / T-1399 shared IST clock formatting', () => {
   it('keeps the header clock in the shared 24-hour IST format, HH:MM (layout.json header.clock)', () => {
