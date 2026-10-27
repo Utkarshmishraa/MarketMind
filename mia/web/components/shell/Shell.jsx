@@ -10,6 +10,7 @@
 import Link from 'next/link';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
 import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import {LAYOUT} from '@/lib/ui-layout';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
@@ -57,6 +58,13 @@ export function pageViewportBounds(rect, viewport) {
   return {top, right: viewport.width - right, bottom: viewport.height - bottom, width: right - left};
 }
 
+/** Fixed drawers use the visible page width, preserving the generated layout proportions. */
+export function pageDrawerWidths(pageWidth, viewportWidth) {
+  const phone = viewportWidth <= LAYOUT.bp.phone.maxWidth;
+  return {drawerWidth: pageWidth * (phone ? 1 : LAYOUT.drawerPct / 100),
+    drawerWideWidth: pageWidth * (phone ? 1 : LAYOUT.drawerWidePct / 100)};
+}
+
 export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
   const routePath = usePathname();
@@ -69,7 +77,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     // occupies the measured visible page area, leaving the header and rail usable.
     const measure = () => {
       const box = pageViewportBounds(surface.getBoundingClientRect(), {width: window.innerWidth, height: window.innerHeight});
-      for (const [key, value] of Object.entries(box)) host.style.setProperty(`--shell-content-${key}`, `${value}px`);
+      for (const [key, value] of Object.entries({...box, ...pageDrawerWidths(box.width, window.innerWidth)})) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(surface);

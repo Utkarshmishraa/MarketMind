@@ -7,7 +7,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
 vi.mock('../components/CardGuide', () => ({ default: () => null, PageHelp: () => null }));
 
-import Shell, {pageViewportBounds} from '../components/shell/Shell.jsx';
+import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
@@ -15,6 +15,7 @@ import { countdown, kiteView, phaseShort, readinessModeView, shellPhase } from '
 import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
+import {LAYOUT} from '../lib/ui-layout.js';
 import { configContext } from './support/config-context.js';
 
 function renderShell(props = {}, children = 'content') {
@@ -34,6 +35,13 @@ const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
 
 describe('T-2086 drawers remain in the visible page area while its contents scroll', () => {
+  it.each([[384, 800], [1197, 900], [1366, 768], [1920, 1080]])('sizes fixed drawers against the measured page rather than viewport at %sx%s', (width, height) => {
+    const bounds = pageViewportBounds({top: 100, bottom: height, left: 0, right: width * 0.75}, {width, height});
+    const sizes = pageDrawerWidths(bounds.width, width);
+    const phone = width <= LAYOUT.bp.phone.maxWidth;
+    expect(sizes.drawerWidth).toBe(bounds.width * (phone ? 1 : LAYOUT.drawerPct / 100));
+    expect(sizes.drawerWideWidth).toBe(bounds.width * (phone ? 1 : LAYOUT.drawerWidePct / 100));
+  });
   it.each([[384, 800], [1197, 900], [1366, 768], [1920, 1080]])('uses measured header/rail edges at %sx%s', (width, height) => {
     const rect = {top: height / 8, bottom: height * 7 / 8, left: 0, right: width * 3 / 4};
     const bounds = pageViewportBounds(rect, {width, height});
