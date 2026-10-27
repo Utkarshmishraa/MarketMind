@@ -158,12 +158,12 @@
   // T-2039 (owner 26 Oct): a card whose entry has not been reached says so in one plain line, on the card's own entry: its
   // live option premium (a stock: its last price, equity_quote) is still below the entry. A notice (no entry yet), a stock
   // card on the sell side or a card with no live price gets no line (nothing is inferred).
-  function notTriggeredLine(item, lv, prem, notice, side) {
+  function notTriggeredLine(item, lv, prem, notice, side, triggered) {
     if (notice || !num(lv.entry) || lv.entry <= 0) return '';
     const live = lv.c ? prem.live : (num(item?.equity_quote?.ltp) ? item.equity_quote.ltp : null);
     const stockSell = !lv.c && /SELL|SHORT/i.test(String(item?.payload?.side || side?.label || ''));
     if (stockSell || !num(live) || live >= lv.entry) return '';
-    return `Not triggered — do not buy below ${price(lv.entry)} (${lv.c ? 'option premium' : 'share price'})`;
+    return `${triggered ? 'Below entry now - wait for' : 'Not triggered — do not buy below'} ${price(lv.entry)} (${lv.c ? 'option premium' : 'share price'})`;
   }
   function premiumFacts(item, now, limitS) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
@@ -551,7 +551,7 @@
     const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
-    const notTriggered = test ? '' : notTriggeredLine(item, lv, prem, notice, side);
+    const notTriggered = test ? '' : notTriggeredLine(item, lv, prem, notice, side, whenAt.label === 'triggered' || whenAt.label === 'entry detected');
     return baseRow({soundNote, notTriggered, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
       side: side.label, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
