@@ -1121,6 +1121,12 @@
     if (row.chip && !chips.some(([t]) => t === row.chip.text)) chips[chips.length - 1] = [row.chip.text, row.chip.tone];
     const line2 = row.line2 || row.sub || '';
     const answers = plain && plain.answers.length ? plain.answers : [];
+    // T-2085: alert urgency stays intact; a position also has a visible trade state.
+    // Use only the Tracker's verdict / R and stamped alerts, never a new threshold.
+    const positionTone = row.kind !== 'position' || row.stale ? ''
+      : row.tier === 'critical' || row.src?.verdict?.tone === 'bad' ? 'crit'
+      : row.chip?.text === 'STOP NEAR' || row.src?.verdict?.tone === 'care' ? 'act'
+      : row.chip?.text === 'T1 HIT' || row.src?.verdict?.tone === 'good' || row.metricTone === 'up' ? 'ok' : '';
     return {
       weak, line2, subTitle: row.sub || line2, dist: row.dist || '',
       distTone: row.pastSl ? 'crit' : typeof row.distPct === 'number' && row.distPct <= 0.5 ? 'near' : '',
@@ -1128,7 +1134,7 @@
       // chip says the backtest loses, its figures are the tooltip and the case file's Backtest gate line
       line3: row.lvl || row.holdLine || '',
       line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
-      metric: row.metric, metricTone: row.metricTone || '', side: row.side || '',
+      metric: row.metric, metricTone: positionTone || row.metricTone || '', positionTone, side: row.side || '',
       notTriggered: row.notTriggered || '',   // T-2039: "Not triggered — do not buy below <entry>"
       // T-1586: the one status word (Skip / Paper / Eligible) with its reason as the tooltip; display only
       status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || 'meets every backtest minimum'} : null,
@@ -1137,7 +1143,7 @@
       dots: answers.map(a => ({id: a.id, tone: a.tone})),
       dotsTitle: answers.map(a => `${a.question} ${a.text}`).join('\n'),
       dotsLabel: answers.map(a => `${a.question} ${a.colour.toLowerCase()}: ${a.text}`).join('. '),
-      chips: chips.map(([text, tone]) => ({text, tone})),
+      chips: chips.map(([text, tone]) => ({text, tone: row.kind === 'position' && text === 'T1 HIT' ? 'ok' : tone})),
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,

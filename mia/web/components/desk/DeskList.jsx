@@ -81,7 +81,7 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
     <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-pos={row.kind === 'position' ? row.positionId : undefined}
       aria-selected={selected} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
-      <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
+      <span className={styles.glyph} data-tier={v.glyph} data-tone={v.positionTone || undefined} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
       <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
       <span className={styles.rsub}>
