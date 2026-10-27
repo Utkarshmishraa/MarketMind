@@ -1144,11 +1144,11 @@
       sig: [row.name, row.side, line2, row.sub, row.dist, row.notTriggered, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
-  // T-1401: the Waiting-for-entry section: how many rows show (all on a phone or when opened; none at the 1366
-  // breakpoint, the nearest 3 wider) and its head ("nearest NIFTY 0.4% · all (5) ▸"). bp = ui-core breakpointFor's key.
-  function entryLaneView(rows, {bp, phone, all} = {}) {
+  // T-2083: keep the first three ordered cards at every desktop width; expanding
+  // reveals only the remainder. Phones retain their complete list.
+  function entryLaneView(rows, {phone, all} = {}) {
     const list = Array.isArray(rows) ? rows : [];
-    const shown = phone || all ? list.length : Math.min(list.length, bp === '1366' || !bp ? 0 : 3);
+    const shown = phone || all ? list.length : Math.min(list.length, 3);
     const first = list[0];
     const head = !list.length ? '' : `${first && first.dist ? `nearest ${String(first.name || '').split(' ')[0]} ${first.dist}` : ''}${shown < list.length ? ` · all (${list.length}) ▸` : all ? ' · fewer ▴' : ''}`;
     return {shown, head, hidden: !list.length || Boolean(phone && !first?.dist), expanded: shown === list.length};
