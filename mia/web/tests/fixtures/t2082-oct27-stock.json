@@ -1,0 +1,106 @@
+{
+  "event_id": "oct27-stock-skip",
+  "status": "PENDING_APPROVAL",
+  "category": "STOCK_IDEA",
+  "segment": "STOCK",
+  "event_at": "2026-10-27T09:30:00+05:30",
+  "approval": {
+    "state": "OK",
+    "never": [],
+    "min_override_chars": 10
+  },
+  "idea_status": {
+    "status": "SKIP",
+    "word": "Skip",
+    "reason": "no expectancy after costs: BREAKOUT is UNPROVEN (class S3_CHANNEL_BREAKOUT)"
+  },
+  "risk_gate": {
+    "verdict": "PASS",
+    "checks": [
+      {
+        "name": "market_session",
+        "label": "Market session",
+        "status": "PASS",
+        "value": "11:06",
+        "limit": "09:15-15:15",
+        "unit": "IST"
+      },
+      {
+        "name": "last_entry_time",
+        "label": "Last entry time",
+        "status": "PASS",
+        "value": "11:06",
+        "limit": "15:15",
+        "unit": "IST"
+      },
+      {
+        "name": "quote_vs_levels",
+        "label": "Live price vs card",
+        "status": "PASS",
+        "value": 0.79,
+        "limit": 10.0,
+        "unit": "percent"
+      },
+      {
+        "name": "risk_reward",
+        "label": "Reward : risk",
+        "status": "FAIL",
+        "value": 0.6,
+        "limit": 1.5,
+        "unit": "ratio",
+        "reason": "R:R T1 0.60; gate uses T1 (no T2: falls back to the highest available target, T1): 0.60 is below the minimum 1.5",
+        "non_blocking": true
+      }
+    ],
+    "reasons": [],
+    "event_type": "NEW_IDEA"
+  },
+  "plain": {
+    "q": [
+      [
+        "GREY",
+        "Unknown: past results not read for this card"
+      ],
+      [
+        "RED",
+        "No: risk Rs 87 to make Rs 52 (first target)"
+      ],
+      [
+        "GREY",
+        "Unknown: checked only for options"
+      ],
+      [
+        "GREY",
+        "Unknown: no live price"
+      ]
+    ],
+    "next": "Nothing to do yet. This becomes a trade only if the share price rises above Rs 2,094.10.",
+    "rs": [
+      -87,
+      52,
+      null,
+      null
+    ],
+    "ch": null
+  },
+  "equity_quote": {
+    "source": "KITE_REST",
+    "as_of": "2026-10-27T11:05:00+05:30",
+    "ltp": 2080
+  },
+  "payload": {
+    "price": 2094.1,
+    "contract": null,
+    "symbol": "STOCKX",
+    "idea_id": "oct27-stock-idea",
+    "side": "BUY",
+    "detail": {
+      "stop": 2007.1,
+      "trigger_level": 2094.1,
+      "targets": [
+        2146.1
+      ]
+    },
+    "event_type": "NEW_IDEA"
+  }
+}

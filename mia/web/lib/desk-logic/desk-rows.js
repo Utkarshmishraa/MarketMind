@@ -59,6 +59,8 @@
     if (!row) return null;
     if (row.paperOnly && !PAPER_KEEPS.has(row.lane)) return 'watch';
     if (row.lane === 'approve' && !row.test) {
+      // The server's displayed verdict wins over an available approval action (T-2082).
+      if (row.ideaStatus?.status === 'SKIP') return 'watch';
       if (row.approval?.mode === 'override') return 'care';
       if (row.approval?.mode === 'none') return 'watch';
     }
