@@ -184,6 +184,15 @@ export default function DeskApp() {
   selectedKind.current = base?.kind || null;
   const detail = useCaseDetail(M.caseDetailNeeded(base, reads.monitor?.view) ? base.src.event_id : null);
   const row = base ? {...M.withCaseDetail(base, detail, reads.monitor?.view), gone: !desk.byKey.has(base.key)} : null;
+  useEffect(() => {
+    if (!selected) return;
+    const surface = rootRef.current?.closest('#shell-content');
+    const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
+    if (!surface || !head) return;
+    // T-2086: a row selected below the fold must reveal its case. Move only the
+    // shell's page scroller; scrollIntoView can also pan clipped outer ancestors.
+    surface.scrollTop += head.getBoundingClientRect().top - surface.getBoundingClientRect().top;
+  }, [selected]);
   const glossary = reads.dayPolicy && typeof reads.dayPolicy.glossary === 'object' ? reads.dayPolicy.glossary : null;
   const openIdea = useCallback(ideaId => { const hit = desk.rows.find(r => r.ideaId === ideaId && r.key !== selected); if (hit) setSelected(hit.key); }, [desk, selected]);
 

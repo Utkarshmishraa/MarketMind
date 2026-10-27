@@ -46,9 +46,17 @@
 
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
 .appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: hidden; }
-.content { position: relative; flex: 1; min-height: 0; }
-/* a page on the one-layout template (ui/PageLayout) fills the area itself: no extra padding, no scroll of its own */
-.content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; overflow: clip !important; }   /* clip: never scrolled sideways by a focus move (ui.css .ui-page) */
+.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+/* T-2086: one vertical page scroller. Natural template tracks let long lists grow the
+   page instead of trapping wheel/touch movement in a clipped, viewport-height canvas. */
+.content:has(:global(.ui-page)) { padding: 0 !important; overflow-x: hidden !important; overflow-y: auto !important; }
+.root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; overflow: visible; flex: none; }
+.content :global(.ui-page) { height: auto; min-height: 100%; overflow: visible; grid-template-rows: auto auto; align-content: start; }
+.content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
+.content :global(.ui-list) { overflow: visible; }
+.content :global(.ui-grid) { grid-template-rows: repeat(var(--grid-rows), minmax(min-content, 1fr)); }
+.root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, var(--rail-w));
+  bottom: var(--shell-content-bottom, 0px); max-width: var(--shell-content-width, 100vw); }
 
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;

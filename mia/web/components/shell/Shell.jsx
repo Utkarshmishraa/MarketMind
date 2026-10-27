@@ -49,10 +49,34 @@ function SearchReader({onSearch}) {
  * `pathname` and `local` default to the current route and to this browser's location (known after mount); tests pass
  * them to render one route or one machine without a router.
  */
+export function pageViewportBounds(rect, viewport) {
+  const top = Math.min(viewport.height, Math.max(0, rect.top));
+  const bottom = Math.max(top, Math.min(viewport.height, rect.bottom));
+  const left = Math.min(viewport.width, Math.max(0, rect.left));
+  const right = Math.max(left, Math.min(viewport.width, rect.right));
+  return {top, right: viewport.width - right, bottom: viewport.height - bottom, width: right - left};
+}
+
 export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
   const routePath = usePathname();
   const pathname = pathnameProp ?? routePath;
+  const frame = useRef(null), content = useRef(null);
+  useEffect(() => {
+    const host = frame.current, surface = content.current;
+    if (!host || !surface) return undefined;
+    // T-2086: a scrolling page can be taller than the viewport. Every drawer still
+    // occupies the measured visible page area, leaving the header and rail usable.
+    const measure = () => {
+      const box = pageViewportBounds(surface.getBoundingClientRect(), {width: window.innerWidth, height: window.innerHeight});
+      for (const [key, value] of Object.entries(box)) host.style.setProperty(`--shell-content-${key}`, `${value}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(surface);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
   const [search, setSearch] = useState('');
   const [trusted, setTrusted] = useState(null);   // null until known: no Log out flash on this PC
   const local = localProp ?? trusted;
@@ -153,7 +177,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
 
   return (
     <ContractQuickViewProvider staleSeconds={quoteStaleLimit(status.context)} closed={quoteClosed}>
-    <div className={`app-shell viewport-layout ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="app"
+    <div ref={frame} className={`app-shell viewport-layout ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="app"
       data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
       <Suspense fallback={null}><SearchReader onSearch={setSearch} /></Suspense>
       <a href="#shell-content" className={styles.skip}>Skip to content</a>
@@ -167,7 +191,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <div className={`app-content ${styles.appContent}`}>
           {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}
           <DrawerProvider idle={false}>
-          <div id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
+          <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
             {children}
           </div>
           <CardGuide pathname={pathname} />
