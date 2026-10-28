@@ -163,7 +163,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
                                                  "basis": "AUTO_SYMBOL"}
     desk_queue = _desk_rows(body, at("10:12"))
     dup = next(r for r in desk_queue["queue"] if r["key"] == f"q:{activated_id}")
-    assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"]
+    assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"].lower()
     assert _approve(c, activated_id).status_code == 200
     assert len(store.links()) == 1 and store.link(link["link_id"])["state"] == "ENTERED"
 

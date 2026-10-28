@@ -42,6 +42,7 @@ from datetime import date
 from pathlib import Path
 from statistics import mean, stdev
 
+from orchestrator.inbox import IDEA_ID_EXPR
 from orchestrator.paper_ledger import (LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
                                        load_costs_config, option_costs, tape_entry_quote)
 
@@ -129,7 +130,7 @@ def held_ideas(store, idea_ids: list[str]) -> dict[str, dict]:
         for start in range(0, len(ids), 500):
             chunk = ids[start:start + 500]
             rows += conn.execute(f"SELECT rowid, event_id, status, payload_json FROM notification_inbox WHERE category "
-                                 f"IN ({cats}) AND COALESCE(test, 0)=0 AND json_extract(payload_json, '$.idea_id') IN "
+                                 f"IN ({cats}) AND COALESCE(test, 0)=0 AND {IDEA_ID_EXPR} IN "   # T-2130: inbox_idea
                                  f"({','.join('?' * len(chunk))})", (*IDEA_CATEGORIES, *chunk)).fetchall()
         rows = [tuple(r)[1:] for r in sorted(rows, key=lambda r: r[0])]
     held: dict[str, dict] = {}

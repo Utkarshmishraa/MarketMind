@@ -50,4 +50,11 @@ MIGRATIONS = (
     Migration(4, "undelivered personal events index (T-2125)", sql=(
         "CREATE INDEX IF NOT EXISTS idx_personal_events_undelivered ON personal_events(at) WHERE delivered=0",
     )),
+    # T-2130: today's leg records (PersonalTracker._records_today, every sync) read first_seen >= ? OR status='OPEN' OR
+    # closed_at >= ?; with these two (and idx_personal_open) each term is an index search. Index only, no data rewrite;
+    # applied under the same pre-migration backup as migration 4 (both undeployed on 29 Oct).
+    Migration(5, "personal positions by first seen and close time (T-2130)", sql=(
+        "CREATE INDEX IF NOT EXISTS idx_personal_first_seen ON personal_positions(first_seen)",
+        "CREATE INDEX IF NOT EXISTS idx_personal_closed ON personal_positions(closed_at)",
+    )),
 )

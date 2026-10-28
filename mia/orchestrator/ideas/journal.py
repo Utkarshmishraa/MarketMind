@@ -34,6 +34,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from orchestrator.ideas.series import IST
 from orchestrator import clock as clk
+from orchestrator.inbox import IDEA_ID_EXPR
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 SCHEMA = "idea_journal/1"
@@ -387,8 +388,8 @@ def load(store, idea_ids: list[str], event_ids: list[str] | None = None) -> dict
         if "notification_inbox" in tables:
             found = (_select(conn, "SELECT rowid AS rid, * FROM notification_inbox", "event_id",
                              sorted({e for e in event_ids if e})) if event_ids is not None else
-                     _select(conn, "SELECT rowid AS rid, * FROM notification_inbox",
-                             "json_extract(payload_json,'$.idea_id')", ids))
+                     # T-2130: the inbox's indexed idea expression (inbox_idea), not a scan decoding every payload
+                     _select(conn, "SELECT rowid AS rid, * FROM notification_inbox", IDEA_ID_EXPR, ids))
             for r in sorted(found, key=lambda row: row["rid"]):
                 payload = json.loads(r["payload_json"] or "{}")
                 if payload.get("idea_id") not in out:
