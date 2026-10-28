@@ -207,8 +207,10 @@ def test_the_summary_checks_every_job_and_says_when_the_machine_can_close(tmp_pa
     assert close["typical"] == datetime(2026, 10, 16, 17, 35, tzinfo=IST).isoformat()
     # worst: 16:00 + 2 -> 16:05 + 30 + 90 = 18:05
     assert close["worst"] == datetime(2026, 10, 16, 18, 5, tzinfo=IST).isoformat() and close["sessions_measured"] == 5
-    assert "Machine can close at ~17:35 IST (typical), ~18:05 at the worst" in summary["line"]
-    assert "1 failed (tail)" in summary["line"]
+    # T-2098: done -> the close line gives the chain's real end (fetch 16:06 + 75 min) and keeps the estimate
+    assert summary["close_line"] == ("Machine can close at ~17:21 IST: the chain has ended (estimate ~17:35 IST "
+                                     "(typical), ~18:05 at the worst (measured over the last 5 session(s))).")
+    assert summary["line"].endswith(summary["close_line"]) and "1 failed (tail)" in summary["line"]
     path = chain.write(s, summary)
     assert json.loads(path.read_text(encoding="utf-8"))["session"] == FRI.isoformat()
     assert chain.read_latest(s)["machine_can_close_at"] == close
@@ -220,6 +222,28 @@ def test_a_chain_with_a_job_not_run_yet_is_not_done(tmp_path):
     summary = chain.summarize(s, state, FRI, at(FRI, "16:05"))
     assert not summary["done"] and summary["verdict"] == "INCOMPLETE" and summary["counts"]["not_run"] == 1
     assert chain.read_latest(s) is None                                       # nothing written yet
+
+
+def test_a_chain_with_a_waiting_or_retrying_job_is_not_done_and_its_close_line_is_the_estimate(tmp_path):
+    # T-2098 (prod 27 / 28 Oct): backtest_tail DEFERRED, counts waiting 1, yet done true -> the rest stopped the stack
+    s = settings_for(tmp_path, [job("a"), job("tail", not_before=NOT_BEFORE_DAY_BARS), job("run"),
+                                job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
+    state = {"jobs": {"a": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 0)), 1)},
+                      "tail": {FRI.isoformat(): _rec(DEFERRED, (FRI, (16, 4)), 0)},
+                      "run": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 5)), 10)}}}
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:20"))
+    assert not summary["done"] and summary["waiting"] == ["tail"] and summary["verdict"] == "INCOMPLETE"
+    assert summary["close_line"].startswith("Machine can close at ~") and "(typical)" in summary["close_line"]
+    assert summary["line"].endswith(summary["close_line"])
+    state["jobs"]["tail"][FRI.isoformat()] = _rec(SUCCESS, (FRI, (16, 5)), 3)
+    state["jobs"]["run"][FRI.isoformat()] = {**_rec(FAILED, (FRI, (16, 8)), 1), "stopped": False,
+                                             "next_attempt_at": at(FRI, "16:24").isoformat()}
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:20"))
+    assert not summary["done"] and summary["retrying"] == ["run"]           # a back-off pass is still to come
+    state["jobs"]["run"][FRI.isoformat()].update(stopped=True, next_attempt_at=None)
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:20"))
+    assert summary["done"] and summary["verdict"] == "FAILED" and summary["retrying"] == []
+    assert summary["close_line"].startswith("Machine can close at ~16:09 IST: the chain has ended")
 
 
 def test_the_summary_job_writes_the_file_the_jobs_read_shows(tmp_path, monkeypatch):

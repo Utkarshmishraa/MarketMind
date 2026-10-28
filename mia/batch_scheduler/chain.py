@@ -80,15 +80,29 @@ def expected_end(settings: Settings, session: date, minutes: dict[str, list[floa
     return at
 
 
+def _retrying(record: dict) -> bool:
+    """A failed job the runner still tries again for this session (a back-off pass or a Kite login is due)."""
+    return (record.get("status") in ("FAILED", "TIMEOUT") and not record.get("stopped")
+            and bool(record.get("next_attempt_at") or record.get("retry_until")))
+
+
 def summarize(settings: Settings, state: dict, session: date, now: datetime) -> dict:
-    """The chain's summary for ``session`` (pure: state and clock are given)."""
+    """The chain's summary for ``session`` (pure: state and clock are given).
+
+    T-2098: ``done`` means nothing of the chain is still to come: every job ran, none waits (DEFERRED / SKIPPED) and no
+    failed job has a retry pending. ``close_line`` is the one "Machine can close at ~HH:MM IST" sentence: the chain's
+    real end once done, else the estimate from measured run times; ``line`` (System > Jobs, the morning start) ends
+    with it."""
     rows, counts = [], {"ok": 0, "failed": 0, "waiting": 0, "not_run": 0}
+    retrying: list[str] = []
     for job in chain_jobs(settings):
         record = ((state.get("jobs") or {}).get(job.name) or {}).get(session.isoformat()) or {}
         status = record.get("status") or "NOT_RUN"
         bucket = ("ok" if status in OK_STATES else "failed" if status in ("FAILED", "TIMEOUT")
                   else "waiting" if status in ("DEFERRED", "SKIPPED") else "not_run")
         counts[bucket] += 1
+        if _retrying(record):
+            retrying.append(job.name)
         rows.append({"job": job.name, "status": status, "minutes": round(_minutes(record), 1) if record else None,
                      "started_at": record.get("started_at"), "finished_at": record.get("finished_at"),
                      "reason": record.get("reason")})
@@ -97,24 +111,30 @@ def summarize(settings: Settings, state: dict, session: date, now: datetime) -> 
     sessions_measured = max((len(v) for v in minutes.values()), default=0)
     typical = expected_end(settings, session, minutes, statistics.median)
     worst = expected_end(settings, session, minutes, max)
-    done = counts["not_run"] == 0
     failed = [r["job"] for r in rows if r["status"] in ("FAILED", "TIMEOUT")]
     waiting = [r["job"] for r in rows if r["status"] in ("DEFERRED", "SKIPPED")]
+    done = counts["not_run"] == 0 and not waiting and not retrying
+    estimate = (f"~{typical.astimezone(IST):%H:%M} IST (typical), ~{worst.astimezone(IST):%H:%M} at the worst "
+                f"(measured over the last {sessions_measured} session(s))")
+    if done:
+        ended = max(datetime.fromisoformat(f) for f in finished) if finished else now
+        close_line = f"Machine can close at ~{ended.astimezone(IST):%H:%M} IST: the chain has ended (estimate {estimate})."
+    else:
+        close_line = f"Machine can close at {estimate}."
     day = f"{session:%a} {session.day} {session:%b}"
     line = (f"After-close chain for {day}: {counts['ok']} of {len(rows)} jobs succeeded"
             + (f", {len(failed)} failed ({', '.join(failed)})" if failed else "")
+            + (f", {len(retrying)} to be tried again ({', '.join(retrying)})" if retrying else "")
             + (f", {len(waiting)} waiting ({', '.join(waiting)})" if waiting else "")
-            + (f", {counts['not_run']} not run yet" if counts["not_run"] else "") + ". "
-            + f"Machine can close at ~{typical.astimezone(IST):%H:%M} IST (typical), ~{worst.astimezone(IST):%H:%M} "
-            + f"at the worst (measured over the last {sessions_measured} session(s)).")
+            + (f", {counts['not_run']} not run yet" if counts["not_run"] else "") + ". " + close_line)
     return {"session": session.isoformat(), "checked_at": now.astimezone(timezone.utc).isoformat(), "done": done,
-            "verdict": "OK" if done and not failed and not waiting else ("FAILED" if failed else "INCOMPLETE"),
+            "verdict": "OK" if done and not failed else ("FAILED" if failed else "INCOMPLETE"),
             "started_at": chain_start(settings, session).isoformat(),
             "finished_at": max(finished) if finished else None, "counts": counts, "jobs": rows,
-            "failed": failed, "waiting": waiting,
+            "failed": failed, "waiting": waiting, "retrying": retrying,
             "machine_can_close_at": {"typical": typical.isoformat(), "worst": worst.isoformat(),
                                      "sessions_measured": sessions_measured},
-            "line": line}
+            "close_line": close_line, "line": line}
 
 
 def write(settings: Settings, summary: dict) -> Path:
