@@ -34,7 +34,7 @@ def test_vix_missing_from_the_backtest_cache_is_read_from_the_idea_store(tmp_pat
     assert "VIX_UNAVAILABLE" not in {r["code"] for r in v["reasons"]}, v["reasons"]
     assert v["regime"]["market_vol"] in ("NORMAL_VOL", "HIGH_VOL")
     assert v["regime"]["vix_source"] == backtest_gate.VIX_SOURCE_STORE
-    assert v["verdict"] == "ELIGIBLE"
+    assert v["verdict"] == "ELIGIBLE" and v["evidence_state"] == backtest_gate.FIGURE
 
 
 def test_an_unreadable_vix_cache_is_stated_never_swallowed(tmp_path, gate_root, monkeypatch, enforce_policy):
@@ -45,6 +45,7 @@ def test_an_unreadable_vix_cache_is_stated_never_swallowed(tmp_path, gate_root, 
     v = store.save_ideas([idea()])[0]["payload"]["backtest_gate"]
     detail = next(r["detail"] for r in v["reasons"] if r["code"] == "VIX_UNAVAILABLE")
     assert "backtest Kite cache: unreadable (OSError)" in detail and "idea store" in detail and "no bars" in detail
+    assert v["evidence_state"] == backtest_gate.DATA_FAULT and "VIX_UNAVAILABLE" in v["data_faults"]
 
 
 def test_the_backtest_cache_stays_the_first_vix_source(tmp_path, gate_root, enforce_policy):
@@ -53,3 +54,20 @@ def test_the_backtest_cache_stays_the_first_vix_source(tmp_path, gate_root, enfo
     v = store.save_ideas([idea()])[0]["payload"]["backtest_gate"]
     assert v["regime"]["vix_source"] == backtest_gate.VIX_SOURCE_CACHE
 
+
+def test_every_verdict_says_whether_it_rests_on_a_figure_no_evidence_or_a_data_fault():
+    assert verdict()["evidence_state"] == backtest_gate.FIGURE and verdict()["data_faults"] == []
+    for bun, reg, code in ((bundle(status="NO_CACHE", run=None), regime(), "NO_CACHE"),
+                           (bundle(run=None), regime(), "NO_COMPLETE_RUN"),
+                           (bundle(run={"run_id": "r1", "config_version": "OLD"}), regime(), "CONFIG_VERSION_MISMATCH"),
+                           (bundle(own=None), regime(market_vol="UNAVAILABLE", codes=["VIX_UNAVAILABLE"]),
+                            "VIX_UNAVAILABLE")):
+        v = verdict(reg=reg, bun=bun)
+        assert v["evidence_state"] == backtest_gate.DATA_FAULT and code in v["data_faults"], (code, v["reasons"])
+        assert v.get("expectancy") is None
+    no_cell = verdict(bun=bundle(own=None))
+    assert no_cell["evidence_state"] == backtest_gate.NO_EVIDENCE and no_cell["data_faults"] == []
+    negative = verdict(bun=bundle(own=good_cell(expectancy=-10.0)))
+    assert negative["evidence_state"] == backtest_gate.FIGURE
+    error = backtest_gate.error_verdict({"kind": "OPTION"}, {"event_id": "e"}, RuntimeError("x"))
+    assert error["evidence_state"] == backtest_gate.DATA_FAULT and error["data_faults"] == ["EVALUATION_ERROR"]

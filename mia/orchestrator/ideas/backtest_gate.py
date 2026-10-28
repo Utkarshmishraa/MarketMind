@@ -101,6 +101,30 @@ TEXT = {
 
 log = logging.getLogger(__name__)
 
+# T-2121 (funnel review 28 Oct: ~300 of 680 HOLD verdicts were data faults counted as evidence): what a verdict rests
+# on. FIGURE: an evaluated cell with an expectancy after costs. DATA_FAULT: no figure because an input was missing,
+# unreadable or built for other code (the codes below). NO_EVIDENCE: no figure although every input was there (no
+# regime-matched cell, too few trades). ``data_faults`` lists every fault code of the verdict, figure or not.
+FIGURE, NO_EVIDENCE, DATA_FAULT = "FIGURE", "NO_EVIDENCE", "DATA_FAULT"
+DATA_FAULT_CODES = frozenset({
+    "NO_CACHE", "LOOKUP_ERROR", "NO_COMPLETE_RUN", "CONFIG_VERSION_MISMATCH", "CACHE_AFTER_DECISION", "STALE",
+    "REGIME_UNAVAILABLE", "REGIME_STALE", "VIX_UNAVAILABLE", "VIX_STALE", "ALIGNMENT_UNAVAILABLE",
+    "DIRECTION_FILTER_UNAVAILABLE", "MISSING_STAT", "THRESHOLD_MISSING", "INVALID_MODE", "UNKNOWN_KIND",
+    "EVALUATION_ERROR"})
+
+
+def evidence_state(verdict: dict) -> tuple[str, list[str]]:
+    """T-2121: (FIGURE / DATA_FAULT / NO_EVIDENCE, the verdict's data-fault codes in reason order)."""
+    faults = [r["code"] for r in verdict.get("reasons") or [] if isinstance(r, dict) and r.get("code") in DATA_FAULT_CODES]
+    if finite(verdict.get("expectancy")) is not None:
+        return FIGURE, faults
+    return (DATA_FAULT if faults else NO_EVIDENCE), faults
+
+
+def label_evidence(verdict: dict) -> dict:
+    verdict["evidence_state"], verdict["data_faults"] = evidence_state(verdict)
+    return verdict
+
 
 # ── pure evaluation ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -357,7 +381,7 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
                     r["detail"] = f"{r['detail']}; {line}"
             out["reason"] = (reasons[0]["detail"] if reasons[0]["code"] == "CONFIG_VERSION_MISMATCH"
                              else f"{out['reason']}; {line}")
-    return out
+    return label_evidence(out)
 
 
 def error_verdict(idea: dict, event: dict, exc: BaseException | str, mode: str | None = None) -> dict:
@@ -368,7 +392,8 @@ def error_verdict(idea: dict, event: dict, exc: BaseException | str, mode: str |
             "event_id": event.get("event_id"), "event_type": event.get("type"), "family": who["family"],
             "symbol": who["symbol"], "side": who["side"], "kind": who["kind"], "verdict": HOLD,
             "code": "EVALUATION_ERROR", "reason": f"{TEXT['EVALUATION_ERROR']} ({detail})",
-            "reasons": [{"code": "EVALUATION_ERROR", "detail": f"{TEXT['EVALUATION_ERROR']} ({detail})"}]}
+            "reasons": [{"code": "EVALUATION_ERROR", "detail": f"{TEXT['EVALUATION_ERROR']} ({detail})"}],
+            "evidence_state": DATA_FAULT, "data_faults": ["EVALUATION_ERROR"]}
 
 
 # ── regime inputs (as of the previous close; same functions as the backtest) ──────────────────────────────────
