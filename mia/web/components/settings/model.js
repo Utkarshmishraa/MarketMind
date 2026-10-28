@@ -228,7 +228,6 @@ export function enforcementChip(row, gate, check = CHECK_FOR[row?.id]) {
       if (!never) return make('ENFORCED', 'ENFORCED · override rule not available (the risk settings could not be read)', 'act');
       return make('OVERRIDE', `ENFORCED · override with written reason${minChars ? ` (${minChars}+ characters)` : ''}`, 'ok');
     }
-    if (row?.id === 'rules.trading_mode') return make('ENV_ONLY', 'ENFORCED · environment only', 'ok');
     if (row?.id === 'rules.risk_gate_mode') {
       return row.value === 'enforce' ? make('ENFORCED', 'ENFORCED · fail closed', 'ok') : make('ADVISORY', `ADVISORY (${row.value ?? 'mode unknown'})`, 'act');
     }
@@ -356,8 +355,6 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
     meaning: "The broker's time, not MarketMind's; Zerodha may change it. MIS positions only.", source: 'broker_rules.yaml zerodha.mis_square_off_ist.fo'});
 
   // Safety
-  add({id: 'rules.trading_mode', label: 'Trading mode', group: 'Safety', rec: () => 'environment only',
-    meaning: 'SHADOW calculates everything and sends nothing; the system never places an order.', source: 'ORCHESTRATOR_TRADING_MODE'});
   add({id: 'engine.mode', label: 'Signal engine mode', group: 'Safety', rec: () => 'watch only',
     meaning: 'observe records signals and sends nothing.', source: 'signal engine mode'});
   return out;

@@ -94,19 +94,13 @@ def _snapshot_json(snapshot: Any) -> dict[str, Any]:
     }
 
 
-_TRADING_MODES = ("SHADOW", "PAPER", "ALERT")
-
-
 def _config_check(settings: Any) -> tuple[bool, str | None]:
     """T-261 /health/ready `config` check: the settings the service runs on are loaded and usable (a database path
-    and a known trading mode). In-memory only, no I/O, never raises."""
+    is set). In-memory only, no I/O, never raises."""
     if settings is None:
         return False, "settings not loaded"
     if not str(getattr(settings, "database_path", "") or "").strip():
         return False, "database_path is not set"
-    mode = getattr(settings, "trading_mode", None)
-    if mode not in _TRADING_MODES:
-        return False, f"trading_mode {mode!r} is not one of {', '.join(_TRADING_MODES)}"
     return True, None
 
 
@@ -142,7 +136,6 @@ def create_app(
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
     supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
     from orchestrator.ideas.store import IdeaStore
-    from orchestrator.inbox import trade_event_text
     idea_store = IdeaStore(config.database_path, "LIVE")
     from orchestrator.events import attach as attach_change_events
     attach_change_events(idea_store, decision_events)   # T-586: committed idea / inbox writes -> SSE change hints
@@ -153,33 +146,6 @@ def create_app(
         return regime_vocab.evidence_regime(repo.latest_regime_snapshot("NIFTY"),
                                             market_status.captured_at(repo, "regime", "NIFTY"))
     idea_store.regime_source = _idea_regime
-
-    async def deliver_outbox():
-        """Durable decision events wait in the approval inbox. T-1183: an approval is recorded only; nothing is forwarded."""
-        import asyncio
-        while True:
-            supervisor.beat("deliver_outbox")   # T-261 heartbeat: one per pass
-            notification_ready.clear()
-            for event in await asyncio.to_thread(repo.pending_deliveries):
-                if event.get("mode") == "SHADOW":
-                    await asyncio.to_thread(repo.accept_delivery, event["event_id"])   # T-374 (M-003)
-                    continue
-                title, message = trade_event_text(event)
-                try:
-                    await asyncio.to_thread(lambda: idea_store.inbox.accept(event_id=event["event_id"], source="ORCHESTRATOR",
-                        category="TRADE", title=title, message=message, payload=event,
-                        symbol=event.get("underlying") or event.get("instrument"),
-                        event_at=event.get("event_timestamp")))
-                except ValueError:
-                    _log.warning("Outbox event %s conflicts with an existing inbox item", event["event_id"])
-                    # T-446: recorded with both payload hashes instead of dropped silently
-                    conflict = await asyncio.to_thread(idea_store.inbox.conflict_record, event["event_id"], event)
-                    telemetry.emit("outbox_conflict", level="WARNING", **conflict)
-                await asyncio.to_thread(repo.accept_delivery, event["event_id"])
-            try:
-                await asyncio.wait_for(notification_ready.wait(), timeout=2)
-            except asyncio.TimeoutError:
-                pass
 
     async def deliver_equity_handoffs():
         """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
@@ -225,32 +191,6 @@ def create_app(
                              extra={"error_class": type(exc).__name__})
                 supervisor.report("lapse_sweeper", exc)
 
-    async def deliver_handoffs():
-        import asyncio
-        import httpx
-        from orchestrator.loopback_url import service_client, within
-        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
-            while True:
-                supervisor.beat("deliver_handoffs")   # T-261 heartbeat
-                handoff_ready.clear()
-                if config.trade_tracker_url:
-                    for setup in await asyncio.to_thread(repo.pending_tracker_handoffs):
-                        try:
-                            response = await within(client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades",
-                                                                json=setup, headers=service_headers()), 3)   # T-1190
-                            response.raise_for_status()
-                            acknowledgement = response.json()
-                            if acknowledgement.get('status') != 'accepted' or acknowledgement.get('trade_id') != setup['trade_id']:
-                                break
-                            await asyncio.to_thread(repo.accept_tracker_handoff, setup)
-                            notification_ready.set()
-                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
-                            break
-                try:
-                    await asyncio.wait_for(handoff_ready.wait(), timeout=2)
-                except asyncio.TimeoutError:
-                    pass
-
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         import asyncio
@@ -281,8 +221,6 @@ def create_app(
         # T-261: every loop with a heartbeat declares max_silence = one slow pass + margin (passes are 2-5 s apart;
         # the lapse sweeper beats while it waits, so its configured interval does not matter). A silent loop turns
         # `stale` -> /health/ready 503. Loops run 24 h a day, so there is no warm-up or off-session exemption.
-        sv.spawn("deliver_outbox", deliver_outbox, max_silence=180)
-        sv.spawn("deliver_handoffs", deliver_handoffs, max_silence=180)
         sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs, max_silence=180)
         sv.spawn("operations_probe", operations.batch, required=False)
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
@@ -399,7 +337,6 @@ def create_app(
     app.state.forecast_engine = forecast_engine
     app.state.risk_engine = risk_engine
     app.state.level_tracker = level_tracker
-    app.state.trading_mode = config.trading_mode
 
     app.state.decision_events = decision_events
 
@@ -423,8 +360,6 @@ def create_app(
     from collections import OrderedDict
     import asyncio
     import time
-    notification_ready = asyncio.Event()
-    handoff_ready = asyncio.Event()
     replay_cache = OrderedDict()
     replay_lock = asyncio.Lock()
     chart_cache = ChartCache(max_entries=50)    # T-250 V6: lifetime follows the bar interval; stale-on-error
@@ -649,11 +584,6 @@ def create_app(
         if not availability['enabled']:
             raise HTTPException(403, availability['reason'])
         return availability
-
-    @app.get('/api/orchestrator/release')
-    async def release_readiness():
-        from orchestrator.release import release_status
-        return release_status(config, repo)
 
     @app.get("/api/orchestrator/demo/option-chart")
     async def demo_option_chart(option_type: str = "PE", timeframe: str = "5m"):
@@ -995,7 +925,6 @@ def create_app(
             "service": "market-orchestrator",
             "status": "ready",
             "as_of": utc_iso(now),
-            "mode": config.trading_mode,
             "providers": health_rows,
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
@@ -1246,11 +1175,7 @@ def create_app(
         decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop
         # T-564: config hash + SQLite write (config_snapshots, provenance) in a thread, never on the event loop
         await asyncio.to_thread(config_snapshot.check)   # T-289: baseline at the first cycle; CHANGED later
-        handoff_ready.set()
-        notification_ready.set()
         decision_events.publish(decision)
-
-        # Notification outbox was persisted atomically with the decision.
 
         return {
             "trigger": trigger,
@@ -1452,7 +1377,6 @@ def create_app(
             "stored": stored,
             "restart": forecast_summary["restart"],             # T-487: RESTORED / FORECAST_RESET_BY_RESTART / CLEAN_START
             "reset_marker": forecast_summary["reset_marker"],   # T-487: set while NO_TRADE awaits a new setup
-            "trading_mode": config.trading_mode,
             "as_of": utc_iso(datetime.now(timezone.utc)),
         }
 

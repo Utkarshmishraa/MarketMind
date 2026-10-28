@@ -183,31 +183,9 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
   return {text: 'Kite not logged in · log in on the live PC', short: 'Kite not logged in', tone: 'action', kind: 'none'};
 }
 
-/** One mode pill for a reported trading mode. "no orders" is a fixed fact of the system. */
-function modePill(mode) {
-  // T-607: the one-row header shows the short form. T-1183: nothing is forwarded, so the pill names no forwarding.
-  const modeText = mode || 'Mode not reported';
-  return {text: `${modeText} · no orders`, short: modeText, phone: modeText, tone: mode === 'SHADOW' ? 'info' : 'action', mode};
-}
-
-/**
- * T-1291: the trading mode as the readiness read reports it. GET /session/today is already polled by the shell on every
- * page (once a minute); the server's "Trading mode SHADOW" check carries the Orchestrator's own mode as "Mode <MODE>"
- * (mia/server session_controller). Copied, never inferred: null when the check or its mode is missing or unknown.
- */
-export function readinessMode(today) {
-  const check = (Array.isArray(today?.checks) ? today.checks : []).find((c) => /^trading mode\b/i.test(String(c?.name || '')));
-  const match = /^Mode\s+([A-Z_]+)$/i.exec(String(check?.detail || '').trim());
-  const mode = match ? match[1].toUpperCase() : null;
-  return mode && mode !== 'UNKNOWN' ? mode : null;
-}
-
-/** T-1291 / T-1283: the mode pill of every page, from the readiness read (the one source of the mode in the shell). */
-export function readinessModeView(today) {
-  if (today === undefined) return {text: 'mode …', tone: 'info'};
-  const mode = readinessMode(today);
-  return mode ? modePill(mode) : {text: 'mode not known', tone: 'info'};
-}
+/** T-2122 (owner 28 Oct 2026): the SHADOW / PAPER / ALERT trading mode is deleted. The chip says the one fixed fact,
+ *  true by construction (no order code; Kite read-only allowlist); nothing is read for it. */
+export const NO_ORDERS_CHIP = Object.freeze({text: 'No orders', full: 'Decision support only: MarketMind never places orders.', tone: 'info'});
 
 /** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "NO CALENDAR"). */
 export const phaseShort = (phase) => String(phase?.label || '').split(' · ')[0];

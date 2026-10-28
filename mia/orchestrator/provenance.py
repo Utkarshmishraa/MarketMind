@@ -1,7 +1,7 @@
 """T-365 (P-001 / P-002 / K-003 / K-004): which code and which configuration produced a stored record.
 
-One ``config_id`` = sha256 over the sorted contents of every ``mia/config/*.yaml`` plus ``market_calendar.json`` and
-``release_approval.json`` (each file name + bytes, a missing JSON file hashes as MISSING) plus the sorted allow-listed
+One ``config_id`` = sha256 over the sorted contents of every ``mia/config/*.yaml`` plus ``market_calendar.json``
+(each file name + bytes, a missing JSON file hashes as MISSING) plus the sorted allow-listed
 behaviour environment variables (name=value). Secret-looking names (token, key, secret, password, ...) and
 location-only names (URL, host, port, path, dir, file) are never part of it, so the id carries no credential.
 
@@ -25,7 +25,7 @@ from orchestrator import clock as clk
 
 MIA_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = MIA_ROOT / "config"
-JSON_FILES = ("market_calendar.json", "release_approval.json")
+JSON_FILES = ("market_calendar.json",)
 ENV_PREFIXES = ("ORCHESTRATOR_", "NOTIFICATION_FORWARD", "IDEAS_", "DECISION_SCHEDULER_", "AIAD_", "MIA_",
                 "SIGNAL_ENGINE_", "CANDLE_", "CONTRACT_FACTS_", "ALERT_", "ALARM_", "SESSION_", "TRACKER_")
 _SECRET_MARKERS = ("TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "CREDENTIAL", "COOKIE", "AUTH", "PIN", "TOTP")

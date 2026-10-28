@@ -14,7 +14,7 @@ async function mockPhone(page: Page) {
     if (p === SHELL_MACHINE_PATH) return route.continue();
     if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fallback();
     if (p.endsWith('/settings-overview')) return route.fulfill({json: {settings: [
-      {id: 'rules.trading_mode', display: 'SHADOW'},
+      {id: 'engine.mode', display: 'observe'},
     ]}});
     if (p.endsWith('/kite/status')) return route.fulfill({json: {connected: true, hasCredentials: true}});
     if (p.endsWith('/session/mode')) return route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}});
@@ -35,8 +35,8 @@ for (const path of ['/dashboard', '/ai/news']) {
     await page.goto(path);
     // T-1399: the status words are in the Market panel, which is the sideways ticker under the header on the phone
     const mode = page.locator('[data-testid="market-panel"] [data-chip="mode"]');
-    await expect(mode).toHaveText('Mode —');   // T-1399: an unreported mode, full words in its title
-    await expect(mode).toHaveAttribute('title', 'mode not known');
+    await expect(mode).toHaveText('No orders');   // T-2122: a fixed fact, full words in its title
+    await expect(mode).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');
     const clipped = await page.locator('[data-testid="market-panel"] [data-chip]').evaluateAll(chips =>
       chips.filter(el => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1).map(el => el.getAttribute('data-chip')));
     expect(clipped, 'every visible status chip fits').toEqual([]);

@@ -33,7 +33,7 @@ export function SystemSection({config, overview, accounts, accountsError = '', l
   const role = machine?.role === 'live' ? 'Live machine' : machine?.role === 'dev' ? 'Development PC: never log in to Kite here' : 'Machine role not set';
   const rows = [
     ['Machine', `${role} (${machine?.source || 'unreadable'})`],
-    ['Trading mode', byId['rules.trading_mode']?.display ?? UNAVAILABLE],
+    ['Orders', 'Decision support only: MarketMind never places orders.'],
     ['Signal engine', byId['engine.mode']?.display ?? UNAVAILABLE],
     ['Settings read', overview?.generated_at ? `${istClock(overview.generated_at)} IST` : UNAVAILABLE],
     ['Machine configuration read', config?.loadedAt ? `${istClock(config.loadedAt)} IST` : UNAVAILABLE],

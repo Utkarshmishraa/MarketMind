@@ -53,7 +53,6 @@ const TODAY_OK = {
   checks: [
     { name: 'Zerodha session', status: 'PASS', detail: 'Valid for today' },
     { name: 'Services', status: 'PASS', detail: 'platform healthy, orchestrator healthy, server healthy, insight healthy, tracker healthy' },
-    { name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW' },
     { name: 'AI analysis (AIAD)', status: 'PASS', detail: 'Available' },
     { name: 'Session recorder', status: 'PASS', detail: 'Last write 10 s ago' },
   ],
@@ -373,15 +372,13 @@ describe('5-8. Cash read, services, mode, recorder', () => {
     expect(cashCheck({ risk: RISK, routine: R('09:30:00') }).state).toBe('PASS');
     expect(cashCheck({ risk: null, riskError: 'x', routine: R('09:30:00') }).state).toBe('UNAVAILABLE');
   });
-  it('recorder age as a clock time; mode FAIL when the trading mode is not SHADOW', () => {
-    const [svc, mode, rec] = sessionChecks({ today: TODAY_OK });
+  it('recorder age as a clock time; T-2122: no SHADOW mode check (the trading mode is deleted)', () => {
+    const checks = sessionChecks({ today: TODAY_OK });
+    expect(checks.map(c => c.id)).toEqual(['services', 'rec']);
+    const [svc, rec] = checks;
     expect(svc.state).toBe('PASS');
-    expect(mode.state).toBe('PASS');
     expect(rec.detail).toMatch(/last write \d\d:\d\d:\d\d/);
-    expect(mode.title).toBe('SHADOW mode');
-    expect(mode.detail).not.toMatch(/forwarding/i);   // T-1183: nothing is forwarded
-    const bad = { ...TODAY_OK, checks: TODAY_OK.checks.map(c => (c.name === 'Trading mode SHADOW' ? { ...c, status: 'FAIL', detail: 'Mode PAPER' } : c)) };
-    expect(sessionChecks({ today: bad })[1].state).toBe('FAIL');
+    expect(checks.map(c => c.title).join(' ')).not.toMatch(/SHADOW|trading mode/i);
     expect(sessionChecks({ today: null, error: 'HTTP 500' })[0].state).toBe('UNAVAILABLE');
   });
   it('uses page names for service ids and shows degradation causes returned by the health read', () => {
@@ -430,13 +427,13 @@ describe('controls: every row of today, honest', () => {
     today: TODAY_OK, alertCap: { value: 5, choices: [3, 5, 10] }, remoteViewer: false, batch: HEALTH_OK };
   it('keeps all 11 current rows without obsolete Wi-Fi access or forwarding controls', () => {
     const rows = controlRows(input);
-    expect(rows).toHaveLength(11);
+    expect(rows).toHaveLength(10);
     expect(rows.map(r => r.id)).not.toContain('forwarding');   // T-1183
     for (const id of ['alert-budget', 'study']) expect(rows.map(r => r.id)).toContain(id);
     expect(rows.find(r => r.id === 'alert-budget').affects).toMatch(/tracked, never shown/);
     expect(rows.find(r => r.id === 'batches').value).toMatch(/backtest cache: last success 2026-10-07/);
   });
-  it('engine and trading mode stay safe; alert cap is available in the owner app', () => {
+  it('the engine mode stays safe; alert cap is available in the owner app', () => {
     const pc = controlRows(input);
     for (const id of NEVER_FROM_BROWSER) expect(pc.find(r => r.id === id).writable).toBe(false);
     expect(pc.filter(r => r.writable).map(r => r.id)).toEqual(['alert-cap']);
@@ -452,7 +449,7 @@ describe('the page', () => {
     notesError: '', screenshots: 0, learn: true, message: '' };
   const handlers = { readAll() {}, retry() {}, pasteBan() {}, saveNote() {}, saveShot() {}, saveCap() {} };
   it('orders the eight checks: Kite, ban, calendar, data, cash, services, mode, recorder', () => {
-    expect(checks.map(c => c.id)).toEqual(['kite', 'ban', 'cal', 'data', 'risk', 'services', 'mode', 'rec']);
+    expect(checks.map(c => c.id)).toEqual(['kite', 'ban', 'cal', 'data', 'risk', 'services', 'rec']);
   });
   it('PC: why, mark-read, paste fallback, notes, the one control, teaching', () => {
     const html = renderToStaticMarkup(<SessionView {...props} risk={riskRows(RISK_EMPTY, null, { routine })} controls={controlRows({ alertCap: { value: null, choices: [5] } })} handlers={handlers} />);

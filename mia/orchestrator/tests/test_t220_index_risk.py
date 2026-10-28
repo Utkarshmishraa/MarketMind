@@ -1,16 +1,15 @@
-"""T-220: index (NIFTY) reward:risk / rupee risk checks, the full release-gate ALERT guard and the trading-mode
-source. All prices, lots and decisions here are SIMULATED test values, never market data."""
+"""T-220: index (NIFTY) reward:risk / rupee risk checks and the CONTEXT-only NIFTY decision. All prices, lots and
+decisions here are SIMULATED test values, never market data."""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-import logging
 import pytest
 import yaml
 
 from orchestrator.contracts import DataMode, DataStatus, RiskDecision, Source
-from orchestrator.engine import DecisionEngine, risk_yaml_mode_check
+from orchestrator.engine import DecisionEngine
 from orchestrator.instruments import ContractFactsStore, parse_contract_facts
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository
@@ -178,9 +177,9 @@ def _entry_analysis(now, candles=True):
     return analysis
 
 
-def _decide(tmp_path, mode, analysis=None, results=None):
+def _decide(tmp_path, analysis=None, results=None):
     now = datetime.now(timezone.utc)
-    settings = replace(make_settings(tmp_path / "t220.db"), trading_mode=mode, config_dir=tmp_path)
+    settings = replace(make_settings(tmp_path / "t220.db"), config_dir=tmp_path)
     repo = Repository(settings.database_path)
     repo.initialize()
     return DecisionEngine(settings, repo).create_decision(
@@ -189,68 +188,31 @@ def _decide(tmp_path, mode, analysis=None, results=None):
 
 
 # T-409 / U1 + U5 (user 8 Oct 2026): the NIFTY engine has no ALERT path any more. Even a complete, risk-ALLOWED
-# ENTRY_TRIGGERED analysis with a trade_setup records CONTEXT in every mode, and the release ALERT gate is never
-# consulted (the gate itself, release.release_status, keeps its own tests and still serves /release).
+# ENTRY_TRIGGERED analysis with a trade_setup records CONTEXT. T-2122 (owner 28 Oct): the trading mode and the NIFTY
+# ALERT release gates are deleted; a decision carries no mode and the release module has no gate set.
 
-@pytest.mark.parametrize("mode", ["ALERT", "PAPER", "SHADOW"])
-def test_entry_analysis_records_context_and_never_consults_the_alert_gate(tmp_path, monkeypatch, mode):
+def test_entry_analysis_records_context_without_a_trading_mode(tmp_path):
     from orchestrator import release
-    called = []
-    monkeypatch.setattr(release, "release_status", lambda *a, **k: called.append(1))
-    decision = _decide(tmp_path, mode)
-    assert decision["decision"] == "CONTEXT" and decision["mode"] == mode
-    assert decision["trade_setup"] is None and called == []
+    decision = _decide(tmp_path)
+    assert decision["decision"] == "CONTEXT" and "mode" not in decision
+    assert decision["trade_setup"] is None
+    assert not hasattr(release, "release_status") and not hasattr(release, "strategy_validation")
 
 
 def test_no_fresh_source_records_no_trade_with_a_plain_reason(tmp_path):
-    decision = _decide(tmp_path, "SHADOW", results=[])
+    decision = _decide(tmp_path, results=[])
     assert decision["decision"] == "NO_TRADE"
     assert "No fresh live price source: no market context this cycle." in decision["reasons"]
     assert not any("Two independent" in r for r in decision["reasons"])
 
 
-# ---- (3) trading mode comes from ORCHESTRATOR_TRADING_MODE only ---------------------------------------------
+# ---- (3) T-2122: no trading mode anywhere (owner 28 Oct: decision support only, MarketMind never places orders) ----
 
-def _settings_with_yaml(tmp_path, yaml_mode, env_mode="SHADOW"):
-    if yaml_mode is not None:
-        (tmp_path / "risk.yaml").write_text(f"mode: {yaml_mode}\n", encoding="utf-8")
-    return replace(make_settings(tmp_path / "mode.db"), trading_mode=env_mode, config_dir=tmp_path)
-
-
-@pytest.mark.parametrize("yaml_mode,env_mode,status", [
-    ("SHADOW", "SHADOW", "MATCH"), ("ALERT", "SHADOW", "MISMATCH"), ("PAPER", "SHADOW", "MISMATCH"),
-    ("SHADOW", "ALERT", "MISMATCH"), ("LIVE", "SHADOW", "INVALID"), (None, "SHADOW", "ABSENT")])
-def test_risk_yaml_mode_never_changes_the_effective_mode(tmp_path, yaml_mode, env_mode, status):
-    check = risk_yaml_mode_check(_settings_with_yaml(tmp_path, yaml_mode, env_mode))
-    assert check["effective_mode"] == env_mode
-    assert check["source"] == "ORCHESTRATOR_TRADING_MODE"
-    assert check["status"] == status
-
-
-def test_load_settings_ignores_risk_yaml_mode(tmp_path, monkeypatch):
+def test_settings_and_risk_yaml_carry_no_trading_mode(tmp_path, monkeypatch):
     from orchestrator.config import load_settings
-    (tmp_path / "risk.yaml").write_text("mode: ALERT\n", encoding="utf-8")
     monkeypatch.setenv("ORCHESTRATOR_CONFIG_DIR", str(tmp_path))
-    monkeypatch.delenv("ORCHESTRATOR_TRADING_MODE", raising=False)
-    assert load_settings().trading_mode == "SHADOW"
-
-
-def test_mode_mismatch_is_logged_once(tmp_path, caplog):
-    settings = _settings_with_yaml(tmp_path, "ALERT")
-    repo = Repository(settings.database_path)
-    repo.initialize()
-    engine_ = DecisionEngine(settings, repo)
-    with caplog.at_level(logging.WARNING, logger="orchestrator.engine"):
-        engine_.create_decision([], None)
-        engine_.create_decision([], None)
-    hits = [r for r in caplog.records if "ORCHESTRATOR_TRADING_MODE" in r.getMessage()]
-    assert len(hits) == 1
-    assert engine_.settings.trading_mode == "SHADOW"
-
-
-def test_repo_risk_yaml_mode_matches_the_default_env_mode():
-    cfg = yaml.safe_load(RISK_YAML.read_text(encoding="utf-8"))
-    assert cfg["mode"] == "SHADOW"
+    assert not hasattr(load_settings(), "trading_mode")
+    assert "mode" not in yaml.safe_load(RISK_YAML.read_text(encoding="utf-8"))
 
 
 # ── T-349: the engine measures reward:risk on entry.rr_basis, like the idea gate ──────────────────────────────

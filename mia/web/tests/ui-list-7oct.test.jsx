@@ -84,8 +84,9 @@ describe('4. session control: a real control only where a safe endpoint exists',
     expect(offline).toMatchObject({ writable: false, readOnly: 'no-endpoint', state: 'unknown' });
     expect(offline.value).toContain('not reported');
   });
-  it('SHADOW mode and the signal engine stay read-only as safe defaults; the rest say "no endpoint"', () => {
-    for (const id of ['engine', 'trading-mode']) expect(row(id)).toMatchObject({ writable: false, readOnly: 'safety' });
+  it('the signal engine stays read-only as a safe default; the rest say "no endpoint"; no trading-mode row (T-2122)', () => {
+    expect(row('engine')).toMatchObject({ writable: false, readOnly: 'safety' });
+    expect(row('trading-mode')).toBeUndefined();
     expect(row('forwarding')).toBeUndefined();   // T-1183
     for (const id of ['alert-budget', 'personal-alerts', 'test-mode', 'recorder', 'batches', 'study', 'learn', 'ai']) {
       expect(row(id)).toMatchObject({ writable: false, readOnly: 'no-endpoint' });

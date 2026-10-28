@@ -182,12 +182,6 @@ backtest_gate:
   peer_fallback: {enabled: true, order: [sector, bucket], own_veto_min_trades: 10}
   on_missing: HOLD                           # documentation of the rule; the code never passes on missing data
 
-# Paper/shadow mode
-# T-220: the EFFECTIVE trading mode comes only from the environment variable ORCHESTRATOR_TRADING_MODE
-# (orchestrator/config.py; unset or invalid -> SHADOW). This key is informational: the Orchestrator reads it at
-# start-up only to log a warning when it differs from the env mode. It can never raise (or lower) the mode;
-# editing it alone changes nothing. Keep it equal to the env value.
-mode: SHADOW   # SHADOW | PAPER | ALERT
 # T-1589 family ladder (orchestrator/family_ladder.py): an ELIGIBLE (certified + owner-approved) family x side whose
 # forward PAPER results decay is DEMOTED automatically (the gate holds it; the owner's approval row is untouched;
 # re-promotion needs a new certification and a new approval). One-sided CUSUM (Page 1954, "Continuous inspection

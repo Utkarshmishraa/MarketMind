@@ -64,8 +64,8 @@ const sessionOf = (body) => (body && typeof body.mode === 'string' ? body : null
 // a failed read is "not known" at once (the strip says UNVERIFIED), never the last good answer
 const known = (q, select) => (q.isError ? null : q.data === undefined ? undefined : select(q.data));
 
-/** The strip's one status source. T-1283: the trading mode is the readiness read's on every page (one source; System and
- * Settings read the 370 KB settings overview only for their own settings drawer, no longer for the pill). */
+/** The strip's one status source (System and Settings read the 370 KB settings overview only for their own settings
+ * drawer). T-2122: the mode chip is a fixed "No orders" fact, read from nothing. */
 export function useShellStatus() {
   // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
   const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(),

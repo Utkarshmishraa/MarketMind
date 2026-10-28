@@ -29,8 +29,8 @@ MONDAY_ACTIVE = datetime(2026, 10, 5, 11, 0, tzinfo=IST)   # Mon 5 Oct 2026 11:0
 def build_app(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
 
-    def build():
-        settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
+    def build(**overrides):
+        settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9", **overrides)
         repo = Repository(settings.database_path)
         manager = ProviderManager(settings, repo, httpx.AsyncClient(
             transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
@@ -47,9 +47,10 @@ def test_live_is_always_200_and_ready_is_200_with_every_required_loop_beating(bu
     assert ready.status_code == 200, ready.json()
     body = ready.json()
     assert body["ready"] is True and body["failing_workers"] == [] and body["database_readable"] is True
-    for loop in ("deliver_outbox", "deliver_handoffs", "deliver_equity_handoffs", "lapse_sweeper",
-                 "decision_scheduler"):
+    for loop in ("deliver_equity_handoffs", "lapse_sweeper", "decision_scheduler"):
         assert loop in body["required_workers"]
+    # T-2122: the NIFTY decision outbox and tracker hand-off loops are deleted (nothing ever filled them)
+    assert not {"deliver_outbox", "deliver_handoffs"} & set(body["required_workers"])
     # every required loop now declares a heartbeat (the ideas worker is disabled in unit tests)
     assert body["workers_without_heartbeat"] == []
     assert body["scheduler_gap_faults"] == 0
@@ -59,8 +60,7 @@ def test_every_supervised_loop_has_a_heartbeat_limit(build_app):
     app, _ = build_app()
     with TestClient(app):
         states = app.state.supervisor.states()
-    for name in ("deliver_outbox", "deliver_handoffs", "deliver_equity_handoffs", "lapse_sweeper",
-                 "decision_scheduler"):
+    for name in ("deliver_equity_handoffs", "lapse_sweeper", "decision_scheduler"):
         assert states[name]["max_silence"], name
 
 
@@ -69,17 +69,17 @@ def test_a_stale_heartbeat_makes_ready_503_naming_the_loop_while_live_stays_200(
     with TestClient(app) as client:
         sv = app.state.supervisor
         real_beat = sv.beat
-        sv.beat = lambda name: None if name == "deliver_outbox" else real_beat(name)   # the loop "hangs"
-        sv.workers["deliver_outbox"].last_beat = time.monotonic() - 10_000
+        sv.beat = lambda name: None if name == "deliver_equity_handoffs" else real_beat(name)   # the loop "hangs"
+        sv.workers["deliver_equity_handoffs"].last_beat = time.monotonic() - 10_000
         ready = client.get("/health/ready")
         live = client.get("/health/live")
         health = client.get("/health").json()
     assert ready.status_code == 503
     body = ready.json()
-    assert body["ready"] is False and body["failing_workers"] == ["deliver_outbox"]
+    assert body["ready"] is False and body["failing_workers"] == ["deliver_equity_handoffs"]
     assert body["failing"][0]["state"] == "stale" and body["failing"][0]["seconds_since_heartbeat"] > 180
     assert live.status_code == 200
-    assert health["ready"] is False and health["ready_detail"]["failed_workers"] == ["deliver_outbox"]
+    assert health["ready"] is False and health["ready_detail"]["failed_workers"] == ["deliver_equity_handoffs"]
 
 
 def test_t585_health_is_also_served_under_the_proxied_prefix(build_app):
@@ -102,16 +102,17 @@ def test_ready_is_503_when_the_database_does_not_answer(build_app, monkeypatch):
 
 def test_injected_sqlite_error_restarts_the_loop_and_stores_a_traceback(build_app, monkeypatch):
     monkeypatch.setenv("WORKER_BACKOFF_INITIAL_SECONDS", "0.01")
-    app, repo = build_app()
+    from orchestrator.ideas.store import IdeaStore
     calls = {"n": 0}
-    real = repo.pending_deliveries
+    real = IdeaStore.pending_equity_handoffs
 
-    def flaky():
+    def flaky(self):
         calls["n"] += 1
         if calls["n"] == 1:
             raise sqlite3.OperationalError("database disk image is malformed")
-        return real()
-    monkeypatch.setattr(repo, "pending_deliveries", flaky)
+        return real(self)
+    monkeypatch.setattr(IdeaStore, "pending_equity_handoffs", flaky)
+    app, repo = build_app(trade_tracker_url="http://127.0.0.1:9")
     from market_observability.client import TelemetryClient
     emitted = []
     monkeypatch.setattr(TelemetryClient, "emit", lambda self, event, **data: emitted.append((event, data)))
@@ -120,13 +121,13 @@ def test_injected_sqlite_error_restarts_the_loop_and_stores_a_traceback(build_ap
         deadline = time.time() + 5
         while time.time() < deadline and not (calls["n"] >= 2 and any(e == "worker_failed" for e, _ in emitted)):
             time.sleep(0.05)
-        state = sv.states()["deliver_outbox"]
+        state = sv.states()["deliver_equity_handoffs"]
         ready = client.get("/health/ready")
     assert calls["n"] >= 2, "the loop was not restarted"
     assert state["restarts"] >= 1 and "OperationalError" in state["last_error"]
     incidents = [(e, d) for e, d in emitted if e == "worker_failed"]   # the Operations incident (telemetry)
     event, data = incidents[0]
-    assert event == "worker_failed" and data["worker"] == "deliver_outbox"
+    assert event == "worker_failed" and data["worker"] == "deliver_equity_handoffs"
     assert "Traceback" in data["traceback"] and "database disk image is malformed" in data["traceback"]
     assert ready.status_code == 200    # one restart is recovery, not "not ready"
 
@@ -218,21 +219,20 @@ def test_ready_names_each_check_and_the_failed_one(build_app, monkeypatch):
 def test_ready_is_503_when_the_config_is_not_usable(build_app, monkeypatch):
     import orchestrator.api as api_mod
     app, _ = build_app()
-    monkeypatch.setattr(api_mod, "_config_check", lambda settings: (False, "trading_mode 'LIVE' is not allowed"))
+    monkeypatch.setattr(api_mod, "_config_check", lambda settings: (False, "database_path is not set"))
     with TestClient(app) as client:
         ready = client.get("/health/ready")
         live = client.get("/health/live")
     assert ready.status_code == 503 and ready.json()["failed_checks"] == ["config"]
-    assert "LIVE" in ready.json()["config_error"] and live.status_code == 200
+    assert "database_path" in ready.json()["config_error"] and live.status_code == 200
 
 
-def test_config_check_rejects_missing_path_and_unknown_mode(tmp_path):
+def test_config_check_rejects_a_missing_path(tmp_path):
     from orchestrator.api import _config_check
     settings = make_settings(tmp_path / "o.sqlite3")
     assert _config_check(settings) == (True, None)
     assert _config_check(None)[0] is False
     assert _config_check(replace(settings, database_path=""))[0] is False
-    assert _config_check(replace(settings, trading_mode="LIVE"))[0] is False
 
 
 def test_live_does_no_io(build_app, monkeypatch):

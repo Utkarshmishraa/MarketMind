@@ -127,7 +127,7 @@ def _today_ist() -> str:
 # MIA's ideas live in the idea store) and no data-mode label at all, so the small model guessed. Both routes now carry
 # the day's ideas as a compact list (symbol, setup, status, outcome so far) within the evidence budget, the alert
 # counts, and an explicit data mode (LIVE; T-1851: mode=replay and the old TEST store are retired, 422).
-LIVE_LABEL = "LIVE (MIA shadow mode: MarketMind does not trade its ideas)"   # same wording as AIAD trade_desk
+LIVE_LABEL = "LIVE (decision support only: MarketMind never places orders)"   # same wording as AIAD trade_desk
 DAY_IDEAS_MAX = 200
 EVIDENCE_MAX_CHARS = 8600    # explain.MAX_CHARS (9000) less a margin; AIAD trims the whole prompt at 12000
 _OUTCOME_EVENTS = {"STOP_HIT": "stopped out", "TRAILING_STOP_HIT": "trailing stop hit", "TIME_EXIT": "time exit",

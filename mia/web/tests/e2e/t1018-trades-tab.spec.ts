@@ -91,7 +91,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
-    {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]})));
+    {id: 'engine.mode', value: 'observe', display: 'observe'}]})));
 }
 
 async function open(page: Page, width: number, height: number, path = '/personal-trades', status: Status = 'calm') {

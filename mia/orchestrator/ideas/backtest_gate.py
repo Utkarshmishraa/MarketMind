@@ -775,7 +775,6 @@ def _event_dict(event) -> dict:
 from orchestrator.inbox import HELD_BACKTEST, INFO_ONLY  # noqa: E402  (one definition: the inbox owns statuses)
 
 RELEASED = "RELEASED"
-PIPELINE_FAMILY = "PIPELINE_V1"     # certification family a pipeline-v1 historical replay would record (none yet)
 
 
 _last_mode: str | None = None    # T-878: the last backtest_gate.mode read successfully in this process
@@ -1006,41 +1005,3 @@ def index_plan_marker() -> dict:
             "thresholds": "UNCALIBRATED", "reasons": [{"code": "INDEX_PLAN_INFO_ONLY", "detail": reason}]}
 
 
-def pipeline_release_gate(config_dir: Path | None = None, decision: dict | None = None) -> dict | None:
-    """Release gate ``BACKTEST_GATE`` for NIFTY pipeline ALERT decisions (design 3.1, paths outside the idea store).
-    None unless backtest_gate.mode is enforce (the release status is then exactly as before). In enforce it passes
-    only when the gate cache holds a first (non-repeat) CERTIFIED, owner-approved (T-1152) certification of family PIPELINE_V1 (side CE / PE
-    of the decision when it is an ALERT) for the live gate config version. No pipeline-v1 historical replay exists
-    yet, so this gate is unmet and ALERT stays blocked (it already is: strategy validation is unmet). Never raises."""
-    # The same risk.yaml as the rest of the gate; a settings config_dir is used only when it really holds one (the
-    # default Settings.config_dir is relative to the working directory).
-    folder = Path(config_dir) if config_dir and (Path(config_dir) / "risk.yaml").is_file() else None
-    try:
-        from orchestrator.ideas.risk_gate import load_config
-        risk, _ = load_config(folder / "risk.yaml" if folder else None)
-    except Exception:
-        return None
-    gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {}
-    if gate.get("mode") != "enforce":
-        return None
-    side = {"ALERT_CE": "CE", "ALERT_PE": "PE"}.get(str((decision or {}).get("decision")))
-    passed, detail = False, "no pipeline-v1 historical replay certification for this configuration"
-    try:
-        from replay_lab.backtest import data_root, gate_store, load_config as backtest_config
-        bt = backtest_config()
-        root = data_root(bt)
-        path = gate_store.store_path(root, bt) if root is not None else None
-        if path is None or not path.is_file():
-            detail = "no backtest gate cache"
-        else:
-            version = gate_store.gate_config_version(folder)
-            certified = [c for c in gate_store.GateStore(path, read_only=True).certifications(version)
-                         if c.get("family") == PIPELINE_FAMILY and not c.get("repeat")
-                         and c.get("verdict") == "CERTIFIED" and (side is None or c.get("side") == side)
-                         and str(c.get("approval_ref") or "").strip()]   # T-1152: owner-approved only
-            if certified:
-                passed, detail = True, f"pipeline-v1 certified for config {version} ({len(certified)} cell(s))"
-    except Exception as exc:
-        passed, detail = False, f"backtest gate certification unreadable ({type(exc).__name__})"
-    return {"code": "BACKTEST_GATE", "passed": passed,
-            "detail": f"Pipeline ALERT needs a regime-matched backtest certification (T-225): {detail}."}

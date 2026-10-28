@@ -59,8 +59,7 @@ export function quoteWhy(staleSeconds) {
 export const WHY = {
   kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). Kite allows one session per `
     + 'API key, so log in on the live PC only: the dev PC never logs in, because a login there would log the live PC out.',
-  mode: 'SHADOW: signals are recorded and analysed; nothing is traded. MarketMind never places, '
-    + 'modifies or cancels an order. It cannot be changed from a page.',
+  mode: 'There is no order code and Kite is read through a read-only allowlist, so this never changes.',
   readOnly: 'MarketMind provides decision support only. Approval and settings changes follow their server-side validation rules; '
     + 'the private Tailscale connection gives the same app access as the local PC.',
   data: 'Market data comes from Kite through the market-data service of MIA (the one source). The age is when this page last heard from the server; a stopped Kite stream reads "No feed".',

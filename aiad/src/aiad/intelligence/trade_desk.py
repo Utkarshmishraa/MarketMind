@@ -150,7 +150,7 @@ PRICE_MEANING = {"NEW_IDEA": "entry level", "IDEA": "entry level", "ACTIVATED": 
                  "EXPIRY_EXIT": "bar close at the expiry exit", "CONVERTED": "flash stop level",
                  "IDEA_CANCELLED": "price when cancelled", "IDEA_EXPIRED": "price when expired"}
 REPLAY_LABEL = "REPLAY (historical test data, not live)"
-LIVE_LABEL = "LIVE (MIA shadow mode: MarketMind does not trade its ideas)"
+LIVE_LABEL = "LIVE (decision support only: MarketMind never places orders)"
 
 
 def price_basis(i: dict[str, Any]) -> str:

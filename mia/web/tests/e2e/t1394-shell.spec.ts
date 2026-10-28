@@ -55,14 +55,14 @@ for (const [w, h, bp] of SIZES) {
   });
 }
 
-test('T-1399 Market panel: session, SHADOW · Kite · data age, open risk (never P&L) and four indices + VIX with ages', async ({page}) => {
+test('T-1399 Market panel: session, No orders · Kite · data age, open risk (never P&L) and four indices + VIX with ages', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/backtesting');
   const p = panel(page);
   await expect(p.locator('[data-chip="phase"]')).toHaveText(/^IN SESSION · 3 h 1\d min left$/);
-  await expect(p.locator('[data-chip="mode"]')).toHaveText('SHADOW');
+  await expect(p.locator('[data-chip="mode"]')).toHaveText('No orders');   // T-2122: a fixed fact
   await expect(p.locator('[data-chip="kite"]')).toHaveText('Kite OK');
   await expect(p.locator('[data-chip="data"]')).toHaveText(/^Data \d+ s$/);
   await expect(p.getByTestId('market-open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
@@ -156,7 +156,7 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await menu.getByRole('button', {name: 'Compact'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   await menu.locator('[data-control="learn"]').click();
-  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('SHADOW: signals are recorded');
+  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('There is no order code');
   await menu.locator('[data-control="help"]').click();
   await expect(page.getByRole('dialog', {name: 'Keyboard shortcuts'})).toBeVisible();
   await page.keyboard.press('Escape');
@@ -184,7 +184,7 @@ test('T-1399 no price, session, Kite or open risk outside the Market panel (shel
       const chips = [...document.querySelectorAll('[data-chip="phase"],[data-chip="kite"],[data-chip="ws"],[data-chip="mode"],[data-chip="data"]')]
         .filter(el => !panelEl.contains(el)).map(el => el.getAttribute('data-chip'));
       const hdr = (document.querySelector('[data-testid="shell-header"]') as HTMLElement).innerText;
-      return {chips, hdrMoney: /₹|Rs|risk|NIFTY|SENSEX|VIX|SHADOW|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
+      return {chips, hdrMoney: /₹|Rs|risk|NIFTY|SENSEX|VIX|No orders|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
     });
     expect(outside.chips, `${path}: status chips only in the panel`).toEqual([]);
     expect(outside.hdrMoney, `${path}: no status, prices or money in the header`).toBe(false);

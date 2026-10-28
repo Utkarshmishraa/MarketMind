@@ -26,7 +26,7 @@ async function open(page: Page, path: string, size = LAYOUT.viewports.laptop, se
   await page.route('**/api/operations/board', route => route.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
   await page.route('**/api/orchestrator/batch-health', route => route.fulfill(json(BATCH)));
   await page.route('**/api/orchestrator/settings-overview', route => route.fulfill(json({generated_at: iso(1000),
-    settings: Array.from({length: 30}, (_, i) => ({key: `SETTING_${i}`, label: i === 7 ? 'Trading mode' : `Setting ${i}`, value: i === 7 ? 'SHADOW' : String(i), group: `Group ${i % 3}`}))})));
+    settings: Array.from({length: 30}, (_, i) => ({key: `SETTING_${i}`, label: i === 7 ? 'Signal engine mode' : `Setting ${i}`, value: i === 7 ? 'observe' : String(i), group: `Group ${i % 3}`}))})));
   await page.addInitScript(() => {
     (window as any).__cls = 0;
     new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
@@ -102,8 +102,8 @@ test('T-1403 System › Health: every setting opens in the drawer, searchable; K
   const drawer = page.locator('.ui-drawer');
   await expect(drawer).toHaveAttribute('data-open', 'true');
   await expect(drawer.getByTestId('system-settings')).toContainText('Group 0');
-  await drawer.getByRole('searchbox', {name: 'Search settings'}).fill('SHADOW');
-  await expect(drawer.getByText('Trading mode')).toBeVisible();
+  await drawer.getByRole('searchbox', {name: 'Search settings'}).fill('observe');
+  await expect(drawer.getByText('Signal engine mode')).toBeVisible();
   expect(seen.filter(p => p.endsWith('/api/orchestrator/settings-overview')).length).toBeGreaterThanOrEqual(1);
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveAttribute('data-open', 'false');

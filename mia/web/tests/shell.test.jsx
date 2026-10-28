@@ -11,7 +11,7 @@ import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/S
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { countdown, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
+import { NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
@@ -338,10 +338,11 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(() => datasetQuery('dataSources')).toThrow();
   });
 
-  it('T-1283 the mode pill reads the readiness check and always says no orders, never forwarding', () => {
-    const view = readinessModeView({checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]});
-    expect(view).toMatchObject({text: 'SHADOW \u00b7 no orders', short: 'SHADOW', phone: 'SHADOW', tone: 'info'});
-    expect(`${view.text} ${view.short} ${view.phone}`).not.toMatch(/forwarding|fwd/i);   // T-1183
+  it('T-2122 the mode chip is the fixed "No orders" fact; no trading mode is read or shown', async () => {
+    expect(NO_ORDERS_CHIP).toEqual({text: 'No orders', full: 'Decision support only: MarketMind never places orders.', tone: 'info'});
+    const model = await import('../components/shell/model.js');
+    expect('readinessModeView' in model || 'readinessMode' in model).toBe(false);
+    expect(`${NO_ORDERS_CHIP.text} ${NO_ORDERS_CHIP.full}`).not.toMatch(/SHADOW|PAPER|forwarding|fwd/i);   // T-1183
   });
 });
 
@@ -355,13 +356,11 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(live.tone).toBe('ok');
   });
 
-  it('T-1266 / T-1291 / T-1283 the mode comes from the readiness read on every page', () => {
-    expect(statusView({today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode not known', tone: 'act'});
-    expect(statusView({}, now, null).mode.text).toBe('Mode …');
-    const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
-    expect(statusView({today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
-    const paper = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
-    expect(statusView({today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
+  it('T-2122 the mode slot says "No orders" on every page, whatever the readiness read holds', () => {
+    expect(statusView({today: null}, now, null).mode).toBe(NO_ORDERS_CHIP);
+    expect(statusView({}, now, null).mode).toBe(NO_ORDERS_CHIP);
+    const old = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
+    expect(statusView({today: old}, now, null).mode).toBe(NO_ORDERS_CHIP);
   });
 
   it('Kite in one word with its full text; logged out is red; WS folds into Data', () => {

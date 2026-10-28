@@ -64,8 +64,7 @@ def transition(setup: TrackedSetup, state: str, quote: PriceObservation, now: da
     if now >= setup.expiry:
         return "EXPIRED"
     if (quote.quality != "VALID" or not 0 <= age <= quote_max_age_seconds()
-            or quote.observed_at < setup.triggered_at
-            or (setup.mode == "ALERT" and quote.mode != "LIVE")):
+            or quote.observed_at < setup.triggered_at):
         return "DATA_DEGRADED"
     if quote.premium <= setup.stop:
         return "STOP_HIT"

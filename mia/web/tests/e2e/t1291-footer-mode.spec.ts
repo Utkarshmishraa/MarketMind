@@ -1,10 +1,10 @@
 import {test, expect, type Page} from './support/test';
 import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH} from './support/config-context';
 
-// T-1291 (regression from T-1266): the shell footer said "mode UNAVAILABLE" on every page except System, because the mode
-// came only from settings-overview, which T-1266 loads only on /system and /settings. The footer now copies the mode from
-// the readiness read (GET /session/today, already polled by the shell on every page). Fails on the old code: /dashboard
-// showed "mode UNAVAILABLE" with this fixture. Every backend body is SIMULATED; the clock is fixed.
+// T-1291 (regression from T-1266): the shell footer said "mode UNAVAILABLE" on every page except System. T-2122 (owner
+// 28 Oct 2026): the SHADOW / PAPER / ALERT trading mode is deleted, so the slot is the fixed fact "No orders" on every
+// page, read from nothing: the readiness read below still carries an old-style mode row and the chip ignores it.
+// Fails on the old code (it showed "SHADOW"). Every backend body is SIMULATED; the clock is fixed.
 const NOW = '2026-10-22T11:00:00+05:30';
 
 async function mock(page: Page, reads: string[]) {
@@ -26,13 +26,13 @@ async function mock(page: Page, reads: string[]) {
   });
 }
 
-test('T-1291 / T-1399 the Market panel on the Dashboard shows the trading mode without loading settings-overview', async ({page}) => {
+test('T-1291 / T-2122 the Market panel on the Dashboard says No orders and never shows a trading mode', async ({page}) => {
   const reads: string[] = [];
   await mock(page, reads);
   await page.goto('/dashboard');
   const mode = page.locator('[data-testid="market-panel"] [data-chip="mode"]');
-  await expect(mode).toHaveText('SHADOW');
-  await expect(mode).toHaveAttribute('title', 'SHADOW · no orders');
-  await expect(mode).not.toContainText('UNAVAILABLE');
+  await expect(mode).toHaveText('No orders');
+  await expect(mode).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');
+  await expect(page.locator('[data-testid="market-panel"]')).not.toContainText('SHADOW');
   expect(reads.some(p => p.endsWith('/settings-overview')), 'T-1266: settings-overview stays off the Dashboard').toBe(false);
 });

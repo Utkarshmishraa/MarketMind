@@ -1,6 +1,3 @@
-import json
-import time
-from dataclasses import replace
 
 import httpx
 from fastapi.testclient import TestClient
@@ -10,27 +7,13 @@ from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
 
-def wait_for(check, seconds=10.0):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        result = check()
-        if result:
-            return result
-        time.sleep(0.1)
-    raise AssertionError("condition not met in time")
-
-
-def test_outbox_and_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp_path, monkeypatch):
+def test_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp_path, monkeypatch):
     """T-1183 (inverted from the old forwarding-switch test): the Desk has no forwarder. An approval is recorded only,
-    the inbox reports no forwarding fields and nothing is posted anywhere."""
-    settings = replace(make_settings(tmp_path / "orchestrator.sqlite3", insight=False), trading_mode="PAPER")
+    the inbox reports no forwarding fields and nothing is posted anywhere. T-2122: the NIFTY decision outbox and its
+    delivery loop are deleted (no decision carries a trading mode, so nothing ever filled it)."""
+    settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     repo = Repository(settings.database_path)
     repo.initialize()
-    watch = {"event_id": "forecast-1:WATCH_CE", "forecast_id": "forecast-1", "decision": "WATCH_CE", "mode": "PAPER",
-             "event_timestamp": "2026-10-01T05:30:00+00:00", "instrument": "NIFTY", "data_confidence": "HIGH",
-             "setup": {"watch_level": 25000, "entry_trigger": 25050, "invalidation": 24950}}
-    with repo.connect() as conn:
-        conn.execute("INSERT INTO delivery_outbox(event_id,payload_json) VALUES (?,?)", (watch["event_id"], json.dumps(watch)))
     posted = []
 
     async def fake_post(self, url, *args, **kwargs):
@@ -40,9 +23,8 @@ def test_outbox_and_tracker_events_wait_for_approval_and_an_approval_is_never_fo
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     with TestClient(create_app(settings, repo)) as client:
         inbox = lambda: client.get("/api/orchestrator/inbox").json()  # noqa: E731
-        item = wait_for(lambda: next((i for i in inbox()["items"] if i["event_id"] == watch["event_id"]), None))
-        assert item["status"] == "PENDING_APPROVAL" and item["source"] == "ORCHESTRATOR" and "WATCH CE" in item["message"]
         assert "forwarding_enabled" not in inbox()
+        assert not {"deliver_outbox", "deliver_handoffs"} & app_workers(client)
         tracker_event = {"event_id": "trade-1:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER",
                          "underlying": "NIFTY", "provider_symbol": "NFO:NIFTY26OCT25000CE",
                          "event_timestamp": "2026-10-01T06:00:00+00:00", "setup": {"entry": 100, "target_1": 120}}
@@ -54,8 +36,7 @@ def test_outbox_and_tracker_events_wait_for_approval_and_an_approval_is_never_fo
         assert "forward_approved" not in app_workers(client)
         row = next(i for i in inbox()["items"] if i["event_id"] == tracker_event["event_id"])
         assert "forward_status" not in row and "forwarded_at" not in row
-        pending = [i for i in inbox()["items"] if i["status"] == "PENDING_APPROVAL"]
-        assert [i["event_id"] for i in pending] == [watch["event_id"]]
+        assert [i for i in inbox()["items"] if i["status"] == "PENDING_APPROVAL"] == []
     assert not [u for u in posted if "telegram" in u or "notif" in u or ":8003" in u], posted
 
 

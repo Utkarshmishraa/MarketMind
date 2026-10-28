@@ -45,7 +45,7 @@ async function mock(page, base) {
     if (request.resourceType() === 'eventsource') return route.fulfill({contentType: 'text/event-stream', body: ': SIMULATED connected\n\n'});
     let body = {};
     if (pathname.endsWith('/zerodha/holdings/manual')) body = {rows: [], count: 0, source: 'manual-store', updatedAt: null, migratedAt: null, rupees: true};
-    if (pathname.endsWith('/settings-overview')) body = {settings: [{id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]};
+    if (pathname.endsWith('/settings-overview')) body = {settings: [{id: 'engine.mode', value: 'observe', display: 'observe'}]};
     if (pathname.endsWith('/session/today')) body = {checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED recorder current'}], open_positions: [], closed_positions: []};
     if (pathname.endsWith('/monitor')) body = {as_of: NOW, counts: {queue: 0, active: 0, waiting: 0}, queue: {items: []}, active: [], alerts: [], closed_today: {day: {trades: 0}, items: []}};
     if (pathname.endsWith('/batch-health')) {

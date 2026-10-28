@@ -29,7 +29,7 @@ groups:
     blurb: Capital base (the Kite fact), last entry time, broker rules and sizing facts. No personal limits (T-882); the owner's advisory loss warnings (22 Oct 2026) only warn, never block.
   rules:
     title: Trade rules
-    blurb: Idea levels, reward:risk, trailing, the gates and their modes, costs and trading mode.
+    blurb: Idea levels, reward:risk, trailing, the gates and their modes and costs.
   engine:
     title: Signal engine and scanner
     blurb: Mode observe/submit, thresholds, universe and the scanner.
@@ -497,40 +497,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner decision 22 Oct 2026 (T-1357): the families held for a negative backtest expectancy are approvable with a written reason, consistent with the thin-contract decision of the same day ("Approvable with a reason"). Switching the mode to enforce needs a fresh owner decision on overrides.'
-- id: rules.trading_mode
-  group: rules
-  source:
-    kind: env
-    name: ORCHESTRATOR_TRADING_MODE
-    service: orchestrator
-  default: SHADOW
-  label: Trading mode
-  meaning: SHADOW calculates everything and sends nothing; PAPER labels alerts [PAPER]; ALERT sends real decision-support alerts. Unset or invalid means SHADOW.
-  unit: mode
-  range: SHADOW | PAPER | ALERT
-  risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  glance: trading_mode
-- id: rules.risk_yaml_mode
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: mode
-  default: SHADOW
-  label: Mode written in risk.yaml (informational)
-  meaning: 'Informational only: the real mode is the environment setting. A mismatch only logs a warning.'
-  unit: mode
-  range: keep equal to the environment
-  risk_class: DISPLAY
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Legacy NIFTY pipeline mode (SHADOW|PAPER|ALERT); its alert path is unreachable (L-001).
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.trailing
   group: rules
   source:

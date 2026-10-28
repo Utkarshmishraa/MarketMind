@@ -20,6 +20,10 @@ _DECISION_EMOJI = {
 }
 
 
+# T-2122 (owner 28 Oct 2026): the one true sentence about orders, in place of the retired SHADOW / PAPER / ALERT mode.
+DECISION_SUPPORT_ONLY = "Decision support only: MarketMind never places orders."
+
+
 def format_message(alert: dict[str, Any]) -> str:
     """The notification text for an alert / trade event (T-453: moved unchanged from the former notifier)."""
     if isinstance(alert.get("message"), str) and alert["message"].strip():
@@ -27,7 +31,7 @@ def format_message(alert: dict[str, Any]) -> str:
     token = alert.get("event_type") or alert.get("decision", "UNKNOWN")
     label = _DECISION_EMOJI.get(token, f"[{token}]")
     instrument = alert.get("underlying") or alert.get("instrument", "UNKNOWN")
-    mode = alert.get("mode", "SHADOW")
+    mode = alert.get("mode")   # the tracked setup's PAPER / ALERT label; T-2122: no trading mode exists any more
     setup = alert.get("setup") or {}
     entry = setup.get("entry_trigger")
     watch = setup.get("watch_level")
@@ -36,8 +40,9 @@ def format_message(alert: dict[str, Any]) -> str:
         f"Market Inteli Assist — {label}",
         f"Instrument: {instrument}",
         # T-363 / D-005: no confidence or certainty line and no trend/range regime line: nothing validates them.
-        f"Mode: {mode}",
     ]
+    if mode:
+        lines.append(f"Mode: {mode}")
     if watch:
         lines.append(f"Watch level: {watch}")
     if entry:
@@ -62,8 +67,8 @@ def format_message(alert: dict[str, Any]) -> str:
     except (AttributeError, ValueError, TypeError):
         ts = "Unavailable"
     lines.append(f"Time: {ts}")
-    if mode == "SHADOW":
-        lines.append("(SHADOW mode — observation only, no real position)")
-    elif mode == "PAPER":
+    if mode == "PAPER":
         lines.append("(PAPER trade — simulated, not real capital)")
+    else:
+        lines.append(DECISION_SUPPORT_ONLY)
     return "\n".join(lines)

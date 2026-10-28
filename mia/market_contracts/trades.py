@@ -50,7 +50,8 @@ class TrackedSetup(BaseModel):
     target_2: float = Field(gt=0, allow_inf_nan=False)
     underlying_invalidation: float = Field(gt=0, allow_inf_nan=False)
     lot_size: int = Field(gt=0)
-    mode: Literal["PAPER", "ALERT"]
+    # T-2122: PAPER only. The ALERT hand-off (orchestrator/handoff.py, unreachable since T-409) is deleted.
+    mode: Literal["PAPER"]
 
     @model_validator(mode="after")
     def validate_levels(self):

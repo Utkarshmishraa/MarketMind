@@ -48,7 +48,7 @@ const SETTINGS = [
   row('rules.backtest_gate_mode', 'shadow', 'ADVISORY'), row('alerts.quote_stale', 120, 'ADVISORY'),
   row('alerts.early_exit.time_stop', { enabled: true, last_exit_ist: '15:15', minutes_before: 20 }, 'ADVISORY'),
   row('limits.broker_rules', { verified_on: '2026-10-08', mis_square_off_ist: { fo: '15:26' } }, 'ADVISORY'),
-  row('rules.trading_mode', 'SHADOW', 'ENFORCED'), row('engine.mode', 'observe', 'ENFORCED'),
+  row('engine.mode', 'observe', 'ENFORCED'),
   row('rules.stock_options', {}, 'NOT_ENFORCED'),
 ];
 const OVERVIEW = { generated_at: '2026-10-08T18:00:00+05:30', settings: SETTINGS };
@@ -149,7 +149,6 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(chip('rules.min_risk_reward').code).toBe('NOT_BLOCKING');
     expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'NOT ENFORCED' });
     expect(chip('limits.broker_rules').label).toBe('BROKER FACT');
-    expect(chip('rules.trading_mode').label).toBe('ENFORCED · environment only');
     expect(chip('rules.risk_gate_mode').label).toBe('ENFORCED · fail closed');
     expect(enforcementChip({ id: 'x.y' }, gate).code).toBe('UNKNOWN');
   });

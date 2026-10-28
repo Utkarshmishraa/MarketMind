@@ -96,8 +96,7 @@ def _live_from(source, **overrides):
         else:
             r.update(value=r["default"], origin="file", observable=True)
         rows.append(r)
-    return {"overview": {"settings": rows, "versions": {}}, "status": {"mode": "SHADOW"},
-            "version": {"commit": "8d7f3a1f"}}
+    return {"overview": {"settings": rows, "versions": {}}, "version": {"commit": "8d7f3a1f"}}
 
 
 def _result(report, row_id):
@@ -108,12 +107,12 @@ def test_t1151_policy_matching_defaults_is_ok_and_reads_no_secret():
     source = cli.overview(environ={})
     report = cli.verify_policy(_live_from(source), source, expect_sha="8d7f3a1fdeadbeef")
     assert report["ok"] is True and report["read_only"] is True
-    assert _result(report, "rules.trading_mode") == "OK" and _result(report, "engine.mode") == "OK"
+    assert _result(report, "engine.mode") == "OK"
+    assert not {"rules.trading_mode", "status.mode"} & {r["id"] for r in report["rows"]}   # T-2122: no trading mode
     assert FAKE not in json.dumps(report)
 
 
 @pytest.mark.parametrize("change,row_id,expected", [
-    ({"rules.trading_mode": {"value": "PAPER", "origin": "environment"}}, "rules.trading_mode", "DIFFERS"),
     ({"engine.mode": {"value": "submit", "origin": "machine override"}}, "engine.mode", "DIFFERS"),
     ({"limits.max_trades_per_day": {"value": 3, "origin": "file"}}, "limits.max_trades_per_day", "DIFFERS"),
     ({"rules.risk_gate_mode": {"value": None, "origin": "not visible here", "observable": False}},
@@ -129,9 +128,8 @@ def test_t1151_missing_reads_rows_or_wrong_commit_are_never_ok():
     source = cli.overview(environ={})
     live = _live_from(source)
     live["overview"]["settings"] = [r for r in live["overview"]["settings"] if r["id"] != "engine.mode"]
-    live["status"] = {"error": "URLError"}
     report = cli.verify_policy(live, source, expect_sha="0000000")
-    assert _result(report, "engine.mode") == "UNVERIFIED" and _result(report, "status.mode") == "UNVERIFIED"
+    assert _result(report, "engine.mode") == "UNVERIFIED"
     assert _result(report, "running_commit") == "DIFFERS" and report["ok"] is False
     assert cli.verify_policy({"overview": {"error": "URLError"}}, source)["ok"] is False
 

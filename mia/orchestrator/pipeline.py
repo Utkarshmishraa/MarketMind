@@ -34,8 +34,8 @@ _log = logging.getLogger(__name__)
 # ALERT_CE / ALERT_PE. (1) ForecastEngine.evaluate never sets ENTRY_TRIGGERED (only contracts.py defines it; the unused
 # mapper engine._map_decision was deleted in the 22 Oct orphan sweep); (2) this module passes option_stop=None / option_target_1=None, so the RiskEngine
 # always blocks OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE; (3) nothing produces analysis["trade_setup"].
-# The ALERT hand-off chain downstream (engine.py ALERT branch, handoff.tracked_setup, storage tracker_handoffs,
-# api.deliver_handoffs, release ALERT gate, evidence_image entry plan) is therefore DISABLED BY CONSTRUCTION. This
+# The ALERT hand-off chain downstream (handoff.tracked_setup, storage tracker_handoffs, api.deliver_handoffs, the
+# release ALERT gate) was deleted with the trading mode (T-2122, owner 28 Oct 2026). This
 # flag names that state; nothing may set it True without implementing and testing an option plan first.
 # T-409 / U1 + U5 (user 8 Oct 2026): PERMANENT. This pipeline is the NIFTY market-context card: it publishes context
 # (analysis["nifty_context"]) and labels the staged NIFTY ideas; it never has an entry, an ALERT token, a watch/armed

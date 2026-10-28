@@ -343,9 +343,7 @@ function handle(req, res) {
     {decision_id: 'SIM-e1', created_at: iso(12), decision: 'ALERT_CE', mode: 'PAPER', risk: {status: 'ALLOWED'},
       trade_setup: {provider_symbol: 'NIFTY26OCT25200CE', display_name: 'SIMULATED NIFTY 28 OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE', strike: 25200, expiry: '2026-10-28',
         entry_trigger_level: 25210, underlying_invalidation: 25120, instrument_token: 111}},
-    {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', mode: 'SHADOW', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
-  if (p === '/api/orchestrator/release') return json(res, {mode: 'SHADOW', status: 'BLOCKED', sample: {market_session: 'ACTIVE'}, observation: {status: 'OBSERVING', detail: 'SIMULATED observation'},
-    gates: [{code: 'MARKET_DATA_FRESH', passed: true, detail: 'SIMULATED quotes fresh'}, {code: 'SESSION_SIGN_OFF', passed: false, detail: 'SIMULATED owner sign-off missing'}], warning: 'SIMULATED: no alert is released.'});
+    {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
   if (p === '/api/orchestrator/health') return json(res, {orchestrator: 'healthy', server: 'healthy', insight: 'disabled', tracker: 'unavailable'});
   if (p === '/api/orchestrator/batch-health') return json(res, {alerts: [{severity: 'WARNING', job: 'SIMULATED bhavcopy', at: iso(600), attempts: 2, message: 'SIMULATED source late'}]});
   if (p === '/api/operations/summary') return json(res, {latest_batch: {services: [{service: 'decisions', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},
@@ -405,7 +403,7 @@ function handle(req, res) {
     // T-863: as staged.py stores an APPROACHING idea: entry and stop 0.0, the trigger level in the event detail
     {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
-  if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
+  if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: []} : history());
   if (p === '/api/orchestrator/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
   if (p === '/api/orchestrator/alerts/acks') return json(res, {as_of: iso(0), snooze_minutes: [5, 15], acks: [...acks.values()]});
