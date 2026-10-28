@@ -21,8 +21,8 @@ import FactRows, {type FactRow} from './FactRows';
 export type KpiStateName = 'ok' | 'act' | 'crit' | 'dec' | 'info';
 export interface AgeView { state: string; seconds: number | null; text: string; tone: string }
 // the shared core is plain JS (no types); these are its contracts (lib/ui-core/age.js, kpi-state.js)
-export const ageOf = ageOfJs as (o: {asOf?: unknown; now: number; staleAfterS?: number; closed?: boolean}) => AgeView;
-const ageChip = ageChipJs as (o: {asOf?: unknown; now: number; staleAfterS?: number; closed?: boolean}) => {chip: string; exact: string; state: string};
+export const ageOf = ageOfJs as (o: {asOf?: unknown; now: number; staleAfterS?: number; closed?: boolean; stale?: boolean}) => AgeView;
+const ageChip = ageChipJs as (o: {asOf?: unknown; now: number; staleAfterS?: number; closed?: boolean; stale?: boolean}) => {chip: string; exact: string; state: string};
 const kpiState = kpiStateJs as (o: {value?: number; age?: AgeView; rules?: KpiRule[]}) => {state: string; word: string; greyed: boolean};
 export interface KpiRule { op: '>' | '>=' | '<' | '<=' | '==' | '!='; value: number; state: KpiStateName; word?: string }
 
@@ -44,6 +44,8 @@ export interface Kpi {
   staleAfterS?: number;
   /** market closed: the value is the last session's, the age says "close" */
   closed?: boolean;
+  /** the source itself says the value is stale (T-2113): STALE whatever its age */
+  stale?: boolean;
   /** numeric value for the colour rules, and the rules (first match wins); or a fixed state */
   numeric?: number | null;
   rules?: KpiRule[];
@@ -68,11 +70,11 @@ const asOfFor = (kpi: Kpi, now: number) => (kpi.asOf !== undefined && kpi.asOf !
 /** The view of one KPI at `now` (pure, unit-tested): age text, colour state, change tone, what the value slot says. */
 export function kpiView(kpi: Kpi, now: number | null) {
   const age = now === null ? {state: 'pending', seconds: null, text: '', tone: 'info'}
-    : ageOf({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed});
+    : ageOf({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed, stale: kpi.stale});
   if (kpi.loading) return {age, ageState: 'pending', state: 'info' as KpiStateName, word: 'Loading', value: '…', ageText: '', exact: '', tone: 'info'};
   const missing = kpi.value === null || kpi.value === undefined || kpi.value === '';
   const ageState = missing ? 'unavailable' : age.state;
-  const chip = now === null ? {chip: '', exact: ''} : ageChip({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed});
+  const chip = now === null ? {chip: '', exact: ''} : ageChip({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed, stale: kpi.stale});
   const st = missing ? {state: 'info', word: 'Not available', greyed: true}
     : kpi.state && age.state !== 'stale' ? {state: kpi.state, word: '', greyed: false}
       : kpiState({value: kpi.numeric ?? undefined, age: age.state === 'pending' ? undefined : age, rules: kpi.rules || []});

@@ -17,7 +17,10 @@ test('T-1094 desk P&L values always show a sign and use result tones', async ({p
   await page.route('**/mia-backend/server/broker/kite/dashboard/quotes*', route => route.fulfill(json({quotes: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json({
     counts: {queue: 0, active: 0, waiting: 0}, queue: {items: []}, alerts: [], active: [],
-    closed_today: {day: {trades: 1, unrealised: amounts.open, open_legs: 1}, items: [
+    // T-2113: My day, net = the Tracker's day net (closed + open - charges paid today), here realised + open
+    closed_today: {day: {trades: 1, unrealised: amounts.open, open_legs: 1, day_net: {value: amounts.realised + amounts.open,
+      realised: amounts.realised, unrealised: amounts.open, charges: 0, legs: 2, open_legs: 1, state: 'LIVE', stale: false,
+      as_of: '2026-10-08T11:41:58+05:30', label: 'live'}}, items: [
       {id: 'fixture', net_today: amounts.realised, net_today_basis: 'gross − charges'},
     ]},
   })));
@@ -33,7 +36,7 @@ test('T-1094 desk P&L values always show a sign and use result tones', async ({p
   const value = realised.locator('.ui-kpi-value');
   const risk = page.getByTestId('market-open-risk');
   const openLine = () => page.locator('.ui-drawer[data-open="true"]').getByTestId('dashboard-pnl-contract').locator('p').first();
-  await expect(value).toHaveText('+₹1,234', {timeout: 30_000});
+  await expect(value).toHaveText('+₹1,184', {timeout: 30_000});
   await expect(realised.locator('.ui-kpi-change')).toHaveAttribute('data-tone', 'ok');   // money in your favour
   await realised.click();
   await expect(openLine()).toHaveText('Open trades (gross, before exit charges): −₹50.00');

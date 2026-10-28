@@ -5,7 +5,7 @@ export const WHY = {
   vix: 'India VIX is the market\'s 30-day expected volatility, computed from NIFTY option quotes. Options have no pre-open, so before the F&O open it is yesterday\'s close. Context only: no decision uses it.',
   breadth: 'Advancing vs declining NIFTY 50 companies that have a quote, with how many were quoted. One breadth figure for the whole app.',
   sectors: 'Equal-weighted average move of the priced companies in each sector of the selected index.',
-  day: 'From your Trade Tracker (Kite fills): realised net = closed legs after charges; open = gross, before the exit charges.',
+  day: 'From your Trade Tracker (Kite fills): your day = closed trades plus open trades at the latest price, minus the charges paid today (the exit charges of open trades are not paid yet).',
   budget: 'Open risk at the stops = the loss if every open stop fills, measured from your entry, charges and slippage included. A fact: nothing is blocked. If any open position has no stop the figure is not available.',
   needs: 'Counts from the desk: unacknowledged CRITICAL alerts on trades you hold, and entry ideas waiting for your decision. Decisions happen on the desk, not here.',
 };

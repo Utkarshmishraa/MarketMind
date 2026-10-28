@@ -26,7 +26,8 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1536, 864
   test(`T-621 dashboard money and sector labels fit at ${width}x${height}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(AT));
-    const longValues = {...MONITOR, closed_today: {day: {trades: 278, closed_net: -123456789.12, unrealised: 98765432.1, open_legs: 45}}};
+    const longValues = {...MONITOR, closed_today: {day: {trades: 278, closed_net: -123456789.12, unrealised: 98765432.1, open_legs: 45,
+      day_net: {value: -123456789.12, realised: -222222221.22, unrealised: 98765432.1, charges: 0, legs: 323, state: 'LIVE', stale: false, as_of: AT, label: 'live'}}}};
     await mockBackends(page, longValues);
     await page.goto('/dashboard');
     const day = page.locator('[data-kpi="day"]');

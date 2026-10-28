@@ -155,7 +155,7 @@ const monitor = {
   queue: { items: [option('RELIANCE', 31.2, 30.1), option('HDFCBANK', 10, 11.28), option('SBIN', 5, 5)] },
   alerts: [{ event_id: 'a1', tier: 'critical', name: 'BANKNIFTY 56500 PE' }, { event_id: 'a2', tier: 'critical', name: 'NIFTY 25200 CE' }, { event_id: 'a3', tier: 'info' }],
   active: [{ display_name: 'NIFTY 25200 CE', stop: 80, current_stop: 85, closing: false }],
-  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1 }, items: [{net_today: -331.96, net_today_basis: 'gross − charges'}] },
+  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1, day_net: { value: 24.79, realised: -261.96, unrealised: 356.75, charges: 70, legs: 3, open_legs: 1, state: 'LIVE', stale: false, as_of: `${D}T11:41:58+05:30`, label: 'live', source: 'Trade Tracker fills' } }, items: [{net_today: -331.96, net_today_basis: 'gross − charges'}] },
 };
 const ui = { selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', moversSide: 'up', why: '', glossary: false, phoneTab: 'idx', research: '' };
 const noop = () => {};
@@ -309,8 +309,10 @@ describe('UNAVAILABLE paths', () => {
   });
   it('your day and breadth show unavailable; events use plain fallback copy', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'Not available', sub: 'timed out' });
-    expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
-    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('Not available: No trades closed today');
+    // T-2113: the Tracker's one day net (closed + open - charges paid today), not the closed rows' sum (-331.96)
+    expect(yourDayView(monitor)).toMatchObject({ main: '+₹24.79', net: 24.79 });
+    expect(yourDayView(monitor).sub).toMatch(/^day net incl\. open · open \+₹356\.75 gross · charges .*70.* · live$/);
+    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('Not available: this Trade Tracker build sends no day net (T-2113)');
     // T-1141: readiness is shown once, in the app shell; the Dashboard no longer repeats it or polls for it
     const html = page(ist(D, '11:00:00')).html;
     expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
