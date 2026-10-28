@@ -43,9 +43,11 @@ export const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status
 
 /**
  * T-1510: the Desk's list reads (GET /monitor?view=desk, /inbox, /session/mode), SIMULATED: your OPEN legs are the
- * monitor's active rows and every live OPTION idea with a contract is a pending entry card (Decide now), as the Desk
- * shows them. Other /monitor views fall through to the shell's own fixtures.
+ * monitor's active rows and every live OPTION idea with a contract is a pending entry card the server judged TAKE
+ * (desk_action, T-2111: Ready to take, with its Why take line), as the Desk shows them. Other /monitor views fall through
+ * to the shell's own fixtures.
  */
+export const TAKE_WHY = 'backtest, time window, liquidity and risk checks pass (SIMULATED)';
 export function deskMonitor({positions = [], ideas = []}: {positions?: any[]; ideas?: any[]}) {
   const live = ideas.filter(i => i.kind === 'OPTION' && i.contract?.tradingsymbol && i.status === 'ACTIVE');
   return {view: 'desk', mode: 'LIVE', as_of: new Date().toISOString(), config: {}, alerts: [],
@@ -53,6 +55,7 @@ export function deskMonitor({positions = [], ideas = []}: {positions?: any[]; id
       exchange: p.exchange, side: p.side, option_type: p.option_type, quantity: p.quantity, avg_price: p.avg_price, ltp: p.ltp, opened_at: p.opened_at})),
     waiting: [],
     queue: {items: live.map(i => ({event_id: `E-${i.idea_id}`, status: 'PENDING_APPROVAL', category: 'IDEA', event_at: i.entry_at,
+      desk_action: 'TAKE', why_take: TAKE_WHY,
       payload: {idea_id: i.idea_id, event_type: 'ACTIVATED', symbol: i.symbol, side: 'BUY', contract: {...i.contract, underlying: i.underlying || i.symbol}}})),
     blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}};
 }
@@ -63,7 +66,7 @@ export async function mockDeskList(page: Page, src: {positions?: any[]; ideas?: 
   await page.route('**/api/orchestrator/inbox*', route => route.fulfill(json({items: []})));
   await page.route('**/api/orchestrator/session/mode*', route => route.fulfill(json({mode: 'LIVE'})));
 }
-/** Opens a Desk-list row on the Charts rail by its text, in one lane (desk-active = My trades, desk-decide = Decide now ...). */
+/** Opens a Desk-list row on the Charts rail by its text, in one lane (desk-active = My trades, desk-decide = Ready to take, desk-watch = Watch only ...). */
 export async function openDeskRow(page: Page, text: string, laneId = 'desk-decide') {
   const lane = page.locator(`nav[aria-label="Symbols"] details[data-rail="${laneId}"]`);
   const button = lane.locator('button').filter({hasText: text}).first();

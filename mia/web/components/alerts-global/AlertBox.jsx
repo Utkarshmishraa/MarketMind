@@ -128,7 +128,7 @@ export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.
   && a.onDismiss === b.onDismiss && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
-export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', sounds = [], help = null, onSummary = null}) {
+export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', sounds = [], onSummary = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
@@ -208,10 +208,9 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
           </li>)}</ol> : <p className={styles.empty}>No sound today.</p>}
         </details>
       </div>
-      {/* the rail's foot: the poll time, and the page's "About this page" explanation (help(className): the shell's PageHelp) */}
+      {/* the rail's foot: the poll time ("About this page" is in the header's ? menu) */}
       <div className={styles.foot}>
         <p className={styles.checked} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
-        {help ? help(`${styles.help} ui-plain`) : null}
       </div>
     </aside>
   );

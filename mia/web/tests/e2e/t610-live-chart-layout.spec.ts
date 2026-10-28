@@ -19,7 +19,7 @@ import {afterLayoutPaint, boxOf, expectAligned, expectBelow, expectInside, expec
 // toolbar controls and the chart (timeframe reasons, legend, freeze line); its chart root scrolled 8369 > 569 px.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
-import {AT, D, sec, iso, BEFORE, candles, POSITIONS, JOURNAL, IDEAS, deskMonitor, mockBackends, openDeskRow} from './support/chart-fixtures';
+import {AT, D, sec, iso, BEFORE, candles, POSITIONS, JOURNAL, IDEAS, TAKE_WHY, deskMonitor, mockBackends, openDeskRow} from './support/chart-fixtures';
 
 test('retired chart=v1 URLs still open v2 and expose the index rail', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
@@ -55,7 +55,15 @@ test('T-1510 the Charts list equals the Desk list (same lanes, same rows, same o
     lane: el.getAttribute('data-rail'), keys: [...el.querySelectorAll('li[data-desk-key]')].map(li => li.getAttribute('data-desk-key'))})));
   expect(got).toEqual(want);
   expect(want.find((l: any) => l.lane === 'desk-active').keys).toEqual(['pos:P1']);   // your open leg; closed legs are not on the Desk
-  expect(want.find((l: any) => l.lane === 'desk-decide').keys).toHaveLength(1);       // the option idea to decide
+  expect(want.find((l: any) => l.lane === 'desk-decide').keys).toHaveLength(1);       // the option idea the server judged TAKE
+  // T-2152: Ready to take and Watch only say why, in the Desk's words (Why take / Watch only — do not trade · reason)
+  const rail = page.locator('nav[aria-label="Symbols"]');
+  await expect(rail.locator('details[data-rail="desk-decide"] li [data-rail-verdict]')).toHaveText([`Why take: ${TAKE_WHY}`]);
+  const watchWords = await rail.locator('details[data-rail="desk-watch"] li [data-rail-verdict]').allTextContents();
+  expect(watchWords).toHaveLength(want.find((l: any) => l.lane === 'desk-watch').keys.length);
+  expect(watchWords.length).toBeGreaterThan(0);
+  for (const w of watchWords) expect(w).toMatch(/^Watch only — do not trade · \S/);
+  await expect(rail.locator('details[data-rail="desk-active"] [data-rail-verdict]')).toHaveCount(0);
   await expect(page.locator('nav[aria-label="Symbols"]')).not.toContainText('OLDWATCH');   // yesterday's watch is not listed
   // the lane order is the Desk's, after the indices
   expect(await page.locator('nav[aria-label="Symbols"] details').evaluateAll(els => els.map(el => el.getAttribute('data-rail'))))
@@ -120,7 +128,7 @@ test('indices stay above the Desk list; an option idea shows both charts inline'
   await ideasToggle.click();
   await expect(ideasToggle).toHaveAttribute('aria-pressed', 'false');
 
-  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Ready to take)
   const frame = page.getByTestId('live-chart-frame');
   const pair = frame.getByTestId('paired-chart');
   const underlyingPane = pair.getByTestId('paired-chart-underlying');
@@ -150,7 +158,7 @@ test('T-1146 the second chart of a pair follows the toolbar timeframe', async ({
   await mockBackends(page, requestedHistory);
   await page.goto('/chart');
 
-  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Ready to take)
   await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
   const option = (interval: string) => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.interval === interval);
   await expect.poll(() => option('15minute')).toBe(true);   // T-1947: the page opens on 15-minute candles
@@ -250,6 +258,9 @@ async function layout(page: Page) {
     const wide: string[] = [];
     document.querySelectorAll('body *').forEach(el => {
       const e = el as HTMLElement, ox = getComputedStyle(e).overflowX;
+      // T-2116: the Market strip's index row scrolls sideways by design when the rows do not all fit (data-ticker="scroll",
+      // t2116-alerts-rail-strip); every other box must fit
+      if (e.dataset.ticker === 'scroll') return;
       if ((ox === 'auto' || ox === 'scroll') && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 0) wide.push(`${e.tagName}.${String(e.className).slice(0, 40)} ${e.scrollWidth}>${e.clientWidth}`);
     });
     let minFont = 99; const small: string[] = [];
@@ -412,7 +423,7 @@ test('T-840 a slow option candle read still draws the suggested-option chart', a
   });
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Ready to take)
   const optionPane = page.getByTestId('paired-chart-contract');   // T-1510: the option is the main chart now
   await expect.poll(async () => Number(await optionPane.getAttribute('data-candle-count')), {timeout: 20_000}).toBeGreaterThan(0);
   await expect(page.getByTestId('live-chart-frame')).not.toContainText('timed out');

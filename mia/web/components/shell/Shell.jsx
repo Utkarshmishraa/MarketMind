@@ -2,7 +2,7 @@
 // The one app shell (T-394, T-1198; T-1399 = T-1394 section 2, owner froze it 22 Oct ~20:50), rendered by app/layout.jsx
 // on every page. One layout (T-2116, owner 29 Oct): the top-h header, the thin Market & status strip directly under it
 // (session, SHADOW, Kite, data age, open risk and the index prices: always visible, every width), then the page at the
-// full width. The right alerts rail (the one Alert box; its foot: "Checked HH:MM" and the page's "About this page") is
+// full width. The right alerts rail (the one Alert box; its foot: "Checked HH:MM") is
 // CLOSED on load on every page and width and opens over the page only from the header's alert icon (count of open
 // alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it (lib/ui-core/rail.js).
 // It stays mounted while closed, so alerts are still read and sounded; a waiting CRITICAL shows the critical notice
@@ -19,7 +19,7 @@ import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset} from '@/hooks/query-core';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
-import CardGuide, {PageHelp} from '../CardGuide';
+import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
 import MarketPanel from './MarketPanel';
@@ -103,6 +103,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [now, setNow] = useState(null);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [help, setHelp] = useState(false);
+  const [about, setAbout] = useState(false);   // "About this page" (the ? menu), on every page
   const [tour, setTour] = useState(false);
   const [learn, setLearn] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(null);
@@ -165,9 +166,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
 
   // Esc or a click outside closes the phone page menu / help / tour (T-1942: the shared useDismiss; Esc puts focus back
   // on the trigger). The trigger of each counts as inside, so its own click toggles.
-  const pagesBox = useRef(null), helpBox = useRef(null), tourBox = useRef(null), railBox = useRef(null);
+  const pagesBox = useRef(null), helpBox = useRef(null), aboutBox = useRef(null), tourBox = useRef(null), railBox = useRef(null);
   // T-2116: the alerts rail closes on a press outside it and on Esc. A drawer, dialog or popover opened from it (the
-  // contract quick view, "About this page") counts as inside; Esc is heard in the bubble phase, so the popover or drawer
+  // contract quick view) counts as inside; Esc is heard in the bubble phase, so the popover or drawer
   // that handles it first (useDismiss / Drawer stop it) closes alone and the rail stays open.
   useEffect(() => {
     if (!rail.open) return undefined;
@@ -185,6 +186,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   }, [rail.open]);
   useDismiss(pageMenuOpen, () => setPageMenuOpen(false), [pagesBox, '[data-page-menu]'], '[data-page-menu]');
   useDismiss(help, () => setHelp(false), [helpBox], '[data-control="menu"]');
+  useDismiss(about, () => setAbout(false), [aboutBox], '[data-control="menu"]');
   useDismiss(tour, () => setTour(false), [tourBox], '[data-control="menu"]');
 
   // `g` + key go-to shortcuts and `?` help; ignored while typing or with a modifier key (review must-fix 7).
@@ -233,7 +235,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       <div className={styles.main}>
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
-          onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
+          onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
           pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)}
           alerts={alerts} railOpen={rail.open} onAlerts={() => railDo('toggle')} />
         <MarketPanel status={status} now={now} risk={risk} learn={learn} />
@@ -259,8 +261,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       {/* the one critical announcement for screen readers (a NEW critical only), outside the rail so a closed rail never mutes it */}
       <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{alerts.announce}</div>
       <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
-        <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary}
-          help={(className) => <PageHelp pathname={pathname} className={className} />} />
+        <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} />
       </div>
       {pageMenuOpen ? (
         <div id="shell-pages" ref={pagesBox} className={styles.pageMenu} role="dialog" aria-modal="true" aria-label="Pages">
@@ -271,6 +272,12 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           <ul className={styles.moreItems}>
             {menuItems.map((item) => <li key={item.href}><Link href={item.href} prefetch={false} className={item.sub ? `${styles.sheetLink} ${styles.sheetSub}` : styles.sheetLink} onClick={close}>{item.label}</Link></li>)}
           </ul>
+        </div>
+      ) : null}
+      {about ? (
+        <div ref={aboutBox} className={styles.help} role="dialog" aria-label="About this page" data-testid="page-about">
+          <PageAbout pathname={pathname} />
+          <button type="button" className={styles.btn} onClick={() => setAbout(false)}>Close</button>
         </div>
       ) : null}
       {help ? (

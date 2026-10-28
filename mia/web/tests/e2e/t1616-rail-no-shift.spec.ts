@@ -6,7 +6,8 @@ import {SHELL_NOW, indicesBody, mockShell, openAlerts} from './support/shell-fix
 // poll, because "Checked HH:MM:SS · 2 s / 12 s" changed width and pushed it. SIMULATED backends (support/shell-fixtures),
 // fixed clock; the index prices change width between polls (India VIX 9.98 -> 10.02, a move that gains a digit), as they
 // do in a real session. FUNCTIONAL: the new values are shown. UX: zero layout-shift entries attributed to the rail and the
-// foot button at one x across load + three polls.
+// foot's Checked line at one place and width across load + three polls (29 Oct: "About this page" left the foot for the
+// header ? menu, so the foot is the Checked line alone).
 const POLLS = [
   {vix: 9.98, vixPct: -0.4, nifty: 22687.65, niftyPct: -0.54},
   {vix: 10.02, vixPct: 0.4, nifty: 22701.1, niftyPct: -0.48},
@@ -14,7 +15,7 @@ const POLLS = [
   {vix: 11.45, vixPct: 12.5, nifty: 22712.35, niftyPct: 0.1},
 ];
 
-test('T-1616 the rail does not move across load and three polls (index numbers, Checked time, About this page)', async ({page}) => {
+test('T-1616 the rail does not move across load and three polls (index numbers, Checked time)', async ({page}) => {
   test.setTimeout(90_000);
   await page.clock.install({time: SHELL_NOW});
   await mockShell(page);
@@ -52,22 +53,22 @@ test('T-1616 the rail does not move across load and three polls (index numbers, 
   await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   const rows = page.getByTestId('market-panel');
   const vix = rows.locator('tr[data-index="India VIX"] td').first();
-  const about = page.getByTestId('alert-box').getByRole('button', {name: 'About this page'});
   const checked = page.getByTestId('alert-checked');
+  const footBox = async () => { const b = (await checked.boundingBox())!; return `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)}`; };
   await expect(vix, 'first prices').toHaveText('9.98', {timeout: 30_000});
   await expect(checked).toHaveText(/^Checked \d\d:\d\d:\d\d · \d+ s$/);
-  const xs = [Math.round((await about.boundingBox())!.x)];
+  const xs = [await footBox()];
   for (const [i, want] of [[1, '10.02'], [2, '9.90'], [3, '11.45']] as const) {
     elapsed += 15_000;
     await page.clock.runFor(15_000);
     await expect(vix, `poll ${i}: VIX`).toHaveText(want);
     await expect(rows.locator('tr[data-index="NIFTY 50"] td').first(), `poll ${i}: NIFTY`).toHaveText(new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2}).format(POLLS[i].nifty));
-    xs.push(Math.round((await about.boundingBox())!.x));
+    xs.push(await footBox());
   }
   // the Checked age walks through one- and two-digit seconds between polls
-  for (const s of [3, 9]) { elapsed += s * 1000; await page.clock.runFor(s * 1000); xs.push(Math.round((await about.boundingBox())!.x)); }
+  for (const s of [3, 9]) { elapsed += s * 1000; await page.clock.runFor(s * 1000); xs.push(await footBox()); }
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  expect.soft(new Set(xs).size, `"About this page" x across polls: ${xs.join(', ')}`).toBe(1);
+  expect.soft(new Set(xs).size, `Checked line x,y,width across polls: ${xs.join(' | ')}`).toBe(1);
   const shifts = await page.evaluate(() => (window as unknown as {__railShifts: string[]}).__railShifts);
   expect(shifts, 'layout-shift entries attributed to the rail').toEqual([]);
 });

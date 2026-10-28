@@ -127,7 +127,6 @@
       "kite",
       "slow",
       "jobs",
-      "data",
       "svc-decisions",
       "svc-live-signals",
       "svc-market-data",
@@ -135,6 +134,7 @@
       "svc-trades",
       "svc-jobs",
       "svc-web",
+      "data",
       "services",
       "settings"
     ],
@@ -142,7 +142,6 @@
       "kite",
       "jobs",
       "slow",
-      "data",
       "svc-decisions",
       "svc-live-signals",
       "svc-market-data",
@@ -150,12 +149,12 @@
       "svc-trades",
       "svc-jobs",
       "svc-web",
+      "data",
       "services",
       "settings"
     ],
     "closed": [
       "jobs",
-      "data",
       "kite",
       "slow",
       "svc-decisions",
@@ -165,6 +164,7 @@
       "svc-trades",
       "svc-jobs",
       "svc-web",
+      "data",
       "services",
       "settings"
     ]
