@@ -107,6 +107,21 @@ def simulated_eligible_evidence(monkeypatch):
     monkeypatch.setattr(backtest_gate, 'verdicts_for', verdicts)
 
 
+def take_ready(monkeypatch):
+    """T-2127: the approve route takes TAKE cards only (desk_action.py). Tests of what happens AFTER an approval (links,
+    entry, skip, lapse) judge a fresh pending entry card TAKE so their SIMULATED cards need no live quote; an update of
+    an idea already approved keeps its real verdict. The take-or-watch rule itself is tested in
+    test_t2127_approve_take_only.py."""
+    from orchestrator.ideas import desk_action
+    real = desk_action.verdict
+
+    def verdict(item, lane):
+        if lane == "items" and item.get("status") == "PENDING_APPROVAL" and not item.get("already_approved"):
+            return {"desk_action": desk_action.TAKE, "why_take": "SIMULATED: approval mechanics only"}
+        return real(item, lane)
+    monkeypatch.setattr(desk_action, "verdict", verdict)
+
+
 def build(store, now: str):
     # T-442: the bookkeeping (sweep, link lapses, auto-link, link closing) is the server-side worker pass; a GET never
     # writes. These tests drive that pass (bookkeeping=True) and read the body it builds.
@@ -274,7 +289,8 @@ def client(tmp_path, monkeypatch):
         yield c, store, tracker
 
 
-def test_approve_enter_unlink_skip_over_http(client):
+def test_approve_enter_unlink_skip_over_http(client, monkeypatch):
+    take_ready(monkeypatch)
     c, store, tracker = client
     created = store.save_ideas([make_idea("a", "X26OCT100CE", 1)])
     event_id = created[0]["event_id"]

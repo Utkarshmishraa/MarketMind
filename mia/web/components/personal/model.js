@@ -13,6 +13,7 @@ import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
 import {specialSession} from '@/components/dashboard/schedule';
 import carryWordsModule from '@/lib/carry-words.js';
+import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 
 const {carryWords} = carryWordsModule;
 
@@ -105,7 +106,8 @@ export function entryStopOf(p = {}) {
   const first = num(plan.initial_stop) ?? num(plan.stop);
   return first == null ? {stop: null, source: null, at: null} : {stop: first, source: 'USER', at: plan.initial_set_at || plan.set_at || null};
 }
-export const stopSourceWord = s => (s === 'MIA_RULE' ? 'MIA rule stop' : s === 'BROKER_GTT' ? 'broker GTT limit for risk' : s === 'USER' || s === 'USER_AT_ENTRY' ? 'your stop' : 'no stop');
+// T-2050: USER_PLAN is the Tracker's name for your own plan stop (stop_in_force); it read 'no stop' before
+export const stopSourceWord = s => (s === 'MIA_RULE' ? 'MIA rule stop' : s === 'BROKER_GTT' ? 'your broker GTT stop' : s === 'USER_PLAN' || s === 'USER' || s === 'USER_AT_ENTRY' ? 'your stop' : 'no stop');
 
 /** Stop moves as facts: your moves (user_plan.moves, USER_STOP_MOVED) and the MIA trail (TRAIL_MOVED). Never change R. */
 export function stopMoves(p = {}) {
@@ -496,12 +498,16 @@ export function openRowLevels(p = {}) {
   const rule = Array.isArray(p.levels?.targets) ? p.levels.targets.find(isNum) : null;
   const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
   const t1 = broker?.trigger ?? rule;
-  const brokerStops = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position) : [];
-  const stop = num(p.risk_now?.stop), r = num(p.risk_now?.r_multiple_now);
+  // T-2050: the Stop is the one stop IN FORCE (the Tracker's level_sources.in_force / risk_now: your plan > your GTT > MIA
+  // rule), with its source; a tighter MIA trail is its own labelled item, never the stop (26 Oct: GTT 120 vs trail 150.60)
+  const force = stopForce.stopInForce(p);
+  const stop = num(force.stop), r = num(p.risk_now?.r_multiple_now);
   const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
   return [
     {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'MIA open lots average (FIFO)' : `MIA open lots average (FIFO) ${UNKNOWN}`},
-    {key: 'stop', label: 'Stop', value: brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : stop != null ? fmtPrice(stop) : 'none', tone: brokerStops.length || stop != null ? undefined : 'act', title: brokerStops.length ? 'Current broker GTT stop trigger; limit and risk price are in the trade file' : stop != null ? `Current stop · ${stopSourceWord(p.risk_now?.stop_source)}` : 'No stop set: risk and trade R cannot be measured'},
+    {key: 'stop', label: 'Stop', value: stop != null ? fmtPrice(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && force.word ? {secondary: force.word} : {}),
+      title: stop != null ? `Stop in force · ${stopSourceWord(force.source)}` : 'No stop set: risk and trade R cannot be measured'},
+    ...(force.trail ? [{key: 'trail', label: force.trail.word, value: fmtPrice(force.trail.stop), tone: 'mute', title: `${force.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
     {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
   ];

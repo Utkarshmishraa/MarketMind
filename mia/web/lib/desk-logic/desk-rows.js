@@ -7,7 +7,8 @@
 (function () {
   const F = require('./desk-format.js');
   const {trackerPriceWord} = require('../position-price-word.js');
-  const {carryWords} = require('../carry-words.js');   // T-2100: a carried option's expiry, holding cost and gap note
+  const {carryWords} = require('../carry-words.js');
+  const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -317,12 +318,23 @@
     const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
     const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
     const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : {};
-    const stop = mia && num(mia.stop) ? mia.stop : null;
+    // T-2050: SL is the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule, with its source); a
+    // tighter MIA trail rides along as its own labelled fact (`trail`), never as SL. An older level block without
+    // in_force keeps MIA's stop.
+    const force = ls && ls.in_force ? stopInForce(r) : null;
+    const stop = force ? force.stop : mia && num(mia.stop) ? mia.stop : null;
+    const source = force ? force.source : stop === null ? null : 'MIA_RULE';
     const targets = ((mia && mia.targets) || []).filter(num);
     const gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
-    const gttParts = [num(gtt.stop) ? `SL ${price(gtt.stop)}` : '', num(gtt.target) ? `T ${price(gtt.target)}` : ''].filter(Boolean);
-    const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
-    return {stop, targets, yours: gtt, yoursText, unavailable: !mia};
+    // the stop in force is said once (as SL); the reference list leaves it out
+    const gttStopRef = num(gtt.stop) && !(source === 'BROKER_GTT' && gtt.stop === stop) ? gtt.stop : null;
+    const ownStopRef = num(gtt.ownStop) && !(source === 'USER_PLAN' && gtt.ownStop === stop) ? gtt.ownStop : null;
+    const gttParts = [num(gttStopRef) ? `SL ${price(gttStopRef)}` : '', num(gtt.target) ? `T ${price(gtt.target)}` : ''].filter(Boolean);
+    const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(ownStopRef) ? `your stop ${price(ownStopRef)}` : ''].filter(Boolean).join(' · ');
+    const sourceText = force && force.word && source !== 'MIA_RULE' ? ` (${force.word})` : '';
+    const trail = force ? force.trail : null;
+    const trailText = trail ? `${trail.word} ${price(trail.stop)}` : '';
+    return {stop, source, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia};
   }
   // T-1762: the Desk uses the same answer-age check as Personal Trades; a stale `live` word becomes `last trade`.
   function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
@@ -349,8 +361,8 @@
       // T-1311 rule (owner 22 Oct ~14:50: "sl should stay unfined across"): SL is MIA's own stop; a stop read from the
       // broker GTT is the owner's, so the row shows it only as "your GTT"
       lvl: levels.unavailable ? levelsLine([`avg ${price(r.avg_price)}`, LEVELS_UNAVAILABLE])
-        : levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
-          `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.yoursText]),
+        : levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}${levels.sourceText}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
+          `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.trailText, levels.yoursText]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),

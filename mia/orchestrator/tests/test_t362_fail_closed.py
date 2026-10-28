@@ -138,13 +138,15 @@ def test_live_price_past_the_card_is_never_approvable(app, bid, ask, ltp, why):
         assert "Live price vs card" in response.json()["detail"]
 
 
-def test_premium_chase_is_enforced_from_the_ask_and_needs_a_written_reason(app):
+def test_premium_chase_is_enforced_from_the_ask_and_no_written_reason_releases_it(app):
     client, store, _ = app
     STATE["legs"]["NIFTY"] = leg("NIFTY26O1325000CE", 109.0, 111.0, 109.5)   # ask +11 percent, ltp +9.5 percent
     seed(store, "chase")
-    refused = approve(client, "chase")
-    assert refused.status_code == 409 and "Premium chase" in refused.json()["detail"]
-    assert approve(client, "chase", OVERRIDE).status_code == 200
+    # T-2127: a gate BLOCK makes the card a WATCH row (desk_action.py); the written reason no longer releases it
+    for body in (None, OVERRIDE):
+        refused = approve(client, "chase", body)
+        assert refused.status_code == 409 and "Premium chase" in refused.json()["detail"], refused.text
+    assert "Watch only - do not trade" in refused.json()["detail"]
 
 
 def test_a_quote_stamped_in_the_future_is_not_fresh(app, monkeypatch):

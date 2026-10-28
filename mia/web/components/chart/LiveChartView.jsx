@@ -17,6 +17,7 @@ import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 import {stockChoices} from './stock-search';
+import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
 const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair";
@@ -333,6 +334,8 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowM
             {t.status === 'CLOSED' && <div><dt>Exit average</dt><dd>{fmtPrice(t.exit_price)}</dd></div>}
             {/* T-1327: the one price block of this leg (the Desk shows the same): its price, source label and age */}
             {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <PositionPriceWord trade={t} nowMs={nowMs} /></dd></div> : null}
+            {/* T-2050: the stop in force first (your plan > your GTT > MIA rule, with its source); MIA's levels stay as reference */}
+            {t.status === 'OPEN' && t.level_sources?.in_force ? <div data-testid="live-chart-stop-in-force"><dt>Stop in force</dt><dd>{stopForce.stopInForce(t).text || 'none set'}</dd></div> : null}
             <div><dt>{t.level_sources ? 'MIA stop at entry' : 'Stop at entry'}</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? t.level_sources?.mia?.initial_stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
             <div><dt>{t.level_sources ? 'MIA stop now' : 'Stop now'}</dt><dd>{fmtPrice(t.level_sources ? t.level_sources.mia?.stop : t.levels?.current_stop)}</dd></div>
             {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[

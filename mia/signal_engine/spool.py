@@ -78,29 +78,75 @@ class ReplayStats:
     yielded: int = 0
 
 
+def _seq_prefix(raw: bytes) -> Optional[int]:
+    """The sequence number of one record from its ``[seq,`` prefix, without decoding the rest (cheap skip)."""
+    try:
+        return int(raw[1:raw.index(b",")]) if raw[:1] == b"[" else None
+    except ValueError:
+        return None
+
+
+class SpoolCursor:
+    """Reads one day's spool forward in batches and remembers where it stopped (file + byte offset), so a reader can
+    follow a spool that is still being written (T-2067: restart recovery reads the tail while live ticks are appended).
+    Corrupt lines and duplicate/rewound sequence numbers are skipped (a record is kept only if its seq is greater than
+    every seq already yielded, and greater than ``after_seq``). A last line without its newline is not consumed yet:
+    the writer may be mid-write; a later ``read`` picks it up whole."""
+
+    def __init__(self, root: Path, day: date, after_seq: int = 0, stats: Optional[ReplayStats] = None):
+        self.root, self.day, self.after = Path(root), day, int(after_seq)
+        self.last = int(after_seq)
+        self.stats = stats if stats is not None else ReplayStats()
+        self._idx, self._pos = 0, 0
+
+    def read(self, limit: int, final: bool = False) -> List[Tuple[int, Tick]]:
+        """Up to ``limit`` records after the last one returned. ``final``: the spool is complete (one-shot readers), so
+        a last line without its newline is a crash-truncated record and is counted corrupt instead of waited for."""
+        out: List[Tuple[int, Tick]] = []
+        st = self.stats
+        files = _day_files(self.root, self.day)
+        while len(out) < limit and self._idx < len(files):
+            with open(files[self._idx], "rb") as fh:
+                fh.seek(self._pos)
+                while len(out) < limit:
+                    raw = fh.readline()
+                    if not raw or not raw.endswith(b"\n") and not final:
+                        break                                  # end of file, or a line still being written
+                    self._pos += len(raw)
+                    st.lines += 1
+                    seq = _seq_prefix(raw)
+                    if seq is not None and seq <= self.last:   # already yielded / before the checkpoint: no decode
+                        st.duplicates += 1 if seq > self.after else 0
+                        continue
+                    try:
+                        seq, tick = decode(raw.decode("utf-8"))
+                    except (ValueError, TypeError, UnicodeDecodeError, OverflowError):
+                        st.corrupt += 1
+                        continue
+                    if seq <= self.last:
+                        st.duplicates += 1 if seq > self.after else 0
+                        continue
+                    self.last = seq
+                    st.yielded += 1
+                    out.append((seq, tick))
+            if len(out) < limit and self._idx < len(files) - 1:
+                self._idx, self._pos = self._idx + 1, 0         # an older hour file is complete: move on
+            else:
+                break
+        return out
+
+
 def replay_spool_seq(root: Path, day: date, after_seq: int = 0, stats: Optional[ReplayStats] = None
                      ) -> Iterator[Tuple[int, Tick]]:
-    """Yield ``(seq, Tick)`` in file order, skipping corrupt lines and duplicate/rewound sequence numbers
-    (a record is kept only if its seq is greater than every seq already yielded) and those <= ``after_seq``."""
-    st = stats if stats is not None else ReplayStats()
-    last = after_seq
-    for path in _day_files(root, day):
-        with open(path, "rb") as fh:
-            for raw in fh:
-                st.lines += 1
-                try:
-                    seq, tick = decode(raw.decode("utf-8"))
-                except (ValueError, TypeError, UnicodeDecodeError, OverflowError):
-                    st.corrupt += 1
-                    continue
-                if seq <= last:
-                    st.duplicates += 1 if seq > after_seq else 0
-                    continue
-                last = seq
-                st.yielded += 1
-                yield seq, tick
-    if st.corrupt:
-        _emit("spool_corrupt", day=day.isoformat(), lines=st.corrupt)
+    """Yield ``(seq, Tick)`` in file order through ``SpoolCursor`` (same skip rules)."""
+    cursor = SpoolCursor(root, day, after_seq, stats)
+    while True:
+        chunk = cursor.read(10_000, final=True)
+        if not chunk:
+            break
+        yield from chunk
+    if cursor.stats.corrupt:
+        _emit("spool_corrupt", day=day.isoformat(), lines=cursor.stats.corrupt)
 
 
 def replay_spool(root: Path, day: date, stats: Optional[ReplayStats] = None) -> Iterator[Tick]:
@@ -214,12 +260,23 @@ class SpoolWriter:
         with self._lock:
             self._sync()
 
-    def ack(self, seq: int) -> None:
-        """Record that every tick up to ``seq`` was processed (atomic replace)."""
+    def tip(self, day: date) -> int:
+        """The highest sequence number of ``day`` on disk: this writer's own when it writes that day, else read from the
+        day's files (a restarted process that has not appended yet)."""
         with self._lock:
-            if self._day is None:
+            if self._day == day:
+                return self._seq
+        return max((_last_seq_in(f) for f in _day_files(self.root, day)), default=0)
+
+    def ack(self, seq: int, day: Optional[date] = None) -> None:
+        """Record that every tick up to ``seq`` was processed (atomic replace). ``day``: the spool day the seq belongs
+        to (restart recovery acks before this writer has opened the day); default the day being written."""
+        with self._lock:
+            day = day or self._day
+            if day is None:
                 return
-            d = day_dir(self.root, self._day)
+            d = day_dir(self.root, day)
+            d.mkdir(parents=True, exist_ok=True)
             tmp = d / (ACK_NAME + ".tmp")
             tmp.write_text(str(int(seq)), encoding="ascii")
             os.replace(tmp, d / ACK_NAME)

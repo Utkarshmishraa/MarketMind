@@ -55,10 +55,21 @@ def rest_bars(first, last):
     return out
 
 
-def test_restart_does_not_duplicate_minutes_and_keeps_the_forming_bar(tmp_path):
+@pytest.mark.parametrize("ack_kept", [True, False])
+def test_restart_does_not_duplicate_minutes_and_keeps_the_forming_bar(tmp_path, monkeypatch, ack_kept):
+    """T-2067: with the previous process's ack the replay resumes after it (nothing it already applied is rebuilt);
+    without one the whole day is replayed (T-281: the rebuilt minutes are skipped, the REST bars stay)."""
     clock = [at(10, 0, 5)]
     first_session(tmp_path, clock)
     clock[0] = at(10, 7, 10)
+    ack = tmp_path / "data" / "spool" / "2026-10-06" / "ack"
+    assert ack.read_text(encoding="ascii") == "7"                  # engine 1 applied all 7 ticks
+    if not ack_kept:
+        ack.unlink()
+    started = []
+    real_emit = service.emit
+    monkeypatch.setattr(service, "emit", lambda event, **f: (started.append(f) if event == "session_started" else None,
+                                                             real_emit(event, **f)))
 
     async def fetch(token, symbol, start, end):
         return rest_bars(0, 6)                                     # Kite already has 10:00..10:06 (the forming 10:07 is not in it)
@@ -83,7 +94,10 @@ def test_restart_does_not_duplicate_minutes_and_keeps_the_forming_bar(tmp_path):
     after_recovery, dups, today = asyncio.run(run())
     stamps = [b.ts_open for b in today]
     assert after_recovery == [at(10, m) for m in range(7)]         # exactly the REST minutes: the replayed spool minutes were skipped
-    assert dups >= 6                                                # the spool replay did rebuild 10:00..10:05, and they were ignored
+    if ack_kept:   # resumed from the checkpoint: no tick before the ack is replayed, so no minute is rebuilt
+        assert started == [{"day": "2026-10-06", "replayed_ticks": 0, "replay_from_seq": 7}] and dups == 0
+    else:          # the whole spool replay did rebuild 10:00..10:05, and they were ignored
+        assert started[0]["replayed_ticks"] == 7 and started[0]["replay_from_seq"] == 0 and dups >= 6
     assert stamps == sorted(set(stamps)) and stamps[-1] == at(10, 7)      # no duplicate minute, the forming bar was kept and closed once
     assert all(b.source == "HIST_BACKFILL" for b in today if b.ts_open < at(10, 7))   # the Kite bar stays authoritative
     assert today[-1].source == "TICKS"
