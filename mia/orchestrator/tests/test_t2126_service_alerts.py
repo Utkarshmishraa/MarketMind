@@ -113,3 +113,14 @@ def test_worker_pass_reads_the_watchdog_file(store, tmp_path):
     assert ops_facts.report_from_watchdog(store, T0, state_dir=tmp_path / "missing")["skipped"]
     with store.connect() as conn:
         assert len(watchdog_alerts(conn, T0)) == 1
+
+
+def test_t2132_service_down_is_critical_whatever_you_hold():
+    """Old code: tier_of() gave CRITICAL only to held positions, so SERVICE_DOWN was INFO: the Dashboard's critical count
+    and the tab-title counter (sound.tab_title_counts: critical) missed a down service."""
+    from orchestrator import alert_acks, alert_budget
+    cfg = alert_budget.load_config()
+    row = {"event_type": "SERVICE_DOWN", "category": "watchdog", "status": "ALERT_ONLY", "event_at": T0.isoformat()}
+    assert alert_budget.tier_of(row, cfg) == "critical"
+    assert alert_budget.compute_stats([row], T0, cfg)["by_tier"]["critical"] == 1
+    assert "SERVICE_DOWN" in alert_acks._critical_events()   # never snoozable
