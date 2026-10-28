@@ -238,7 +238,8 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
             continue
         fails[svc] = fails.get(svc, 0) + 1
         if fails[svc] < fail_limit:
-            actions.append({"service": svc, "action": "wait", "reason": f"unhealthy {fails[svc]}/{fail_limit}"})
+            actions.append({"service": svc, "action": "wait", "fails": fails[svc],
+                            "reason": f"unhealthy {fails[svc]}/{fail_limit}"})
             continue
         if len(restarts.get(svc, [])) >= budget:
             actions.append({"service": svc, "action": "handover",
@@ -888,6 +889,123 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
     return {"action": action, "body": body}
 
 
+# ── T-2126: a service problem becomes ONE critical alert (owner 28 Oct) ──────────────────────────────────────────────
+# Each run the watchdog turns its own actions into incidents, one per service problem (a container: unhealthy, down,
+# restarted, restart failed, restart budget used; the collector's price stream: down or silent in session), and publishes
+# them in <state>/service-alerts.json (the read-only folder decisions already mounts for restarts.json). decisions'
+# alert producer (mia/orchestrator/alerts/ops_facts.py) reports each incident to the ONE alert service as a CRITICAL fact
+# and resolves it once the incident is gone. A file, not an HTTP write: this host process holds no service token (a
+# secret) and decisions has no published port. An incident keeps its id and start time until the service is healthy
+# again, so one problem is one alert however many runs it lasts; a later problem is a new incident.
+SERVICE_ALERTS_FILE = "service-alerts.json"
+SERVICE_ALERTS_SCHEMA = "mm.service_alerts.v1"
+STAGE_RANK = {"unhealthy": 1, "down": 2, "stream_down": 2, "restarted": 3, "restart_failed": 4, "budget_exhausted": 5}
+UNHEALTHY_ALERT_RUNS = 2           # one unhealthy run is often a slow health check: the alert waits for the second
+STREAM_SERVICE = "live-signals"    # the collector: the one Kite tick stream (services.json capture)
+STREAM_HEALTH_URL = "http://127.0.0.1:8005/health"   # its /health (compose.yaml healthcheck), read inside the container
+STREAM_REASONS = ("WEBSOCKET_", "NO_RECENT_TICKS")   # signal_engine/health.py: stream down / no ticks while session_open
+
+
+def _stage_of(action: dict) -> tuple[str, str, str] | None:
+    """(stage, what failed, restarted by) for one watchdog action, or None when it is not a service problem."""
+    kind, reason = action.get("action"), str(action.get("reason") or "")
+    if kind == "restart":
+        result = str(action.get("result") or "")
+        if result.startswith("restarted"):
+            return "restarted", reason, "watchdog"
+        if result.startswith("restart failed"):
+            return "restart_failed", f"{reason}; {result}", ""
+        return None                                    # skipped (dry run, maintenance): a deploy, not a problem
+    if kind == "handover":
+        return "budget_exhausted", reason, ""
+    if kind == "wait":
+        return ("unhealthy", reason, "") if int(action.get("fails") or 0) >= UNHEALTHY_ALERT_RUNS else None
+    if kind == "stream":
+        return "stream_down", reason, ""
+    if kind == "report" and reason.startswith("container"):   # crashed / exited / missing; never 'degraded: ...'
+        if reason.startswith("container crashed and Docker restarted it"):
+            return "restarted", reason, "docker"
+        return "down", reason, ""
+    return None
+
+
+def stream_actions(rows: list[dict], reader) -> list[dict]:
+    """The collector's price stream in session: one ``stream`` action when its /health body says the session is open
+    and the WebSocket is not connected or has sent no tick lately (the engine's own rule and clock)."""
+    row = next((r for r in rows if r.get("service") == STREAM_SERVICE and r.get("status") == "running"
+                and r.get("health") == "healthy"), None)
+    if row is None:
+        return []                                      # down or unhealthy: the container incident covers it
+    body = reader(row["name"])
+    if not isinstance(body, dict) or not body.get("session_open"):
+        return []
+    parts = [p.strip() for p in str(body.get("reason") or "").split(";")]
+    hits = [p for p in parts if p.startswith(STREAM_REASONS)]
+    if not hits:
+        return []
+    age = body.get("last_tick_age_s")
+    text = "price stream down: " + ", ".join(hits) + (f" (last tick {age} s ago)" if age is not None else "")
+    return [{"service": STREAM_SERVICE, "name": row["name"], "action": "stream", "reason": text[:300]}]
+
+
+def read_stream(name: str) -> dict | None:
+    """The collector's /health JSON, read with the container's own python (like read_ready); None when unreadable."""
+    try:
+        out = _docker("exec", name, "python", "-c", _READY_READ, STREAM_HEALTH_URL, timeout=20)
+        return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def service_incidents(prev: dict, actions: list[dict], rows: list[dict], at: str, *, in_session: bool) -> dict:
+    """Pure. The open incidents after this run: {key: incident}; key = the service, or '<service>:stream'. A problem this
+    run opens or updates its incident (the id and start stay; the stage is the worst seen); an incident with no problem
+    this run stays open until its container is running and healthy (or has no health check); a stream incident ends with
+    the first run that does not see it. ``in_session``: the change freeze holds (no restart button for a capture service)."""
+    capture = {s["name"]: bool(s["capture"]) for s in SERVICES}
+    found: dict[str, tuple[str, str, str]] = {}
+    for a in actions:
+        stage = _stage_of(a)
+        svc = str(a.get("service") or "")
+        if stage is None or svc not in capture:
+            continue
+        key = f"{svc}:stream" if stage[0] == "stream_down" else svc
+        if key not in found or STAGE_RANK[stage[0]] > STAGE_RANK[found[key][0]]:
+            found[key] = stage
+    healthy = {r["service"] for r in rows if r.get("status") == "running" and r.get("health") in ("healthy", None, "")}
+    out = {}
+    for key, inc in (prev or {}).items():
+        if key not in found and isinstance(inc, dict):
+            if (inc.get("kind") == "stream") or inc.get("service") in healthy:
+                continue                                   # healthy again: resolved
+            out[key] = inc
+    for a in actions:   # T-1519: the owner's restart of a service that has an open incident
+        svc = str(a.get("service") or "")
+        if a.get("action") == OWNER_RESTART_ACTION and svc in out and svc not in found and a.get("outcome") in ("done", "failed"):
+            found[svc] = (("restarted", out[svc].get("reason") or "", "owner") if a["outcome"] == "done"
+                          else ("restart_failed", str(a.get("reason") or ""), ""))
+    for key, (stage, reason, by) in found.items():
+        svc = key.split(":", 1)[0]
+        old = (prev or {}).get(key) if isinstance((prev or {}).get(key), dict) else None
+        inc = dict(old) if old else {"id": f"{svc}-{at}", "service": svc, "since": at, "restarted": False,
+                                     "restarted_at": None, "restarted_by": None}
+        inc.update(kind="stream" if stage == "stream_down" else "container", capture=capture[svc], updated_at=at,
+                   reason=redact(reason)[:300])
+        worse = old is None or STAGE_RANK[stage] >= STAGE_RANK.get(str(old.get("stage")), 0)
+        inc["stage"] = stage if worse or by else old["stage"]   # a restart that worked is the newest truth
+        if by:
+            inc.update(restarted=True, restarted_at=at, restarted_by=by)
+        out[key] = inc
+    for inc in out.values():
+        inc["restart_offer"] = inc["kind"] == "container" and not (inc["capture"] and in_session)
+    return out
+
+
+def service_alerts_body(incidents: dict, at: str, *, in_session: bool) -> dict:
+    return {"schema": SERVICE_ALERTS_SCHEMA, "checked_at": at, "in_session": bool(in_session),
+            "incidents": sorted(incidents.values(), key=lambda i: (str(i.get("since")), str(i.get("id"))))}
+
+
 # ── side effects ─────────────────────────────────────────────────────────────────────────────────────────────────────
 # T-1031/T-1691: on Windows every console child (docker.exe, wsl.exe) opens its own window unless told not to; this
 # task runs every minute, so each unhidden child flashed a console on the owner's desktop. Every child goes through here.
@@ -1239,10 +1357,12 @@ def _perf():
     return _PERF[0]
 
 
-def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
+def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    at_iso = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    freeze_held = bool(freeze_now(datetime.now(timezone.utc), conf)["held"])   # in session (G9): one answer per run
     state_dir = data_root / "watchdog"
     state_file = state_dir / "state.json"
     try:
@@ -1279,6 +1399,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
         actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "",
                                      deploy_mark(state_dir))
+        # T-2126: the collector's price stream, in session only (tests: another data root, only with a given reader)
+        if freeze_held and not paused and (stream_reader or data_root == DATA_ROOT):
+            actions += stream_actions(rows, stream_reader or read_stream)
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
         new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
@@ -1307,6 +1430,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
     owner = owner_restart_step(rows, actions, conf, now, dry_run=dry_run, blocked=blocked, data_root=data_root)
     if owner["action"]:
         actions.append(owner["action"])
+    # T-2126: one incident per service problem for the one alert service (decisions reads service-alerts.json). A run
+    # that cannot see the stack (Docker not answering, resting, a deploy) keeps the open incidents as they were.
+    open_incidents = state.get("service_incidents") if isinstance(state.get("service_incidents"), dict) else {}
+    if not (stalled or resting or paused):
+        open_incidents = service_incidents(open_incidents, actions, rows, at_iso, in_session=freeze_held)
+    new_state["service_incidents"] = open_incidents
     # T-810: one size sample per IST day, then the measured 7-day budget against the free space
     sizes_file = state_dir / "sizes.jsonl"
     try:
@@ -1347,7 +1476,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
     else:
         try:   # T-2063: never breaks a watchdog run
             rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused),
-                                       freeze_held=freeze_now(datetime.now(timezone.utc), conf)["held"],
+                                       freeze_held=freeze_held,
                                        schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
                                        state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
@@ -1368,6 +1497,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         tmp.write_text(json.dumps(status_body(report, interval_seconds=interval)), encoding="utf-8")
         os.replace(tmp, state_dir / "status.json")
         _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
+        _write_atomic(state_dir / SERVICE_ALERTS_FILE,                # T-2126: read by decisions' alert producer
+                      service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
         if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
