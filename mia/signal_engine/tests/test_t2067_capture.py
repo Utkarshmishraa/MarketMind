@@ -213,6 +213,65 @@ def test_review2_a_consumer_exception_never_drops_the_websocket_or_a_tick(tmp_pa
     assert len(failed) == 1 and failed[0].exc_info is not None      # logged once a minute, with its traceback
 
 
+def _get_health(eng):
+    import httpx
+    from signal_engine import service
+
+    async def get():
+        app = service.create_app(eng)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            return await client.get("/health")
+    return asyncio.run(get())
+
+
+def test_review3_health_is_503_in_session_while_capture_is_off(tmp_path):
+    """Review #3: /health answered 200 with no collector or no ticker, so the healthcheck, the watchdog and the deploy
+    smoke counted a container that captured nothing as healthy."""
+    pytest.importorskip("numba")
+    from signal_engine.tests.test_service import at
+    clock = [at(10, 0, 5)]
+    eng, _port, _gw = _engine(tmp_path, clock)
+    asyncio.run(eng.start())                                        # built, never run: the ticker never connects
+    clock[0] = at(10, 1, 0)
+    reply = _get_health(eng)                                        # inside the reconnect grace
+    assert reply.status_code == 200 and reply.json()["capture"]["state"] == "TICKER_RECONNECTING"
+    clock[0] = at(10, 3, 0)
+    reply = _get_health(eng)
+    cap = reply.json()["capture"]
+    assert reply.status_code == 503 and cap["state"] == "TICKER_DOWN" and cap["in_session"] is True
+    assert cap["ticker_connected"] is False and cap["down_s"] > cap["grace_s"] and cap["ticks_stale"] is True
+    clock[0] = at(16, 30, 0)                                        # off-market: an idle ticker is by design
+    reply = _get_health(eng)
+    assert reply.status_code == 200 and reply.json()["capture"]["state"] == "OFF_MARKET"
+    eng.collector = None                                            # in session with no collector at all
+    clock[0] = at(11, 0, 0)
+    reply = _get_health(eng)
+    assert reply.status_code == 503 and reply.json()["capture"]["state"] == "NO_COLLECTOR"
+    asyncio.run(eng.shutdown())
+
+
+def test_review3_health_reports_capture_and_spool_lag_while_capturing(tmp_path):
+    pytest.importorskip("numba")
+    from signal_engine.tests.test_service import at, until
+    clock = [at(10, 0, 5)]
+    eng, port, _gw = _engine(tmp_path, clock)
+
+    async def run():
+        await eng.start()
+        eng.run_background()
+        assert await until(lambda: port.running) and await until(lambda: eng.warmup["state"] == "done")
+        port.push([kite_tick(11, at(10, 0, 6), 100.5, 5000)])
+        assert await until(lambda: eng.collector.acked_seq == 1)
+        assert await until(lambda: eng.collector.stats()["capture"]["connected"])
+        body = eng.health()
+        await eng.shutdown()
+        return body
+
+    cap = asyncio.run(run())["capture"]
+    assert cap["state"] == "CAPTURING" and cap["healthy"] and cap["ticker_connected"] and cap["down_s"] is None
+    assert cap["spool_lag_ticks"] == 0 and cap["held"] is False
+
+
 def test_review2_the_quiet_minute_closer_survives_an_exception(tmp_path, monkeypatch):
     from signal_engine import service
     from signal_engine.tests.test_service import at

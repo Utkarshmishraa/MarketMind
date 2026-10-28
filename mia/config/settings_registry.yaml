@@ -6978,6 +6978,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/health.py, class: OPERATIONS, names: ["CAPTURE_DOWN_GRACE_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],

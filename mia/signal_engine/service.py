@@ -26,7 +26,7 @@ from typing import Any, Callable
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
-from .health import build_health, count_signals, disabled_config_health, disk_free_mb
+from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb
 from .types import Bar, MarketContext, Signal, SymbolState
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -1160,10 +1160,11 @@ class Engine:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
         from .bars import current_schedule, grid_note
+        stats = self.collector.stats() if self.collector else None
+        in_session = session_open(now, self.calendar)
         out = build_health(
             cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
-            session_open=session_open(now, self.calendar),
-            collector=self.collector.stats() if self.collector else None,
+            session_open=in_session, collector=stats,
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
@@ -1172,13 +1173,14 @@ class Engine:
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check,  # T-360
                                    "bucket_grid": grid_note(now.astimezone(IST).date())}             # audit F5
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
-        out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
+        out["subscriptions"] = stats.get("subscriptions") if stats else None                       # DF-4 / T-808
         out["bar_leases"] = self.lease_summary()                                                   # T-1552
         # architecture review 26 Oct #1: research off is a degraded flag, never a reason to stop capture or signals
         out["research"] = {"enabled": self.research is not None, "error": self.research_error}
         # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
         out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
                                   "tick_loop": self.tick_loop_errors}
+        out["capture"] = capture_state(self.cfg, in_session, stats)
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
@@ -1315,9 +1317,16 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
 
     @app.get("/health")
     async def health():
+        """Review 26 Oct #3: 503 while capture is expected and off (in session: no collector, or the ticker down beyond
+        the grace), so the Docker healthcheck, the watchdog and the deploy smoke stop counting it healthy."""
+        from fastapi.encoders import jsonable_encoder
+        from fastapi.responses import JSONResponse
         if engine is None:
-            return disabled_config_health(config_error or "unknown", gpu_evidence())
-        return await asyncio.to_thread(engine.health)
+            body = disabled_config_health(config_error or "unknown", gpu_evidence())
+            body["capture"] = capture_state(None, session_open(datetime.now(timezone.utc), load_calendar()), None)
+        else:
+            body = await asyncio.to_thread(engine.health)
+        return JSONResponse(jsonable_encoder(body), status_code=200 if body["capture"]["healthy"] else 503)
 
     @app.get("/state")
     async def state():

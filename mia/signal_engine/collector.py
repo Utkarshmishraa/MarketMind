@@ -635,6 +635,7 @@ class Collector:
         # reach ``_held`` (display price, leased contracts) and are replayed from the spool by ``recover`` in seq order.
         self._held: Optional[Callable[[Tick], None]] = None
         self.acked_seq = 0                          # the newest seq whose tick reached the bar path (this process)
+        self._down_since: Optional[float] = clock()   # review 26 Oct #3: since when the ticker is not connected
         self._stopping = False
         self._pending_state: List[Tuple[str, str]] = []
         self._last_emit: Dict[str, float] = {}
@@ -1273,6 +1274,10 @@ class Collector:
                 self._drain_once(sink)
                 self._supervise()
                 self._apply_watch()
+                if self._state == "connected":
+                    self._down_since = None
+                elif self._down_since is None:
+                    self._down_since = self._clock()
                 await self._sleep(self._poll)
         finally:
             self._stop_port()
@@ -1357,6 +1362,12 @@ class Collector:
                           "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
                 "consumer_errors": self.consumer_errors,
+                # review 26 Oct #3: is capture running? ticker connected, for how long not, and the spooled ticks the
+                # bar path has not taken yet (held during warm-up / restart replay)
+                "capture": {"connected": self._state == "connected",
+                            "down_s": None if self._down_since is None else round(max(0.0, now - self._down_since), 1),
+                            "held": self.held, "spool_seq": self.spool.last_seq, "acked_seq": self.acked_seq,
+                            "spool_lag_ticks": max(0, self.spool.last_seq - self.acked_seq)},
             "bad_tick_reasons": dict(self.bad_tick_reasons), "ticks_today": self.ticks_today(),
             "ticks_latest_day": ({**self._day_ticks, "reasons": dict(self._day_ticks["reasons"])}   # off-market: last good
                                  if self._day_ticks["session"] else None),
