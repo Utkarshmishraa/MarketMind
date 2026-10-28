@@ -464,7 +464,9 @@ ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "curre
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
-ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol")
+# T-2111: desk_action / ready_alert_key: the shell chimes only a TAKE row whose READY_TO_TAKE alert the server raised
+ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol",
+                          "desk_action", "ready_alert_key")
 ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol")
 ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 
