@@ -61,7 +61,7 @@ test('T-1286 / T-1403 System › AI owns only the AI figures, with News › Know
   await expect(page.getByTestId('board-kite')).toHaveCount(0);
   await expect(page.locator('[data-card="start"]').getByRole('button', {name: 'Start AI'})).toBeVisible();
   await expect(page.locator('[data-kpi="p95"]')).toContainText('6.4');
-  await expect(page.locator('[data-card="tasks"]')).toContainText('alert explain');
+  await expect(page.locator('[data-card="tasks"]')).toContainText('Desk answers and explanations');
   await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
   expect(reads().boardReads, 'the shell and System › AI share one board read').toBe(1);
   await page.goto('/news?tab=knowledge');

@@ -20,7 +20,8 @@ from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
 from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
-from aiad.intelligence import assessment, market, text, trade_desk
+from aiad.intelligence import assessment, library, market, text, trade_desk
+from aiad.knowledge import store as knowledge
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
     IntelligenceResult,
@@ -349,7 +350,8 @@ def _mark_withheld(base: IntelligenceResult, hits: list[str]) -> None:
     base.warnings.insert(0, base.withheld["reason"])
 
 
-def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> IntelligenceResult:
+def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: library.Search | None = None,
+              now: datetime | None = None, **kw: Any) -> IntelligenceResult:
     """`market/answer_question` (T-178): a question about MIA's trades, answered only from the evidence sent."""
     try:
         check_context(req.context)
@@ -359,12 +361,19 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> 
     except ValidationError as exc:
         first = exc.errors()[0]
         return _rejected(req, "context is not a valid question: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+    # T-2143: related library documents (news, notes) for the row's stock, sent as a labelled section; the figures in
+    # them count as evidence for the grounding check because they were sent
+    library_rows, sources, retrieval = library.retrieve(ctx.evidence, search or knowledge.search_knowledge, now or datetime.now(UTC))
+    if library_rows:
+        ctx = trade_desk.DeskContext(question=ctx.question,
+                                     evidence={**ctx.evidence, "library_note": library.NOTE, "library": library_rows})
     # T-500 / E-06: build_prompt keeps the prompt within trade_desk.PROMPT_CHARS by whole evidence sections; a character
     # cut here ended the evidence JSON mid-object and dropped the user's own trades first (rehearsal 9 Oct)
     text_ctx = text.TextContext(purpose="trade_desk", prompt=trade_desk.build_prompt(ctx), max_tokens=700)
     out = _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.grounding_check(answer, ctx), **kw)
     if isinstance(out.result, dict) and isinstance(out.result.get("text"), str):   # rehearsal 9 Oct: no raw field names
         out.result = {**out.result, "text": trade_desk.plain_field_names(out.result["text"])}
+    out.sources, out.retrieval = sources, retrieval
     return out
 
 

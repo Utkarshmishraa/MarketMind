@@ -3,7 +3,10 @@
 // mia/orchestrator/ops_board.py). Pure (unit-tested in tests/t1403-ai-screens.test.ts). Formatting and colour rules only:
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';
-import {AI_OFF_TEXT, aiStatus, fmtAge, fmtBytes, fmtCount, fmtIst, type AiStatusView} from './model';
+import {AI_OFF_TEXT, aiStatus, fmtAge, fmtBytes, fmtCount, type AiStatusView} from './model';
+import {istDate, istDateTime} from '@/lib/ist-format';
+
+const when = (v: unknown) => (istDateTime(v) ? `${istDateTime(v)} IST` : '');
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
@@ -114,12 +117,56 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
   rows.map((r) => rec(r)).map((r) => ({label: plainTask(String(r.task ?? '')), value: value(r), ...(tone ? {tone: tone(r)} : {})}));
 
-// task ids from AIAD's task registry, in plain words (an unknown id is shown as it is)
+// task ids from AIAD's task registry and its request capabilities, in plain words (an unknown id is shown as it is)
 const TASK_WORDS: Record<string, string> = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
+  'market/answer_question': 'Desk answers and explanations', 'market/explain_decision': 'Explaining a decision',
+  'text/generate': 'Writing text', 'knowledge/intake': 'Reading MIA evidence into the library',
+  'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
 };
-export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_]/g, ' ');
+export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
+
+/** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
+ * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
+const FAILED_STATUSES = new Set(['error', 'unavailable', 'rejected']);
+function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
+  return list(rec(ai?.requests).by_task).map(rec).map((r) => {
+    const failed = Object.entries(rec(r.by_status)).reduce((n, [s, c]) => n + (FAILED_STATUSES.has(s) ? (num(c) ?? 0) : 0), 0);
+    return {label: plainTask(String(r.task ?? '')), value: `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`};
+  });
+}
+
+/** T-2143 (owner 29 Oct: "RAG is not visible"): the knowledge index the AI searches: documents, the newest document's
+ * own date, the last index refresh (after-close chain job knowledge_refresh) and the engine (ai.knowledge.index). */
+export function libraryCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
+  const k = rec(ai?.knowledge), idx = rec(k.index);
+  if (!Object.keys(k).length) return {id: 'library', title: 'Knowledge index', state: 'na', reason: 'AIAD sent no knowledge summary'};
+  const status = str(idx.last_refresh_status);
+  const refreshed = status === 'NO_RUNS' || !idx.last_refresh_at ? 'not refreshed yet (runs after the close)'
+    : `${when(idx.last_refresh_at) || '—'}${status && status !== 'OK' ? ` · ${status}` : ''}`;
+  return {id: 'library', title: 'Knowledge index', rows: [
+    {label: 'Documents', value: `${fmtCount(k.documents) ?? '—'}${fmtCount(k.chunks) ? ` · ${fmtCount(k.chunks)} passages` : ''}`},
+    {label: 'Newest document', value: when(idx.newest_document_at) || '—'},
+    {label: 'Last added', value: when(k.last_ingest_at) || '—'},
+    {label: 'Last index refresh', value: refreshed, ...(status && status !== 'OK' && status !== 'NO_RUNS' ? {tone: 'act' as const} : {})},
+  ], footer: str(idx.engine) || undefined};
+}
+
+/** T-2143: how often Desk answers used the library (7 days) and the newest answers' sources (title, date). */
+export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
+  const r = rec(ai?.retrieval);
+  if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'AIAD sent no retrieval summary'};
+  const latest = list(r.latest).map(rec);
+  const rows: Row[] = [{label: `Desk answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} used the library`}];
+  for (const a of latest) {
+    for (const s of list(a.sources).map(rec)) {
+      rows.push({label: str(s.title) || 'Untitled document', value: `${istDate(s.published_at) || 'date not recorded'} · ${sourceTypeLabel(s.source_type)} · answer ${when(a.at) || '—'}`});
+    }
+  }
+  return {id: 'sources', title: 'Answers and their sources', rows, h: 2,
+    footer: latest.length ? 'The newest answers that used the library, with what they read' : 'No answer used the library yet'};
+}
 
 /** System › AI cards: Start AI is drawn by the page (it has an action); these carry the facts. */
 export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiCardSpec[] {
@@ -152,11 +199,12 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       {label: 'Waiting', value: fmtCount(queue.queued) ?? '—'}, {label: 'Running', value: fmtCount(queue.running) ?? '—'},
       {label: 'Timed out, last hour', value: fmtCount(errors.timeouts_expired_jobs) ?? '—'},
     ]},
-    {id: 'tasks', title: 'What it does', rows: byTaskRows(list(ai?.helped?.by_task), (r) => `${fmtCount(r.calls) ?? 0} calls · ${fmtCount(r.failed) ?? 0} failed`),
-      footer: str(ai?.helped?.window) || undefined, h: 2},
+    {id: 'tasks', title: 'What it does', rows: taskRows(ai),
+      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`, h: 2},
+    libraryCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${pct(r.pass_rate)} % pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
-    {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${String(j.status ?? '—')} · ${fmtIst(j.last_run_at) || '—'}`}))},
+    {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${String(j.status ?? '—')} · ${when(j.last_run_at) || 'never run'}`}))},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
       value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
   ];
@@ -211,6 +259,9 @@ export function knowledgeKpis(ai: OpsBoardAi | undefined | null, status: AiStatu
 const SOURCE_TYPE_WORDS: Record<string, string> = {
   news: 'News stories', market_event: 'Market events', orchestrator_evidence: 'Desk evidence', evidence: 'Desk evidence',
   research: 'Research notes', report: 'Reports', daily_report: 'Daily reports', document: 'Documents', note: 'Notes',
+  // T-2143: what the live library holds (29 Oct: market_news, news, orchestrator_decision, orchestrator_review)
+  market_news: 'News stories (older server copy)', orchestrator_decision: 'Desk decisions', orchestrator_review: 'Idea reviews',
+  orchestrator_daily_report: 'Session reports',
 };
 export function sourceTypeLabel(value: unknown): string {
   const key = String(value ?? '').trim();

@@ -21,6 +21,7 @@ ROUTES = {
     "/v1/knowledge/search": "knowledge/search",
     "/v1/knowledge/purge": "knowledge/purge",
     "/v1/knowledge/intake": "knowledge/intake",
+    "/v1/knowledge/refresh": "knowledge/intake",   # T-2143: the after-close index refresh, the intake's grant and lock
     "/v1/news": "news/read",
     "/v1/news/items/{item_id}": "news/read",
     "/v1/model/warm": "model/warm",

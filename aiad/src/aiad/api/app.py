@@ -535,6 +535,23 @@ def create_app(
                  status="ok" if out.get("status") == "OK" else "error")
         return out
 
+    @app.post("/v1/knowledge/refresh")
+    def knowledge_refresh(client: str = Depends(client_guard)) -> dict:
+        """T-2143: the index refresh (MIA's after-close chain job knowledge_refresh): FTS repair + optimise, expired
+        query-cache rows, one recorded run. CPU only (hashed vectors, no embedding model). Same capability and the
+        same one-at-a-time lock as the intake, since both write the knowledge store."""
+        require_capability(client, "knowledge/intake")
+        if not intake_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="a knowledge intake or refresh is already running")
+        started = time.monotonic()
+        try:
+            out = knowledge.refresh_index()
+        finally:
+            intake_lock.release()
+        log_call(client, "knowledge/refresh", {}, {"status": out.get("status")}, started,
+                 status="ok" if out.get("status") == "OK" else "error")
+        return out
+
     # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
 
     @app.get("/v1/news")
@@ -577,16 +594,44 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         return story
 
-    @app.get("/v1/operations/jobs")
-    def operations_jobs(client: str = Depends(client_guard)) -> dict:
-        """AIAD's scheduled jobs for a host's batch page: evidence intake and daily reference comparison."""
+    def _aiad_jobs(conn) -> list[dict]:
+        """The one job list (Jobs page and the operations summary): news (when AIAD writes the news), evidence intake,
+        the reference comparison. A locked store leaves a job without history, never fails the read."""
+        import sqlite3
+
         from aiad.api import operations_summary
         from aiad.knowledge.intake import recent_runs
+        from aiad.news import job as news_job_module
+        from aiad.news import store as news_store
+        from aiad.news.writer import aiad_writes
 
-        runs = recent_runs(20)
+        try:
+            runs = recent_runs(20)
+        except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
+            runs = []
+        try:
+            refresh_runs = knowledge.index_runs(20)
+        except sqlite3.Error:   # a locked store leaves the refresh job without history
+            refresh_runs = []
+        news = None
+        if aiad_writes():
+            try:
+                nconn = news_store.connect()
+                try:
+                    news_runs = news_store.recent_runs(nconn, 20)
+                finally:
+                    nconn.close()
+            except sqlite3.Error:
+                news_runs = []
+            news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
+        return operations_summary.jobs_view(conn, runs, news=news, refresh_runs=refresh_runs)
+
+    @app.get("/v1/operations/jobs")
+    def operations_jobs(client: str = Depends(client_guard)) -> dict:
+        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too, when AIAD writes the news)."""
         conn = open_db()
         try:
-            return {"jobs": operations_summary.jobs_view(conn, runs)}
+            return {"jobs": _aiad_jobs(conn)}
         finally:
             conn.close()
 
@@ -625,7 +670,6 @@ def create_app(
         return {**state, "started": True}
     from aiad.api import operations_summary
     from aiad.hardware import admission
-    from aiad.knowledge.intake import recent_runs
 
     def _models_for(snap):
         return build_registry(discover(include_gguf=should_probe_gguf(snap),
@@ -646,7 +690,8 @@ def create_app(
     # T-1296: the slow facts (GPU probe, Ollama, knowledge store) are served from the last read, refreshed in the background
     runtime_cache = operations_summary.CachedView(_runtime_now)
     knowledge_cache = operations_summary.CachedView(
-        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC)))
+        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC),
+                                                  knowledge.index_state))
 
     @app.get("/v1/operations/summary")
     def operations_summary_client(client: str = Depends(client_guard)) -> dict:
@@ -659,12 +704,8 @@ def create_app(
         know = knowledge_cache.get()
         conn = open_db()
         try:
-            try:
-                runs = recent_runs(20)
-            except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
-                runs = []
             return operations_summary.build(conn, queue=jobs.counts(), runtime=runtime, knowledge=know,
-                                            jobs=operations_summary.jobs_view(conn, runs), now=now)
+                                            jobs=_aiad_jobs(conn), now=now)
         finally:
             conn.close()
 

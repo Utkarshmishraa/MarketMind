@@ -155,9 +155,13 @@ def batch_snapshot() -> dict:
     from src.services import market_feed, trade_journal
     from src.services.knowledge_client import aiad_jobs
     from src.controllers.knowledge_controller import _knowledge_sync_state
+    from src.services.news_writer import server_writes
     now = datetime.now(timezone.utc).isoformat()
     news = market_feed.news_ingestion_scheduler_state()
-    jobs = [{
+    # T-2142 (owner 29 Oct): since T-1159 AIAD writes the news; the server's scheduler never starts, so its row said
+    # IDLE with no run for days. The news job is listed by its writer: here only when the server writes the news,
+    # otherwise AIAD's own row (aiad-news, from its run records) below.
+    jobs = ([{
         'id': 'news-ingestion', 'name': 'Market news collection', 'owner': 'MarketMind server / News',
         'status': 'RUNNING' if news.get('running') else str(news.get('lastStatus', 'UNKNOWN')).upper(),
         'enabled': news.get('enabled'), 'last_run_at': news.get('lastRunAt'),
@@ -166,7 +170,7 @@ def batch_snapshot() -> dict:
         'has_error': bool(news.get('lastError')), 'error': 'See central Operations for sanitised failure details.' if news.get('lastError') else None,
         'result': {'published_events': news.get('publishedEvents')}, 'history': [],
         'coverage': 'Current process scheduler state; a durable per-run news history is not available.',
-        'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'},
+        'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'}] if server_writes() else []) + [
         {'id': 'knowledge-sync', 'name': 'Publish MIA data to AIAD knowledge', 'owner': 'MIA → AIAD',
          'status': 'RUNNING' if _knowledge_sync_state.get('running') else str(_knowledge_sync_state.get('lastStatus', 'UNKNOWN')).upper(),
          'last_run_at': _knowledge_sync_state.get('startedAt'), 'finished_at': _knowledge_sync_state.get('finishedAt'),
@@ -175,7 +179,7 @@ def batch_snapshot() -> dict:
     # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
     # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
     for job in aiad_jobs():
-        jobs.append({**job, 'href': '/ai', 'source': 'AIAD /v1/operations/jobs'})
+        jobs.append({**job, 'href': '/news' if job.get('id') == 'aiad-news' else '/ai', 'source': 'AIAD /v1/operations/jobs'})
     jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},
