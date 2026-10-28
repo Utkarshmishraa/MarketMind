@@ -363,7 +363,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ```
 ```powershell
 # targeted tests: chain order, a failure continues, the kept-later wait, no chain on a non-trading day, Muhurat, summary
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t2063_after_close_chain.py orchestrator/tests/test_t978_night_schedule.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider batch_scheduler/tests/test_t2063_after_close_chain.py batch_scheduler/tests/test_t978_night_schedule.py'
 # the night rest and the morning start (fake host)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t2063_rest_and_morning_start.py'
 ```
@@ -399,7 +399,7 @@ docker exec marketmind-prod-jobs sh -c "cat /var/lib/mia/jobs/moved-T-1640.json"
 # Run the same copy by hand (idempotent: copies only what is missing, never overwrites, exit 1 = a copy failed)
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.store_move"
 # Tests (WSL)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1640_store_move.py ../tests/ops/test_t1640_jobs_state_volume.py ../tests/ops/architecture/test_store_mounts.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider batch_scheduler/tests/test_t1640_store_move.py ../tests/ops/test_t1640_jobs_state_volume.py ../tests/ops/architecture/test_store_mounts.py'
 ```
 
 ## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)

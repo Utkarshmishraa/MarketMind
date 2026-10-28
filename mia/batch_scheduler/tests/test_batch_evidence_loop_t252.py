@@ -16,7 +16,7 @@ import httpx
 from batch_scheduler import result as job_result
 from batch_scheduler.jobs import IST, load_settings, parse_config
 from batch_scheduler.runner import DEFERRED, FAILED, SUCCESS, Runner
-from orchestrator.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
+from batch_scheduler.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
 
 MIA = Path(__file__).resolve().parents[2]
 

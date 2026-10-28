@@ -13,7 +13,7 @@ from batch_scheduler import loop
 from batch_scheduler import blackout
 from batch_scheduler.jobs import IST, CONFIG_PATH, load_settings, night_hold_reason
 from batch_scheduler.runner import DEFERRED, SUCCESS
-from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 
 THU_31_DEC = date(2026, 12, 31)          # the last verified trading day
 MON_4_JAN = date(2027, 1, 4)             # an UNKNOWN weekday (no 2027 holiday list)

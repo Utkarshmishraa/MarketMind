@@ -2,7 +2,7 @@
 NSE holiday on a FAKE CLOCK (nothing sleeps, nothing is started, no Kite, no network) and must fire / not fire at the
 right times. Each piece of code is exercised through its own clock seam. The WSL systemd timers were retired on
 21 Oct 2026 (T-1162/T-1178); under Docker the one schedule is mia/config/batches.yaml, run by batch_scheduler.loop
-(its fixed-clock tests: mia/orchestrator/tests/test_batch_scheduler_loop.py).
+(its fixed-clock tests: mia/batch_scheduler/tests/test_batch_scheduler_loop.py).
 
 Run (WSL): cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py
 

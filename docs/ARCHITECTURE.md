@@ -221,6 +221,8 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
   the `InsightData` service, `market_session` and the labels that read it (the T-904 calendar copy stays in one file).
 - live-signals logs its structured events through one helper, `signal_engine/telemetry.py` (`emitter(log)`, read by
   market_observability's handlers); the 7 copies are deleted, every module keeps its logger name.
+- the jobs scheduler's own tests are `mia/batch_scheduler/tests` (12 files moved from `orchestrator/tests`; the release
+  gate runs the folder as its own suite). Tests that mainly check decisions code reading batch results stay there.
 
 | Gap | Why it matters | Ticket |
 |---|---|---|

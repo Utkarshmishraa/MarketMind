@@ -16,7 +16,7 @@ from batch_scheduler import loop
 from batch_scheduler.jobs import IST, ConfigError, load_settings, night_hold_reason
 from batch_scheduler.loop import LoopState, due_actions
 from batch_scheduler.runner import DEFERRED, FAILED, SUCCESS
-from orchestrator.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, settings_for
 
 MIA = Path(__file__).resolve().parents[2]
 BLACKOUT = {"start": "08:45", "end": "15:45"}

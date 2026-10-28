@@ -104,7 +104,7 @@ def test_minute_history_stops_at_first_403_and_fails_when_nothing_written(tmp_pa
 
 
 def test_runner_records_kite_session_reason_and_does_not_retry(tmp_path):
-    from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+    from batch_scheduler.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
     s = settings_for(tmp_path, [job(catch_up="latest", max_retries=2)])
     ex = Exec([(EXIT_KITE_SESSION, f"exit code {EXIT_KITE_SESSION}")])
     _, outcomes, _ = runner(s, ex, at(date(2026, 10, 5))).run()

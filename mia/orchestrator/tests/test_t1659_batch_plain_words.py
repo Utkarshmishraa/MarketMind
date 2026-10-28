@@ -15,7 +15,7 @@ from batch_scheduler import retry_policy
 from batch_scheduler.runner import FAILED, SUCCESS, Runner
 from orchestrator import backtest_version_watch as watch
 from orchestrator import batch_health
-from orchestrator.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
+from batch_scheduler.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
 from replay_lab.backtest import gate_store, stale_check
 
 FETCH_DOWN = ("Traceback (most recent call last):\n"

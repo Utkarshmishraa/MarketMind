@@ -2927,7 +2927,7 @@ settings:
   risk_class: OPERATIONS
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: mia/batch_scheduler/runner.py Runner.wait_for_step; mia/orchestrator/tests/test_t2063_after_close_chain.py
+  enforcement_evidence: mia/batch_scheduler/runner.py Runner.wait_for_step; mia/batch_scheduler/tests/test_t2063_after_close_chain.py
   decided_by: ARCHITECT
   how_to_change: Edit mia/config/batches.yaml settings outside the freeze window; ask Claude, the change is logged.
 - id: ops.chain_rest_enabled
