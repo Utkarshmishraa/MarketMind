@@ -18,6 +18,7 @@ from market_observability.step_timing import SERVER_TIMING, StepTimer
 from pydantic import BaseModel, Field
 
 
+from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
@@ -978,7 +979,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         rewritten) and approval {inbox_status, link_state}. UNVERIFIED keeps the status but is never called valid."""
         from orchestrator.contract_validity import NOT_LIVE, contract_check, prime_kept
         rows, _ = catalogue_snapshot()
-        today = datetime.now(IST).date()
+        today = clk.today()   # T-2108: the engine clock (live: the wall clock), so a test can pin the day
         prime_kept((i.get("contract") for i in items), today)   # T-1680: one read for every kept check below
         event_ids = [e["event_id"] for i in items for e in i.get("events") or []]
         inbox_status = live.inbox.statuses(event_ids) if event_ids else {}   # T-1680: the status column only

@@ -99,16 +99,6 @@ def is_trading_day(day: date, holiday_set: set[str]) -> bool:
     return market_schedule.may_be_session(day, holiday_set)
 
 
-def trading_days_between(start: date, end: date, holiday_set: set[str]) -> int:
-    """Sessions after ``start`` up to and including ``end``: a Friday pick on the Tuesday series has 2 (Mon, Tue)."""
-    count, day = 0, start
-    while day < end:
-        day += timedelta(days=1)
-        if is_trading_day(day, holiday_set):
-            count += 1
-    return count
-
-
 def add_trading_days(start: date, n: int, holiday_set: set[str]) -> date:
     day = start
     while n > 0:
@@ -471,7 +461,7 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
     by_strike = {float(r["strikePrice"]): r for r in rows if isinstance(r, dict) and _real(r.get("strikePrice"))}
     minutes = int(exit_minutes if exit_minutes is not None else cfg["plan"]["default_exit_minutes"])
     exit_at = now + timedelta(minutes=minutes)
-    dte_trading = trading_days_between(today, expiry, holiday_set)
+    dte_trading = market_schedule.sessions_between(today, expiry, holiday_set)   # T-2107: the one counter
     window_end = min(add_trading_days(today, max(0, hold_trading_days), holiday_set), expiry)
     event_hits = events_in_window(cfg["events"], symbol, today, window_end)
     bud = budget(day)
@@ -661,7 +651,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
                            "expiry_note": None}
     if isinstance(expiry, date):
         out["dte_calendar"] = (expiry - today).days
-        out["dte_trading"] = trading_days_between(today, expiry, holiday_set)
+        out["dte_trading"] = market_schedule.sessions_between(today, expiry, holiday_set)   # T-2107: one counter
         out["expires_today"] = expiry == today
         if out["expires_today"]:
             out["expiry_note"] = ("EXPIRES TODAY: time value is zero at expiry; holding a bought option to expiry in "
