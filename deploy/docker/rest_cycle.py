@@ -36,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import shutil
 import time
 import urllib.error
 import urllib.request
@@ -315,6 +316,15 @@ def _healthy(host) -> tuple[bool, list[str]]:
     return not missing, missing
 
 
+def ollama_app() -> Path | None:
+    """The Ollama tray app: on PATH (the installer adds its folder), else the per-user default install; None if absent."""
+    found = shutil.which("ollama app.exe") or shutil.which("ollama app")
+    if found:
+        return Path(found)
+    default = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
+    return default if default.is_file() else None
+
+
 def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
              healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
              poll_seconds: float = 15) -> int:
@@ -323,9 +333,15 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
     if ai_always(state_dir.parent) and host.http(f"{OLLAMA_URL}/api/version", 5)[0] != 200:
-        app = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
-        host.say("starting the local AI (Ollama)")
-        host.start([str(app)])
+        app = ollama_app()
+        if app is None:   # 28 Oct: Ollama lives in D:\Programs\Ollama here; a missing AI never blocks the trading stack
+            host.say("local AI (Ollama) not found: starting the stack without it (AI is optional)")
+        else:
+            host.say("starting the local AI (Ollama)")
+            try:
+                host.start([str(app)])
+            except OSError as exc:
+                host.say(f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it")
     sha = last_good()
     if not sha:
         host.say("no last good release recorded (local-data\\deploy-smoke\\last-good.txt): run a deploy first")
