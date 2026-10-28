@@ -45,4 +45,9 @@ MIGRATIONS = (
     # T-1185 slice 1: a trade's advisory levels (rule levels, levels at entry, trailed stop, trail state, your plan) in
     # their own versioned table, copied from every stored payload (the payloads stay as they are)
     Migration(3, "advisory trade levels apart from fill facts (T-1185)", apply=migrate_payload_advice),
+    # T-2125: deliver_pending (every pass) read WHERE delivered=0 ORDER BY at by scanning and sorting every event;
+    # a partial index holds only the undelivered rows. Index only, no data rewrite.
+    Migration(4, "undelivered personal events index (T-2125)", sql=(
+        "CREATE INDEX IF NOT EXISTS idx_personal_events_undelivered ON personal_events(at) WHERE delivered=0",
+    )),
 )
