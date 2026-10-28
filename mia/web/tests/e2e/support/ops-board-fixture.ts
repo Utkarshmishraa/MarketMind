@@ -55,7 +55,11 @@ const AI_ON = {
     validation: {window_days: 7, judged: 50, passed: 44, pass_rate: 0.88,
       by_task: [{task: 'market_explain', runs: 50, validated_pass: 44, validated_fail: 6, pass_rate: 0.88}]}},
   knowledge: {state: 'OK', documents: 1840, chunks: 9120, indexed_today: 64, last_ingest_at: '2026-10-22T05:28:00Z',
-    last_ingest_age_seconds: 120, source_types: ['news', 'market_event', 'orchestrator_evidence']},
+    last_ingest_age_seconds: 120, source_types: ['news', 'market_event', 'orchestrator_evidence'],
+    index: {engine: 'FTS5 BM25 + hashed token vectors (CPU; no learned embedding model)', device: 'cpu', fts_enabled: true,
+      newest_document_at: '2026-10-22T05:20:00Z', last_refresh_at: '2026-10-21T11:05:00Z', last_refresh_status: 'OK', last_refresh_seconds: 1.4, last_refresh_fixed: 0}},
+  retrieval: {window_days: 7, answers: 12, with_sources: 5, latest: [{at: '2026-10-22T05:10:00Z',
+    sources: [{title: 'SIMULATED Ltd wins order', published_at: '2026-10-21T09:00:00Z', source_type: 'news'}]}]},
   jobs: [{id: 'aiad-knowledge-intake', name: 'Decision evidence intake', status: 'OK', last_run_at: '2026-10-22T05:28:00Z', interval_seconds: 120}],
 };
 

@@ -207,6 +207,7 @@ async def test_ai_up_fills_the_section_from_aiads_own_7_day_record(store):
     assert card(board, "ai")["health"] == "OK" and card(board, "ai")["p95_ms"] == 8000.0
     assert board["ai"]["requests"]["by_task"][0]["task"] == "market/answer_question"
     assert "helped" not in board["ai"] and seen == ["http://ai:8766/v1/operations/summary"]
+    assert "retrieval" in board["ai"]   # T-2143: the library use AIAD reports reaches the AI page
     assert "aiad_secret_token" not in json.dumps(board)
 
 

@@ -7,6 +7,7 @@ model, and no path, prompt, answer or token is returned.
 """
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 import threading
@@ -178,7 +179,9 @@ def runtime_view(snapshot_fn: Callable[[], Any], models_fn: Callable[[Any], list
 
 
 def knowledge_view(metrics_fn: Callable[[], dict], indexed_since_fn: Callable[[str], int | None],
-                   now: datetime) -> dict[str, Any]:
+                   now: datetime, index_fn: Callable[[datetime], dict] | None = None) -> dict[str, Any]:
+    """The library's size and last addition; T-2143: plus `index` (index_fn = store.index_state: the newest document's
+    own date, the last index refresh and the retrieval engine), so the AI page shows the index state."""
     try:
         metrics = metrics_fn()
     except Exception as exc:  # noqa: BLE001 - a locked or missing store is shown, not raised
@@ -189,11 +192,15 @@ def knowledge_view(metrics_fn: Callable[[], dict], indexed_since_fn: Callable[[s
         today = indexed_since_fn(start_ist.isoformat())
     except Exception:  # noqa: BLE001
         today = None
+    try:
+        index = index_fn(now) if index_fn else None
+    except Exception as exc:  # noqa: BLE001 - shown as not available, never a failed summary
+        index = {"state": "UNAVAILABLE", "reason": type(exc).__name__}
     return {"state": "OK" if metrics.get("status") == "ok" else "UNAVAILABLE",
             "documents": docs.get("count"), "chunks": docs.get("chunks"), "indexed_today": today,
             "last_ingest_at": docs.get("latestIndexedAt"),
             "last_ingest_age_seconds": docs.get("latestIndexedAgeSeconds"),
-            "source_types": docs.get("sourceTypes") or []}
+            "source_types": docs.get("sourceTypes") or [], "index": index}
 
 
 # T-2142 (owner 29 Oct: the Jobs page held old data): the reference comparison was started by a Windows scheduled task
@@ -214,9 +221,47 @@ def news_job(news_runs: list[dict], interval_seconds: int) -> dict[str, Any]:
                         "and added to the AI knowledge library."}
 
 
-def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict], *, news: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """AIAD's scheduled jobs: news (when AIAD is the news writer), evidence intake and the daily reference comparison
-    (also GET /v1/operations/jobs)."""
+def refresh_job(runs: list[dict]) -> dict[str, Any]:
+    """T-2143: the knowledge index refresh, started by MIA's after-close chain (job knowledge_refresh)."""
+    keep = ("documents", "chunks", "fts_added", "fts_removed", "cache_expired", "seconds", "newest_document_at")
+    return {"id": "aiad-knowledge-refresh", "name": "Knowledge index refresh", "owner": "AIAD / Knowledge",
+            "interval_seconds": None, "status": runs[0]["status"] if runs else "NO_RUNS",
+            "last_run_at": runs[0]["at"] if runs else None,
+            "result": {k: runs[0].get(k) for k in keep} if runs else {},
+            "history": [{"at": r["at"], "status": r["status"], **{k: r.get(k) for k in keep}} for r in runs],
+            "coverage": "Once per session in the after-close chain (MIA job knowledge_refresh): repairs and merges the "
+                        "search index on the CPU (hashed vectors; no GPU or embedding model needed)."}
+
+
+def retrieval_view(conn: sqlite3.Connection, now: datetime, latest: int = 3) -> dict[str, Any]:
+    """T-2143: how often desk answers used the knowledge library (7 days) and the newest answers' sources, for the AI
+    page. Read from the request log's stored results; no prompt, answer text or evidence is returned."""
+    since = (now - timedelta(days=WINDOW_DAYS)).isoformat()
+    rows = conn.execute("SELECT created_at, status, result_json FROM intelligence_requests WHERE created_at >= ? "
+                        "AND capability = 'market/answer_question' ORDER BY created_at DESC", (since,)).fetchall()
+    answered = with_sources = 0
+    newest: list[dict[str, Any]] = []
+    for created, status, raw in rows:
+        if status != "ok":
+            continue
+        answered += 1
+        try:
+            result = json.loads(raw or "{}")
+        except ValueError:
+            continue
+        sources = [s for s in result.get("sources") or [] if isinstance(s, dict)]
+        if sources:
+            with_sources += 1
+            if len(newest) < latest:
+                newest.append({"at": created, "sources": [{k: s.get(k) for k in ("title", "published_at", "source_type")}
+                                                         for s in sources]})
+    return {"window_days": WINDOW_DAYS, "answers": answered, "with_sources": with_sources, "latest": newest}
+
+
+def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict], *, news: dict[str, Any] | None = None,
+              refresh_runs: list[dict] | None = None) -> list[dict[str, Any]]:
+    """AIAD's scheduled jobs: news (when AIAD is the news writer), evidence intake, the index refresh and the daily
+    reference comparison (also GET /v1/operations/jobs)."""
     refs = conn.execute("SELECT session, created_at, status FROM reference_reports "
                         "ORDER BY id DESC LIMIT 20").fetchall()
     runs = intake_runs
@@ -227,6 +272,7 @@ def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict], *, news: dict[s
          "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
                       "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
          "coverage": runs[0]["coverage"] if runs else "No fixed interval is published by AIAD."},
+        refresh_job(refresh_runs or []),
         {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
          "owner": "AIAD / Reference", "interval_seconds": None,
          "status": refs[0][2] if refs else "NOT_SCHEDULED", "last_run_at": refs[0][1] if refs else None,
@@ -237,6 +283,7 @@ def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict], *, news: dict[s
 
 def build(conn: sqlite3.Connection, *, queue: dict[str, Any], runtime: dict[str, Any], knowledge: dict[str, Any],
           jobs: list[dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
+    """T-2143: `retrieval` = how desk answers used the knowledge library (retrieval_view)."""
     at = now or datetime.now(UTC)
     requests = requests_view(conn, at)
     return {
@@ -250,6 +297,7 @@ def build(conn: sqlite3.Connection, *, queue: dict[str, Any], runtime: dict[str,
                    "timeouts_scope": "jobs that waited past their deadline, in memory (last hour)"},
         "usefulness": usefulness_view(conn, at),
         "knowledge": knowledge,
+        "retrieval": retrieval_view(conn, at),
         "jobs": [{k: j[k] for k in ("id", "name", "status", "last_run_at", "interval_seconds")} for j in jobs],
         "read_only": True,
     }

@@ -11,7 +11,7 @@ from aiad.hardware import admission
 from aiad.security.clients import create_client
 from aiad.storage.db import connect, migrate
 
-KEYS = {"schema", "generated_at", "runtime", "queue", "requests", "latency", "errors", "usefulness", "knowledge",
+KEYS = {"schema", "generated_at", "runtime", "queue", "requests", "latency", "errors", "usefulness", "knowledge", "retrieval",
         "jobs", "read_only"}
 
 
@@ -56,8 +56,8 @@ def test_empty_database_answers_the_full_shape_with_zero_counts(svc):
     assert body["queue"]["queued"] == 0 and body["runtime"]["state"] == "READY"
     assert body["runtime"]["loaded"] == ["qwen3:8b"] and body["runtime"]["gpus"][0]["vram_free"] == 2
     assert body["knowledge"]["documents"] == 0 and body["knowledge"]["indexed_today"] == 0
-    assert [j["id"] for j in body["jobs"]] == ["aiad-news", "aiad-knowledge-intake", "aiad-reference-daily"]
-    assert [j["status"] for j in body["jobs"]] == ["NO_RUNS", "NO_RUNS", "NOT_SCHEDULED"]
+    assert [j["id"] for j in body["jobs"]] == ["aiad-news", "aiad-knowledge-intake", "aiad-knowledge-refresh", "aiad-reference-daily"]
+    assert [j["status"] for j in body["jobs"]] == ["NO_RUNS", "NO_RUNS", "NO_RUNS", "NOT_SCHEDULED"]
     assert token not in str(body)
 
 
@@ -80,7 +80,7 @@ def test_t2142_news_job_comes_from_aiads_own_runs_and_the_reference_job_says_it_
     assert "16:30" not in ref["coverage"] and "Not scheduled" in ref["coverage"]
     monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")   # the server writes the news: AIAD lists no news job
     jobs = client.get("/v1/operations/jobs", headers={"Authorization": f"Bearer {token}"}).json()["jobs"]
-    assert [j["id"] for j in jobs] == ["aiad-knowledge-intake", "aiad-reference-daily"]
+    assert [j["id"] for j in jobs] == ["aiad-knowledge-intake", "aiad-knowledge-refresh", "aiad-reference-daily"]
 
 
 def test_requests_are_counted_by_day_task_client_with_latency_and_errors(tmp_path):

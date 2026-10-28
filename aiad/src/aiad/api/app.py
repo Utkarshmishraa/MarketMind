@@ -535,6 +535,23 @@ def create_app(
                  status="ok" if out.get("status") == "OK" else "error")
         return out
 
+    @app.post("/v1/knowledge/refresh")
+    def knowledge_refresh(client: str = Depends(client_guard)) -> dict:
+        """T-2143: the index refresh (MIA's after-close chain job knowledge_refresh): FTS repair + optimise, expired
+        query-cache rows, one recorded run. CPU only (hashed vectors, no embedding model). Same capability and the
+        same one-at-a-time lock as the intake, since both write the knowledge store."""
+        require_capability(client, "knowledge/intake")
+        if not intake_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="a knowledge intake or refresh is already running")
+        started = time.monotonic()
+        try:
+            out = knowledge.refresh_index()
+        finally:
+            intake_lock.release()
+        log_call(client, "knowledge/refresh", {}, {"status": out.get("status")}, started,
+                 status="ok" if out.get("status") == "OK" else "error")
+        return out
+
     # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
 
     @app.get("/v1/news")
@@ -592,6 +609,10 @@ def create_app(
             runs = recent_runs(20)
         except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
             runs = []
+        try:
+            refresh_runs = knowledge.index_runs(20)
+        except sqlite3.Error:   # a locked store leaves the refresh job without history
+            refresh_runs = []
         news = None
         if aiad_writes():
             try:
@@ -603,7 +624,7 @@ def create_app(
             except sqlite3.Error:
                 news_runs = []
             news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
-        return operations_summary.jobs_view(conn, runs, news=news)
+        return operations_summary.jobs_view(conn, runs, news=news, refresh_runs=refresh_runs)
 
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
@@ -669,7 +690,8 @@ def create_app(
     # T-1296: the slow facts (GPU probe, Ollama, knowledge store) are served from the last read, refreshed in the background
     runtime_cache = operations_summary.CachedView(_runtime_now)
     knowledge_cache = operations_summary.CachedView(
-        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC)))
+        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC),
+                                                  knowledge.index_state))
 
     @app.get("/v1/operations/summary")
     def operations_summary_client(client: str = Depends(client_guard)) -> dict:

@@ -368,6 +368,23 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml unreadable
     require_output: true
 
+  - name: knowledge_refresh
+    # T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index refresh (POST
+    # http://ai:8766/v1/knowledge/refresh with the AIAD client token): repairs and merges the search index, drops
+    # expired cached searches, records one run that System > AI and System > Jobs show. CPU only (hashed vectors, no
+    # embedding model, no GPU), seconds on the live store; after the close only (the chain), never in the session.
+    # AI off (exit 3) or an intake holding the store (409) fails this run; the chain's back-off tries again. No Kite
+    # call, never an order.
+    module: batch_scheduler.aiad_intake
+    args: ["--refresh"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
+
   - name: budget_report
     # T-491: the evening budget report. Weighted p95 of each service's GET reads during the IST session day against
     # mia/config/ui/perf-budget.json apiP95Ms (the release gate's T-1515 numbers), from the Operations collector's

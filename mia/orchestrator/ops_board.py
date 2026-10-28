@@ -632,7 +632,7 @@ class OpsBoard:
         ai_section = {k: v for k, v in ai.items() if k != "summary"}
         if ai.get("state") == OK:
             ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
-                                                                 "usefulness", "knowledge", "jobs")})
+                                                                 "usefulness", "knowledge", "retrieval", "jobs")})
         return {
             "schema": SCHEMA, "computed_at": _iso(now), "read_only": True,
             "header": {

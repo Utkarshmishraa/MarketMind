@@ -38,7 +38,7 @@ describe('System › AI', () => {
   });
   it('cards: model and GPU, queue, what it does, checked answers, jobs, where each task runs (plain task words)', () => {
     const c = byId(systemAiCards(on));
-    expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'checked', 'jobs', 'admission']);
+    expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'library', 'sources', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
@@ -49,6 +49,28 @@ describe('System › AI', () => {
     expect(plainTask('market-explain-decision')).toBe('Explaining an idea');
     expect(loadedModel(on)).toBe('qwen2.5:7b-instruct');
     expect(loadedModel(off)).toBe(null);
+  });
+  it('T-2143: the knowledge index card shows documents, the newest document, the last refresh and the engine, with dates', () => {
+    const c = byId(systemAiCards(on));
+    const rows = Object.fromEntries(c.library.rows.map((r: any) => [r.label, r.value]));
+    expect(rows.Documents).toBe('1,840 · 9,120 passages');
+    expect(rows['Newest document']).toBe('22 Oct, 10:50 IST');
+    expect(rows['Last index refresh']).toBe('21 Oct, 16:35 IST');   // a day old reads as a date, never as "16:35"
+    expect(c.library.footer).toMatch(/^FTS5 BM25/);
+    const never = byId(systemAiCards({...on, knowledge: {...on.knowledge, index: {last_refresh_status: 'NO_RUNS'}}}));
+    expect(never.library.rows.find((r: any) => r.label === 'Last index refresh').value).toBe('not refreshed yet (runs after the close)');
+  });
+  it('T-2143: answers and their sources: how many Desk answers used the library and what the newest ones read', () => {
+    const c = byId(systemAiCards(on));
+    expect(c.sources.rows[0]).toEqual({label: 'Desk answers, 7 days', value: '12 · 5 used the library'});
+    expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct · News stories · answer 22 Oct, 10:40 IST'});
+    expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'AIAD sent no retrieval summary'});
+  });
+  it('T-2142: an AI job run on an earlier day shows its date, and a job that never ran says so', () => {
+    const jobs = byId(systemAiCards({...on, jobs: [{name: 'Decision evidence intake', status: 'OK', last_run_at: '2026-10-20T05:28:00Z'},
+      {name: 'Daily reference comparison', status: 'NOT_SCHEDULED', last_run_at: null}]})).jobs.rows;
+    expect(jobs).toEqual([{label: 'Decision evidence intake', value: 'OK · 20 Oct, 10:58 IST'},
+      {label: 'Daily reference comparison', value: 'NOT_SCHEDULED · never run'}]);
   });
 });
 
