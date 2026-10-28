@@ -51,8 +51,6 @@
   --row-line: 46px;
   --drawer-w: 45%;
   --drawer-w-wide: 80%;
-  --grid-rows: 4;
-  --max-cards: 10;
   --kpi-max: 6;
   --card-min-w: 250px;
   --touch-target: 44px;
@@ -110,7 +108,7 @@
     --kpis: 6;
   }
 }
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   :root {
     --kpi-w: 150px;
     --cols-full: 1;

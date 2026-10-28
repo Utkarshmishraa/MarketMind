@@ -164,7 +164,7 @@ export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
       rows.push({label: str(s.title) || 'Untitled document', value: `${istDate(s.published_at) || 'date not recorded'} · ${sourceTypeLabel(s.source_type)} · answer ${when(a.at) || '—'}`});
     }
   }
-  return {id: 'sources', title: 'Answers and their sources', rows, h: 2,
+  return {id: 'sources', title: 'Answers and their sources', rows,
     footer: latest.length ? 'The newest answers that used the library, with what they read' : 'No answer used the library yet'};
 }
 
@@ -200,7 +200,7 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       {label: 'Timed out, last hour', value: fmtCount(errors.timeouts_expired_jobs) ?? '—'},
     ]},
     {id: 'tasks', title: 'What it does', rows: taskRows(ai),
-      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`, h: 2},
+      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`},
     libraryCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${pct(r.pass_rate)} % pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},

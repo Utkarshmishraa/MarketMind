@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {ALL_CARDS_VIEWPORT, MONITOR, expectDrawnOrInMore, mockBackends} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, MONITOR, expectDrawn, mockBackends} from './support/dashboard-fixtures';
 import {mockOptions} from './support/sweep-pages';
 import * as F from '../market-insight-fixtures.js';
 
@@ -36,7 +36,7 @@ test('T-1086 Saturday, Kite logged out: the index cards show Friday\'s close, la
   await expect(nifty.getByTestId('index-last-close')).toHaveText('Close 22,600.00 · −135.40 (▼ −0.60%) vs previous close');   // T-1755: the basis in words
   await expect(nifty).not.toContainText('Not available');
   // T-1765: with the heatmap centred NIFTY BANK may be listed under More at 1366; it is checked where it is drawn
-  await expectDrawnOrInMore(page, ['bank']);
+  await expectDrawn(page, ['bank']);
   await page.setViewportSize(ALL_CARDS_VIEWPORT);
   const bank = page.locator('[data-card="bank"]');
   await expect(bank).toContainText('last session · Fri 23 Oct');

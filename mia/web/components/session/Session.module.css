@@ -54,8 +54,9 @@
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
 .tour { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--decBg); border: 1px solid var(--decL); border-radius: 8px; padding: 8px 12px; }
 
-.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-items: stretch; flex: 1 1 0; min-height: 0; overflow: hidden; }
-.split > .card, .stack { min-height: 0; overflow: auto; }
+/* T-2141: the two columns grow with their content; the page's one scroller (the main container) scrolls them */
+.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-items: start; flex: none; min-width: 0; }
+.split > .card, .stack { min-width: 0; }
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .h { margin: 0 0 8px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

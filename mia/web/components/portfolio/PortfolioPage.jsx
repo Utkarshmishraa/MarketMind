@@ -1348,7 +1348,7 @@ export default function PortfolioPage() {
   const kiteTall = noImport && fourCols;
   const tiles = holdingCards(kite, {showRupees, kiteAt, closed: !marketOpen});
   const crowded = kiteTall && tiles.length > 2;
-  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2, h: kiteTall ? (crowded ? 3 : 4) : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
+  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
     body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} tall={kiteTall ? (crowded ? 'short' : 'full') : undefined} />};
@@ -1357,8 +1357,8 @@ export default function PortfolioPage() {
       <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
       <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
     </dl>};
-  const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, h: noImport ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
-  const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, h: noImport ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
+  const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
+  const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
   const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
   const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
     : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
@@ -1369,7 +1369,7 @@ export default function PortfolioPage() {
   // cards are then drawn once, at their settled places.
   const layoutKnown = gridCols !== null && Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError)
     && (manualStoreReady || portfolio.holdings.isError) && Boolean(riskDay.data || riskDay.error);
-  const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings', nogrow: true,
+  const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings',
     body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>}];
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">

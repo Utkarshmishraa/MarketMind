@@ -101,12 +101,9 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
 
   await page.goto('/personal-trades?trade=phone-fill-overflow');
   // T-1394 port: the fills table is in the "Fills and orders" card's detail; its title opens the drawer, where the table's
-  // detail rows still fold under their disclosure. On a phone the grid shows the first cards and a "More (n)" card whose
-  // drawer lists the rest (Fills and orders among them), so the table is reached through whichever is on the page.
+  // detail rows still fold under their disclosure (T-2115: every card is drawn, the phone stacks them all).
   await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 30_000});
-  const trade = page.locator('[data-card="trade"]');
-  if (await trade.count()) await trade.locator('.ui-card-title').click();
-  else await page.locator('[data-card="more"]').click();
+  await page.locator('[data-card="trade"] .ui-card-title').click();
   await page.locator('.ui-drawer[data-open="true"] details').filter({has: page.getByTestId('fills-table')}).locator('summary').click();
   await expect(page.getByTestId('fills-table')).toBeVisible();
   await expectInViewport(page, '[data-testid="fills-table"]', 'Trades fills table');

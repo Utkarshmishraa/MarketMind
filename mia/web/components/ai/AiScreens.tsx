@@ -32,7 +32,7 @@ function Rows({rows}: {rows: NonNullable<AiCardSpec['rows']>}) {
 
 const toKpi = (k: AiKpi): Kpi => ({...k, value: k.value});
 const toCard = (c: AiCardSpec, asOf: string | null): GridCard => ({
-  id: c.id, title: c.title, w: c.w, h: c.h, state: c.state, reason: c.reason, footer: c.footer,
+  id: c.id, title: c.title, w: c.w, state: c.state, reason: c.reason, footer: c.footer,
   ...(asOf && c.state !== 'na' && c.rows ? {asOf, staleAfterS: 600} : {}),
   body: c.rows ? <Rows rows={c.rows} /> : c.text ? <p className={styles.lead}>{c.text}</p> : null,
 });
@@ -59,10 +59,13 @@ export function SystemAi() {
   const model = useAiModel().data ?? null;   // the same React Query key as Start AI: one read
   const ai = query.data;
   const at = (ai?.fetched_at as string) || null;
-  const cards: GridCard[] = [
-    {id: 'start', title: 'Local model', chip: label(ai, model), body: <StartAi />, nogrow: false},
+  // T-2115 (cards as tall as their content): the grid is filled once the operations board has answered or failed, so
+  // the cards never grow (and push the ones below) when their rows land after the first paint (CLS 0)
+  const placed = Boolean(ai) || query.isError;
+  const cards: GridCard[] = placed ? [
+    {id: 'start', title: 'Local model', chip: label(ai, model), body: <StartAi />},
     ...systemAiCards(ai, model).map((c) => toCard(c, at)),
-  ];
+  ] : [];
   const kpis = systemAiKpis(ai, model).map(toKpi);
   if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });
   return (

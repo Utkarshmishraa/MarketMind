@@ -4,6 +4,9 @@
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
+import FoldHead from '@/components/ui/FoldHead';
+import {useFoldMap} from '@/components/ui/use-viewer-prefs';
+import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from '@/components/ui/Drawer';
 import {QUICK_VIEW_DRAWER_ID} from '@/components/chart/quick-view-context';
 import {DESK_CHART_DRAWER} from './DeskChart';
@@ -74,10 +77,19 @@ export function Chip({text, tone, title, testid, ...rest}) {
 // (desk-rows.js: critical = a stop reached = act; action / decide = watch; acked or none = info)
 const rowUrgency = row => urgencyOf(row.tier);
 
+// T-2085 live check 29 Oct: the one legend of the row tones (a My trades card's dot, edge and figure), drawn once over the
+// list so green / orange / red are never guessed. The words match the tone rule in desk-model.js rowView (positionTone).
+export const TONE_LEGEND = Object.freeze([['ok', 'in profit or T1'], ['act', 'near the stop'], ['crit', 'at or through the stop'], ['', 'no live price']]);
+export function ToneLegend() {
+  return <p className={styles.legend} data-testid="desk-legend" aria-label="Colours on your trades">
+    {TONE_LEGEND.map(([tone, text]) => <span key={text} className={styles.legendItem}><i className={styles.glyph} data-tone={tone || 'none'} aria-hidden="true" />{text}</span>)}
+  </p>;
+}
+
 export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
   const v = M.rowView(row, glossary, selected);
   return (
-    <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-pos={row.kind === 'position' ? row.positionId : undefined}
+    <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-tone={v.positionTone || undefined} data-pos={row.kind === 'position' ? row.positionId : undefined}
       aria-selected={selected} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
       <span className={styles.glyph} data-tier={v.glyph} data-tone={v.positionTone || undefined} title={v.glyphTitle} />
@@ -106,11 +118,20 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
   );
 }
 
-/** The footer sections' folds ({laneId: folded}), folded by default (desk-model.js FOLDED_BY_DEFAULT); owned by DeskApp so
- * the keys g then 1-4 can open a folded section (T-1607). T-2111: the remembered Take with care fold left with its lane. */
-export function useDeskFolds() {
-  return useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
+/**
+ * T-2114 (owner 28-29 Oct): every lane of both sections (Options, Stocks) and each section itself folds, remembered per
+ * viewer (lib/ui-core/viewer-prefs.js, scope "desk"). Keys: "asset:<section>" and "<section>:<lane>". Until the viewer
+ * chooses, Finished is folded (desk-rows.js FOLDED_BY_DEFAULT) and on a phone Watch only too (FOLDED_ON_PHONE).
+ * Returns [{key: open}, set(key, open)]; DeskApp owns it so the keys g then 1-4 open a folded lane (T-1607).
+ */
+export const DESK_FOLD_SCOPE = 'desk';
+const DESK_FOLD_KEYS = M.assetSections(M.LANES).flatMap(sec => [`asset:${sec.id}`, ...sec.lanes.map(l => `${sec.id}:${l.id}`)]);
+export function useDeskFolds(phone) {
+  const folded = phone ? M.FOLDED_ON_PHONE : M.FOLDED_BY_DEFAULT;
+  return useFoldMap(DESK_FOLD_SCOPE, DESK_FOLD_KEYS, key => key.startsWith('asset:') || !folded.includes(key.split(':')[1]));
 }
+/** The fold keys that hide a lane: the lane in every section, and the sections (the keyboard's g then 1-4 opens them). */
+export const laneFoldKeys = laneId => DESK_FOLD_KEYS.filter(k => k.endsWith(`:${laneId}`) || k.startsWith('asset:'));
 
 /** {"asset:laneId": rows below the list's visible edge} for the idea sections (desk-view.js BELOW_LANES) of the Options
  * and Stocks sections, kept current on scroll and resize: the line under a section says how many wait below, so a card
@@ -147,7 +168,7 @@ function useBelowCounts(ref, sig) {
 
 const CHART_DRAWERS = `${QUICK_VIEW_DRAWER_ID} ${DESK_CHART_DRAWER}`;
 
-export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFolds, laneFoot = null}) {
+export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
   // old Desk's panel did; the chart drawer stays (it follows the selection; data-drawer-keep exempts it from T-1942's
   // click-outside close)
@@ -162,20 +183,23 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   // lines (the Finished summary, older rows, the cap line) are drawn once, in the first section.
   const lanes = orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act'));
   const drawLane = (sec, first) => lane => {
-    const folded = Boolean(lane.footer && folds[lane.id]);
+    const fkey = `${sec.id}:${lane.id}`;
+    const folded = folds[fkey] === false;
     let rows = lane.rows;
     const ev = lane.id === 'watch' ? M.watchLaneView(rows, {bp, phone, all: entryAll}) : null;
     if (ev) rows = rows.slice(0, ev.shown);
     const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
     const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
     const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
-    const head = <><span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span></>;
     const nBelow = below[`${sec.id}:${lane.id}`];
     return (
       // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
       <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>
-        {lane.footer ? <button type="button" className={styles.lanehead} aria-expanded={!folded} onClick={() => setFolds(f => ({...f, [lane.id]: !folded}))}>{head}</button>
-          : <div className={styles.lanehead}>{head}</div>}
+        {/* T-2114: every lane folds; folded it still shows its count and the newest row's time */}
+        <FoldHead open={!folded} onToggle={() => setFold(fkey, folded)} className={styles.lanehead}
+          newest={folded ? newestTime(lane.rows.map(r => r.sortAt)) : null} testid="desk-lane-head">
+          <span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span>
+        </FoldHead>
         {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
         {folded ? null : <>
           {first && lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
@@ -192,12 +216,21 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   };
   return (
     <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}>
-      {M.assetSections(lanes).map((sec, i) => (
-        <section key={sec.id} className={styles.asset} data-asset={sec.id} data-testid="desk-asset-section" aria-label={sec.title}>
-          <h2 className={styles.assethead}><span>{sec.title}</span> <span className={styles.count} data-field="asset-count">{sec.total}</span></h2>
-          {sec.lanes.map(drawLane(sec, i === 0))}
-        </section>
-      ))}
+      <ToneLegend />
+      {M.assetSections(lanes).map((sec, i) => {
+        const open = folds[`asset:${sec.id}`] !== false;
+        return (
+          <section key={sec.id} className={styles.asset} data-asset={sec.id} data-testid="desk-asset-section" data-folded={open ? undefined : true} aria-label={sec.title}>
+            <h2 className={styles.assethead}>
+              <FoldHead open={open} onToggle={() => setFold(`asset:${sec.id}`, !open)} testid="desk-asset-head"
+                newest={open ? null : newestTime(sec.lanes.flatMap(l => l.rows.map(r => r.sortAt)))}>
+                <span>{sec.title}</span> <span className={styles.count} data-field="asset-count">{sec.total}</span>
+              </FoldHead>
+            </h2>
+            {open ? sec.lanes.map(drawLane(sec, i === 0)) : null}
+          </section>
+        );
+      })}
     </div>
   );
 }
