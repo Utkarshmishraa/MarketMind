@@ -109,7 +109,7 @@ domains:
     db_files: [engine.sqlite3]
     writers: [mia/signal_engine/]
     readers: "server price stream, decisions option quotes"
-    gap: "dropped ticks leave no gap: T-1174"
+    gap: "dropped ticks leave no gap: T-1174; a mid-session restart replays the spool on the event loop: T-2067; collector in its own compose project: T-2123"
     checks:
       - {fact: kite, allowed: [mia/signal_engine/collector.py]}
       - fact: sqlite_store
@@ -123,7 +123,7 @@ domains:
     db_files: [instrument_master.sqlite3, history_days.sqlite3]
     writers: [mia/insight_data/]
     readers: "decisions, server charts, live-signals warm-up, jobs"
-    gap: "server probe goes direct (P3); history held by day piece (T-1520); direct callers: owners.yaml kite_gateway"
+    gap: "server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway"
     checks:
       - {fact: kite, allowed: [mia/insight_data/kite.py]}
       - {fact: sqlite_store}
@@ -152,7 +152,7 @@ domains:
     store: "-"
     writers: []
     readers: "all"
-    gap: "GAP: about 9 copies incl. the browser: T-958, guard T-1180"
+    gap: "remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones"
     checks:
       - fact: indicator_def
         allowed: [mia/market_contracts/indicators.py]   # the one Python implementation
@@ -173,7 +173,7 @@ domains:
     db_files: [snapshots.db]
     writers: [mia/insight_data/]
     readers: "decisions, web"
-    gap: "per-row freshness: T-1175"
+    gap: "-"
     checks:
       - fact: sqlite_store
         exceptions:
@@ -187,7 +187,7 @@ domains:
     store: "`engine.sqlite3`"
     writers: [mia/signal_engine/]
     readers: "decisions (copy in `engine_signals`)"
-    gap: "GAP: stored twice (T-904)"
+    gap: "GAP: stored twice (decisions keeps a copy in `engine_signals`); no fix ticket yet"
 
   - id: decisions
     domain: "Decisions, ideas, risk and alert gates, approval inbox"
@@ -196,7 +196,7 @@ domains:
     db_files: [orchestrator.sqlite3, orchestrator-evidence.sqlite3, orchestrator-observability.sqlite3]
     writers: [mia/orchestrator/]
     readers: "web, Desk, trades"
-    gap: "GAP: second F&O gate and sizing in server: T-1177 (owner)"
+    gap: "-"
     checks:
       - fact: risk_def
         allowed: [mia/orchestrator/option_guide.py]   # lots-fit; T-1177 retired the server copies (21 Oct)
@@ -217,7 +217,7 @@ domains:
     store: "orchestrator SQLite"
     writers: [mia/orchestrator/]
     readers: "Desk, web"
-    gap: "rules copied in 3 browser places: T-1181"
+    gap: "-"
     checks:
       - fact: notifier   # T-1182 / T-1183: the Desk never forwards outside the app; no forwarder is allowed anywhere
         allowed: []
@@ -229,7 +229,7 @@ domains:
     db_files: [tracker.sqlite3]
     writers: [mia/trade_tracker/]
     readers: "Desk (read-only evidence), web"
-    gap: "GAP: link stored 3 ways (T-1044); advice stored with facts: T-1185; notes in server `trade_journal.py`"
+    gap: "GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py`"
     checks:
       - fact: sqlite_store
         exceptions:
@@ -307,7 +307,7 @@ domains:
     store: "-"
     writers: [mia/config/batches.yaml]
     readers: "-"
-    gap: "AIAD intake and warm-up under Docker: T-1178"
+    gap: "AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded)"
     checks:
       - {fact: config_schedule, allowed: [mia/config/batches.yaml]}
       - fact: scheduler
@@ -351,7 +351,7 @@ domains:
     store: "central collector"
     writers: [mia/market_observability/]
     readers: "System"
-    gap: "decision/Desk lines missing: T-1188"
+    gap: "-"
 
   - id: news
     domain: "News ingestion, dedup and news store (T-1158/T-1159)"
@@ -360,7 +360,7 @@ domains:
     db_files: [news.sqlite3]
     writers: [aiad/src/aiad/news/]
     readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE"
-    gap: "deploy egress T-1258; stored-news copy check T-1257; market_events T-1259"
+    gap: "stored-news copy check T-1257; market_events from AIAD news T-1259"
     checks:
       - {fact: sqlite_store}
 

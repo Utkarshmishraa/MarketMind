@@ -147,3 +147,22 @@ def test_route_serves_the_cached_view_once_a_minute(tmp_path):
     clock["t"] = 61.0
     client.get("/api/operations/data-collection")
     assert len(calls) == 2
+
+
+def test_engine_health_503_still_returns_its_counts(monkeypatch):
+    """T-2067: live-signals answers 503 while capture is down in session; its body still carries today's tick counts."""
+    import httpx
+    from orchestrator import data_collection as dc
+
+    class Reply:
+        status_code = 503
+
+        def raise_for_status(self):
+            raise httpx.HTTPStatusError("503", request=None, response=None)
+
+        def json(self):
+            return {"capture": {"connected": False}, "ticks_today": {"accepted": 5, "rejected": {}}}
+
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: Reply())
+    body, error = dc._engine_health()
+    assert error is None and body["ticks_today"]["accepted"] == 5

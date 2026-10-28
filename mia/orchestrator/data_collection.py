@@ -285,7 +285,8 @@ def _engine_health() -> tuple[dict | None, str | None]:
     base = require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")
     try:
         response = httpx.get(f"{base}/health", timeout=_ENGINE_TIMEOUT_S)
-        response.raise_for_status()
+        if response.status_code != 503:   # T-2067: 503 = capture down in session, its body still holds the counts
+            response.raise_for_status()
         body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         return None, type(exc).__name__
