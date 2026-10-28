@@ -52,6 +52,7 @@ from typing import Callable, Iterator
 import market_schedule
 from batch_scheduler import result as job_result
 from batch_scheduler import retry_policy
+from batch_scheduler.chain import SUMMARY_JOB
 from batch_scheduler.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
                                   night_hold_starts, not_before_at)
 from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
@@ -266,6 +267,8 @@ class Runner:
                 continue
             due = self.due_sessions(job, now)
             done = state["jobs"].get(job.name, {})
+            if job.name == SUMMARY_JOB:   # T-2098: a job of the session ran after the summary: write it again
+                done = {key: (None if self.summary_outdated(state, key) else record) for key, record in done.items()}
             latest = due[-1] if due else None
             runnable = lambda d: self.runnable(done.get(d.isoformat()), now, latest)  # noqa: E731
             if job.catch_up == "latest":
@@ -275,6 +278,23 @@ class Runner:
         # Oldest session first, then config order, so dependent jobs of one session run in sequence.
         order = {job.name: i for i, job in enumerate(self.settings.jobs)}
         return sorted(work, key=lambda item: (item[1], order[item[0].name]))
+
+    @staticmethod
+    def summary_outdated(state: dict, session_key: str) -> bool:
+        """T-2098: the chain summary of ``session_key`` was written before another job of that session finished (a
+        back-off pass ran a failed job again, or a deferred one ran): it is out of date, so the next plan runs it again
+        and the night rest reads the new result."""
+        record = (state["jobs"].get(SUMMARY_JOB) or {}).get(session_key) or {}
+        if record.get("status") != SUCCESS:
+            return False
+        try:
+            written = datetime.fromisoformat(record["finished_at"])
+            later = [datetime.fromisoformat(sessions[session_key]["finished_at"])
+                     for name, sessions in state["jobs"].items()
+                     if name != SUMMARY_JOB and (sessions.get(session_key) or {}).get("finished_at")]
+        except (KeyError, TypeError, ValueError):
+            return True   # unreadable times: write the summary again rather than trust an old one
+        return any(at > written for at in later)
 
     def due_sessions(self, job: Job, now: datetime) -> list[date]:
         today = now.astimezone(IST).date()
@@ -424,11 +444,16 @@ class Runner:
         if guard_live:
             wait_until, why_later = not_before_at(self.settings, job, session)
             if wait_until is not None and started < wait_until:
-                # T-2063: a kept-later step whose time has not come (the pass waits for it when it is near, run())
-                when = "an unknown time" if wait_until.year == 9999 else f"{wait_until.astimezone(IST):%d %b %H:%M} IST"
-                return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
-                               f"waits until {when} ({why_later}); a later pass runs it",
-                               started.isoformat(), self.clock().isoformat(), **keep)
+                # T-2063 / T-2098: a kept-later step waits for its time HERE, inside the chain, and then runs; only a
+                # wait longer than chain_wait_max_minutes (or an unknown time) is DEFERRED to a later pass.
+                if self.wait_for_step(job, session, wait_until, why_later):
+                    started = self.clock()
+                else:
+                    when = ("an unknown time" if wait_until.year == 9999
+                            else f"{wait_until.astimezone(IST):%d %b %H:%M} IST")
+                    return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
+                                   f"waits until {when} ({why_later}); a later pass runs it",
+                                   started.isoformat(), self.clock().isoformat(), **keep)
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
@@ -560,16 +585,25 @@ class Runner:
         return Outcome(job.name, session.isoformat(), status, total, code, reason,
                        started.isoformat(), finished.isoformat(), detail if status == SUCCESS else None, **retry)
 
-    def wait_for_step(self, job: Job, session: date) -> None:
-        """T-2063: before a kept-later chain step (``not_before``) sleep until its time when that is at most
-        ``chain_wait_max_minutes`` away, so the chain keeps its order; a longer wait is left to _run_one (DEFERRED)."""
-        until, why = not_before_at(self.settings, job, session)
-        if until is None:
-            return
+    WAIT_RECHECKS = 5   # T-2098: a sleep may end a few ms before the wall clock reaches the time; sleep the rest
+
+    def wait_for_step(self, job: Job, session: date, until: datetime, why: str | None) -> bool:
+        """T-2063 / T-2098: sleep until a kept-later chain step's time (``not_before``) when it is at most
+        ``chain_wait_max_minutes`` away, so the chain keeps its order and the step runs in this pass. True once the clock
+        has reached ``until``; False for a longer (or unknown) wait, which is DEFERRED.
+        Root cause of T-2098 (27/28 Oct): one sleep of the computed gap ended 12 ms before 16:05:00 on the wall clock
+        (WSL2 clock sync), the strict re-check then DEFERRED the step, and the night rest stopped the stack before any
+        later pass. The clock is re-read after every sleep and the remainder slept."""
         gap = (until - self.clock()).total_seconds()
-        if 0 < gap <= self.settings.chain_wait_max_minutes * 60:
-            self.emit("batch_chain_wait", job=job.name, session=session.isoformat(), until=until.isoformat(), reason=why)
-            self.sleep(gap)
+        if gap > self.settings.chain_wait_max_minutes * 60:
+            return False
+        self.emit("batch_chain_wait", job=job.name, session=session.isoformat(), until=until.isoformat(), reason=why)
+        for _ in range(self.WAIT_RECHECKS):
+            remaining = (until - self.clock()).total_seconds()
+            if remaining <= 0:
+                return True
+            self.sleep(remaining)
+        return self.clock() >= until
 
     def _prune(self, state: dict, today: date) -> None:
         cutoff = (today - timedelta(days=self.settings.state_retention_days)).isoformat()
@@ -601,8 +635,6 @@ class Runner:
                 while queue:
                     job, session = queue.pop(0)
                     attempted.add((job.name, session))
-                    if force_session is None:
-                        self.wait_for_step(job, session)   # T-2063: a kept-later step, waited for inside the chain
                     sessions = state["jobs"].setdefault(job.name, {})
                     due = self.due_sessions(job, self.clock()) if force_session is None else []
                     # code review 23 Oct #12: decided on the clock BEFORE the run, so a forced heavy job that starts

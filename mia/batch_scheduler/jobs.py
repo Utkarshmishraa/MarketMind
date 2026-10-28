@@ -61,6 +61,9 @@ class Job:
     # session's day candles are final, market_schedule.bars_final_at) or a schedule anchor / 'HH:MM'. Inside a pass the
     # runner waits for it (at most settings.chain_wait_max_minutes); the jobs after it wait too (the chain keeps its order).
     not_before: str | None = None
+    # T-2098: the night rest (deploy/docker/rest_cycle.py) stops the stack only when every critical job of the session
+    # is SUCCESS (the chain summary lists the ones that are not); otherwise the stack stays up and says why.
+    critical: bool = False
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -378,7 +381,8 @@ def parse_config(raw: dict) -> Settings:
                         config_error_exit_codes=_exit_codes(entry.get("config_error_exit_codes"), name),
                         night_hold=hold == "night",
                         depends_on=_names(entry.get("depends_on"), name),
-                        not_before=str(not_before).strip() if not_before is not None else None))
+                        not_before=str(not_before).strip() if not_before is not None else None,
+                        critical=bool(entry.get("critical", False))))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")
