@@ -11,6 +11,8 @@ from datetime import date, datetime, time
 
 import pytest
 
+import market_schedule
+
 from orchestrator import option_guide as og
 from orchestrator.ideas import early_exit as ee
 from orchestrator.tests.test_early_exit import ctx, ids, row
@@ -55,7 +57,7 @@ def test_carried_monthly_option_has_no_plan_exit_and_its_holding_cost_is_theta_t
     assert "plan_exit" not in f["unavailable"]
     carry = f["carry"]
     assert carry["expiry"] == "2026-11-24" and carry["expiry_kind"] == "MONTHLY"
-    assert carry["sessions_left"] == og.trading_days_between(DAY, date(2026, 11, 24), og.holidays()) > 0
+    assert carry["sessions_left"] == market_schedule.sessions_between(DAY, date(2026, 11, 24), og.holidays()) > 0
     cfg = og.load_config()
     years = og.years_between(datetime.combine(DAY, time(14, 55), og.IST), date(2026, 11, 24))
     theta = og.bs_theta_per_day(25010.0, 25000.0, years, 0.13, cfg["model"]["risk_free_rate"], "CE")

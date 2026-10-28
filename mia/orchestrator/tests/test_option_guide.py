@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import market_schedule
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -298,10 +299,10 @@ def test_a_closed_market_source_is_labelled_not_live():
 
 # ── trading days (T-319 code part) ───────────────────────────────────────────
 def test_a_friday_pick_on_the_tuesday_series_has_two_trading_days():
-    assert og.trading_days_between(date(2026, 10, 9), date(2026, 10, 13), set()) == 2          # Mon 12th, Tue 13th
-    assert og.trading_days_between(date(2026, 10, 9), date(2026, 10, 13), {"2026-10-12"}) == 1
-    assert og.trading_days_between(date(2026, 10, 13), date(2026, 10, 13), set()) == 0
-    assert og.trading_days_between(date(2026, 10, 6), date(2026, 10, 13), set()) == 5
+    assert market_schedule.sessions_between(date(2026, 10, 9), date(2026, 10, 13), set()) == 2          # Mon 12th, Tue 13th
+    assert market_schedule.sessions_between(date(2026, 10, 9), date(2026, 10, 13), {"2026-10-12"}) == 1
+    assert market_schedule.sessions_between(date(2026, 10, 13), date(2026, 10, 13), set()) == 0
+    assert market_schedule.sessions_between(date(2026, 10, 6), date(2026, 10, 13), set()) == 5
 
 
 def test_the_guide_uses_the_exchange_calendar_for_days_to_expiry_and_flags_the_eve():
