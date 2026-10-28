@@ -214,6 +214,8 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
   replay_lab no longer imports the market-data package, 7 import exceptions deleted).
 - market-data (`insight_data/kite.py`, `api.py`) and the collector (`signal_engine/collector.py`) read the server's
   Kite session file with one reader, `market_contracts/kite_session.read_session_credentials` (two copies deleted).
+- the server's one router aggregator is `mia/server/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
+  route table and order unchanged).
 
 | Gap | Why it matters | Ticket |
 |---|---|---|
