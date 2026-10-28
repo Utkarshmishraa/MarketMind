@@ -13,7 +13,9 @@ import dynamic from 'next/dynamic';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {mapBoard} from '@/components/ai/model';
-import {useBatchHealth, useKiteStatus, useSettingsOverview} from '@/hooks/useSystem';
+import {useBatchHealth, useDataCollection, useKiteStatus, useSettingsOverview} from '@/hooks/useSystem';
+import {dataCollectionCard} from './data-collection';
+import DataCollectionBody from './DataCollection';
 import {banListHint} from '@/lib/batch-health';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
@@ -144,6 +146,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
   // T-1661 dev perf capture: something over budget is act-now and sits right after the Kite card; all within budget is
   // information and goes last (no card when the capture is off)
   const slow = slowCard(board.data);
+  // T-2124: what each dataset holds, its gaps in the last 20 sessions and today's ticks (content-height card)
+  const collection = useDataCollection();
+  const data = dataCollectionCard(collection.isError ? null : collection.data, {failed: collection.isError, loading: collection.isPending});
 
   const cards = [
     {id: 'kite', title: 'Kite and ban list', chip: missingBan ? <Chip tone="crit">ban list missing</Chip> : null, body: <>
@@ -162,6 +167,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
       </>,
       // the research scans (run a scan, its progress, service health) need room: they open in the drawer
       footer: <OpenScans />},
+    {id: 'data', title: 'Data collection', chip: data.word ? <Chip tone={data.tone}>{data.word}</Chip> : null,
+      ...(data.state === 'na' ? {state: 'na', reason: data.lines[0]} : {}), asOf: data.asOf || null, staleAfterS: 300,
+      body: <DataCollectionBody card={data} />},
     ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: chipOf(svc, restartPanel(svc, restarts.data, {now: Date.now(), stateError: restarts.isError && !restarts.data})),
       // T-1284: a service whose data is over its own budget greys as STALE (the board's freshness state, not a guess)
       ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
@@ -178,6 +186,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
     const service = services.find(svc => card.id === svc.id);
     const level = card.id === 'kite' ? (missingBan ? 'act' : urgencyOf(kpis.find(k => k.id === 'kite')?.state))
       : card.id === 'jobs' ? urgencyOf(healthTone(jobs.health))
+        : card.id === 'data' ? urgencyOf(data.tone)
         : service ? urgencyOf(healthTone(service.health))
           : card.id === 'slow' && slow?.urgent ? 'act' : 'info';
     return {...card, urgency: level};
