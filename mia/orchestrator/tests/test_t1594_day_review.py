@@ -86,7 +86,7 @@ def test_review_lists_every_card_of_the_session_with_its_state_gates_and_outcome
     assert set(cards) == {"WIN", "HELD", "LAPSE", "THIN", "NOENT"}
     assert {k: c["state"] for k, c in cards.items()} == {"WIN": "approved", "HELD": "held", "LAPSE": "expired",
                                                          "THIN": "take_with_care", "NOENT": "watch_only"}
-    assert cards["HELD"]["state_words"] == "Take with care: backtest says this loses"
+    assert cards["HELD"]["state_words"] == "Watch only: backtest says this loses"   # T-2129: was Take with care
     # before the night's ledger: the session outcomes figures, labelled as such
     assert cards["HELD"]["outcome"]["basis"] == "SESSION_OUTCOMES"
     pl.run(s, ledger, DAY, load_costs(), tape_roots=[])

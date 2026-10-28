@@ -1,5 +1,19 @@
 import {describe, expect, it} from 'vitest';
-import {systemHealthLine, systemPillText} from '../components/shell/system-health';
+import {decisionsDownNotice, systemHealthLine, systemPillText} from '../components/shell/system-health';
+
+// T-2132: decisions holds the alert service, so its own outage raised nothing (old code: no such line at all)
+describe('the decisions-down line from the web front door', () => {
+  const down = {status: 503, message: 'The decisions service is not answering (it may be restarting). Retrying in 5 s.'};
+  it('shows when the health read gets the front door 503 naming decisions', () => {
+    expect(decisionsDownNotice({operationsErrorInfo: down})).toMatchObject({text: 'The decisions service is not answering'});
+  });
+  it('stays away on an answer, a bad answer, or another service', () => {
+    expect(decisionsDownNotice({operationsErrorInfo: null})).toBeNull();
+    expect(decisionsDownNotice({operationsErrorInfo: {status: 502, message: 'Operations board answered an unknown schema'}})).toBeNull();
+    expect(decisionsDownNotice({operationsErrorInfo: {status: 503, message: 'The MarketMind server is not answering'}})).toBeNull();
+    expect(decisionsDownNotice(undefined)).toBeNull();
+  });
+});
 
 const now = Date.parse('2026-10-22T06:00:00Z');
 const operations = {header: {overall: 'DEGRADED', incidents_today: {count: 4}}, computed_at: new Date(now - 2000).toISOString()};

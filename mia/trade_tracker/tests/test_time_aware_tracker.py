@@ -63,7 +63,7 @@ def _monitored(tmp_path, now):
         underlying_invalidation=22900, lot_size=1, mode="PAPER"))
     repo.accept_equity_idea(EquityIdea.model_validate({
         "idea_id": "eq-1", "symbol": "SIMTEST", "side": "BUY", "horizon": "SWING", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": now - timedelta(hours=20), "mode": "PAPER", "instrument_token": 4242,
+        "targets": [110.0], "triggered_at": now - timedelta(hours=20), "instrument_token": 4242,
         "reasons": ["SIMULATED"]}))
     return repo
 
@@ -127,7 +127,7 @@ def test_active_routes_label_the_last_price(tmp_path, monkeypatch):
 def test_intraday_equity_idea_ends_at_its_days_close_not_at_midnight():
     setup = EquityIdea.model_validate({
         "idea_id": "eq-2", "symbol": "SIMTEST", "side": "BUY", "horizon": "INTRADAY", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": ist(FRI, "10:00"), "mode": "PAPER", "instrument_token": 4242,
+        "targets": [110.0], "triggered_at": ist(FRI, "10:00"), "instrument_token": 4242,
         "reasons": ["SIMULATED"]})
     sched = market_schedule.load()
     close = sched.at(FRI, sched.close_time(FRI, "CM_CAS"))

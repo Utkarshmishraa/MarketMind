@@ -52,14 +52,14 @@ BY_MAX = 64
 CACHE_TTL_S = 60
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
 
-# the card's state on the Desk at the time (inbox status of its entry card; T-1580 lane names)
+# the card's state on the Desk at the time (inbox status of its entry card; T-2111 lane words: Take with care is gone)
 STATES = {
     "approved": "You approved",
     "skipped": "You said no",
     "pending": "Not decided",
     "expired": "Expired before you decided",
-    "held": "Take with care: backtest says this loses",
-    "take_with_care": "Take with care: hard to exit",
+    "held": "Watch only: backtest says this loses",
+    "take_with_care": "Watch only: hard to exit",
     "watch_only": "Watch only",
 }
 # the outcome groups the page lists, in this order

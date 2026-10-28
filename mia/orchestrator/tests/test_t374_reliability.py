@@ -153,7 +153,7 @@ def test_tracker_poll_does_not_freeze_the_loop_while_a_writer_holds_the_lock(tmp
     repo.initialize()
     repo.accept_equity_idea(EquityIdea.model_validate({
         "idea_id": "e1", "symbol": "SIMTEST", "side": "BUY", "horizon": "INTRADAY", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": now - timedelta(minutes=5), "mode": "PAPER", "instrument_token": 4242}))
+        "targets": [110.0], "triggered_at": now - timedelta(minutes=5), "instrument_token": 4242}))
 
     def handler(request):
         return httpx.Response(200, json={"event_id": "q1", "observed_at": now.isoformat(), "instrument_token": "4242",
@@ -274,7 +274,7 @@ def test_equity_setups_expire_and_stop_being_polled(tmp_path):
     for idea_id, horizon in (("intra", "INTRADAY"), ("swing", "SWING")):
         repo.accept_equity_idea(EquityIdea.model_validate({
             "idea_id": idea_id, "symbol": "SIMTEST", "side": "BUY", "horizon": horizon, "entry": 100.0, "stop": 95.0,
-            "targets": [110.0], "triggered_at": triggered, "mode": "PAPER", "instrument_token": 4242}))
+            "targets": [110.0], "triggered_at": triggered, "instrument_token": 4242}))
     requests = []
 
     def handler(request):

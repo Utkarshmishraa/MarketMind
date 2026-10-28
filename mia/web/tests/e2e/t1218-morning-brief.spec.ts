@@ -31,8 +31,8 @@ test('T-1218 evening recap renders only after 15:30 with sourced session outcome
   const recap = page.getByTestId('evening-recap');
   await expect(recap).toBeVisible();
   await expect(recap).toContainText('4');
-  await expect(recap).toContainText('1.25 R');
-  await expect(recap).toContainText('NIFTY · 1.5 R');
+  await expect(recap).toContainText('+1.25 R');
+  await expect(recap).toContainText('NIFTY · +1.50 R');   // T-2160: the one R formatter (signed, two decimals)
   await expect(recap).toContainText("MIA's idea results");   // T-1943: the source in words
   await expect(recap).toContainText('as of');
 });

@@ -80,6 +80,9 @@
       // T-2001 (P0, owner 26 Oct): your buy of an idea the backtest holds, or of a contract that was thin when shown:
       // one CRITICAL warning (banner until acknowledged); the server title says why in plain words.
       ENTRY_AGAINST_EVIDENCE: {severity: 'critical', sound: 'siren', banner: true, hold: true, stopRelated: true, label: 'You bought into an idea the evidence is against: read why'},
+      // T-2126 / T-2132 (alerts.yaml tiers.system): a service is down. CRITICAL whatever you hold: siren, banner, kept until
+      // Seen. classify() never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
+      SERVICE_DOWN:       {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'A service is down'},
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
@@ -92,7 +95,7 @@
       // T-905: every alerts.yaml critical / action type has an effect (tests/test_t905_alert_types.js)
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
-      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE',
+      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.

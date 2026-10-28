@@ -31,6 +31,10 @@ def test_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp
         accepted = client.post("/api/orchestrator/inbox/events", json=tracker_event).json()
         assert accepted["inbox_status"] == "PENDING_APPROVAL"
         assert client.post("/api/orchestrator/inbox/events", json={**tracker_event, "mode": "ALERT"}).status_code == 409
+        # T-2134: no SHADOW skip any more (old code answered "skipped" to any event labelled SHADOW: a mode nobody sends)
+        shadow = {**tracker_event, "event_id": "trade-2:TARGET_1_HIT", "mode": "SHADOW"}
+        assert client.post("/api/orchestrator/inbox/events", json=shadow).json()["inbox_status"] == "PENDING_APPROVAL"
+        assert client.post(f"/api/orchestrator/inbox/{shadow['event_id']}/reject").status_code == 200
         approved = client.post(f"/api/orchestrator/inbox/{tracker_event['event_id']}/approve").json()
         assert approved["status"] == "APPROVED" and "forward_status" not in approved
         assert "forward_approved" not in app_workers(client)

@@ -224,6 +224,7 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         # T-400: no rupee ceiling; the per-trade figure is the computed 1R (null without Kite margins), ADVISORY
         assert "max_risk_per_trade_rupees" not in limits and "one_r_rupees" in limits
         assert limits["limits_enforcement"] == "ADVISORY"
+        assert "mode" not in limits   # T-2134: no trading mode (old code served risk.get("mode"), None since T-2122)
         assert limits["idea_gate"]["mode"] in ("annotate", "enforce")
         assert limits["config_version"] == VERSION
 

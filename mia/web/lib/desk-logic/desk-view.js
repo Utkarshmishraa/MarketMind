@@ -492,8 +492,9 @@
     for(const r of (d&&d.rows)||[])(r.alerts||[]).forEach(g=>{if(g.tier==='critical'||(g.tier==='action'&&!d.flood))shown.push(...g.ids.map(String));else if(g.tier==='action')collapsed.push(...g.ids.map(String));});
     return {shown,collapsed,capped};
   }
-  // T-1348: the phone's two tabs: your trades, and every idea section (To decide, waiting, Hard to exit, Held, Ended)
-  const PHONE_TABS=Object.freeze([['active','Trades'],['ideas','Ideas']]);
+  // T-1348: the phone's two tabs: your trades, and every idea section (Ready to take, Watch only, Finished). T-2129: the
+  // second tab says the lane words (was 'Ideas', the pre-T-2111 name).
+  const PHONE_TABS=Object.freeze([['active','Trades'],['ideas','Ready / watch']]);
   const phoneTabOf=laneId=>(laneId==='active'?'active':'ideas');
   function phoneTabCounts(lanes){
     const n={active:0,ideas:0};

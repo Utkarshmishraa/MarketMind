@@ -56,12 +56,16 @@
 .menuVersion { padding: 6px 8px 2px; font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
 .pageMenuButton { display: none; }
 
-/* ---- the critical notice: a waiting CRITICAL is never hidden by the closed rail (one line over the page top; it opens
-   the rail). It lies over the page, so its arrival never moves the page (no layout shift) ---- */
-.critNotice { position: absolute; z-index: 50; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
+/* ---- the critical notice: a waiting CRITICAL is never hidden by the closed rail (one line; it opens the rail). T-2160:
+   it lies over the Market & status strip (.mktSlot, the same height), so its arrival never moves the page and it never
+   covers the page: over the page top (z 50 over the drawer's z 30) it hid drawer heads (Back, Close) and card titles,
+   and t1666's clicks timed out on Holdings, News India and Backtest run ---- */
+.mktSlot { position: relative; min-width: 0; }
+.critNotice { position: absolute; z-index: 60; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
   padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down line (a status, not a button) */
 .critOpen { margin-left: auto; flex: none; text-decoration: underline; }
 
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
@@ -74,8 +78,10 @@
 .content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
 .root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
 .content :global(.ui-list) { overflow: visible; }
+/* T-2160: no `bottom` here: every drawer carries data-open and role, so ui.css `.ui-drawer[data-open][role]` (bottom auto,
+   height to content, T-1943) always won and a bottom here was dead */
 .root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, 0px);
-  bottom: var(--shell-content-bottom, 0px); width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
+  width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
 .root :global(.ui-drawer[data-size="wide"]) { width: var(--shell-content-drawer-wide-width, var(--drawer-w-wide)); }
 
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */

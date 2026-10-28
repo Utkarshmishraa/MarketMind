@@ -109,6 +109,10 @@ class TradeRepository:
                 );
                 """
             )
+            # T-2134 (data migration, once per row): the equity idea contract has no `mode` any more (retired trading
+            # mode, T-2122); a setup stored with its old "ALERT" label would fail the contract's extra="forbid".
+            conn.execute("UPDATE equity_setups SET payload=json_remove(payload, '$.mode') "
+                         "WHERE json_extract(payload, '$.mode') IS NOT NULL")
             # T-222 (F-05-5): delivery attempts and a final outcome per outbox row (added in place on old DBs).
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_outbox)")}
             for name, ddl in (("attempts", "INTEGER NOT NULL DEFAULT 0"), ("outcome", "TEXT"),
@@ -161,7 +165,7 @@ class TradeRepository:
             state = equity_transition(setup, row["state"], price)
             event = {"event_id": full_event_id, "idea_id": idea_id, "event_type": state,
                      "previous_state": row["state"], "event_timestamp": now.isoformat(),
-                     "mode": setup["mode"], "symbol": setup["symbol"], "side": setup["side"],
+                     "symbol": setup["symbol"], "side": setup["side"],
                      "instrument": setup["symbol"], "underlying": setup["symbol"],
                      "price": price, "observed_at": observed_at.isoformat(), "changed": state != row["state"],
                      "setup": setup, "kind": "EQUITY"}
@@ -185,7 +189,7 @@ class TradeRepository:
                 return
             setup = json.loads(row["payload"])
             event = {"event_id": f"{idea_id}:{state}:{now.isoformat()}", "idea_id": idea_id,
-                     "event_type": state, "event_timestamp": now.isoformat(), "mode": setup["mode"],
+                     "event_type": state, "event_timestamp": now.isoformat(),
                      "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True,
                      "reason": reason, "price_available": False, "kind": "EQUITY"}
             conn.execute("INSERT INTO lifecycle_events VALUES(?,?,?)",
@@ -204,7 +208,7 @@ class TradeRepository:
                 return False
             setup = json.loads(row["payload"])
             event = {"event_id": f"{idea_id}:EXPIRED", "idea_id": idea_id, "event_type": "EXPIRED",
-                     "previous_state": row["state"], "event_timestamp": now.isoformat(), "mode": setup["mode"],
+                     "previous_state": row["state"], "event_timestamp": now.isoformat(),
                      "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True, "reason": reason,
                      "price_available": False, "kind": "EQUITY"}
             conn.execute("INSERT OR IGNORE INTO lifecycle_events VALUES(?,?,?)", (event["event_id"], idea_id, _json(event)))

@@ -105,7 +105,8 @@ def _critical_events() -> frozenset[str] | None:
     as critical (fail closed: an ack still works, a snooze is refused, nothing is hidden)."""
     try:
         from orchestrator.alert_budget import load_config
-        return frozenset(load_config()["critical_events"])
+        cfg = load_config()   # T-2132: a system event (SERVICE_DOWN) is critical too: never snoozable
+        return frozenset(cfg["critical_events"] | cfg["system_events"])
     except Exception:   # noqa: BLE001 - any unreadable tier config fails closed in is_critical
         return None
 
