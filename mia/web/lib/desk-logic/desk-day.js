@@ -147,10 +147,16 @@
     const legs = Array.isArray(s.closed?.items) ? s.closed.items : (Array.isArray(m.closed_today?.items) ? m.closed_today.items : []);
     if (day) {
       const basis = countingBasis(day, legs, now);
+      const dn = day.day_net && typeof day.day_net === 'object' ? day.day_net : null;
       out.mine = {entries: num(day.entries_today) ? day.entries_today : null, completed: num(day.trades) ? day.trades : null, openLegs: num(day.open_legs) ? day.open_legs : null,
         wins: num(day.wins) ? day.wins : null, losses: num(day.losses) ? day.losses : null,
-        gross: num(day.closed_gross) ? day.closed_gross : null, charges: num(day.costs) ? day.costs : null, net: num(day.closed_net) ? day.closed_net : null,
-        basis, source: day.note || 'Trade Tracker day block (FIFO from fills)'};
+        gross: num(day.closed_gross) ? day.closed_gross : null,
+        // T-2113: the day net is the Tracker's ONE figure (day.day_net: closed + open at the latest price - charges paid
+        // today), the same as the Dashboard and Trades; read as sent, never summed here
+        open: dn && num(dn.unrealised) ? dn.unrealised : null, charges: dn && num(dn.charges) ? dn.charges : null,
+        net: dn && num(dn.value) ? dn.value : null, netReason: dn ? dn.reason || null : 'this Trade Tracker build sends no day net (T-2113)',
+        netLabel: dn ? dn.label || '' : '', netAsOf: dn ? dn.as_of || null : null, netStale: dn ? dn.stale === true : true,
+        basis, source: `${day.note || 'Trade Tracker day block (FIFO from fills)'}${dn && dn.source ? ` · day net: ${dn.source}` : ''}`};
     } else out.mine = {unavailable: 'your trades UNAVAILABLE: the Tracker day block is not in GET /monitor'};
     // 4. advisory rules broken (D-006: information, never a block)
     const today = istDay(new Date(now).toISOString());
@@ -299,7 +305,7 @@
     const parts = [];
     if (num(f.losses_in_a_row) && f.losses_in_a_row > 0) parts.push(`${f.losses_in_a_row} losing trade${f.losses_in_a_row === 1 ? '' : 's'} in a row today`);
     else if (num(f.losses) && num(f.trades_today)) parts.push(`${f.losses} of ${f.trades_today} trades lost today`);
-    if (num(f.realised_net)) parts.push(`net ${rupeesSigned(f.realised_net)}`);
+    if (num(f.realised_net)) parts.push(`closed trades net ${rupeesSigned(f.realised_net)}`);   // T-2113: not the day net (that includes open trades)
     const lastAt = f.last_loss_at ? tsOf(f.last_loss_at) : null;
     const since = num(lastAt) && num(now) ? Math.max(0, (now - lastAt) / 60000) : num(f.minutes_since_last_loss) ? f.minutes_since_last_loss : null;
     if (since !== null) parts.push(`last loss ${minutesText(since)} ago`);

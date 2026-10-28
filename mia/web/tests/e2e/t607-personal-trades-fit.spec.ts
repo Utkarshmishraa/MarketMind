@@ -60,7 +60,10 @@ const closed = (i: number, day: string) => ({
 });
 const POSITIONS = {
   as_of: NOW.toISOString(), items: [OPEN_LEVELS, OPEN_NO_LEVELS, closed(0, today)],
-  day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -77, open_legs: 2, entries_today: 3},
+  day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -77, open_legs: 2, entries_today: 3,
+    // T-2113: the Tracker's one day net: 2,930.50 closed net - 77 open (no entry charges today in this fixture)
+    day_net: {value: 2853.5, realised: 3000, unrealised: -77, charges: 69.5, legs: 3, open_legs: 2, state: 'LIVE', stale: false,
+      as_of: NOW.toISOString(), label: 'live'}},
   sync: {last_ok_sync_at: NOW.toISOString(), last_sync_status: 'OK', market: 'OPEN'}, quote: {stream: {connected: true}},
 };
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
@@ -144,7 +147,7 @@ for (const [width, height] of SIZES) {
     await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
     await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1);
     await expect(page.getByTestId('history-link')).toContainText('History (9)');
-    await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,931');   // T-1478: signed, as on the Dashboard
+    await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,854');   // T-1478: signed, as on the Dashboard
     await expect(page.locator('[data-card="now"]')).toContainText('−₹165.00');
     await page.mouse.move(0, 0);
     await afterLayoutPaint(page);
@@ -268,7 +271,7 @@ test('T-1012 no closed trades has one reason across the today totals', async ({p
   await expect(page.getByTestId('pt-page').getByText('No trades closed today')).toHaveCount(1);
   await net.click();
   const detail = page.locator('.ui-drawer[data-open="true"]').getByTestId('net-today-detail');
-  await expect(detail).toContainText('Charges today: not available');
+  await expect(detail).toContainText('Charges paid today: not available');
 });
 
 

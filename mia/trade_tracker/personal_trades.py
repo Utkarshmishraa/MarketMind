@@ -2675,11 +2675,79 @@ class PersonalTracker(LivePriceMixin):
             if pos.get("carried_into") == today:
                 pos = {**pos, "carried": True}   # an earlier session's leg carried into today (T-405)
             items.append(self._view(pos, now=now, entries_today=entries_today))
+        # T-2113: the day's open figures at the same price the rows show (position_price), not the stored sync price
+        priced = [self._at_price(p, now) for p in open_now]
+        open_now = [p for p, _ in priced]
         self._open_figures(day, open_now, today)
+        day["day_net"] = self._day_net(records, priced, today, now)
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
+
+    def _at_price(self, pos: dict, now: datetime) -> tuple[dict, dict]:
+        """An OPEN leg re-marked at THE price every row shows (position_price, T-1327) and that price block."""
+        price = self.position_price(pos, now)
+        un = self._unrealised(pos, price["ltp"]) if price["ltp"] is not None else None
+        if un is not None and price["ltp"] != pos.get("ltp"):
+            pos = {**pos, "ltp": price["ltp"], "unrealised": un, "pnl": un}
+        return pos, price
+
+    def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
+        """T-2113: THE day net (fills_basis.day_net) with its source and as-of time; every screen reads this block.
+        Closed legs of today: the contract's pnl_today - charges_today. Open legs: today's realised + open P&L at the
+        row price - the charges of today's executed orders. An open record of an earlier session that was not carried
+        into today adds only its open P&L (its orders and realised part belong to its own day). The figure is as
+        current as its oldest price; in the session a price or a positions read older than the quote age is STALE;
+        before the first positions read of the IST day there is no figure for that day (never yesterday's legs)."""
+        costs_cfg = self._costs_cfg()
+        legs = []
+        for r in records:
+            if r.get("status") != "CLOSED":
+                continue
+            c = self._contract(r, costs_cfg, self._carried_on(r, today))
+            legs.append({"name": r.get("display_name") or r.get("tradingsymbol"), "status": "CLOSED",
+                         "realised_today": c["pnl_today"], "unrealised_today": 0.0,
+                         "charges_today": c["charges_today"], "reason": c["net_today_reason"]})
+        for pos, _ in priced:
+            tf = self._today(pos, today)
+            of_today = self._session_day(pos) == today or self._carried_on(pos, today)
+            paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
+                                                _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
+                                                _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                                exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+            charges = (None if paid["entry"] is None or paid["partial_exit"] is None
+                       else round(paid["entry"] + paid["partial_exit"], 2)) if of_today else 0.0
+            legs.append({"name": pos.get("display_name") or pos.get("tradingsymbol"), "status": "OPEN",
+                         "realised_today": tf["realised_today"] if of_today else 0.0,
+                         "unrealised_today": tf["unrealised_today"], "charges_today": charges,
+                         "reason": tf["pnl_today_reason"] or paid["reason"]})
+        out = {"date": today, **fills_basis.day_net(legs)}
+        last_ok = _parse(self.state.get("last_ok_sync_at"))
+        times = [_parse(price.get("price_at")) for _, price in priced]
+        out["as_of"] = (_iso(min(times)) if priced and all(times) else _iso(last_ok))
+        open_, market = market_open(now, self.cfg)
+        stale_legs = [pos.get("display_name") or pos.get("tradingsymbol") for pos, price in priced if price["stale"]]
+        read_old = last_ok is None or (now - last_ok).total_seconds() > self.cfg.quote_max_age_seconds
+        if last_ok is None or last_ok.astimezone(IST).date().isoformat() != today:
+            when = last_ok.astimezone(IST).strftime("%d %b %H:%M IST") if last_ok else "never"
+            out.update(value=None, stale=True, state="NO_READ_TODAY",
+                       reason=f"no positions read yet on {today} (last read {when}): today's net starts at the first "
+                              "read", label=f"no read yet today · last read {when}")
+        elif open_ and (stale_legs or read_old):
+            out.update(stale=True, state="STALE", label=(
+                f"stale · price older than {self.cfg.quote_max_age_seconds:g} s on {', '.join(stale_legs[:3])}"
+                if stale_legs else f"stale · last positions read older than {self.cfg.quote_max_age_seconds:g} s"))
+        elif open_:
+            out.update(stale=False, state="LIVE", label="live")
+        else:
+            at = _parse(out["as_of"])
+            out.update(stale=False, state="MARKET_CLOSED" if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
+                       else "SESSION_UNKNOWN",
+                       label=f"market closed · last price {at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}"
+                       if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
+                       else f"market session unknown ({market})")
+        return out
 
     @classmethod
     def _today(cls, pos: dict, today: str | None) -> dict:
