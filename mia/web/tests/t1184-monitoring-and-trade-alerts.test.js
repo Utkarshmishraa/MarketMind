@@ -49,8 +49,15 @@ describe('Personal Trades: alerts on your trades today', () => {
     ]), NOW);
     expect(v.state).toBe('ok');
     expect(v.rows.map(r => [r.id, r.time, r.name, r.tone])).toEqual([
-      ['a2', '11:25', 'BANKNIFTY26OCT56500CE', 'act'], ['a1', '11:00', 'NIFTY 24500 CE', 'crit']]);
+      ['a2', '11:25', 'BANKNIFTY OCT 56500 CE', 'act'], ['a1', '11:00', 'NIFTY 24500 CE', 'crit']]);
     expect(v.rows[1].what).toMatch(/^Stop/);
+  });
+  it('formats a compact contract supplied as the alert name, preserving readable names', () => {
+    const v = tradeAlertsView(feed([
+      {event_id: 'raw', category: 'PERSONAL_TRADE', name: 'HDFCBANK26NOV680PE', event_at: at(1)},
+      {event_id: 'named', category: 'PERSONAL_TRADE', name: 'HDFCBANK NOV 680 PE (SIMULATED)', event_at: at(2)},
+    ]), NOW);
+    expect(v.rows.map(r => r.name)).toEqual(['HDFCBANK NOV 680 PE', 'HDFCBANK NOV 680 PE (SIMULATED)']);
   });
   // batch 2 review #7: category TRADE also carries the Orchestrator's own decision deliveries (orchestrator/api.py
   // deliver_outbox, source ORCHESTRATOR) and approved-idea monitoring events; old code counted every TRADE row as yours

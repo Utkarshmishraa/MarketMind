@@ -23,15 +23,15 @@ const desk = items => R.buildDesk({monitor: {view: 'desk', as_of: '2026-10-26T15
   queue: {items, blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}}, ideas: [], history: []}, {now: NOW});
 const rowOf = (d, id) => d.lanes.flatMap(l => l.rows).find(r => r.key === `q:${id}`);
 
-describe('T-2039 a card below its entry says it is not triggered', () => {
+describe('T-2039 / T-2084 a card below entry shows its current entry warning', () => {
   it('the live stock card (last 7,021 vs entry 7,256) says so on its share price', () => {
     const row = rowOf(desk([LIVE_STOCK]), LIVE_STOCK.event_id);
-    expect(row.notTriggered).toBe('Not triggered — do not buy below 7,256.00 (share price)');
+    expect(row.notTriggered).toBe('Below entry now - wait for 7,256.00 (share price)');
     expect(M.rowView(row, null, false).notTriggered).toBe(row.notTriggered);
   });
   it('an option card below its entry premium says so; at or above it, or with no live premium, nothing is said', () => {
     const d = desk([option('below', 104.5), option('above', 113), option('none', null)]);
-    expect(rowOf(d, 'below').notTriggered).toBe('Not triggered — do not buy below 112.00 (option premium)');
+    expect(rowOf(d, 'below').notTriggered).toBe('Below entry now - wait for 112.00 (option premium)');
     expect(rowOf(d, 'above').notTriggered).toBe('');
     expect(rowOf(d, 'none').notTriggered).toBe('');
   });
