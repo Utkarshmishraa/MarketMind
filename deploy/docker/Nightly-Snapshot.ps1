@@ -22,6 +22,15 @@
 
   T-1649: after a VERIFIED snapshot (ok), Nightly-Compact.ps1 compacts the Operations database (one "compact" line in
   nightly.jsonl; never fails the snapshot). Runs only for the real snapshot root, or with -CompactScript (tests).
+
+  T-2147 (root cause of ok:false on 28 Oct): the PC slept from 27 Oct 19:18 to 28 Oct 06:55 IST, so the missed 04:30 run
+  started on wake at 07:01; at 07:18:30 the Docker engine restarted (Docker Desktop opened in the morning) and the
+  running `docker compose run` died with "Error waiting for container: ... the client connection is closing: context
+  canceled". The night rest was not the cause: the snapshot needs only the engine (29 Oct 04:30, stack resting:
+  COMPLETE). A run whose output shows the engine connection dropped now waits until the engine answers again
+  (-EngineWaitMinutes, polled with `docker version`; -EngineProbe is the test stub) and takes the snapshot once more,
+  unless the market-hours hold has begun by then; the kept folder of the dropped try is named in the result line
+  ("kept") and success is judged on the newest try's folder.
 #>
 param(
     [string]$Now = '',
@@ -29,7 +38,9 @@ param(
     [string]$CalendarFile = '',
     [string]$RunDockerScript = '',
     [string]$MirrorScript = '',
-    [string]$CompactScript = ''   # T-1649: Nightly-Compact.ps1 (tests pass a stub)
+    [string]$CompactScript = '',  # T-1649: Nightly-Compact.ps1 (tests pass a stub)
+    [string]$EngineProbe = '',    # T-2147: a script that exits 0 when the Docker engine answers (tests pass a stub)
+    [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -55,41 +66,76 @@ if ($hold.Held) {
 }
 
 $before = @(Get-ChildItem -LiteralPath $snapRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
-$exit = 1
-$detail = ''
-# T-1073 (root cause of ok:false on 17, 18 and 19 Oct): docker compose writes progress ("Container ... Creating") to
-# stderr; captured with 2>&1 under 'Stop' the first such line became a terminating error, so this task stopped while
-# the restore drill was starting and no snapshot got DRILL_OK. The child's stderr is only recorded here; success is
-# judged from the files below, never from stderr or the exit code.
-$eap = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-try {
-    $out = & powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$RunDockerScript' -Action snapshot -NoBuild" 2>&1 | ForEach-Object { "$_" }
-    $exit = $LASTEXITCODE
-    # T-1073 (22/23 Oct): the whole output is kept in nightly-last.log (overwritten, never grows) and the detail starts
-    # with the FIRST error line: the last lines of a PowerShell error are only its stack, which hid the real cause.
-    @($out) | Out-File -LiteralPath (Join-Path $snapRoot 'nightly-last.log') -Encoding utf8
-    $detail = (@($out) | Where-Object { $_ -match 'error|fail|throw|Exception' } | Select-Object -First 3) -join ' | '
-} catch {
-    $detail = $_.Exception.Message
-} finally {
-    $ErrorActionPreference = $eap
+# T-2147: the docker CLI lost its engine (Docker Desktop or the engine restarted): not a fault of the snapshot itself
+$engineDropped = 'context canceled|client connection is closing|error during connect|Cannot connect to the Docker daemon'
+function Invoke-SnapshotAttempt {
+    # T-1073 (root cause of ok:false on 17, 18 and 19 Oct): docker compose writes progress ("Container ... Creating") to
+    # stderr; captured with 2>&1 under 'Stop' the first such line became a terminating error, so this task stopped while
+    # the restore drill was starting and no snapshot got DRILL_OK. The child's stderr is only recorded here; success is
+    # judged from the files below, never from stderr or the exit code.
+    $r = @{ exit = 1; detail = ''; out = @() }
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $r.out = @(& powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$RunDockerScript' -Action snapshot -NoBuild" 2>&1 | ForEach-Object { "$_" })
+        $r.exit = $LASTEXITCODE
+        # T-1073 (22/23 Oct): the detail starts with the FIRST error line: the last lines of a PowerShell error are only
+        # its stack, which hid the real cause.
+        $r.detail = (@($r.out) | Where-Object { $_ -match 'error|fail|throw|Exception' } | Select-Object -First 3) -join ' | '
+    } catch {
+        $r.detail = $_.Exception.Message
+    } finally {
+        $ErrorActionPreference = $eap
+    }
+    return $r
 }
-# Success is judged from the files only: the new snapshot has COMPLETE (snapshot finished) and DRILL_OK (Run-Docker.ps1
-# writes it only after the restore drill passed), and no restore-drill-<stamp> copy is left. The child's exit code is
-# recorded but not trusted: Windows PowerShell 5.1 turns docker compose's stderr progress lines into error records and
-# exits 1 although everything succeeded (15 Oct 22:00 run).
-$new = @(Get-ChildItem -LiteralPath $snapRoot -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -notlike 'restore-drill-*' } | ForEach-Object Name)
+function Test-EngineAnswers {
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        if ($EngineProbe) { & powershell -NoProfile -ExecutionPolicy Bypass -File $EngineProbe *> $null }
+        else { & docker version --format '{{.Server.Version}}' *> $null }
+        return $LASTEXITCODE -eq 0
+    } finally { $ErrorActionPreference = $eap }
+}
+$attempt = Invoke-SnapshotAttempt
+$attempts = 1; $retryNote = ''
+if ($attempt.exit -ne 0 -and ((@($attempt.out) -join "`n") -match $engineDropped)) {
+    $firstDetail = $attempt.detail
+    $deadline = (Get-Date).AddMinutes($EngineWaitMinutes)
+    $up = Test-EngineAnswers
+    while (-not $up -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 15; $up = Test-EngineAnswers }   # poll the engine
+    $holdNow = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
+    if (-not $up) {
+        $retryNote = "the Docker engine connection dropped and the engine did not answer within $EngineWaitMinutes min: no second try"
+    } elseif ($holdNow.Held) {
+        $retryNote = "the Docker engine connection dropped; no second try: the market-hours hold began ($($holdNow.Clock) IST)"
+    } else {
+        $attempt = Invoke-SnapshotAttempt
+        $attempts = 2
+        $retryNote = "the Docker engine connection dropped in the first try ($firstDetail); the engine answered again and the snapshot was taken once more"
+    }
+}
+@($attempt.out) | Out-File -LiteralPath (Join-Path $snapRoot 'nightly-last.log') -Encoding utf8   # overwritten, never grows
+$exit = $attempt.exit
+$detail = (@($retryNote, $attempt.detail) | Where-Object { $_ }) -join ' | '
+# Success is judged from the files only: the newest new snapshot has COMPLETE (snapshot finished) and DRILL_OK
+# (Run-Docker.ps1 writes it only after the restore drill passed), and no restore-drill-<stamp> copy is left. The child's
+# exit code is recorded but not trusted: Windows PowerShell 5.1 turns docker compose's stderr progress lines into error
+# records and exits 1 although everything succeeded (15 Oct 22:00 run). T-2147: a dropped first try leaves its own
+# folder (kept for inspection), so only the newest one is judged and the others are named in "kept".
+$new = @(Get-ChildItem -LiteralPath $snapRoot -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -notlike 'restore-drill-*' } | Sort-Object Name | ForEach-Object Name)
 $drillLeft = @(Get-ChildItem -LiteralPath $snapRoot -Directory -Filter 'restore-drill-*' | Where-Object { $before -notcontains $_.Name })
-$complete = $new.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $snapRoot "$($new[0])\COMPLETE")) -and (Test-Path -LiteralPath (Join-Path $snapRoot "$($new[0])\DRILL_OK"))
+$newest = if ($new.Count) { $new[-1] } else { '' }
+$complete = $new.Count -ge 1 -and $new.Count -le $attempts -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\COMPLETE")) -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\DRILL_OK"))
 $files = $null; $databases = $null
 if ($complete) {
-    $manifest = Get-Content -LiteralPath (Join-Path $snapRoot "$($new[0])\manifest.json") -Raw | ConvertFrom-Json
+    $manifest = Get-Content -LiteralPath (Join-Path $snapRoot "$newest\manifest.json") -Raw | ConvertFrom-Json
     $files = @($manifest.files).Count; $databases = $manifest.databases
 }
 $entry = [ordered]@{
     at = $started.ToUniversalTime().ToString('o'); seconds = [int]((Get-Date) - $started).TotalSeconds
-    ok = $complete -and ($drillLeft.Count -eq 0); snapshot = ($new -join ','); exit = $exit
+    ok = $complete -and ($drillLeft.Count -eq 0); snapshot = $(if ($complete) { $newest } else { $new -join ',' }); exit = $exit
+    attempts = $attempts; kept = @($new | Where-Object { $complete -and $_ -ne $newest })
     files = $files; databases = $databases; detail = $detail
 }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
