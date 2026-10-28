@@ -77,6 +77,8 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
           <span className={styles.railLabel}>{it.label}</span>
           {it.sub && <small className={styles.dim} title={plain(it.sub).title}>{plain(it.sub).text}</small>}
+          {/* T-2152: Ready to take / Watch only say why, in the Desk's words */}
+          {it.verdict ? <small className={styles.dim} data-rail-verdict="">{it.verdict}</small> : null}
         </button>
         {it.kind === 'watch' ? <button type="button" className={styles.watchRemove} aria-label={`Remove ${it.label} from manual watch`} onClick={() => onRemoveFromWatch(it.key)}>Remove</button> : null}
       </li>

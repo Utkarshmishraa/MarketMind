@@ -1137,9 +1137,9 @@
       metric: row.metric, metricTone: positionTone || row.metricTone || '', positionTone, side: row.side || '',
       // T-2111: Ready to take says why (the passing checks), the risk for 1 lot and since when; Watch only says so with its
       // one blocking reason; T-2112: a watched idea's paper result and distances (labelled paper)
-      take: row.desk && row.desk.action === 'TAKE' && !row.test ? {why: row.desk.why ? `Why take: ${row.desk.why}` : '', risk: row.desk.risk,
+      take: row.desk && row.desk.action === 'TAKE' && !row.test ? {why: R.verdictText(row).why, risk: row.desk.risk,
         since: row.desk.readySince ? `Ready since ${hhmm(row.desk.readySince)}` : 'Ready now'} : null,
-      watch: row.desk && row.desk.action !== 'TAKE' ? `${R.WATCH_ONLY} · ${row.desk.reason}` : '',
+      watch: R.verdictText(row).watch,
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2100: a carried option (no 15:15 exit): its expiry and sessions left, holding cost per lot per day, gap note
       carry: row.kind === 'position' && row.carry ? [row.carry.expiry, row.carry.cost, row.carry.gap].join(' · ') : '',

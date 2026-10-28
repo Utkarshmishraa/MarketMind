@@ -58,6 +58,13 @@
       readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : ''};
   }
   const WATCH_ONLY = 'Watch only — do not trade';
+  // T-2152: the one take-or-watch wording of a card, for the Desk card and the Charts rail alike: a Ready to take card says
+  // why ("Why take: ..."), a Watch only card says so with its one blocking reason; a test card on TAKE says neither
+  function verdictText(row) {
+    const d = row && row.desk;
+    if (!d) return {why: '', watch: ''};
+    return {why: d.action === 'TAKE' && !row.test && d.why ? `Why take: ${d.why}` : '', watch: d.action !== 'TAKE' ? `${WATCH_ONLY} · ${d.reason}` : ''};
+  }
   // T-2111 ("no buy wording" on a Watch only card): its side names the direction, never the order word: "CE · bullish"
   // for a bought CE, "short CE · option selling", "long · stock" / "short · stock idea" for cash
   const watchSide = label => String(label || '').replace(/^BUY\s+(?=CE|PE|option)/, '').replace(/^SELL\s+(?=CE|PE|option)/, 'short ')
@@ -1290,7 +1297,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
