@@ -620,6 +620,8 @@ class Collector:
         self.unknown_tokens = 0
         self.bad_ticks = 0
         self.bad_tick_reasons: Dict[str, int] = {}             # T-1149: rejected packets by reason
+        # T-2124: the same counts for ONE IST day (System > Data collection "ticks today"); the totals run since start
+        self._day_ticks: dict = {"session": None, "accepted": 0, "rejected": 0, "reasons": {}}
         self.ticks_in = 0
         self._stopping = False
         self._pending_state: List[Tuple[str, str]] = []
@@ -1110,9 +1112,28 @@ class Collector:
                                  **_book(d)}
         return read
 
-    def _reject(self, reason: str) -> None:
+    def _day_of(self, epoch: float) -> dict:
+        """T-2124: this IST day's tick counts, started afresh by the first packet of a new day."""
+        day = datetime.fromtimestamp(epoch, IST).date().isoformat()
+        if self._day_ticks["session"] != day:
+            self._day_ticks = {"session": day, "accepted": 0, "rejected": 0, "reasons": {}}
+        return self._day_ticks
+
+    def _reject(self, reason: str, epoch: float) -> None:
         self.bad_ticks += 1
         self.bad_tick_reasons[reason] = self.bad_tick_reasons.get(reason, 0) + 1
+        today = self._day_of(epoch)
+        today["rejected"] += 1
+        today["reasons"][reason] = today["reasons"].get(reason, 0) + 1
+
+    def ticks_today(self) -> dict:
+        """T-2124: packets accepted / rejected (by reason) on the clock's IST day; zeros on a day without a packet yet,
+        never the previous day's numbers."""
+        day = datetime.fromtimestamp(self._clock(), IST).date().isoformat()
+        cur = self._day_ticks
+        if cur["session"] != day:
+            return {"session": day, "accepted": 0, "rejected": 0, "reasons": {}}
+        return {"session": day, "accepted": cur["accepted"], "rejected": cur["rejected"], "reasons": dict(cur["reasons"])}
 
     # -- drain: spool first, then sink, then ack ---------------------------------------------------
     def _drain_once(self, sink: Callable[[Tick], None]) -> int:
@@ -1131,18 +1152,19 @@ class Collector:
             for d in raws:
                 reason = tick_reject_reason(d)                   # T-1149: drop one bad packet, keep the batch
                 if reason == "bad_token":
-                    self._reject(reason)
+                    self._reject(reason, epoch)
                     continue
                 watched = self._note_watch(d, epoch) or watched
                 sym = self._token_symbol.get(d.get("instrument_token")) or self._bar_symbol.get(d.get("instrument_token"))
                 if reason is not None:
-                    self._reject(reason)
+                    self._reject(reason, epoch)
                     continue
                 if sym is None:
                     if d.get("instrument_token") not in self._watch_on:
                         self.unknown_tokens += 1
                     continue
                 ticks.append(tick_from_kite(d, sym, recv))
+                self._day_of(epoch)["accepted"] += 1
         if watched:
             self.watch_seq += 1
             ev, self._watch_event = self._watch_event, None
@@ -1243,7 +1265,7 @@ class Collector:
                 "instruments": instruments,
                 "queue": {"depth": self._depth, "dropped": self.dropped, "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
-            "bad_tick_reasons": dict(self.bad_tick_reasons),
+            "bad_tick_reasons": dict(self.bad_tick_reasons), "ticks_today": self.ticks_today(),
                 "off_tape_ticks": self.off_tape_ticks, "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
                 "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,

@@ -205,6 +205,24 @@ def test_t1149_bad_packet_is_dropped_and_the_rest_of_the_batch_survives(tmp_path
     assert s["bad_ticks"] == 1 and s["bad_tick_reasons"] == {reason: 1}
 
 
+def test_t2124_ticks_today_counts_accepted_and_rejected_by_reason_and_starts_afresh_each_ist_day(tmp_path):
+    """T-2124: System > Data collection shows today's accepted / rejected packets and why. The old stats had only the
+    totals since the engine started (bad_tick_reasons), so a restart-free week mixed every day's rejects into "today"."""
+    clock = {"t": ist(2026, 10, 28, 15, 29, 0).timestamp()}            # Wed 28 Oct, in session (fixed clock)
+    c, _fake, _spool = make(tmp_path, clock=lambda: clock["t"])
+    good = kite_tick(11, ist(2026, 10, 28, 15, 29, 0), 100.0, 10)
+    c._on_tick([good, {"instrument_token": 11, "last_price": float("inf")}, {"last_price": 1.0}])
+    assert c._drain_once(lambda t: None) == 1
+    assert c.stats()["ticks_today"] == {"session": "2026-10-28", "accepted": 1, "rejected": 2,
+                                        "reasons": {"bad_ltp": 1, "bad_token": 1}}
+    clock["t"] = ist(2026, 10, 29, 9, 0, 0).timestamp()                # next IST day, no packet yet: zeros, never yesterday's
+    assert c.ticks_today() == {"session": "2026-10-29", "accepted": 0, "rejected": 0, "reasons": {}}
+    c._on_tick([kite_tick(22, ist(2026, 10, 29, 9, 15, 1), 200.0, 20), {"instrument_token": 22, "last_price": -1}])
+    assert c._drain_once(lambda t: None) == 1
+    assert c.ticks_today() == {"session": "2026-10-29", "accepted": 1, "rejected": 1, "reasons": {"bad_ltp": 1}}
+    assert c.stats()["bad_tick_reasons"] == {"bad_ltp": 2, "bad_token": 1}   # the since-start totals are unchanged
+
+
 def test_t1149_bad_packet_alone_never_updates_quote_or_freshness(tmp_path):
     c, _fake, _spool = make(tmp_path)
     c._on_tick([{"instrument_token": 11, "last_price": float("inf"), "volume_traded": 5}])
