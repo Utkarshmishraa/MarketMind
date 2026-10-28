@@ -109,7 +109,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [learn, setLearn] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(null);
   // T-2116: the alerts rail (closed on every load) and what the Alert box reports while it is closed
-  const [rail, railDo] = useReducer(railReducer, undefined, railInitial);
+  const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
   const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', top: null});
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
     && old.announce === next.announce && old.top?.id === next.top?.id && old.top?.line === next.top?.line ? old : next)), []);

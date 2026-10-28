@@ -2,7 +2,6 @@
 // static when the row fits; when it does not, it moves by itself (a loop of two copies, layout.json ticker.pxPerSec,
 // paused on hover, focus or touch); with prefers-reduced-motion it never moves and the user scrolls it sideways.
 // Pure: the shell's MarketPanel measures and asks; tests/t2116-rail.test.js checks it.
-import {LAYOUT} from '../ui-layout.js';
 
 /** 'static' (fits) | 'marquee' (moves by itself) | 'scroll' (does not fit, reduced motion: the user scrolls). */
 export function tickerMode({trackW, viewW, reducedMotion = false}) {
@@ -12,7 +11,7 @@ export function tickerMode({trackW, viewW, reducedMotion = false}) {
 }
 
 /** Seconds for one loop of the moving row (one copy plus the gap), never under ticker.minSeconds. */
-export function tickerSeconds(trackW, ticker = LAYOUT.ticker) {
+export function tickerSeconds(trackW, ticker) {   // ticker = layout.json ticker (passed in: ui-core imports nothing outside)
   const distance = (Number(trackW) || 0) + ticker.gap;
   return Math.max(ticker.minSeconds, Math.round((distance / ticker.pxPerSec) * 10) / 10);
 }

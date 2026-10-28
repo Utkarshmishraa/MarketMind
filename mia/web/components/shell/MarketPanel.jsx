@@ -15,6 +15,7 @@ import LiveValue from '../dashboard/LiveValue';
 import {systemHealthLine, systemPillText} from './system-health';
 import {WHY, phaseWhy, quoteWhy} from './teaching';
 import {tickerMode, tickerSeconds} from '@/lib/ui-core/ticker.js';
+import {LAYOUT} from '@/lib/ui-layout';
 import styles from './Shell.module.css';
 
 const HEALTH_TONE = {ok: 'ok', action: 'act', critical: 'crit', info: 'info'};
@@ -52,7 +53,7 @@ function useTicker(view, track, key) {
     const measure = () => {
       const trackW = tr.firstElementChild ? tr.firstElementChild.getBoundingClientRect().width : 0;
       const mode = tickerMode({trackW, viewW: v.clientWidth, reducedMotion: Boolean(media?.matches)});
-      const seconds = mode === 'marquee' ? tickerSeconds(trackW) : 0;
+      const seconds = mode === 'marquee' ? tickerSeconds(trackW, LAYOUT.ticker) : 0;
       setT((old) => (old.mode === mode && old.seconds === seconds ? old : {mode, seconds}));
     };
     const observer = new ResizeObserver(measure);

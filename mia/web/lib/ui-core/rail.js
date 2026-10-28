@@ -4,10 +4,9 @@
 // Critical alerts are never hidden by a closed rail: the icon shows their count in the critical colour, the shell shows
 // the critical notice under the header and the sound / screen-reader announcement work as before.
 // Pure: the shell's useReducer and the header icon read it; tests/t2116-rail.test.js checks it.
-import {LAYOUT} from '../ui-layout.js';
-
-/** The state a page starts with (never open: owner 29 Oct). */
-export const railInitial = () => ({open: LAYOUT.alertsRail.openOnLoad === true});
+/** The state a page starts with (never open: owner 29 Oct). The shell passes layout.json alertsRail.openOnLoad, so this
+ * core file stays pure (it imports nothing outside ui-core). */
+export const railInitial = (openOnLoad = false) => ({open: openOnLoad === true});
 
 /** toggle (the header icon) | open | close | escape | outside (a pointer press outside the rail and the icon) | route. */
 export function railReducer(state, action) {

@@ -61,8 +61,8 @@ describe('T-2116 the index ticker rule (lib/ui-core/ticker.js)', () => {
   });
   it('one loop takes (row + gap) / speed seconds, never under the minimum', () => {
     const {pxPerSec, gap, minSeconds} = LAYOUT.ticker;
-    expect(tickerSeconds(2000)).toBeCloseTo((2000 + gap) / pxPerSec, 1);
-    expect(tickerSeconds(10)).toBe(minSeconds);
+    expect(tickerSeconds(2000, LAYOUT.ticker)).toBeCloseTo((2000 + gap) / pxPerSec, 1);
+    expect(tickerSeconds(10, LAYOUT.ticker)).toBe(minSeconds);
   });
 });
 
