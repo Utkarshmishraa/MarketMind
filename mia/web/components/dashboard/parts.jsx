@@ -245,6 +245,13 @@ export function HeatKey() {
   </p>;
 }
 
+/** T-2120: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box. */
+export function heatVars(colMin = LAYOUT.dashboardHeat.default.colMin) {
+  const tile = LAYOUT.dashboardHeat.tile;
+  return {'--heat-col-min': `${colMin}px`, '--heat-tile-phone-h': `${tile.phoneMinH}px`, '--heat-move-min': `${tile.moveMin}px`,
+    '--heat-move-min-phone': `${tile.phoneMoveMin}px`, '--heat-text-min': `${tile.textMin}px`};
+}
+
 export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin = LAYOUT.dashboardHeat.default.colMin}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
@@ -253,7 +260,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
-      style={{'--heat-col-min': `${colMin}px`}}
+      style={heatVars(colMin)}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : <p className="ui-state">{universe.status === 'DEGRADED'
@@ -268,16 +275,18 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
             const lastClose = item.quoteStatus === 'LAST_CLOSE';
             const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
             const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
-            const value = !has ? none : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
+            // T-2120 (live check 29 Oct: at the last close every tile showed its price and none its % change): a tile always
+            // shows the day's % change; the last-close price is in its label and tooltip
+            const value = !has ? none : signedPct(item.dayChangePct);
             const ariaValue = !has ? none : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
             return (
               <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
                 data-pending={item.quoteStatus === 'PENDING' || undefined}
                 style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
-                title={`${item.symbol} · ${item.sector}`}
+                title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${rupees(item.currentPrice)}` : ''}`}
                 aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                 <span className={styles.tileSym}>{item.symbol}</span>
-                <LiveValue className={styles.tilePct} value={!has ? null : lastClose ? item.currentPrice : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>
+                <LiveValue className={styles.tilePct} value={!has ? null : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>
               </button>
             );
           })}
