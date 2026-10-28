@@ -3123,6 +3123,9 @@ class PersonalTracker(LivePriceMixin):
         risk = None if at["pnl_at_stop"] is None else round(-at["pnl_at_stop"], 2)
         return {"stop": inputs.get("current_stop"), "stop_source": inputs.get("stop_source"),
                 "risk_at_stop": risk,
+                # T-2050: the result at THE stop in force before charges (directional, any segment); a gain when a
+                # trailed stop is past the entry. Known while a charge is not (then risk_at_stop is None + reason)
+                "gross_at_stop": at["gross_at_stop"],
                 "exit_charges": at["exit_charges"], "exit_slippage": at["exit_slippage"],
                 "entry_charges": at["entry_charges"],
                 "r_multiple_now": (round(side * (ltp - entry) / abs(entry - initial), 2)

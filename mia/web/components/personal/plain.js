@@ -53,8 +53,15 @@ export function riskSentence(p = {}) {
   const move = sideOf(p) === 'SELL' ? 'rises' : 'falls';
   if (!isNum(r.stop)) return {text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true};
   const where = `If the price ${move} to ${stopSourceWord(r.stop_source)} ${rs(r.stop)}`;
-  if (!isNum(r.risk_at_stop)) return {text: `${where}, the loss is ${UNKNOWN}${r.reason ? ` (${r.reason})` : ''}.`, unknown: true};
-  if (Number(r.risk_at_stop) <= 0) return {text: `${where}, the Tracker measures no loss from your entry (risk at the stop ${fmtRupees(0, {signed: false})}).`, unknown: false};
+  // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "the loss is not known" at the stop 38.15 above the 32.15 entry while the
+  // ladder showed +6,000 there): the result at the stop is directional. With charges unknown the Tracker's gross figure
+  // (risk_now.gross_at_stop, before charges) is said as such; a stop past the entry keeps a gain, it is not a loss.
+  if (!isNum(r.risk_at_stop)) {
+    if (!isNum(r.gross_at_stop)) return {text: `${where}, the loss is ${UNKNOWN}${r.reason ? ` (${r.reason})` : ''}.`, unknown: true};
+    const g = Number(r.gross_at_stop), why = r.reason ? `charges ${UNKNOWN}: ${r.reason}` : `charges ${UNKNOWN}`;
+    return {text: `${where}, you ${g >= 0 ? 'keep' : 'lose'} about ${abs(g)} before charges (${why}).`, unknown: false};
+  }
+  if (Number(r.risk_at_stop) <= 0) return {text: `${where}, you keep about ${abs(-Number(r.risk_at_stop))} including charges.`, unknown: false};
   return {text: `${where}, you lose about ${abs(r.risk_at_stop)} including charges.`, unknown: false};
 }
 
