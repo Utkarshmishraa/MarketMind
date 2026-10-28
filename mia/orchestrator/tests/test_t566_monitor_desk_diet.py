@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from orchestrator.ideas import monitor_shared
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas import read_views
 from orchestrator.tests.test_monitor_links import at, contract
 from orchestrator.tests.test_t566_inbox_diet import gate_record
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
@@ -107,7 +107,7 @@ def test_desk_monitor_with_60_pending_cards_is_under_the_budget(realistic):  # n
     print(f"T-566 view=desk {len(desk.content)} B")
     assert len(desk.content) < 400_000, len(desk.content)
     trimmed = set(body["detail"]["trimmed"])
-    assert trimmed == {f"{w}.{k}" for w, ks in ideas_router.DESK_LIST_TRIM.items() for k in ks}
+    assert trimmed == {f"{w}.{k}" for w, ks in read_views.DESK_LIST_TRIM.items() for k in ks}
     for row in _entry_rows(body) + body["queue"]["watch"]:
         assert not {"level_inputs", "evidence", "short_rule"} & set(row["payload"]["detail"])
         assert not {"override", "why"} & set(row["approval"])
@@ -183,7 +183,7 @@ def test_no_desk_reader_uses_a_trimmed_field():
         for pattern in patterns:
             hit = re.search(pattern, text)
             assert hit is None, f"{name.name} reads {hit.group(0)!r}"
-    assert set(ideas_router.DESK_LIST_TRIM) == {"payload.detail", "approval", "risk_gate", "risk_gate.checks",
+    assert set(read_views.DESK_LIST_TRIM) == {"payload.detail", "approval", "risk_gate", "risk_gate.checks",
                                                  "event_check"}
 
 
@@ -193,11 +193,11 @@ def test_desk_trim_is_a_copy_and_leaves_other_fields_alone():
            "risk_gate": {"verdict": "PASS", "reasons": [], "unavailable": [], "hard_failures": [], "config_source": {},
                          "checks": [{"name": "c", "status": "PASS", "passed": True, "limit": 2}]}}
     before = json.dumps(row, sort_keys=True)
-    out = ideas_router.desk_trim(row)
+    out = read_views.desk_trim(row)
     assert json.dumps(row, sort_keys=True) == before                     # the shared default body is untouched
     assert out == {"event_id": "e1", "message": "m", "payload": {"price": 1.0, "detail": {"stop": 1}},
                    "approval": {"state": "OK", "never": []},
                    "risk_gate": {"verdict": "PASS", "reasons": [], "checks": [{"name": "c", "status": "PASS", "limit": 2}]}}
-    assert ideas_router.desk_trim({"event_id": "e2"}) == {"event_id": "e2"}
+    assert read_views.desk_trim({"event_id": "e2"}) == {"event_id": "e2"}
     ev = {"flag": None, "state": "OK", "detail": "d", "coverage": [], "unavailable": [], "notes": [], "checklist_item": {}}
-    assert ideas_router.desk_trim({"event_check": ev})["event_check"] == {"flag": None, "state": "OK", "detail": "d"}
+    assert read_views.desk_trim({"event_check": ev})["event_check"] == {"flag": None, "state": "OK", "detail": "d"}

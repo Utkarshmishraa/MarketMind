@@ -22,12 +22,11 @@ import os
 import sys
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from market_observability.ops_minutes import BUDGET_SERVICES, request_weight
 from market_observability.percentile import nearest_rank
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 BUDGET_FILE = Path(__file__).resolve().parents[1] / "config" / "ui" / "perf-budget.json"
 EXIT_CONFIG_ERROR = 2
 TOP_PATHS = 5

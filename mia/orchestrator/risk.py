@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,7 @@ except ImportError:
     _YAML = False
 
 _RISK_CONFIG = Path(__file__).resolve().parent.parent / "config" / "risk.yaml"
-_IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 _SOFT_CODES = frozenset({"EXPIRY_DAY_CAUTION"})
 
 
@@ -132,7 +132,7 @@ class RiskEngine:
         return {}
 
     def _today(self) -> str:
-        return clk.now(_IST).strftime("%Y-%m-%d")
+        return clk.now(IST).strftime("%Y-%m-%d")
 
     def _reset_if_new_day(self) -> None:
         today = self._today()
@@ -205,7 +205,7 @@ class RiskEngine:
         # a '14:45' default and `except ValueError: pass`, so the anchor never parsed and PAST_ENTRY_CUTOFF never fired.
         # A missing, unparseable or unresolvable value now FAILS CLOSED with a named block.
         cutoff_spec = entry.get("last_new_entry_time_ist")
-        now_ist = ctx.now.astimezone(_IST)
+        now_ist = ctx.now.astimezone(IST)
         cutoff, cutoff_error = None, "not configured"
         if cutoff_spec:
             import market_schedule

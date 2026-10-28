@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 
@@ -24,7 +23,7 @@ from orchestrator import pnl_contract
 from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 log = logging.getLogger(__name__)
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 KEEP = ("id", "tradingsymbol", "display_name", "name", "exchange", "instrument_token", "kind", "underlying", "expiry",
         "strike", "option_type", "product", "side", "quantity", "lots", "lot_size", "leg_no", "max_quantity",
         "avg_price", "avg_basis", "entry_price", "anchor_entry", "realised", "pnl_basis", "opened_at",

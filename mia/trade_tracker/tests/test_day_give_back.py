@@ -8,7 +8,8 @@ from datetime import timedelta, timezone
 import pytest
 
 from trade_tracker import fills_basis
-from trade_tracker.personal_trades import (IST, PersonalTracker, entries_advisory, entries_history, peak_give_back)
+from trade_tracker.personal_rules import entries_advisory, entries_history, peak_give_back
+from trade_tracker.personal_trades import IST, PersonalTracker
 from trade_tracker.tests.test_personal_trades import NOW, setup  # noqa: F401
 
 CHARGE = 20.0

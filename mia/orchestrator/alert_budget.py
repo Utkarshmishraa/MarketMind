@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
 RISK_CONFIG = CONFIG_DIR / "risk.yaml"
@@ -58,7 +58,6 @@ def _market_open(value):
     module is loaded on its own by path: the schedule module is found from this file's location and IST is a fixed
     +05:30 offset."""
     import sys
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
     text = str(value).strip()
     if len(text) == 5 and text[2] == ":":
         return _hhmm(text, "risk.yaml idea_gate.market_open_ist")
@@ -70,7 +69,7 @@ def _market_open(value):
         import market_schedule
         from orchestrator import clock as clk
     try:
-        resolved = market_schedule.resolve_time(value, clk.now(_tz(_td(hours=5, minutes=30))).date())
+        resolved = market_schedule.resolve_time(value, clk.now(IST).date())
     except Exception as exc:  # noqa: BLE001 - a bad value is a config error
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: not HH:MM or a schedule anchor ({value!r})") from exc
     if resolved is None:

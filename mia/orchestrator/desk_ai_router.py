@@ -23,7 +23,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, Query
@@ -33,7 +33,7 @@ import ai_state
 
 log = logging.getLogger(__name__)
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 LABEL = "AI-written - please verify. Advisory only: AI never approves, sizes or executes a trade."
 CACHE_SECONDS = 20 * 60
 CACHE_MAX = 300

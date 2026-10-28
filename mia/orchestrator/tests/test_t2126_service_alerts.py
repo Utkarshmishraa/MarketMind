@@ -10,7 +10,7 @@ import pytest
 
 from orchestrator.alerts import feed, ops_facts, service
 from orchestrator.alerts.kinds import spec_kind_of
-from orchestrator.ideas import router
+from orchestrator.ideas import read_views
 from orchestrator.ideas.store import IdeaStore
 
 UTC = timezone.utc
@@ -103,7 +103,7 @@ def test_collector_in_session_says_no_restart_and_the_shell_view_carries_the_blo
     assert row["title"] == "Live price collector service down - restart failed: restart it by hand after the session"
     assert row["service"]["restart_offer"] is False and row["service"]["capture"] is True
     assert row["service"]["service"] == "live-signals" and row["category"] == "SERVICE"
-    shown = router.alerts_view({"alerts": [row]})["alerts"][0]
+    shown = read_views.alerts_view({"alerts": [row]})["alerts"][0]
     assert shown["service"] == row["service"] and shown["event_type"] == "SERVICE_DOWN"
 
 

@@ -23,14 +23,13 @@ import asyncio
 import logging
 from datetime import date as Date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 
 from orchestrator import pnl_contract
 
 log = logging.getLogger(__name__)
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 
 LABEL = "Evening review: facts, not advice"
 MIA_LABEL = "MIA paper ideas (simulated fills, not your trades)"

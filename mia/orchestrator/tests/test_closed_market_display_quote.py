@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from orchestrator.ideas import liquidity
-from orchestrator.ideas.router import FULL_STATUSES
+from orchestrator.ideas.read_views import FULL_STATUSES
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import HELD_BACKTEST
 from quote_tape import DESK_TAPE_FILE, TAPE_FILE, QuoteTape

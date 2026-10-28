@@ -1,6 +1,7 @@
 """Synthetic broker exit triggers; no live broker calls."""
 from copy import deepcopy
-from trade_tracker.personal_trades import broker_gtt_for, stop_in_force
+from trade_tracker.personal_trades import broker_gtt_for
+from trade_tracker.personal_rules import stop_in_force
 
 
 def fixture():

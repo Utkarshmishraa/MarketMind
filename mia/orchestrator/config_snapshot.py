@@ -11,11 +11,11 @@ import hashlib
 import json
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 EVENT = "CONFIG_CHANGED_MID_SESSION"
 
 SCHEMA = """

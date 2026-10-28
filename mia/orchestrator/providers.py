@@ -10,7 +10,6 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote as _url_quote
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -53,13 +52,13 @@ AUTH_FAILED = "Provider authentication failed"
 # Failures that happen before the provider has judged the credentials: they say nothing about the token.
 _NOT_JUDGED = ("Provider request timed out", "Provider request failed", "Provider returned an unexpected redirect",
                "Provider rate limit reached", "Provider returned HTTP ")
-_IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 _ONE_DAY = timedelta(days=1)
 
 
 def kite_reset_at(now: datetime) -> datetime:
     """The latest 06:00 IST at or before `now`: Kite resets access tokens daily at that time."""
-    local = now.astimezone(_IST)
+    local = now.astimezone(IST)
     reset = local.replace(hour=6, minute=0, second=0, microsecond=0)
     return reset if local >= reset else reset - _ONE_DAY
 
@@ -129,7 +128,7 @@ def _aware_provider_time(value: object, *, local_exchange_time: bool = False) ->
             raise ProviderError(
                 "Provider quote timestamp has no timezone", DataStatus.INVALID
             )
-        parsed = parsed.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+        parsed = parsed.replace(tzinfo=IST)
     return parsed.isoformat()
 
 

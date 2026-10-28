@@ -12,7 +12,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from orchestrator.ideas import liquidity
-from orchestrator.ideas.router import FULL_STATUSES
+from orchestrator.ideas.read_views import FULL_STATUSES
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import HELD_BACKTEST
 

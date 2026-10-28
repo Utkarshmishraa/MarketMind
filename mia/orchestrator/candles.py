@@ -24,7 +24,7 @@ def _insight_data_base() -> str:
     import os
     return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 UTC = ZoneInfo("UTC")
 
 # Zerodha API interval strings

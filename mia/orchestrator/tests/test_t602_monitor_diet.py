@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.ideas import card_risk, liquidity, monitor
 from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas import read_views
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, at, position
 from orchestrator.tests.test_runtime import make_settings
@@ -89,13 +90,13 @@ def test_desk_view_is_under_the_target_and_the_detail_read_has_the_evidence(real
     assert len(full.content) > 500_000                   # the fixture is 9 Oct-sized (live: 0.53 MB)
     assert len(desk.content) < 400_000, len(desk.content)
     body = desk.json()
-    assert body["view"] == "desk" and body["detail"]["omitted"] == list(ideas_router.DESK_DETAIL_KEYS)
+    assert body["view"] == "desk" and body["detail"]["omitted"] == list(read_views.DESK_DETAIL_KEYS)
     rows = _rows(body)
     assert len(rows) == PENDING_ROWS
     by_id = {r["event_id"]: r for r in _rows(full.json())}
     for row in rows:
-        assert not set(ideas_router.DESK_DETAIL_KEYS) & set(row)
-        old = ideas_router.desk_trim(by_id[row["event_id"]])   # T-566: less the fields no desk reader uses
+        assert not set(read_views.DESK_DETAIL_KEYS) & set(row)
+        old = read_views.desk_trim(by_id[row["event_id"]])   # T-566: less the fields no desk reader uses
         # what the lists, chips, CHASE flag, rule limits and sounds read is unchanged
         for k in ("status", "payload", "risk_gate", "approval", "liquidity", "category", "segment", "event_at",
                   "title", "contract_state", "reward_risk", "rr_used"):
@@ -105,7 +106,7 @@ def test_desk_view_is_under_the_target_and_the_detail_read_has_the_evidence(real
     detail = c.get(f"{INBOX}/{one}", params={"mode": "live"})
     assert detail.status_code == 200, detail.text
     item = detail.json()["item"]
-    for k in ideas_router.DESK_DETAIL_KEYS:
+    for k in read_views.DESK_DETAIL_KEYS:
         assert k in item, k
     # T-1320 (owner 22 Oct 2026): the advisory loss warnings are on; the block never blocks (D-006)
     assert item["guardrails"]["enabled"] is True and item["guardrails"]["blocking"] is False

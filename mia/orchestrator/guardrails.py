@@ -12,7 +12,7 @@ Tracker personal positions, fills basis, today in IST). Nothing here blocks, app
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -22,7 +22,7 @@ from config_cache import load_yaml
 from orchestrator.numeric import finite_number as _num
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "guardrails.yaml"
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 LABEL = "ADVISORY personal guardrails (warn only, never block)"
 PATTERN_LABEL = "ADVISORY loss warnings from your own trades today (warn only, never block)"
 SOURCE = "Trade Tracker personal positions (your own trades, fills basis)"

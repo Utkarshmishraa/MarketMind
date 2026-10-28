@@ -18,14 +18,14 @@ import json
 import sqlite3
 import sys
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from trade_tracker import fills_basis
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from market_schedule import IST
 UTC = timezone.utc
 REQUIRED_COLUMNS = ("symbol", "trade_date", "exchange", "trade_type", "quantity", "price", "trade_id", "order_id",
                     "order_execution_time")

@@ -4,7 +4,7 @@ Replaces the old parity test with the client positionAdvice (deleted with the TI
 stop). Advice on the user's own position; no orders. Sizing is separate information (sizing_for)."""
 from __future__ import annotations
 
-from trade_tracker.personal_trades import _indian, sizing_for, verdict_for
+from trade_tracker.personal_rules import _indian, sizing_for, verdict_for
 
 # SYNTHETIC position: NIFTY-style option, 65 units (one lot) at 152.75; rule stop 106, targets 188/220/260.
 BASE = {"avg_price": 152.75, "anchor_entry": 152.75, "quantity": 65, "lots": 1, "lot_size": 65, "ltp": 161.5,

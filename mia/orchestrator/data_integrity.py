@@ -21,7 +21,7 @@ a price that is wrong for the whole Kite feed: the card always says "single live
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
 import market_schedule
@@ -31,7 +31,7 @@ BLOCKING_CHECKS = ("SPOT_FRESH", "OPTION_QUOTE_FRESH", "OPTION_DEPTH_SANE", "CAN
 REPORT_ONLY_CHECKS = ("FUT_SPOT_BASIS", "PARITY_FORWARD")
 OPTION_TICK = 0.05   # NSE index option tick size (Kite quote depth [K2]); a sane two-sided book is at least one tick wide
 SINGLE_SOURCE_LINE = "Single live source: Kite (Insight is computed from Kite and is not an independent source)"
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 
 
 def _real(v: Any) -> bool:

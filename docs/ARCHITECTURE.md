@@ -224,6 +224,20 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
 - the jobs scheduler's own tests are `mia/batch_scheduler/tests` (12 files moved from `orchestrator/tests`; the release
   gate runs the folder as its own suite). Tests that mainly check decisions code reading batch results stay there.
 
+Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29-service-structure-B.md`, T-2159):
+- one IST zone: `market_schedule.IST`; `orchestrator.clock.IST` is that object, decisions import `orchestrator.clock.IST`
+  and trades `market_schedule.IST` (28 decisions and 6 trades copies deleted; the T-1530 guard keeps the list empty).
+- the pure view shapers of the ideas HTTP surface (list rows, light / compact shapes, desk and alerts views, the monitor
+  body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; `ideas/router.py` keeps the routes,
+  the request models, its cache windows and every attribute the tests patch (route table unchanged).
+- the pure personal-trade rule and level functions (lots, verdict and sizing, advisory limits and rules, leg anchor,
+  stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
+  `trade_tracker/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
+  functions (T-904) and the patched `market_open` / `quiet_since`.
+- AIAD's knowledge routes are `aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
+  table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
+  sets differ in guard and default limits, so both stay until a client-contract change merges them (review A4).
+
 | Gap | Why it matters | Ticket |
 |---|---|---|
 | Collector shares the app's compose project; the minute Recorder runs in market-data | an app deploy or market-data restart can interrupt recording | T-2123, T-2105 |

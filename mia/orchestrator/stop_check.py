@@ -45,8 +45,7 @@ def index_frozen(underlying: str | None, now: datetime | None) -> bool:
         return False
     try:
         import market_schedule
-        from datetime import timedelta, timezone
-        ist = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
+        ist = now.astimezone(market_schedule.IST)
         window = market_schedule.load().window(ist.date(), "INDEX", "frozen")
     except Exception:  # noqa: BLE001 - an unreadable schedule cannot prove the spot is live
         return True

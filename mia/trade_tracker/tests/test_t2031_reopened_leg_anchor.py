@@ -17,7 +17,9 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from trade_tracker.personal_trades import IST, PersonalConfig, PersonalTracker, closed_rule_review, exit_slip
+from trade_tracker.personal_trades import IST, PersonalConfig, PersonalTracker
+
+from trade_tracker.personal_rules import closed_rule_review, exit_slip
 from trade_tracker.storage import TradeRepository
 
 SYMBOL = "NIFTY26OCT22700PE"
@@ -163,7 +165,7 @@ def test_a_stop_above_a_long_entry_is_never_stored_or_alerted(setup):
 def test_a_stored_leg_anchored_on_kites_blend_is_corrected_and_asks_again():
     """A leg row written before this fix (anchor 181.58125, levels from it) gets its own anchor from its fills; the
     wrong levels are kept for audit and cleared so the open leg asks for its own."""
-    from trade_tracker.personal_trades import ANCHOR_FILLS, ANCHOR_WAIT_REASON, set_leg_anchor
+    from trade_tracker.personal_rules import ANCHOR_FILLS, ANCHOR_WAIT_REASON, set_leg_anchor
     pos = {"side": "BUY", "anchor_entry": KITE_BLENDED_AVG, "levels": {"status": "AVAILABLE", "stop": 149.8},
            "levels_at_entry": {"stop": 149.8, "entry_price": KITE_BLENDED_AVG},
            "levels_requested_at": "2026-10-26T08:47:07+00:00", "current_stop": 149.8, "events_seen": ["STOP_HIT"]}

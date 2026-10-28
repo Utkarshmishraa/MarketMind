@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.ideas import liquidity, monitor
 from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas import read_views
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, at, contract
 from orchestrator.tests.test_runtime import make_settings
@@ -261,7 +262,7 @@ def test_light_rows_are_cached_by_row_version(client, monkeypatch):
 
 def test_backtest_summary_keeps_what_the_desk_reads():
     block = backtest_block()
-    summary = ideas_router.backtest_summary(block)
+    summary = read_views.backtest_summary(block)
     key = summary["primary"]
     # desk-model / coach: bt.primary -> layers[key].symbol.development {n, t1_rate, expectancy_rupees}
     dev = summary["layers"][key]["symbol"]["development"]
@@ -270,9 +271,9 @@ def test_backtest_summary_keeps_what_the_desk_reads():
     assert summary["layers"][key]["universe"]["development"]["n"] == 120
     assert summary["summary"] == {"layer": key, "n": 3, "expectancy_rupees": -120.5, "min_n": 30, "class": "NEGATIVE",
                                   "layers_total": 3}
-    assert ideas_router.backtest_summary(summary) is summary            # idempotent
+    assert read_views.backtest_summary(summary) is summary            # idempotent
     unavailable = {"status": "UNAVAILABLE", "layers": {}, "primary": None, "reason": "no backtest"}
-    out = ideas_router.backtest_summary(unavailable)
+    out = read_views.backtest_summary(unavailable)
     assert out["reason"] == "no backtest" and out["layers"] == {} and out["summary"]["class"] == "NONE"
     assert len(json.dumps(summary)) * 6 < len(json.dumps(block))
 

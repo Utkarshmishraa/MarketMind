@@ -4,7 +4,7 @@ his own trades only, never advice or a block (D-006). Before, the day summary ha
 the trades opened since the peak, no re-entry record and no per-day history. SIMULATED legs, no Kite."""
 from __future__ import annotations
 
-from trade_tracker.personal_trades import (REENTRY_WINDOW_MINUTES, gave_back_days, peak_give_back, reentry_record)
+from trade_tracker.personal_rules import (REENTRY_WINDOW_MINUTES, gave_back_days, peak_give_back, reentry_record)
 
 
 def leg(opened: str, closed: str | None, realised: float | None, costs: float | None = 20.0, day="2026-10-06",
