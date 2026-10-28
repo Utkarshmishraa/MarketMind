@@ -31,6 +31,10 @@ from market_schedule import IST
 ROOT = Path(__file__).resolve().parents[1]
 STOP_SPEC = "FO.close"   # G8 #20: the last trading phase of the day (was a fixed 15:35, before the 15:40 F&O close)
 EXIT_NOT_A_SESSION = 0   # nothing to record is not a failure (the loop must not restart it)
+# T-1964: the inbox's identity view (GET /api/orchestrator/inbox?view=events: the fields logged below, no card
+# annotation) and this caller's tag in the request log (market_observability X-MarketMind-Caller)
+RECORDER_QUERY = {"mode": "live", "view": "events", "limit": 100}
+RECORDER_HEADERS = {"X-MarketMind-Caller": "session-recorder"}
 
 
 def _now_ist() -> datetime:
@@ -48,7 +52,9 @@ async def poll_once(client: httpx.AsyncClient, base_url: str, seen_ids: set[str]
     """Fetch /api/orchestrator/inbox, record new events with delivery lag. Returns (new, total)."""
     polled_at = _now_ist()
     try:
-        resp = await client.get(f"{base_url}/api/orchestrator/inbox", timeout=10)
+        # T-1964: the identity view (no card annotation: this log needs no gate, quote or backtest), named as its caller
+        resp = await client.get(f"{base_url}/api/orchestrator/inbox", params=RECORDER_QUERY, headers=RECORDER_HEADERS,
+                                timeout=10)
         resp.raise_for_status()
         items = resp.json().get("items", [])
     except Exception as exc:

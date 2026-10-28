@@ -12,10 +12,15 @@ PrivateTmp=true, so each service had its own budget. Directory, first that is us
 /run/mia/kite-limiter when it exists and is writable (manual runs as the service user), else the temp directory
 (dev machines and tests). No network and no credentials here. Hooks: `await acquire(family)` for async clients, `acquire_sync(family)` for
 threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.
+T-1976: callers of one family in one process queue in a `LaneGate` (urgent, normal, bulk lanes per caller tag from
+kite_limits.yaml `lanes`), so capture gap repair and open-position quotes take the next slot before bulk candle refreshes.
+Every historical and quote Kite call is made by market-data (T-1520 gateway), so its in-process order is the order those
+calls reach Kite; between processes the slots stay first come, first served (flock).
 """
 from __future__ import annotations
 
 import asyncio
+import heapq
 import json
 import os
 import tempfile
@@ -40,6 +45,89 @@ def _load_limits(path: Path = LIMITS_FILE) -> tuple[dict[str, tuple[float, float
 
 # family -> (documented limit per second, target per second used here)
 LIMITS, LIMITS_SOURCE = _load_limits()
+
+# T-1976 (live 26 Oct: historical pinned at the target all session, ~59 s waited per minute, 1044 of 1271 calls from
+# decisions' candle refreshes; capture gap repair and open-position quotes queued FIFO behind them). Priority lanes:
+# within one family, a waiting caller of a higher lane takes the next slot before any waiting caller of a lower lane.
+# The budget is unchanged (the same slot spacing per family, Kite's documented limits above); only the ORDER of the
+# waiters changes. Lane per caller tag (X-MarketMind-Caller) from kite_limits.yaml `lanes`; any other tag is normal.
+LANES = ("urgent", "normal", "bulk")         # first = served first
+DEFAULT_LANE = "normal"
+
+
+def _load_lanes(path: Path = LIMITS_FILE) -> dict[str, str]:
+    """caller tag -> lane from kite_limits.yaml `lanes` (T-1976). A tag in two lanes, or an unknown lane, is an error."""
+    import yaml
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    out: dict[str, str] = {}
+    for lane, callers in (data.get("lanes") or {}).items():
+        if lane not in LANES or lane == DEFAULT_LANE:
+            raise ValueError(f"{path}: lanes may list only {[n for n in LANES if n != DEFAULT_LANE]}, not {lane!r}")
+        for caller in callers or ():
+            if str(caller) in out:
+                raise ValueError(f"{path}: caller {caller!r} is in two lanes")
+            out[str(caller)] = lane
+    return out
+
+
+CALLER_LANES = _load_lanes()
+
+
+def lane_for(caller: str | None) -> str:
+    return CALLER_LANES.get(str(caller or ""), DEFAULT_LANE)
+
+
+class LaneGate:
+    """One process's queue for one endpoint family (T-951: a queue per family, so a quote wait never holds back a
+    candle read), ordered by lane, then by arrival (T-1976). ``async with gate.slot(lane):`` holds the family's turn;
+    one holder at a time, and on release the earliest waiter of the highest lane goes next. A waiter that is cancelled
+    leaves the queue (a turn handed to it just as it was cancelled is passed on)."""
+
+    def __init__(self):
+        self._busy = False
+        self._waiting: list = []                 # heap of (lane rank, arrival, future)
+        self._arrivals = 0
+
+    def waiting(self) -> dict[str, int]:
+        counts = {lane: 0 for lane in LANES}
+        for rank, _, future in self._waiting:
+            if not future.done():
+                counts[LANES[rank]] += 1
+        return counts
+
+    def _release(self) -> None:
+        while self._waiting:
+            _, _, future = heapq.heappop(self._waiting)
+            if not future.done():
+                future.set_result(None)          # the turn passes straight to it (still busy)
+                return
+        self._busy = False
+
+    async def _enter(self, lane: str) -> None:
+        if not self._busy and not self._waiting:
+            self._busy = True
+            return
+        future = asyncio.get_running_loop().create_future()
+        self._arrivals += 1
+        heapq.heappush(self._waiting, (LANES.index(lane if lane in LANES else DEFAULT_LANE), self._arrivals, future))
+        try:
+            await future
+        except asyncio.CancelledError:
+            if future.done() and not future.cancelled():
+                self._release()                  # it was handed the turn as it was cancelled: hand it on
+            raise
+
+    def slot(self, lane: str):
+        gate = self
+
+        class _Slot:
+            async def __aenter__(self):
+                await gate._enter(lane)
+
+            async def __aexit__(self, *exc):
+                gate._release()
+                return False
+        return _Slot()
 _local = threading.Lock()
 _local_next: dict[str, float] = {}
 

@@ -8,6 +8,7 @@ Signals are decision support computed from recorded Kite snapshots; they are not
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 
 from fastapi import FastAPI
 
@@ -162,14 +163,97 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
     return base
 
 
-def install(app: FastAPI, model_for, cfg: dict) -> None:
+def board_body(models: list[dict], cfg: dict) -> dict:
+    """The whole atm-signals answer from the four symbols' models (pure; runs off the event loop)."""
+    entries = [symbol_entry(m, cfg) for m in models]
+    ok = [e for e in entries if e["status"] != "INSUFFICIENT_DATA"]
+    return {"success": True, "data": entries, "provider": "KITE", "computed": True,
+            "source": "KITE_LIVE" if any(e["source"] == "KITE_LIVE" for e in ok) else "KITE_CLOSED",
+            "status": "OK" if len(ok) == len(entries) else "PARTIAL" if ok else "INSUFFICIENT_DATA",
+            "timestamp": max((e["timestamp"] for e in ok if e.get("timestamp")), default=None),
+            "definitions": "docs/OPERATIONS.md#insight-computed-analytics"}
+
+
+class AtmBoard:
+    """The atm-signals answer, computed once per input and served from memory (T-1973 / T-1985).
+
+    Live 26-28 Oct: the read took 3.1-5.3 s in session against its 500 ms budget (web-server, 128 requests): every request
+    formatted all four symbols' strike tables on the event loop, and every 3-second window recomputed every model, so a
+    page's reads queued behind each other's computation. Now:
+    - the answer is keyed on the four models' versions (``signals_api.model_versions``: the recorded-snapshot version,
+      plus the quote batch and the snapshot minute in session); the same versions are answered from memory;
+    - one computation at a time (single flight): concurrent misses share it, and it runs off the event loop;
+    - in session (market_schedule via chain.market_session) a read never waits for a new batch: the last answer is
+      served at once, labelled with its ``as_of`` and ``refreshing``, while ONE refresh runs; off-market a changed
+      version is waited for (it changes only when a snapshot is recorded or pruned, or the date turns);
+    - a failed refresh keeps the last good answer, labelled with ``refresh_error``; with none held the error is raised.
+    ``served`` says which: computed (this read waited for it), cached (same inputs), previous (an older batch)."""
+
+    def __init__(self, model_for, model_versions, cfg: dict, symbols=SYMBOLS, clock=None):
+        self._model_for, self._model_versions, self._cfg, self._symbols = model_for, model_versions, cfg, tuple(symbols)
+        self._clock = clock or (lambda: datetime.now(sg.IST))
+        self._held: tuple | None = None          # (versions, body, as_of datetime)
+        self._task: asyncio.Task | None = None
+        self._reading: asyncio.Task | None = None   # the versions read in flight, shared by concurrent reads
+        self.last_error: str | None = None
+        self.counters = {"reads": 0, "cached": 0, "previous": 0, "computed": 0, "refreshes": 0, "joined": 0,
+                         "refresh_errors": 0}
+
+    async def _versions(self) -> tuple:
+        if self._reading is None or self._reading.done():
+            self._reading = asyncio.ensure_future(self._model_versions(self._symbols))
+        return await asyncio.shield(self._reading)
+
+    async def _compute(self, versions: tuple) -> None:
+        models = await asyncio.gather(*[self._model_for(s, 2, version=v) for s, v in zip(self._symbols, versions)])
+        body = await asyncio.to_thread(board_body, list(models), self._cfg)
+        self._held, self.last_error = (versions, body, self._clock()), None
+
+    def _refresh(self, versions: tuple) -> asyncio.Task:
+        if self._task is not None and not self._task.done():
+            self.counters["joined"] += 1
+            return self._task
+        self.counters["refreshes"] += 1
+        task = self._task = asyncio.ensure_future(self._compute(versions))
+
+        def _done(t):
+            if not t.cancelled() and t.exception() is not None:
+                self.counters["refresh_errors"] += 1
+                self.last_error = f"{type(t.exception()).__name__}: {t.exception()}"[:200]
+        task.add_done_callback(_done)
+        return task
+
+    def _serve(self, served: str, refreshing: bool = False) -> dict:
+        versions, body, as_of = self._held
+        self.counters[served] += 1
+        age = max(0.0, (self._clock() - as_of).total_seconds())
+        return {**body, "as_of": as_of.isoformat(), "served": served, "age_seconds": round(age, 1),
+                "refreshing": refreshing, **({"refresh_error": self.last_error} if self.last_error else {})}
+
+    async def read(self) -> dict:
+        self.counters["reads"] += 1
+        versions = await self._versions()
+        held = self._held
+        if held is not None and held[0] == versions:
+            return self._serve("cached")
+        task = self._refresh(versions)
+        in_session = any(v and v[0] == "open" for v in versions)
+        if held is not None and in_session:
+            return self._serve("previous", refreshing=True)
+        try:
+            await asyncio.shield(task)
+        except Exception:
+            if self._held is None:
+                raise
+            return self._serve("previous")
+        if self._held is not None and self._held[0] == versions:
+            return self._serve("computed")
+        return self._serve("previous", refreshing=self._task is not None and not self._task.done())
+
+
+def install(app: FastAPI, model_for, model_versions, cfg: dict) -> None:
+    board = app.state.atm_board = AtmBoard(model_for, model_versions, cfg)
+
     @app.get("/api/signals/atm-signals")
     async def atm_signals():
-        models = await asyncio.gather(*[model_for(s, 2) for s in SYMBOLS])
-        entries = [symbol_entry(m, cfg) for m in models]
-        ok = [e for e in entries if e["status"] != "INSUFFICIENT_DATA"]
-        return {"success": True, "data": entries, "provider": "KITE", "computed": True,
-                "source": "KITE_LIVE" if any(e["source"] == "KITE_LIVE" for e in ok) else "KITE_CLOSED",
-                "status": "OK" if len(ok) == len(entries) else "PARTIAL" if ok else "INSUFFICIENT_DATA",
-                "timestamp": max((e["timestamp"] for e in ok if e.get("timestamp")), default=None),
-                "definitions": "docs/OPERATIONS.md#insight-computed-analytics"}
+        return await board.read()
