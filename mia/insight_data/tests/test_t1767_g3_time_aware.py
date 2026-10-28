@@ -130,7 +130,7 @@ def test_instrument_facts_say_which_days_list_they_come_from(instruments):
 # ── #6 rejected token ────────────────────────────────────────────────────────────────────────────────────────
 @pytest.fixture
 def rejecting(monkeypatch, tmp_path):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("key", "token-a"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("key", "token-a"))
     import kite_limiter
 
     async def queued(_family):

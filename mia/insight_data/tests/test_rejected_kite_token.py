@@ -41,7 +41,7 @@ class Transport:
 @pytest.fixture
 def kite(monkeypatch, tmp_path):
     token = {"value": "token-a"}
-    monkeypatch.setattr(kite_module, "credentials", lambda: ("key", token["value"]))
+    monkeypatch.setattr(kite_module, "read_session_credentials", lambda: ("key", token["value"]))
     import kite_limiter
 
     async def no_wait(_family):

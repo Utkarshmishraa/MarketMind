@@ -10,7 +10,6 @@ import csv
 import json
 import logging
 import math
-import os
 import queue
 import re
 import threading
@@ -23,6 +22,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 
 import market_schedule
 from market_contracts.kite_names import INDEX_SPOT_NAMES
+from market_contracts.kite_session import read_session_credentials
 
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
@@ -95,28 +95,6 @@ def _emit(event: str, **fields) -> None:
 
 def redact(text) -> str:
     return _SECRET.sub(r"\1[REDACTED]", str(text))[:300]
-
-
-# --- credentials (same pattern as insight_data/kite.py:37; engine must not import another service) -----
-def _kite_env_file() -> Path:
-    default = Path(__file__).resolve().parents[1] / "server" / ".env.local"
-    return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
-
-
-def read_credentials(env_file: Optional[Path] = None) -> Tuple[Optional[str], Optional[str]]:
-    """(api_key, access_token) from one snapshot of the server's session file, else the environment. Read-only."""
-    path = Path(env_file) if env_file else _kite_env_file()
-    values: Dict[str, str] = {}
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            key, sep, value = line.partition("=")
-            if sep:
-                values[key.strip().removeprefix("export ").strip()] = value.strip().strip("\"'")
-    else:
-        values = dict(os.environ)
-    api_key = values.get("ZERODHA_API_KEY") or values.get("KITE_API_KEY") or None
-    token = values.get("ZERODHA_ACCESS_TOKEN") or values.get("KITE_ACCESS_TOKEN") or None
-    return api_key, token
 
 
 # --- universe -------------------------------------------------------------------------------------
@@ -284,7 +262,7 @@ class KiteTickerAdapter:
     """Real port over ``kiteconnect.KiteTicker`` (Twisted, threaded). One instance = one connection.
     Credentials are re-read on every ``start`` so a fresh the server login is picked up; they are never logged."""
 
-    def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_credentials,
+    def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
                  mode: str = "full", reconnect_interval_s: float = 5, reconnect_tries: int = 50,
                  ticker_factory: Optional[Callable[..., object]] = None):
         self._credentials = credentials
@@ -573,7 +551,7 @@ class Collector:
 
     def __init__(self, cfg, port: TickerPort, spool: SpoolWriter, universe: Universe,
                  clock: Callable[[], float] = time.time, *,
-                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_credentials,
+                 credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_session_credentials,
                  sleep: Callable[[float], "asyncio.Future"] = asyncio.sleep,
                  on_gap: Optional[Callable[[GapEvent], None]] = None,
                  in_session: Callable[[float], bool] = market_open,
