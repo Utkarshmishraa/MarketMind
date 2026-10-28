@@ -159,7 +159,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
     </>},
     ...(slow && slow.urgent ? [slow] : []),
     // T-1623: the same answer as the Nightly jobs tile and the Jobs service card (system-screens jobsHealth)
-    {id: 'jobs', title: 'Nightly jobs', h: 2, chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{healthWord(jobs.health)}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
+    {id: 'jobs', title: 'Nightly jobs', chip: batch.data || board.data ? <Chip tone={healthTone(jobs.health)}>{healthWord(jobs.health)}</Chip> : null, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
       body: <>
         {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}

@@ -278,7 +278,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 
 /* Phone (T-395.7): read-only; KPIs 2 x 2 (Needs you in the top four: a CRITICAL on a held trade outranks breadth),
    then tabs Indices / Movers / Desk. The heatmap, sectors and research stay on the PC. */
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* T-1926: Dashboard KPIs keep the horizontal phone strip, but labels get a full line above their age instead of
      competing with it inside a 150 px tile. The visible swipe hint explains the horizontal strip. */
   .scope :global(.ui-kpis) { height: auto; grid-template-rows: auto; grid-auto-rows: auto; overflow-x: auto; overflow-y: hidden;
@@ -338,13 +338,13 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 @media (max-width: 1180px) { .marketPanels { display: contents; } }
 
 /* On phones, quoted index cards precede summaries and range figures use separate lines. */
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .idxGroup { order: 0; }
   .idxRange { flex-direction: column; align-items: flex-start; gap: 0; }
   .phoneAge { white-space: normal; margin-top: 4px; }
 }
 
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .idxName, .idxChg { white-space: normal; overflow: visible; text-overflow: clip; }
   .idxWhy { display: none; }
 }
@@ -356,7 +356,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .help summary::-webkit-details-marker { display: none; }
 .helpMenu { position: absolute; z-index: 31; top: 100%; right: 0; padding: 6px; background: var(--s1); border: 1px solid var(--line); border-radius: 6px; }
 .phoneFooter { display: none; }
-@media (max-width: 779px) { .phoneFooter { display: block; } }
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) { .phoneFooter { display: block; } }
 /* T-1017: while another index loads, the current companies stay, dimmed (no skeleton, no redraw) */
 .heat[data-switching] .tile { opacity: .55; transition: opacity .15s; }
 /* T-1017: the day's spot line inside each index tile; fixed height so nothing shifts when it arrives */
@@ -421,3 +421,6 @@ p.dim { line-height: 16px; }
   .sector[data-sector] .tilePct, .tilePct { font-size: max(var(--heat-text-min, 12px), 13px); line-height: 16px; }
   .sector { gap: 2px; }
 }
+/* T-584 / T-2115: room kept for a control that arrives with the data (the index card's reading skeleton) */
+.reserve { visibility: hidden; }
+.openText { min-height: 2lh; }

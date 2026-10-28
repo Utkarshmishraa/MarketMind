@@ -9,8 +9,6 @@ export const LAYOUT = deepFreeze({
   "gap": 8,
   "pad": 8,
   "radius": 8,
-  "rows": 4,
-  "maxCards": 10,
   "rowCard": 86,
   "rowLine": 46,
   "drawerPct": 45,
@@ -97,6 +95,8 @@ export const LAYOUT = deepFreeze({
     },
     "phone": {
       "maxWidth": 779,
+      "landscapeMaxHeight": 500,
+      "landscapeMaxWidth": 1023,
       "kpiWidth": 150,
       "cols": 1,
       "gap": 6,
@@ -122,35 +122,27 @@ export const LAYOUT = deepFreeze({
     "kpiChangeMax": 12
   },
   "dashboardHeat": {
-    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w/h = columns and rows it takes. While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap) and the side cards follow Dashboard.jsx CENTRED_ORDER (act-now first). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), T-2152 follow-up (29 Oct, the alerts rail closed by default makes the content full width): at three columns 220, since the 870 px map at 1366x768 gave 200 px four columns of 213 px and cut HEROMOTOCO (103 px tile); 220 gives three columns there and four at 1536. At four columns the card is 2 of 4 wide and takes all 4 rows, so the map must have two columns to fill it: 370 gives two from the 1600 breakpoint (762 px map) to 1920 (922 px map); 260 gave three there and left 17 % (1673x908) and 22 % (1920x1080) of the screen empty under the map (t552 limit 15 %). sideRows = rows a side card takes while the heatmap is centred: Sectors (13 rows) and Biggest moves (12 rows) need two rows, which the measured-need growth cannot give them beside a centred heatmap without sending another card to More (t1394-card-scroll at 1920x1080).",
+    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w = columns it takes (T-2115: its height is its content's). While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap) and the side cards follow Dashboard.jsx CENTRED_ORDER (act-now first). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), T-2152 follow-up (29 Oct, the alerts rail closed by default makes the content full width): at three columns 220, since the 870 px map at 1366x768 gave 200 px four columns of 213 px and cut HEROMOTOCO (103 px tile); 220 gives three columns there and four at 1536. At four columns the card is 2 of 4 wide and takes all 4 rows, so the map must have two columns to fill it: 370 gives two from the 1600 breakpoint (762 px map) to 1920 (922 px map); 260 gave three there and left 17 % (1673x908) and 22 % (1920x1080) of the screen empty under the map (t552 limit 15 %).",
     "byCols": {
       "1": {
         "slot": 1,
         "w": 1,
-        "h": 1,
         "colMin": 220
       },
       "3": {
         "slot": 1,
         "w": 2,
-        "h": 3,
         "colMin": 220
       },
       "4": {
         "slot": 1,
         "w": 2,
-        "h": 4,
         "colMin": 370
       }
     },
     "default": {
       "w": 2,
-      "h": 2,
       "colMin": 220
-    },
-    "sideRows": {
-      "sectors": 2,
-      "moves": 2
     },
     "_tile": "T-2120 (owner 28 Oct: tiles too small to read, especially on phones): the tile sizes of the map. phoneMinH = a tile's height on a phone (<= bp.phone.maxWidth), the touch floor (touchTarget, WCAG 2.5.5); moveMin / phoneMoveMin = the narrowest tile of the 'By move' grid in px (fewer tiles per row on a phone: 2 in a 352 px card, so a 10-letter symbol and its % change are never cut); textMin = the smallest symbol / % change font in px.",
     "tile": {
@@ -159,10 +151,6 @@ export const LAYOUT = deepFreeze({
       "phoneMoveMin": 150,
       "textMin": 12
     }
-  },
-  "listCards": {
-    "_about": "T-1513 (owner 23 Oct 22:25: 'no scroll rule on cards is still not followed'): a collapsed card never shows an inner scrollbar; content larger than its slot shows its top facts and the rest behind 'Show details' (web: the drawer; Desk: the card opens in place). Only the card ids listed here (web data-card id, Desk card key) are lists that may scroll inside. Rule: mia/web/lib/ui-core/card-scroll.js; guard: mia/web/tests/e2e/t1513-no-inner-scroll.spec.ts. Empty: the owner's report named the Dashboard heatmap as a scrollbar to remove, so no card is a list yet.",
-    "ids": []
   }
 });
 export default LAYOUT;

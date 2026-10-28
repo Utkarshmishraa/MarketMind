@@ -105,7 +105,7 @@
 .gloss dd { margin: 0; font-size: 13.5px; display: flex; flex-direction: column; gap: 2px; }
 .foot { color: var(--dim); font-size: 13px; }
 
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* One column stacks the nav above the section in content-height rows, so the fixed-height clipping boxes cut off
      everything below the fold with no scroll to reach it. On a phone the page body (System .viewBody) is the one
      scroll owner instead. */

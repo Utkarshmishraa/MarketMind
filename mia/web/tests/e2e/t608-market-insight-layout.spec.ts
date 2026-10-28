@@ -1,7 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {mockShell} from './support/shell-fixtures';
-import {INSIGHT_ROOT, emptyAreaRatio} from './support/empty-area';
 import * as F from '../market-insight-fixtures.js';
 import {afterLayoutPaint} from './support/layout-relations';
 
@@ -59,24 +58,23 @@ for (const [width, height] of SIZES) {
     await page.goto('/market-insight?mi=v1');   // legacy links must still land on the only supported (new) screen
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
     // cards count as useful visual content on the Insight surface
-    const emptyArea = (await emptyAreaRatio(page, INSIGHT_ROOT, {surfaces: '[class*="card"]'})).ratio;
-    expect(emptyArea, `largest empty rectangle stays below 10% at ${width}x${height}`).toBeLessThanOrEqual(0.10);
     await expect(page.getByText('Back to old page', {exact: false})).toHaveCount(0);
     await expect(page.getByText('Use the new layout (v2)', {exact: false})).toHaveCount(0);
     await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
     await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
 
-    // 1. Every question's card lies fully inside the viewport and its title is not truncated (was: the question tabs).
+    // 1. Every question's card is drawn, inside the screen's width, and its title is not truncated (was: the question tabs).
+    // T-2115 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in its main container, so the old fill-the-screen bounds are retired: a card below the first screen is reached by scrolling the page.
     const cards = await page.evaluate(ids => ids.map(id => {
       const card = document.querySelector(`[data-card="${id}"]`) as HTMLElement | null;
       if (!card) return {id, found: false, inView: false, titleClipped: true};
       const x = card.getBoundingClientRect(), title = card.querySelector('.ui-card-title') as HTMLElement;
-      return {id, found: true, inView: x.left >= 0 && x.right <= innerWidth && x.top >= 0 && x.bottom <= innerHeight,
+      return {id, found: true, inView: x.left >= 0 && x.right <= innerWidth,
         titleClipped: title.scrollWidth > title.clientWidth + 1};
     }), QUESTIONS.map(q => CARD[q]));
     for (const c of cards) {
       expect(c.found, `${c.id} card is on the page`).toBe(true);
-      expect(c.inView, `${c.id} card inside the viewport`).toBe(true);
+      expect(c.inView, `${c.id} card inside the screen's width`).toBe(true);
       expect(c.titleClipped, `${c.id} title not truncated`).toBe(false);
     }
 

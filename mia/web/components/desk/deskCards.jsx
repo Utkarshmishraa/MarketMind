@@ -1,6 +1,6 @@
 'use client';
-// T-1574: the case file's cards for the shared card grid (components/ui/CardGrid: LAYOUT rows, More (n), the no-inner-
-// scroll rule, Show details in the drawer). One card per thing a trader reads, in the Desk's order (desk-view.js
+// T-1574: the case file's cards for the shared card grid (components/ui/CardGrid: each card as tall as its content,
+// folds and reorders per viewer, T-2114 / T-2115; the title opens the drawer). One card per thing a trader reads, in the Desk's order (desk-view.js
 // CARD_ORDER; a card with its own action right after Levels, T-1048): Levels (desk-view levelsCardOf), Four questions and
 // Money (desk-model plainOf), each case step that applies (desk-view factCards on desk-model caseSteps: Alert, Idea,
 // Evidence, Risk and size, Decision, My trade, Outcome), the AI note (desk-ai), your process note (T-1657), this row's events (desk-model caseEvents)

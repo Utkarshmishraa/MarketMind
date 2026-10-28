@@ -9,7 +9,7 @@
 .check { cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* compact story rows (NewsBoard StoryList): ROW_PX = 62 */
+/* compact story rows (NewsBoard StoryList) */
 .storyList { display: flex; flex-direction: column; }
 .storyRow { box-sizing: border-box; height: 62px; padding: 4px 0; border-bottom: 1px solid var(--line, var(--border)); overflow: hidden; }
 .storyRow:last-child { border-bottom: 0; }
@@ -23,4 +23,3 @@
 .rowSyms { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; flex: 0 1 auto; min-width: 0; height: 18px; overflow: hidden; }   /* a chip that does not fit wraps out of sight, never half shown */
 .rowSyms > * { flex: none; }
 .rowTime { flex: none; }
-.rowMore { align-self: flex-start; margin-top: 4px; }

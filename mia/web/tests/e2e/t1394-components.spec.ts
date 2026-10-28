@@ -40,20 +40,13 @@ for (const [w, h, bp] of sizes) {
       const grid = document.querySelector('.ui-grid') as HTMLElement;
       const gb = grid.getBoundingClientRect();
       const cards = [...grid.children].map(el => { const b = el.getBoundingClientRect(); return {id: (el as HTMLElement).dataset.card, x: b.left, y: b.top, r: b.right, btm: b.bottom}; });
-      const rows = getComputedStyle(grid).gridTemplateRows.split(' ').filter(Boolean).map(parseFloat);
       const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length;
       const overlap = cards.some((a, i) => cards.some((b, j) => i < j && a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.btm - 1 && b.y < a.btm - 1));
       const outside = cards.filter(c => c.x < gb.left - 1 || c.r > gb.right + 1 || c.y < gb.top - 1 || c.btm > gb.bottom + 1).map(c => c.id);
-      // every grid cell is covered by a card (no blank slot)
-      let covered = 0;
-      const span = (v: string) => Number((/span (\d+)/.exec(v) || [0, 1])[1]);
-      for (const el of grid.children as any) covered += span(el.style.gridRow) * span(el.style.gridColumn);
       const page = document.querySelector('.ui-page') as HTMLElement;
       const small = [...page.querySelectorAll<HTMLElement>('*')].filter(e => e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim())
         && parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.textContent);
-      const scroller = document.scrollingElement!;
-      return {kpis, cards, rows, cols, overlap, outside, covered, small, more: grid.querySelector<HTMLElement>('[data-card="more"]')?.dataset.moreCount,
-        pageScroll: scroller.scrollHeight > innerHeight + 1, pageFits: page.getBoundingClientRect().bottom <= innerHeight + 1};
+      return {kpis, cards, cols, overlap, outside, small, docScroll: document.scrollingElement!.scrollHeight > innerHeight + 1};
     });
     const shown = LAYOUT.bp[bp].kpis;
     expect(facts.kpis.filter(k => k.shown).length, 'KPIs on screen = layout bp kpis').toBe(shown);
@@ -68,16 +61,14 @@ for (const [w, h, bp] of sizes) {
     expect(byId.gap.age, 'over the stale limit the age says STALE').toMatch(/^STALE /);
     expect(byId.charges.value).toBe('Not available');
     expect(byId.net.state, 'money against you is red by the rule').toBe('crit');
-    expect(facts.rows.length, 'the grid has LAYOUT.rows rows').toBe(LAYOUT.rows);
-    expect(Math.max(...facts.rows) - Math.min(...facts.rows), 'rows are equal').toBeLessThanOrEqual(1);
+    // T-2115: every card is drawn at its content height (the fixed 4 rows and the More card are retired); the page's one
+    // scroller (the main container, T-2141) scrolls them, the document never does
     expect(facts.cols, 'columns from the layout breakpoint').toBe(LAYOUT.bp[bp].cols.full);
-    expect(facts.cards.length, 'at most maxCards cards').toBeLessThanOrEqual(LAYOUT.maxCards);
-    expect(Number(facts.more), 'the rest is behind More (n)').toBe(12 - (facts.cards.length - 1));
-    expect(facts.covered, 'no blank slot').toBe(facts.cols * LAYOUT.rows);
+    expect(facts.cards.length, 'every card is drawn').toBe(12);
     expect(facts.overlap, 'no card overlaps another').toBe(false);
     expect(facts.outside, 'no card leaves the grid').toEqual([]);
     expect(facts.small, 'no text under 12 px').toEqual([]);
-    expect(facts.pageFits && !facts.pageScroll, 'nothing scrolls the page').toBe(true);
+    expect(facts.docScroll, 'the document never scrolls').toBe(false);
     expect(await page.evaluate(() => (window as any).__cls), 'no layout shift').toBeLessThanOrEqual(0.001);
   });
 }
@@ -117,26 +108,20 @@ test('T-1398 drawer: a KPI, a card title and More open it; Esc and Close close i
   await page.locator('[data-card="past"] .ui-card-title').click();
   await expect(drawer.locator('.ui-drawer-title')).toHaveText('Past results');
   await page.keyboard.press('Escape');
-  const more = page.locator('[data-card="more"]');
-  await more.click();
-  await expect(drawer.locator('[data-more-item]')).toHaveCount(Number(await more.getAttribute('data-more-count')));
 });
 
-test('T-1398 "more" grows a card one row only into a free cell, else opens the drawer', async ({page}) => {
+test('T-2115 "more" shows a card\'s extra detail in place and "less" hides it; the document never scrolls', async ({page}) => {
   await open(page, 1366, 768);
-  const money = page.locator('[data-card="money"]');
-  const rows = Number(await money.getAttribute('data-rows'));
-  const btn = money.locator('[data-card-more]');
-  if (await btn.count()) {
-    await btn.click();
-    const grown = Number(await money.getAttribute('data-rows'));
-    if (grown === rows) await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
-    else { expect(grown).toBe(rows + 1); await expect(money).toContainText('Target 2 82.05'); }
-  } else {
-    await expect(money, 'a card that already has room shows its full detail').toContainText('Target 2 82.05');
-  }
-  const scroller = await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight + 1);
-  expect(scroller, 'growing never scrolls the page').toBe(true);
+  const btn = page.locator('[data-card="money"] [data-card-more]');
+  await expect(btn).toHaveText('more');
+  await expect(btn).toHaveAttribute('aria-expanded', 'false');
+  await btn.click();
+  await expect(btn).toHaveText('less');
+  await expect(btn).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-card="money"]')).toContainText('Target 2 82.05');
+  await btn.click();
+  await expect(btn).toHaveText('more');
+  expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight + 1), 'the document never scrolls').toBe(true);
 });
 
 test('T-1398 with a list column the grid uses the list column count and the list keeps its width', async ({page}) => {
@@ -153,10 +138,10 @@ test('T-1398 phone: KPIs scroll sideways at the phone width, cards stack', async
     const strip = document.querySelector('.ui-kpis') as HTMLElement;
     const k = strip.querySelector('.ui-kpi') as HTMLElement;
     return {scrolls: strip.scrollWidth > strip.clientWidth, kpiW: k.getBoundingClientRect().width,
-      stacked: getComputedStyle(document.querySelector('.ui-grid')!).display, all: strip.querySelectorAll('.ui-kpi:not([data-kpi-hidden])').length};
+      cols: document.querySelector<HTMLElement>('.ui-grid')!.dataset.gridCols, all: strip.querySelectorAll('.ui-kpi:not([data-kpi-hidden])').length};
   });
   expect(f.scrolls).toBe(true);
   expect(Math.abs(f.kpiW - LAYOUT.bp.phone.kpiWidth)).toBeLessThanOrEqual(1);
   expect(f.all, 'the phone shows every KPI in the sideways row').toBe(6);
-  expect(f.stacked).toBe('flex');
+  expect(f.cols, 'cards stack in one column').toBe('1');
 });

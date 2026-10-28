@@ -61,8 +61,8 @@ def render_css(tokens: dict, layout: dict) -> str:
              *((f"ticker-{k}-w", f"{v}ch") for k, v in layout["ticker"]["cellCh"].items()), ("kpi-h", _px(layout["kpiH"])),
              ("gap", _fluid(layout["bp"]["phone"]["gap"], layout["gap"], fluid)), ("pad", _fluid(layout["bp"]["phone"]["pad"], layout["pad"], fluid)), ("radius", _px(layout["radius"])),
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),
-             ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"), ("grid-rows", str(layout["rows"])),
-             ("max-cards", str(layout["maxCards"])), ("kpi-max", str(layout["kpiMax"])),
+             ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"),
+             ("kpi-max", str(layout["kpiMax"])),   # T-2115: the fixed card rows and the More cap are retired (content-height cards)
              ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
              ("touch-target", _px(layout["touchTarget"]))]   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
     bps = layout["bp"]
@@ -74,7 +74,9 @@ def render_css(tokens: dict, layout: dict) -> str:
         parts.append(f"@media (min-width: {w}px) {{\n{_block(':root', _bp_decls(bps[str(w)]), '  ')}\n}}")
     phone = bps["phone"]
     phone_decls = [("kpi-w", _px(phone["kpiWidth"])), ("cols-full", str(phone["cols"])), ("cols-list", str(phone["cols"]))]
-    parts.append(f"@media (max-width: {phone['maxWidth']}px) {{\n{_block(':root', phone_decls, '  ')}\n}}")
+    # T-2115 live check #25: a phone held sideways (800 x 384) is a phone too, not the desktop layout
+    parts.append(f"@media (max-width: {phone['maxWidth']}px), (max-width: {phone['landscapeMaxWidth']}px) and (max-height: {phone['landscapeMaxHeight']}px) and (orientation: landscape) "
+                 f"{{\n{_block(':root', phone_decls, '  ')}\n}}")
     return "\n".join(parts) + "\n"
 
 

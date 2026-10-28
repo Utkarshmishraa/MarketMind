@@ -54,7 +54,7 @@ export {default as PageLayout} from './PageLayout';
 export type {PageLayoutProps} from './PageLayout';
 export {default as KpiStrip, KpiCard, kpiView} from './KpiStrip';
 export type {Kpi, KpiRule} from './KpiStrip';
-export {default as CardGrid, growOneRow, useGridCols} from './CardGrid';
+export {default as CardGrid, useGridCols} from './CardGrid';
 export type {GridCard} from './CardGrid';
 export {DrawerEntry, DrawerProvider, useDrawer} from './Drawer';
 export type {DrawerContent, DrawerEntryProps} from './Drawer';

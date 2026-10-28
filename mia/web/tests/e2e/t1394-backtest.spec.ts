@@ -67,7 +67,6 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.getByTestId('backtest-families')).not.toContainText('Unproven');
     await expect(page.locator('[data-card="fam-STAGED_BREAKOUT-CE"]')).toContainText('Made money');
     await expect(page.locator('[data-card="how"]')).toContainText('REPLAY');
-    expect(await page.locator('.ui-card').count()).toBeLessThanOrEqual(LAYOUT.maxCards);
     const f = await facts(page);
     expect(f.scroll, 'nothing scrolls the page').toBe(false);
     expect(f.cut, 'no KPI value is cut off').toEqual([]);

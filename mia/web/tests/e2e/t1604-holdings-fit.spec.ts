@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {NOW, KITE_HOLDINGS, mockTrades} from './support/trades-fixtures';
-import {emptyAreaRatio} from './support/empty-area';
 
 // T-1604 (left by T-1576): on Trades › Holdings a one-share holding read "1 shares", the Kite holdings card was cut at
 // 1366 (its allocation chart stacked above the legend pushed the table rows and the Trades link out of the 2 x 2 card),
@@ -44,20 +43,16 @@ for (const [w, h] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
     await expect(table.locator('tbody tr').filter({hasText: 'SHIPWAVES'}).locator('td').nth(1)).toHaveText('20000 shares');
     await expect(page.locator('[data-card^="h-RELIANCE"]')).toContainText('1 share at');
     await expect(page.locator('[data-card^="h-SHIPWAVES"]')).toContainText('20000 shares at');
-    // UX: the card is whole and the page has no large empty band
+    // UX: the card is whole (T-2115 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in its main container, so the old fill-the-screen bounds are retired)
     await expectKiteCardFits(page);
-    const empty = await emptyAreaRatio(page);
-    expect(empty.ratio, `largest empty rectangle ${JSON.stringify(empty.box)}`).toBeLessThanOrEqual(0.10);
   });
 }
 
 test('T-1604 Holdings at 1920x1080 with three holdings: the Kite card keeps three rows under the holding cards and fits', async ({page}) => {
   await openHoldings(page, THREE, 1920, 1080);
   const kite = page.locator('[data-card="kite"]');
-  await expect(kite).toHaveAttribute('data-rows', '3');
+  await expect(kite.locator('tbody tr')).toHaveCount(3);
   await expectKiteCardFits(page);
-  const empty = await emptyAreaRatio(page);
-  expect(empty.ratio, `largest empty rectangle ${JSON.stringify(empty.box)}`).toBeLessThanOrEqual(0.10);
 });
 
 test('Kite holding price shows its close basis and timestamp', async ({page}) => {

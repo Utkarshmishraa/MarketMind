@@ -398,14 +398,13 @@ describe('one canonical dashboard', () => {
 // columns wide and three rows tall, every other card one column wide, To approve (act-now) first. Narrower grids keep
 // the old reading order (heatmap last). The browser layout is t1765-dashboard-heatmap-centre.spec.ts.
 describe('T-1765 heatmap in the middle of the card grid', () => {
-  it('is the second card, wide and tall, beside one-column cards, on three and four columns', () => {
+  it('is the second card, wide (its height is its content, T-2115), beside one-column cards, on three and four columns', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
     expect(view.desk.top.length, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
     for (const cols of [3, 4]) {
       const cards = dashboardCards({view, ui, set, universe, cols});
       expect(cards.map(c => c.id).indexOf('heat'), `cols ${cols}`).toBe(1);
       expect(cards[1].w).toBeGreaterThanOrEqual(2);
-      expect(cards[1].h).toBeGreaterThanOrEqual(3);
       expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'side cards are one column').toBe(true);
       expect(cards[0].id, 'the act-now card leads').toBe('approve');
     }

@@ -376,7 +376,7 @@ export function tradeCards(row, ctx) {
   return [
     // two rows beside the list in two columns (1366: the 4-row grid keeps every card on screen); three in three columns
     // (1673 and wider), where the ladder fills its column instead of leaving the cells below it empty
-    {id: 'targets', title: 'Targets & stop', h: (ctx.gridCols || 0) >= 3 ? 3 : 2, body: targetsBody,
+    {id: 'targets', title: 'Targets & stop', body: targetsBody,
       detail: <>{targetsBody}{open ? <ProfitSteps p={p} /> : null}<RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
     {id: 'now', title: open ? 'Now' : 'Result and outcome', ...age, body: resultBody,
       detail: <>{resultBody}<KeyFigures p={p} ctx={ctx} open={open} />{open ? null : <Review p={p} ctx={ctx} />}</>},

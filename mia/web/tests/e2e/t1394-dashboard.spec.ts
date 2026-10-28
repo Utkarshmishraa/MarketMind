@@ -1,7 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {pageOrder} from '../../lib/urgency.js';
-import {AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, expectDrawnOrInMore, mockBackends} from './support/dashboard-fixtures';
+import {AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, expectDrawn, mockBackends} from './support/dashboard-fixtures';
 
 // T-1402 P3 (T-1394 spec 6.1; owner froze the one layout 22 Oct ~20:50): the Dashboard on the one-layout template.
 // SIMULATED backends (support/dashboard-fixtures), fixed clock, layout numbers from mia/config/ui/layout.json.
@@ -43,17 +43,15 @@ for (const [w, h, bp] of SIZES) {
       if (k.avail === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
       else if (k.avail !== 'unavailable') expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
     }
-    await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
     const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
-    expect(cards.length).toBeLessThanOrEqual(LAYOUT.maxCards);
     // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
     // the heatmap is drawn; every other card is drawn or listed under More, never lost
     expect(cards).toContain('heat');
     expect(pageOrder('dashboard', 'session')).toContain('approve');
     await expect(page.locator('.ui-grid [data-card="approve"]')).toHaveAttribute('data-urgency', 'act');
-    const placedCards = await page.locator('.ui-grid > .ui-card:not([data-card="more"])').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
+    const placedCards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     expect(placedCards[0], 'the actionable Desk card leads the Dashboard').toBe('approve');
-    await expectDrawnOrInMore(page, ['n50', 'bank', 'breadth', 'sectors', 'moves', 'news']);
+    await expectDrawn(page, ['n50', 'bank', 'breadth', 'sectors', 'moves', 'news']);
     // one fact, one place: no index price, VIX or open risk on the page (the Market panel has them)
     const text = await page.locator('[data-ui-page]').innerText();
     expect(text).not.toMatch(/25,184\.3|India VIX|13\.12|Open risk|2,210/);

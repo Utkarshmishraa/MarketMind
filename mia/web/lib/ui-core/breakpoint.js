@@ -2,9 +2,14 @@
 // module (no DOM, no fetch, no imports; the Desk loads it as /ui-core/breakpoint.js, wired in B3). `layout` is LAYOUT
 // from mia/web/lib/ui-layout.js.
 
-export function breakpointFor(width, layout) {
+// T-2115 live check #25 (a phone held sideways, 800 x 384, kept the desktop layout: 296 px of content beside the rail):
+// a landscape screen no taller than bp.phone.landscapeMaxHeight and no wider than landscapeMaxWidth is a phone too (the
+// same rule as the CSS phone query); a short desktop window (1366 x 420) keeps the desktop layout.
+export function breakpointFor(width, layout, height) {
   const bp = layout.bp;
   if (bp.phone && width <= bp.phone.maxWidth) return 'phone';
+  if (bp.phone && bp.phone.landscapeMaxHeight && typeof height === 'number' && height <= bp.phone.landscapeMaxHeight && width > height
+    && width <= bp.phone.landscapeMaxWidth) return 'phone';
   const widths = Object.keys(bp).filter(k => /^\d+$/.test(k)).map(Number).sort((a, b) => a - b);
   let key = widths[0];
   for (const w of widths) if (width >= w) key = w;
@@ -12,13 +17,13 @@ export function breakpointFor(width, layout) {
 }
 
 // KPIs shown at this width (a page defines up to kpiMax in priority order; the phone shows all in a sideways row)
-export function kpiCount(width, layout) {
-  const key = breakpointFor(width, layout);
+export function kpiCount(width, layout, height) {
+  const key = breakpointFor(width, layout, height);
   return key === 'phone' ? layout.kpiMax : layout.bp[key].kpis;
 }
 
-export function gridCols(width, hasList, layout) {
-  const key = breakpointFor(width, layout);
+export function gridCols(width, hasList, layout, height) {
+  const key = breakpointFor(width, layout, height);
   return key === 'phone' ? layout.bp.phone.cols : layout.bp[key].cols[hasList ? 'list' : 'full'];
 }
 

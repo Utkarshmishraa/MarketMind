@@ -5,9 +5,9 @@
 // -> PageLayout. One story per card, newest first, the two newest India-effect stories pinned first; the window, search,
 // NSE-linked filter, refresh and Load more sit in the first card ("Find stories"). While AI is off the stored headlines
 // still show and the Feed KPI says so. Feed errors are in the Feed KPI's drawer; knowledge counts are on Knowledge.
-import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
-import {Chip, PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {Chip, PageLayout, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {istDateTime} from '@/lib/ist-format';
 import {newsQuery} from '@/hooks/useNews';
@@ -26,11 +26,9 @@ import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 
-const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const selectAi = (board: OpsBoard) => board.ai;
 
-const ROW_PX = 62;      // one story row: headline on up to 2 lines + one meta line (own.storyRow)
 const PER_CARD = 8;     // stories a card lists (the rest of the window goes to the next card; a card shows as many as fit)
 
 /** the story's place (drawer): India effect, India or its region; its stocks are chips, never a text prefix (T-1485) */
@@ -59,30 +57,12 @@ function StoryFull({story}: {story: StoryView}) {
 
 /**
  * Compact story rows (owner 23 Oct: "story cards are far too big and show only half the info"): headline on up to two
- * lines, source and time on one line, a symbol chip. A card lists as many rows as fit its body; no inner scroll: the rest
- * is one "+n more" line that opens the card's drawer, which holds every story in full.
+ * lines, source and time on one line, a symbol chip. T-2115 (owner 28-29 Oct): a card is as tall as its rows (at most
+ * PER_CARD), so every story the card holds is listed; the drawer holds every story in full.
  */
-export function StoryList({id, title, stories, detail}: {id: string; title: string; stories: Array<{story: StoryView; pinned: boolean}>; detail: ReactNode}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const drawer = useDrawer();
-  const [fit, setFit] = useState(stories.length);
-  useIsoLayoutEffect(() => {
-    const body = ref.current?.parentElement;
-    if (!body) return undefined;
-    const read = () => {
-      const avail = body.clientHeight - 10;
-      const all = Math.floor(avail / ROW_PX);
-      setFit(all >= stories.length ? stories.length : Math.max(1, Math.floor((avail - 24) / ROW_PX)));
-    };
-    read();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
-    ro?.observe(body);
-    return () => ro?.disconnect();
-  }, [stories.length]);
-  const shown = stories.slice(0, fit);
-  const open = () => drawer.open({id: `card:${id}`, title, body: detail});
-  return <div ref={ref} className={own.storyList} data-testid="news-story-list" data-shown={shown.length} data-total={stories.length}>
-    {shown.map(({story, pinned}) => (
+export function StoryList({stories}: {stories: Array<{story: StoryView; pinned: boolean}>}) {
+  return <div className={own.storyList} data-testid="news-story-list" data-total={stories.length}>
+    {stories.map(({story, pinned}) => (
       <article key={story.key} className={own.storyRow} data-testid="news-story" data-region={story.region}>
         <p className={own.rowHead}>
           {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
@@ -97,8 +77,6 @@ export function StoryList({id, title, stories, detail}: {id: string; title: stri
         </p>
       </article>
     ))}
-    {shown.length < stories.length
-      ? <button type="button" className={`ui-btn ${own.rowMore}`} data-testid="news-more" onClick={open}>+{stories.length - shown.length} more · open all</button> : null}
   </div>;
 }
 
@@ -106,7 +84,7 @@ export function StoryList({id, title, stories, detail}: {id: string; title: stri
 function storyCards(pinned: StoryView[], rest: StoryView[]): GridCard[] {
   const make = (id: string, title: string, list: Array<{story: StoryView; pinned: boolean}>): GridCard => {
     const detail = <>{list.map(({story}) => <StoryFull key={story.key} story={story} />)}</>;
-    return {id, title, h: 2, body: <StoryList id={id} title={title} stories={list} detail={detail} />, detail};
+    return {id, title, body: <StoryList stories={list} />, detail};
   };
   const cards: GridCard[] = [];
   if (pinned.length) cards.push(make('stories-pinned', `Pinned · ${pinned.length}`, pinned.map((story) => ({story, pinned: true}))));
@@ -185,7 +163,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
         {loadingMore ? 'Loading…' : feed.hasMore ? 'Load more stories' : 'End of available records'}</button>
     </span>
     {refreshError ? <p role="alert" className={own.text}>Refresh failed: {refreshError}</p> : null}
-  </div>, h: 2};
+  </div>};
 
   const stories = storyCards(feed.pinned, feed.stories);
   const empty: GridCard[] = first.isError ? [{id: 'none', title: 'Market news', state: 'na', reason: first.error instanceof Error ? first.error.message : 'Could not load market news'}]

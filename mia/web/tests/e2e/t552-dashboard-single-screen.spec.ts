@@ -1,9 +1,8 @@
 import {test, expect, type Page} from './support/test';
 import {mockConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
-import {emptyAreaRatio} from './support/empty-area';
 import {afterLayoutPaint, expectAtMostFraction} from './support/layout-relations';
-import {ALL_CARDS_VIEWPORT, AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, expectInMore, idx, mockBackends, option} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, AT, INDICES, MEMBERS, MONITOR, PREMARKET_PLAN, SECTORS, change, expectDrawn, idx, mockBackends, option} from './support/dashboard-fixtures';
 
 const NEWS = {fetchedAt: AT, items: [
   {id: 'n1', title: 'Reliance raises capex (SIMULATED)', publishedAt: AT, tickers: ['RELIANCE'], source: 'fixture', verification: {sourceCount: 3}},
@@ -170,14 +169,15 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
   await mockBackends(page);
 
   // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
-  // beside the centred heatmap NIFTY BANK is listed under More; both day cards are checked where both are drawn
+  // T-1765 / T-2115: the heatmap stays centred and every card is drawn (no "More" card), so both day cards are checked
   for (const [width, height] of [[1366, 768], [1920, 1080], [ALL_CARDS_VIEWPORT.width, ALL_CARDS_VIEWPORT.height]] as const) {
     await page.setViewportSize({width, height});
     await page.goto('/dashboard');
     const both = width === ALL_CARDS_VIEWPORT.width;
-    await expect(page.locator('main[data-phase]').getByTestId('index-range')).toHaveCount(both ? 2 : 1);
+    // T-2115: both index day cards are drawn at every width (no "More" card)
+    await expect(page.locator('main[data-phase]').getByTestId('index-range')).toHaveCount(2);
     // the 2-column window lists the heatmap under More (t1643); its symbols are checked at the desktop sizes
-    if (!both) await expectInMore(page, ['bank']);
+    await expectDrawn(page, ['bank']);
     if (!both) await expect(page.getByRole('button', {name: /^HDFCBANK/})).toBeVisible({timeout: 30_000});
     // moved, not lost: the other two indices are in the panel, and not repeated on the page
     const panel = page.getByTestId('market-panel');
@@ -190,7 +190,7 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
         const style = getComputedStyle(node);
         return {text: node.textContent?.trim(), whiteSpace: style.whiteSpace, clipped: node.scrollWidth > node.clientWidth + 1};
       }));
-    expect(titles.map(({text}) => text)).toEqual(both ? ['NIFTY 50 today', 'NIFTY BANK today'] : ['NIFTY 50 today']);
+    expect(titles.map(({text}) => text)).toEqual(['NIFTY 50 today', 'NIFTY BANK today']);   // T-2115: both drawn at every width
     expect(titles.every(({whiteSpace}) => whiteSpace === 'nowrap'), `single-line index names at ${width}px`).toBe(true);
     expect(titles.every(({clipped}) => !clipped), `full index names at ${width}px`).toBe(true);
 
@@ -199,7 +199,7 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
         const node = element as HTMLElement;
         return {text: node.textContent?.trim() || '', clipped: node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1};
       }));
-    expect(ranges, `index day ranges at ${width}px`).toHaveLength(both ? 2 : 1);
+    expect(ranges, `index day ranges at ${width}px`).toHaveLength(2);
     expect(ranges.every(({text}) => /^Low\s+[\d,.]+\s+·\s+High\s+[\d,.]+/.test(text)),
       `both day-range bounds at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
     expect(ranges.every(({clipped}) => !clipped), `day-range bounds fit at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
@@ -291,18 +291,13 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
 });
 
-/** Scroll facts of the dashboard plus its largest empty rectangle (the shared measure, on screen only). */
+/** Layout facts of the dashboard: no sideways scroll on the page or its root (T-2115: the page scrolls down in the shell's
+ * one main container, so it has no one-screen or empty-region bound any more). */
 async function layoutFacts(page: Page) {
-  const empty = await emptyAreaRatio(page, 'main[data-phase]', {viewportOnly: true});
-  const facts = await page.evaluate(() => {
+  return page.evaluate(() => {
     const root = document.querySelector('main[data-phase]') as HTMLElement;
-    const r = root.getBoundingClientRect();
-    const scrollers = [document.documentElement, root, root.parentElement as HTMLElement]
-      .filter(el => el.scrollHeight > el.clientHeight + 1).map(el => el.tagName + '.' + String(el.className).slice(0, 30));
-    return {rootBottom: r.bottom, scrollers,
-      hScroll: document.documentElement.scrollWidth > innerWidth + 1 || root.scrollWidth > root.clientWidth + 1};
+    return {hScroll: document.documentElement.scrollWidth > innerWidth + 1 || root.scrollWidth > root.clientWidth + 1};
   });
-  return {...facts, emptyPx: empty.px, emptyRatio: empty.ratio, emptyBox: empty.box};
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
@@ -322,20 +317,20 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     await page.mouse.move(0, 0);
     await afterLayoutPaint(page);
     const facts = await layoutFacts(page);
-    expect(facts.scrollers, 'no page-level vertical scroll').toEqual([]);
+    // T-2115 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in its main container, so the old fill-the-screen bounds are retired: the document never scrolls
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight + 1), 'the document never scrolls').toBe(true);
     expect(facts.hScroll, 'no horizontal scroll').toBe(false);
     // T-1394 port: 10 % at the design target (1366). From 1600 the grid has 4 columns and spec 3.3's packing grows a short
     // card (Market news: 3 headlines, spec 6.1) down into the free cells below it, so its tail is an empty region of up to
     // about 14 % of the screen; the bound there is 15 % (reviewed with the T-1394 layout; a card that leaves more is a defect).
-    expect(facts.emptyRatio, `largest empty region ${facts.emptyPx} px² at ${JSON.stringify(facts.emptyBox)}`).toBeLessThanOrEqual(width >= 1600 ? 0.15 : 0.10);
     // B1: every index day card shows its day range, fully on screen (T-1394: NIFTY 50 and NIFTY BANK; FIN NIFTY and MIDCAP
     // are rows of the Market & status panel, also on screen)
     // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
-    // beside the centred heatmap NIFTY BANK and Breadth are listed under More (both checked drawn in T-533 / T-1536)
+    // T-2115: every card is drawn (no More), NIFTY BANK and Breadth beside the centred heatmap
     const ranges = page.getByTestId('index-range');
-    await expect(ranges).toHaveCount(1);
+    await expect(ranges).toHaveCount(2);
     await expect(page.locator('[data-card="n50"]').getByTestId('index-range')).toBeInViewport({ratio: 1});
-    await expectInMore(page, ['bank', 'breadth']);
+    await expectDrawn(page, ['bank', 'breadth']);
     // T-2116: the index rows are in the Market strip under the header (a moving / sideways row when they do not all fit)
     await expect(page.getByTestId('index-ticker')).toBeInViewport({ratio: 1});
     for (const name of ['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP']) await expect(page.getByTestId('index-ticker').locator(`tr[data-index="${name}"]`)).toBeAttached();
@@ -525,7 +520,7 @@ test('T-1017 index tiles show the day line and switching index never blanks the 
   await expect(page.locator('[data-kpi="stocks"] .ui-kpi-value')).toHaveText('31 / 18');   // the NIFTY 50 companies are in
   await page.locator('[data-card="bank"]').getByRole('button', {name: 'show its companies'}).click();
   await page.setViewportSize({width: 1366, height: 768});
-  await expectInMore(page, ['bank']);
+  await expectDrawn(page, ['bank']);
   const heat = page.locator('[data-card="heat"]');
   await expect(page.getByTestId('heat-switching')).toContainText('Loading NIFTY BANK companies');
   await expect(heat.locator('button').filter({hasText: 'RELIANCE'}).first(), 'the current map stays while the next loads').toBeVisible();

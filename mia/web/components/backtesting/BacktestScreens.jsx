@@ -99,7 +99,7 @@ export function BacktestFamilies() {
     : view.unavailable ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: view.unavailable}]
       : [
         // T-1535: the comparison first (which family is closest to profitable), then one card per family with its examples
-        ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', h: 2, asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
+        ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
           body: <FamilyResultChart chart={chart} />, detail: <><FamilyResultChart chart={chart} />{view.basis ? <p className={styles.note}>{view.basis}</p> : null}</>}]),
         ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, view.basis))),
         {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <p className={own.line}>
