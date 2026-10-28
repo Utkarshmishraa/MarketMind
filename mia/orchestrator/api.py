@@ -24,6 +24,7 @@ from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, kite_token_state
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository, utc_iso
+from orchestrator.clock import IST
 from orchestrator.replay import ReplayRequest, KiteReplayRequest, replay_day, fetch_replay_session
 from orchestrator.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
 
@@ -476,7 +477,7 @@ def create_app(
         try:
             from orchestrator.ban_list import SOURCES as _BAN_SOURCES, ist_today as _ban_today, normalise_symbols
             symbols = normalise_symbols(body.get('symbols', []))
-            raw_date = body.get('as_of') or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()  # IST trading day (F-7)
+            raw_date = body.get('as_of') or datetime.now(IST).date().isoformat()  # IST trading day (F-7)
             as_of = _date.fromisoformat(str(raw_date))
             source = str(body.get('source', 'MANUAL')).upper()[:32]
             if source not in _BAN_SOURCES:

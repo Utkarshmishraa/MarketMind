@@ -16,9 +16,8 @@ import json
 import os
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
@@ -26,7 +25,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 import market_schedule
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 
 
 class SelectiveGZip:

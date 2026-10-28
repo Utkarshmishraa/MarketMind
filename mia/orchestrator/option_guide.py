@@ -15,10 +15,9 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -29,7 +28,7 @@ import market_schedule
 import option_charges
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 DAYS_PER_YEAR = 365.0
 DISCLAIMER = "Information only, not a recommendation. Modelled figures are not quotes; closed-market data is not a live quote."
 MODEL_NOTE = ("Black-Scholes, European exercise (index options and all NSE stock options are European; no dividends), "

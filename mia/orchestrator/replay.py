@@ -2,7 +2,6 @@
 from datetime import date, datetime
 from hashlib import sha256
 import json
-from zoneinfo import ZoneInfo
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -11,7 +10,7 @@ from orchestrator.candles import Candle
 from orchestrator.indicators import compute_snapshot
 from orchestrator.regime import classify_regime
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 
 
 def _index_minutes(day: date) -> tuple[int, int] | None:

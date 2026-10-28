@@ -23,12 +23,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from trade_tracker import fills_basis
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from market_schedule import IST
 PLAN_VERSION = "T-407/1"
 SUPERSEDED = "SUPERSEDED"
 CARRY_BASIS = "FILLS_FIFO_EARLIER_SESSION"   # carry price = the earlier session's own fills (FIFO remainder)

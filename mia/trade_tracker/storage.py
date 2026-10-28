@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from market_schedule import IST
 from market_observability.sqlite_pool import pooled_connection
 
 
@@ -223,15 +224,13 @@ class TradeRepository:
         their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts (PAPER
         setups, so the limits behave as if the hypothetical trades were taken).
         Loss is in option premium points (exit premium - entry) and in rupees (x lot size)."""
-        from datetime import timedelta
-        ist = timezone(timedelta(hours=5, minutes=30))
         terminal_loss, terminal = {"STOP_HIT"}, {"TARGET_2_HIT", "STOP_HIT", "INVALIDATED", "EXPIRED"}
         closed, taken, last_trade_at, last_stop_at = [], 0, None, None
         with self.connect() as conn:
             setups = conn.execute("SELECT trade_id, payload FROM tracked_setups").fetchall()
             for row in setups:
                 setup = json.loads(row["payload"])
-                triggered = _parse_time(setup["triggered_at"]).astimezone(ist)
+                triggered = _parse_time(setup["triggered_at"]).astimezone(IST)
                 if triggered.date().isoformat() != trade_date:
                     continue
                 taken += 1
@@ -242,7 +241,7 @@ class TradeRepository:
                             if e.get("event_type") in terminal), None)
                 if end is None:
                     continue
-                ended = _parse_time(end["event_timestamp"]).astimezone(ist)
+                ended = _parse_time(end["event_timestamp"]).astimezone(IST)
                 pnl = end.get("pnl_points")
                 if pnl is None and end["event_type"] == "STOP_HIT":
                     pnl = setup["stop"] - setup["entry"]

@@ -30,7 +30,7 @@ from typing import Any, Callable
 from fastapi import APIRouter
 
 SCHEMA = "mm.storage_view.v1"
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"
 LEVELS = ("act", "check", "ok")
 GIB = 2 ** 30

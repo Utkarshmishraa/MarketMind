@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import market_schedule
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from market_schedule import IST
 FUTURE_SKEW = timedelta(minutes=2)
 
 

@@ -570,9 +570,8 @@ class Repository:
 
     def decisions_for_date(self, iso_date: str) -> list[dict[str, Any]]:
         """Return decisions in the India exchange date, with UTC storage boundaries."""
-        from zoneinfo import ZoneInfo
         from datetime import timedelta
-        start = datetime.fromisoformat(iso_date).replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+        start = datetime.fromisoformat(iso_date).replace(tzinfo=clk.IST)
         end = start + timedelta(days=1)
         with self.connect() as connection:
             rows = connection.execute(

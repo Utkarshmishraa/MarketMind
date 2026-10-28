@@ -24,7 +24,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +35,7 @@ from config_cache import load_yaml
 MIA_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = MIA_DIR.parent
 REGISTRY_PATH = MIA_DIR / "config" / "settings_registry.yaml"
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 SNAPSHOT_NAME = "settings_snapshot.json"
 PREV_SNAPSHOT_NAME = "settings_snapshot.prev.json"
 DAILY_DIR = "settings_daily"
