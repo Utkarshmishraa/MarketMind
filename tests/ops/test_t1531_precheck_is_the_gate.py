@@ -208,8 +208,11 @@ def test_every_shell_and_powershell_test_is_run_by_the_gate():
     assert shell == [], f"shell tests no gate job runs: {shell}"
     ps = [f for f in _git_files() if re.search(r"(^|/)Test-[^/]+\.ps1$", f)]
     assert ps and all(f.startswith("deploy/docker/tests/") for f in ps), ps
-    assert 'for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do' in GATE
-    assert 'want=$(ls "$WORK"/deploy/docker/tests/Test-*.ps1' in GATE   # every one of the commit's scripts must run
+    # T-2123: the one runner (scripts/win-script-tests.sh) runs every one of the commit's scripts when none is named,
+    # and the full gate names none
+    runner = (ROOT / "scripts" / "win-script-tests.sh").read_text(encoding="utf-8")
+    assert 'for f in "$TREE"/deploy/docker/tests/Test-*.ps1; do' in runner
+    assert 'bash "$WORK/scripts/win-script-tests.sh" "$WORK" "$LOGS/windows-script-tests.log" ||' in GATE
 
 
 @linux

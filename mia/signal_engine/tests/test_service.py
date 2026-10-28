@@ -188,10 +188,13 @@ def test_disabled_without_packages_keeps_service_up(tmp_path, monkeypatch):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
             reply = await c.get("/health")
             state = (await c.get("/state")).json()
-        return reply, state
+            live = await c.get("/health/live")
+        return reply, state, live
 
-    reply, state = asyncio.run(run())
+    reply, state, live = asyncio.run(run())
     body = reply.json()
+    # T-2123: the Docker healthcheck's liveness stays 200 while capture is down (an alert, never a restart)
+    assert live.status_code == 200 and live.json()["status"] == "live"
     # review 26 Oct #3: the process stays up and says why, but at 10:00 in session nothing is captured: 503
     assert reply.status_code == 503 and body["status"] == "DISABLED" and body["capture"]["state"] == "NO_COLLECTOR"
     assert body["reason"] == "MISSING_PACKAGE: polars, numba" and state["count"] == 0

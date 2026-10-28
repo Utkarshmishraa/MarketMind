@@ -27,7 +27,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -41,7 +40,6 @@ SLOW_ROUTE_EVERY_S = 300          # read part A's route at most every 5 minutes
 NOTE_EVERY_S = 2 * 3600           # newer numbers go on the ticket at most every 2 hours per key
 RECOVERED_AFTER_S = 24 * 3600     # within budget for 24 h -> one "recovered" note
 SLOW_PATH = "/mia-backend/orchestrator/api/operations/slow"
-CLOSED = ("DONE", "SUPERSEDED", "DEFERRED")
 
 
 def enabled(conf: dict) -> bool:
@@ -150,29 +148,17 @@ def slow_rows(body, now: float) -> list[dict]:
 
 # ---------------------------------------------------------------------------------------------------- the board
 
-def open_ticket(root: Path, key: str) -> str | None:
-    """The open board ticket for a key (title == key or starts with key + ' '), from docs/board.json (read only)."""
-    body = _read_json(root / "docs" / "board.json")
-    for element in body.get("elements") or []:
-        item = element.get("item") if isinstance(element, dict) else None
-        if not item:
-            continue
-        title = str(item.get("title", ""))
-        status = str(item.get("status", "")).upper()
-        if (title == key or title.startswith(key + " ")) and not status.startswith(CLOSED):
-            return item.get("id")
-    return None
+def _board_tickets():
+    """scripts/board_tickets.py by path (T-2123: the one ticket helper, shared with the nightly full-suite report)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mm_board_tickets", Path(__file__).resolve().parents[2] / "scripts" / "board_tickets.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def run_tasks(root: Path, args: list[str]) -> tuple[int, str]:
-    """`python -X utf8 scripts/tasks.py --root <root> ...` in the checkout; (exit code, output)."""
-    try:
-        out = subprocess.run([sys.executable, "-X", "utf8", str(root / "scripts" / "tasks.py"), "--root", str(root), *args],
-                             cwd=str(root), capture_output=True, text=True, encoding="utf-8", timeout=120,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # T-1691: no console flash
-    except (OSError, subprocess.SubprocessError) as exc:
-        return 1, f"{type(exc).__name__}: {exc}"
-    return out.returncode, (out.stdout + out.stderr).strip()
+_BT = _board_tickets()
+open_ticket, run_tasks = _BT.open_ticket, _BT.run_tasks
 
 
 def _what(row: dict) -> str:

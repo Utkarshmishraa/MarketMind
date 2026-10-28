@@ -1,8 +1,14 @@
 [CmdletBinding()]
 param(
     # T-1172: ai-on / ai-off start and stop only the on-demand AI services (compose profile 'ai'); scripts/mm.ps1 ai on|off
-    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off')]
+    # T-2123: feed-up = the collector's own compose project <stack>-feed (compose.feed.yaml): `scripts/mm.ps1 deploy
+    # collector` (refused in the change freeze, no override) and the morning start (-StartOnly) are its only callers
+    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off', 'feed-up')]
     [string]$Action = 'up',
+    # T-2123: feed-up only: start the collector from its existing image when it is not running (the morning start, the
+    # first watchdog run after a PC restart); never builds, never recreates a running collector, so it is allowed in the
+    # change freeze (starting a stopped collector interrupts nothing)
+    [switch]$StartOnly,
     [ValidateSet('', 'live', 'dev')]
     [string]$MachineRole = '',
     # T-760: this host's Kite redirect URL (registered in the Kite developer app). Saved under local-data, outside Git,
@@ -65,10 +71,15 @@ param(
     [double]$LockWaitMinutes = 0
 )
 . (Join-Path $PSScriptRoot 'Services.ps1')   # T-1495: the one service list, services.json
-$AllServices = Get-MmServices
-$DevServices = Get-MmServices -Kind dev
+# T-2123: the app project's services; the collector (services.json project feed) is its own project, never in this list
+$AllServices = Get-MmServices -Kind app
+$FeedServices = Get-MmServices -Kind feed
+$DevServices = @(Get-MmServices -Kind dev | Where-Object { $_ -in $AllServices })
+$feedNamed = @($Service | Where-Object { $_ -in $FeedServices })
+if ($feedNamed) { throw "T-2123: $($feedNamed -join ', ') is the collector (its own project): only scripts\mm.ps1 deploy collector <sha> changes it, off-market" }
 $unknownServices = @($Service | Where-Object { $_ -notin $AllServices })
 if ($unknownServices) { throw "-Service $($unknownServices -join ', '): not a service ($($AllServices -join ', '); deploy/docker/services.json)" }
+if ($StartOnly -and $Action -ne 'feed-up') { throw 'T-2123: -StartOnly is for -Action feed-up' }
 # T-1575: the stack's identity (project = container/volume prefix, port, image tag, data folder) from the one list
 . (Join-Path $PSScriptRoot 'Environments.ps1')
 $StackEnv = Get-MmEnvironment $Stack
@@ -87,12 +98,14 @@ $ErrorActionPreference = 'Stop'
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
-    if ($Action -ne 'up' -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up' }
+    if ($Action -notin @('up', 'feed-up') -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up (or feed-up)' }
     $dryRef = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
     $dryRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
     $dryFull = ((& git -C $dryRepo rev-parse --verify $dryRef) | Out-String).Trim()
     $drySha8 = Get-MmSha8 $dryFull
-    $dryServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
+    # T-2123: an app up lists app services only; the collector's project is named as untouched (the plan proves it)
+    $dryServices = if ($Action -eq 'feed-up') { $FeedServices } elseif ($Service.Count -gt 0) { $Service } else { $AllServices }
+    $untouched = if ($Action -eq 'feed-up') { 'the app project' } else { "$($FeedServices -join ', ') (project $($StackEnv.name)-feed)" }
     $plan = 'BUILD'
     if ($ReuseImages -and (Test-MmGateImageRecord -LocalData $LocalData -Sha8 $drySha8 -Services $dryServices).State -eq 'mismatch') {
         $plan = "BUILD (T-1921: $drySha8's images are not the ones its gate tested)"
@@ -102,11 +115,30 @@ if ($DryRun) {
         $twin = Find-MmSameTreeSha8 -Services $dryServices -Repo $dryRepo -FullSha $dryFull
         if ($twin) { $plan = "REUSE same tree as $twin (retag :$drySha8 and :prod, up --no-build, no build)" }
     }
-    Write-Output "DRY RUN up $drySha8 ($($dryServices -join ', ')): $plan"
+    Write-Output "DRY RUN $Action $drySha8 ($($dryServices -join ', ')): $plan; untouched: $untouched"
     return
 }
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
 $CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
+# T-2123 (review 26 Oct #7): the test clock is honoured only under tests. MM_TEST_CLOCK=1 (the tests' marker, which also
+# lets scripts/market_hours_guard.py read MM_NOW) refuses every production change unless a test passes its own lock
+if ($Action -in @('up', 'build', 'down', 'feed-up') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
+    throw "T-2123: MM_TEST_CLOCK=1 (a test clock) is set: no production '$Action' runs under a test clock"
+}
+$FeedRunning = $false
+if ($Action -eq 'feed-up') {
+    $feedState = try { "$(& docker inspect -f '{{.State.Running}}' "$($StackEnv.name)-live-signals" 2>$null)".Trim() } catch { '' }
+    $FeedRunning = $feedState -eq 'true'
+}
+if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
+    # T-2123: the collector changes only outside the change freeze, through `mm deploy collector`; no -AllowInSession
+    # override. A stopped collector may be STARTED (-StartOnly: same image, nothing to interrupt) any time.
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    $feedHold = Get-ChangeFreezeHold -Now $Now
+    if ($feedHold.Held -and -not ($StartOnly -and -not $FeedRunning)) {
+        throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
+    }
+}
 if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
     # T-1487 / T-1521: the change freeze from deploy\ops.conf (the window every gate and deploy entry reads), not the
@@ -134,7 +166,7 @@ $smokeFailed = $false   # T-1133: set by the post-deploy smoke
 $skipCompose = $false; $RestartedServices = $null   # T-1707: a full up whose plan recreates nothing runs no compose up
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
-if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')) {
+if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')) {
     $lockMinutes = 30
     if ('snapshot' -eq $Action) { $lockMinutes = 20 }   # a deploy waits out a whole snapshot; a snapshot waits less
     if ($LockWaitMinutes -gt 0) { $lockMinutes = $LockWaitMinutes }
@@ -220,6 +252,20 @@ Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne 
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
+# T-2123: the collector's own build context: only the modules it imports, mia/config and the requirements
+# (scripts/feed_context.py from the commit's mia/ context), so an app change outside them never changes its image
+$env:MARKETMIND_FEED_CONTEXT = "./.docker-context/$sha/feed"
+if ($Action -eq 'feed-up' -and -not $StartOnly -and -not (Test-Path -LiteralPath (Join-Path $contextRoot 'feed\signal_engine'))) {
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmPythonCandidates: the host Python
+    $feedTool = Join-Path $repoRoot 'scripts\feed_context.py'
+    $made = $false
+    foreach ($py in (Get-MmPythonCandidates)) {
+        $exe = $py[0]; $pre = @($py | Select-Object -Skip 1)
+        & $exe @pre $feedTool --mia $miaContext --out (Join-Path $contextRoot 'feed') | Out-Host
+        if ($LASTEXITCODE -eq 0) { $made = $true; break }
+    }
+    if (-not $made) { throw 'T-2123: the collector build context could not be made (scripts/feed_context.py)' }
+}
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $dataRoot = Join-Path $repoRoot ($StackEnv.data_dir.Replace('/', '\'))   # T-1137: the dev stack never uses production's data
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
@@ -434,6 +480,12 @@ try {
     }
     switch ($Action) {
         'up' {
+            # T-2123 cutover guard: a full up runs --remove-orphans, which would remove the collector still created by the
+            # old one-project compose (it carries this project's label); it moves to its own project first
+            if ($Service.Count -eq 0) {
+                $legacyApp = try { Get-MmContainerLabel "$Project-live-signals" 'com.docker.compose.project' } catch { '' }
+                if ($legacyApp -eq $Project) { throw "T-2123: $Project-live-signals still runs in the app project: move it to its own project first, off-market: scripts\mm.ps1 deploy collector <sha> (a full up would remove it as an orphan)" }
+            }
             # T-765: a deploy recreates containers; the watchdog pauses healing while this flag is fresh (max 2 h).
             $maintenance = Join-Path $dataRoot 'watchdog\maintenance'
             New-Item -ItemType Directory -Path (Split-Path $maintenance) -Force | Out-Null
@@ -466,7 +518,7 @@ try {
                 # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
                 # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
                 if ($Service.Count -eq 0) {
-                    & docker @dockerArgs build decisions live-signals
+                    & docker @dockerArgs build decisions jobs
                     if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                 }
                 & docker @dockerArgs @buildProfile build @Service
@@ -513,11 +565,49 @@ try {
             }
         }
         # T-1172: down, build, ps and logs include the on-demand AI services (down stops them too; build keeps their images current)
-        'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }
+        'down' {
+            # T-2123 / owner 29 Oct: the night rest stops both projects (off-market; refused in the freeze above): the
+            # collector's project first, then the app (whose network it joins); volumes and images stay
+            & docker compose --project-name "$Project-feed" --file compose.feed.yaml down
+            if ($LASTEXITCODE -ne 0) { throw "docker compose down of $Project-feed failed with exit code $LASTEXITCODE" }
+            $dockerArgs += $aiProfile + @('down', '--remove-orphans')
+        }
+        'feed-up' {
+            # T-2123: the collector's own project, the only path that changes it (mm deploy collector) or starts it
+            # (-StartOnly: the morning start). It joins the app project's backend network by name.
+            $maintenance = Join-Path $dataRoot 'watchdog\maintenance'
+            New-Item -ItemType Directory -Path (Split-Path $maintenance) -Force | Out-Null
+            Set-Content -LiteralPath $maintenance -Value "deploy collector $sha" -Encoding utf8
+            if (-not (& docker network ls -q --filter "name=^$($Project)_backend`$")) { throw "T-2123: the app network $($Project)_backend is missing: start the app project first (Run-Docker -Action up)" }
+            $dockerArgs = @('compose', '--project-name', "$Project-feed", '--file', 'compose.feed.yaml')
+            # T-1707: JSON read (PS 5.1 quoting); no container = '' (inspect's stderr is terminating under Stop)
+            $legacy = try { Get-MmContainerLabel "$Project-live-signals" 'com.docker.compose.project' } catch { '' }
+            if ($StartOnly) {
+                if ($FeedRunning) { Write-Host 'T-2123: the collector is already running: nothing to start.' -ForegroundColor Cyan; $skipCompose = $true }
+                elseif (-not (& docker image ls -q "marketmind/live-signals:$($env:MARKETMIND_IMAGE_TAG)")) { throw "T-2123: no marketmind/live-signals:$($env:MARKETMIND_IMAGE_TAG) image to start: run scripts\mm.ps1 deploy collector <sha> (off-market)" }
+                else { $dockerArgs += @('up', '--detach', '--no-build', '--no-recreate') }
+            } else {
+                $reusedFeed = $false
+                if ($Stack -eq 'prod' -and $ReuseImages) { $reusedFeed = Restore-MmShaImages -Services $FeedServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+                if (-not $reusedFeed) {
+                    & docker @dockerArgs build @FeedServices
+                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build of the collector failed' }
+                    if ($Stack -eq 'prod') { Save-MmShaTags -Services $FeedServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+                }
+                $dockerArgs += @('up', '--detach', '--no-build')
+            }
+            # cutover (once): the collector created by the old one-project compose carries the app project's label and
+            # the same container name; it goes only here, off-market (or stopped, for a start)
+            if (-not $skipCompose -and $legacy -and $legacy -ne "$Project-feed") {
+                Write-Host "T-2123: removing the old $Project-live-signals (project $legacy) before its own project starts it." -ForegroundColor Yellow
+                & docker rm -f "$Project-live-signals" | Out-Null
+            }
+            $upServices = $FeedServices
+        }
         'build' {
             # T-1921: the gate's build follows the deploy's build order (T-1201: one image of each Python recipe first)
             if ($ImageTag) {
-                & docker @dockerArgs build decisions live-signals
+                & docker @dockerArgs build decisions jobs
                 if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
             }
             $dockerArgs += $aiProfile + @('build')
@@ -527,7 +617,7 @@ try {
     }
     $composeExit = 0
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
-    if ($Action -eq 'up' -and $maintenance) {
+    if ($Action -in @('up', 'feed-up') -and $maintenance) {
         # T-1883: the watchdog's mark of this finished deploy (watchdog.py DEPLOY_MARK): a container started inside it is
         # this deploy's planned recreation, not an incident, also when no watchdog run saw the maintenance flag
         Set-Content -LiteralPath (Join-Path (Split-Path $maintenance) 'last-deploy') -Value "deploy $sha" -Encoding utf8
@@ -568,12 +658,16 @@ try {
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {
             Write-Host 'Kite redirect not set: Settings shows NOT CONFIGURED. Rerun with -KiteRedirectUrl https://<tailnet name>/kite-callback.' -ForegroundColor Yellow
         }
-        # T-1133 (owner 20 Oct: Playwright on every deployment): read-only smoke of the live pages once the web app is
-        # healthy. scripts/mm.ps1 runs its own smoke (with rollback) and sets MM_SMOKE_BY_CALLER so it runs once.
+        # T-2123 (owner 28-29 Oct 2026: no browser testing after a deploy): the post-deploy check (each covered container
+        # healthy + its key HTTP reads, scripts/post_deploy_check.py). scripts/mm.ps1 runs its own (with rollback) and sets
+        # MM_SMOKE_BY_CALLER so it runs once.
         if ($env:MM_SMOKE_BY_CALLER -ne '1') {
-            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($env:MARKETMIND_NAME_PREFIX)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
-            $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
-            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" $(if ($Service.Count -eq 0 -or $Service -contains 'web') { $sha.Substring(0, 8) } else { 'none' }) | Out-Host
+            $checkPy = Join-Path $repoRoot '.venv-win\Scripts\python.exe'
+            if (-not (Test-Path -LiteralPath $checkPy)) { $checkPy = 'python' }
+            $checked = if ($Service.Count -gt 0) { $Service } else { $upServices }
+            & $checkPy -X utf8 (Join-Path $repoRoot 'scripts\post_deploy_check.py') --sha $sha.Substring(0, 8) --services ($checked -join ',') `
+                --stamp $(if ($Service.Count -eq 0 -or $Service -contains 'web') { $sha.Substring(0, 8) } else { 'none' }) `
+                --base "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" --prefix $env:MARKETMIND_NAME_PREFIX --root $repoRoot | Out-Host
             $smokeExit = $LASTEXITCODE
             if ($smokeExit -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 rollback" -ForegroundColor Red }
             # T-1488: a direct Run-Docker deploy writes the same record as scripts\mm.ps1 (which records its own deploys)

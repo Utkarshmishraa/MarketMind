@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# T-1133: run the read-only post-deploy Playwright smoke from WSL against the live stack.
+# T-1133: run the read-only Playwright smoke from WSL against the live stack. T-2123: on demand only (`mm smoke`); a
+# deploy runs the HTTP post-deploy check (scripts/post_deploy_check.py) instead.
 #   wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/post-deploy-smoke.sh <deployed sha>
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,13 +32,8 @@ node "$REPO/scripts/post-deploy-smoke.cjs" --base "$BASE" ${SHA:+--sha "$SHA"} -
   ${BASELINE:+--baseline "$BASELINE"} --out "$OUT"
 code=$?
 printf 'exit\t%s\nended\t%s\n' "$code" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$OUT/attempt.txt"
-# T-1416 (23 Oct: in-session deploys smoked here directly never reached the history, so the cleanup dropped their
-# rollback images): a passed smoke of the live stack puts its commit at the top of good-history.txt (dedup, newest 20).
-# last-good.txt stays mm.ps1's (the hotfix lane's base is the last FULL deploy).
-if [ "$code" -eq 0 ] && [ -n "$SHA" ] && [ "$BASE" = "$PROD_URL" ]; then
-  hist="$DIR/good-history.txt"
-  { echo "$SHA8"; [ -f "$hist" ] && tr -d '\r' <"$hist" | grep -vx "$SHA8"; } | grep -E '^[0-9a-f]{7,40}$' | head -20 >"$hist.tmp" && mv "$hist.tmp" "$hist"
-fi
+# T-2123: this browser smoke is on demand only (`mm smoke`), never part of a deploy; the rollback history
+# (good-history.txt) is written by the post-deploy check (scripts/post_deploy_check.py), its one writer.
 # T-1539: a passed smoke of the live stack (every page, not a hotfix's few) is the next run's failed-request baseline
 if [ "$code" -eq 0 ] && [ "$BASE" = "$PROD_URL" ] && [ -z "${4:-}" ]; then
   echo "$OUT" >"$DIR/last-good-run.txt"

@@ -180,6 +180,21 @@ try {
     Set-Content -LiteralPath (Join-Path $mmLd "gate-logs\$h8\gate-$h8.log") -Value @("RELEASE GATE PASSED for $h8 - safe to push develop and main.", 'EXIT=0') -Encoding ascii
     $r = Mm @('deploy', $head)
     Check 'mm deploy HEAD with its passed gate log: allowed as gate' ($r.Code -eq 0 -and $r.Out -like '*evidence OK (gate:*')
+    # T-2123: `deploy collector` is the only way to change the collector: refused in the change freeze (no override),
+    # allowed off-market with the gate evidence; naming the collector as an app service is refused
+    $env:MM_TEST_CLOCK = '1'
+    try {
+        $env:MM_NOW = '2026-10-21T10:00:00+05:30'
+        $r = Mm @('deploy', 'collector', $head)
+        Check "mm deploy collector in session: refused, exit 2 ($($r.Out.Trim()))" ($r.Code -eq 2 -and $r.Out -like '*collector is changed only off-market*')
+        $r = Mm @('deploy', 'collector', $head, '-NoGate', 'owner: please')
+        Check 'mm deploy collector in session with -NoGate: still refused' ($r.Code -eq 2 -and $r.Out -like '*only off-market*')
+        $env:MM_NOW = '2026-10-24T10:00:00+05:30'
+        $r = Mm @('deploy', 'collector', $head)
+        Check "mm deploy collector off-market with its gate: allowed ($($r.Out.Trim()))" ($r.Code -eq 0 -and $r.Out -like '*evidence OK (gate:*')
+    } finally { Remove-Item Env:\MM_NOW, Env:\MM_TEST_CLOCK -ErrorAction SilentlyContinue }
+    $r = Mm @('deploy', $head, 'live-signals')
+    Check 'mm deploy <sha> live-signals: refused (deploy collector)' ($r.Code -eq 2 -and $r.Out -like '*deploy collector*')
     $r = Mm @('rollback', $head, 'decisions')
     Check 'mm rollback to a commit that never passed a smoke: exit 2' ($r.Code -eq 2 -and $r.Out -like '*not a smoke-passed commit*')
     Set-Content -LiteralPath (Join-Path $mmLd 'deploy-smoke\good-history.txt') -Value @($h8) -Encoding ascii

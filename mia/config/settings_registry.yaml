@@ -2947,6 +2947,23 @@ settings:
   enforcement_evidence: deploy/docker/rest_cycle.py rest_decision / rest_step (run by deploy/docker/watchdog.py); tests/ops/test_t2063_rest_and_morning_start.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.morning_start
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: MORNING_START
+  default: CM_CAS.open-75m
+  label: Automatic morning start of the stack
+  meaning: 'T-2099 / T-2123 (owner 29 Oct 2026: "start automatically in the morning; the owner''s only step is the Kite login"). From this time on a session day (a schedule anchor resolved for each day by mia/market_schedule.py through the one hold rule: 75 min before the cash open = 60 min before the 09:00 pre-open, 08:00 on a regular day; a special session moves with it) until the night rest of that day''s chain, the host watchdog starts both compose projects and the local AI when they are not up (scripts/mm.ps1 start -NoWait), also on its first run after a PC restart; never inside a deploy; a failed start is retried with back-off and reported as service down. An unverified calendar day starts anyway (starting is safe).'
+  unit: schedule anchor (SEGMENT.open|close-Nm) or IST HH:MM
+  range: CM_CAS.open-120m to CM_CAS.open
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py start_decision / start_step (run by deploy/docker/watchdog.py); tests/ops/test_t2123_collector_isolation.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
 - id: ops.batch_live_window
   group: ops
   source:

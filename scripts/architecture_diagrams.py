@@ -34,7 +34,8 @@ SCHEMA = "mm.architecture_current.v1"
 
 SOURCES = {
     "compose": "deploy/docker/compose.yaml",
-    "services": "deploy/docker/services.json",
+    "compose_feed": "deploy/docker/compose.feed.yaml",   # T-2123: the collector's own project
+    "services":"deploy/docker/services.json",
     "environments": "deploy/docker/environments.json",
     "volumes": "deploy/docker/data-volumes.json",
     "stores": "mia/config/storage_stores.json",
@@ -140,6 +141,8 @@ def _port_of(name: str, svc: dict, compose: dict):
 
 def model() -> dict:
     compose, services_list = _read("compose"), _read("services")["services"]
+    # T-2123: the collector's own project (compose.feed.yaml) is part of the one stack: same network and volumes
+    compose = {**compose, "services": {**compose["services"], **(_read("compose_feed").get("services") or {})}}
     names = [s["name"] for s in services_list]
     if set(names) != set(compose["services"]):
         raise SystemExit(f"services.json and compose.yaml disagree: {sorted(set(names) ^ set(compose['services']))}")

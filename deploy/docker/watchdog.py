@@ -61,6 +61,12 @@ DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log ca
 # normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
 ON_DEMAND = {s["name"] for s in SERVICES if s["tier"] != 1}
+# T-2123 (owner 28-29 Oct 2026: "no deployment touches data collection until a fix is pushed to that service, in
+# off-market hours"): the collector runs in its own compose project <prod>-feed (services.json project "feed"). The
+# watchdog sees its containers like any other, but NEVER restarts them: a capture-down or unhealthy collector is an
+# incident and an alert (T-2126); only `scripts/mm.ps1 deploy collector <sha>` (off-market) changes it.
+FEED_PROJECT = f"{PROJECT}-feed"
+FEED = {s["name"] for s in SERVICES if s.get("project") == "feed"}
 AI_MODES = ("always", "on-demand")
 NEWS_WRITERS = ("aiad", "server")
 
@@ -237,6 +243,15 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
             fails.pop(svc, None)
             continue
         fails[svc] = fails.get(svc, 0) + 1
+        if svc in FEED:   # T-2123: never a restart; one alert (handover = the T-2126 incident), the stream state too
+            if fails[svc] >= fail_limit:
+                actions.append({"service": svc, "action": "handover",
+                                "reason": f"collector unhealthy for {fails[svc]} runs: the watchdog never restarts the "
+                                          "collector (scripts/mm.ps1 deploy collector, off-market)"})
+            else:
+                actions.append({"service": svc, "action": "wait", "fails": fails[svc],
+                                "reason": f"unhealthy {fails[svc]}/{fail_limit}"})
+            continue
         if fails[svc] < fail_limit:
             actions.append({"service": svc, "action": "wait", "fails": fails[svc],
                             "reason": f"unhealthy {fails[svc]}/{fail_limit}"})
@@ -781,6 +796,9 @@ def owner_restart_decision(req: dict, now: datetime, *, in_session: bool, recent
         return {"outcome": "refused", "reason": blocked}
     if svc not in present:
         return {"outcome": "refused", "reason": f"no {PROJECT}-{svc} container: a restart cannot start it (run a deploy)"}
+    if svc in FEED and in_session:   # T-2123: no override; the collector changes only off-market
+        return {"outcome": "refused", "reason": f"{svc} is the collector: never restarted {freeze[0]}-{freeze[1]} IST "
+                                                "on a trading day (an alert instead; off-market: mm deploy collector)"}
     if session_guarded(svc) and in_session and not req["confirm_in_session"]:
         return {"outcome": "refused", "reason": f"{svc} is not restarted {freeze[0]}-{freeze[1]} IST on a trading day "
                                                 f"without the owner's in-session confirmation of the cost"}
@@ -1025,10 +1043,12 @@ def inspect_project() -> list[dict] | None:
     """`docker inspect` of every container of the project; None when Docker does not answer (T-1497: a failed or hung
     `docker ps` is a stall, not an empty stack)."""
     try:
-        ps = _docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}")
-        if ps.returncode != 0:
-            return None
-        ids = ps.stdout.split()
+        ids = []
+        for project in (PROJECT, FEED_PROJECT):   # T-2123: the app project and the collector's own project
+            ps = _docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={project}")
+            if ps.returncode != 0:
+                return None
+            ids += ps.stdout.split()
         if not ids:
             return []
         out = _docker("inspect", *ids)   # a container removed meanwhile (a deploy) fails the call but prints the others
@@ -1405,6 +1425,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
         new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
+    # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
+    # MORNING_START (deploy/ops.conf, a schedule anchor) on a session day until the night rest; also the first run
+    # after a PC restart. Never a decision of its own on the clock: the one hold rule answers the window.
+    try:
+        window = POLICY.hold_at(datetime.fromtimestamp(now, timezone.utc), conf.get("MORNING_START") or None,
+                                conf.get("FREEZE_END") or None, conf)
+        start_note = REST.start_step(state, new_state, now, window=window,
+                                     rested=(state.get("rest") or {}).get("rested_session"), rows=rows,
+                                     maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
+                                     launch=REST.launch_hidden, state_dir=state_dir)
+        actions += start_note.get("actions") or []
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
@@ -1482,7 +1515,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note,
+              "resting": bool(resting), "rest": rest_note, "start": start_note,
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,

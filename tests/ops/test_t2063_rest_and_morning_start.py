@@ -207,6 +207,8 @@ def test_rest_marks_the_night_stops_the_stack_and_the_local_ai(tmp_path):
     assert [c[:3] for c in host.commands[1:]] == [["taskkill", "/IM", "ollama app.exe"], ["taskkill", "/IM", "ollama.exe"]]
     row = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
     assert row["event"] == "rest" and row["docker_down_exit"] == 0 and len(row["ollama"]) == 2
+    # T-2123: the night's full suite (a report, never a blocker) starts once the stack rests
+    assert host.started == [rc.NIGHTLY] and rc.NIGHTLY[-1] == "nightly" and row["nightly"]
 
 
 def test_rest_is_refused_in_the_freeze_and_a_failed_stop_leaves_no_resting_state(tmp_path):
@@ -244,7 +246,8 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert text.index("every service is healthy") < text.index("NEXT: log in to Kite") < text.index("Kite connected")
     assert "http://127.0.0.1:4000/system#kite" in text and "contract facts: FRESH" in text
     assert "backtest results: Backtest results are current" in text and "last chain: After-close chain" in text
-    assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 4)                  # 2 health waits + 2 login waits
+    # T-2123: each health poll reads both projects (the app and the collector's own), so the fake turns healthy a poll sooner
+    assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 3)                  # 1 health wait + 2 login waits
 
 
 def test_a_login_before_the_instrument_list_exists_waits_for_it_and_says_so(morning):

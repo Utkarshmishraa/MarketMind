@@ -33,6 +33,7 @@ from git_env import strip_git_env  # noqa: E402  (T-1628: never inherit GIT_DIR 
 # what changed -> the part of docs/ARCHITECTURE.md that describes it
 TRIGGERS = {
     "deploy/docker/compose.yaml": "section 1 'Services and deploy model'",
+    "deploy/docker/compose.feed.yaml": "section 1 'Services and deploy model'",   # T-2123: the collector's project
     "deploy/docker/services.json": "section 1 'Services and deploy model'",
     "deploy/docker/data-volumes.json": "section 4 'Stores and writers'",
     "docs/architecture/owners.yaml": "section 2 (generated: python scripts/regen.py --all) or section 10 'Open gaps'",

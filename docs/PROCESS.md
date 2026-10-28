@@ -24,7 +24,8 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 2. Reviewed by an agent that did not write the change, in a fresh context, against the safety rules of `CLAUDE.md`
    and the service boundaries of `mia/AGENTS.md`. The reviewer writes what it ran, not only "APPROVED".
 3. Soak: one full replayed session with zero unhandled exceptions and the expected counts.
-4. Deployed to the live machine in the release window (section 3); the post-deploy smoke (`scripts/mm.ps1 smoke`) passes.
+4. Deployed to the live machine in the release window (section 3); the post-deploy check (T-2123: every covered
+   container healthy and its key HTTP reads answering, `scripts/post_deploy_check.py`, run by `mm deploy`) passes.
 5. **User acceptance on the live machine.** Until then the status is AWAITING USER, not DONE.
 
 ## 3. Change freeze and release window
@@ -35,7 +36,7 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
-| 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 gate` and `deploy` **refuse** (hotfix lane: `scripts/mm.ps1 hotfix`). |
+| 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 deploy` **refuses** (hotfix lane: `scripts/mm.ps1 hotfix`); `mm gate` (change-impact) runs at low priority. **The collector** (live-signals, its own project `<stack>-feed`): `scripts/mm.ps1 deploy collector <sha>` is its only change path and is refused here with **no override**; nothing else ever touches it (T-2123). |
 | 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning). |
 | Weekends, exchange holidays | Open. |
 
@@ -50,7 +51,8 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 - **When to release** (owner, 8 and 22 Oct 2026): after every major feature and whenever `develop` is 10 commits ahead of
   `main`, any time outside the freeze (evenings and nights included); verified fixes ship the same day, small
   follow-ups through the hotfix lane (section 5a). Releases are not held for a fixed weekday.
-- Sequence: the one release gate -> `scripts/mm.ps1 deploy <sha>` (post-deploy smoke, automatic rollback) -> live check
+- Sequence: the one release gate (change-impact, `scripts/mm.ps1 gate`) -> `scripts/mm.ps1 deploy <sha>` (post-deploy
+  check, automatic rollback) -> live check
   in Chrome (`mm-live-check`) -> tag `known-good-<date>` only after the next session passes the morning go/no-go and
   ends without incident. The dev stack (`scripts/mm.ps1 dev up`) and a replay soak are for changes to trading logic.
 - No release on the evening before a session the user cannot attend for acceptance.
@@ -73,44 +75,48 @@ checklist shows the verdict).
 
 Roll back first, diagnose after. Any breach of L1/L3 in session, a failed morning item caused by the release, or the
 user saying "it is worse" -> `scripts/mm.ps1 deploy <last good sha>` (`local-data/deploy-smoke/last-good.txt`; after 15:45,
-or the hotfix lane inside the freeze). A failed post-deploy smoke already rolls back by itself. No forward-fix during market hours.
+or the hotfix lane inside the freeze). A failed post-deploy check already rolls back by itself. No forward-fix during market hours.
 
-## 5a. Lanes: full gate, develop gate, hotfix lane (owner 22 Oct 2026: "keep one light weight hotfix pipeline in place always")
+## 5a. Lanes: release gate, develop gate, hotfix lane, nightly full suite (owner 22 Oct 2026: "keep one light weight hotfix pipeline in place always"; T-2123, owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard")
 
 | Lane | Command | Runs | When |
 |---|---|---|---|
-| Release gate | `scripts/mm.ps1 gate` (`scripts/run-gate.sh`) | the one lean full gate (section 5b), about 5 min on utkarsh-1 | outside 08:15-15:45 on trading days; once per release: before the develop -> main PR / every full deploy |
-| Develop gate | pre-push hook (`scripts/dev-gate.sh`) | the architecture lane + syntax of the changed files (`DEV_GATE_TESTS=1`: changed-area suites) | any push to `develop` |
-| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its pages' smoke | any time, also in market hours |
+| Release gate | `scripts/mm.ps1 gate [sha]` (`scripts/run-gate.sh --impact` -> `scripts/impact-gate.sh`) | the change-impact gate (section 5b): guards, syntax, the tests the change reaches since what runs live; measured 26 s (web-only), 65 s (a decisions module), 40 s (a config file) on utkarsh-1 | any time (in the change freeze at low priority, few processes); before every deploy |
+| Develop gate | pre-push hook (`scripts/dev-gate.sh`) | the architecture lane + syntax of the changed files (`DEV_GATE_TESTS=1`: the change-impact gate) | any push to `develop` |
+| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its post-deploy check | any time, also in market hours |
+| Nightly full suite | `scripts/mm.ps1 nightly` (started by the night rest, `deploy/docker/rest_cycle.py`) | every suite (`scripts/release-gate.sh`, Playwright included) on develop; a **report, never a release blocker**: each failed suite becomes or updates one `[nightly] <suite> failed` ticket (`scripts/nightly_report.py`) | off-market only |
 
 A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
 1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else, and ships the test that reaches it;
-2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`, `market-data`); docs, board and repo tooling
+2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`); docs, board and repo tooling
    may ride along. Refused, so it waits for 15:45 and the full gate: two services, compose / Docker / deploy files,
    dependency manifests or locks, schema migrations, `mia/config/` (risk limits, calendars, settings), shared MIA code
-   (it is in every Python image), the capture services `live-signals` / `jobs`, a changed source file no test reaches,
-   a web change that reaches more than 15 e2e specs (layout / shell);
+   (it is in every Python image), the capture services `live-signals` / `jobs` / `market-data` (T-2105: it runs the
+   minute Recorder), a changed source file no test reaches;
 3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle with 2 processes so the live
    stack keeps its cores: the service's tests that import or name a changed module, its contract tests and its wall-clock
-   files (one per process), the desk JS node tests, for `web` the vitest files and e2e specs the import graph reaches
-   (a spec through the page route it opens) on a production build, and the ops guards (`tests/ops/*guard*`);
-4. deploys only that service (`Run-Docker.ps1 -Service`), smokes that service's pages, and rolls back by itself when the
-   smoke fails; evidence in `local-data/deploy-smoke/hotfix/` (plan, reduced-gate log, deploy result, one `log.tsv` row);
-5. is announced first (the service restarts for about a minute), and **the full gate runs on the same SHA after 15:45**
-   before it reaches `main` (the lane prints the reminder).
+   files (one per process), the desk JS node tests, for `web` the vitest files the import graph reaches (every vitest
+   file when none does; no Playwright, no next build: T-2123), and the ops guards (`tests/ops/*guard*`);
+4. deploys only that service (`Run-Docker.ps1 -Service`), runs the post-deploy check for it, and rolls back by itself
+   when the check fails; evidence in `local-data/deploy-smoke/hotfix/` (plan, reduced-gate log, deploy result, one
+   `log.tsv` row);
+5. is announced first (the service restarts for about a minute).
 
 ## 5b. Test tiers (owner 24 Oct 2026: "avoid heavy gates while developing ... time is of essence")
 
 | Tier | What runs | Never |
 |---|---|---|
-| While developing | only the targeted tests of the changed area: the test files you touched or that reach the change (one pytest file, one Vitest file, or the named Playwright specs through `scripts/collaboration-targeted-playwright.sh`), commands in `docs/COMMANDS.md` | the full gate, `precheck.sh all`, a whole client e2e run |
+| While developing | only the targeted tests of the changed area: the test files you touched or that reach the change (one pytest file, one Vitest file), commands in `docs/COMMANDS.md` | the full suite, `precheck.sh all`, a whole client e2e run |
 | Before an agent hands back | `scripts\mm.ps1 guards <worktree>`: the guard manifest `tests/guards.txt` (T-1704, every repo-wide check) on the committed branch; the hand-back carries `GUARDS PASSED <sha>` | handing back without it |
-| Push to `develop` | `scripts/dev-gate.sh` (pre-push hook): the always-run architecture lane = the guard manifest through `scripts/guards.sh` (T-1704: the architecture guards, the settings-registry tests, T-400, T-1530 and every repo-walking test; 60 s budget, enforced; ~20 s measured) + syntax checks only of the changed files by default (`DEV_GATE_TESTS=1`: the changed-area suites) | weakening or skipping the architecture lane; treating it as the full release gate |
-| Release (develop -> main, before a deploy) | ONE lean full gate (`scripts/mm.ps1 gate`): step 0 the guard manifest (a failure stops the gate), then every pytest suite, vitest, the production build, the client e2e (Playwright on mocks, fixed clock; the React Desk's specs among them), node tests, tests/ops, the Windows deploy-script tests and the Docker context check. T-1708: a suite whose inputs, interpreters, command and day are unchanged since it passed is taken from its PASS stamp, so a re-gate after a narrow fix runs the guards and the changed area; `GATE_NO_CACHE=1` (weekly, and before a compose or dependency change; automatic when the last full run is 7 days old or such a file changed) runs everything. T-1709: wall-clock tests carry `pytest.mark.timing` and run in the serial phase | a second gate on the same SHA without a code change; a cached pass of the guards |
+| Push to `develop` | `scripts/dev-gate.sh` (pre-push hook): the always-run architecture lane = the guard manifest through `scripts/guards.sh` (T-1704: the architecture guards, the settings-registry tests, T-400, T-1530 and every repo-walking test; 60 s budget, enforced; ~20 s measured) + syntax checks only of the changed files by default (`DEV_GATE_TESTS=1`: the change-impact gate) | weakening or skipping the architecture lane; treating it as the release gate |
+| Release (before every deploy) | the change-impact gate (T-2123, `scripts/mm.ps1 gate`; `scripts/impact-gate.sh`, selection in `scripts/hotfix_plan.py impact`) on a git archive of the exact commit, against what runs live (`last-good.txt`): (1) the guard manifest (a failure stops the gate); (2) syntax of every changed file; (3) the Python tests that reach a changed file through the import graph or name it, the vitest files a web change reaches, the Desk node tests, the PowerShell stubbed tests; (4) always `tests/impact-always.txt`: **safety** (no order path, the read-only Kite allow-list, no secret in a reply, a file or git), plus **integrity** when a store schema changes and **collector continuity** when capture code changes. A changed file no test reaches runs its whole area suite (more tests, never fewer). Ends `RELEASE GATE PASSED for <sha8> (change-impact ...; not run: ...)`, the evidence `mm deploy` reads. T-1709: wall-clock tests carry `pytest.mark.timing` and run one per process after the parallel phase | Playwright or a next build in the release path (the deploy builds every image before it replaces anything); weakening the guards or the always-run lists |
+| Nightly (off-market) | the full suite (`scripts/mm.ps1 nightly`: `scripts/release-gate.sh` with every pytest suite, vitest, the production build, the client e2e on mocks with a fixed clock, node tests, tests/ops, the Windows deploy-script tests, the Docker context check; T-1708 PASS stamps apply) as a report; failures become tickets | blocking a release on it; running it in the change freeze |
 
-The release gate takes no screenshots and has no visual baselines (the owner checks the UI live in Chrome with the
-`mm-live-check` skill), does not build the Docker images (the deploy builds them; the gate checks every Dockerfile COPY
-source against the deploy context), and sizes itself to free memory (`deploy/ops.conf` GATE_*: at most 10 slots,
+No gate takes screenshots or has visual baselines (the owner checks the UI live in Chrome with the `mm-live-check`
+skill), and none builds the Docker images (the deploy builds them; the full suite checks every Dockerfile COPY source
+against the deploy context). After a deploy the post-deploy check (T-2123, `scripts/post_deploy_check.py`) needs every
+covered container healthy and its key reads (`services.json` `health_reads`) answering over HTTP, in seconds; a
+failure rolls back by itself; the Playwright smoke (`mm smoke`) is on demand only. The full suite sizes itself to free memory (`deploy/ops.conf` GATE_*: at most 10 slots,
 750 MB a slot after a 2 GB reserve, no new job below 1 GB free, a systemd memory scope of 5/6 GB where the cgroup allows
 it); it drops the WSL page cache when it ends. `mm deploy` refuses a SHA without its PASSED gate log (T-1488).
 

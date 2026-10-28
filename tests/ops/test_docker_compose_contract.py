@@ -16,8 +16,11 @@ NOT_MIA_PYTHON = {"web", "ai"}
 
 
 def load_compose():
+    """T-2123: the stack = the app project (compose.yaml) + the collector's own project (compose.feed.yaml), one network."""
     assert COMPOSE.is_file(), "T-681 must provide a Compose file"
-    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    app = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    feed = yaml.safe_load(COMPOSE.with_name("compose.feed.yaml").read_text(encoding="utf-8"))
+    return {**app, "services": {**app["services"], **feed["services"]}}
 
 
 def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
@@ -95,7 +98,7 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert set(services["market-data"]["networks"]) == {"backend", "kite-egress", "market-mirror"}   # T-1137
     assert networks["market-mirror"]["internal"] is True
     assert [n for n, s in services.items() if "market-mirror" in (s.get("networks") or [])] == ["market-data"]
-    assert set(services["live-signals"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["live-signals"]["networks"]) == {"backend", "feed-egress"}   # T-2123: its own egress bridge
     assert set(services["decisions"]["networks"]) == {"backend", "kite-egress"}
     assert services["trades"]["networks"] == ["backend"]
     assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"web"})
@@ -317,7 +320,8 @@ def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
     assert mounts["/var/lib/mia/insight-data"]["read_only"] is True
     assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
     assert service["environment"]["MIA_SIGNAL_DATA_DIR"] == "/opt/mia/replay_lab/data/market_minds"
-    assert service["healthcheck"]["test"][-1].endswith("127.0.0.1:8005/health', timeout=3)")
+    # T-2123 / T-2067: liveness; capture-down (/health 503) is an alert, never a restart
+    assert service["healthcheck"]["test"][-1].endswith("127.0.0.1:8005/health/live', timeout=3)")
 
 
 def test_signal_engine_image_installs_its_locked_streaming_stack():
@@ -326,7 +330,7 @@ def test_signal_engine_image_installs_its_locked_streaming_stack():
     dockerfile = build["dockerfile_inline"]
 
     assert service["image"] == "marketmind/live-signals:${MARKETMIND_IMAGE_TAG:-prod}"  # T-759, T-1201
-    assert build["context"].endswith("/mia")
+    assert build["context"] == "${MARKETMIND_FEED_CONTEXT:?Run Run-Docker.ps1 -Action feed-up first}"   # T-2123: own context
     assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in dockerfile
     assert "COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt" in dockerfile
     assert "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in dockerfile

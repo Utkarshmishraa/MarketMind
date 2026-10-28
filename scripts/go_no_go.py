@@ -105,7 +105,7 @@ class Env:
             ids = wd._docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={wd.PROJECT}", timeout=30)
             if ids.returncode != 0:
                 return None
-            return wd.containers(wd.inspect_project())
+            return wd.containers(wd.inspect_project())   # T-2123: both projects (app and the collector's feed)
         except Exception:  # noqa: BLE001 - Docker not running / not installed: fail closed in the caller
             return None
 

@@ -10,11 +10,13 @@ from pathlib import Path
 
 import yaml
 
+from stack_compose import stack_services   # T-2123: both compose projects
+
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
 SERVICES = json.loads((DOCKER / "services.json").read_text(encoding="utf-8"))["services"]
 NAMES = [s["name"] for s in SERVICES]
-COMPOSE = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
+COMPOSE = stack_services()   # T-2123: the app project and the collector's own project
 
 READERS = ["deploy/docker/Run-Docker.ps1", "scripts/mm.ps1", "scripts/go_no_go.py", "scripts/hotfix_plan.py",
            "deploy/docker/watchdog.py", "deploy/docker/tests/Test-DeployImages.ps1"]
@@ -25,8 +27,10 @@ def test_services_list_rows_are_well_formed():
     for s in SERVICES:
         assert {"name", "tier", "capture", "dev", "restart", "owns"} <= set(s), s
         # T-1532: the hotfix lane's per-service facts and the probe port live in the row, nothing else
-        assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "py_suite", "smoke_pages",
-                          "port"}, s
+        # T-2123: health_reads = the post-deploy check's key GET reads (the browser smoke's pages are gone)
+        assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "py_suite", "health_reads",
+                          "port", "project"}, s
+        assert all(r.startswith("/") for r in s.get("health_reads", [])), s["name"]
         assert s["tier"] in (1, 3) and isinstance(s["capture"], bool) and isinstance(s["dev"], bool)
         # T-1519: what a restart does and costs, shown on System > Health before the owner restarts the service
         assert isinstance(s["restart"], str) and 20 <= len(s["restart"]) <= 300, s["name"]
@@ -42,7 +46,7 @@ def test_services_list_and_compose_agree():
 
 def test_services_list_keeps_the_safety_properties():
     # T-1130: the capture services are never rebuilt in session; T-1137: the dev stack has no jobs (Kite archive) and no ai
-    assert {s["name"] for s in SERVICES if s["capture"]} == {"live-signals", "jobs"}
+    assert {s["name"] for s in SERVICES if s["capture"]} == {"live-signals", "jobs", "market-data"}   # T-2105: its Recorder
     assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
 
 
@@ -71,7 +75,7 @@ def test_services_list_python_readers_derive_the_same_sets():
 
     hp = load(ROOT / "scripts" / "hotfix_plan.py", "hp_t1495")
     wd = load(DOCKER / "watchdog.py", "wd_t1495")
-    assert set(hp.CAPTURE) == {"live-signals", "jobs"}
+    assert set(hp.CAPTURE) == {"live-signals", "jobs", "market-data"}
     assert set(hp.HOTFIXABLE) == {s["name"] for s in SERVICES if s["tier"] == 1 and not s["capture"]}
     assert wd.ON_DEMAND == {"ai"}
 

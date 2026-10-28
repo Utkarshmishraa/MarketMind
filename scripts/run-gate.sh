@@ -44,16 +44,26 @@ if [ "${1:-}" = "--cleanup" ]; then
   exit 0
 fi
 
+# T-2123 (owner 28-29 Oct 2026: only mandatory tests, releases in minutes): --impact [--base <sha>] runs THE release
+# gate, the change-impact gate (scripts/impact-gate.sh: guards + syntax + the tests the change reaches; scripts/mm.ps1
+# gate runs this). Without it this is the FULL suite (scripts/release-gate.sh, Playwright included): the nightly
+# off-market report (scripts/mm.ps1 nightly), never a release blocker. Same lock, log and evidence for both.
+MODE=full; IMPACT_BASE=""
+if [ "${1:-}" = --impact ]; then
+  MODE=impact; shift
+  if [ "${1:-}" = --base ]; then IMPACT_BASE="${2:-}"; shift 2; fi
+fi
 # T-1494 / T-1521: release-gate.sh refuses the change freeze itself; asked here first as well, so a refused run takes no
-# lock and writes no gate log (a refusal must never rotate a passed gate's evidence out of local-data/gate-logs)
-python3 "$REPO/scripts/market_hours_guard.py" "release gate" || exit 2
+# lock and writes no gate log (a refusal must never rotate a passed gate's evidence out of local-data/gate-logs). The
+# change-impact gate is allowed in the freeze: it runs at low priority with few processes (impact-gate.sh).
+[ "$MODE" = impact ] || python3 "$REPO/scripts/market_hours_guard.py" "release gate" || exit 2
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm GATE_KEEP=1
 mkdir -p "$GATE_RUNS" || exit 2
 exec 9>"$GATE_RUNS/run-gate.lock"
 flock -n 9 || { echo "another release gate is running (lock $GATE_RUNS/run-gate.lock): one gate at a time"; exit 3; }
 # T-1665: the gate takes both heavy-run slots (it waits, with the reason printed, for other test runs to finish)
 source "$REPO/scripts/heavy-run.sh"
-heavy_run_acquire 2 "release gate"
+if [ "$MODE" = impact ]; then heavy_run_acquire 1 "change-impact gate"; else heavy_run_acquire 2 "release gate"; fi
 # 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
 ref="${1:-HEAD}"
 sha=$(git -c safe.directory='*' rev-parse --short=8 "$ref") || exit 2
@@ -81,7 +91,13 @@ if [ "${GATE_NO_SCOPE:-0}" != 1 ] && grep -qw memory "${GATE_CGROUP_CONTROLLERS:
   fi
 fi
 { [ "${#scope[@]}" -gt 0 ] && echo "memory limit: ${scope[*]:3}" || echo "memory limit: none (no cgroup memory controller or systemd)"; } >"$log"
-GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&-
+if [ "$MODE" = impact ]; then
+  echo "mode: change-impact gate (scripts/impact-gate.sh)" >>"$log"
+  "${scope[@]}" bash scripts/impact-gate.sh "$ref" ${IMPACT_BASE:+--base "$IMPACT_BASE"} >>"$log" 2>&1 9>&-
+else
+  echo "mode: full suite (scripts/release-gate.sh)" >>"$log"
+  GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&-
+fi
 rc=$?
 echo "EXIT=$rc" >>"$log"
 # deploy evidence is matched by git tree too (a merge or rebase of the same content keeps its gate evidence)

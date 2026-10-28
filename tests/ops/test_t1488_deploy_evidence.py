@@ -9,6 +9,7 @@ one writer in deploy/docker/DeployEvidence.ps1. The behaviour (fixture gate logs
 MM_EVIDENCE_ONLY_ROOT so nothing can deploy) is deploy/docker/tests/Test-DeployEvidence.ps1, run here on Windows.
 """
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,7 +31,10 @@ def test_mm_deploy_checks_the_evidence_before_anything_runs():
     deploy = _branch("deploy", "rollback")
     check = deploy.index("Get-MmDeployEvidence -LocalData $localData")
     assert check < deploy.index("if (-not $ev.Allowed) { Say $ev.Message; exit 2 }") < deploy.index("DeployWithSmoke")
-    assert deploy.index("EvidenceOnly $ev") < deploy.index("if (MarketHours)")   # tests stop before the clock matters
+    # tests stop before the clock matters (an app deploy); T-2123: `deploy collector` asks the freeze first, no override
+    assert re.search(r"EvidenceOnly \$ev\s+if \(MarketHours\) \{ Say \"refused: full deploys", deploy)
+    collector = deploy[deploy.index("if ($collector) {\n            # T-2123"):]
+    assert collector.index("if (MarketHours)") < collector.index("EvidenceOnly $ev") < collector.index("DeployCollector")
     assert "-NoGate needs a reason" in deploy and "Lane = 'no-gate'" in deploy
 
 
@@ -38,7 +42,7 @@ def test_mm_rollback_only_to_a_smoke_passed_commit():
     rollback = _branch("rollback", "hotfix")
     dry = rollback.index("if ($dry) {")
     good = rollback.index("Test-MmGoodSha -LocalData $localData")
-    assert dry < good < rollback.index("DeployWithSmoke $sha $service '' -Reuse")   # -DryRun changes nothing, no check
+    assert dry < good < rollback.index("DeployWithSmoke $sha $service -Reuse")   # -DryRun changes nothing, no check
 
 
 def test_the_gate_evidence_is_the_line_run_gate_keeps():

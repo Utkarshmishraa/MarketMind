@@ -83,6 +83,8 @@ def test_context_unpacks_head_from_committed_source_only(tmp_path):
 
 def test_images_are_tagged_by_commit_so_the_previous_deployment_can_restart():
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    # T-2123: the collector is its own project (compose.feed.yaml), same image naming
+    services.update(yaml.safe_load(COMPOSE.with_name("compose.feed.yaml").read_text(encoding="utf-8"))["services"])
     images = {service["image"] for service in services.values()}
     # T-1201 (owner 21 Oct): one image per service, named by its role like the service and the container
     assert {name: service["image"] for name, service in services.items()} == {

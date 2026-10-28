@@ -1,0 +1,36 @@
+# T-2123: the tests every change-impact gate adds to its selection (scripts/hotfix_plan.py impact, read_always).
+# Owner 28-29 Oct 2026: only mandatory tests, but never without the safety rules. The guard manifest (tests/guards.txt:
+# the architecture lane, settings registry, citations, no new copies) runs first in every gate and is not listed here.
+# One '<kind> <repo path>' per line (a test file or a tests directory); '#' starts a comment. Kinds:
+#   safety     every gate: no order placement, the read-only Kite allow-list, no secret in a reply, a file or the repo
+#   integrity  when a store schema changes (a *migrat* / .sql file, or CREATE/ALTER/DROP TABLE|INDEX in the diff)
+#   collector  when capture code changes (the services.json capture services' own paths): restart, spool, continuity
+
+safety mia/server/tests/test_mcp_credential_allowlist.py   # Kite MCP read-only allow-list; place/modify/cancel refused
+safety mia/server/tests/test_t977_broker_orders.py   # the order book is GET-only
+safety mia/server/tests/test_kite_key_exposure.py   # the Kite key never comes back to the browser
+safety mia/server/tests/test_t490_kite_live_machine_only.py   # no Kite login off the live machine
+safety mia/insight_data/tests/test_market_data_gateway.py   # market data reads go through the one read-only Kite client
+safety tests/ops/test_root_gitignore_env.py   # secret files never enter git
+safety tests/ops/test_t490_docker_hardening.py   # containers: read-only, no privileges, secrets mounted read-only
+
+integrity mia/market_observability/tests/test_t488_sqlite_migrations.py
+integrity mia/server/tests/test_migration_scripts_outside_data.py
+integrity mia/orchestrator/tests/test_t494_persistence.py
+integrity tests/ops/test_runtime_state_migration.py
+integrity tests/ops/test_t946_volumes.py
+integrity tests/ops/test_volume_copy_rollback_fallback.py
+integrity mia/replay_lab/tests/test_restart_midday.py
+integrity mia/data_backup/tests
+integrity mia/data_quality/tests
+
+collector mia/signal_engine/tests/test_restart.py
+collector mia/signal_engine/tests/test_spool.py
+collector mia/signal_engine/tests/test_collector.py
+collector mia/signal_engine/tests/test_session_end_close.py
+collector mia/signal_engine/tests/test_backfill.py
+collector mia/signal_engine/tests/test_candle_completeness.py
+collector mia/signal_engine/tests/test_t1551_tick_spool_retention.py
+collector mia/signal_engine/tests/test_t1606_spool_tape_window.py
+collector mia/insight_data/tests/test_t1467_snapshot_outage.py   # the market-data minute Recorder (T-2105)
+collector mia/orchestrator/tests/test_batch_scheduler.py   # the jobs service's scheduler
