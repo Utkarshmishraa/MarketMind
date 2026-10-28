@@ -1677,7 +1677,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             shared: dict[Any, asyncio.Future] = {}
             # T-1297: the card facts' per-underlying / per-build reads (indicators, daily bars, VIX) are shared by every
             # card of this call through one memo (card_risk._once), never re-read per card
-            card_shared = {"schedule": schedule, "events": per_call["events"], "memo": {}}
+            # T-1964: a live list read keeps each underlying's indicators / daily bars across reads (card_risk._reused);
+            # the detail and approval reads (use_cache False) read them fresh
+            card_shared = {"schedule": schedule, "events": per_call["events"], "memo": {},
+                           "reuse": use_cache and mode == "live"}
 
             def once(key, factory):
                 """One computation per annotate call for what every card shares (ban list per day, sizing, guardrails)."""

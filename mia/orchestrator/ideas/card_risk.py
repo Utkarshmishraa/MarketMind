@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from datetime import date, datetime
 from typing import Any
 
@@ -17,6 +18,69 @@ from orchestrator import exposure, option_guide, stop_check
 from orchestrator.ideas import event_check
 
 log = logging.getLogger(__name__)
+
+# T-1964 / T-1893 (live 28 Oct in session: inbox 3.4 s, Desk monitor 1.8 s; review B: annotate.row.card_facts 0.64 s
+# mean, max 11.9 s): every list read (each /monitor build, each /inbox read) fetched each underlying's signal-engine
+# indicators over loopback and re-read its stored daily bars, and the read waited for both. They are now kept per
+# underlying across list reads (technical windows, no trading value; the facts are information only, D-006):
+# * indicators: fresh for INDICATORS_FRESH_SECONDS (the card-facts window); after it a list read is answered with the
+#   last value (its own time goes out as stop_check.spot_as_of) while ONE background read refreshes it; only a value
+#   older than INDICATORS_STALE_SECONDS (or none) is waited for; a failed read (None) is never kept;
+# * the stored daily bars (daily ATR, closes) and the India VIX bars: per IST day, re-read after DAILY_REUSE_SECONDS
+#   (they change with the evening refetch, not in session).
+# The detail / approval read (use_cache False: ``shared["reuse"]`` not set) always reads fresh.
+INDICATORS_FRESH_SECONDS = 15.0
+INDICATORS_STALE_SECONDS = 120.0
+DAILY_REUSE_SECONDS = 300.0
+_REUSE_MAX = 1024
+monotonic = time.monotonic      # tests replace it (a fixed clock)
+_REUSED: dict[tuple, tuple[float, asyncio.Future]] = {}
+
+
+def _keep(key: tuple, at: float, task: asyncio.Future) -> None:
+    _REUSED[key] = (at, task)
+    if len(_REUSED) > _REUSE_MAX:
+        for old in sorted(_REUSED, key=lambda k: _REUSED[k][0])[:_REUSE_MAX // 2]:
+            _REUSED.pop(old, None)
+
+
+def _settled(task: asyncio.Future) -> bool:
+    return task.done() and not task.cancelled() and task.exception() is None and task.result() is not None
+
+
+async def _reused(shared: dict, key: tuple, fresh_s: float, stale_s: float, factory):
+    """``factory()``'s value for ``key``, kept across list reads (see above). Concurrent readers share one read."""
+    if not shared.get("reuse"):
+        return await factory()
+    loop = asyncio.get_running_loop()
+    now = monotonic()
+    hit = _REUSED.get(key)
+    if hit is not None and hit[1].get_loop() is loop:
+        at, task = hit
+        if not task.done():
+            return await asyncio.shield(task)
+        if _settled(task) and now - at < stale_s:
+            if now - at >= fresh_s and key not in _REFRESHING:   # served now, refreshed in the background
+                refresh = _REFRESHING[key] = asyncio.ensure_future(factory())
+
+                def landed(t: asyncio.Future, key=key, started=now, old=task) -> None:
+                    _REFRESHING.pop(key, None)
+                    if t.cancelled() or t.exception() is not None:
+                        return
+                    if t.result() is not None and (_REUSED.get(key) or (None, None))[1] is old:
+                        _keep(key, started, t)
+                refresh.add_done_callback(landed)
+            return task.result()
+    task = asyncio.ensure_future(factory())
+    _keep(key, now, task)
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if task.done() and not _settled(task) and (_REUSED.get(key) or (None, None))[1] is task:
+            _REUSED.pop(key, None)   # unknown is an answer for this read only, never kept
+
+
+_REFRESHING: dict[tuple, asyncio.Future] = {}   # key -> its one background refresh in flight
 from market_contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
 
 
@@ -69,6 +133,12 @@ def daily_series(service, underlying: str | None) -> tuple[float | None, list[tu
     return atr, [(b.session, b.close) for b in bars]
 
 
+async def _daily(shared: dict, service, underlying: str | None, now: datetime):
+    """daily_series of ``underlying`` (worker thread), kept per IST day across list reads (T-1964)."""
+    return await _reused(shared, ("daily", underlying, now.date()), DAILY_REUSE_SECONDS, DAILY_REUSE_SECONDS,
+                         lambda: asyncio.to_thread(daily_series, service, underlying))
+
+
 async def _once(shared: dict, key: tuple, factory):
     """T-1297 (live 22 Oct: annotate.row.card_facts summed 13-26 s per Desk refresh with ~50 option cards): what is per
     underlying (signal-engine indicators, stored daily bars) or per build (India VIX bars) is read ONCE per list
@@ -104,10 +174,11 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     underlying = str(contract.get("underlying") or contract.get("name") or idea.get("symbol") or "").upper() or None
     out: dict[str, Any] = {}
     try:
-        ind = await _once(shared, ("indicators", underlying), lambda: indicators(underlying))
+        ind = await _once(shared, ("indicators", underlying), lambda: _reused(
+            shared, ("indicators", underlying), INDICATORS_FRESH_SECONDS, INDICATORS_STALE_SECONDS,
+            lambda: indicators(underlying)))
         # T-564: the stored daily-bar read (SQLite) runs in a worker thread, never on the event loop
-        atr_daily, closes = await _once(shared, ("daily", underlying),
-                                        lambda: asyncio.to_thread(daily_series, service, underlying))
+        atr_daily, closes = await _once(shared, ("daily", underlying), lambda: _daily(shared, service, underlying, now))
         tf = stop_check.setup_timeframe({**idea, **{k: v for k, v in subject.items() if k == "setup_timeframe"}}, cfg)
         invalidation = _num(idea.get("underlying_invalidation"))
         if invalidation is not None:
@@ -117,6 +188,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
                 atr_setup=((ind or {}).get("atr") or {}).get(tf) if tf else None, timeframe=tf, atr_daily=atr_daily,
                 intraday=True, underlying=underlying, now=now, cfg=cfg)
             out["stop_check"]["distance_basis"] = "current underlying LTP (signal engine) to the card's invalidation"
+            out["stop_check"]["spot_as_of"] = (ind or {}).get("as_of")   # T-1964: the LTP's own time (a kept value)
         else:
             entry, stop = _num(subject.get("entry")), _num(subject.get("stop"))
             out["stop_check"] = stop_check.check(
@@ -142,7 +214,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
         for p in positions or []:
             u = str(p.get("underlying") or "").upper()
             if u and u not in series:
-                _, s = await _once(shared, ("daily", u), lambda u=u: asyncio.to_thread(daily_series, service, u))
+                _, s = await _once(shared, ("daily", u), lambda u=u: _daily(shared, service, u, now))
                 if s:
                     series[u] = s
         risk_by_name = {leg.get("name"): -leg["pnl_at_stop"] if _num(leg.get("pnl_at_stop")) is not None and
@@ -170,7 +242,9 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     try:
         from orchestrator.ideas import vix_context as vc
         store = getattr(service, "store", None)
-        bars = await _once(shared, ("vix",), lambda: asyncio.to_thread(store.daily_bars, vc.DAILY_KEY)) \
+        bars = await _once(shared, ("vix",), lambda: _reused(
+            shared, ("vix", now.date()), DAILY_REUSE_SECONDS, DAILY_REUSE_SECONDS,
+            lambda: asyncio.to_thread(store.daily_bars, vc.DAILY_KEY))) \
             if store is not None else []
         out["vix"] = vc.vix_context(bars, now)
     except Exception as exc:  # noqa: BLE001 - display facts must never break the inbox
