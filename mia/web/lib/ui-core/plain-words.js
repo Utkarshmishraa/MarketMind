@@ -35,6 +35,7 @@ export const CODES = {
   'Orchestrator inbox': "MIA's 09:30 NIFTY plan",
   'GET /api/orchestrator/premarket-plan': "MIA's pre-market plan",
   'F&O ban list': 'NSE F&O ban list',
+  MemoryError: 'ran out of its memory allowance',   // T-2080: a Test-a-day run's failure (status.json error)
   KITE_REST_POSITIONS: 'Kite positions snapshot (delayed)',
   NOT_MEASURED: 'not yet tested on past data',
   FORWARD_TRACK_MISSING: 'not ready',   // T-1850: a tuning candidate's Approve refusal (tuning_decisions.approve_block)

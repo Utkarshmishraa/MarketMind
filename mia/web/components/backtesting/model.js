@@ -4,6 +4,7 @@
 // from the server; unknown stays "unknown" (never 0). Replay / research figures only; nothing here approves a trade.
 
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+import {plainCode} from '@/lib/ui-core/plain-words.js';
 
 // ── nightly results per idea family (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
@@ -99,7 +100,7 @@ export function testDayCardView(body, error) {
       : !run ? 'No day tested yet.'
         : `${run.session} · ${RUN_STATE[run.state] || String(run.state || 'unknown').toLowerCase()}`
           + (s ? ` · ${s.alerts} alert${s.alerts === 1 ? '' : 's'} · ${s.watch_only} watch only` : '')
-          + (run.error ? ` · ${run.error}` : ''),
+          + (run.error ? ` · ${plainCode(run.error)}` : ''),   // T-2080: the failure in words
     state: run?.state || null,
     link: '/backtesting?tab=test-day',
   };

@@ -31,7 +31,9 @@ export function TestSwitch({test, onChange}) {
 /** The one TEST DATA line while the Desk shows replayed rows; with a Test-a-day run, its TEST time slider (T-1392). */
 export function TestBanner({test}) {
   if (!test.on) return null;
-  if (!test.run) return <p className={styles.test} role="status" data-testid="desk-test-banner">{V.testBanner(test.mode)}</p>;
+  // T-1946: with no finished Test-a-day run the banner says why and how to start one (useDeskTest noRun), not only the label
+  if (!test.run) return <div className={styles.test} data-testid="desk-test-banner"><p role="status">{V.testBanner(test.mode)}</p>
+    {test.noRun ? <p data-testid="desk-test-norun">{test.noRun}</p> : null}</div>;
   const i = Math.max(0, test.steps.indexOf(test.at));
   return <div className={styles.test} data-testid="desk-test-banner">
     <p role="status">{REVIEW.testDayBanner(test.run, test.at)}</p>

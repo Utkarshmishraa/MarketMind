@@ -451,7 +451,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
   ALERT_DIFF / LIVE_DEFECT / SANDBOX_ONLY / LIVE_ONLY with DATA_GAP / CONFIG_DRIFT / UNEXPLAINED), live latency vs the
   ideal (bar close + settle) and long live silences; the DATA_GAP list by kind. Every figure says SIMULATED or LIVE RECORD.
 - Options: `--start/--end HH:MM` (IST window, default 09:15-15:45), `--speed N` (simulated seconds per wall second, 0 =
-  flat out), `--orchestrator-db` / `--data-dir` (instead of `--source`), `--memory-cap-mb`. The run folder holds
+  flat out), `--orchestrator-db` / `--data-dir` (instead of `--source`), `--memory-budget-mb` (resident memory; T-2080: no address-space cap). The run folder holds
   `sandbox/orchestrator.sqlite3` (the copy, rewound to the start, after the run), `events.jsonl`, `passes.jsonl`,
   `engine.log` and `manifest.json` (DATA_GAP list, sim vs live counts, duration, peak RAM, fingerprint).
 - Restart (T-1492): `--resume-from <earlier run folder> --start HH:MM` (at or after its end) continues that run with a

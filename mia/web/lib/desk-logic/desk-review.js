@@ -6,6 +6,7 @@
 (function () {
   const F = require('./desk-format.js');
   const {isEntryAlert, entryAlertsView} = require('./entry-alert-view.js');
+  const P = require('../ui-core/plain-words.js');   // T-2080: a run's failure in words (MemoryError -> words)
   function paperLedgerHref(referrer, location) {
     try {
       const app = new URL(String(referrer));
@@ -568,13 +569,38 @@
       const facts = s ? [`${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
         s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
       return {id: r.run_id, session: r.session, state: r.state, window: r.window || null,
-        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${r.error}` : ''}`,
+        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${runError(r.error)}` : ''}`,
         canShow: r.state === 'DONE' && Boolean(r.window) && gate.available};
     });
     return {blocks: [{t: 'kv', rows: [{k: 'Label', v: body?.label || 'TEST / HISTORICAL REPLAY (SIMULATED)'},
       {k: 'Change freeze', v: fz ? (fz.held ? `now (${fz.start}–${fz.end} IST)` : fz.start ? `${fz.start}–${fz.end} IST on trading days` : 'not today') : '—'}]},
       ...(rows.length ? [] : [{t: 'empty', text: TEST_DAY_TEXT.none}])],
       days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows};
+  }
+  /** T-2080: a run's failure reason in words (the shared plain-words map: "MemoryError" -> "ran out of its memory allowance"). */
+  const runError = e => (e ? P.plainCode(String(e)) : '');
+  const DAY_FMT = new Intl.DateTimeFormat('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'});
+  const shortDay = iso => {   // "Mon 26 Oct" (no comma, whatever the browser)
+    const d = new Date(`${iso}T00:00:00Z`);
+    if (!Number.isFinite(d.getTime())) return String(iso || 'an unknown day');
+    const part = Object.fromEntries(DAY_FMT.formatToParts(d).map(x => [x.type, x.value]));
+    return `${part.weekday} ${part.day} ${part.month}`;
+  };
+  /** T-1946 / T-2080: the run TEST data shows when none is picked: the newest finished run with a window ({id, session,
+   *  window}), or null. `runs` = GET /test-day/runs body (newest first). */
+  function testDayLatest(body) {
+    const r = (Array.isArray(body?.runs) ? body.runs : []).find(x => x.state === 'DONE' && x.window && x.run_id);
+    return r ? {id: r.run_id, session: r.session, window: r.window} : null;
+  }
+  /** T-1946: TEST data with no finished run: why (the newest run's failure, in words) and how to start one. */
+  function testDayNoRun(body) {
+    const last = (Array.isArray(body?.runs) ? body.runs : [])[0] || null;
+    const why = !last ? '' : last.state === 'FAILED' || last.state === 'REFUSED'
+      ? ` The last run (${shortDay(last.session)}) ${last.state === 'REFUSED' ? 'was refused' : 'stopped'}: ${runError(last.error) || 'no reason recorded'}.`
+      : ` A run of ${shortDay(last.session)} is ${DAY_STATE[last.state] || String(last.state || '').toLowerCase()}.`;
+    const fz = body?.freeze;   // the server's change-freeze window (market_schedule), never a time written here
+    const when = fz?.start && fz?.end ? ` (outside ${fz.start}–${fz.end} IST on trading days)` : '';
+    return `No finished Test-a-day run yet.${why} To start one: Backtest › Test a day, pick a recorded day and press Run this day${when}.`;
   }
   /** The slider's instants of a run: every minute of its window, as epoch ms. */
   function testDaySteps(window) {
@@ -692,7 +718,7 @@
   // ── T-1607: Markets › option-alert workspace (GET /history/latest: the entry alerts trade-alarm.js accepts) ───────────
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
     watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL,
-    testDayView, testDaySteps, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
+    testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
     releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
   module.exports = {SECTIONS, HOMES,momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
 })();

@@ -39,7 +39,7 @@ test('chart: key F opens the selected row\'s chart (the shell quick view), it fo
   await expect(qv).toBeVisible();
 });
 
-test('TEST data: Live | TEST switch, a TEST DATA line, no rows until a Test-a-day run is shown (T-1851: the old replay queue is never read); Live returns', async ({page}) => {
+test('TEST data: Live | TEST switch, a TEST DATA line, the newest finished Test-a-day run opens (T-1946; T-1851: the old replay queue is never read); Live returns', async ({page}) => {
   const replayReads: string[] = [];
   page.on('request', r => { if (/mode=replay/.test(r.url())) replayReads.push(r.url()); });
   await openNew(page, fx);
@@ -49,10 +49,8 @@ test('TEST data: Live | TEST switch, a TEST DATA line, no rows until a Test-a-da
   await expect(page.getByTestId('desk-test-banner')).toHaveCount(0);
   await sw.getByRole('button', {name: 'TEST data'}).click();
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-test', 'true');
-  await expect(page.getByTestId('desk-test-banner')).toContainText('TEST DATA · TEST / HISTORICAL REPLAY (SIMULATED) (2026-10-05) · never forwarded, never approvable');
-  // T-2111: TEST rows are never Ready to take; the Watch only lane says what to do
-  await expect(page.locator('[data-testid="desk-list"] [data-asset="option"] section[data-lane="watch"] > [class*="lanehead"]')).toContainText('choose a recorded session on Backtest · Test a day');
-  await expect(page.locator('[data-testid="desk-row"][data-test="true"]')).toHaveCount(0);
+  // T-1946 (live 29 Oct: TEST data on, every lane 0): the newest finished run (22 Oct in the fixture) opens by itself
+  await expect(page.getByTestId('desk-test-banner')).toContainText('TEST DATA · Test a day of 2026-10-22 at 09:15 IST (SIMULATED) · never forwarded, never approvable');
   await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(0);   // never approvable
   await sw.getByRole('button', {name: 'Live'}).click();
   await expect(page.getByTestId('desk-test-banner')).toHaveCount(0);
