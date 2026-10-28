@@ -132,6 +132,13 @@ export const LAYOUT = deepFreeze({
     "sideRows": {
       "sectors": 2,
       "moves": 2
+    },
+    "_tile": "T-2120 (owner 28 Oct: tiles too small to read, especially on phones): the tile sizes of the map. phoneMinH = a tile's height on a phone (<= bp.phone.maxWidth), the touch floor (touchTarget, WCAG 2.5.5); moveMin / phoneMoveMin = the narrowest tile of the 'By move' grid in px (fewer tiles per row on a phone: 2 in a 352 px card, so a 10-letter symbol and its % change are never cut); textMin = the smallest symbol / % change font in px.",
+    "tile": {
+      "phoneMinH": 44,
+      "moveMin": 90,
+      "phoneMoveMin": 150,
+      "textMin": 12
     }
   },
   "listCards": {
