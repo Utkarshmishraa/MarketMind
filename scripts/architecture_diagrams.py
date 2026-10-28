@@ -90,6 +90,7 @@ JOB_WORDS = {
     "budget_report": "how fast each service answered vs its budget",
     "kite_archive": "the day's Kite data as Parquet + checksums",
     "backtest_fetch": "more Kite history for the backtest",
+    "data_coverage": "which sessions each Kite-history layer holds (System > Data collection)",
     "backtest_run": "backtest of the idea families + gate cache",
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
