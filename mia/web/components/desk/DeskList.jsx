@@ -88,6 +88,7 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
         <span title={v.subTitle} data-field="line2">{v.line2}</span>
         {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
         {v.notTriggered ? <span className={styles.rwait} data-testid="not-triggered">{v.notTriggered}</span> : null}
+        {v.carry ? <span className={styles.rwait} data-testid="row-carry" title={v.carryTitle || undefined}>{v.carry}</span> : null}
       </span>
       <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>
       <span className={styles.rchips}>

@@ -7,6 +7,7 @@
 (function () {
   const F = require('./desk-format.js');
   const {trackerPriceWord} = require('../position-price-word.js');
+  const {carryWords} = require('../carry-words.js');   // T-2100: a carried option's expiry, holding cost and gap note
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -362,7 +363,7 @@
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),
-      noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable});
+      noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable, carry: carryWords(r.time_facts)});
   }
   const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
   // T-1184 (owner 24 Oct, spec 7.1): an alert about the owner's own position: a PERSONAL_TRADE event, one naming a
